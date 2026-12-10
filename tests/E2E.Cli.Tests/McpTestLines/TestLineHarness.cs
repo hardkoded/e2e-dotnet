@@ -57,7 +57,8 @@ internal sealed class TestLineHarness
         bool observed = true,
         string? testRan = null,
         bool hasAgent = false,
-        IReadOnlyCollection<ExecutorVerb>? barePointVerbs = null
+        IReadOnlyCollection<ExecutorVerb>? barePointVerbs = null,
+        Func<int?>? tab = null
     )
     {
         var listed = new Fake("root", "document", "Page", Children: [.. screen]).ToNode();
@@ -70,6 +71,7 @@ internal sealed class TestLineHarness
             new TestLineOptions
             {
                 Newest = () => observed ? [listed] : null,
+                Tab = tab,
                 Redact = text => text.Replace("sk-live-0000", "<secret:apiKey>", StringComparison.Ordinal),
                 AppBase = new Uri("http://127.0.0.1:4100/"),
                 Fills = new TestLineFills(

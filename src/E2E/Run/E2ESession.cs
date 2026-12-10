@@ -666,15 +666,17 @@ public sealed class E2ESession : IAsyncDisposable
                 SinkOf = () => scope.Artifacts?.Sink,
             };
             var agent = new Agent(scope);
-            var locatorEngine = new LocatorEngine(
-                new LocatorEngineOptions
+            // The calls of one engine over the attempt's session: `screen` is the screen they name, null for the active one (`OperationContext.Screen`).
+            LocatorEngineOptions OptionsFor(string? screenId) =>
+                new()
                 {
-                    Observe = token => TargetLocatorCalls.ObserveAsync(target, token),
-                    ObserveWithin = (timeout, token) => TargetLocatorCalls.ObserveAsync(target, timeout, token),
+                    Observe = token => TargetLocatorCalls.ObserveAsync(target, token, screenId),
+                    ObserveWithin = (timeout, token) =>
+                        TargetLocatorCalls.ObserveAsync(target, timeout, token, screenId),
                     Locate = async (expression, timeout, token) =>
                         (
                             await TargetLocatorCalls
-                                .LocateAsync(target, expression, timeout, token)
+                                .LocateAsync(target, expression, timeout, token, screenId)
                                 .ConfigureAwait(false)
                         ).ToArray(),
                     Read = (node, operation, token) => TargetLocatorCalls.ReadAsync(target, node, operation, token),
@@ -692,15 +694,30 @@ public sealed class E2ESession : IAsyncDisposable
                         TargetLocatorCalls.ScrollToAsync(target, edge, operation, token),
                     TypeText = (text, replace, operation, token) =>
                         TargetLocatorCalls.TypeTextAsync(target, text, replace, operation, token),
+                    PressKey = (key, operation, token) =>
+                        TargetLocatorCalls.PressKeyAsync(target, key, operation, token),
+                    DismissKeyboard = target.Verbs.Contains("dismissKeyboard")
+                        ? (operation, token) => TargetLocatorCalls.DismissKeyboardAsync(target, operation, token)
+                        : null,
+                    Swipe = (direction, momentum, token) =>
+                        TargetLocatorCalls.SwipeAsync(target, direction, momentum, token, screenId),
+                    Windows = target.Windows,
+                    ForScreen = OptionsFor,
                     Cancellation = () => budget.Token,
                     ActionTimeout = options.ActionTimeout,
                     AssertionTimeout = options.AssertionTimeout,
-                }
-            );
-            var screen = new Screen(locatorEngine, scope.MarkVerified, softFailures, (direction, momentum, token) =>
-                TargetLocatorCalls.SwipeAsync(target, direction, momentum, token)
-            );
-            var fixtureContext = new EngineFixtureContext(screen, () =>
+                };
+            var locatorEngine = new LocatorEngine(OptionsFor(null));
+            // A test's `screen` and `app` stay on the first screen; the agent and the engine's own fixtures go to the active one.
+            var addressable = target.Windows.Addressable;
+            var pinnedEngine = addressable ? locatorEngine.OnScreen(OperationContext.FirstScreen) : locatorEngine;
+            var screen = addressable
+                ? new WindowScreen(pinnedEngine, scope.MarkVerified, softFailures, pinnedEngine.Swipe)
+                : new Screen(locatorEngine, scope.MarkVerified, softFailures, locatorEngine.Swipe);
+            app.PinnedScreen = addressable ? OperationContext.FirstScreen : null;
+            // What an engine fixture reads goes to the active screen: a screen of the attempt over the engine that names none.
+            var unpinnedScreen = addressable ? new Screen(screen, locatorEngine) : screen;
+            var fixtureContext = new EngineFixtureContext(unpinnedScreen, () =>
                 OperationContext.Test with
                 {
                     Timeout = options.ActionTimeout,
@@ -794,6 +811,8 @@ public sealed class E2ESession : IAsyncDisposable
                 TestFileOf = options.SnapshotTestFileOf,
                 Observe = (observeOptions, budget, token) =>
                     TargetLocatorCalls.ObserveAsync(target, observeOptions, budget, token),
+                ObserveScreen = (named, observeOptions, budget, token) =>
+                    TargetLocatorCalls.ObserveAsync(target, observeOptions, budget, token, named),
             };
             var context = new TestContext
             {
@@ -802,6 +821,22 @@ public sealed class E2ESession : IAsyncDisposable
                 Platform = options.EnginePlatform,
                 Agent = agent,
                 Screen = screen,
+                Context = addressable
+                    ? new WindowContext(
+                        E2E.Context.DefaultName,
+                        string.IsNullOrWhiteSpace(options.TargetName) ? options.EnginePlatform : options.TargetName,
+                        app,
+                        (WindowScreen)screen,
+                        locatorEngine,
+                        () => agent
+                    )
+                    : new Context(
+                        E2E.Context.DefaultName,
+                        string.IsNullOrWhiteSpace(options.TargetName) ? options.EnginePlatform : options.TargetName,
+                        app,
+                        screen,
+                        () => agent
+                    ),
                 Services = options.Services,
                 CancellationToken = timeout.Token,
             };

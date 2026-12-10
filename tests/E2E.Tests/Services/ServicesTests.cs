@@ -1185,6 +1185,113 @@ public sealed class ServicesTests
         }
     }
 
+    [Theory]
+    [InlineData("a tool output", false)]
+    [InlineData("a replayed action summary", true)]
+    public async Task Never_hands_the_model_a_tool_output_or_replayed_action_summary_that_holds_a_secret_the_cached_run_resolved_later(
+        string label,
+        bool typesNote
+    )
+    {
+        Assert.NotEmpty(label);
+        var project = RunProject.CreateProject();
+        const string pin = "pin-4829107";
+        var run = 1;
+        var seen = new List<string>();
+        var readPin = new AgentTool("reads the PIN", ToolSchema(), false, (_, _) => Task.FromResult(pin));
+        var model = new FakeLoopModel(call =>
+        {
+            var screen = call.PromptText + "\n" + string.Join('\n', call.ToolResults ?? []);
+            if (run == 2)
+            {
+                seen.Add(call.PromptText);
+                seen.AddRange(call.ToolResults ?? []);
+            }
+
+            if (call.PromptText.Contains("Cached replay already performed", StringComparison.Ordinal))
+            {
+                return (call.ToolResults?.Count ?? 0) == 0
+                    ? ModelResponses.Tap("button", "Continue")
+                    : ModelResponses.Done("passed", "done");
+            }
+
+            ModelResponse[] turns =
+            [
+                ModelResponses.Call("read_pin", new { }),
+                .. typesNote ? [ModelResponses.Fill("textbox", "Note", pin)] : Array.Empty<ModelResponse>(),
+                ModelResponses.Call(
+                    "type_secret",
+                    new
+                    {
+                        target = E2E.Tests.AgentActVerbs.GesturesSession.RefFor(screen, "textbox \"PIN\""),
+                        name = "pin",
+                    }
+                ),
+                ModelResponses.Tap("button", "Go"),
+            ];
+            var turn = call.ToolResults?.Count ?? 0;
+            return turn < turns.Length ? turns[turn] : ModelResponses.Done("passed", "done");
+        });
+        // The second run renames the button, so the replayed tap misses and the step is handed off.
+        DocumentWorld World() => new DocumentWorld().Map("/", page =>
+            {
+                var status = page.Status("Progress");
+                status.Text = "Waiting";
+                page.Textbox("Note", "");
+                page.Textbox("PIN", "");
+                page.Button(run == 1 ? "Go" : "Continue", () => status.Text = "Done");
+            });
+        RunProjectOptions Options() =>
+            new()
+            {
+                EngineHandle = CounterPage.Handle(World()),
+                Tests = [new InMemoryTest("enters the PIN", async session =>
+                    {
+                        await session.App.OpenAsync("/");
+                        await session.Agent.ActAsync(
+                            "read the PIN and enter it",
+                            new ActOptions
+                            {
+                                Params = new Dictionary<string, object?> { ["pin"] = E2E.Secrets.Current.Get("pin") },
+                            }
+                        );
+                        await Expect.That(session.Screen.GetByRole("status", "Progress")).ToHaveTextAsync("Done");
+                    })],
+                Config = """{ "cache": { "mode": "read-write" } }""",
+                // Resolved only when the step fills it, after the tool returned it.
+                SecretProviders = new Dictionary<string, SecretProvider> { ["pin"] = _ => Task.FromResult(pin) },
+                Agents = new Dictionary<string, AgentOptions>
+                {
+                    ["default"] = new AgentOptions
+                    {
+                        Model = model.Model,
+                        Tools = new Dictionary<string, AgentTool> { ["read_pin"] = readPin },
+                    },
+                },
+            };
+        try
+        {
+            Assert.Equal(
+                E2E.Reports.ResultStatus.Passed,
+                RunProject.ResultByTitle(await RunProject.RunExistingAsync(project, Options()), "enters the PIN").Status
+            );
+
+            run = 2;
+            var replayed = await RunProject.RunExistingAsync(project, Options());
+
+            Assert.Equal(E2E.Reports.ResultStatus.Passed, RunProject.ResultByTitle(replayed, "enters the PIN").Status);
+            var step = ActStep(replayed, "enters the PIN");
+            Assert.Equal(E2E.Reports.CacheMode.AgentConcluded, step.Cache!.Mode);
+            Assert.Equal(typesNote ? 3 : 2, step.Cache.ReplayedActions);
+            Assert.Contains("1. tool read_pin", string.Join('\n', seen), StringComparison.Ordinal);
+            Assert.DoesNotContain(pin, string.Join('\n', seen), StringComparison.Ordinal);
+        }
+        finally
+        {
+            project.Cleanup();
+        }
+    }
+
     private static readonly DiscoveredTest Passes = new(
         "E2E.Tests.Services.a",
         "E2E.Tests.Services",

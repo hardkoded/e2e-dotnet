@@ -78,6 +78,25 @@ internal sealed class LocatorEngineOptions
     /// </summary>
     public Func<string, bool, OperationContext, CancellationToken, Task>? TypeText { get; init; }
 
+    /// <summary>Sends one key or chord to whatever holds focus (upstream's <c>session.keyboard.press</c>); null when the engine has no keyboard.</summary>
+    public Func<string, OperationContext, CancellationToken, Task>? PressKey { get; init; }
+
+    /// <summary>Hides the on-screen keyboard (upstream's <c>session.keyboard.dismiss</c>); null where the engine has none.</summary>
+    public Func<OperationContext, CancellationToken, Task>? DismissKeyboard { get; init; }
+
+    /// <summary>The viewport swipe (upstream's <c>session.swipe</c>); null when a screen is given its own at construction.</summary>
+    public Func<ScrollDirection, Momentum?, CancellationToken, Task>? Swipe { get; init; }
+
+    /// <summary>The session's tabs or windows (upstream's <c>session.windows</c>); null for an engine built over bare functions.</summary>
+    public ISessionWindows? Windows { get; init; }
+
+    /// <summary>
+    /// These options with every call naming a screen (<see cref="OperationContext.Screen"/>): what <see cref="LocatorEngine.OnScreen(string)"/>
+    /// builds an engine from. .NET-only: upstream's engine holds the <c>TargetSession</c>, and names the screen on each operation it builds; the port's
+    /// engine is a bag of functions bound to a session, so each screen gets its own bound to the same session.
+    /// </summary>
+    public Func<string, LocatorEngineOptions>? ForScreen { get; init; }
+
     /// <summary>One engine screenshot of the screen, named by a label, as the path the engine kept it at (upstream's <c>session.artifacts.screenshot</c>); null when the engine keeps no screenshots.</summary>
     public Func<string?, OperationContext, CancellationToken, Task<string>>? ScreenshotArtifact { get; init; }
 
@@ -101,19 +120,74 @@ internal sealed class LocatorEngineOptions
 }
 
 /// <summary>Per-attempt locator execution engine: runner-owned query polling, strictness, and action retry (upstream's <c>LocatorEngine</c>, <c>locator/engine.ts</c>).</summary>
-internal sealed class LocatorEngine(LocatorEngineOptions options)
+internal sealed class LocatorEngine
 {
+    private readonly LocatorEngineOptions _options;
+    private readonly SharedState _shared;
+
     /// <summary>Whether an observation has named the root yet, so a screen-wide action need not observe for it (upstream's session keeps the root).</summary>
     private bool _rootKnown;
 
+    /// <summary>A locator engine over <paramref name="options"/>, whose operations name no screen: the engine of one attempt (upstream's <c>LocatorEngine.create</c>).</summary>
+    internal LocatorEngine(LocatorEngineOptions options)
+        : this(options, new SharedState(options), null) { }
+
+    private LocatorEngine(LocatorEngineOptions options, SharedState shared, string? screen)
+    {
+        _options = options;
+        _shared = shared;
+        Screen = screen;
+    }
+
+    /// <summary>
+    /// What every engine made from one attempt's engine (<see cref="OnScreen(string)"/>) reads and sets together, so a new default timeout reaches them all
+    /// (upstream's <c>SharedOptions</c>, with the rest of the attempt's mutable state).
+    /// </summary>
+    private sealed class SharedState(LocatorEngineOptions options)
+    {
+        public TimeSpan ActionTimeout { get; set; } = options.ActionTimeout;
+
+        public TimeSpan AssertionTimeout { get; set; } = options.AssertionTimeout;
+
+        public TimeSpan? LifecycleTimeout { get; set; } = options.LifecycleTimeout;
+
+        public Deadline? BudgetDeadline { get; set; }
+
+        public EngineCapabilities Capabilities { get; set; }
+
+        public IReadOnlyCollection<string>? ActionKinds { get; set; }
+
+        public IReadOnlyCollection<string>? PointerActionKinds { get; set; }
+
+        public StepRecorder? Steps { get; set; }
+
+        public Func<string, string> Redact { get; set; } = static text => text;
+    }
+
+    /// <summary>The screen every operation of this engine names; null for the active one (upstream's <c>screen</c>).</summary>
+    internal string? Screen { get; }
+
+    /// <summary>The viewport swipe of this engine's screen; null when the engine was given none.</summary>
+    internal Func<ScrollDirection, Momentum?, CancellationToken, Task>? Swipe => _options.Swipe;
+
+    /// <summary>The session's tabs or windows; null when the engine has no session to list them from (a screen built over bare functions).</summary>
+    internal ISessionWindows? Windows => _options.Windows;
+
+    /// <summary>
+    /// This engine over the same session, budget, and timeouts, with every operation naming <paramref name="screen"/> (<see cref="OperationContext.Screen"/>).
+    /// Only for a session whose engine addresses screens. Upstream's <c>onScreen</c>.
+    /// </summary>
+    internal LocatorEngine OnScreen(string screen) =>
+        new(_options.ForScreen is { } forScreen ? forScreen(screen) : _options, _shared, screen);
+
     /// <summary>How long an action waits for its node.</summary>
-    internal TimeSpan ActionTimeout { get; private set; } = options.ActionTimeout;
+    internal TimeSpan ActionTimeout => _shared.ActionTimeout;
 
     /// <summary>How long an assertion waits (upstream's <c>assertionTimeout</c>).</summary>
-    internal TimeSpan AssertionTimeout { get; private set; } = options.AssertionTimeout;
+    internal TimeSpan AssertionTimeout => _shared.AssertionTimeout;
 
     /// <summary>The default timeout of an app open, restart, or link open, when a program set one (upstream's <c>lifecycleTimeout</c>).</summary>
-    internal TimeSpan? LifecycleTimeout { get; private set; } = options.LifecycleTimeout;
+    internal TimeSpan? LifecycleTimeout => _shared.LifecycleTimeout;
 
     /// <summary>
     /// Replaces the default timeouts of the operations that start from now on, for an <c>@e2e-dev/core</c> session's <c>setDefaultTimeout</c>. A
@@ -121,12 +195,12 @@ internal sealed class LocatorEngine(LocatorEngineOptions options)
     /// </summary>
     internal void SetDefaultTimeouts(TimeSpan action, TimeSpan assertion, TimeSpan lifecycle)
     {
-        ActionTimeout = action;
-        AssertionTimeout = assertion;
-        LifecycleTimeout = lifecycle;
+        _shared.ActionTimeout = action;
+        _shared.AssertionTimeout = assertion;
+        _shared.LifecycleTimeout = lifecycle;
     }
 
-    internal TimeProvider Clock { get; } = options.Clock;
+    internal TimeProvider Clock => _options.Clock;
 
     internal TimeSpan PollInterval { get; } = Time.PollInterval;
 
@@ -137,25 +211,49 @@ internal sealed class LocatorEngine(LocatorEngineOptions options)
     private static readonly TimeSpan StepCountBudget = TimeSpan.FromMilliseconds(500);
 
     /// <summary>The end of the attempt's test timeout, which no read may outlast (upstream's <c>budget.deadline</c>); null outside a session or with no test timeout.</summary>
-    internal Deadline? BudgetDeadline { get; set; }
+    internal Deadline? BudgetDeadline
+    {
+        get => _shared.BudgetDeadline;
+        set => _shared.BudgetDeadline = value;
+    }
 
     /// <summary>What the attempt's engine declares; none outside a session. Upstream's <c>session.tapModifiers</c> is <see cref="EngineCapabilities.TapModifiers"/>.</summary>
-    internal EngineCapabilities Capabilities { get; set; }
+    internal EngineCapabilities Capabilities
+    {
+        get => _shared.Capabilities;
+        set => _shared.Capabilities = value;
+    }
 
     /// <summary>
     /// The locator action kinds the engine declared (upstream's <c>session.actions</c>). Null declares every kind, as an engine built over
     /// bare functions does; a session sets it from <see cref="IEngineSession.ActionKinds"/>.
     /// </summary>
-    internal IReadOnlyCollection<string>? ActionKinds { get; set; }
+    internal IReadOnlyCollection<string>? ActionKinds
+    {
+        get => _shared.ActionKinds;
+        set => _shared.ActionKinds = value;
+    }
 
     /// <summary>The pointer action kinds the engine declared (upstream's <c>session.pointerActions</c>). Null declares none.</summary>
-    internal IReadOnlyCollection<string>? PointerActionKinds { get; set; }
+    internal IReadOnlyCollection<string>? PointerActionKinds
+    {
+        get => _shared.PointerActionKinds;
+        set => _shared.PointerActionKinds = value;
+    }
 
     /// <summary>Records what an action did under the running step (upstream's <c>recordEvent</c>); null where no step records.</summary>
-    internal StepRecorder? Steps { get; set; }
+    internal StepRecorder? Steps
+    {
+        get => _shared.Steps;
+        set => _shared.Steps = value;
+    }
 
     /// <summary>Replaces secret values in text an event quotes from the screen, before it is clipped (upstream's <c>redact</c>); identity outside a session.</summary>
-    internal Func<string, string> Redact { get; set; } = static text => text;
+    internal Func<string, string> Redact
+    {
+        get => _shared.Redact;
+        set => _shared.Redact = value;
+    }
 
     /// <summary>Canonical visibility predicate over a semantic node snapshot (upstream's <c>isNodeVisible</c>).</summary>
     internal static bool IsNodeVisible(SemanticNode? node) =>
@@ -244,7 +342,7 @@ internal sealed class LocatorEngine(LocatorEngineOptions options)
 
     /// <summary>The token an operation runs under: the caller's, ending with the running phase's too (upstream's <c>signal</c>).</summary>
     internal CancellationToken Token(CancellationToken cancellationToken) =>
-        Time.Link(cancellationToken, options.Cancellation());
+        Time.Link(cancellationToken, _options.Cancellation());
 
     /// <summary>The reads of one wait on <paramref name="deadline"/>: the last may run past it, up to the test timeout (upstream's <c>reads</c>).</summary>
     internal ReadWindow Reads(Deadline deadline) =>
@@ -275,7 +373,7 @@ internal sealed class LocatorEngine(LocatorEngineOptions options)
     {
         var observation = await AppNotOpen
             .GuardAsync(() =>
-                options.Observe(cancellationToken == default ? options.Cancellation() : cancellationToken)
+                _options.Observe(cancellationToken == default ? _options.Cancellation() : cancellationToken)
             )
             .ConfigureAwait(false);
         _rootKnown = true;
@@ -285,9 +383,9 @@ internal sealed class LocatorEngine(LocatorEngineOptions options)
     /// <summary><see cref="ObserveAsync(CancellationToken)"/> within <paramref name="timeout"/>, the budget the engine bounds its reads by (upstream's <c>operation.timeoutMs</c>).</summary>
     internal async Task<Observation> ObserveAsync(TimeSpan timeout, CancellationToken cancellationToken)
     {
-        var token = cancellationToken == default ? options.Cancellation() : cancellationToken;
+        var token = cancellationToken == default ? _options.Cancellation() : cancellationToken;
         var observation = await AppNotOpen
-            .GuardAsync(() => options.ObserveWithin is { } within ? within(timeout, token) : options.Observe(token))
+            .GuardAsync(() => _options.ObserveWithin is { } within ? within(timeout, token) : _options.Observe(token))
             .ConfigureAwait(false);
         _rootKnown = true;
         return observation;
@@ -302,10 +400,10 @@ internal sealed class LocatorEngine(LocatorEngineOptions options)
     {
         return await AppNotOpen
             .GuardAsync(() =>
-                options.Locate(
+                _options.Locate(
                     expression,
                     timeout,
-                    cancellationToken == default ? options.Cancellation() : cancellationToken
+                    cancellationToken == default ? _options.Cancellation() : cancellationToken
                 )
             )
             .ConfigureAwait(false);
@@ -320,6 +418,7 @@ internal sealed class LocatorEngine(LocatorEngineOptions options)
     internal OperationContext OperationWithin(Deadline deadline) =>
         OperationContext.Test with
         {
+            Screen = Screen,
             Timeout = Time.Between(
                 TimeSpan.FromMilliseconds(Math.Ceiling(deadline.Remaining(Clock.GetUtcNow()).TotalMilliseconds)),
                 TimeSpan.FromMilliseconds(1),
@@ -327,9 +426,80 @@ internal sealed class LocatorEngine(LocatorEngineOptions options)
             ),
         };
 
+    /// <summary>
+    /// What an error that found nothing on this engine's screen adds (<see cref="PinnedScreenHint"/>), read on the diagnostic budget; empty when nothing.
+    /// Upstream's <c>missHint</c>.
+    /// </summary>
+    internal async Task<string> MissHintAsync(CancellationToken cancellationToken = default)
+    {
+        var token = Token(cancellationToken);
+        var hint = await PinnedScreenHint
+            .OfAsync(
+                Windows,
+                Screen,
+                () =>
+                {
+                    var diagnostic = new Deadline(StepCountBudget, Clock);
+                    return OperationWithin(
+                        BudgetDeadline is { } budget ? Deadline.Min(diagnostic, budget) : diagnostic
+                    );
+                },
+                token
+            )
+            .ConfigureAwait(false);
+        // A phase that ended under the listing cut the wait: it ends cancelled, not on the miss.
+        token.ThrowIfCancellationRequested();
+        return hint;
+    }
+
+    /// <summary>Types <paramref name="text"/> into whatever holds focus on this engine's screen, for <c>screen.keyboard.type</c> (upstream's <c>typeText</c>).</summary>
+    internal async Task TypeTextAsync(string text, TimeSpan? timeout, CancellationToken cancellationToken)
+    {
+        var typeText = RequireKeyboard("keyboard.type", _options.TypeText);
+        var token = Token(cancellationToken);
+        await AppNotOpen
+            .GuardAsync(() => typeText(text, false, OperationWithin(DeadlineFor(timeout)), token))
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>Sends one key to whatever holds focus on this engine's screen, for <c>screen.keyboard.press</c> (upstream's <c>pressKey</c>).</summary>
+    internal async Task PressKeyAsync(string key, TimeSpan? timeout, CancellationToken cancellationToken)
+    {
+        var pressKey = RequireKeyboard("keyboard.press", _options.PressKey);
+        EngineSessionFactory.RequireKey(key);
+        var token = Token(cancellationToken);
+        await AppNotOpen
+            .GuardAsync(() => pressKey(key, OperationWithin(DeadlineFor(timeout)), token))
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>Hides the on-screen keyboard, for <c>screen.keyboard.dismiss</c> on an engine that has one (upstream's <c>dismissKeyboard</c>).</summary>
+    internal async Task DismissKeyboardAsync(TimeSpan? timeout, CancellationToken cancellationToken)
+    {
+        var dismiss = _options.DismissKeyboard
+            ?? throw new EngineException(
+                EngineErrorCodes.UnsupportedCapability,
+                "keyboard.dismiss is not available on this target: its engine has no on-screen keyboard"
+            );
+        var token = Token(cancellationToken);
+        await AppNotOpen.GuardAsync(() => dismiss(OperationWithin(DeadlineFor(timeout)), token)).ConfigureAwait(false);
+    }
+
+    /// <summary>Whether the engine can hide an on-screen keyboard, for the screen's <c>keyboard.dismiss</c> (upstream's <c>session.verbs.has('dismissKeyboard')</c>).</summary>
+    internal bool CanDismissKeyboard => _options.DismissKeyboard is not null;
+
+    private T RequireKeyboard<T>(string api, T? hook)
+        where T : class =>
+        hook is not null && (Capabilities & EngineCapabilities.Keyboard) != 0
+            ? hook
+            : throw new EngineException(
+                EngineErrorCodes.UnsupportedCapability,
+                api + " is not available on this target: its engine declares no keyboard"
+            );
+
     /// <summary>One engine screenshot of the screen (upstream's <c>session.artifacts.screenshot</c>); <c>UNSUPPORTED_CAPABILITY</c> when the engine keeps none.</summary>
     internal Task<string> ScreenshotArtifactAsync(string? label, OperationContext operation, CancellationToken token) =>
-        options.ScreenshotArtifact is { } screenshot
+        _options.ScreenshotArtifact is { } screenshot
             ? screenshot(label, operation, token)
             : throw new EngineException("UNSUPPORTED_CAPABILITY", "screenshots is not supported by this engine.");
 
@@ -345,11 +515,11 @@ internal sealed class LocatorEngine(LocatorEngineOptions options)
         CheckAction(action);
         await AppNotOpen
             .GuardAsync(() =>
-                options.Perform(
+                _options.Perform(
                     node,
                     action,
                     OperationWithin(deadline),
-                    cancellationToken == default ? options.Cancellation() : cancellationToken
+                    cancellationToken == default ? _options.Cancellation() : cancellationToken
                 )
             )
             .ConfigureAwait(false);
@@ -364,7 +534,7 @@ internal sealed class LocatorEngine(LocatorEngineOptions options)
     )
     {
         CheckPointerAction(action);
-        var perform = options.PerformAt
+        var perform = _options.PerformAt
             ?? throw new EngineException(
                 EngineErrorCodes.UnsupportedCapability,
                 "the pointer actions are not supported by this engine."
@@ -375,7 +545,7 @@ internal sealed class LocatorEngine(LocatorEngineOptions options)
                     point,
                     action,
                     OperationWithin(deadline),
-                    cancellationToken == default ? options.Cancellation() : cancellationToken
+                    cancellationToken == default ? _options.Cancellation() : cancellationToken
                 )
             )
             .ConfigureAwait(false);
@@ -518,9 +688,10 @@ internal sealed class LocatorEngine(LocatorEngineOptions options)
     internal sealed record ViewportRead(SemanticNode? Node, int Count, bool Stale, ViewportIntersection? Intersection);
 
     /// <summary>The context of an engine read on <paramref name="budget"/>, marked with the test origin (upstream's <c>readOperation</c>).</summary>
-    internal static OperationContext ReadOperation(TimeSpan budget) =>
+    internal OperationContext ReadOperation(TimeSpan budget) =>
         OperationContext.Test with
         {
+            Screen = Screen,
             Timeout = Time.Between(budget, TimeSpan.FromMilliseconds(1), Time.Unbounded),
         };
 
@@ -537,7 +708,7 @@ internal sealed class LocatorEngine(LocatorEngineOptions options)
         ReadWindow reads
     )
     {
-        if (options.ViewportIntersection is not { } measure)
+        if (_options.ViewportIntersection is not { } measure)
         {
             throw new ConfigurationException(
                 EngineErrorCodes.UnsupportedCapability,
@@ -557,7 +728,7 @@ internal sealed class LocatorEngine(LocatorEngineOptions options)
             var intersection = await reads
                 .ReadAsync(budget =>
                     AppNotOpen.GuardAsync(() =>
-                        measure(node, ReadOperation(budget), token == default ? options.Cancellation() : token)
+                        measure(node, ReadOperation(budget), token == default ? _options.Cancellation() : token)
                     )
                 )
                 .ConfigureAwait(false);
@@ -639,7 +810,7 @@ internal sealed class LocatorEngine(LocatorEngineOptions options)
         bool throwStale = false
     )
     {
-        if (options.Read is not { } read)
+        if (_options.Read is not { } read)
         {
             return (located, false);
         }
@@ -650,7 +821,7 @@ internal sealed class LocatorEngine(LocatorEngineOptions options)
             var node = await reads
                 .ReadAsync(budget =>
                     AppNotOpen.GuardAsync(() =>
-                        read(located, ReadOperation(budget), token == default ? options.Cancellation() : token)
+                        read(located, ReadOperation(budget), token == default ? _options.Cancellation() : token)
                     )
                 )
                 .ConfigureAwait(false);
@@ -899,7 +1070,7 @@ internal sealed class LocatorEngine(LocatorEngineOptions options)
     )
     {
         CheckAction(new LocatorAction.Focus());
-        if (options.TypeText is not { } typeText || (Capabilities & EngineCapabilities.Keyboard) == 0)
+        if (_options.TypeText is not { } typeText || (Capabilities & EngineCapabilities.Keyboard) == 0)
         {
             throw new EngineException(
                 EngineErrorCodes.UnsupportedCapability,
@@ -1096,7 +1267,7 @@ internal sealed class LocatorEngine(LocatorEngineOptions options)
                 }
             );
 
-        var scroll = options.ScrollTo
+        var scroll = _options.ScrollTo
             ?? throw new EngineException(
                 EngineErrorCodes.UnsupportedCapability,
                 "scroll is not supported by this engine."
@@ -1137,7 +1308,7 @@ internal sealed class LocatorEngine(LocatorEngineOptions options)
         {
             await AppNotOpen
                 .GuardAsync(() =>
-                    scroll(action.Edge, OperationWithin(deadline), token == default ? options.Cancellation() : token)
+                    scroll(action.Edge, OperationWithin(deadline), token == default ? _options.Cancellation() : token)
                 )
                 .ConfigureAwait(false);
         }
@@ -1419,10 +1590,12 @@ internal sealed class LocatorEngine(LocatorEngineOptions options)
         Exception? cause = null
     )
     {
-        var message =
+        var message = TextRules.WithHint(
             expression.Describe()
-            + " matched 0 nodes."
-            + await CandidateCountsAsync(expression, token).ConfigureAwait(false);
+                + " matched 0 nodes."
+                + await CandidateCountsAsync(expression, token).ConfigureAwait(false),
+            await MissHintAsync(token).ConfigureAwait(false)
+        );
         var details = LocatorDetails(expression, waited);
         return cause is null
             ? new TestException("LOCATOR_NOT_FOUND", message) { Details = details }

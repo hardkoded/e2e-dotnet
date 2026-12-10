@@ -1,0 +1,100 @@
+// Copyright 2026 TesterArmy.
+// Modified by Dario Kondratiuk.
+// SPDX-License-Identifier: Apache-2.0
+
+using E2E.Engine;
+
+namespace E2E;
+
+/// <summary>
+/// A screen of an engine that has more than one: a tab on the web, a window on Electron and the desktop. Every call goes to this screen, whichever one is
+/// active. Upstream's <c>WindowScreen</c> (<c>types.ts</c>), the <c>asWindowScreen</c> of <c>run/context.ts</c>.
+/// </summary>
+public class WindowScreen : Screen
+{
+    private readonly string _id;
+
+    /// <summary>The window screen <paramref name="id"/> names, over <paramref name="engine"/>, which names it (<see cref="OperationContext.FirstScreen"/> for the pinned one).</summary>
+    internal WindowScreen(Screen screen, LocatorEngine engine, string id)
+        : base(screen, engine)
+    {
+        _id = id;
+    }
+
+    /// <summary>The first screen of an attempt, which owns its state: <paramref name="engine"/> names <see cref="OperationContext.FirstScreen"/>.</summary>
+    internal WindowScreen(
+        LocatorEngine engine,
+        Action verified,
+        SoftFailures? softFailures,
+        Func<ScrollDirection, Momentum?, CancellationToken, Task>? swipe
+    )
+        : base(engine, verified, softFailures, swipe)
+    {
+        _id = OperationContext.FirstScreen;
+    }
+
+    private ISessionWindows Windows =>
+        Engine.Windows
+        ?? throw new InvalidOperationException("a window screen needs an engine session that lists screens");
+
+    private async Task<EngineScreen?> FindAsync(CancellationToken cancellationToken)
+    {
+        var listed = await Windows.ListAsync(Operation(cancellationToken)).ConfigureAwait(false);
+        return listed.FirstOrDefault(each => _id == OperationContext.FirstScreen ? each.First : each.Id == _id);
+    }
+
+    private OperationContext Operation(CancellationToken cancellationToken) =>
+        Engine.OperationWithin(Engine.DeadlineFor()) with
+        {
+            Signal = Engine.Token(cancellationToken),
+        };
+
+    /// <summary>The title as a user reads it: the document's, or the window's title bar. Throws <c>ACTION_FAILED</c> once the screen has closed.</summary>
+    public async Task<string> TitleAsync(CancellationToken cancellationToken = default)
+    {
+        var found = await FindAsync(cancellationToken).ConfigureAwait(false);
+        return found?.Title
+            ?? throw new TestException("ACTION_FAILED", "the screen has closed; context.screens() lists the open ones");
+    }
+
+    /// <summary>Whether the screen has closed.</summary>
+    public async Task<bool> IsClosedAsync(CancellationToken cancellationToken = default) =>
+        await FindAsync(cancellationToken).ConfigureAwait(false) is null;
+
+    /// <summary>Whether this is the active screen, the one an engine fixture and the agent act on. <see langword="false"/> once it has closed.</summary>
+    public async Task<bool> IsActiveAsync(CancellationToken cancellationToken = default) =>
+        (await FindAsync(cancellationToken).ConfigureAwait(false))?.Active == true;
+
+    /// <summary>
+    /// Makes this the active screen, the one an engine fixture and the agent act on. Whether it also comes to the front is the engine's: bidi and Electron bring
+    /// it there.
+    /// </summary>
+    public Task ActivateAsync(CancellationToken cancellationToken = default) =>
+        RunStepAsync(StepKind.Screen, "screen.activate", "", () =>
+            Windows.ActivateAsync(_id, Operation(cancellationToken))
+        );
+
+    /// <summary>Closes the screen. Idempotent: a screen that has closed stays as it is.</summary>
+    public Task CloseAsync(CancellationToken cancellationToken = default) =>
+        RunStepAsync(StepKind.Screen, "screen.close", "", async () =>
+        {
+            // Engines refuse an id that names no open screen, and closing is idempotent everywhere else: a closed screen is already what was asked for.
+            if (await FindAsync(cancellationToken).ConfigureAwait(false) is null)
+            {
+                return;
+            }
+
+            try
+            {
+                await Windows.CloseAsync(_id, Operation(cancellationToken)).ConfigureAwait(false);
+            }
+            catch (Exception) when (!cancellationToken.IsCancellationRequested)
+            {
+                // It closed between the listing and the call, by itself or through a second close().
+                if (await FindAsync(cancellationToken).ConfigureAwait(false) is not null)
+                {
+                    throw;
+                }
+            }
+        });
+}

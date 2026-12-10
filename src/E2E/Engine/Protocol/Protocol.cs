@@ -52,7 +52,14 @@ public sealed record InitializeResult(int ProtocolVersion, EngineManifest Manife
 public sealed record WireSignal(int Id, bool? Aborted = null, RpcErrorObject? Reason = null);
 
 /// <summary>An operation context on the wire. Upstream's <c>WireOperation</c>.</summary>
-public sealed record WireOperation(WireSignal Signal, double TimeoutMs, string RunId, string AttemptId, string Origin);
+public sealed record WireOperation(
+    WireSignal Signal,
+    double TimeoutMs,
+    string RunId,
+    string AttemptId,
+    string Origin,
+    string? Screen = null
+);
 
 /// <summary>An engine cleanup context on the wire. Upstream's <c>WireCleanup</c>.</summary>
 public sealed record WireCleanup(WireSignal Signal, double TimeoutMs);
@@ -146,6 +153,10 @@ public static class Protocol
             ["keyboard/type"] = Operation("keyboard.type", ["text", "options", "operation"]),
             ["keyboard/press"] = Operation("keyboard.press", ["key", "operation"]),
             ["keyboard/dismiss"] = Operation("keyboard.dismiss", ["operation"]),
+            ["screens/list"] = Operation("screens.list", ["operation"]),
+            ["screens/activate"] = Operation("screens.activate", ["id", "operation"]),
+            ["screens/close"] = Operation("screens.close", ["id", "operation"]),
+            ["screens/open"] = Operation("screens.open", ["operation"]),
             ["state/capture"] = Operation("state.capture", ["operation"]),
             ["state/restore"] = Operation("state.restore", ["state", "operation"]),
             ["artifacts/screenshot"] = Operation(
@@ -198,6 +209,10 @@ public static class Protocol
             "keyboard.type" => engine.Keyboard?.Type,
             "keyboard.press" => engine.Keyboard?.Press,
             "keyboard.dismiss" => engine.Keyboard?.Dismiss,
+            "screens.list" => engine.Screens?.List,
+            "screens.activate" => engine.Screens?.Activate,
+            "screens.close" => engine.Screens?.Close,
+            "screens.open" => engine.Screens?.Open,
             "state.capture" => engine.State?.Capture,
             "state.restore" => engine.State?.Restore,
             "artifacts.screenshot" => engine.Artifacts?.Screenshot,

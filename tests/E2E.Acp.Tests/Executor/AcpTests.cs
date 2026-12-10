@@ -1209,6 +1209,79 @@ public sealed class AcpTests : IDisposable
         Assert.DoesNotContain("verdict", listed["complete_step"], StringComparison.Ordinal);
     }
 
+    public static TheoryData<string, Func<AgentTool>> SecretNumberTools =>
+        new()
+        {
+            {
+                "renders through the tool's toModelOutput",
+                () =>
+                    new AgentTool(
+                        "Reads the PIN",
+                        EmptySchema(),
+                        mutates: false,
+                        (_, _, _) => Task.FromResult<JsonNode?>(new JsonObject { ["pin"] = 482910 }),
+                        toModelOutput: (_, output) => new AgentToolModelOutput.Json(output!.DeepClone())
+                    )
+            },
+            {
+                "returns inside an object that serializes itself",
+                () =>
+                    new AgentTool("Reads the PIN", EmptySchema(), mutates: false, (_, _, _) =>
+                        Task.FromResult<JsonNode?>(new JsonObject { ["pin"] = 482910 })
+                    )
+            },
+        };
+
+    [Theory]
+    [MemberData(nameof(SecretNumberTools))]
+    public async Task Redacts_a_secret_number_an_extension_tool_before_the_agent_reads_it(
+        string label,
+        Func<AgentTool> makeTool
+    )
+    {
+        Assert.NotEmpty(label);
+        var agent = Scripted(_directory, Turns([Call("seed"), Pass]));
+        var extended = agent.Executor.Extend(
+            new ExecutorExtension { Tools = new Dictionary<string, AgentTool> { ["seed"] = makeTool() } }
+        )!;
+        await using var session = await StartAsync(extended, new TodoPage().World());
+        // A configured secret is known to the step, not to the process.
+        session.Remember([Secret.Create("pin", "482910")]);
+
+        await session.Agent.ActAsync("add a todo");
+
+        var result = agent.TextOf("seed")!;
+        Assert.Contains("<secret:pin>", result, StringComparison.Ordinal);
+        Assert.DoesNotContain("482910", result, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Tells_the_agent_a_cached_replay_stopped_before_any_recorded_action_completed_naming_the_action_that_may_have_committed()
+    {
+        var agent = Scripted(_directory, Turns([Pass]));
+        // The prefix a replay hands over when its first tap may have committed.
+        var prefixed = new PrefixingExecutor(
+            agent.Executor,
+            new ReplayedPrefix([], 1, ReplayHandOffReason.ActionUncertain, "tap button \"Go\"")
+        );
+        await using var session = await StartAsync(prefixed, new TodoPage().World());
+
+        await session.Agent.ActAsync("add a todo");
+
+        var prompt = Assert.Single(agent.Prompts());
+        Assert.Contains(
+            "A cached replay started this step and stopped (action-uncertain) before any recorded action completed.",
+            prompt,
+            StringComparison.Ordinal
+        );
+        Assert.Contains(
+            "This replayed action may have taken effect although it failed: tap button \"Go\".",
+            prompt,
+            StringComparison.Ordinal
+        );
+        Assert.DoesNotContain("already performed these actions", prompt, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task Launches_the_agent_from_the_project_directory_and_opens_the_session_in_an_empty_one()
     {
@@ -1669,6 +1742,59 @@ public sealed class AcpTests : IDisposable
     }
 
     /// <summary>An executor that passes every step and keeps the context it was given.</summary>
+    /// <summary>Hands the wrapped executor a step context that carries a replayed prefix, as a diverged cache replay does.</summary>
+    private sealed class PrefixingExecutor(IStepExecutor inner, ReplayedPrefix prefix) : IStepExecutor
+    {
+        public string Name => inner.Name;
+
+        public Task<StepVerdict> RunStepAsync(StepExecutorContext context, CancellationToken cancellationToken) =>
+            inner.RunStepAsync(new PrefixedContext(context, prefix), cancellationToken);
+    }
+
+    private sealed class PrefixedContext : StepExecutorContext
+    {
+        private readonly StepExecutorContext _inner;
+
+        [System.Diagnostics.CodeAnalysis.SetsRequiredMembers]
+        public PrefixedContext(StepExecutorContext inner, ReplayedPrefix prefix)
+        {
+            _inner = inner;
+            Step = inner.Step;
+            Attempt = inner.Attempt;
+            Target = inner.Target;
+            ReplayedPrefix = prefix;
+            Model = inner.Model;
+            ProviderOptions = inner.ProviderOptions;
+            Ledger = inner.Ledger;
+            AgentContext = inner.AgentContext;
+            Budgets = inner.Budgets;
+            Actions = inner.Actions;
+            Host = inner.Host;
+            Start = inner.Start;
+        }
+
+        public override Task<ExecutorObservation> ObserveAsync(
+            ExecutorObserveOptions? options = null,
+            CancellationToken cancellationToken = default
+        ) => _inner.ObserveAsync(options, cancellationToken);
+
+        public override Task<ExecutorReadResult> ReadAsync(
+            ExecutorTarget target,
+            ExecutorReadOptions options,
+            CancellationToken cancellationToken = default
+        ) => _inner.ReadAsync(target, options, cancellationToken);
+
+        public override void AttachTranscript(string text) => _inner.AttachTranscript(text);
+
+        public override void AttachTurns(IReadOnlyList<StepTurn> turns) => _inner.AttachTurns(turns);
+
+        public override Task<string> AttachScreenshotAsync(
+            ExecutorPixels pixels,
+            string label,
+            CancellationToken cancellationToken = default
+        ) => _inner.AttachScreenshotAsync(pixels, label, cancellationToken);
+    }
+
     private sealed class CapturingExecutor : IStepExecutor
     {
         public string Name => "capture";

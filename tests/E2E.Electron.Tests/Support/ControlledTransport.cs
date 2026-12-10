@@ -191,7 +191,7 @@ internal sealed class ControlledPage
 
     public List<JsonObject> Events => Transport.Events;
 
-    public Keyboard Keyboard => Page.Keyboard;
+    public E2E.Electron.Cdp.Keyboard Keyboard => Page.Keyboard;
 
     public Mouse Mouse => Page.Mouse;
 

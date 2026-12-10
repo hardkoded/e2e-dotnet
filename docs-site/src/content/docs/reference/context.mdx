@@ -1,0 +1,91 @@
+---
+title: Context and screens
+description: Reference for the test's Context, its screens, the first screen that Screen and App stay on, WindowContext.ScreensAsync and WaitForScreenAsync, and Screen.Keyboard.
+---
+
+This page ports upstream's `docs/reference/context.mdx` and the screen sections of `docs/reference/screen.mdx` (tester-army/e2e#2689). A `Context` is one isolated client of the app: its `App`, `Screen`, and `Agent`. A test has one, `TestContext.Context`, named `default`. The second-user part of the page, `context.create()` and `Context.CloseAsync()`, comes with [#3149](https://github.com/hardkoded/e2e-dotnet/issues/3149).
+
+```csharp
+using E2E;
+
+[Fact]
+public async Task Opens_the_receipt_in_a_popup()
+{
+    var context = (WindowContext)Context.Context!;
+    await App.OpenAsync("/orders/42");
+
+    var receipt = await context.WaitForScreenAsync(() => Screen.GetByRole("link", "Receipt").TapAsync());
+
+    await Expect.That(receipt.GetByRole("heading", "Receipt")).ToBeVisibleAsync();
+    Assert.Equal("Receipt", await receipt.TitleAsync());
+}
+```
+
+## Reference
+
+### Context
+
+| Member | Meaning |
+| --- | --- |
+| `Name` | `default` for the test's own context. |
+| `Target` | The name of the config target the context runs on. |
+| `App`, `Agent` | The context's own, the same objects as the test's `App` and `Agent`. |
+| `Screen` | The first screen of the context, for the whole test: the same object as the test's `Screen`. |
+
+An engine with tabs or windows, such as the web, Electron, and the desktop, gives a `WindowContext`; an engine with one screen, such as a device, gives a plain `Context`.
+
+### The first screen
+
+A test's `Screen` and `App` stay on the first screen: the first tab on the web, the first window on Electron and the desktop. They do not follow the active tab when the app opens another. A popup or a second window is a screen of its own, which `WaitForScreenAsync` and `ScreensAsync` return, with every member of `Screen` and the window members below. The agent and the engine's own fixtures (`Browser`, `Device`) act on the active screen.
+
+A locator or an assertion on `Screen` that finds nothing while another screen is the active one says so:
+
+```text
+locator matched no nodes; screen stays on the first screen, and "Receipt" is active: take it with context.waitForScreen() or context.screens({ title: 'Receipt' })
+```
+
+The hint costs one listing, on the failure path, and adds nothing when the listing fails, when the first screen is the active one, or on a screen the test took.
+
+### WindowContext
+
+| Member | Meaning |
+| --- | --- |
+| `ScreensAsync(match?)` | The open screens: `Screen` first while it is open, then the others in the order they opened. With a `ScreenMatcher`, only the ones it picks. One object per screen for the whole attempt. |
+| `WaitForScreenAsync(trigger, options?)` | Runs `trigger` and returns the screen it opened: a popup, a new window. The new screen does not become the active one, and `Screen` stays the first. `ACTION_FAILED` when none opens in time. `Timeout` runs from the call and never cuts `trigger` short. |
+| `WaitForScreenAsync(match, options?)` | Returns the first open screen `match` picks, waiting for one to open, for a screen the app opens on its own. It does not become the active one. `INVALID_ARGUMENT` for a matcher that names no title or url. |
+| `NewScreenAsync()` | Opens a blank screen, which becomes neither the active one nor the first. `UNSUPPORTED_CAPABILITY` where only the app opens screens; `CanOpenScreens` says where that is. |
+
+`ScreenMatcher` has a `Title` and a `Url`, each a string that matches the whole text or a `Regex` that tests it. A screen with no URL, as a desktop window, matches none. Both set is both required.
+
+### WindowScreen
+
+Every call goes to this screen, whichever one is active.
+
+| Member | Meaning |
+| --- | --- |
+| `TitleAsync()` | The title as a user reads it: the document's, or the window's title bar. `ACTION_FAILED` once the screen has closed. |
+| `IsClosedAsync()`, `IsActiveAsync()` | Whether the screen has closed, and whether it is the active one (`false` once it has closed). |
+| `ActivateAsync()` | Makes this the active screen, the one the agent and an engine fixture act on. Whether it also comes to the front is the engine's. |
+| `CloseAsync()` | Closes the screen. Idempotent: a screen that has closed stays as it is. |
+
+A locator made on one screen is refused on another with `INVALID_LOCATOR` (`belongs to another screen`), in `DragToAsync`, `Or`, `ScrollUntilVisibleAsync`, `Filter`, and a screenshot `Mask`. A locator an engine fixture makes goes with any screen.
+
+### Screen.Keyboard
+
+`Screen.Keyboard` sends keys to whatever holds focus on that screen. Each call is a step.
+
+| Member | Meaning |
+| --- | --- |
+| `TypeAsync(text, options?)` | Types plain text as keystrokes. A secret goes through `FillAsync(Secret)` on a locator, which never types it. |
+| `PressAsync(key, options?)` | Sends one key or chord: `Enter`, `Escape`, `Shift+Tab`, a character. |
+| `DismissAsync(options?)` | Hides the on-screen keyboard, on an engine that has one (`CanDismiss`). |
+
+Both throw `UNSUPPORTED_CAPABILITY` on an engine that declares no keyboard. A `Locator` has no `Keyboard`: its `PressAsync` and `FillAsync` send keys to its element.
+
+## Not in the port yet
+
+| Upstream | Where |
+| --- | --- |
+| `context.create({ name, session })`, `context.close()`, the `sessions` test option, context steps, video and agent recordings under the context name | [#3149](https://github.com/hardkoded/e2e-dotnet/issues/3149) |
+| Members an engine adds to `context` and each screen (`url`, `goto`, `newPage`) | [#3200](https://github.com/hardkoded/e2e-dotnet/issues/3200), for the web, bidi, Electron, and desktop slices ([#3145](https://github.com/hardkoded/e2e-dotnet/issues/3145) to [#3148](https://github.com/hardkoded/e2e-dotnet/issues/3148)) |
+| The deprecation of `Browser.Tabs`, `Electron.Windows`, and `Desktop.Windows` | [#3150](https://github.com/hardkoded/e2e-dotnet/issues/3150) |

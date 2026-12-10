@@ -11,6 +11,7 @@
 - Expect
 - Sign-in
 - Start near the screen under test
+- Popups and windows
 - The browser fixture
 - Scope a test to targets
 - Habits
@@ -500,6 +501,41 @@ allows: sign in outside the flow (a saved session or a per-test setup), open
 the screen by its path with `App.OpenAsync`, and seed data through an API.
 
 More: docs/reference/test-behavior.mdx, "Start near the screen under test details".
+
+## Popups and windows
+
+`Screen` and `App` stay on the first screen for the whole test: the first
+tab on the web, the first window on Electron and the desktop. They never follow
+a popup or a new window, so a `Screen` query for something in one fails with
+`LOCATOR_NOT_FOUND` and a hint that points at the test's context. Take the new
+screen from `Context.Context` (cast it to `WindowContext` on an engine with
+tabs or windows):
+
+```csharp
+var context = (WindowContext)Context.Context!;
+await App.OpenAsync("/cart");
+var checkout = await context.WaitForScreenAsync(() => Screen.GetByRole("button", "Pay").TapAsync());
+await checkout.GetByRole("button", "Confirm").TapAsync(); // every Screen query and action
+await Expect.That(Screen.GetByRole("status")).ToHaveTextAsync("Paid"); // still the first tab
+```
+
+- `WaitForScreenAsync(() => trigger)` returns the tab or window the trigger
+  opens; `ScreensAsync(new ScreenMatcher { Title = "..." })` lists the open ones,
+  the first being `Screen`. `WaitForScreenAsync(new ScreenMatcher { Title = "..." })`
+  waits for a screen the app opens on its own. `NewScreenAsync()` opens a blank
+  one where the engine can (`CanOpenScreens`).
+- A screen adds `TitleAsync()`, `IsClosedAsync()`, `IsActiveAsync()`,
+  `ActivateAsync()`, and `CloseAsync()` to everything `Screen` has.
+- `Screen.Keyboard.TypeAsync(text)` and `Screen.Keyboard.PressAsync(key)` send
+  keys to whatever has focus on that screen, on every engine. `DismissAsync()`
+  hides the on-screen keyboard where the engine has one (`CanDismiss`).
+- The agent and the engine fixtures (`Browser`, `Device`) act on the active
+  screen, which a popup does not become. Call `ActivateAsync()` on the popup
+  before an `Agent.ActAsync` that works in it.
+- A device target has one screen: a plain `Context`, and none of the screen
+  members.
+
+Full reference: docs/reference/context.mdx.
 
 ## The browser fixture
 

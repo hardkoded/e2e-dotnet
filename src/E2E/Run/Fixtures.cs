@@ -91,6 +91,7 @@ public class App
         _pinnedApp = other._pinnedApp;
         _target = other._target;
         _linkBase = other._linkBase;
+        PinnedScreen = other.PinnedScreen;
         OperationBudget = other.OperationBudget;
         LifecycleBudget = other.LifecycleBudget;
         Recordings = other.Recordings;
@@ -449,8 +450,12 @@ public class App
             ? context with
             {
                 Timeout = Time.Between(budget(), TimeSpan.FromMilliseconds(1), Time.Unbounded),
+                Screen = PinnedScreen,
             }
-            : context;
+            : context with
+            {
+                Screen = PinnedScreen,
+            };
 
     /// <summary>The context of an app call on <paramref name="api"/>: <paramref name="context"/> with the call's budget as its <c>Timeout</c>, or as it is outside a session.</summary>
     private OperationContext Operation(string api, OperationContext context) =>
@@ -458,8 +463,19 @@ public class App
             ? context with
             {
                 Timeout = Time.Between(budget(api), TimeSpan.FromMilliseconds(1), Time.Unbounded),
+                Screen = PinnedScreen,
             }
-            : context;
+            : context with
+            {
+                Screen = PinnedScreen,
+            };
+
+    /// <summary>
+    /// The screen every call of this app names (<see cref="OperationContext.Screen"/>): <see cref="OperationContext.FirstScreen"/> where the engine
+    /// addresses screens, so a test's <c>app</c> stays on the first screen as its <c>screen</c> does; null for the active one. Upstream's <c>createApp</c> builds
+    /// the app over the pinned engine.
+    /// </summary>
+    internal string? PinnedScreen { get; set; }
 }
 
 /// <summary>The fixtures for one test. Call <see cref="Skip"/> before the first step when a precondition is missing.</summary>
@@ -476,6 +492,12 @@ public sealed class TestContext
     public required Agent Agent { get; init; }
 
     public required Screen Screen { get; init; }
+
+    /// <summary>
+    /// The test's own context: its <see cref="App"/>, <see cref="Screen"/>, and <see cref="Agent"/>, and on an engine with tabs or windows (a
+    /// <see cref="WindowContext"/>), its other screens. Upstream's <c>context</c> fixture.
+    /// </summary>
+    public Context? Context { get; init; }
 
     /// <summary>
     /// The values the config's services yielded, keyed by name (upstream's <c>services</c> fixture, <c>TestFixtures.services</c>). Empty when the

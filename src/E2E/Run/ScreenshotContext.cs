@@ -110,6 +110,12 @@ internal sealed class ScreenshotContext
     /// <summary>One look at the screen with its pixels, taken in a state fit for comparing (upstream's <c>observe(operation, { pixels: true, comparable: true, fullPage? })</c>, the options it is given), within the budget it is given.</summary>
     public required Func<ObserveOptions, TimeSpan, CancellationToken, Task<Observation>> Observe { get; init; }
 
+    /// <summary>
+    /// <see cref="Observe"/> of the screen a call names (<see cref="OperationContext.Screen"/>), for a screen the engine addresses. Null observes the active one.
+    /// .NET-only: upstream's capture reads through the screen's own engine, which names its screen on each operation.
+    /// </summary>
+    public Func<string, ObserveOptions, TimeSpan, CancellationToken, Task<Observation>>? ObserveScreen { get; init; }
+
     public bool HasWritten(string file) => WrittenFiles.ContainsKey(file);
 
     /// <summary>Starts a new run for the stored screenshots under <paramref name="directory"/>: none counts as written.</summary>

@@ -1,0 +1,303 @@
+// Copyright 2026 TesterArmy.
+// Modified by Dario Kondratiuk.
+// SPDX-License-Identifier: Apache-2.0
+
+using E2E.Engine;
+using E2E.Reports;
+
+namespace E2E.Tests.ScreenPinning;
+
+/// <summary>One engine call with the operation context it arrived with (upstream's <c>RecordedOperation</c>).</summary>
+internal sealed record FakeOperation(
+    string Method,
+    OperationOrigin Origin,
+    TimeSpan? Timeout,
+    string? Screen,
+    string RunId,
+    string AttemptId
+);
+
+/// <summary>What a fake engine declares (upstream's <c>FakeEngineBehavior</c>, <c>tests/helpers/fake-engine.ts</c>), of the members the screen tests drive.</summary>
+internal sealed record FakeEngineBehavior
+{
+    /// <summary>Declares <c>screens</c>: one tab titled <c>Main</c> to start with. With <see cref="OpensScreens"/>, <c>screens.open</c> too.</summary>
+    public bool Screens { get; init; }
+
+    public bool OpensScreens { get; init; }
+
+    /// <summary>Declares a keyboard; every call is a <c>keyboard</c> record. With <see cref="DismissibleKeyboard"/>, <c>keyboard.dismiss</c> too.</summary>
+    public bool Keyboard { get; init; }
+
+    public bool DismissibleKeyboard { get; init; }
+
+    /// <summary>Declares <c>session.open</c> and <c>session.back</c>.</summary>
+    public bool Navigation { get; init; }
+
+    /// <summary>Declares <c>performAt</c> for the <c>tap</c> pointer kind.</summary>
+    public bool PointerActions { get; init; }
+
+    /// <summary>Declares the artifacts capability (screenshot only).</summary>
+    public bool Artifacts { get; init; }
+
+    /// <summary>Contributes a <c>gadget</c> fixture, whose locators name no screen.</summary>
+    public bool Fixtures { get; init; }
+
+    /// <summary>The action kinds <c>perform</c> honors; default every kind but <c>swipe</c>, so the scroll verb and <c>screen.swipe()</c> stay absent unless declared.</summary>
+    public IReadOnlyList<string>? Actions { get; init; }
+
+    /// <summary>Overrides locate; default resolves one stable node.</summary>
+    public Func<LocatorExpression, IReadOnlyList<SemanticNode>>? Locate { get; init; }
+}
+
+/// <summary>What the test's actions asked the engine to do, with their payloads (upstream's <c>RecordedCall</c>).</summary>
+internal sealed record FakeCall(string Kind, string Method, string? Text = null, bool? Replace = null);
+
+/// <summary>
+/// The fake engine of the screen tests (upstream's <c>createFakeEngine</c>, <c>tests/helpers/fake-engine.ts</c>), over an <see cref="EngineHandle"/>: one
+/// Submit button whose text is the title of the screen a call reads, and the calls an engine records with the operation each arrived with.
+/// </summary>
+internal sealed class FakeScreensEngine
+{
+    private static readonly SemanticNode Node = new(
+        new NodeRef("node-1", ""),
+        Role: "button",
+        Name: "Submit",
+        States: new SemanticNodeStates(Hidden: false)
+    );
+
+    private readonly List<FakeOperation> _operations = [];
+    private readonly List<FakeCall> _calls = [];
+    private readonly FakeEngineBehavior _behavior;
+
+    public FakeScreensEngine(FakeEngineBehavior? behavior = null)
+    {
+        _behavior = behavior ?? new FakeEngineBehavior();
+        Windows = _behavior.Screens ? new FakeScreens(_behavior.OpensScreens, Record) : null;
+        Handle = EngineManifest.DefineEngine(Spec());
+    }
+
+    /// <summary>The engine.</summary>
+    public EngineHandle Handle { get; }
+
+    /// <summary>The engine's tabs or windows, to open one as the app would; only with <see cref="FakeEngineBehavior.Screens"/>.</summary>
+    public FakeScreens? Windows { get; }
+
+    /// <summary>The attempt's context the contributed fixture was given.</summary>
+    public EngineFixtureContext? FixtureContext { get; private set; }
+
+    /// <summary>Every engine call in order, with the operation context it carried.</summary>
+    public IReadOnlyList<FakeOperation> Operations
+    {
+        get
+        {
+            lock (_operations)
+            {
+                return [.. _operations];
+            }
+        }
+    }
+
+    /// <summary>The calls whose method starts with <paramref name="method"/>, as <see cref="Operations"/> lists them.</summary>
+    public IReadOnlyList<FakeOperation> OperationsOf(string method) =>
+        [.. Operations.Where(operation => operation.Method.StartsWith(method, StringComparison.Ordinal))];
+
+    /// <summary>Forgets what was recorded so far.</summary>
+    public void Forget()
+    {
+        lock (_operations)
+        {
+            _operations.Clear();
+        }
+
+        lock (_calls)
+        {
+            _calls.Clear();
+        }
+    }
+
+    /// <summary>Every recorded call of the test's actions, or only those of one kind.</summary>
+    public IReadOnlyList<FakeCall> CallsOf(string kind)
+    {
+        lock (_calls)
+        {
+            return [.. _calls.Where(call => call.Kind == kind)];
+        }
+    }
+
+    internal void Record(string method, OperationContext operation)
+    {
+        lock (_operations)
+        {
+            _operations.Add(
+                new FakeOperation(
+                    method,
+                    operation.Origin,
+                    operation.Timeout,
+                    operation.Screen,
+                    operation.RunId,
+                    operation.AttemptId
+                )
+            );
+        }
+    }
+
+    private void Call(FakeCall call)
+    {
+        lock (_calls)
+        {
+            _calls.Add(call);
+        }
+    }
+
+    /// <summary><see cref="Node"/> as the screen an operation goes to shows it: its text is that screen's title, so a read says which screen it came from.</summary>
+    private SemanticNode ShownOn(OperationContext operation) =>
+        Windows is null ? Node : Node with { Text = Windows.Resolve(operation.Screen).Title };
+
+    private EngineSpec Spec()
+    {
+        var spec = new EngineSpec
+        {
+            Name = "fake",
+            Version = "1.0.0",
+            SpiVersion = EngineManifest.SpiVersion,
+            Platform = "fake",
+            Observe = (operation, _) =>
+            {
+                Record("observe", operation);
+                return Task.FromResult(
+                    new EngineSnapshot(
+                        new SemanticNode(new NodeRef("root", ""), Role: "document", Children: [ShownOn(operation)]),
+                        new ViewportSize { Width = 1280, Height = 720 }
+                    )
+                    {
+                        Location = "http://127.0.0.1:4599/",
+                    }
+                );
+            },
+            Locate = (expression, operation) =>
+            {
+                Record("locate", operation);
+                return Task.FromResult<IReadOnlyList<SemanticNode>>(
+                    _behavior.Locate is { } locate ? locate(expression) : [ShownOn(operation)]
+                );
+            },
+            Perform = (reference, action, operation) =>
+            {
+                Record($"perform({reference.Id},{EngineActionKinds.Of(action)})", operation);
+                return Task.CompletedTask;
+            },
+            Actions = _behavior.Actions
+                ??
+                [
+                    .. EngineActionKinds.Locator.Where(kind =>
+                        kind is not ("swipe" or "scrollIntoView" or "setInputFiles")
+                    ),
+                ],
+        };
+        if (_behavior.PointerActions)
+        {
+            spec = spec with
+            {
+                PerformAt = (point, action, operation) =>
+                {
+                    Record("performAt", operation);
+                    return Task.CompletedTask;
+                },
+                PointerActions = ["tap"],
+            };
+        }
+
+        if (_behavior.Keyboard)
+        {
+            spec = spec with
+            {
+                Keyboard = new EngineKeyboardSpec
+                {
+                    Type = (text, replace, operation) =>
+                    {
+                        Record("keyboard.type", operation);
+                        Call(new FakeCall("keyboard", "type", text, replace));
+                        return Task.CompletedTask;
+                    },
+                    Press = (key, operation) =>
+                    {
+                        Record("keyboard.press", operation);
+                        Call(new FakeCall("keyboard", "press", key));
+                        return Task.CompletedTask;
+                    },
+                    Dismiss = _behavior.DismissibleKeyboard
+                        ? operation =>
+                        {
+                            Record("keyboard.dismiss", operation);
+                            return Task.CompletedTask;
+                        }
+                        : null,
+                },
+            };
+        }
+
+        if (_behavior.Navigation)
+        {
+            spec = spec with
+            {
+                Session = new EngineSessionSpec
+                {
+                    Open = (url, operation) =>
+                    {
+                        Record($"session.open({url})", operation);
+                        return Task.CompletedTask;
+                    },
+                    Back = operation =>
+                    {
+                        Record("session.back", operation);
+                        return Task.CompletedTask;
+                    },
+                },
+            };
+        }
+
+        if (_behavior.Artifacts)
+        {
+            spec = spec with
+            {
+                Artifacts = new EngineArtifactsSpec
+                {
+                    Screenshot = (label, operation, _) =>
+                    {
+                        Record("artifacts.screenshot", operation);
+                        return Task.FromResult("screenshots/fake.png");
+                    },
+                },
+            };
+        }
+
+        if (Windows is not null)
+        {
+            spec = spec with { Screens = Windows.Hooks };
+        }
+
+        if (_behavior.Fixtures)
+        {
+            spec = spec with
+            {
+                Fixtures = new Dictionary<string, Delegate>
+                {
+                    ["gadget"] = new Func<EngineFixtureContext, FakeGadget>(context =>
+                    {
+                        FixtureContext = context;
+                        return new FakeGadget(context);
+                    }),
+                },
+            };
+        }
+
+        return spec;
+    }
+}
+
+/// <summary>The contributed fixture of the fake engine: a locator over the screen the engine fixtures act on, which is the active one (upstream's <c>gadget.frame()</c>).</summary>
+internal sealed class FakeGadget(EngineFixtureContext context)
+{
+    /// <summary>A screen of the attempt that names no screen.</summary>
+    public Screen Frame() => context.Root;
+}

@@ -51,6 +51,9 @@ public sealed class EngineManifestV1SchemaTests
         Assert.Contains(("", "required"), errors);
         Assert.Contains("platform", Validate.MissingProperties(invalid, ""));
         Assert.Contains(("/methods", "contains"), errors);
+        // `screens/list` alone: `screens/activate` and `screens/close` are missing, beside `engine/observe` (upstream tells them by schema path; the port's
+        // errors carry the instance path and the keyword, so they are counted).
+        Assert.True(errors.Count(error => error == ("/methods", "contains")) >= 3, string.Join(", ", errors));
         Assert.Contains(("/fileApps", "type"), errors);
         Assert.Contains(("/fullPageScreenshots", "type"), errors);
         Assert.Contains(("/actions/1", "enum"), errors);
@@ -65,6 +68,38 @@ public sealed class EngineManifestV1SchemaTests
         manifest["methods"]!.AsArray().Add("lifecycle/doctor");
 
         Assert.False(Validate.IsValid(manifest));
+    }
+
+    [Fact]
+    public void Takes_screens_only_with_observe_and_list_activate_and_close_together()
+    {
+        JsonNode Manifest(params string[] screens) =>
+            JsonNode.Parse(
+                $$"""{ "name": "web", "version": "0.1.0", "spiVersion": 1, "platform": "web", "methods": [{{string.Join(", ", new[] { "engine/observe" }.Concat(screens).Select(method => $"\"{method}\""))}}] }"""
+            )!;
+
+        Assert.True(Validate.IsValid(Manifest("screens/list", "screens/activate", "screens/close")));
+        Assert.True(Validate.IsValid(Manifest("screens/list", "screens/activate", "screens/close", "screens/open")));
+        foreach (
+            var partial in new[]
+            {
+                new[] { "screens/list" },
+                new[] { "screens/open" },
+                new[] { "screens/list", "screens/activate" },
+                new[] { "screens/activate", "screens/close", "screens/open" },
+            }
+        )
+        {
+            Assert.False(Validate.IsValid(Manifest(partial)), string.Join(", ", partial));
+        }
+
+        Assert.False(
+            Validate.IsValid(
+                JsonNode.Parse(
+                    """{ "name": "web", "version": "0.1.0", "spiVersion": 1, "platform": "web", "methods": ["screens/list", "screens/activate", "screens/close"] }"""
+                )
+            )
+        );
     }
 
     [Fact]

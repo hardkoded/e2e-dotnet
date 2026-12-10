@@ -90,16 +90,17 @@ internal static partial class ScreenshotAssertion
 
             var observation = await ReadAsync(
                     (budget, token) =>
-                        store.Observe(
-                            new ObserveOptions
-                            {
-                                Pixels = true,
-                                Comparable = true,
-                                FullPage = cut.FullPage,
-                            },
-                            budget,
-                            token
-                        ),
+                    {
+                        var options = new ObserveOptions
+                        {
+                            Pixels = true,
+                            Comparable = true,
+                            FullPage = cut.FullPage,
+                        };
+                        return screen.Engine.Screen is { } named && store.ObserveScreen is { } observeScreen
+                            ? observeScreen(named, options, budget, token)
+                            : store.Observe(options, budget, token);
+                    },
                     cancellationToken
                 )
                 .ConfigureAwait(false);

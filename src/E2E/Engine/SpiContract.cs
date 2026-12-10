@@ -159,6 +159,20 @@ public sealed record EngineTabs(int Count, int Active)
     internal static bool IsValid(EngineTabs? tabs) => tabs is { Count: >= 2, Active: >= 0 } && tabs.Active < tabs.Count;
 }
 
+/// <summary>One open screen of a session: a tab, or a window. Upstream's <c>EngineScreen</c> (<c>engine/index.ts</c>).</summary>
+/// <param name="Id">
+/// Names the screen in <see cref="OperationContext.Screen"/> for as long as it is open; never reused within an attempt, and never
+/// <see cref="OperationContext.FirstScreen"/> (<c>first</c>), which is not an id: the harness refuses a screen listed under it.
+/// </param>
+/// <param name="Title">Its title as a user reads it: a document's title, a window's title bar. Empty when it has none.</param>
+/// <param name="Active">Whether a call that names no screen goes to it.</param>
+/// <param name="First">Whether <see cref="OperationContext.FirstScreen"/> names it.</param>
+public sealed record EngineScreen(string Id, string Title, bool Active, bool First)
+{
+    /// <summary>Where it is, as <see cref="EngineSnapshot.Location"/> would say.</summary>
+    public string? Location { get; init; }
+}
+
 /// <summary>
 /// Upstream's <c>EngineSnapshot</c> (<c>engine/index.ts</c>): what an engine's <c>observe</c> returns. A snapshot with
 /// <see cref="TreeUnavailable"/> carries only the root reference and the pixels.

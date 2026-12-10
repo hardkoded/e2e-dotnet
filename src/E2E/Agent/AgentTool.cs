@@ -4,6 +4,7 @@
 
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Json.Schema;
 
 namespace E2E;
 
@@ -122,11 +123,30 @@ public sealed class AgentTool
 
     /// <summary>
     /// Upstream's <c>replayCheck</c>: the check of a recorded input when a trace replay may run the tool again, else null: a read-only tool whose
-    /// result reaches the model as it returned it (no <c>toModelOutput</c>). The port runs no schema validation on a live call either, so the
-    /// stored input reaches the tool as the model's input did and the check accepts it. A tool that renders its result for the model ends replay as a
-    /// gap, as a mutating one does.
+    /// result reaches the model as it returned it (no <c>toModelOutput</c>). The check accepts a stored input only when the tool's
+    /// <see cref="InputSchema"/> does, and judges a copy, so the input stays as stored; a schema that cannot judge the input rejects it. A tool that
+    /// renders its result for the model ends replay as a gap, as a mutating one does.
     /// </summary>
-    internal Func<JsonNode, Task<bool>>? ReplayCheck() => Mutates || HasModelOutput ? null : _ => Task.FromResult(true);
+    internal Func<JsonNode, Task<bool>>? ReplayCheck() =>
+        Mutates || HasModelOutput ? null : input => Task.FromResult(InputCheck(input));
+
+    /// <summary>Upstream's <c>inputCheck</c>: whether <see cref="InputSchema"/> accepts a stored input, judging a copy; a schema that cannot judge it rejects it.</summary>
+    private bool InputCheck(JsonNode input)
+    {
+        try
+        {
+            var schema = JsonSchema.FromText(InputSchema.ToJsonString());
+            using var copy = JsonDocument.Parse(input.ToJsonString());
+            return schema
+                .Evaluate(copy.RootElement, new EvaluationOptions { OutputFormat = OutputFormat.Flag })
+                .IsValid;
+        }
+        catch (Exception ex)
+            when (ex is JsonException or JsonSchemaException or InvalidOperationException or ArgumentException)
+        {
+            return false;
+        }
+    }
 
     /// <summary>The tool's result as it returned it, before anything is redacted or rendered.</summary>
     internal Task<JsonNode?> RunResultAsync(

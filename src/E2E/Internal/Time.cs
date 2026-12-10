@@ -113,7 +113,18 @@ internal sealed class PollReadsOptions
     public required Func<ReadWindow, Task<bool?>> Evaluate { get; init; }
 
     /// <summary>Builds the poll's failure; the argument is the read the deadline cut off, when one did.</summary>
-    public required Func<Exception?, Exception> OnTimeout { get; init; }
+    public Func<Exception?, Exception>? OnTimeout { get; init; }
+
+    /// <summary>
+    /// <see cref="OnTimeout"/> for a failure that reads the screen first (a hint on a miss), taking precedence over it. One of the two is required.
+    /// Upstream's <c>onTimeout</c> is async.
+    /// </summary>
+    public Func<Exception?, Task<Exception>>? OnTimeoutAsync { get; init; }
+
+    internal async Task<Exception> TimedOutAsync(Exception? cause) =>
+        OnTimeoutAsync is { } asynchronous
+            ? await asynchronous(cause).ConfigureAwait(false)
+            : (OnTimeout ?? throw new InvalidOperationException("a poll needs OnTimeout or OnTimeoutAsync"))(cause);
 }
 
 /// <summary>What <see cref="Time.PollConditionAsync"/> polls, and how it ends.</summary>
@@ -137,7 +148,10 @@ public sealed class PollConditionOptions
     public required Func<Task<bool?>> Evaluate { get; init; }
 
     /// <summary>Builds the poll's failure; the argument is the read the deadline cut off, when one did.</summary>
-    public required Func<Exception?, Exception> OnTimeout { get; init; }
+    public Func<Exception?, Exception>? OnTimeout { get; init; }
+
+    /// <summary><see cref="PollReadsOptions.OnTimeoutAsync"/>.</summary>
+    public Func<Exception?, Task<Exception>>? OnTimeoutAsync { get; init; }
 }
 
 /// <summary>Deadline and polling helpers, as upstream's <c>internal/time.ts</c>.</summary>
@@ -306,6 +320,7 @@ public static class Time
                 Interval = options.Interval,
                 Evaluate = _ => options.Evaluate(),
                 OnTimeout = options.OnTimeout,
+                OnTimeoutAsync = options.OnTimeoutAsync,
             }
         );
 
@@ -337,7 +352,7 @@ public static class Time
             }
             catch (Exception ex) when (sampled && reads.CutOff(ex))
             {
-                throw options.OnTimeout(ex);
+                throw await options.TimedOutAsync(ex).ConfigureAwait(false);
             }
 
             if (value == !negated)
@@ -348,7 +363,7 @@ public static class Time
             var current = clock.GetUtcNow();
             if (deadline.Expired(current))
             {
-                throw options.OnTimeout(null);
+                throw await options.TimedOutAsync(null).ConfigureAwait(false);
             }
 
             // Rounded up to whole milliseconds, which is what Task.Delay waits, so the capped pause never wakes before the deadline.
