@@ -47,7 +47,7 @@ when `Answers` is true: e2e sends the redacted screen and the instruction as tex
 (`Prompt`, with the response schema in it, after `System`), plus the screenshot in
 `Images` (`ExecutorImage`) when the call asks for `Vision`, and validates the JSON
 in the returned `ExecutorAnswer.Text`, asking again when it is invalid. Without
-`AnswerAsync` they fail with `MODEL_UNAVAILABLE`. The JSON can be bare or in a code fence tagged `json` or untagged. The tag can also be `jsonc`, and either tag can be in any case, such as `JSON`. A `jsonc` tag doesn't allow comments: a reply with comments fails the check. A custom executor with no model
+`AnswerAsync` they fail with `MODEL_UNAVAILABLE`. The JSON can be bare or in a code fence tagged `json` or untagged. The tag can also be `jsonc`, and either tag can be in any case, such as `JSON`. Put the tag right after the three backticks, with no space: a reply that opens with ```` ``` json ```` fails the check, and so does a `jsonc` reply with comments. A custom executor with no model
 fails only those two this way.
 
 `Explore` runs on an executor whose `Extend(ExecutorExtension)` returns a copy that

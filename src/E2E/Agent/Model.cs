@@ -556,7 +556,9 @@ internal static class ModelAdapter
         return trimmed;
     }
 
-    /// <summary>Fence tags read as JSON in any case, longest first so <c>jsonc</c> isn't read as <c>json</c>.</summary>
+    /// <summary>
+    /// Fence tags read as JSON, in any case. Their order doesn't matter: <see cref="FenceTagLength"/> requires the tag to end there, so <c>json</c> never matches the start of <c>jsonc</c>.
+    /// </summary>
     private static readonly string[] JsonFenceTags = ["jsonc", "json"];
 
     /// <summary>

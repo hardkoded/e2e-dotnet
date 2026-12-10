@@ -42,6 +42,8 @@ public sealed class ParseValidatedTests
     [InlineData("jsoncfalse", "```jsoncfalse```")]
     [InlineData("json5", "```json5\n{\"total\": 3}\n```")]
     [InlineData("json, with text after the fence", "```json\n{\"total\": 3}\n```\nDone.")]
+    [InlineData("jsonc, with a comment", "```jsonc\n// the sum\n{\"total\": 3}\n```")]
+    [InlineData("json after a space", "``` json\n{\"total\": 3}\n```")]
     public void Refuses_a_fence_tagged(string name, string text)
     {
         Assert.NotNull(name);
