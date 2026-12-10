@@ -15,7 +15,7 @@ public sealed class MouseTests
     {
         var target = new InputRecorder();
         var held = new HeldInput();
-        var keyboard = new Keyboard(target, held);
+        var keyboard = new E2E.Electron.Cdp.Keyboard(target, held);
         var mouse = new Mouse(target, keyboard, held);
         await keyboard.DownAsync("Shift");
         await mouse.ClickAsync(10, 20, MouseButton.Left, 2);
@@ -36,7 +36,7 @@ public sealed class MouseTests
     {
         var target = new InputRecorder();
         var held = new HeldInput();
-        var mouse = new Mouse(target, new Keyboard(target, held), held);
+        var mouse = new Mouse(target, new E2E.Electron.Cdp.Keyboard(target, held), held);
         await mouse.MoveAsync(1, 1);
         await mouse.DownAsync();
         await mouse.MoveAsync(50, 60);

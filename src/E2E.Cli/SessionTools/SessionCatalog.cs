@@ -133,6 +133,7 @@ internal sealed class SessionCatalog
             new TestLineOptions
             {
                 Newest = () => context.Session.Agent.Feed.Latest?.Tree.ToList(),
+                Tab = () => context.Session.Agent.Feed.Latest?.Tabs?.Active,
                 Resolve = () => LineResolver(context.Session),
                 Redact = context.Session.Redactor.Redact,
                 // The point tools read their points off the screenshot the presenter last sent, scaled as the step scales them.

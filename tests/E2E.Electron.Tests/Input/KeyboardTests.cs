@@ -16,7 +16,7 @@ public sealed class KeyboardTests
     public async Task Presses_a_character_as_a_key_down_that_types_it_and_a_key_up()
     {
         var target = new InputRecorder();
-        await new Keyboard(target, new HeldInput()).PressAsync("a");
+        await new E2E.Electron.Cdp.Keyboard(target, new HeldInput()).PressAsync("a");
         var events = target.Events;
         Assert.Equal(2, events.Count);
         Subset.AssertMatches(
@@ -33,7 +33,7 @@ public sealed class KeyboardTests
     public async Task Holds_the_modifiers_around_the_key_and_types_nothing_with_Control_held()
     {
         var target = new InputRecorder();
-        var keyboard = new Keyboard(target, new HeldInput());
+        var keyboard = new E2E.Electron.Cdp.Keyboard(target, new HeldInput());
         await keyboard.DownAsync("Shift");
         await keyboard.PressAsync("Tab");
         await keyboard.UpAsync("Shift");
@@ -53,7 +53,7 @@ public sealed class KeyboardTests
     public async Task Presses_ControlOrMeta_as_the_platforms_own_modifier_with_the_editing_command_macOS_needs_named()
     {
         var target = new InputRecorder();
-        var keyboard = new Keyboard(target, new HeldInput());
+        var keyboard = new E2E.Electron.Cdp.Keyboard(target, new HeldInput());
         await keyboard.DownAsync("ControlOrMeta");
         await keyboard.PressAsync("A");
         var events = target.Events;
@@ -69,7 +69,7 @@ public sealed class KeyboardTests
     {
         var target = new InputRecorder();
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            new Keyboard(target, new HeldInput()).PressAsync("é")
+            new E2E.Electron.Cdp.Keyboard(target, new HeldInput()).PressAsync("é")
         );
         Assert.Contains("no key \"é\"", error.Message);
         Assert.Empty(target.Events);
@@ -79,7 +79,7 @@ public sealed class KeyboardTests
     public async Task Types_a_character_the_layout_has_no_key_for_as_inserted_text()
     {
         var target = new InputRecorder();
-        var keyboard = new Keyboard(target, new HeldInput());
+        var keyboard = new E2E.Electron.Cdp.Keyboard(target, new HeldInput());
         await keyboard.TypeAsync("é");
         await keyboard.TypeAsync("x");
         var events = target.Events;

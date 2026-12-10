@@ -69,6 +69,9 @@ public interface ITargetSession
     /// <summary>The app's session hooks.</summary>
     ISessionApp App { get; }
 
+    /// <summary>The session's tabs or windows, which an operation names with <see cref="OperationContext.Screen"/> (see <see cref="ISessionWindows"/>).</summary>
+    ISessionWindows Windows { get; }
+
     /// <summary>The app's artifact hooks.</summary>
     ISessionArtifacts Artifacts { get; }
 
@@ -130,6 +133,31 @@ public interface ISessionApp
 
     /// <summary>Clears persisted client state and recreates the context; shows nothing until <see cref="OpenAsync"/>.</summary>
     Task ResetAsync(OperationContext operation);
+}
+
+/// <summary>
+/// The session's tabs or windows (<see cref="EngineScreensSpec"/>). Named <c>Windows</c> here, since <see cref="ITargetSession.Screens"/> is the trace's route.
+/// Each member fails with UNSUPPORTED_CAPABILITY when the engine lacks it. Upstream's <c>SessionWindows</c>.
+/// </summary>
+public interface ISessionWindows
+{
+    /// <summary>Whether the engine declared <c>screens</c>: only then may an operation name a screen.</summary>
+    bool Addressable { get; }
+
+    /// <summary>Whether the engine opens a blank screen on request (<see cref="EngineScreensSpec.Open"/>).</summary>
+    bool Opens { get; }
+
+    /// <summary>The open screens, the first one (<see cref="EngineScreen.First"/>) at the front, the rest in the engine's order.</summary>
+    Task<IReadOnlyList<EngineScreen>> ListAsync(OperationContext operation);
+
+    /// <summary>Makes a screen the active one.</summary>
+    Task ActivateAsync(string id, OperationContext operation);
+
+    /// <summary>Closes a screen.</summary>
+    Task CloseAsync(string id, OperationContext operation);
+
+    /// <summary>Opens a blank screen.</summary>
+    Task<EngineScreen> OpenAsync(OperationContext operation);
 }
 
 /// <summary>Upstream's <c>SessionArtifacts</c>: the screenshot, and video started and stopped together when the engine declares them.</summary>

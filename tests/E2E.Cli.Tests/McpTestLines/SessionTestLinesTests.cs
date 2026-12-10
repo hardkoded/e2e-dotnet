@@ -127,6 +127,25 @@ public sealed class SessionTestLinesTests
     }
 
     [Fact]
+    public async Task Prints_no_line_for_an_action_on_another_tab_than_the_first_where_a_tests_screen_is_not()
+    {
+        int? tab = 2;
+        var session = new TestLineHarness([Save], tab: () => tab);
+
+        Assert.Matches(
+            @"^done #tap\nNo test line: it ran on tab 2, and a test's screen and app stay on the first tab; take that tab from context\.screens\(\) and call it on that screen\.\n",
+            await session.RunAsync("tap", """{ "target": "n2" }""")
+        );
+        Assert.Contains("No test line: it ran on tab 2", await session.RunAsync("back"), StringComparison.Ordinal);
+        tab = 1;
+        Assert.Contains(
+            "Test line: await Screen.GetByRole(\"button\", \"Save\").TapAsync();",
+            await session.RunAsync("tap", """{ "target": "n2" }"""),
+            StringComparison.Ordinal
+        );
+    }
+
+    [Fact]
     public async Task Falls_back_to_the_label_the_placeholder_and_the_text_in_that_order()
     {
         var email = new Fake("n3", "textbox", "Email", Placeholder: "you@example.test", Y: 40);

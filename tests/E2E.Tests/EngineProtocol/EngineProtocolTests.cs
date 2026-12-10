@@ -1204,6 +1204,17 @@ public sealed class EngineProtocolTests
     }
 
     [Fact]
+    public void Keeps_an_in_process_engines_sibling_on_its_protocol_client_and_leaves_a_connection_without_one_unable_to_make_one()
+    {
+        var made = E2E.Engine.EngineManifest.DefineEngine(Toy());
+        var engine = E2E.Engine.EngineManifest.DefineEngine(Toy() with { Sibling = () => made });
+
+        Assert.Same(made, ProtocolClient.ProtocolEngine(engine).Sibling?.Invoke());
+        Assert.Null(ProtocolClient.ProtocolEngine(E2E.Engine.EngineManifest.DefineEngine(Toy())).Sibling);
+        Assert.Null(Of(Toy()).Remote.Sibling);
+    }
+
+    [Fact]
     public void Rejects_a_malformed_manifest_at_config_load()
     {
         var transport = new LoopbackTransport(E2E.Engine.EngineManifest.DefineEngine(Toy()));

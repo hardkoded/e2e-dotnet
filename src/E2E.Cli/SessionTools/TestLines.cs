@@ -25,6 +25,12 @@ internal sealed class TestLineOptions
     public required Func<IReadOnlyList<SemanticNode>?> Newest { get; init; }
 
     /// <summary>
+    /// The tab the newest observation showed, numbered as <c>switch_tab</c> counts them; null with one tab open. Upstream's <c>SessionTestLines.tab</c>, which the
+    /// class keeps off each observation it is told of.
+    /// </summary>
+    public Func<int?>? Tab { get; init; }
+
+    /// <summary>
     /// Starts the resolving of the locators tried for one action, which share one look at the live screen when the engine does not
     /// locate. The function it returns lists every node a locator matches; tests count the tries through it.
     /// </summary>
@@ -228,7 +234,18 @@ internal sealed class SessionTestLines(TestLineOptions options)
             ToModelOutput = tool.ToModelOutput,
             Execute = async (args, token) =>
             {
-                var plan = await PlanAsync(name, args, token).ConfigureAwait(false);
+                // Read before the action: it ran on the tab shown then, which a `switch_tab` leaves.
+                var tab = _options.Tab?.Invoke();
+                var planned = await PlanAsync(name, args, token).ConfigureAwait(false);
+                // A test's `Screen` and `App` stay on the first tab, so a line for an action on another would run on the wrong one.
+                var plan =
+                    planned is { Line: not null } && tab is > 1
+                        ? LinePlan.None(
+                            "it ran on tab "
+                                + tab.Value.ToString(CultureInfo.InvariantCulture)
+                                + ", and a test's screen and app stay on the first tab; take that tab from context.screens() and call it on that screen"
+                        )
+                        : planned;
                 token.ThrowIfCancellationRequested();
                 var output = await execute(args, token).ConfigureAwait(false);
                 return output is string text ? Annotate(name, text, plan) : output;
@@ -514,9 +531,13 @@ internal sealed class SessionTestLines(TestLineOptions options)
                         + " with the engine fixture's viewport call"
                 );
             case "switch_tab":
-                return LinePlan.None("show tab " + Side(args, "tab") + " with the engine fixture's tab call");
+                return LinePlan.None(
+                    "a test's screen stays on the first tab; take tab "
+                        + Side(args, "tab")
+                        + " from context.screens() and act on that screen"
+                );
             case "close_tab":
-                return LinePlan.None("close tab " + Side(args, "tab") + " with the engine fixture's tab call");
+                return LinePlan.None("take tab " + Side(args, "tab") + " from context.screens() and close() it");
             case "tap_at":
             case "hover_at":
                 return await PointVerbAsync(name, args, token).ConfigureAwait(false);
