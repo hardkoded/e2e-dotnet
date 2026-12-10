@@ -504,7 +504,7 @@ public sealed partial class WebEngine
         internal AttemptTab? ShownTab()
         {
             var page = _page;
-            return page is null ? null : _tabs.Open.FirstOrDefault(tab => ReferenceEquals(tab.Page, page));
+            return page is null ? null : _tabs.Find(page);
         }
 
         /// <summary>Shows one open tab: every read and action from now on is on its page.</summary>
@@ -1075,6 +1075,7 @@ public sealed partial class WebEngine
         /// <summary>Makes <paramref name="tab"/> the session's page. Each tab keeps its references; a read in flight that named no screen fails its own check (upstream's <c>publish</c>).</summary>
         private void Publish(AttemptTab tab)
         {
+            _shownEpoch = new object();
             tab.ShownAt = Interlocked.Increment(ref _shownCount);
             _target = tab.Target ?? _target;
             _page = tab.Page;

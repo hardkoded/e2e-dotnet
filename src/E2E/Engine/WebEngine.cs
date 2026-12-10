@@ -1947,6 +1947,9 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         private Exception? _failure;
         private bool _firstPage = true;
         private bool _disposed;
+
+        // Replaced each time another tab is shown, so a call that named none can tell its tab was left.
+        private volatile object _shownEpoch = new();
         private object _generation = new();
 
         public WebSession(
@@ -3901,7 +3904,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 _ = request.Frame;
                 return true;
             }
-            catch (PlaywrightException)
+            catch (Exception)
             {
                 return false;
             }
@@ -4396,7 +4399,8 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 if (context.Screen is not null)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    await ReadyTargetAsync(context.Screen).ConfigureAwait(false);
+                    await ReadyTargetAsync(context.Screen, false, context.Timeout, "setViewport", cancellationToken)
+                        .ConfigureAwait(false);
                 }
             });
 
@@ -5428,11 +5432,22 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             }
 
             var token = Token();
+            var shown = _shownEpoch;
             return () =>
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 budget.ThrowIfExpired();
                 Check(token);
+
+                // A call that names no tab belongs to the one shown when it began: input must not follow another tab's showing.
+                if (!ReferenceEquals(_shownEpoch, shown))
+                {
+                    throw new EngineException(
+                        EngineErrorCodes.NodeStale,
+                        "the tab changed while reading the screen",
+                        retryable: true
+                    );
+                }
             };
         }
 

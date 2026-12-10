@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Globalization;
+using Microsoft.Playwright;
 
 namespace E2E.Engine;
 
@@ -144,6 +145,15 @@ internal sealed class TabSet
             }
 
             return tab;
+        }
+    }
+
+    /// <summary>The tab whose page is <paramref name="page"/>, if it is one of the attempt's.</summary>
+    public AttemptTab? Find(IPage page)
+    {
+        lock (_gate)
+        {
+            return _list.Find(tab => ReferenceEquals(tab.Page, page));
         }
     }
 

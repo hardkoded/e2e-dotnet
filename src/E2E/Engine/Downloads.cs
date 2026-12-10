@@ -88,28 +88,36 @@ internal static class Downloads
     public static Action OnDownloads(IBrowserContext context, EventHandler<IDownload> listener)
     {
         var watched = new List<IPage>();
+        var stopped = false;
         void Watch(IPage page)
         {
             lock (watched)
             {
-                watched.Add(page);
-            }
+                if (stopped || watched.Contains(page))
+                {
+                    return;
+                }
 
-            page.Download += listener;
+                watched.Add(page);
+                page.Download += listener;
+            }
         }
 
         EventHandler<IPage> opened = (_, page) => Watch(page);
+
+        // Subscribed before the pages are listed, so a page that opens between the two is watched.
+        context.Page += opened;
         foreach (var page in context.Pages)
         {
             Watch(page);
         }
 
-        context.Page += opened;
         return () =>
         {
             context.Page -= opened;
             lock (watched)
             {
+                stopped = true;
                 foreach (var page in watched)
                 {
                     page.Download -= listener;
