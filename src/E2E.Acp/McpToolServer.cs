@@ -92,19 +92,13 @@ internal sealed class McpToolServer : IDisposable
     /// </summary>
     public JsonObject StdioConfig()
     {
-        if (!File.Exists(RelayCommand))
-        {
-            throw new ConfigurationException(
-                "INVALID_CONFIG",
-                $"the agent does not accept MCP servers over HTTP, and the stdio relay {RelayCommand} that the step tools need instead was not found"
-            );
-        }
+        var relay = Relay();
 
         return new JsonObject
         {
             ["name"] = _name,
-            ["command"] = RelayCommand,
-            ["args"] = new JsonArray(),
+            ["command"] = relay.Command,
+            ["args"] = new JsonArray(relay.Args.Select(a => (JsonNode)JsonValue.Create(a)!).ToArray()),
             ["env"] = new JsonArray(new JsonObject { ["name"] = RelayUrlVariable, ["value"] = Url }),
         };
     }
@@ -112,9 +106,45 @@ internal sealed class McpToolServer : IDisposable
     /// <summary>The variable that tells the relay where the worker's tool server is. Upstream's <c>E2E_ACP_MCP_URL</c>.</summary>
     internal const string RelayUrlVariable = "E2E_ACP_MCP_URL";
 
-    /// <summary>The relay's executable, beside this assembly.</summary>
-    private static string RelayCommand =>
-        Path.Combine(AppContext.BaseDirectory, "E2E.Acp.McpStdioRelay" + (OperatingSystem.IsWindows() ? ".exe" : ""));
+    /// <summary>
+    /// How to start the relay: its apphost beside this assembly (a build of this repository), or else <c>dotnet</c> on the relay
+    /// assembly the NuGet package copies to the output.
+    /// </summary>
+    private static (string Command, string[] Args) Relay()
+    {
+        var apphost = Path.Combine(
+            AppContext.BaseDirectory,
+            "E2E.Acp.McpStdioRelay" + (OperatingSystem.IsWindows() ? ".exe" : "")
+        );
+        if (File.Exists(apphost))
+        {
+            return (apphost, []);
+        }
+
+        var assembly = Path.Combine(AppContext.BaseDirectory, "E2E.Acp.McpStdioRelay.dll");
+        if (File.Exists(assembly))
+        {
+            return (DotnetHost(), [assembly]);
+        }
+
+        throw new ConfigurationException(
+            "INVALID_CONFIG",
+            $"the agent does not accept MCP servers over HTTP, and the stdio relay {apphost} that the step tools need instead was not found"
+        );
+    }
+
+    /// <summary>The <c>dotnet</c> host that runs this process, so the relay does not depend on the agent's <c>PATH</c>.</summary>
+    private static string DotnetHost()
+    {
+        var current = Environment.ProcessPath;
+        if (current is not null && Path.GetFileNameWithoutExtension(current) == "dotnet")
+        {
+            return current;
+        }
+
+        var host = Environment.GetEnvironmentVariable("DOTNET_HOST_PATH");
+        return string.IsNullOrEmpty(host) ? "dotnet" : host;
+    }
 
     /// <summary>Starts the tool server on an ephemeral 127.0.0.1 port. Upstream's <c>serveTools</c>.</summary>
     public static McpToolServer Start(IReadOnlyList<ServedTool> tools, string name = "e2e_step")

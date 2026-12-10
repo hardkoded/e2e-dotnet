@@ -1,0 +1,11 @@
+<Project>
+  <!-- Copies the stdio relay beside the consumer's output, where McpToolServer looks for it. -->
+  <ItemGroup>
+    <Content
+      Include="$(MSBuildThisFileDirectory)relay/*"
+      Link="%(Filename)%(Extension)"
+      CopyToOutputDirectory="PreserveNewest"
+      Visible="false"
+    />
+  </ItemGroup>
+</Project>
