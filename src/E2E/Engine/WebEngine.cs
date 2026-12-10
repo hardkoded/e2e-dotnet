@@ -457,6 +457,12 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
     /// <summary>The engine opens a <c>file:</c> app.url, in a browser it launches itself; see <see cref="ValidateFileApp"/>. Upstream's <c>fileApps: true</c>.</summary>
     bool IEngine.FileApps => true;
 
+    /// <inheritdoc />
+    bool IEngine.AddressesScreens => true;
+
+    /// <inheritdoc />
+    bool IEngine.OpensScreens => true;
+
     // Playwright captures the whole page, and masks secure fields outside the viewport too.
     bool IEngine.FullPageScreenshots => true;
 
@@ -1416,6 +1422,17 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             ? new LiveSurface(() => web.LivePage, () => web.LiveContext, web.ArtifactPath)
             : null;
 
+    /// <summary>The page members of a web session (<c>goto</c>, <c>url</c>, <c>evaluate</c> on the tab a call names); null for any other session.</summary>
+    internal static IPageMembers? PageMembersOf(IEngineSession session) =>
+        EngineSession.Unwrap(session) as IPageMembers;
+
+    /// <summary>The tabs of a web session (upstream's <c>AttemptSession.tabs</c>), for tests.</summary>
+    internal static TabSet TabsOf(IEngineSession session) => ((WebSession)EngineSession.Unwrap(session)).TabSet;
+
+    /// <summary>Settles once every tab change queued on a web session has finished (upstream's <c>AttemptSession.tabsSettled</c>); for tests.</summary>
+    internal static Task TabsSettledAsync(IEngineSession session) =>
+        ((WebSession)EngineSession.Unwrap(session)).TabsSettledAsync();
+
     /// <summary>The ref registry of a web session, for tests that wrap its lookup (upstream's <c>RefRegistry.prototype.lookup</c> spy).</summary>
     internal static RefRegistry RefsOf(IEngineSession session) => ((WebSession)EngineSession.Unwrap(session)).Refs;
 
@@ -1852,7 +1869,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             .ConfigureAwait(false);
     }
 
-    private sealed partial class WebSession : IBrowserSession
+    private sealed partial class WebSession : IBrowserSession, ITabHost, IPageMembers
     {
         private readonly IPlaywright _playwright;
         private readonly TimeSpan _actionTimeout;
@@ -1910,10 +1927,14 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         // The emulation each page got as it appeared, so the attempt's own page is ready before it shows.
         private readonly System.Runtime.CompilerServices.ConditionalWeakTable<IPage, Task> _emulated = new();
 
-        // The refs of the attempt: minted ids, and the generation of observed nodes behind the latest observation.
-        private readonly RefRegistry _refs = new();
+        // The node ids of every tab, so no two tabs give one id.
+        private readonly RefIds _ids = new();
 
-        internal RefRegistry Refs => _refs;
+        // The refs of a call before any tab is open: nothing is ever minted there, but a lookup finds it empty rather than failing.
+        private readonly RefRegistry _noTabRefs;
+
+        /// <summary>The refs of the tab the current call is on: the tab it names, else the tab shown (upstream's <c>TabTarget.refs</c>).</summary>
+        internal RefRegistry Refs => (_scope.Value?.Tab ?? ShownTab())?.Refs ?? _noTabRefs;
 
         // Keyed by the ref id a locate returned; an observed node never has an entry, as ids are minted from one counter.
         private readonly StrictRefs _strict = new();
@@ -1926,9 +1947,11 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         private TargetIdentity? _target;
         private Task? _recovery;
         private Exception? _failure;
-        private bool _observed = true;
         private bool _firstPage = true;
         private bool _disposed;
+
+        // Replaced each time another tab is shown, so a call that named none can tell its tab was left.
+        private volatile object _shownEpoch = new();
         private object _generation = new();
 
         public WebSession(
@@ -1946,6 +1969,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         )
         {
             _lease = lease;
+            _noTabRefs = new RefRegistry(_ids);
             _dialogs = new DialogRouter(_latch);
             _playwright = playwright;
             _documentSetup = documentSetup;
@@ -1969,11 +1993,9 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             get
             {
                 ThrowPending();
-                return _page
-                    ?? throw new EngineException(
-                        EngineErrorCodes.InvalidState,
-                        "no app page is open; call app.open() first"
-                    );
+                return _scope.Value?.Page
+                    ?? _page
+                    ?? throw new EngineException(EngineErrorCodes.InvalidState, TabSet.NoPageOpen);
             }
         }
 
@@ -1990,52 +2012,66 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
 
         // The operation's timeout bounds the navigation (upstream's open(url, operation)); a context with none leaves the action timeout.
         public Task OpenAsync(string url, OperationContext operation, CancellationToken cancellationToken) =>
-            ActedAsync(cancellationToken, () => GuardAsync("navigation", cancellationToken, async () =>
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    try
-                    {
-                        await NavigatingAsync(async () =>
+            OnTabAsync(
+                operation,
+                () => ActedAsync(cancellationToken, () => GuardAsync("navigation", cancellationToken, async () =>
+                        {
+                            cancellationToken.ThrowIfCancellationRequested();
+                            try
                             {
-                                await EnsurePageAsync().ConfigureAwait(false);
+                                await NavigatingAsync(async () =>
+                                    {
+                                        await EnsurePageAsync().ConfigureAwait(false);
 
-                                // The budget is the navigation's: opening the first page does not spend it.
-                                var budget = Budget("navigate to " + url, cancellationToken, operation.Timeout);
-                                await budget
-                                    .WithinAsync(
-                                        Page.GotoAsync(
-                                            url,
-                                            new PageGotoOptions
-                                            {
-                                                WaitUntil = WaitUntilState.Load,
-                                                Timeout = budget.PlaywrightTimeout,
-                                            }
-                                        )
-                                    )
+                                        // The budget is the navigation's: opening the first page does not spend it.
+                                        var budget = Budget("navigate to " + url, cancellationToken, operation.Timeout);
+                                        await budget
+                                            .WithinAsync(
+                                                Page.GotoAsync(
+                                                    url,
+                                                    new PageGotoOptions
+                                                    {
+                                                        WaitUntil = WaitUntilState.Load,
+                                                        Timeout = budget.PlaywrightTimeout,
+                                                    }
+                                                )
+                                            )
+                                            .ConfigureAwait(false);
+                                    })
                                     .ConfigureAwait(false);
-                            })
-                            .ConfigureAwait(false);
-                    }
-                    catch (OperationCanceledException ex) when (cancellationToken.IsCancellationRequested)
-                    {
-                        throw new EngineException(
-                            EngineErrorCodes.Cancelled,
-                            "navigate to " + url + " cancelled",
-                            retryable: false,
-                            ex
-                        );
-                    }
-                    catch (Exception ex) when (WebErrors.IsPlaywright(ex))
-                    {
-                        throw WebErrors.Translate(ex, "navigate to " + url);
-                    }
-                }));
+                            }
+                            catch (OperationCanceledException ex) when (cancellationToken.IsCancellationRequested)
+                            {
+                                throw new EngineException(
+                                    EngineErrorCodes.Cancelled,
+                                    "navigate to " + url + " cancelled",
+                                    retryable: false,
+                                    ex
+                                );
+                            }
+                            catch (Exception ex) when (WebErrors.IsPlaywright(ex))
+                            {
+                                throw WebErrors.Translate(ex, "navigate to " + url);
+                            }
+                        })),
+                openPage: true,
+                cancellationToken: cancellationToken
+            );
 
         public Task<Observation> ObserveAsync(CancellationToken cancellationToken) =>
             ObserveAsync(null, _actionTimeout, cancellationToken);
 
         public Task<Observation> ObserveAsync(TimeSpan timeout, CancellationToken cancellationToken) =>
             ObserveAsync(null, timeout, cancellationToken);
+
+        public Task<Observation> ObserveAsync(OperationContext context, CancellationToken cancellationToken) =>
+            ObserveAsync(null, context.Timeout ?? _actionTimeout, context, cancellationToken);
+
+        public Task<Observation> ObserveAsync(
+            TimeSpan timeout,
+            OperationContext context,
+            CancellationToken cancellationToken
+        ) => ObserveAsync(null, timeout, context, cancellationToken);
 
         // The least a locate's read is given, so the last poll of a wait at its deadline still reads the page and the wait fails on what it saw.
         private static readonly TimeSpan MinLocateRead = TimeSpan.FromMilliseconds(500);
@@ -2052,25 +2088,35 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             ObserveOptions? options,
             TimeSpan timeout,
             CancellationToken cancellationToken
-        ) => GuardAsync("observe", cancellationToken, async () =>
-            {
-                var budget = Budget("observe", cancellationToken, timeout);
-                return await ObserveInTurnAsync(budget, () =>
-                        ReadingTabAsync(() => CaptureObservationAsync(options, budget), cancellationToken)
-                    )
-                    .ConfigureAwait(false);
-            });
+        ) => ObserveAsync(options, timeout, OperationContext.Test, cancellationToken);
+
+        /// <summary><see cref="ObserveAsync(ObserveOptions?, TimeSpan, CancellationToken)"/> of the tab <paramref name="context"/> names (<see cref="OperationContext.Screen"/>), else the one shown.</summary>
+        public Task<Observation> ObserveAsync(
+            ObserveOptions? options,
+            TimeSpan timeout,
+            OperationContext context,
+            CancellationToken cancellationToken
+        ) => OnTabAsync(context, () => GuardAsync("observe", cancellationToken, async () =>
+                    {
+                        var budget = Budget("observe", cancellationToken, timeout);
+                        return await Scoped
+                            .ObserveInTurnAsync(budget, () =>
+                                ReadingTabAsync(() => CaptureObservationAsync(options, budget), cancellationToken)
+                            )
+                            .ConfigureAwait(false);
+                    }), cancellationToken: cancellationToken);
 
         /// <summary>
         /// One observation transaction: semantic capture, masked pixels, and staged refs (upstream's <c>captureObservation</c> in
         /// <c>observation-capture.ts</c>, published as <c>captureInTurn</c> in <c>surface.ts</c> does). A screen whose semantic read timed
         /// out is answered with fresh masked pixels alone when <see cref="ObserveOptions.PixelFallback"/> allows it. Callers hold their turn
-        /// (<see cref="ObserveInTurnAsync"/>).
+        /// (<see cref="TabTarget.ObserveInTurnAsync{T}"/>).
         /// </summary>
         private async Task<Observation> CaptureObservationAsync(ObserveOptions? options, OperationBudget budget)
         {
             var page = Page;
-            var capture = _refs.BeginCapture();
+            var refs = Refs;
+            var capture = refs.BeginCapture();
             var walk = new FrameWalk { Site = Site };
             try
             {
@@ -2140,7 +2186,11 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 }
 
                 // A page replaced while the capture ran owns none of the refs it read (upstream's `requirePage() !== page` in `captureInTurn`).
-                if (!ReferenceEquals(_page, page))
+                if (_scope.Value is { } scoped)
+                {
+                    scoped.Check();
+                }
+                else if (!ReferenceEquals(_page, page))
                 {
                     throw new EngineException(
                         EngineErrorCodes.NodeStale,
@@ -2149,8 +2199,8 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     );
                 }
 
-                _refs.Publish(capture, new CapturedObservation(observation, walk.Generation));
-                _observed = true;
+                refs.Publish(capture, new CapturedObservation(observation, walk.Generation));
+                Scoped.Observed();
                 return observation;
             }
             catch (Exception ex) when (WebErrors.IsPlaywright(ex))
@@ -2183,36 +2233,6 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             }
         }
 
-        // Settles when the latest observation in line has finished; never faults.
-        private Task _observing = Task.CompletedTask;
-        private readonly object _observingLock = new();
-
-        /// <summary>
-        /// Runs one observation after every earlier one has finished, so each publishes its refs in turn instead of the later one
-        /// superseding a capture still in flight (upstream's <c>observeInTurn</c> in <c>attempt-session.ts</c>). Time spent waiting comes
-        /// out of the operation's budget, which was started before the wait.
-        /// </summary>
-        private async Task<T> ObserveInTurnAsync<T>(OperationBudget budget, Func<Task<T>> capture)
-        {
-            var mine = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            Task before;
-            lock (_observingLock)
-            {
-                before = _observing;
-                _observing = Task.WhenAll(before, mine.Task);
-            }
-
-            try
-            {
-                await budget.WithinAsync(before).ConfigureAwait(false);
-                return await capture().ConfigureAwait(false);
-            }
-            finally
-            {
-                mine.SetResult();
-            }
-        }
-
         /// <summary>
         /// Resolves a locator against the page as it is now, in the engine: it projects the expression onto a Playwright locator over the
         /// selector engines (<see cref="WebLocators.ProjectExpression"/>) and reads every match, fully, in one in-page round trip (upstream's
@@ -2224,7 +2244,26 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         /// shown matches. <paramref name="timeout"/> is the budget left for the wait: the read runs under it, or under the action timeout
         /// when that is shorter.
         /// </summary>
-        public async Task<IReadOnlyList<SemanticNode>> LocateAsync(
+        public Task<IReadOnlyList<SemanticNode>> LocateAsync(
+            LocatorExpression expression,
+            TimeSpan timeout,
+            CancellationToken cancellationToken
+        ) => LocateAsync(expression, timeout, OperationContext.Test, cancellationToken);
+
+        /// <summary><see cref="LocateAsync(LocatorExpression, TimeSpan, CancellationToken)"/> on the tab <paramref name="context"/> names (<see cref="OperationContext.Screen"/>), else the one shown.</summary>
+        public Task<IReadOnlyList<SemanticNode>> LocateAsync(
+            LocatorExpression expression,
+            TimeSpan timeout,
+            OperationContext context,
+            CancellationToken cancellationToken
+        ) =>
+            OnTabAsync(
+                context,
+                () => LocateOnTabAsync(expression, timeout, cancellationToken),
+                cancellationToken: cancellationToken
+            );
+
+        private async Task<IReadOnlyList<SemanticNode>> LocateOnTabAsync(
             LocatorExpression expression,
             TimeSpan timeout,
             CancellationToken cancellationToken
@@ -2250,7 +2289,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             }
         }
 
-        /// <summary>The body of <see cref="LocateAsync"/>, inside its guard (upstream's <c>locateNow</c>).</summary>
+        /// <summary>The body of <see cref="LocateAsync(LocatorExpression, TimeSpan, CancellationToken)"/>, inside its guard (upstream's <c>locateNow</c>).</summary>
         private async Task<IReadOnlyList<SemanticNode>> LocateNowAsync(
             LocatorExpression expression,
             TimeSpan timeout,
@@ -2390,7 +2429,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     ActionTarget target = handles is not null
                         ? new ElementTarget(handles[index])
                         : new LocatorTarget(reads.Count == 1 ? projected.Locator : projected.Locator.Nth(index));
-                    var id = _refs.StoreLocated(target);
+                    var id = Refs.StoreLocated(target);
                     reads[index].Ref = id;
                     var stored = ToNode(reads[index], _testIdAttribute, located: true);
                     if (handles is null && reads.Count == 1)
@@ -2565,6 +2604,18 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             IReadOnlyList<string> properties,
             OperationContext context,
             CancellationToken cancellationToken
+        ) =>
+            OnTabAsync(
+                context,
+                () => ReadStyleOnTabAsync(node, properties, context, cancellationToken),
+                cancellationToken: cancellationToken
+            );
+
+        private Task<IReadOnlyDictionary<string, string>> ReadStyleOnTabAsync(
+            SemanticNode node,
+            IReadOnlyList<string> properties,
+            OperationContext context,
+            CancellationToken cancellationToken
         )
         {
             ArgumentNullException.ThrowIfNull(node);
@@ -2582,7 +2633,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             return GuardAsync("read computed style", cancellationToken, async () =>
             {
                 var budget = Budget("readstyle", cancellationToken, context.Timeout);
-                var lookup = _refs.LookupObservedPinnedAsync(node.Ref.Id);
+                var lookup = Refs.LookupObservedPinnedAsync(node.Ref.Id);
                 IElementHandle element;
                 IDisposable pin;
                 try
@@ -2645,6 +2696,17 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             SemanticNode node,
             OperationContext context,
             CancellationToken cancellationToken
+        ) =>
+            OnTabAsync(
+                context,
+                () => ViewportIntersectionOnTabAsync(node, context, cancellationToken),
+                cancellationToken: cancellationToken
+            );
+
+        private Task<ViewportIntersection> ViewportIntersectionOnTabAsync(
+            SemanticNode node,
+            OperationContext context,
+            CancellationToken cancellationToken
         )
         {
             ArgumentNullException.ThrowIfNull(node);
@@ -2653,7 +2715,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     async () =>
                     {
                         var budget = Budget("viewportintersection", cancellationToken, context.Timeout);
-                        var lookup = _refs.LookupPinnedAsync(node.Ref.Id);
+                        var lookup = Refs.LookupPinnedAsync(node.Ref.Id);
                         ActionTarget target;
                         IDisposable pin;
                         try
@@ -2756,6 +2818,18 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             LocatorAction action,
             OperationContext context,
             CancellationToken cancellationToken
+        ) =>
+            OnTabAsync(
+                context,
+                () => PerformOnTabAsync(node, action, context, cancellationToken),
+                cancellationToken: cancellationToken
+            );
+
+        private Task PerformOnTabAsync(
+            SemanticNode node,
+            LocatorAction action,
+            OperationContext context,
+            CancellationToken cancellationToken
         ) => ActedAsync(cancellationToken, () => GuardAsync("perform", cancellationToken, async () =>
                 {
                     ArgumentNullException.ThrowIfNull(context);
@@ -2830,7 +2904,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         /// </summary>
         private async Task ScrollNodeToAsync(SemanticNode node, LocatorAction.ScrollTo action, OperationBudget budget)
         {
-            var lookup = _refs.LookupPinnedAsync(node.Ref.Id);
+            var lookup = Refs.LookupPinnedAsync(node.Ref.Id);
             try
             {
                 var (target, pin) = await budget.WithinAsync(lookup).ConfigureAwait(false);
@@ -2857,7 +2931,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             OperationBudget budget
         )
         {
-            var lookup = _refs.LookupPinnedAsync(node.Id);
+            var lookup = Refs.LookupPinnedAsync(node.Id);
             try
             {
                 var (target, pin) = await budget.WithinAsync(lookup).ConfigureAwait(false);
@@ -2975,6 +3049,18 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
 
         /// <summary><see cref="PerformAtAsync(Point, PointerAction, CancellationToken)"/> within <paramref name="context"/>'s timeout (upstream's <c>performAt(point, action, operation)</c>).</summary>
         public Task PerformAtAsync(
+            Point point,
+            PointerAction action,
+            OperationContext context,
+            CancellationToken cancellationToken
+        ) =>
+            OnTabAsync(
+                context,
+                () => PerformAtOnTabAsync(point, action, context, cancellationToken),
+                cancellationToken: cancellationToken
+            );
+
+        private Task PerformAtOnTabAsync(
             Point point,
             PointerAction action,
             OperationContext context,
@@ -3160,6 +3246,13 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
 
         /// <summary><see cref="PressAsync(string, CancellationToken)"/> within <paramref name="context"/>'s timeout: upstream's <c>keyboard.press</c>.</summary>
         public Task PressAsync(string key, OperationContext context, CancellationToken cancellationToken) =>
+            OnTabAsync(
+                context,
+                () => PressOnTabAsync(key, context, cancellationToken),
+                cancellationToken: cancellationToken
+            );
+
+        private Task PressOnTabAsync(string key, OperationContext context, CancellationToken cancellationToken) =>
             ActedAsync(cancellationToken, () => GuardAsync("keyboard.press", cancellationToken, () =>
                 {
                     RequireObservation();
@@ -3177,6 +3270,18 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
 
         /// <summary><see cref="TypeTextAsync(string, bool, CancellationToken)"/> within <paramref name="context"/>'s timeout: upstream's <c>keyboard.type</c>.</summary>
         public Task TypeTextAsync(
+            string text,
+            bool replace,
+            OperationContext context,
+            CancellationToken cancellationToken
+        ) =>
+            OnTabAsync(
+                context,
+                () => TypeTextOnTabAsync(text, replace, context, cancellationToken),
+                cancellationToken: cancellationToken
+            );
+
+        private Task TypeTextOnTabAsync(
             string text,
             bool replace,
             OperationContext context,
@@ -3270,6 +3375,9 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
 
         // The context's timeout bounds the navigation (upstream's back(operation)); a context with none leaves the action timeout.
         public Task BackAsync(OperationContext context, CancellationToken cancellationToken) =>
+            OnTabAsync(context, () => BackOnTabAsync(context, cancellationToken), cancellationToken: cancellationToken);
+
+        private Task BackOnTabAsync(OperationContext context, CancellationToken cancellationToken) =>
             ActedAsync(cancellationToken, () => GuardAsync("back", cancellationToken, async () =>
                 {
                     try
@@ -3330,6 +3438,28 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             });
 
         public Task GotoAsync(
+            string url,
+            GotoWaitUntil waitUntil,
+            TimeSpan timeout,
+            CancellationToken cancellationToken
+        ) => GotoAsync(url, waitUntil, timeout, OperationContext.Test, cancellationToken);
+
+        /// <summary><see cref="GotoAsync(string, GotoWaitUntil, TimeSpan, CancellationToken)"/> of the tab <paramref name="context"/> names (<see cref="OperationContext.Screen"/>), else the one shown (upstream's <c>goto</c> of <c>page-members.ts</c>).</summary>
+        public Task GotoAsync(
+            string url,
+            GotoWaitUntil waitUntil,
+            TimeSpan timeout,
+            OperationContext context,
+            CancellationToken cancellationToken
+        ) =>
+            OnTabAsync(
+                context,
+                () => GotoOnTabAsync(url, waitUntil, timeout, cancellationToken),
+                openPage: true,
+                cancellationToken: cancellationToken
+            );
+
+        private Task GotoOnTabAsync(
             string url,
             GotoWaitUntil waitUntil,
             TimeSpan timeout,
@@ -3556,6 +3686,13 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         }
 
         public Task<string> GetUrlAsync(CancellationToken cancellationToken) =>
+            GetUrlAsync(OperationContext.Test, cancellationToken);
+
+        /// <summary><see cref="GetUrlAsync(CancellationToken)"/> of the tab <paramref name="context"/> names (<see cref="OperationContext.Screen"/>), else the one shown (upstream's <c>url</c> of <c>page-members.ts</c>).</summary>
+        public Task<string> GetUrlAsync(OperationContext context, CancellationToken cancellationToken) =>
+            OnTabAsync(context, () => GetUrlOnTabAsync(cancellationToken), cancellationToken: cancellationToken);
+
+        private Task<string> GetUrlOnTabAsync(CancellationToken cancellationToken) =>
             GuardAsync("url", cancellationToken, () =>
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -3569,6 +3706,27 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             });
 
         public Task<System.Text.Json.JsonElement?> EvaluateAsync(
+            string expression,
+            object? arg,
+            bool hasArg,
+            CancellationToken cancellationToken
+        ) => EvaluateAsync(expression, arg, hasArg, OperationContext.Test, cancellationToken);
+
+        /// <summary><see cref="EvaluateAsync(string, object?, bool, CancellationToken)"/> on the tab <paramref name="context"/> names (<see cref="OperationContext.Screen"/>), else the one shown (upstream's <c>evaluate</c> of <c>page-members.ts</c>).</summary>
+        public Task<System.Text.Json.JsonElement?> EvaluateAsync(
+            string expression,
+            object? arg,
+            bool hasArg,
+            OperationContext context,
+            CancellationToken cancellationToken
+        ) =>
+            OnTabAsync(
+                context,
+                () => EvaluateOnTabAsync(expression, arg, hasArg, cancellationToken),
+                cancellationToken: cancellationToken
+            );
+
+        private Task<System.Text.Json.JsonElement?> EvaluateOnTabAsync(
             string expression,
             object? arg,
             bool hasArg,
@@ -3646,26 +3804,18 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     // Before the first page exists, the wait listens on the context, which needs no page and
                     // starts listening in this call, so a navigation started right after it cannot get ahead.
                     var viewed = new Dictionary<IResponse, BrowserResponse>(ReferenceEqualityComparer.Instance);
-                    var context = _page is { IsClosed: false } ? null! : RequireContext();
-                    var response = await (
-                        _page is { IsClosed: false } page
-                            ? WaitForNetworkAsync<IResponse>(
-                                "Response",
-                                listener => page.Response += listener,
-                                listener => page.Response -= listener,
-                                candidate => matches(ViewOf(candidate)),
-                                timeout,
-                                cancellationToken
-                            )
-                            : WaitForNetworkAsync<IResponse>(
-                                "Response",
-                                listener => context.Response += listener,
-                                listener => context.Response -= listener,
-                                candidate => matches(ViewOf(candidate)),
-                                timeout,
-                                cancellationToken
-                            )
-                    ).ConfigureAwait(false);
+                    // The context, so the wait hears every tab, the ones the app opens in the background too, from before the first page exists.
+                    var context = RequireContext();
+                    var response = await WaitForNetworkAsync<IResponse>(
+                            "Response",
+                            listener => context.Response += listener,
+                            listener => context.Response -= listener,
+                            async candidate =>
+                                OfPage(candidate.Request) && await matches(ViewOf(candidate)).ConfigureAwait(false),
+                            timeout,
+                            cancellationToken
+                        )
+                        .ConfigureAwait(false);
 
                     // Started now, while the browser still holds the body, and awaited
                     // only by the caller's body read on a budget of its own: the timeout
@@ -3706,26 +3856,17 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 try
                 {
                     var viewed = new Dictionary<IRequest, WebRequest>(ReferenceEqualityComparer.Instance);
-                    var context = _page is { IsClosed: false } ? null! : RequireContext();
-                    var request = await (
-                        _page is { IsClosed: false } page
-                            ? WaitForNetworkAsync<IRequest>(
-                                "Request",
-                                listener => page.Request += listener,
-                                listener => page.Request -= listener,
-                                candidate => matches(ViewOf(candidate)),
-                                timeout,
-                                cancellationToken
-                            )
-                            : WaitForNetworkAsync<IRequest>(
-                                "Request",
-                                listener => context.Request += listener,
-                                listener => context.Request -= listener,
-                                candidate => matches(ViewOf(candidate)),
-                                timeout,
-                                cancellationToken
-                            )
-                    ).ConfigureAwait(false);
+                    var context = RequireContext();
+                    var request = await WaitForNetworkAsync<IRequest>(
+                            "Request",
+                            listener => context.Request += listener,
+                            listener => context.Request -= listener,
+                            async candidate =>
+                                OfPage(candidate) && await matches(ViewOf(candidate)).ConfigureAwait(false),
+                            timeout,
+                            cancellationToken
+                        )
+                        .ConfigureAwait(false);
                     return ViewOf(request);
 
                     WebRequest ViewOf(IRequest candidate)
@@ -3747,6 +3888,29 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     throw WebErrors.Translate(ex, "waitForRequest");
                 }
             });
+
+        /// <summary>
+        /// Whether a request is the page's own, not a service worker's fetch for it: the page's request, and the response the worker answered
+        /// it with, are what a wait names. .NET-only probe: Playwright .NET has no <c>request.serviceWorker()</c>, but a worker's request has no
+        /// frame, which a navigation request without one (a popup's first, whose frame is not reported yet) is not.
+        /// </summary>
+        private static bool OfPage(IRequest request)
+        {
+            if (request.IsNavigationRequest)
+            {
+                return true;
+            }
+
+            try
+            {
+                _ = request.Frame;
+                return true;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
 
         /// <summary>The <see cref="WebRequest"/> over a Playwright request: one reading for route handlers and <c>WaitForRequestAsync</c>, so the two cannot drift (upstream's <c>webRequest</c>).</summary>
         internal static WebRequest RequestView(IRequest request) =>
@@ -3962,7 +4126,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             long? triggerMs = null;
             var closed = false;
             var finished = false;
-            IPage? page = null;
+            Action? stopListening = null;
             EventHandler<IDownload>? onDownload = null;
 
             int StartedCount()
@@ -4005,12 +4169,11 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 if (remote is not null)
                 {
                     await budget
-                        .WithinAsync(Downloads.SaveDownloadsToAsync(Page, remote.Dir, scope.Token))
+                        .WithinAsync(Downloads.SaveDownloadsToAsync(RequireContext(), remote.Dir, scope.Token))
                         .ConfigureAwait(false);
                 }
 
                 budget.ThrowIfExpired();
-                page = Page;
                 onDownload = (_, download) =>
                 {
                     lock (started)
@@ -4027,7 +4190,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                         }
                     }
                 };
-                page.Download += onDownload;
+                stopListening = Downloads.OnDownloads(RequireContext(), onDownload);
                 var running = RunTriggerAsync();
 
                 // A trigger abandoned at the deadline that fails later is already reported as the timeout.
@@ -4092,10 +4255,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 }
                 finally
                 {
-                    if (page is not null && onDownload is not null)
-                    {
-                        page.Download -= onDownload;
-                    }
+                    stopListening?.Invoke();
 
                     if (!finished)
                     {
@@ -4235,6 +4395,14 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 if (_page is not null)
                 {
                     await budget.WithinAsync(_page.SetViewportSizeAsync(width, height)).ConfigureAwait(false);
+                }
+
+                // The size is the attempt's: a tab in the background is sized now when a call names it, and the others when shown or named.
+                if (context.Screen is not null)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    await ReadyTargetAsync(context.Screen, false, context.Timeout, "setViewport", cancellationToken)
+                        .ConfigureAwait(false);
                 }
             });
 
@@ -4454,7 +4622,26 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             SwipeAsync(direction, null, cancellationToken);
 
         public Task SwipeAsync(ScrollDirection direction, Momentum? momentum, CancellationToken cancellationToken) =>
-            ActedAsync(cancellationToken, () => GuardAsync("scroll", cancellationToken, async () =>
+            SwipeAsync(direction, momentum, OperationContext.Test, cancellationToken);
+
+        /// <summary><see cref="SwipeAsync(ScrollDirection, Momentum?, CancellationToken)"/> on the tab <paramref name="context"/> names (<see cref="OperationContext.Screen"/>), else the one shown.</summary>
+        public Task SwipeAsync(
+            ScrollDirection direction,
+            Momentum? momentum,
+            OperationContext context,
+            CancellationToken cancellationToken
+        ) =>
+            OnTabAsync(
+                context,
+                () => SwipeOnTabAsync(direction, momentum, cancellationToken),
+                cancellationToken: cancellationToken
+            );
+
+        private Task SwipeOnTabAsync(
+            ScrollDirection direction,
+            Momentum? momentum,
+            CancellationToken cancellationToken
+        ) => ActedAsync(cancellationToken, () => GuardAsync("scroll", cancellationToken, async () =>
                 {
                     RequireObservation();
                     var budget = Budget("scroll", cancellationToken);
@@ -4478,7 +4665,17 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         /// the viewport's center, to the edge (<see cref="WebScrollTo"/>).
         /// </summary>
         public Task ScrollToAsync(ScrollEdge edge, OperationContext context, CancellationToken cancellationToken) =>
-            ActedAsync(cancellationToken, () => GuardAsync("scrollTo", cancellationToken, async () =>
+            OnTabAsync(
+                context,
+                () => ScrollToOnTabAsync(edge, context, cancellationToken),
+                cancellationToken: cancellationToken
+            );
+
+        private Task ScrollToOnTabAsync(
+            ScrollEdge edge,
+            OperationContext context,
+            CancellationToken cancellationToken
+        ) => ActedAsync(cancellationToken, () => GuardAsync("scrollTo", cancellationToken, async () =>
                 {
                     ArgumentNullException.ThrowIfNull(context);
                     RequireObservation();
@@ -4576,7 +4773,16 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
 
         /// <summary>Upstream's <c>artifacts.screenshot</c> bounded by <paramref name="context"/>'s timeout.</summary>
         public Task<EngineScreenshot> ScreenshotAsync(OperationContext context, CancellationToken cancellationToken) =>
-            GuardAsync("screenshot", cancellationToken, async () =>
+            OnTabAsync(
+                context,
+                () => ScreenshotOnTabAsync(context, cancellationToken),
+                cancellationToken: cancellationToken
+            );
+
+        private Task<EngineScreenshot> ScreenshotOnTabAsync(
+            OperationContext context,
+            CancellationToken cancellationToken
+        ) => GuardAsync("screenshot", cancellationToken, async () =>
             {
                 var budget = Budget("screenshot", cancellationToken, context.Timeout);
                 try
@@ -4653,6 +4859,18 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         ) => ScreenshotArtifactCoreAsync(label, context, options, cancellationToken);
 
         private Task<string> ScreenshotArtifactCoreAsync(
+            string? label,
+            OperationContext context,
+            EngineScreenshotOptions? screenshotOptions,
+            CancellationToken cancellationToken
+        ) =>
+            OnTabAsync(
+                context,
+                () => ScreenshotArtifactOnTabAsync(label, context, screenshotOptions, cancellationToken),
+                cancellationToken: cancellationToken
+            );
+
+        private Task<string> ScreenshotArtifactOnTabAsync(
             string? label,
             OperationContext context,
             EngineScreenshotOptions? screenshotOptions,
@@ -4985,7 +5203,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
 
             // A read the budget abandons keeps minting refs in the page, so the ids it can mint are reserved before it starts: the next
             // read never starts from a number the abandoned one is still handing out.
-            var seed = _refs.ReserveIds(walk.Remaining);
+            var seed = Refs.ReserveIds(walk.Remaining);
 
             WebObservation? dto;
             ElementList? list;
@@ -5008,7 +5226,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             var overrun = dto.Next - (seed + walk.Remaining);
             if (overrun > 0)
             {
-                _refs.ReserveIds(overrun);
+                Refs.ReserveIds(overrun);
             }
 
             if (dto.Href is not { } href)
@@ -5210,12 +5428,28 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         // or into a retired connection (upstream's `AttemptSession.checkpoint`).
         private Action Checkpoint(OperationBudget budget, CancellationToken cancellationToken)
         {
+            if (_scope.Value is { } target)
+            {
+                return target.Checkpoint(budget, cancellationToken);
+            }
+
             var token = Token();
+            var shown = _shownEpoch;
             return () =>
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 budget.ThrowIfExpired();
                 Check(token);
+
+                // A call that names no tab belongs to the one shown when it began: input must not follow another tab's showing.
+                if (!ReferenceEquals(_shownEpoch, shown))
+                {
+                    throw new EngineException(
+                        EngineErrorCodes.NodeStale,
+                        "the tab changed while reading the screen",
+                        retryable: true
+                    );
+                }
             };
         }
 
@@ -5239,7 +5473,17 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         private void Invalidate()
         {
             _generation = new object();
-            _refs.Clear();
+            ClearRefs();
+        }
+
+        // Releases every tab's refs, and a tab's own on its close (upstream's `invalidate`, which clears each tab's registry).
+        private void ClearRefs()
+        {
+            _noTabRefs.Clear();
+            foreach (var tab in _tabs.Open)
+            {
+                tab.Refs.Clear();
+            }
         }
 
         /// <summary>Sends one action to the element, each Playwright call within what is left of the operation's budget.</summary>
@@ -5644,7 +5888,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             }
 
             _page = page;
-            Adopt(page, null, _target).ShownAt = Interlocked.Increment(ref _shownCount);
+            Adopt(page, null, _target, TabOrigin.Attempt).ShownAt = Interlocked.Increment(ref _shownCount);
             return page;
         }
 
@@ -5704,11 +5948,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             AppLog.Install(
                 context,
                 entry => _appLog?.Invoke(entry),
-                new NavigationLog(
-                    line => _navigation?.Invoke(line),
-                    _ => Volatile.Read(ref _ownNavigations) > 0,
-                    OpenPage
-                )
+                new NavigationLog(line => _navigation?.Invoke(line), Navigates, OpenPage)
             );
             foreach (var (matches, playwrightHandler, _) in _routes)
             {
@@ -5805,7 +6045,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         /// <summary>Observation-backed input needs evidence captured after a reconnect.</summary>
         private void RequireObservation()
         {
-            if (!_observed)
+            if (CurrentTab() is { Observed: false })
             {
                 throw new EngineException(
                     EngineErrorCodes.NodeStale,
@@ -5832,6 +6072,12 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         internal async Task<T> GuardAsync<T>(string label, CancellationToken cancellationToken, Func<Task<T>> work)
         {
             ThrowPending();
+            if (_request.Value is { } request && request.Take())
+            {
+                var named = work;
+                work = () => RunOnTabAsync(request, named, cancellationToken);
+            }
+
             try
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -5937,7 +6183,11 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             var size = _page?.ViewportSize is { } current
                 ? new ViewportSize { Width = current.Width, Height = current.Height }
                 : _viewport;
-            _observed = false;
+            foreach (var tab in _tabs.Open)
+            {
+                tab.Observed = false;
+            }
+
             Invalidate();
             _strict.Clear();
             try

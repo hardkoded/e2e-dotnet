@@ -5187,6 +5187,114 @@
       "codeSnippet": "catch (AggregateException)\n                        {\n                            // A callback of the client's own registration threw; the caller is leaving either way.\n                        }",
       "message": "Empty catch block swallows exceptions without handling",
       "baselinedAt": "2026-12-10T12:01:31.1147747+00:00"
+    },
+    {
+      "hash": "67c84dae812d17a5",
+      "ruleId": "SW003",
+      "filePath": "src/E2E/Engine/WebEngine.Tabs.cs",
+      "lineNumber": 873,
+      "codeSnippet": "catch (Exception)\n                {\n                    // A page that went away while it was read joins nothing.\n                }",
+      "message": "Empty catch block swallows exceptions without handling",
+      "baselinedAt": "2026-12-10T16:13:48.1241226+00:00"
+    },
+    {
+      "hash": "340c89b8d124deb2",
+      "ruleId": "SW003",
+      "filePath": "src/E2E/Engine/WebEngine.cs",
+      "lineNumber": 2884,
+      "codeSnippet": "catch (Exception ex)\n                        when (WebErrors.IsPlaywright(ex) && WebErrors.DispatchedInput(ex) && TabClosed(shown))\n                    {\n                        // The input went out and its own tab closed: closing was what it did.\n                    }",
+      "message": "Empty catch block swallows exceptions without handling",
+      "baselinedAt": "2026-12-10T16:13:48.1241318+00:00"
+    },
+    {
+      "hash": "a005a30841a2e13b",
+      "ruleId": "SW003",
+      "filePath": "src/E2E/Engine/WebEngine.cs",
+      "lineNumber": 3026,
+      "codeSnippet": "catch (Exception releaseFailure) when (WebErrors.IsPlaywright(releaseFailure)) { }",
+      "message": "Empty catch block swallows exceptions without handling",
+      "baselinedAt": "2026-12-10T16:13:48.1241343+00:00"
+    },
+    {
+      "hash": "b95a525a8fd8faf7",
+      "ruleId": "SW003",
+      "filePath": "src/E2E/Engine/WebEngine.cs",
+      "lineNumber": 3752,
+      "codeSnippet": "catch (PlaywrightException)\n                        {\n                            // Best effort: a page that navigated or closed took the handle with it, and the read's own failure is the one to report.\n                        }",
+      "message": "Empty catch block swallows exceptions without handling",
+      "baselinedAt": "2026-12-10T16:13:48.1241377+00:00"
+    },
+    {
+      "hash": "246dbd7da71fd8b9",
+      "ruleId": "SW003",
+      "filePath": "src/E2E/Engine/WebEngine.cs",
+      "lineNumber": 4290,
+      "codeSnippet": "catch (Exception)\n            {\n                // The download already finished or its page is gone.\n            }",
+      "message": "Empty catch block swallows exceptions without handling",
+      "baselinedAt": "2026-12-10T16:13:48.1241397+00:00"
+    },
+    {
+      "hash": "d3d9f0e71322708a",
+      "ruleId": "SW003",
+      "filePath": "src/E2E/Engine/WebEngine.cs",
+      "lineNumber": 4449,
+      "codeSnippet": "catch (Exception) when (page.IsClosed) { }",
+      "message": "Empty catch block swallows exceptions without handling",
+      "baselinedAt": "2026-12-10T16:13:48.1241429+00:00"
+    },
+    {
+      "hash": "8936590eb0ee8d36",
+      "ruleId": "SW003",
+      "filePath": "src/E2E/Engine/WebEngine.cs",
+      "lineNumber": 4829,
+      "codeSnippet": "catch (Exception ex) when (WebErrors.IsPlaywright(ex))\n                {\n                    // A frame that detaches mid-sweep contributes nothing, which can only push a caller toward withholding the image.\n                }",
+      "message": "Empty catch block swallows exceptions without handling",
+      "baselinedAt": "2026-12-10T16:13:48.1241451+00:00"
+    },
+    {
+      "hash": "e5dc8fc6c8edfb9e",
+      "ruleId": "SW003",
+      "filePath": "src/E2E/Engine/WebEngine.cs",
+      "lineNumber": 5020,
+      "codeSnippet": "catch (System.TimeoutException) { }",
+      "message": "Empty catch block swallows exceptions without handling",
+      "baselinedAt": "2026-12-10T16:13:48.1241482+00:00"
+    },
+    {
+      "hash": "21a75b7a5cbfe4c3",
+      "ruleId": "SW003",
+      "filePath": "src/E2E/Engine/WebEngine.cs",
+      "lineNumber": 5170,
+      "codeSnippet": "catch (PlaywrightException ex) when (ex.GetType().Name == \"TargetClosedException\") { }",
+      "message": "Empty catch block swallows exceptions without handling",
+      "baselinedAt": "2026-12-10T16:13:48.1241505+00:00"
+    },
+    {
+      "hash": "a9e1a194b28cd8ab",
+      "ruleId": "SW003",
+      "filePath": "src/E2E/Engine/WebEngine.cs",
+      "lineNumber": 6489,
+      "codeSnippet": "catch (PlaywrightException)\n            {\n                // The connection is already gone.\n            }",
+      "message": "Empty catch block swallows exceptions without handling",
+      "baselinedAt": "2026-12-10T16:13:48.1241531+00:00"
+    },
+    {
+      "hash": "35367746e3bd96a3",
+      "ruleId": "SW003",
+      "filePath": "src/E2E/Engine/WebEngine.cs",
+      "lineNumber": 6501,
+      "codeSnippet": "catch (PlaywrightException)\n            {\n                // The target or connection is already gone.\n            }",
+      "message": "Empty catch block swallows exceptions without handling",
+      "baselinedAt": "2026-12-10T16:13:48.1241561+00:00"
+    },
+    {
+      "hash": "454c214f9e29582c",
+      "ruleId": "SW003",
+      "filePath": "src/E2E/Engine/WebScreens.cs",
+      "lineNumber": 102,
+      "codeSnippet": "catch (Exception cause)\n                        when (!page.IsClosed\n                            && cause is not System.TimeoutException\n                            && WebErrors.IsNavigationRace(cause)\n                            && !cancellationToken.IsCancellationRequested\n    // ...",
+      "message": "Empty catch block swallows exceptions without handling",
+      "baselinedAt": "2026-12-10T16:13:48.1241671+00:00"
     }
   ]
 }

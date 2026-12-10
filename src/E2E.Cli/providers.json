@@ -1,0 +1,89 @@
+{
+  "providers": [
+    {
+      "id": "vercel",
+      "label": "Vercel AI Gateway",
+      "hint": "one key for every provider; reads AI_GATEWAY_API_KEY",
+      "provider": "gateway",
+      "defaultModel": "openai/gpt-6-luna-fast",
+      "comment": "The Vercel AI Gateway serves the model id and reads AI_GATEWAY_API_KEY, or the OIDC token of a linked Vercel project.",
+      "keys": ["AI_GATEWAY_API_KEY", "VERCEL_OIDC_TOKEN"],
+      "models": "https://ai-gateway.vercel.sh/v1/models"
+    },
+    {
+      "id": "openrouter",
+      "label": "OpenRouter",
+      "hint": "one key for every provider; reads OPENROUTER_API_KEY",
+      "provider": "openrouter",
+      "defaultModel": "openai/gpt-6-luna",
+      "comment": "OpenRouter serves the model id and reads OPENROUTER_API_KEY.",
+      "keys": ["OPENROUTER_API_KEY"],
+      "sendsEmptyKey": true,
+      "models": "https://openrouter.ai/api/v1/models"
+    },
+    {
+      "id": "openai-compatible",
+      "label": "OpenAI-compatible endpoint",
+      "hint": "any /v1 chat endpoint: Ollama, vLLM, LiteLLM, a vendor API",
+      "provider": "openai-compatible",
+      "defaultModel": "gpt-6-luna",
+      "comment": "The endpoint serves the model id over the OpenAI chat API."
+    },
+    {
+      "id": "claude-code",
+      "label": "Claude Code",
+      "hint": "your Claude plan or ANTHROPIC_API_KEY, through the claude sign-in",
+      "comment": "Claude Code runs the agent steps with its own sign-in: run `claude` once, or set ANTHROPIC_API_KEY.",
+      "keys": ["ANTHROPIC_API_KEY"],
+      "executor": "claude-code",
+      "signIn": "claude",
+      "adapter": "@agentclientprotocol/claude-agent-acp"
+    },
+    {
+      "id": "codex",
+      "label": "Codex",
+      "hint": "your ChatGPT plan or OPENAI_API_KEY, through the codex sign-in",
+      "comment": "Codex runs the agent steps with its own sign-in: run `codex login` once, or set OPENAI_API_KEY.",
+      "keys": ["OPENAI_API_KEY", "CODEX_API_KEY"],
+      "executor": "codex",
+      "signIn": "codex login",
+      "adapter": "@agentclientprotocol/codex-acp"
+    },
+    {
+      "id": "chatgpt",
+      "label": "ChatGPT Plus/Pro subscription",
+      "hint": "your ChatGPT plan through the Codex sign-in",
+      "provider": "chatgpt",
+      "defaultModel": "gpt-6-luna",
+      "comment": "Your ChatGPT subscription serves the model; sign in once with `e2e login openai`, `e2e models openai` lists the ids.",
+      "login": "openai"
+    },
+    {
+      "id": "copilot",
+      "label": "GitHub Copilot subscription",
+      "hint": "your Copilot plan: OpenAI, Anthropic, Google, and SpaceXSI models",
+      "provider": "copilot",
+      "defaultModel": "claude-sonnet-5",
+      "comment": "Your GitHub Copilot subscription serves the model; sign in once with `e2e login github-copilot`, `e2e models github-copilot` lists the ids.",
+      "login": "github-copilot"
+    },
+    {
+      "id": "opencode-console",
+      "label": "OpenCode Console",
+      "hint": "the models your OpenCode Console workspace serves",
+      "provider": "opencode-console",
+      "defaultModel": "deepseek-v4.1-flash",
+      "comment": "Your OpenCode Console workspace serves the model; sign in once with `e2e login opencode-console`, `e2e models opencode-console` lists the ids.",
+      "login": "opencode-console"
+    },
+    {
+      "id": "grok",
+      "label": "SuperGrok subscription",
+      "hint": "your SuperGrok or X Premium+ plan",
+      "provider": "grok",
+      "defaultModel": "grok-4",
+      "comment": "Your SuperGrok subscription serves the model; sign in once with `e2e login spacexsi`, `e2e models spacexsi` lists the ids.",
+      "login": "spacexsi"
+    }
+  ]
+}

@@ -38,11 +38,20 @@ internal static class ModelChoice
         CancellationToken cancellationToken
     )
     {
+        // A flag names a provider this release ships; only the question offers the ones added since.
+        var gateways = given.Gateway is not null
+            ? Gateways.All
+            : await OfferedGatewaysAsync(output, handler, cancellationToken).ConfigureAwait(false);
+        if (gateways is null)
+        {
+            return new ModelChoiceResult(null, Cancelled: true);
+        }
+
         var id = given.Gateway
             ?? prompts.Select(
                 "Which model gateway for agent steps?",
                 [
-                    .. Gateways.All.Select(preset => new PromptOption(preset.Id, preset.Label, preset.Hint)),
+                    .. gateways.Select(preset => new PromptOption(preset.Id, preset.Label, preset.Hint)),
                     new PromptOption("none", "None", "deterministic tests only; add a gateway later"),
                 ],
                 DefaultGateway
@@ -52,7 +61,7 @@ internal static class ModelChoice
             return new ModelChoiceResult(null, Cancelled: true);
         }
 
-        var gateway = Gateways.All.FirstOrDefault(preset => preset.Id == id);
+        var gateway = gateways.FirstOrDefault(preset => preset.Id == id);
         if (gateway is null)
         {
             if (id != "none")
@@ -61,7 +70,7 @@ internal static class ModelChoice
                     "Unknown gateway "
                         + id
                         + "; one of "
-                        + string.Join(", ", Gateways.All.Select(preset => preset.Id).Append("none"))
+                        + string.Join(", ", gateways.Select(preset => preset.Id).Append("none"))
                 );
             }
 
@@ -81,7 +90,7 @@ internal static class ModelChoice
                 warn("Ignoring --model: " + gateway.Label + " picks its own model");
             }
 
-            return new ModelChoiceResult(new ScaffoldModel(gateway.Id));
+            return new ModelChoiceResult(new ScaffoldModel(gateway));
         }
 
         string? endpoint = null;
@@ -118,7 +127,28 @@ internal static class ModelChoice
             model = picked.Model;
         }
 
-        return new ModelChoiceResult(new ScaffoldModel(gateway.Id, endpoint, model));
+        return new ModelChoiceResult(new ScaffoldModel(gateway, endpoint, model));
+    }
+
+    /// <summary>
+    /// The providers to ask about, or null for a cancel while the list on <c>main</c> loads, as at any question (upstream's
+    /// <c>offeredGateways</c>; the console line stands in for clack's spinner, whose cancel stops the download).
+    /// </summary>
+    private static async Task<IReadOnlyList<GatewayPreset>?> OfferedGatewaysAsync(
+        TextWriter output,
+        HttpMessageHandler? handler,
+        CancellationToken cancellationToken
+    )
+    {
+        output.WriteLine("Loading providers");
+        try
+        {
+            return await Catalog.LoadGatewaysAsync(handler, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return null;
+        }
     }
 
     /// <summary>

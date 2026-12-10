@@ -101,8 +101,12 @@ Cypress, Detox, Maestro, or TesterArmy suite to e2e one slice at a time.
   retries; `CountAsync` and `IsVisibleAsync` read at once. Never sleep.
 - **Popups and windows:** `Screen` and `App` stay on the first tab or window.
   A popup or a second window is a screen from `Context.Context`
-  (`WaitForScreenAsync`, `ScreensAsync`); the agent and engine fixtures act on
-  the active one (topic `writing-tests`, "Popups and windows").
+  (`WaitForScreenAsync`, `ScreensAsync`, `NewScreenAsync`); each tab keeps its
+  own node references, and a call on a popup runs in the background. The
+  agent, `Browser`, and `Expect.That(Browser)` act on the active tab, and
+  `Browser.WaitForResponseAsync`, `WaitForRequestAsync`, and
+  `WaitForDownloadAsync` hear every tab (topic `writing-tests`, "Popups and
+  windows").
 - **Test shape:** one behavior per test, arrange, act, assert with every check
   last. Bad: add, check, mark done, check. Good: two tests, the second adding
   its todo in its arrange block.

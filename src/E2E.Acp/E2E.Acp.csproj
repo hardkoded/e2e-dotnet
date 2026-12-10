@@ -10,6 +10,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../E2E/E2E.csproj" />
+    <PackageReference Include="JsonSchema.Net" Version="8.0.5" PrivateAssets="compile" />
     <!-- The relay an agent without HTTP MCP starts. Its apphost lands beside this assembly. -->
     <ProjectReference Include="../E2E.Acp.McpStdioRelay/E2E.Acp.McpStdioRelay.csproj" />
     <None Include="README.md" Pack="true" PackagePath="\" />

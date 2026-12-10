@@ -82,8 +82,8 @@ internal sealed partial class DesktopSurface
     /// defaults to <paramref name="whole"/>), after the rest of the window: an observation leaves them out, so what the window shows (its toolbar,
     /// column headers, search field, and the rows on screen) fits the node budget however long the list is. Null, an empty screen, before <c>app.open()</c> and while the running app has no window; a copy of the app the
     /// engine did not launch is never read. A read that fails is no empty screen, which would let a negative assertion pass: an app that quit is
-    /// <c>INVALID_STATE</c>, and windows none of which could be read, or none listed while the screen is locked,
-    /// are a retryable <c>NODE_STALE</c>, so a locator reads again until its deadline.
+    /// <c>INVALID_STATE</c>, a locked screen is <c>ENGINE_FAILURE</c>, and windows none of which could be read are a retryable
+    /// <c>NODE_STALE</c>, so a locator reads again until its deadline.
     /// </summary>
     private async Task<ProjectedScreen?> CaptureAsync(
         DesktopOperation operation,
@@ -240,12 +240,12 @@ internal sealed partial class DesktopSurface
         };
     }
 
-    /// <summary>Throws the retryable <see cref="LockedScreen"/> while the screen is locked. Upstream's <c>unlessLocked</c>.</summary>
+    /// <summary>Throws <see cref="DesktopWindows.LockedScreen"/> while the screen is locked. Upstream's <c>unlessLocked</c>.</summary>
     private void UnlessLocked()
     {
         if (RequireDriver().ScreenLocked() == true)
         {
-            throw LockedScreen(_appProcess.AppName);
+            throw DesktopWindows.LockedScreen(_appProcess.AppName);
         }
     }
 

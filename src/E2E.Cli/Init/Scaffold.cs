@@ -9,10 +9,10 @@ using System.Text.Json.Nodes;
 namespace E2E.Cli;
 
 /// <summary>The model choice <c>init</c> writes: which gateway, the model id when one was picked, and for an OpenAI-compatible one, where.</summary>
-/// <param name="Gateway">The <see cref="GatewayPreset.Id"/>.</param>
+/// <param name="Gateway">The gateway chosen, shipped or added on <c>main</c> (upstream's <c>ScaffoldModel.gateway</c>).</param>
 /// <param name="Endpoint">The base URL of an OpenAI-compatible gateway.</param>
 /// <param name="Model">The model id picked or given with <c>--model</c>; the gateway's default when null.</param>
-internal sealed record ScaffoldModel(string Gateway, string? Endpoint = null, string? Model = null);
+internal sealed record ScaffoldModel(GatewayPreset Gateway, string? Endpoint = null, string? Model = null);
 
 /// <summary>One test file the scaffold writes, as <c>&lt;Name&gt;.cs</c> (upstream's <c>ScaffoldTest</c>, which writes <c>tests/&lt;name&gt;.e2e.ts</c>).</summary>
 /// <param name="Name">The file's name without its extension.</param>
@@ -58,7 +58,7 @@ internal static class Scaffold
     /// </summary>
     private static JsonObject AgentConfig(ScaffoldModel model)
     {
-        var preset = Gateways.GetGatewayPreset(model.Gateway);
+        var preset = model.Gateway;
         if (preset.Executor is not null)
         {
             // A coding agent brings its own prompt, which the config refuses `system` beside.
@@ -66,7 +66,7 @@ internal static class Scaffold
         }
 
         var agent = new JsonObject { ["provider"] = preset.Provider, ["model"] = model.Model ?? preset.Model };
-        if (model.Gateway == "openai-compatible")
+        if (Gateways.TakesEndpoint(preset))
         {
             agent["baseUrl"] = model.Endpoint ?? Gateways.DefaultEndpoint;
         }
@@ -186,9 +186,7 @@ internal static class Scaffold
         var range = Versions.DependencyRange(Versions.RunnerVersion);
         var packages = engines[0]
             .Dependencies(framework)
-            .Concat(
-                model is not null && Gateways.GetGatewayPreset(model.Gateway).Executor is not null ? ["E2E.Acp"] : []
-            )
+            .Concat(model?.Gateway.Executor is not null ? ["E2E.Acp"] : [])
             .Distinct();
         List<KeyValuePair<string, string>> dependencies =
         [
