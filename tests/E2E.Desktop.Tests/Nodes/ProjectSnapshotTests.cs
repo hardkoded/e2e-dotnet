@@ -773,4 +773,26 @@ public sealed class ProjectSnapshotTests
         Assert.Equal(19, status.Rect!.X);
         Assert.Equal(230, status.Rect.Y);
     }
+
+    [Fact]
+    public void Sets_expanded_on_expandable_treeitem_rows_and_omits_it_on_leaf_rows()
+    {
+        var screen = Project(
+            Node(
+                "window",
+                "W",
+                children:
+                [
+                    Node("treeitem", "Collapsed", refId: "@s:e1", actions: ["Expand", "Collapse"]),
+                    Node("treeitem", "Expanded", refId: "@s:e2", states: ["expanded"], actions: ["Expand", "Collapse"]),
+                    Node("treeitem", "Leaf", refId: "@s:e3"),
+                ]
+            )
+        );
+        var items = All(screen.Root).Where(node => node.Role == "treeitem");
+        Assert.Equal(
+            [("Collapsed", (bool?)false), ("Expanded", true), ("Leaf", null)],
+            items.Select(node => (node.Name!, node.States?.Expanded))
+        );
+    }
 }

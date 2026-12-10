@@ -217,6 +217,13 @@ internal static partial class Snapshot
     /// <summary>Roles that float above their window: an open menu and a popover.</summary>
     private static bool Floats(string role) => role is "menu" or "popover";
 
+    /// <summary>
+    /// Whether a node can be expanded or collapsed: an expandable role with an <c>AXPress</c> action or settable <c>AXExpanded</c> or
+    /// <c>AXDisclosing</c> (outline rows expose <c>AXDisclosing</c> only).
+    /// </summary>
+    internal static bool CanExpand(string role, bool hasPress, Func<string, bool> settable) =>
+        Roles.Expandable(role) && (hasPress || settable("AXExpanded") || settable("AXDisclosing"));
+
     /// <summary>Whether a node shows as expanded. A disclosure triangle shows its state as its value, and an outline row says whether its children show as <c>AXDisclosing</c>; neither has <c>AXExpanded</c>, which wins when an element has both.</summary>
     internal static bool Expanded(string role, bool? expanded, bool? disclosing, byte? toggle) =>
         (expanded ?? disclosing) == true || (role == "disclosure" && toggle == 1);
@@ -709,10 +716,7 @@ internal static partial class Snapshot
                 Push("TypeText");
             }
 
-            if (
-                (Roles.Expandable(role) && Settable(element, "AXExpanded"))
-                || (Has("AXPress") && Roles.Expandable(role))
-            )
+            if (CanExpand(role, Has("AXPress"), name => Settable(element, name)))
             {
                 Push("Expand");
                 Push("Collapse");

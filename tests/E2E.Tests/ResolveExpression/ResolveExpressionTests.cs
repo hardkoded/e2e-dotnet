@@ -101,6 +101,38 @@ public sealed class ResolveExpressionTests
     }
 
     [Fact]
+    public async Task Matches_expanded_false_on_a_collapsed_node_only_not_on_one_that_cannot_expand()
+    {
+        var controls = ScreenFixture.Create(
+            new SemanticNode(
+                new NodeRef("menu", ""),
+                Role: "button",
+                Name: "Menu",
+                States: new SemanticNodeStates(Expanded: false)
+            ),
+            new SemanticNode(
+                new NodeRef("open", ""),
+                Role: "button",
+                Name: "Open",
+                States: new SemanticNodeStates(Expanded: true)
+            ),
+            new SemanticNode(new NodeRef("save", ""), Role: "button", Name: "Save"),
+            new SemanticNode(
+                new NodeRef("bold", ""),
+                Role: "button",
+                Name: "Bold",
+                States: new SemanticNodeStates(Pressed: false)
+            )
+        );
+        Assert.Equal(["menu"], await Ids(controls.GetByRole("button", new RoleOptions { Expanded = false })));
+        Assert.Equal(["open"], await Ids(controls.GetByRole("button", new RoleOptions { Expanded = true })));
+        Assert.Equal(
+            ["menu", "open", "save", "bold"],
+            await Ids(controls.GetByRole("button", new RoleOptions { Pressed = false }))
+        );
+    }
+
+    [Fact]
     public async Task Requires_a_heading_level_exactly_so_a_tree_without_levels_answers_nothing()
     {
         var headings = ScreenFixture.Create(

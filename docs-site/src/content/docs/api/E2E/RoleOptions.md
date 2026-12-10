@@ -68,7 +68,7 @@ public bool? Expanded { get; init; }
 ```
 
 
-Requires the expanded state.
+Requires the expanded state. `false` matches a collapsed node only: a node with no reported expanded state, because it cannot expand or its platform does not say, matches neither value.
 
 **Value:** [bool?](https://learn.microsoft.com/dotnet/api/system.boolean)
 

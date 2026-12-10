@@ -87,6 +87,8 @@ public sealed class SnapshotTests
         Assert.True(Snapshot.Expanded("treeitem", null, true, null));
         Assert.False(Snapshot.Expanded("treeitem", null, false, null));
         Assert.False(Snapshot.Expanded("treeitem", false, true, null));
+        Assert.True(Snapshot.CanExpand("treeitem", false, name => name == "AXDisclosing"));
+        Assert.False(Snapshot.CanExpand("treeitem", false, _ => false));
         Assert.False(Snapshot.Selected("menuitem", true, null));
         Assert.True(Snapshot.Selected("row", true, null));
 
@@ -94,6 +96,48 @@ public sealed class SnapshotTests
         Assert.True(Snapshot.Selected("tab", null, 1));
         Assert.False(Snapshot.Selected("tab", null, 0));
         Assert.False(Snapshot.Selected("radiobutton", null, 1));
+    }
+
+    [Fact]
+    public void CanExpand_short_circuits_before_probing_AX_attributes()
+    {
+        var probed = new List<string>();
+        Assert.False(Snapshot.CanExpand("button", true, name =>
+            {
+                probed.Add(name);
+                return true;
+            }));
+        Assert.Empty(probed);
+
+        Assert.True(Snapshot.CanExpand("disclosure", true, name =>
+            {
+                probed.Add(name);
+                return false;
+            }));
+        Assert.Empty(probed);
+
+        Assert.True(Snapshot.CanExpand("combobox", false, name =>
+            {
+                probed.Add(name);
+                return name == "AXExpanded";
+            }));
+        Assert.Equal(["AXExpanded"], probed);
+
+        probed.Clear();
+        Assert.True(Snapshot.CanExpand("treeitem", false, name =>
+            {
+                probed.Add(name);
+                return name == "AXDisclosing";
+            }));
+        Assert.Equal(["AXExpanded", "AXDisclosing"], probed);
+
+        probed.Clear();
+        Assert.False(Snapshot.CanExpand("treeitem", false, name =>
+            {
+                probed.Add(name);
+                return false;
+            }));
+        Assert.Equal(["AXExpanded", "AXDisclosing"], probed);
     }
 
     [Fact]

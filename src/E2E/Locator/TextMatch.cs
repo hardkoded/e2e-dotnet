@@ -165,7 +165,7 @@ public sealed class RoleOptions : TextMatchOptions
     /// <summary>Requires the selected state.</summary>
     public bool? Selected { get; init; }
 
-    /// <summary>Requires the expanded state.</summary>
+    /// <summary>Requires the expanded state. <c>false</c> matches a collapsed node only: a node with no reported expanded state, because it cannot expand or its platform does not say, matches neither value.</summary>
     public bool? Expanded { get; init; }
 
     /// <summary>Requires the pressed state of a toggle button.</summary>
