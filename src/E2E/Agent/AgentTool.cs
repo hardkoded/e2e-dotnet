@@ -128,9 +128,10 @@ public sealed class AgentTool
     /// renders its result for the model ends replay as a gap, as a mutating one does.
     /// </summary>
     internal Func<JsonNode, Task<bool>>? ReplayCheck() =>
-        Mutates || HasModelOutput ? null : input => Task.FromResult(AcceptsInput(input));
+        Mutates || HasModelOutput ? null : input => Task.FromResult(InputCheck(input));
 
-    private bool AcceptsInput(JsonNode input)
+    /// <summary>Upstream's <c>inputCheck</c>: whether <see cref="InputSchema"/> accepts a stored input, judging a copy; a schema that cannot judge it rejects it.</summary>
+    private bool InputCheck(JsonNode input)
     {
         try
         {
