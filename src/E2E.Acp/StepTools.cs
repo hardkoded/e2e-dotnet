@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Text.Json;
+using Json.Schema;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using E2E.Engine;
@@ -67,7 +68,10 @@ internal static class StepTools
                             await active.Gate.WaitAsync(token).ConfigureAwait(false);
                             try
                             {
-                                return ResultOf(await RunAsync(active, name, arguments, token).ConfigureAwait(false));
+                                return ResultOf(
+                                    await RunAsync(active, name, Validated(listed.Definition.Parameters, arguments), token)
+                                        .ConfigureAwait(false)
+                                );
                             }
                             finally
                             {
@@ -130,7 +134,13 @@ internal static class StepTools
                             await active.Gate.WaitAsync(token).ConfigureAwait(false);
                             try
                             {
-                                var result = await RunAsync(active, name, arguments, token).ConfigureAwait(false);
+                                var result = await RunAsync(
+                                        active,
+                                        name,
+                                        Validated(project.Definition.Parameters, arguments),
+                                        token
+                                    )
+                                    .ConfigureAwait(false);
                                 // An extension's tool is the project's code, and what it throws or returns may quote a secret.
                                 return new ToolResult(Redact(active.Context, result.Content), null, result.Failed);
                             }
@@ -153,7 +163,9 @@ internal static class StepTools
                 false,
                 (arguments, token) => GuardedAsync(slot, verdict.Name, active =>
                     {
-                        var answer = active.Conclusion.Execute(CallOf(verdict.Name, arguments));
+                        var answer = active.Conclusion.Execute(
+                            CallOf(verdict.Name, Validated(verdict.Parameters, arguments))
+                        );
                         return Task.FromResult(
                             new ToolResult(
                                 active.Conclusion.Concluded
@@ -394,6 +406,50 @@ internal static class StepTools
     /// </summary>
     internal static string Redact(StepExecutorContext context, string text) =>
         ProviderKeys.RedactStepText(context, text);
+
+    /// <summary>
+    /// The arguments as the tool's schema accepts them. Validated here, not by the MCP server, so the call's error is masked like any other.
+    /// Upstream's <c>validated</c>: a call that fails its schema never runs, and the agent reads <c>invalid input: path: message</c>.
+    /// </summary>
+    internal static JsonElement Validated(JsonElement schema, JsonElement arguments)
+    {
+        EvaluationResults results;
+        try
+        {
+            results = JsonSchema
+                .FromText(schema.GetRawText())
+                .Evaluate(arguments, new EvaluationOptions { OutputFormat = OutputFormat.List });
+        }
+        catch (Exception error) when (error is JsonSchemaException or InvalidOperationException or ArgumentException)
+        {
+            throw new InvalidOperationException("invalid input: " + error.Message);
+        }
+
+        if (results.IsValid)
+        {
+            return arguments;
+        }
+
+        var issues = new List<string>();
+        foreach (var detail in (results.Details ?? []).Where(detail => !detail.IsValid && detail.Errors is not null))
+        {
+            var path = string.Join(
+                ".",
+                detail.InstanceLocation.ToString().Split('/', StringSplitOptions.RemoveEmptyEntries)
+            );
+            foreach (var message in detail.Errors!.Values)
+            {
+                issues.Add(path.Length == 0 ? message : $"{path}: {message}");
+            }
+        }
+
+        if (issues.Count == 0)
+        {
+            issues.Add("the input does not match the tool's schema");
+        }
+
+        throw new InvalidOperationException("invalid input: " + string.Join("; ", issues));
+    }
 
     private static ActiveStep Current(StepSlot slot, string name)
     {

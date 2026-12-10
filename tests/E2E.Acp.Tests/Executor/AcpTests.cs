@@ -1563,9 +1563,36 @@ public sealed class AcpTests : IDisposable
     }
 
     [Fact]
-    public async Task Partial_Runs_none_of_a_listed_tools_code_in_a_step_that_does_not_offer_it()
+    public async Task Masks_a_registered_value_in_the_validation_error_of_a_call()
     {
-        // Partial: the port validates no tool input against its schema, so there is no schema code to count; the tool's own body is checked.
+        // Made for this run, so no variable of the shell that runs the test can already hold it.
+        var key = $"sk-invalid-{Guid.NewGuid()}";
+        Secrecy.RegisterProviderKey("extension.invalid-key", key);
+        var seed = new AgentTool(
+            "Seeds",
+            new JsonObject
+            {
+                ["type"] = "object",
+                ["properties"] = new JsonObject { ["sku"] = new JsonObject { ["const"] = key } },
+            },
+            mutates: false,
+            (_, _) => Task.FromResult("seeded")
+        );
+        var agent = Scripted(_directory, Turns([Call("seed", new { sku = "x" }), Pass]));
+        await using var session = await StartAsync(agent.Executor, new TodoPage().World());
+
+        await session.Agent.ActAsync("add a todo", WithTools(("seed", seed)));
+
+        var call = agent.ResultOf("seed")!;
+        Assert.Contains("invalid input: sku: ", call, StringComparison.Ordinal);
+        Assert.Contains("secret:extension.invalid-key", call, StringComparison.Ordinal);
+        Assert.DoesNotContain(key, call, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Runs_none_of_a_listed_tools_code_its_schemas_included_in_a_step_that_does_not_offer_it()
+    {
+        // The schema's own code has no .NET form (a zod refine): its half is checked by the tool's body not running.
         var runs = 0;
         var lookup = new AgentTool("Looks up", EmptySchema(), mutates: false, (_, _) =>
         {
@@ -1580,6 +1607,23 @@ public sealed class AcpTests : IDisposable
 
         Assert.Contains("lookup is not available in this step", agent.TextOf("lookup"), StringComparison.Ordinal);
         Assert.Equal(0, Volatile.Read(ref runs));
+    }
+
+    [Fact]
+    public async Task Answers_a_malformed_complete_step_with_what_is_wrong_with_it_and_concludes_nothing()
+    {
+        var agent = Scripted(
+            _directory,
+            Turns([Call("complete_step", new { status = "maybe", summary = "unsure" }), Pass])
+        );
+        await using var session = await StartAsync(agent.Executor, new TodoPage().World());
+
+        var result = await session.Agent.ActAsync("add a todo");
+
+        Assert.Equal("added", result.Summary);
+        var refused = agent.ResultOf("complete_step")!;
+        Assert.Contains("invalid input: status", refused, StringComparison.Ordinal);
+        Assert.Contains("\"isError\":true", refused, StringComparison.Ordinal);
     }
 
     [Fact]
