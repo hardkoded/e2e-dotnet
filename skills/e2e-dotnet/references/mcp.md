@@ -69,6 +69,12 @@ same kind of call for a hosted browser, `{package: "@e2e-dev/kernel"}`
 (`KERNEL_API_KEY`; the create-browser body in snake_case, plus `scope` and
 `replay`), `{package: "@e2e-dev/testmu"}` (`LT_USERNAME`, `LT_ACCESS_KEY`), or
 `{package: "@e2e-dev/revyl/web"}` (`options.app` and `options.url` are required).
+To work in a macOS app the user already has open (their documents and
+signed-in accounts), attach to it:
+`{engine: {package: "@e2e-dev/desktop", options: {platform: "macos", attach: true}}, app: {bundleId: "com.apple.Notes"}}`.
+Closing the session leaves that copy open; with no copy running, the session
+launches one and quits it at the end, and the opening text says how the app
+opened. `dotnet test` and `open_session {test}` refuse `attach`.
 Any other package or export, or an option the provider does not take, is
 `INVALID_ARGUMENT`. `app` takes any key of a
 config target's `app`. That session has no credentials, secrets, or project

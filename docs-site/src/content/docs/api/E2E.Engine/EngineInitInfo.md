@@ -90,6 +90,24 @@ what it holds after the target (a device session) adds this to keep hosts apart.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
+<a id="E2E_Engine_EngineInitInfo_LiveSession_"></a>
+<a id="E2E_Engine_EngineInitInfo_LiveSession"></a>
+
+### LiveSession
+
+
+```csharp
+public bool LiveSession { get; init; }
+```
+
+
+True when the worker serves a live session that a coding agent drives (`e2e mcp`), and never for a test run (`e2e run`,
+`OpenHost`, a `launch()` host, or an `e2e mcp` session that runs a test first, `open_session {test}`). An engine can offer a
+session what a test must not do, such as driving an app the user already has open. False from a harness older than this field: treat
+false as a test run. Upstream's `liveSession`.
+
+**Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
+
 <a id="E2E_Engine_EngineInitInfo_Log_"></a>
 <a id="E2E_Engine_EngineInitInfo_Log"></a>
 

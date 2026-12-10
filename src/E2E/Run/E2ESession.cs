@@ -424,12 +424,16 @@ public sealed class E2ESession : IAsyncDisposable
                     RunId = AttemptReport.RunId,
                     LaunchTimeout = options.LaunchTimeout,
                     CleanupTimeout = options.CleanupTimeout,
+                    LiveSession = options.LiveSession,
+                    OnNotice = options.OnNotice,
                     Start = new EngineStartOptions
                     {
                         BaseUrl = baseUrl,
                         TargetName = options.TargetName,
                         HostId = options.HostId,
                         Headed = options.Headed,
+                        LiveSession = options.LiveSession,
+                        Log = options.OnNotice,
                         RunId = AttemptReport.RunId,
                         Permissions = options.Permissions,
                         AllPermissions = options.AllPermissions,
@@ -2538,6 +2542,12 @@ public sealed class E2ESessionOptions
 
     /// <summary>Whether the engine shows its surface; handed to the engine's start. Upstream's <c>headed</c>.</summary>
     internal bool Headed { get; init; }
+
+    /// <summary>Whether the session is a live <c>e2e mcp</c> session that runs no test first; handed to the engine's init. Upstream's <c>liveSession</c> of <c>WorkerPolicy</c>.</summary>
+    internal bool LiveSession { get; init; }
+
+    /// <summary>Takes a progress line an engine hook logs while the session opens. Upstream's <c>events.onNotice</c>.</summary>
+    internal Action<string>? OnNotice { get; init; }
 
     /// <summary>Takes each progress of the session's steps with the record it is of, for a session whose steps a test's recorder mirrors (<see cref="GuestSteps"/>). Upstream's <c>mirror</c> of <c>StandaloneSessionOptions</c>.</summary>
     internal Action<StepProgress, StepRecord>? Mirror { get; init; }

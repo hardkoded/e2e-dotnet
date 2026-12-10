@@ -104,6 +104,9 @@ internal sealed class ProcessRegistry
     }
 }
 
+/// <summary>What a <c>runningCopies</c> call asked for: upstream's <c>{ path }</c> or <c>{ bundleId }</c>.</summary>
+internal sealed record RunningLookup(string? Path, string? BundleId);
+
 /// <summary>One call the fake received.</summary>
 internal sealed record FakeCall(string Method, object?[] Args);
 
@@ -229,6 +232,14 @@ internal sealed class FakeDriver : IDesktopDriver
 
     public Task<Envelope<Launched>> LaunchAsync(LaunchRequest request) =>
         AnswerAsync<Launched>("launch", [request], SpawnApp());
+
+    /// <summary>No copy runs unless the scenario says so.</summary>
+    public Task<Envelope<IReadOnlyList<RunningCopy>>> RunningCopiesAsync(string? path, string? bundleId) =>
+        AnswerAsync<IReadOnlyList<RunningCopy>>(
+            "runningCopies",
+            [new RunningLookup(path, bundleId)],
+            Answer.Of(Array.Empty<object>())
+        );
 
     public Task<Envelope<IReadOnlyList<RawWindow>>> ListWindowsAsync(int pid) =>
         AnswerAsync<IReadOnlyList<RawWindow>>(
@@ -384,6 +395,40 @@ internal sealed class FakeDriver : IDesktopDriver
                 return sleepMs is null ? reported : reported with { SleepMs = sleepMs };
             }
         );
+
+    /// <summary>
+    /// A copy of the app the user started, before the engine came: a real process that carries no launch token, which <c>runningCopies</c> answers
+    /// with. Each <paramref name="active"/> flag starts one more copy; the newest is <see cref="Pid"/>. Upstream's <c>runningCopy</c>.
+    /// </summary>
+    public static Scripted RunningCopy(params bool[] active)
+    {
+        object? copies = null;
+        return Scripted.From(
+            (fake, _) =>
+            {
+                copies ??= (active.Length == 0 ? [true] : active)
+                    .Select(front =>
+                    {
+                        var pid = fake.Spawn();
+                        return (object)
+                            new
+                            {
+                                pid,
+                                app = "SpikeForm",
+                                bundle_id = "dev.e2e.spike.form",
+                                started = fake.ProcessStarted(pid),
+                                active = front,
+                            };
+                    })
+                    .ToArray();
+                return Answer.Of(copies);
+            }
+        );
+    }
+
+    /// <summary><paramref name="scripted"/>, answered after <paramref name="sleepMs"/>. Upstream's <c>slowly</c>.</summary>
+    public static Scripted Slowly(Scripted scripted, int sleepMs) =>
+        Scripted.From((fake, args) => scripted.Resolve(fake, args) with { SleepMs = sleepMs });
 
     /// <summary>A snapshot fixture's <c>data</c>, as an answer. Upstream's <c>snapshotAnswer</c>.</summary>
     public static Answer SnapshotAnswer(string name) =>

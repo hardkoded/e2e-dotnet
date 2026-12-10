@@ -145,6 +145,14 @@ public sealed record Launched(
     IReadOnlyList<int>? RunningBefore = null
 );
 
+/// <summary>A copy of an app that runs now, as <see cref="IDesktopDriver.RunningCopiesAsync"/> answers: one a session may attach to. Upstream's <c>RunningCopy</c>.</summary>
+/// <param name="Pid">The process.</param>
+/// <param name="App">The app's name.</param>
+/// <param name="BundleId">The app's bundle id.</param>
+/// <param name="Started">When the process started, in microseconds since the epoch.</param>
+/// <param name="Active">The app is the active one, in front of every other.</param>
+public sealed record RunningCopy(int Pid, string App, string BundleId, long? Started, bool Active);
+
 /// <summary>What <see cref="IDesktopDriver.Status"/> answers.</summary>
 public sealed record DriverStatus(bool Accessibility, bool ScreenRecording);
 
@@ -251,6 +259,12 @@ public interface IDesktopDriver
     void ForgetProcess(int pid);
 
     Task<Envelope<Launched>> LaunchAsync(LaunchRequest request);
+
+    /// <summary>
+    /// The copies of an app that run now, for a session that attaches to one rather than launching its own. <paramref name="path"/> is a
+    /// <c>.app</c> bundle, <paramref name="bundleId"/> an installed app by bundle id or name. Upstream's <c>runningCopies</c>.
+    /// </summary>
+    Task<Envelope<IReadOnlyList<RunningCopy>>> RunningCopiesAsync(string? path, string? bundleId);
 
     Task<Envelope<IReadOnlyList<RawWindow>>> ListWindowsAsync(int pid);
 

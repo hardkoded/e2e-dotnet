@@ -100,8 +100,11 @@ A `DesktopWindow` has `TitleAsync()`, `IsActiveAsync()`, `IsClosedAsync()`, `Act
 | `PhysicalInput` | `bool` | `false` |
 | `Settle` and `SettleMilliseconds` | `bool`, `int` | `true`, `150` |
 | `MaxDepth` | `int`, 1 to 50 | `24` |
+| `Attach` | `bool` | `false` |
 
 `Interactive` makes the agent's observations read only controls; locators and `Expect` read the whole window either way. `SettleMilliseconds` is how long the engine waits after an agent action before the agent reads the screen. `MaxDepth` is how many levels of a window a read goes down: raise it when locators on a deeply nested app time out on a read only in part.
+
+`Attach` is for an `e2e mcp` session only: `App.OpenAsync()` attaches to the copy of the app the user already runs, with their documents and accounts, in front when several run (`INVALID_STATE` when none is). Closing the session leaves that copy open, and `CloseAppAsync()` refuses to quit it (`UNSUPPORTED_CAPABILITY`). With no copy running, the engine launches one and quits it as usual. A running copy cannot take the target's `launchArguments`, so that case is `INVALID_STATE`. A test run (`dotnet test`, `OpenHost`, `open_session {test}`) refuses the option with `INVALID_CONFIG`. Open one with `open_session {engine: {package: "@e2e-dev/desktop", options: {platform: "macos", attach: true}}, app: {bundleId: "..."}}`.
 
 ## `e2e explore` and `e2e mcp`
 

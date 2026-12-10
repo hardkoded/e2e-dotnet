@@ -107,6 +107,7 @@ public static partial class DesktopEngine
                             ProjectRoot = info.ProjectRoot ?? Directory.GetCurrentDirectory(),
                             App = info.App ?? new EngineAppInfo(),
                             Headed = info.Headed,
+                            LiveSession = info.LiveSession,
                             Env = info.Env,
                             Signal = info.Signal,
                             Log = info.Log,

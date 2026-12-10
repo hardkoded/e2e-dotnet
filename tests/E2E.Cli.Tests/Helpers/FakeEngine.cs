@@ -24,6 +24,8 @@ internal sealed class FakeEngine
     private bool _recording;
     private string _route = "/";
     private string? _artifactsDir;
+    private Action<string>? _workerLog;
+    private readonly List<EngineInitInfo> _inits = [];
 
     /// <summary>The platform the engine reports. Upstream's <c>createFakeEngine</c> takes a <c>platform</c> too.</summary>
     public string PlatformName { get; init; } = "web";
@@ -57,6 +59,21 @@ internal sealed class FakeEngine
 
     /// <summary>Capabilities the engine declares beyond the base four.</summary>
     public EngineCapabilities Also { get; init; }
+
+    /// <summary>With <see cref="Device"/>, a line <c>restart</c> logs through <c>init</c>'s <c>Log</c>, as an engine says how it opened the app. Upstream's <c>restartLog</c>.</summary>
+    public string? RestartLog { get; init; }
+
+    /// <summary>What each worker's <c>init</c> was given, oldest first. Upstream's <c>inits</c>.</summary>
+    public IReadOnlyList<EngineInitInfo> Inits
+    {
+        get
+        {
+            lock (_inits)
+            {
+                return [.. _inits];
+            }
+        }
+    }
 
     /// <summary>Runs when the engine starts an attempt; a throw fails the start.</summary>
     public Action? OnStart { get; init; }
@@ -103,6 +120,16 @@ internal sealed class FakeEngine
                 Version = "1.0.0",
                 SpiVersion = EngineManifest.SpiVersion,
                 Platform = PlatformName,
+                Init = info =>
+                {
+                    lock (_inits)
+                    {
+                        _inits.Add(info);
+                    }
+
+                    _workerLog = info.Log;
+                    return Task.CompletedTask;
+                },
                 Observe = (context, options) =>
                 {
                     Interlocked.Increment(ref _observed);
@@ -206,6 +233,10 @@ internal sealed class FakeEngine
                                 }
 
                                 _launched = true;
+                                if (RestartLog is { } line)
+                                {
+                                    _workerLog?.Invoke(line);
+                                }
                             }
                             : null,
                     Reset =

@@ -49,6 +49,7 @@ Public types in the `E2E.Desktop` namespace.
 | [RawSnapshot](/api/E2E.Desktop/RawSnapshot/) | The data of a driver snapshot. Port of upstream's RawSnapshot. |
 | [RawWindow](/api/E2E.Desktop/RawWindow/) | One window of a process, as listWindows answers. Port of upstream's RawWindow. |
 | [ResolvedDesktopOptions](/api/E2E.Desktop/ResolvedDesktopOptions/) | The options with defaults applied, checked once at config load. Port of upstream's ResolvedDesktopOptions. |
+| [RunningCopy](/api/E2E.Desktop/RunningCopy/) | A copy of an app that runs now, as RunningCopiesAsync answers: one a session may attach to. Upstream's RunningCopy. |
 | [ScreenshotRequest](/api/E2E.Desktop/ScreenshotRequest/) | The options of ScreenshotAsync(ScreenshotRequest). |
 | [ScreenshotResult](/api/E2E.Desktop/ScreenshotResult/) | What ScreenshotAsync(ScreenshotRequest) answers. |
 | [ScrollTargets](/api/E2E.Desktop/ScrollTargets/) | The first scrollable node along each axis, which the observation root's swipe in that direction scrolls. |

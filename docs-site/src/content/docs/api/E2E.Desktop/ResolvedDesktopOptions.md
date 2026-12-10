@@ -30,13 +30,13 @@ The options with defaults applied, checked once at config load. Port of upstream
 ## Constructors
 
 <a id="E2E_Desktop_ResolvedDesktopOptions__ctor_"></a>
-<a id="E2E_Desktop_ResolvedDesktopOptions__ctor_System_Boolean_System_Boolean_System_Int32_System_Int32_"></a>
+<a id="E2E_Desktop_ResolvedDesktopOptions__ctor_System_Boolean_System_Boolean_System_Int32_System_Int32_System_Boolean_"></a>
 
-### ResolvedDesktopOptions(bool, bool, int, int)
+### ResolvedDesktopOptions(bool, bool, int, int, bool)
 
 
 ```csharp
-public ResolvedDesktopOptions(bool InteractiveOnly, bool PhysicalInput, int SettleMs, int MaxDepth)
+public ResolvedDesktopOptions(bool InteractiveOnly, bool PhysicalInput, int SettleMs, int MaxDepth, bool Attach = false)
 ```
 
 
@@ -50,8 +50,22 @@ The options with defaults applied, checked once at config load. Port of upstream
 | `PhysicalInput` | [bool](https://learn.microsoft.com/dotnet/api/system.boolean) |  |
 | `SettleMs` | [int](https://learn.microsoft.com/dotnet/api/system.int32) |  |
 | `MaxDepth` | [int](https://learn.microsoft.com/dotnet/api/system.int32) |  |
+| `Attach` | [bool](https://learn.microsoft.com/dotnet/api/system.boolean) |  |
 
 ## Properties
+
+<a id="E2E_Desktop_ResolvedDesktopOptions_Attach_"></a>
+<a id="E2E_Desktop_ResolvedDesktopOptions_Attach"></a>
+
+### Attach
+
+
+```csharp
+public bool Attach { get; init; }
+```
+
+
+**Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
 
 <a id="E2E_Desktop_ResolvedDesktopOptions_InteractiveOnly_"></a>
 <a id="E2E_Desktop_ResolvedDesktopOptions_InteractiveOnly"></a>

@@ -63,7 +63,7 @@ internal static class LaunchReport
         var running = one
             ? $"a copy of it was already running (process {copies[0].ToString(CultureInfo.InvariantCulture)})"
             : $"copies of it were already running (processes {string.Join(", ", copies.Select(pid => pid.ToString(CultureInfo.InvariantCulture)))})";
-        return $"{lead}{running}, and an app that runs one copy at a time hands the launch to {(one ? "that copy" : "a running copy")} and exits. If this app does, quit the running {(one ? "copy" : "copies")} first: the engine drives only a copy it launched";
+        return $"{lead}{running}, and an app that runs one copy at a time hands the launch to {(one ? "that copy" : "a running copy")} and exits. If this app does, quit the running {(one ? "copy" : "copies")} first, or work in {(one ? "it" : "one")} from an e2e mcp session with desktop({{ attach: true }}): otherwise the engine drives only a copy it launched";
     }
 
     private static string Failed(DriverFailure failure, string by)

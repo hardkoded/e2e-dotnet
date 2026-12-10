@@ -336,7 +336,7 @@ public async Task<IEngineSession> StartAsync(EngineStartOptions options, Cancell
 | `AppLog` | `appLog` | Takes an `AppLogEntry(Source, Level, Text)`: a console line, an uncaught exception, a failed request, or a system log. The harness redacts and bounds it. |
 | `Navigation` | `navigation` | Takes one line saying where the app went on its own. |
 
-`ResolveSecret` is `internal`: see [Not in the port](#not-in-the-port). `EngineInitInfo` (`RunId`, `TargetName`, `HostId`, `WorkerSlot`, `Env`, `Log`) exists for the web engine's browser provider leases; no engine hook receives it.
+`ResolveSecret` is `internal`: see [Not in the port](#not-in-the-port). `EngineInitInfo` (`RunId`, `TargetName`, `HostId`, `WorkerSlot`, `Env`, `Headed`, `LiveSession`, `Log`) exists for the web engine's browser provider leases and the desktop engine's `Attach`; no engine hook receives it. `LiveSession` is `true` when the worker serves a live session that a coding agent drives (`e2e mcp`), and never for a test run (`e2e run`, `OpenHost`, or `open_session {test}`, which runs a test first). An engine can offer a session what a test must not do, such as driving an app the user already has open.
 
 #### SettleAttemptAsync
 

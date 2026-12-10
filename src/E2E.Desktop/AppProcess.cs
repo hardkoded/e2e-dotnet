@@ -31,10 +31,16 @@ internal interface IAppProcessHost
 }
 
 /// <summary>
+/// <para>
 /// The app process the desktop engine launched and alone may quit: its launch, the token that tells it from every other copy of the app, the
 /// launch record a later run's sweep reads, and the quit that waits for it to exit. Launches and quits run one at a time
 /// (<see cref="Serially{T}"/>). What the surface knows of the app's screen is not kept here: <see cref="IAppProcessHost.OnGone"/> tells it the
 /// process it read is gone. Port of upstream's <c>AppProcess</c> in <c>app-process.ts</c>.
+/// </para>
+/// <para>
+/// An <c>e2e mcp</c> session with <c>desktop({ attach: true })</c> may instead attach to a copy the user runs (<see cref="AttachAsync"/>). That
+/// copy is never the engine's: no launch record names it, so no sweep kills it, and a quit only lets it go.
+/// </para>
 /// </summary>
 internal sealed class AppProcess(IAppProcessHost host)
 {
@@ -95,6 +101,9 @@ internal sealed class AppProcess(IAppProcessHost host)
     /// <summary>The process the engine launched, which it alone quits; another instance of the same app is never touched.</summary>
     public int? Pid { get; private set; }
 
+    /// <summary>Whether <see cref="Pid"/> is a copy the user started, which the session attached to: the engine reads and drives it, and never quits it.</summary>
+    public bool Attached { get; private set; }
+
     /// <summary>The worker's private state directory, which holds its owner file and launch record.</summary>
     public string? Home { get; private set; }
 
@@ -109,6 +118,7 @@ internal sealed class AppProcess(IAppProcessHost host)
         _started = null;
         _token = null;
         _pending = null;
+        Attached = false;
     }
 
     /// <summary>Creates the state directory that holds the next launch's record, named for this worker so a later sweep can tell it was left behind. Upstream's <c>open</c>.</summary>
@@ -245,6 +255,96 @@ internal sealed class AppProcess(IAppProcessHost host)
         await WriteRecordAsync(new LaunchRecord(token, launched.Pid, _started)).ConfigureAwait(false);
         return launched;
     }
+
+    /// <summary>
+    /// Attaches to the copy of <paramref name="target"/> that runs now, once any copy the engine launched before is quit, and answers it; answers
+    /// nothing when no copy runs, so the caller launches one. Several copies, none in front, are refused: which one the user means cannot be told.
+    /// No launch record names the copy, so neither a quit nor a later run's sweep ends it. Callers run it through <see cref="Serially{T}"/>.
+    /// Upstream's <c>attach</c>.
+    /// </summary>
+    public async Task<RunningCopy?> AttachAsync(LaunchTarget target, DesktopOperation operation)
+    {
+        var driver = _host.RequireDriver();
+        await QuitNowAsync(operation.Signal, operation.TimeoutMs, reportMissing: false).ConfigureAwait(false);
+        // The quit takes time too: a lookup with no budget left could still answer, and attach after the open gave up.
+        if (operation.TimeoutMs <= 0)
+        {
+            throw new EngineException(
+                "OPERATION_TIMEOUT",
+                $"look for a running copy of {target.Label}: the operation's budget ran out before it was sent",
+                retryable: false,
+                NotSent
+            );
+        }
+
+        IReadOnlyList<RunningCopy> copies;
+        try
+        {
+            copies = await DesktopDriverCalls
+                .CallAsync(
+                    () => driver.RunningCopiesAsync(target.Path, target.Path is null ? target.BundleId : null),
+                    new DriverCall
+                    {
+                        Label = $"look for a running copy of {target.Label}",
+                        Input = false,
+                        Signal = operation.Signal,
+                        TimeoutMs = operation.TimeoutMs,
+                    }
+                )
+                .ConfigureAwait(false);
+        }
+        catch (DriverFailure cause) when (cause.Code == "APP_NOT_FOUND")
+        {
+            throw LaunchFailure(cause, target);
+        }
+        catch (Exception cause)
+        {
+            throw DesktopDriverCalls.Translate(cause, $"look for a running copy of {target.Label}", false);
+        }
+
+        if (copies.Count == 0)
+        {
+            return null;
+        }
+
+        var active = copies.Where(copy => copy.Active).ToList();
+        var chosen =
+            copies.Count == 1 ? copies[0]
+            : active.Count == 1 ? active[0]
+            : null;
+        if (chosen is null)
+        {
+            throw new EngineException(
+                "INVALID_STATE",
+                $"{copies.Count} copies of {target.Label} are running (processes {string.Join(", ", copies.Select(running => running.Pid))}), and none is in front, so the session cannot tell which one to attach to; bring one forward or quit the others, then open the app again",
+                retryable: false
+            );
+        }
+
+        AppName = chosen.App == "" ? target.Label : chosen.App;
+        Pid = chosen.Pid;
+        _started = chosen.Started ?? driver.ProcessStarted(chosen.Pid);
+        _token = null;
+        Attached = true;
+        return chosen;
+    }
+
+    /// <summary>
+    /// <see cref="QuitAsync"/> for a caller that asked for the app to end: a copy the session attached to is never quit, so it throws
+    /// <paramref name="refusal"/>. Decided in the queue, so an attach still running when the call came cannot turn the quit into a quiet detach.
+    /// Upstream's <c>quitLaunched</c>.
+    /// </summary>
+    public Task QuitLaunchedAsync(CancellationToken signal, int timeoutMs, Func<Exception> refusal) =>
+        Serially(async () =>
+        {
+            if (Attached)
+            {
+                throw refusal();
+            }
+
+            await QuitNowAsync(signal, timeoutMs).ConfigureAwait(false);
+            return 0;
+        });
 
     private static async Task<LaunchOutcome> SettleLaunchAsync(Task<Envelope<Launched>> started)
     {
@@ -493,6 +593,14 @@ internal sealed class AppProcess(IAppProcessHost host)
             return;
         }
 
+        // A copy the user started is theirs: the session lets it go and leaves it running.
+        if (Attached)
+        {
+            _host.Driver()?.ForgetProcess(running);
+            Drop();
+            return;
+        }
+
         var ownedNow = new List<int>();
         if (await RunningAsync(running).ConfigureAwait(false))
         {
@@ -646,12 +754,13 @@ internal sealed class AppProcess(IAppProcessHost host)
         return carriers.Contains(pid);
     }
 
-    /// <summary>Forgets the launched process, once it is gone.</summary>
+    /// <summary>Forgets the launched or attached process, once it is gone or let go.</summary>
     public void Drop()
     {
         Pid = null;
         _started = null;
         _token = null;
+        Attached = false;
     }
 
     /// <summary>The driver's answer within <paramref name="ms"/>, or a timeout; a cancelled wait answers at once. Upstream's <c>settleWithin</c>.</summary>

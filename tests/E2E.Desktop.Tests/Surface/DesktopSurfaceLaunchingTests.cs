@@ -534,7 +534,7 @@ public sealed class DesktopSurfaceLaunchingTests : SurfaceTestBase
         var error = await Assert.ThrowsAsync<EngineException>(() => open);
         Assert.Equal("ENGINE_FAILURE", error.Code);
         Assert.Equal(
-            $"SpikeForm quit right after it launched, before it showed a window: a copy of it was already running (process {running}), and an app that runs one copy at a time hands the launch to that copy and exits. If this app does, quit the running copy first: the engine drives only a copy it launched",
+            $"SpikeForm quit right after it launched, before it showed a window: a copy of it was already running (process {running}), and an app that runs one copy at a time hands the launch to that copy and exits. If this app does, quit the running copy first, or work in it from an e2e mcp session with desktop({{ attach: true }}): otherwise the engine drives only a copy it launched",
             error.Message
         );
         // The copy the engine did not launch is left running.
@@ -600,7 +600,7 @@ public sealed class DesktopSurfaceLaunchingTests : SurfaceTestBase
         await Rejects(
             surface.RestartAsync(Operation()),
             "ACTION_MAY_HAVE_COMMITTED",
-            $@"looks for it again; a copy of it was already running \(process {running}\).*quit the running copy first: the engine drives only a copy it launched$"
+            $@"looks for it again; a copy of it was already running \(process {running}\).*quit the running copy first, or work in it from an e2e mcp session with desktop\(\{{ attach: true \}}\): otherwise the engine drives only a copy it launched$"
         );
     }
 }

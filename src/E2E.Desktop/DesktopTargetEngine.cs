@@ -15,7 +15,7 @@ public static class DesktopTargetEngine
 {
     /// <summary>Builds the engine of <paramref name="target"/>.</summary>
     /// <exception cref="ConfigurationException"><c>INVALID_CONFIG</c>: the platform is not <c>macos</c>, or the app is missing.</exception>
-    public static DesktopEngineAdapter Create(TargetConfig target)
+    public static DesktopEngineAdapter Create(TargetConfig target, DesktopOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(target);
         if (target.Platform != DesktopOptionsResolver.Platform)
@@ -26,7 +26,7 @@ public static class DesktopTargetEngine
             );
         }
 
-        var engine = new DesktopEngineAdapter();
+        var engine = new DesktopEngineAdapter(options);
         ((IEngine)engine).ValidateApp(
             new EngineAppDeclaration
             {

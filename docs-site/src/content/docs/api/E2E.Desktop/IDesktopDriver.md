@@ -307,6 +307,29 @@ Every process that carries the launch `token`, in its environment or its argumen
 
 **Returns:** [Task&lt;IReadOnlyList&lt;int&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
 
+<a id="E2E_Desktop_IDesktopDriver_RunningCopiesAsync_"></a>
+<a id="E2E_Desktop_IDesktopDriver_RunningCopiesAsync_System_String_System_String_"></a>
+
+### RunningCopiesAsync(string?, string?)
+
+
+```csharp
+Task<Envelope<IReadOnlyList<RunningCopy>>> RunningCopiesAsync(string? path, string? bundleId)
+```
+
+
+The copies of an app that run now, for a session that attaches to one rather than launching its own. `path` is a
+`.app` bundle, `bundleId` an installed app by bundle id or name. Upstream's `runningCopies`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `path` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
+| `bundleId` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
+
+**Returns:** [Task&lt;Envelope&lt;IReadOnlyList&lt;RunningCopy&gt;&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+
 <a id="E2E_Desktop_IDesktopDriver_ScreenLocked_"></a>
 <a id="E2E_Desktop_IDesktopDriver_ScreenLocked"></a>
 

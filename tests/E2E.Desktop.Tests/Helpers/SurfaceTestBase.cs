@@ -27,6 +27,9 @@ internal sealed record LaunchOptions
     public EngineAppInfo? App { get; init; }
 
     public string? ProjectRoot { get; init; }
+
+    /// <summary>Whether the worker serves an <c>e2e mcp</c> session, as <c>init</c> receives it.</summary>
+    public bool LiveSession { get; init; }
 }
 
 /// <summary>
@@ -45,6 +48,9 @@ public abstract class SurfaceTestBase : IAsyncLifetime
 
     /// <summary>A fake driver on a scenario. Upstream's <c>fakeDriver</c>.</summary>
     internal FakeDriver NewFake(Scenario? scenario = null) => new(Spawns, scenario);
+
+    /// <summary>The progress lines the surfaces of this test logged through <c>init</c>. .NET-only place: upstream's <c>initialized</c> returns them.</summary>
+    internal List<string> Logs { get; } = [];
 
     /// <summary>The artifact directories attempts were given, removed after each test.</summary>
     private readonly List<string> _artifactDirs = [];
@@ -114,6 +120,10 @@ public abstract class SurfaceTestBase : IAsyncLifetime
     internal static Desktop FixtureOf(DesktopSurface surface) => new(surface, () => null, TimeSpan.FromSeconds(10));
 
     internal static Answer Ok(object? data) => Answer.Of(data);
+
+    internal static Scripted RunningCopy(params bool[] active) => FakeDriver.RunningCopy(active);
+
+    internal static Scripted Slowly(Scripted scripted, int sleepMs) => FakeDriver.Slowly(scripted, sleepMs);
 
     internal static Answer Failure(
         string code,
@@ -254,6 +264,9 @@ public abstract class SurfaceTestBase : IAsyncLifetime
                     ["E2E_PROBE_SECRET"] = "hunter2",
                 },
                 Headed = launch.RunHeaded,
+                LiveSession = launch.LiveSession,
+                TargetName = "macos",
+                Log = Logs.Add,
             }
         );
         return (surface, fake);

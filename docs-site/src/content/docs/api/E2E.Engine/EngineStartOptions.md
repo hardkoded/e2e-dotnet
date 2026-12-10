@@ -246,6 +246,38 @@ Arguments every fresh launch passes the app (upstream's `EngineAppInfo.launchArg
 
 **Value:** [IReadOnlyList&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1)
 
+<a id="E2E_Engine_EngineStartOptions_LiveSession_"></a>
+<a id="E2E_Engine_EngineStartOptions_LiveSession"></a>
+
+### LiveSession
+
+
+```csharp
+public bool LiveSession { get; init; }
+```
+
+
+Whether the worker serves a live `e2e mcp` session; see [LiveSession](/api/E2E.Engine/EngineInitInfo/#E2E_Engine_EngineInitInfo_LiveSession). .NET-only place, as
+[Headed](#E2E_Engine_EngineStartOptions_Headed): upstream hands it to `init`, which the port does not call per worker.
+
+**Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
+
+<a id="E2E_Engine_EngineStartOptions_Log_"></a>
+<a id="E2E_Engine_EngineStartOptions_Log"></a>
+
+### Log
+
+
+```csharp
+public Action<string>? Log { get; init; }
+```
+
+
+Takes a progress line the engine logs while it starts, as [Log](/api/E2E.Engine/EngineInitInfo/#E2E_Engine_EngineInitInfo_Log) does. .NET-only place, as [Headed](#E2E_Engine_EngineStartOptions_Headed):
+upstream's `init` takes it.
+
+**Value:** [Action&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.action-1)
+
 <a id="E2E_Engine_EngineStartOptions_Navigation_"></a>
 <a id="E2E_Engine_EngineStartOptions_Navigation"></a>
 

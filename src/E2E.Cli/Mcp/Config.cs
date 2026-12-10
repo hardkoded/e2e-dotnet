@@ -188,6 +188,19 @@ internal static class Config
         );
     }
 
+    /// <summary>
+    /// Whether an engine names the desktop engine with <c>options.attach: true</c> (upstream's <c>desktop({ attach: true })</c>): the session then
+    /// attaches to the copy of the app the user already runs. False for any other engine.
+    /// </summary>
+    internal static bool DesktopAttachOf(EngineRef engine)
+    {
+        ArgumentNullException.ThrowIfNull(engine);
+        return engine.Package is "@e2e-dev/desktop" or "macos"
+            && engine.Options is { ValueKind: JsonValueKind.Object } options
+            && options.TryGetProperty("attach", out var attach)
+            && attach.ValueKind == JsonValueKind.True;
+    }
+
     private static string PlatformOf(EngineRef engine)
     {
         var options = engine.Options is { ValueKind: JsonValueKind.Object } given ? given : (JsonElement?)null;
@@ -198,6 +211,17 @@ internal static class Config
             {
                 if (property.Name is "device" or "browser")
                 {
+                    continue;
+                }
+
+                // The desktop engine's own option: DesktopAttachOf reads it, and a package that is not the desktop engine refuses it below.
+                if (property.Name == "attach" && engine.Package is "@e2e-dev/desktop" or "macos")
+                {
+                    if (property.Value.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                    {
+                        throw new ConfigurationException("INVALID_CONFIG", "desktop({ attach }) must be a boolean");
+                    }
+
                     continue;
                 }
 

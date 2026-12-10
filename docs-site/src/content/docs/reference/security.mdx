@@ -50,6 +50,19 @@ On macOS and Windows, Chromium launches with its OS sandbox on, which helps cont
 | `e2e explore` | Offers every configured credential to every step. The explorer sees account names and usernames. Passwords stay handles and are filled by secret. |
 | `e2e explore --changed-since` | Sends the commit messages, the changed files' names, and the committed patches since the base to the model, cut to fit its context. A file no commit changed, such as one CI wrote, and a committed file's later local edits go by name only, never read. Secret values the config gives as strings, and runs of 8 or more of their characters, are redacted. A secret provider's value, and a secret committed to the repository that the config doesn't name, reach the model. |
 
+### Attached desktop apps
+
+`DesktopOptions.Attach` (`options.attach` of `open_session {engine}`) lets an `e2e mcp` session drive a copy of a macOS app that you started. A test run never does.
+
+| Rule | Detail |
+| --- | --- |
+| Who may attach | Only a worker on macOS that serves an `e2e mcp` session that runs no test. In a test run (`e2e run`, `OpenHost`, `open_session {test}`), the worker fails to start with `INVALID_CONFIG`, so a test always starts from a copy the engine launched. |
+| Which copy | Only one you started. A copy that another e2e run or session launched carries that run's launch token, and the engine never attaches to it, since that run quits it at its end. |
+| Quitting | The engine never quits an attached copy. Closing the session lets it go, `CloseAppAsync()` refuses with `UNSUPPORTED_CAPABILITY`, and no launch record names it, so no later run's cleanup ends it. |
+| Environment | The copy keeps the environment you started it with. Nothing of the run's environment reaches it, so the [environment rule](/reference/desktop/#environment) has nothing to cut. |
+| Launch arguments | A running copy cannot be given the target's `launchArguments`, so `App.OpenAsync()` fails with `INVALID_STATE` rather than drive a copy set up otherwise. |
+| Model input | The same as for a launched app: the redacted tree, and screenshots with secure fields masked or withheld. What the copy shows outside a secure field, such as your messages and documents, reaches your model provider. |
+
 ## Navigation
 
 Navigation is `POLICY_DENIED` for any scheme but `http:` and `https:`, other than the exact `about:blank`. `data:`, `javascript:`, and wrappers such as `view-source:file:` would load local or inline content, so the rule is an allowlist.

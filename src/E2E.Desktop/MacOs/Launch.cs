@@ -121,6 +121,120 @@ internal static class Launch
         return full == 0 ? null : Cf.ToManaged(full);
     }
 
+    /// <summary>
+    /// The bundle a launch or a look for running copies means, and its bundle id: a <c>.app</c> path as it is, else an installed app by bundle
+    /// id or name. Upstream's <c>resolve</c>.
+    /// </summary>
+    private static (string Bundle, string BundleId) Resolve(string? path, string? target)
+    {
+        string bundle;
+        if (path is not null)
+        {
+            if (!File.Exists(Path.Combine(path, "Contents/Info.plist")))
+            {
+                throw Failure.Refused(Codes.AppNotFound, $"{path} is not an app bundle");
+            }
+
+            bundle = Standardize(path);
+        }
+        else if (target is not null)
+        {
+            bundle = Installed(target)
+                ?? throw Failure.Refused(Codes.AppNotFound, $"no installed app has the name or bundle id \"{target}\"");
+        }
+        else
+        {
+            throw Failure.Refused(Codes.InvalidArgs, "a launch needs a bundle path or a bundle id");
+        }
+
+        var bundleId = BundleIdOf(bundle)
+            ?? throw Failure.Refused(Codes.AppNotFound, $"{bundle} declares no CFBundleIdentifier");
+        return (bundle, bundleId);
+    }
+
+    /// <summary>
+    /// The copies of an app that run now. For a <c>.app</c> path, only copies started from that bundle, so a copy of another build with the
+    /// same bundle id is not taken; for a bundle id or a name, every copy of that bundle id. A copy that is quitting, or whose start time cannot
+    /// be read, or that quit while it was read, is left out, and so is a copy an e2e run launched, or one that cannot be told from such a copy.
+    /// Upstream's <c>running</c>.
+    /// </summary>
+    public static List<RunningCopy> Running(string? path, string? target)
+    {
+        var (bundle, bundleId) = Resolve(path, target);
+        var wanted = path is null ? null : LaunchOwnership.RealPath(bundle);
+        var copies = new List<RunningCopy>();
+        var apps = ObjC.WithString(bundleId, name =>
+            ObjC.Send(ObjC.Class("NSRunningApplication"), "runningApplicationsWithBundleIdentifier:", name)
+        );
+        if (apps == 0)
+        {
+            return copies;
+        }
+
+        var count = (int)Native.CFArrayGetCount(apps);
+        for (var index = 0; index < count; index++)
+        {
+            var app = Native.CFArrayGetValueAtIndex(apps, index);
+            if (IsTrue(app, "isTerminated"))
+            {
+                continue;
+            }
+
+            if (wanted is not null)
+            {
+                var url = ObjC.Send(app, "bundleURL");
+                var urlPath = url == 0 ? 0 : ObjC.Send(url, "path");
+                if (urlPath == 0 || LaunchOwnership.RealPath(Cf.ToManaged(urlPath)) != wanted)
+                {
+                    continue;
+                }
+            }
+
+            var pid = ObjC.SendInt(app, "processIdentifier");
+            if (ProcessInfo.Started(pid) is not { } started)
+            {
+                continue;
+            }
+
+            // A copy an e2e run launched is that run's, which its end or a later sweep quits; one that cannot be read may be.
+            if (ProcessInfo.LaunchedByEngine(pid) != false)
+            {
+                continue;
+            }
+
+            // The copy may have quit between the listing and the read, and its process id gone to another process: the start time is that
+            // copy's only while the id still names a live copy of the bundle.
+            var now = ObjC.SendPid(ObjC.Class("NSRunningApplication"), "runningApplicationWithProcessIdentifier:", pid);
+            if (now == 0 || IsTrue(now, "isTerminated"))
+            {
+                continue;
+            }
+
+            var id = ObjC.Send(now, "bundleIdentifier");
+            if (id == 0 || Cf.ToManaged(id) != bundleId)
+            {
+                continue;
+            }
+
+            var localized = ObjC.Send(app, "localizedName");
+            var name = localized == 0 ? null : Cf.ToManaged(localized);
+            copies.Add(
+                new RunningCopy(
+                    pid,
+                    name ?? Path.GetFileNameWithoutExtension(bundle),
+                    bundleId,
+                    started,
+                    IsTrue(app, "isActive")
+                )
+            );
+        }
+
+        return copies;
+    }
+
+    /// <summary>A <c>BOOL</c> an object answers: the low byte of the return value, as the upper bits are not defined.</summary>
+    private static bool IsTrue(nint receiver, string selector) => (ObjC.SendInt(receiver, selector) & 0xFF) != 0;
+
     /// <summary>The process ids of an app's copies running now.</summary>
     public static List<int> RunningCopies(string bundleId)
     {
@@ -192,28 +306,7 @@ internal static class Launch
     {
         var started = request.Asked;
         using var run = Input.TypingRun.Start(request.InputId);
-        string bundle;
-        if (request.Path is { } path)
-        {
-            if (!File.Exists(Path.Combine(path, "Contents/Info.plist")))
-            {
-                throw Failure.Refused(Codes.AppNotFound, $"{path} is not an app bundle");
-            }
-
-            bundle = Standardize(path);
-        }
-        else if (request.BundleId is { } target)
-        {
-            bundle = Installed(target)
-                ?? throw Failure.Refused(Codes.AppNotFound, $"no installed app has the name or bundle id \"{target}\"");
-        }
-        else
-        {
-            throw Failure.Refused(Codes.InvalidArgs, "a launch needs a bundle path or a bundle id");
-        }
-
-        var bundleId = BundleIdOf(bundle)
-            ?? throw Failure.Refused(Codes.AppNotFound, $"{bundle} declares no CFBundleIdentifier");
+        var (bundle, bundleId) = Resolve(request.Path, request.BundleId);
         var before = RunningCopies(bundleId);
         var token = request.Token;
 

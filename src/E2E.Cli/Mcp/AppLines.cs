@@ -17,9 +17,16 @@ internal static class AppLines
     /// <summary>
     /// The <c>App:</c> and <c>Process:</c> lines for a session (upstream's <c>appLines</c>; a C# class cannot hold a member of its own name).
     /// <paramref name="app"/> is the target's app as the session resolved it, and <paramref name="launchesPinnedApp"/> whether the session itself
-    /// launches the app a device target pins (upstream reads it from the target).
+    /// launches the app a device target pins (upstream reads it from the target). <paramref name="opened"/> holds what the engine logged while the
+    /// session opened the pinned app, which then says how it opened in place of "launched fresh": an engine that attached to a copy the user runs
+    /// says so.
     /// </summary>
-    public static List<string> For(ResolvedApp app, bool launchesPinnedApp, IReadOnlyCollection<string> services)
+    public static List<string> For(
+        ResolvedApp app,
+        bool launchesPinnedApp,
+        IReadOnlyCollection<string> services,
+        IReadOnlyList<string>? opened = null
+    )
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(services);
@@ -32,7 +39,7 @@ internal static class AppLines
         }
         else if (launchesPinnedApp && (app.BundleId ?? app.AppPath) is { } pinned)
         {
-            lines.Add($"App: {pinned}, launched fresh.");
+            lines.Add($"App: {pinned}{HowOpened(opened ?? [])}");
         }
 
         if (services.Count > 0)
@@ -54,6 +61,13 @@ internal static class AppLines
 
         return lines;
     }
+
+    /// <summary>How the pinned app opened: the engine's own lines, each a sentence, or "launched fresh" when it logged none. Upstream's <c>howOpened</c>.</summary>
+    private static string HowOpened(IReadOnlyList<string> opened) =>
+        opened.Count == 0 ? ", launched fresh." : "; " + string.Join(" ", opened.Select(Sentence));
+
+    /// <summary>A line that ends a sentence, with a period added when it ends without one. Upstream's <c>sentence</c>.</summary>
+    private static string Sentence(string line) => line.Length > 0 && line[^1] is '.' or '!' or '?' ? line : line + ".";
 
     /// <summary>One app command as the session ran it: its executable, where it answers, and what it was given.</summary>
     private static string DescribeCommand(CommandConfig command, string readyUrl)

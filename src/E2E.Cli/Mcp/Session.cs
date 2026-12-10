@@ -493,6 +493,9 @@ internal sealed class SessionHost : IDisposable
 
         var abort = CancellationTokenSource.CreateLinkedTokenSource(_shutdown.Token, request);
         StandaloneAttempt? attempt = null;
+        // The lines the target's worker logs while the pinned app opens: how it opened, which only the engine knows.
+        var opened = new List<string>();
+        var openingApp = false;
         IAppProcesses? apps = null;
         IAppProcesses? testHold = null;
         IAppProcesses? releaseTestHold = null;
@@ -612,6 +615,8 @@ internal sealed class SessionHost : IDisposable
                         ? _options.CreateDeviceEngine(target, device)
                     : source.Engine is { } hosted && Config.BrowserProviderOf(hosted.Engine) is { } browser
                         ? _options.CreateBrowserEngine(target, browser, !headed)
+                    : source.Engine is { } attaching && Config.DesktopAttachOf(attaching.Engine)
+                        ? MacosTargets.Create(target, new E2E.Desktop.DesktopOptions { Attach = true })
                     : _options.CreateEngine(target, headed);
                 if (CapabilitiesOf(engine, handle).HasFlag(EngineCapabilities.PinnedApp))
                 {
@@ -652,6 +657,19 @@ internal sealed class SessionHost : IDisposable
                             ActionTimeout = config.ActionTimeout,
                             AssertionTimeout = config.AssertionTimeout,
 
+                            // A session that runs a collected test first is a test run: the test must not reach what only a live session may.
+                            LiveSession = options.Test is null,
+                            OnNotice = line =>
+                            {
+                                if (Volatile.Read(ref openingApp))
+                                {
+                                    lock (opened)
+                                    {
+                                        opened.Add(line);
+                                    }
+                                }
+                            },
+
                             // An MCP session writes no trace page: the agent that drives it reads each answer as it comes.
                             Trace = new ResolvedRecording(RecordingMode.Off, RecordingSource.Default),
                         },
@@ -670,13 +688,22 @@ internal sealed class SessionHost : IDisposable
             // as upstream bounds it by the attempt's timeout and signal.
             if (ran is null && LaunchesPinnedApp(target, engine, handle))
             {
-                await session.App.OpenAsync(null, abort.Token).ConfigureAwait(false);
+                Volatile.Write(ref openingApp, true);
+                try
+                {
+                    await session.App.OpenAsync(null, abort.Token).ConfigureAwait(false);
+                }
+                finally
+                {
+                    Volatile.Write(ref openingApp, false);
+                }
             }
 
             var attemptDir = session.App.ArtifactsDir ?? config.ProjectRoot;
             var live = new LiveSession(id, target.Name, origin, headed, engine, handle, attempt, abort, apps!)
             {
                 TestFailure = ran?.Failure,
+                Opened = opened,
                 CleanupTimeout = config.CleanupTimeout,
                 ScreenshotsDir = Path.Combine(OutputLayout.Of(config.Output).Results, "mcp", id),
             };
@@ -1091,7 +1118,12 @@ internal sealed class SessionHost : IDisposable
                 + live.Origin,
         };
         lines.AddRange(
-            AppLines.For(app, LaunchesPinnedApp(target, live.Engine, live.Handle), [.. config.Services.Keys])
+            AppLines.For(
+                app,
+                LaunchesPinnedApp(target, live.Engine, live.Handle),
+                [.. config.Services.Keys],
+                live.Opened
+            )
         );
 
         if (config.Credentials.Count > 0)
@@ -1348,6 +1380,9 @@ internal sealed class SessionHost : IDisposable
         public EngineCapabilities Capabilities => CapabilitiesOf(Engine, Handle);
 
         public StandaloneAttempt Attempt { get; } = attempt;
+
+        /// <summary>What the engine logged while the session opened its pinned app, such as that it attached to a copy already running.</summary>
+        public IReadOnlyList<string> Opened { get; init; } = [];
 
         /// <summary>The hold on the target's app command, released when the session closes.</summary>
         public IAppProcesses Apps { get; } = apps;
