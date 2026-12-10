@@ -166,7 +166,19 @@ public sealed class DesktopSurfaceAttachingToARunningCopyTests : SurfaceTestBase
             new Scenario
             {
                 ["runningCopies"] = [RunningCopy()],
-                ["listWindows"] = [Windows(_ => [new { id = "w-mine", is_focused = true, accessible = false }])],
+                ["listWindows"] =
+                [
+                    Windows(_ =>
+                        [
+                            new
+                            {
+                                id = "w-mine",
+                                is_focused = true,
+                                accessible = false,
+                            },
+                        ]
+                    ),
+                ],
             },
             Attach
         );
