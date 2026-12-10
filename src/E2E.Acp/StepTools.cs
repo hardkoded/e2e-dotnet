@@ -3,6 +3,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using E2E.Engine;
 
 namespace E2E.Acp;
@@ -26,7 +28,7 @@ internal static class StepTools
     public static IReadOnlyList<ServedTool> Create(
         StepSlot slot,
         StepExecutorContext first,
-        IReadOnlyDictionary<string, AgentTool> extra
+        IReadOnlyDictionary<string, AgentTool> offered
     )
     {
         var tools = new List<ServedTool>();
@@ -49,7 +51,7 @@ internal static class StepTools
                 new ServedTool(
                     name,
                     () => Redact(first, name == "type_secret" ? TypeSecret : listed.Definition.Description),
-                    listed.Definition.Parameters,
+                    ListedSchema(name, listed.Definition.Parameters, first),
                     readOnly,
                     true,
                     (arguments, token) => GuardedAsync(slot, name, async active =>
@@ -80,23 +82,40 @@ internal static class StepTools
             .Select(tool => tool.Definition.Name)
             .Append(VerdictTool.Name)
             .ToHashSet(StringComparer.Ordinal);
-        foreach (var name in extra.Keys.Where(reserved.Contains))
+        foreach (var name in offered.Keys.Where(reserved.Contains))
         {
             throw new ConfigurationException(
                 "INVALID_CONFIG",
-                $"the {name} tool name is reserved for the agent's own tools: an extension cannot take it"
+                $"the {name} tool name is reserved for the agent's own tools"
             );
         }
 
-        foreach (var offered in AgentTools.CreateProjectTools(first, extra, widest))
+        foreach (var (name, defined) in offered)
         {
-            var name = offered.Definition.Name;
-            var readOnly = !extra[name].Mutates;
+            // Scoped to another platform: no step of this attempt gets it.
+            if (!defined.AppliesTo(first.Target.Platform))
+            {
+                continue;
+            }
+
+            if (Unlistable(defined.InputSchema) is { } unlisted)
+            {
+                throw new ConfigurationException(
+                    "INVALID_CONFIG",
+                    $"the {name} tool cannot be listed to an ACP agent: {unlisted}"
+                );
+            }
+        }
+
+        foreach (var project in AgentTools.CreateProjectTools(first, offered, widest))
+        {
+            var name = project.Definition.Name;
+            var readOnly = !offered[name].Mutates;
             tools.Add(
                 new ServedTool(
                     name,
-                    () => Redact(first, offered.Definition.Description),
-                    offered.Definition.Parameters,
+                    () => Redact(first, project.Definition.Description),
+                    ListedSchema(name, project.Definition.Parameters, first),
                     readOnly,
                     true,
                     (arguments, token) => GuardedAsync(slot, name, async active =>
@@ -129,7 +148,7 @@ internal static class StepTools
             new ServedTool(
                 verdict.Name,
                 () => Redact(first, verdict.Description),
-                verdict.Parameters,
+                ListedSchema(verdict.Name, verdict.Parameters, first),
                 true,
                 false,
                 (arguments, token) => GuardedAsync(slot, verdict.Name, active =>
@@ -148,6 +167,111 @@ internal static class StepTools
         );
         return tools;
     }
+
+    /// <summary>
+    /// Why an MCP server cannot list a tool with this input schema, with what to do about it; null when it can. Upstream's <c>unlistable</c>.
+    /// The name check of upstream (a name like a property of every object) has no .NET form: the port's server keeps its tools in a dictionary.
+    /// </summary>
+    public static string? Unlistable(JsonObject schema)
+    {
+        try
+        {
+            InputJsonSchema(schema);
+            return null;
+        }
+        catch (InvalidOperationException error)
+        {
+            return $"{error.Message}: give it an inputSchema with \"type\": \"object\"";
+        }
+    }
+
+    /// <summary>
+    /// The schema as the tool list shows it: the <c>description</c>, <c>title</c> and <c>$comment</c> of its JSON Schema masked with what the
+    /// run knows each time the agent lists its tools, as the built-in agent masks them in a model request. Upstream's <c>listedSchema</c>.
+    /// </summary>
+    private static Func<JsonElement> ListedSchema(string name, JsonElement parameters, StepExecutorContext first) =>
+        () =>
+            ToolDefinitions.MaskSchemaDescriptions(
+                parameters,
+                text => Redact(first, text),
+                $"the input schema of tool {JsonSerializer.Serialize(name)}"
+            );
+
+    /// <summary>The JSON Schema an MCP server lists for a schema: an object, or a root with no type, which it lists as one. Upstream's <c>inputJsonSchema</c>.</summary>
+    private static JsonObject InputJsonSchema(JsonObject schema)
+    {
+        if (
+            schema["type"] is { } type
+            && !(type is JsonValue value && value.TryGetValue<string>(out var name) && name == "object")
+        )
+        {
+            throw new InvalidOperationException($"its inputSchema describes {type.ToJsonString()}, not an object");
+        }
+
+        if (!ObjectShaped(schema, schema, []))
+        {
+            throw new InvalidOperationException("its inputSchema is not an object, or a union of objects");
+        }
+
+        return schema;
+    }
+
+    /// <summary>
+    /// Whether a JSON Schema takes only objects: one, a union or intersection of them, or a reference to one in the root's <c>$defs</c> or
+    /// <c>definitions</c>. A reference this cannot follow, or one back to a schema it is checking, does not count. Upstream's <c>objectShaped</c>.
+    /// </summary>
+    private static bool ObjectShaped(JsonNode? json, JsonObject root, HashSet<string> following)
+    {
+        if (json is not JsonObject node)
+        {
+            return false;
+        }
+
+        var type = node["type"];
+        if (
+            type is JsonValue single && single.TryGetValue<string>(out var typeName) && typeName == "object"
+            || type is JsonArray { Count: 1 } list
+                && list[0] is JsonValue only
+                && only.TryGetValue<string>(out var item)
+                && item == "object"
+        )
+        {
+            return true;
+        }
+
+        if (type is not null)
+        {
+            return false;
+        }
+
+        if (node["$ref"] is JsonValue refValue && refValue.TryGetValue<string>(out var reference))
+        {
+            var local = LocalReference.Match(reference);
+            if (!local.Success || following.Contains(reference))
+            {
+                return false;
+            }
+
+            var defs = root[local.Groups[1].Value] as JsonObject;
+            return ObjectShaped(defs?[local.Groups[2].Value], root, [.. following, reference]);
+        }
+
+        if (new[] { "properties", "patternProperties", "additionalProperties", "required" }.Any(node.ContainsKey))
+        {
+            return true;
+        }
+
+        var members = new[] { "anyOf", "oneOf", "allOf" }
+            .SelectMany(key => node[key] is JsonArray array ? array : [])
+            .ToList();
+        return members.Count > 0 && members.All(member => ObjectShaped(member, root, following));
+    }
+
+    private static readonly Regex LocalReference = new(
+        @"^#/(\$defs|definitions)/([^/~%]+)\z",
+        RegexOptions.CultureInvariant,
+        TimeSpan.FromSeconds(1)
+    );
 
     /// <summary>The step's first screen, whole: the first look of its action tools, which later results report changes against. Upstream's <c>openingScreen</c>.</summary>
     public static async Task<string> OpeningScreenAsync(ActiveStep active, CancellationToken cancellationToken) =>

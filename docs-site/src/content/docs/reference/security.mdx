@@ -7,7 +7,7 @@ This page ports the parts of upstream's `docs/reference/security.mdx` (tester-ar
 
 ## Redaction
 
-Text a model, a report, or a log would carry is redacted: a configured secret's value shows as its `<secret:name>` marker. Model input is redacted too: tool results, error messages, a tool's description with the `description`, `title` and `$comment` texts of its input schema, and the same three texts in an `ExtractAsync` schema (a `[Description]` on the type or a member). Under the ACP executor, only the tool's own description is masked. A schema nested deeper than 512 levels is not sent: the step fails with `POLICY_DENIED` before the request, naming the tool, or the response schema for an `ExtractAsync` schema.
+Text a model, a report, or a log would carry is redacted: a configured secret's value shows as its `<secret:name>` marker. Model input is redacted too: tool results, error messages, a tool's description with the `description`, `title` and `$comment` texts of its input schema, and the same three texts in an `ExtractAsync` schema (a `[Description]` on the type or a member). A schema nested deeper than 512 levels is not sent: the step fails with `POLICY_DENIED` before the request, naming the tool, or the response schema for an `ExtractAsync` schema.
 
 Redaction matches strings, so these pass through:
 

@@ -4,6 +4,7 @@
 
 using System.Text.Json.Nodes;
 using E2E.Engine;
+using E2E.Internal;
 using static E2E.Acp.Tests.Executor.AcpHarness;
 
 namespace E2E.Acp.Tests.Executor;
@@ -1238,6 +1239,341 @@ public sealed class AcpTests : IDisposable
 
         Assert.Equal("MODEL_PROVIDER_FAILED", error.Code);
     }
+
+    [Fact]
+    public async Task Offers_a_steps_agent_act_tools_and_keeps_the_session_while_later_steps_need_no_tool_it_does_not_list()
+    {
+        var seeded = new List<string>();
+        var seedCart = new AgentTool("Seeds the cart", SkuSchema(), mutates: true, (input, _) =>
+        {
+            seeded.Add(input["sku"]!.GetValue<string>());
+            return Task.FromResult("seeded");
+        });
+        var agent = Scripted(
+            _directory,
+            Turns(
+                [Call("seedCart", new { sku = "SHIRT" }), Pass],
+                [Call("seedCart", new { sku = "HAT" }), Pass],
+                [Pass]
+            )
+        );
+        Assert.True(agent.Executor.Tools);
+        await using var session = await StartAsync(agent.Executor, new TodoPage().World());
+
+        await session.Agent.ActAsync("add a todo", WithTools(("seedCart", seedCart)));
+        await session.Agent.ActAsync("add a todo", WithTools(("seedCart", seedCart)));
+        await session.Agent.ActAsync("add a todo");
+
+        Assert.Equal(["SHIRT", "HAT"], seeded);
+        var sessions = ListedTools(agent);
+        Assert.Single(sessions);
+        Assert.Contains("seedCart", sessions[0]);
+        Assert.Contains(
+            "seedCart (seedCart is not available in this step)",
+            agent.Prompts()[2],
+            StringComparison.Ordinal
+        );
+    }
+
+    [Fact]
+    public async Task Starts_a_fresh_session_for_a_step_with_an_agent_act_tool_its_session_does_not_list_and_keeps_listing_the_tools_before_it()
+    {
+        var seed = NamedTool("seed");
+        var lookup = NamedTool("lookup");
+        // Keyed by step: each session's agent counts its turns from one.
+        var agent = Scripted(
+            _directory,
+            new Dictionary<string, object[]> { ["look up the order"] = [Call("lookup"), Pass], ["add a todo"] = [Pass] }
+        );
+        await using var session = await StartAsync(agent.Executor, new TodoPage().World());
+
+        await session.Agent.ActAsync("add a todo", WithTools(("seed", seed)));
+        await session.Agent.ActAsync("look up the order", WithTools(("lookup", lookup)));
+        await session.Agent.ActAsync("add a todo", WithTools(("seed", seed)));
+
+        var sessions = ListedTools(agent);
+        Assert.Equal(2, sessions.Count);
+        Assert.DoesNotContain("lookup", sessions[0]);
+        Assert.Contains("seed", sessions[1]);
+        Assert.Contains("lookup", sessions[1]);
+        Assert.Contains("lookup", agent.TextOf("lookup"), StringComparison.Ordinal);
+        // The fresh session gets the rules again.
+        Assert.Contains("This conversation drives a real application", agent.Prompts()[1], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Starts_a_fresh_session_listing_the_extensions_tool_for_a_step_after_one_whose_agent_act_tool_of_the_same_name_replaced_it()
+    {
+        var ran = new List<string>();
+        AgentTool Tool(string name) => new(name, EmptySchema(), mutates: false, (_, _) =>
+            {
+                ran.Add(name);
+                return Task.FromResult(name);
+            });
+        var agent = Scripted(
+            _directory,
+            new Dictionary<string, object[]>
+            {
+                ["seed with the override"] = [Call("seed"), Pass],
+                ["add a todo"] = [Call("seed"), Pass],
+            }
+        );
+        var extended = agent.Executor.Extend(
+            new ExecutorExtension { Tools = new Dictionary<string, AgentTool> { ["seed"] = Tool("configured seed") } }
+        )!;
+        await using var session = await StartAsync(extended, new TodoPage().World());
+
+        await session.Agent.ActAsync("seed with the override", WithTools(("seed", Tool("override seed"))));
+        await session.Agent.ActAsync("add a todo");
+
+        Assert.Equal(["override seed", "configured seed"], ran);
+        Assert.Equal(2, agent.Sessions().Count);
+    }
+
+    [Fact]
+    public async Task Partial_Refuses_an_agent_act_tool_with_no_schema_an_agent_can_list_and_keeps_the_session_open()
+    {
+        // Partial: every tool schema of the port is a JSON Schema, so the case of a schema with no Standard Schema interface does not exist;
+        // the scalar case checks the same refusal before any session closes.
+        var scalar = new AgentTool("Looks up", new JsonObject { ["type"] = "string" }, mutates: false, (_, _) =>
+            Task.FromResult("found")
+        );
+        var agent = Scripted(_directory, Turns([Pass], [Pass]));
+        await using var session = await StartAsync(agent.Executor, new TodoPage().World());
+        await session.Agent.ActAsync("add a todo");
+
+        var error = await Assert.ThrowsAsync<AgentException>(() =>
+            session.Agent.ActAsync("add a todo", WithTools(("scalar", scalar)))
+        );
+        await session.Agent.ActAsync("add a todo");
+
+        Assert.Equal("POLICY_DENIED", error.Code);
+        Assert.Contains("options.tools.scalar", error.Message, StringComparison.Ordinal);
+        Assert.Contains("describes \"string\", not an object", error.Message, StringComparison.Ordinal);
+        Assert.Single(ListedTools(agent));
+    }
+
+    [Fact]
+    public async Task Ignores_an_agent_act_tool_scoped_to_another_platform_no_schema_check_and_no_fresh_session()
+    {
+        AgentTool Elsewhere(string description) =>
+            new(
+                description,
+                new JsonObject { ["type"] = "string" },
+                mutates: true,
+                (_, _) => Task.FromResult("swiped"),
+                ["ios"]
+            );
+        var agent = Scripted(_directory, Turns([Pass], [Pass]));
+        await using var session = await StartAsync(agent.Executor, new TodoPage().World());
+
+        await session.Agent.ActAsync("add a todo", WithTools(("swipe", Elsewhere("first"))));
+        await session.Agent.ActAsync("add a todo", WithTools(("swipe", Elsewhere("second"))));
+
+        var sessions = ListedTools(agent);
+        Assert.Single(sessions);
+        Assert.DoesNotContain("swipe", sessions[0]);
+    }
+
+    [Fact]
+    public async Task Refuses_an_agent_act_tool_whose_schema_takes_no_object_and_lists_a_union_of_objects()
+    {
+        AgentTool Tool(JsonObject schema) =>
+            new("Looks up", schema, mutates: false, (_, _) => Task.FromResult("found"));
+        JsonObject Referring(JsonNode target) =>
+            new()
+            {
+                ["$ref"] = "#/$defs/T",
+                ["$defs"] = new JsonObject { ["T"] = target },
+            };
+        var agent = Scripted(_directory, Turns([Call("lookup", new { kind = "sku", sku = "HAT" }), Pass]));
+        await using var session = await StartAsync(agent.Executor, new TodoPage().World());
+        var scalars = Tool(
+            new JsonObject
+            {
+                ["anyOf"] = new JsonArray(
+                    new JsonObject { ["type"] = "array" },
+                    new JsonObject { ["type"] = "number" }
+                ),
+            }
+        );
+
+        var scalarError = await Assert.ThrowsAsync<AgentException>(() =>
+            session.Agent.ActAsync("add a todo", WithTools(("scalars", scalars)))
+        );
+        // A reference lists as what it refers to: a string is refused, an object (its type written as a list) is listed.
+        var referredError = await Assert.ThrowsAsync<AgentException>(() =>
+            session.Agent.ActAsync(
+                "add a todo",
+                WithTools(("reference", Tool(Referring(new JsonObject { ["type"] = "string" }))))
+            )
+        );
+        var union = Tool(
+            new JsonObject
+            {
+                ["oneOf"] = new JsonArray(
+                    ObjectOf("kind", "sku", "sku", "string"),
+                    ObjectOf("kind", "id", "id", "number")
+                ),
+            }
+        );
+        await session.Agent.ActAsync(
+            "add a todo",
+            WithTools(
+                ("order", Tool(Referring(new JsonObject { ["type"] = new JsonArray("object") }))),
+                ("lookup", union)
+            )
+        );
+
+        Assert.Equal("POLICY_DENIED", scalarError.Code);
+        Assert.Contains("not an object, or a union of objects", scalarError.Message, StringComparison.Ordinal);
+        Assert.Equal("POLICY_DENIED", referredError.Code);
+        Assert.Contains("not an object, or a union of objects", referredError.Message, StringComparison.Ordinal);
+        Assert.Contains("order", ListedTools(agent)[0]);
+        Assert.Contains("found", agent.TextOf("lookup"), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Partial_Runs_none_of_a_listed_tools_code_in_a_step_that_does_not_offer_it()
+    {
+        // Partial: the port validates no tool input against its schema, so there is no schema code to count; the tool's own body is checked.
+        var runs = 0;
+        var lookup = new AgentTool("Looks up", EmptySchema(), mutates: false, (_, _) =>
+        {
+            Interlocked.Increment(ref runs);
+            return Task.FromResult("found");
+        });
+        var agent = Scripted(_directory, Turns([Pass], [Call("lookup"), Pass]));
+        await using var session = await StartAsync(agent.Executor, new TodoPage().World());
+
+        await session.Agent.ActAsync("add a todo", WithTools(("lookup", lookup)));
+        await session.Agent.ActAsync("add a todo");
+
+        Assert.Contains("lookup is not available in this step", agent.TextOf("lookup"), StringComparison.Ordinal);
+        Assert.Equal(0, Volatile.Read(ref runs));
+    }
+
+    [Fact]
+    public async Task Sends_what_a_tools_own_toModelOutput_makes_of_its_result_masked()
+    {
+        var key = $"sk-render-{Guid.NewGuid()}";
+        Secrecy.RegisterProviderKey("extension.render-key", key);
+        var report = new AgentTool(
+            "Reports",
+            EmptySchema(),
+            mutates: false,
+            (_, _, _) => Task.FromResult<JsonNode?>(new JsonObject { ["rows"] = new string('x', 30_000) }),
+            toModelOutput: (_, output) =>
+                new AgentToolModelOutput.Text($"{output!["rows"]!.GetValue<string>().Length} rows")
+        );
+        var echo = new AgentTool(
+            "Echoes",
+            EmptySchema(),
+            mutates: false,
+            (_, _, _) => Task.FromResult<JsonNode?>(JsonValue.Create("abc")),
+            toModelOutput: (_, output) =>
+                new AgentToolModelOutput.Json(new JsonObject { ["echoed"] = output!.DeepClone(), ["key"] = key })
+        );
+        var agent = Scripted(_directory, Turns([Call("report"), Call("echo"), Pass]));
+        await using var session = await StartAsync(agent.Executor, new TodoPage().World());
+
+        await session.Agent.ActAsync("add a todo", WithTools(("report", report), ("echo", echo)));
+
+        var call = agent.ResultOf("report")!;
+        Assert.Contains("30000 rows", call, StringComparison.Ordinal);
+        Assert.True(call.Length < 1000);
+        // A text result goes through it too, as the built-in agent's model reads it.
+        var echoed = agent.ResultOf("echo")!;
+        Assert.Contains("echoed", echoed, StringComparison.Ordinal);
+        Assert.DoesNotContain(key, echoed, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Refuses_an_extension_tool_whose_schema_is_not_an_object()
+    {
+        var scalar = new AgentTool("Looks up", new JsonObject { ["type"] = "string" }, mutates: false, (_, _) =>
+            Task.FromResult("found")
+        );
+        var agent = Scripted(_directory, Turns([Pass]));
+        var extended = agent.Executor.Extend(
+            new ExecutorExtension { Tools = new Dictionary<string, AgentTool> { ["scalar"] = scalar } }
+        )!;
+        await using var session = await StartAsync(extended, new TodoPage().World());
+
+        var error = await Assert.ThrowsAsync<AgentException>(() => session.Agent.ActAsync("add a todo"));
+
+        // The runner reports an INVALID_CONFIG from an executor as POLICY_DENIED.
+        Assert.Equal("POLICY_DENIED", error.Code);
+        Assert.Contains("scalar", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Masks_a_registered_value_in_the_descriptions_of_an_agent_act_tools_schema_it_lists_and_leaves_its_data_as_written()
+    {
+        // Made for this run, so no variable of the shell that runs the test can already hold it.
+        var key = $"sk-schema-{Guid.NewGuid()}";
+        Secrecy.RegisterProviderKey("extension.schema-key", key);
+        var schema = new JsonObject
+        {
+            ["type"] = "object",
+            ["properties"] = new JsonObject
+            {
+                ["sku"] = new JsonObject
+                {
+                    ["type"] = "string",
+                    ["description"] = $"Like {key}",
+                    ["title"] = $"SKU {key}",
+                    ["examples"] = new JsonArray(key),
+                },
+            },
+        };
+        var seed = new AgentTool("Seeds", schema, mutates: false, (_, _) => Task.FromResult("seeded"));
+        var agent = Scripted(_directory, Turns([Call("seed", new { sku = "HAT" }), Pass]));
+        await using var session = await StartAsync(agent.Executor, new TodoPage().World());
+
+        await session.Agent.ActAsync("add a todo", WithTools(("seed", seed)));
+
+        var sku = Assert.Single(agent.Sessions())["session"]!["schemas"]!["seed"]!["properties"]!["sku"]!;
+        Assert.Matches("^Like <secret:[^>]+>$", sku["description"]!.GetValue<string>());
+        Assert.Matches("^SKU <secret:[^>]+>$", sku["title"]!.GetValue<string>());
+        Assert.Equal(key, sku["examples"]![0]!.GetValue<string>());
+        Assert.Contains("seeded", agent.TextOf("seed"), StringComparison.Ordinal);
+    }
+
+    private static ActOptions WithTools(params (string Name, AgentTool Tool)[] tools) =>
+        new() { Tools = tools.ToDictionary(pair => pair.Name, pair => (AgentTool?)pair.Tool) };
+
+    private static List<List<string>> ListedTools(ScriptedAgent agent) =>
+        [
+            .. agent
+                .Sessions()
+                .Select(entry =>
+                    entry["session"]!["tools"]!.AsArray().Select(tool => tool!.GetValue<string>()).ToList()
+                ),
+        ];
+
+    private static JsonObject EmptySchema() => new() { ["type"] = "object", ["properties"] = new JsonObject() };
+
+    private static JsonObject SkuSchema() =>
+        new()
+        {
+            ["type"] = "object",
+            ["properties"] = new JsonObject { ["sku"] = new JsonObject { ["type"] = "string" } },
+        };
+
+    private static JsonObject ObjectOf(string tag, string value, string field, string type) =>
+        new()
+        {
+            ["type"] = "object",
+            ["properties"] = new JsonObject
+            {
+                [tag] = new JsonObject { ["const"] = value },
+                [field] = new JsonObject { ["type"] = type },
+            },
+        };
+
+    private static AgentTool NamedTool(string name) =>
+        new(name, EmptySchema(), mutates: false, (_, _) => Task.FromResult(name));
 
     private static JsonObject TitleSchema() =>
         new()
