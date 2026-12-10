@@ -369,6 +369,7 @@ public sealed partial class DevicePool
     /// <summary>The source the device option names: a configured pool, the booted devices, or a provider's leases.</summary>
     private IDeviceSource SourceFor(MobileOptions options, DeviceClientFactory createClient)
     {
+        var inventory = DeviceInventoryFor(options.Platform, createClient, Session);
         if (options.Provider is { } provider)
         {
             return new LeasedDevices(provider, options.Platform);
@@ -381,12 +382,12 @@ public sealed partial class DevicePool
                     "INVALID_CONFIG",
                     "mobile: `device` is an empty pool; name at least one simulator or emulator, or omit it to use every booted one"
                 )
-                : new ConfiguredDevices([.. devices.Select(NamedDevice)]);
+                : new ConfiguredDevices([.. devices.Select(NamedDevice)], options.Platform, inventory);
         }
 
         return options.Device is { } device
-            ? new ConfiguredDevices([NamedDevice(device)])
-            : new BootedDevices(options.Platform, createClient, Session);
+            ? new ConfiguredDevices([NamedDevice(device)], options.Platform, inventory)
+            : new BootedDevices(options.Platform, inventory, Session);
     }
 
     /// <summary>A device name from the options (upstream's <c>namedDevice</c>); a blank one would select no device, and the daemon would refuse several booted ones as ambiguous.</summary>
@@ -582,8 +583,7 @@ public sealed partial class DevicePool
     public static DeviceSelection DeviceSelectionFor(MobilePlatform platform, SlotBinding? binding)
     {
         var device = binding?.Device;
-        var id = binding?.DeviceId
-            ?? (device is not null && (Udid().IsMatch(device) || EmulatorSerial().IsMatch(device)) ? device : null);
+        var id = binding?.DeviceId ?? (device is not null && ReadsAsDeviceId(device) ? device : null);
         if (id is null)
         {
             return new DeviceSelection(platform, device);
@@ -594,6 +594,112 @@ public sealed partial class DevicePool
             : new DeviceSelection(platform, Udid: id);
     }
 
+    /// <summary>Whether a configured device string already reads as an id agent-device selects by: a simulator UDID or an emulator serial.</summary>
+    internal static bool ReadsAsDeviceId(string device) => Udid().IsMatch(device) || EmulatorSerial().IsMatch(device);
+
+    /// <summary>
+    /// The inventory of one platform, read through the slot 0 session of the owner. A device's <c>Id</c> is a simulator UDID,
+    /// a physical device's hardware UDID, or an adb serial while it is booted; agent-device lists a shut-down Android AVD under
+    /// its AVD name, which is no serial.
+    /// </summary>
+    internal static DeviceInventory DeviceInventoryFor(
+        MobilePlatform platform,
+        DeviceClientFactory createClient,
+        Func<SessionOwner, int, string> session
+    ) =>
+        (owner, cancellationToken) =>
+            ListDevicesAsync(createClient(session(owner, 0), null), platform, cancellationToken);
+
+    /// <summary>The devices of <paramref name="platform"/> agent-device's inventory lists through <paramref name="client"/>, in its order.</summary>
+    internal static async Task<IReadOnlyList<ListedDevice>> ListDevicesAsync(
+        IDeviceClient client,
+        MobilePlatform platform,
+        CancellationToken cancellationToken
+    )
+    {
+        var inventory = await DeviceErrors
+            .RunCommandAsync(
+                "devices",
+                token =>
+                    client.CallAsync(
+                        DeviceMethods.DevicesList,
+                        DeviceArgs.Of(("platform", JsonValue.Create(platform.WireName()))),
+                        token
+                    ),
+                cancellationToken
+            )
+            .ConfigureAwait(false);
+        if (inventory is not JsonArray devices)
+        {
+            return [];
+        }
+
+        var result = new List<ListedDevice>();
+        foreach (var node in devices)
+        {
+            if (
+                node is JsonObject device
+                && Text(device["id"]) is { } id
+                && Text(device["platform"]) == platform.WireName()
+            )
+            {
+                result.Add(
+                    new ListedDevice(
+                        id,
+                        Text(device["name"]) ?? id,
+                        device["booted"] is JsonValue { } booted
+                            && booted.TryGetValue<bool>(out var isBooted)
+                            && isBooted,
+                        device["claimedBy"] is JsonObject claim ? Text(claim["session"]) : null
+                    )
+                );
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// The bindings for device strings from the config, in order. agent-device matches a <c>device</c> name against device
+    /// names only, so an entry equal to a listed device's id (case aside) binds as that id: a physical iPhone's hardware UDID
+    /// or an Android phone's adb serial, which tells apart two phones of the same model and name. Every other entry stays a
+    /// name. A shut-down Android AVD is listed under its AVD name, so its id is no serial and it stays a name that agent-device
+    /// boots. Entries that already read as a simulator UDID or an emulator serial need no listing, so <paramref name="list"/>
+    /// is not called for them.
+    /// </summary>
+    internal static async Task<IReadOnlyList<SlotBinding>> BindConfiguredDevicesAsync(
+        IReadOnlyList<string> devices,
+        MobilePlatform platform,
+        Func<Task<IReadOnlyList<ListedDevice>>> list
+    )
+    {
+        if (devices.All(ReadsAsDeviceId))
+        {
+            return [.. devices.Select(device => new SlotBinding { Device = device })];
+        }
+
+        var ids = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var device in await list().ConfigureAwait(false))
+        {
+            if (device.Booted || platform != MobilePlatform.Android)
+            {
+                ids[device.Id] = device.Id;
+            }
+        }
+
+        return
+        [
+            .. devices.Select(device =>
+                ids.TryGetValue(device, out var id)
+                    ? new SlotBinding { DeviceId = id }
+                    : new SlotBinding { Device = device }
+            ),
+        ];
+    }
+
+    private static string? Text(JsonNode? node) =>
+        node is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
+
     /// <summary>An Apple simulator UDID.</summary>
     [GeneratedRegex(@"^[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}\z", RegexOptions.IgnoreCase)]
     private static partial Regex Udid();
@@ -603,11 +709,30 @@ public sealed partial class DevicePool
     private static partial Regex EmulatorSerial();
 }
 
-/// <summary>The devices named in the config, bound in order, as many as the run has slots.</summary>
+/// <summary>A device as agent-device's inventory lists it, with the agent-device session that holds it, when one does.</summary>
+internal sealed record ListedDevice(string Id, string Name, bool Booted, string? ClaimedBy = null);
+
+/// <summary>Lists the platform's devices, booted or not, in agent-device's inventory order.</summary>
+internal delegate Task<IReadOnlyList<ListedDevice>> DeviceInventory(
+    SessionOwner owner,
+    CancellationToken cancellationToken
+);
+
+/// <summary>
+/// The devices named in the config, bound in order, as many as the run has slots, each a name or the id
+/// <see cref="DevicePool.BindConfiguredDevicesAsync"/> resolves it to. A failed listing fails <c>prepare</c>, as discovery does.
+/// </summary>
 internal sealed class ConfiguredDevices : IDeviceSource
 {
-    public ConfiguredDevices(IReadOnlyList<string> devices)
+    private readonly IReadOnlyList<string> _devices;
+    private readonly MobilePlatform _platform;
+    private readonly DeviceInventory _inventory;
+
+    public ConfiguredDevices(IReadOnlyList<string> devices, MobilePlatform platform, DeviceInventory inventory)
     {
+        _devices = devices;
+        _platform = platform;
+        _inventory = inventory;
         Size = devices.Count;
         Fallback = [.. devices.Select(device => new SlotBinding { Device = device })];
     }
@@ -617,11 +742,10 @@ internal sealed class ConfiguredDevices : IDeviceSource
     public IReadOnlyList<SlotBinding>? Fallback { get; }
 
     public Task<IReadOnlyList<SlotBinding>> BindAsync(MobilePrepareInfo info, CancellationToken cancellationToken) =>
-        Task.FromResult<IReadOnlyList<SlotBinding>>([.. Fallback!.Take(Math.Min(info.Slots, Fallback!.Count))]);
+        DevicePool.BindConfiguredDevicesAsync([.. _devices.Take(Math.Min(info.Slots, _devices.Count))], _platform, () =>
+            _inventory(new SessionOwner(info.TargetName, info.HostId), cancellationToken)
+        );
 }
-
-/// <summary>A booted device as the inventory lists it, with the agent-device session that holds it, when one does.</summary>
-internal sealed record BootedDevice(string Id, string Name, string? ClaimedBy = null);
 
 /// <summary>
 /// Every booted device of the platform no other agent-device session holds, as many as the run has slots. With none
@@ -629,7 +753,7 @@ internal sealed record BootedDevice(string Id, string Name, string? ClaimedBy = 
 /// </summary>
 internal sealed class BootedDevices(
     MobilePlatform platform,
-    DeviceClientFactory createClient,
+    DeviceInventory inventory,
     Func<SessionOwner, int, string> session
 ) : IDeviceSource
 {
@@ -639,7 +763,7 @@ internal sealed class BootedDevices(
 
     public async Task<IReadOnlyList<SlotBinding>> BindAsync(MobilePrepareInfo info, CancellationToken cancellationToken)
     {
-        var booted = await InventoryAsync(new SessionOwner(info.TargetName, info.HostId), cancellationToken)
+        var booted = await BootedAsync(new SessionOwner(info.TargetName, info.HostId), cancellationToken)
             .ConfigureAwait(false);
         var own = Enumerable
             .Range(0, info.Slots)
@@ -672,52 +796,7 @@ internal sealed class BootedDevices(
         return [.. chosen.Select(device => new SlotBinding { DeviceId = device.Id })];
     }
 
-    /// <summary>Every booted device of the platform, by stable id and name, with the session holding it, in agent-device's inventory order.</summary>
-    private async Task<List<BootedDevice>> InventoryAsync(SessionOwner owner, CancellationToken cancellationToken)
-    {
-        var client = createClient(session(owner, 0), null);
-        var inventory = await DeviceErrors
-            .RunCommandAsync(
-                "devices",
-                token =>
-                    client.CallAsync(
-                        DeviceMethods.DevicesList,
-                        DeviceArgs.Of(("platform", JsonValue.Create(platform.WireName()))),
-                        token
-                    ),
-                cancellationToken
-            )
-            .ConfigureAwait(false);
-        if (inventory is not JsonArray devices)
-        {
-            return [];
-        }
-
-        var result = new List<BootedDevice>();
-        foreach (var node in devices)
-        {
-            if (
-                node is JsonObject device
-                && Text(device["id"]) is { } id
-                && device["booted"] is JsonValue { } booted
-                && booted.TryGetValue<bool>(out var isBooted)
-                && isBooted
-                && Text(device["platform"]) == platform.WireName()
-            )
-            {
-                result.Add(
-                    new BootedDevice(
-                        id,
-                        Text(device["name"]) ?? id,
-                        device["claimedBy"] is JsonObject claim ? Text(claim["session"]) : null
-                    )
-                );
-            }
-        }
-
-        return result;
-    }
-
-    private static string? Text(JsonNode? node) =>
-        node is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
+    /// <summary>Every booted device of the platform, in agent-device's inventory order.</summary>
+    private async Task<List<ListedDevice>> BootedAsync(SessionOwner owner, CancellationToken cancellationToken) =>
+        [.. (await inventory(owner, cancellationToken).ConfigureAwait(false)).Where(device => device.Booted)];
 }

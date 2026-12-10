@@ -94,15 +94,24 @@ public sealed class LifecycleTests
         Assert.Equal(3, h.Engine.Pool.Size);
         var lines = new List<string>();
         await h.Engine.PrepareAsync(h.PrepareInfo(2, log: lines.Add), CancellationToken.None);
-        Assert.Equal(["e2e-ios-0", "e2e-ios-1"], h.Sessions);
+        // The inventory is read once through slot 0's session, to match a configured name against device ids.
+        Assert.Equal(["e2e-ios-0", "e2e-ios-0", "e2e-ios-1"], h.Sessions);
         Assert.Equal(
-            ["devices.boot", "command.prepare", "apps.open", "devices.boot", "command.prepare", "apps.open"],
+            [
+                "devices.list",
+                "devices.boot",
+                "command.prepare",
+                "apps.open",
+                "devices.boot",
+                "command.prepare",
+                "apps.open",
+            ],
             h.Fake.Methods()
         );
-        JsonAssert.Args("""{"platform":"ios","device":"iPhone 17"}""", h.Fake.Calls[0].Args);
-        JsonAssert.Args("""{"action":"ios-runner","platform":"ios","device":"iPhone 17"}""", h.Fake.Calls[1].Args);
-        JsonAssert.Args("""{"app":"Settings","platform":"ios","device":"iPhone 17"}""", h.Fake.Calls[2].Args);
-        JsonAssert.Args("""{"platform":"ios","device":"iPhone 17 Pro"}""", h.Fake.Calls[3].Args);
+        JsonAssert.Args("""{"platform":"ios","device":"iPhone 17"}""", h.Fake.Calls[1].Args);
+        JsonAssert.Args("""{"action":"ios-runner","platform":"ios","device":"iPhone 17"}""", h.Fake.Calls[2].Args);
+        JsonAssert.Args("""{"app":"Settings","platform":"ios","device":"iPhone 17"}""", h.Fake.Calls[3].Args);
+        JsonAssert.Args("""{"platform":"ios","device":"iPhone 17 Pro"}""", h.Fake.Calls[4].Args);
         // One line of step times per slot, after its `booting` line.
         Assert.Equal(4, lines.Count);
         Assert.Equal("booting iPhone 17 (1 of 2)", lines[0]);
@@ -116,28 +125,28 @@ public sealed class LifecycleTests
         // and the log says why.
         var bare = Harness.Create(options => options with { Device = "iPhone 16e" }, pinned: false);
         await bare.Engine.PrepareAsync(bare.PrepareInfo(1), CancellationToken.None);
-        Assert.Equal(["devices.boot", "command.prepare"], bare.Fake.Methods());
+        Assert.Equal(["devices.list", "devices.boot", "command.prepare"], bare.Fake.Methods());
         var build = Harness.Create(
             options => options with { Device = "iPhone 16e" },
             pinned: false,
             app: app => app with { AppPath = "build/App.app" }
         );
         await build.Engine.PrepareAsync(build.PrepareInfo(1), CancellationToken.None);
-        Assert.Equal(["devices.boot", "command.prepare"], build.Fake.Methods());
+        Assert.Equal(["devices.list", "devices.boot", "command.prepare"], build.Fake.Methods());
         var pinnedBuild = Harness.Create(
             options => options with { Device = "iPhone 16e" },
             app: app => app with { AppPath = "build/App.app" }
         );
         var pinnedLines = new List<string>();
         await pinnedBuild.Engine.PrepareAsync(pinnedBuild.PrepareInfo(1, log: pinnedLines.Add), CancellationToken.None);
-        Assert.Equal(["devices.boot", "command.prepare"], pinnedBuild.Fake.Methods());
+        Assert.Equal(["devices.list", "devices.boot", "command.prepare"], pinnedBuild.Fake.Methods());
         Assert.Matches(@"Settings awaits the suite's device.installApp\(\)", pinnedLines[1]);
         Assert.Matches(@"^iPhone 16e: boot \d+\.\ds, iOS runner \d+\.\ds$", pinnedLines[2]);
 
         var single = Harness.Create(options => options with { Device = "iPhone 16e", Session = "qa" });
         Assert.Equal(1, single.Engine.Pool.Size);
         await single.Engine.PrepareAsync(single.PrepareInfo(1), CancellationToken.None);
-        Assert.Equal(["qa-0"], single.Sessions);
+        Assert.Equal(["qa-0", "qa-0"], single.Sessions);
         JsonAssert.Args("""{"platform":"ios","device":"iPhone 16e"}""", single.Fake.LastArgs("devices.boot"));
     }
 
@@ -157,7 +166,7 @@ public sealed class LifecycleTests
                 }
         );
         var result = await h.Engine.PrepareAsync(h.PrepareInfo(1), CancellationToken.None);
-        Assert.Equal(BootRunnerOpen, h.Fake.Methods());
+        Assert.Equal(["devices.list", .. BootRunnerOpen], h.Fake.Methods());
         JsonAssert.Args("""{"app":"Settings","platform":"ios","device":"iPhone 16e"}""", h.Fake.LastArgs("apps.open"));
         Assert.Equal("""[{"device":"iPhone 16e"}]""", result.Env[Harness.PoolVariableIn(result.Env, "IOS")]);
 
@@ -200,7 +209,7 @@ public sealed class LifecycleTests
         Assert.Matches(@"runner not prepared.*runner still building", lines[1]);
 
         // The warm-up open would start the runner again under open's shorter budget, so the slot is left unopened.
-        Assert.Equal(["devices.boot", "command.prepare"], h.Fake.Methods());
+        Assert.Equal(["devices.list", "devices.boot", "command.prepare"], h.Fake.Methods());
 
         h.Fake.Respond(DeviceMethods.CommandPrepare, _ =>
             throw new AgentDeviceError("RUNNER_BUSY", "the runner is still finishing a command")
@@ -247,7 +256,7 @@ public sealed class LifecycleTests
         var lines = new List<string>();
         await h.Engine.PrepareAsync(h.PrepareInfo(1, log: lines.Add), CancellationToken.None);
         Assert.Matches(@"runner not prepared.*prepare is not supported on this device", lines[1]);
-        Assert.Equal(["devices.boot", "command.prepare"], h.Fake.Methods());
+        Assert.Equal(["devices.list", "devices.boot", "command.prepare"], h.Fake.Methods());
     }
 
     [Fact]
@@ -547,6 +556,100 @@ public sealed class LifecycleTests
             """{"platform":"ios","udid":"2BBF3F07-AF66-4F95-82AB-BF442506FC89"}""",
             byUdid.Fake.LastArgs("devices.boot")
         );
+    }
+
+    [Fact]
+    public async Task Binds_a_configured_name_that_is_a_listed_device_id_as_that_id_on_both_platforms_case_aside_and_keeps_every_other_entry_a_name_without_the_device_flag()
+    {
+        var listed = Inventory(
+            ("android", "R58M12ABCDE", "Pixel 8", true),
+            ("android", "1A2B3C4D", "Pixel 8", true),
+            ("ios", "Pixel_9", "not android", true)
+        );
+        var h = Harness.Create(options =>
+            options with
+            {
+                Devices = ["R58M12ABCDE", "1A2B3C4D", "Pixel_9"],
+                Platform = MobilePlatform.Android,
+            }
+        );
+        h.Fake.Respond(DeviceMethods.DevicesList, _ => listed);
+        var result = await h.Engine.PrepareAsync(h.PrepareInfo(3, targetName: "android"), CancellationToken.None);
+        JsonAssert.Args("""{"platform":"android"}""", h.Fake.LastArgs("devices.list"));
+        Assert.Equal(
+            """[{"deviceId":"R58M12ABCDE"},{"deviceId":"1A2B3C4D"},{"device":"Pixel_9"}]""",
+            result.Env[Harness.PoolVariableIn(result.Env, "ANDROID")]
+        );
+        var boots = h.Fake.Calls.Where(call => call.Method == "devices.boot").ToList();
+        Assert.Equal(3, boots.Count);
+        JsonAssert.Args("""{"platform":"android","serial":"R58M12ABCDE"}""", boots[0].Args);
+        JsonAssert.Args("""{"platform":"android","serial":"1A2B3C4D"}""", boots[1].Args);
+        JsonAssert.Args("""{"platform":"android","device":"Pixel_9"}""", boots[2].Args);
+
+        // agent-device lists a shut-down AVD under its AVD name, which is no serial: it boots by name.
+        var avd = Harness.Create(options => options with { Device = "Pixel_8_Pro", Platform = MobilePlatform.Android });
+        avd.Fake.Respond(DeviceMethods.DevicesList, _ =>
+        {
+            var withAvd = Inventory(("android", "Pixel_8_Pro", "Pixel_8_Pro", false));
+            foreach (var device in listed)
+            {
+                withAvd.Insert(0, device!.DeepClone());
+            }
+
+            return withAvd;
+        });
+        await avd.Engine.PrepareAsync(avd.PrepareInfo(3, targetName: "android"), CancellationToken.None);
+        JsonAssert.Args("""{"platform":"android","device":"Pixel_8_Pro"}""", avd.Fake.LastArgs("devices.boot"));
+
+        // A physical iPhone is listed under its hardware UDID, in the current or the pre-2018 form, matched case aside.
+        var physical = Harness.Create(options =>
+            options with
+            {
+                Devices = ["00008030-001a2b3c0e12802e", "A1B2C3D4E5F60718293A4B5C6D7E8F9012345678", "iPhone"],
+            }
+        );
+        physical.Fake.Respond(DeviceMethods.DevicesList, _ =>
+            Inventory(
+                ("ios", "00008030-001A2B3C0E12802E", "iPhone", true),
+                ("ios", "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678", "iPhone", true)
+            )
+        );
+        await physical.Engine.PrepareAsync(physical.PrepareInfo(3), CancellationToken.None);
+        var physicalBoots = physical.Fake.Calls.Where(call => call.Method == "devices.boot").ToList();
+        Assert.Equal(3, physicalBoots.Count);
+        JsonAssert.Args("""{"platform":"ios","udid":"00008030-001A2B3C0E12802E"}""", physicalBoots[0].Args);
+        JsonAssert.Args(
+            """{"platform":"ios","udid":"a1b2c3d4e5f60718293a4b5c6d7e8f9012345678"}""",
+            physicalBoots[1].Args
+        );
+        JsonAssert.Args("""{"platform":"ios","device":"iPhone"}""", physicalBoots[2].Args);
+
+        // A simulator UDID or an emulator serial needs no listing; a failed listing fails prepare, as discovery does.
+        var direct = Harness.Create(options =>
+            options with
+            {
+                Device = "emulator-5556",
+                Platform = MobilePlatform.Android,
+            }
+        );
+        await direct.Engine.PrepareAsync(direct.PrepareInfo(1, targetName: "android"), CancellationToken.None);
+        Assert.DoesNotContain("devices.list", direct.Fake.Methods());
+        var simulator = Harness.Create(options => options with { Device = "2BBF3F07-AF66-4F95-82AB-BF442506FC89" });
+        await simulator.Engine.PrepareAsync(simulator.PrepareInfo(1), CancellationToken.None);
+        Assert.DoesNotContain("devices.list", simulator.Fake.Methods());
+        var offline = Harness.Create(options =>
+            options with
+            {
+                Device = "R58M12ABCDE",
+                Platform = MobilePlatform.Android,
+            }
+        );
+        offline.Fake.Respond(DeviceMethods.DevicesList, _ => throw new InvalidOperationException("adb is missing"));
+        var failure = await Assert.ThrowsAnyAsync<Exception>(() =>
+            offline.Engine.PrepareAsync(offline.PrepareInfo(1, targetName: "android"), CancellationToken.None)
+        );
+        Assert.Contains("adb is missing", failure.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("devices.boot", offline.Fake.Methods());
     }
 
     [Fact]

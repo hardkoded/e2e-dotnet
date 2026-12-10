@@ -36,7 +36,7 @@ Set up a target with the [mobile guide](/get-started/mobile/) and a model with t
 | Appium | e2e |
 | --- | --- |
 | `platformName`, `appium:automationName` | `platform` on the target (`ios` or `android`), or `E2E_MOBILE_PLATFORM`. The port runs one device target, so the variable switches it. Nothing to set for the automation name |
-| `appium:deviceName`, `appium:udid` | `MobileOptions.Device`, or `E2E_MOBILE_DEVICE`: a name, a simulator UDID, or an `emulator-5554` serial. A phone goes by its name. `MobileOptions.Devices` is a pool, one worker per device |
+| `appium:deviceName`, `appium:udid` | `MobileOptions.Device`, or `E2E_MOBILE_DEVICE`: a name, a simulator UDID, or an `emulator-5554` serial. A phone goes by its name, or by the id `agent-device devices` lists: its UDID on iOS, its adb serial on Android. `MobileOptions.Devices` is a pool, one worker per device |
 | `appium:app` | `app.appPath` on the target. `MobileAppTest` installs the build once per run with `Device.InstallAppAsync()`, see [Point at your app](/get-started/mobile/#2-point-at-your-app) |
 | `appium:bundleId`, `appium:appPackage` | `app.bundleId` on the target, the app `App.OpenAsync()` launches |
 | `appium:processArguments`, `appium:optionalIntentArguments` | `app.launchArguments` on the target, or `OpenAppOptions.LaunchArguments` for one launch, a list of strings, or `LaunchArgumentValues` for an object of argument name to value |
