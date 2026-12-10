@@ -300,19 +300,23 @@ public sealed partial class Windows
     /// <summary>Where a call goes, by its <see cref="OperationContext.Screen"/>. Never throws: every caller maps <c>None</c> and <c>Closed</c> to its own failure. Upstream's <c>resolve</c>.</summary>
     public CallWindow Resolve(string? screen)
     {
-        var open = Open();
-        var window =
-            screen is null ? Current()
-            : screen == OperationContext.FirstScreen ? First()
-            : open.FirstOrDefault(each => ScreenId(each) == screen);
-        if (window is not null)
+        // One snapshot: a window closing between the reads must not give a mixed answer. The lock is reentrant.
+        lock (_gate)
         {
-            return new CallWindow.Found(window);
-        }
+            var open = Open();
+            var window =
+                screen is null ? Current()
+                : screen == OperationContext.FirstScreen ? First()
+                : open.FirstOrDefault(each => ScreenId(each) == screen);
+            if (window is not null)
+            {
+                return new CallWindow.Found(window);
+            }
 
-        return screen is null || (screen == OperationContext.FirstScreen && open.Count == 0)
-            ? new CallWindow.None()
-            : new CallWindow.Closed(screen);
+            return screen is null || (screen == OperationContext.FirstScreen && open.Count == 0)
+                ? new CallWindow.None()
+                : new CallWindow.Closed(screen);
+        }
     }
 
     /// <summary>

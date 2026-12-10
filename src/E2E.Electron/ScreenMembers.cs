@@ -49,11 +49,11 @@ public sealed class ElectronScreenMembers
     }
 
     // Read per call: the first window is another one after a relaunch.
-    private AppWindow Window() => _surface.ScreenWindow(_operation().Screen);
+    private AppWindow Window(OperationContext operation) => _surface.ScreenWindow(operation.Screen);
 
     /// <summary>The window's page's current URL. Rejects with <c>ACTION_FAILED</c> once the window has closed, and on <c>screen</c> while the app has no open window or is not running, as <c>title()</c> does. Upstream's <c>url()</c>.</summary>
     public Task<string> UrlAsync(CancellationToken cancellationToken = default) =>
-        RunAsync("url", () => Task.FromResult(Window().Page.Url()));
+        RunAsync("url", cancellationToken, operation => Task.FromResult(Window(operation).Page.Url()));
 
     /// <summary>A locator for a CSS selector in this window, for an element no role, label, text, or test id names. It matches as <c>electron.locator</c> does. Upstream's <c>locator()</c>.</summary>
     public Locator Locator(string selector) => FixtureArguments.SelectorLocator(_context, selector, "screen.locator()");
@@ -71,7 +71,7 @@ public sealed class ElectronScreenMembers
     )
     {
         ArgumentNullException.ThrowIfNull(function);
-        return RunAsync("evaluate", () =>
+        return RunAsync("evaluate", cancellationToken, operation =>
         {
             if (FixtureArguments.HoldsSecret(arg))
             {
@@ -81,26 +81,45 @@ public sealed class ElectronScreenMembers
                 );
             }
 
-            return _surface.EvaluateInWindowAsync(Window(), function, arg, Operation(), "screen.evaluate");
+            return _surface.EvaluateInWindowAsync(Window(operation), function, arg, operation, "screen.evaluate");
         });
     }
 
     /// <summary>Reloads the window's document and resolves once it has loaded again. Rejects with <c>ACTION_FAILED</c> in the states <see cref="UrlAsync"/> does. Upstream's <c>reload()</c>.</summary>
-    public Task ReloadAsync(CancellationToken cancellationToken = default) => RunAsync<object?>("reload", async () =>
+    public Task ReloadAsync(CancellationToken cancellationToken = default) =>
+        RunAsync<object?>("reload", cancellationToken, async operation =>
         {
-            await _surface.ReloadWindowAsync(Window(), Operation(), "screen.reload").ConfigureAwait(false);
+            await _surface.ReloadWindowAsync(Window(operation), operation, "screen.reload").ConfigureAwait(false);
             return null;
         });
 
-    private OperationContext Operation()
+    /// <summary>
+    /// Runs one member as a recorded <c>resource</c> step of the attempt, as upstream's <c>resource</c> operations are, or as it is without a harness.
+    /// The caller's token and the harness's both end the call; the operation takes the action timeout unless the harness set one.
+    /// </summary>
+    private async Task<T> RunAsync<T>(
+        string member,
+        CancellationToken cancellationToken,
+        Func<OperationContext, Task<T>> body
+    )
     {
-        var inherited = _operation();
-        return inherited.Timeout is null ? inherited with { Timeout = E2EDefaults.ActionTimeout } : inherited;
-    }
+        async Task<T> Run()
+        {
+            var inherited = _operation();
+            using var linked =
+                inherited.Signal.CanBeCanceled && cancellationToken.CanBeCanceled
+                    ? CancellationTokenSource.CreateLinkedTokenSource(inherited.Signal, cancellationToken)
+                    : null;
+            var operation = inherited with
+            {
+                Timeout = inherited.Timeout ?? E2EDefaults.ActionTimeout,
+                Signal = linked?.Token ?? (cancellationToken.CanBeCanceled ? cancellationToken : inherited.Signal),
+            };
+            return await body(operation).ConfigureAwait(false);
+        }
 
-    /// <summary>Runs one member as a recorded <c>resource</c> step of the attempt, as upstream's <c>resource</c> operations are, or as it is without a harness.</summary>
-    private async Task<T> RunAsync<T>(string member, Func<Task<T>> body) =>
-        _context is null
-            ? await body().ConfigureAwait(false)
-            : await _context.RunOperationAsync(StepKind.Resource, $"screen.{member}", "", body).ConfigureAwait(false);
+        return _context is null
+            ? await Run().ConfigureAwait(false)
+            : await _context.RunOperationAsync(StepKind.Resource, $"screen.{member}", "", Run).ConfigureAwait(false);
+    }
 }
