@@ -222,6 +222,21 @@ The grammar verbs the engine can honor, derived from its declared action kinds a
 
 **Value:** [IReadOnlySet&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlyset-1)
 
+<a id="E2E_Engine_ITargetSession_Windows_"></a>
+<a id="E2E_Engine_ITargetSession_Windows"></a>
+
+### Windows
+
+
+```csharp
+ISessionWindows Windows { get; }
+```
+
+
+The session's tabs or windows, which an operation names with [Screen](/api/E2E.Engine/OperationContext/#E2E_Engine_OperationContext_Screen) (see [ISessionWindows](/api/E2E.Engine/ISessionWindows/)).
+
+**Value:** [ISessionWindows](/api/E2E.Engine/ISessionWindows/)
+
 ## Methods
 
 <a id="E2E_Engine_ITargetSession_CloseAsync_"></a>

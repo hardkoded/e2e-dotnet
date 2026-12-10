@@ -6,6 +6,7 @@ using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using E2E.Engine;
 using E2E.Tests.AgentAct;
+using E2E.Tests.ScriptedScreen;
 using E2E.Tests.ToolLoopToolChoice;
 using static E2E.Tests.AgentAct.ExecutorKit;
 
@@ -16,8 +17,8 @@ namespace E2E.Tests.Core;
 /// project tools again and goes on only when each returns what it did before. The port checks a recorded input against the tool's JSON schema, but has no
 /// <c>needsApproval</c> and no input transforms, so "replays a call to a tool whose JSON schema has a validate function" is ported as a partial test (the port has no validate function), the cases of "hands every
 /// later checkout to the model at a call to %s" that name a schema with no runtime validator or an approval, "fails the checkout under cache.strict
-/// naming a read-only tool that returns what no cache can store", every case of "runs a tool whose schema turns its input into %s live". The other cases of "re-records the checkout when %s" are ported. "Replays %s a tool returned" is not ported either: it needs the scripted
-/// scene's swipes, which the document engine has no counterpart of.
+/// naming a read-only tool that returns what no cache can store", every case of "runs a tool whose schema turns its input into %s live". The other cases of "re-records the checkout when %s" are ported. "Replays %s a tool returned" runs on a scripted scene
+/// with swipes (<see cref="ScriptedSceneEngine"/>), and a turn's tool calls run together, as the AI SDK runs them.
 /// </summary>
 [Collection(E2E.Tests.SessionSecrecy.SharedSecretsCollection.Name)]
 public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
@@ -110,10 +111,14 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
             _ => ModelResponses.Call(turn.Tool!, turn.Input!),
         };
 
-    private async Task<Host> HostOf(DocumentWorld world, IReadOnlyDictionary<string, string>? secrets = null)
+    private async Task<Host> HostOf(
+        DocumentWorld? world,
+        IReadOnlyDictionary<string, string>? secrets = null,
+        IEngine? engine = null
+    )
     {
         var opened = await Launch.LaunchAsync(
-            new DocumentEngineAdapter(world),
+            engine ?? new DocumentEngineAdapter(world!),
             new LaunchOptions
             {
                 App = FakeApp,
@@ -128,7 +133,10 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
 
     private sealed record RoundsOptions
     {
-        public required Func<DocumentWorld> World { get; init; }
+        public Func<DocumentWorld>? World { get; init; }
+
+        /// <summary>An engine of its own, one per round, in place of the document engine over <see cref="World"/>.</summary>
+        public Func<IEngine>? Engine { get; init; }
 
         public required IAgentModel Model { get; init; }
 
@@ -168,7 +176,11 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
         for (var round = 1; round <= options.Rounds; round++)
         {
             options.Before?.Invoke(round);
-            var opened = await HostOf(options.World(), options.Secrets?.Invoke(round));
+            var opened = await HostOf(
+                options.World?.Invoke(),
+                options.Secrets?.Invoke(round),
+                options.Engine?.Invoke()
+            );
             var session = await opened.NewSessionAsync();
             await session.App.OpenAsync("/");
             var strict = options.StrictFrom is { } from && round >= from;
@@ -1043,20 +1055,178 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
         Assert.Equal([11_111_111L, 22_222_222L], seen);
     }
 
-    [Fact]
-    public async Task Hands_the_next_run_to_the_model_at_a_read_only_call_that_threw()
+    [Theory]
+    [InlineData("a choice", "select")]
+    [InlineData("a row it scrolls to", "scroll")]
+    public async Task Replays_a_tool_returned_with_no_model_call(string label, string verb)
     {
-        // The port's tool loop runs the calls of one turn one at a time, so "ran beside an action" and "ran beside a mutating tool" cannot happen in it.
-        var tool = new AgentTool("looks an item up", ItemSchema(), false, async (_, _, _) =>
+        Assert.NotEmpty(label);
+        var order = new AgentTool("reads the order", EmptySchema(), false, (_, _, _) =>
+            Task.FromResult<JsonNode?>(JsonNode.Parse("{\"plan\":\"Pro\",\"row\":\"Order 12\"}"))
+        );
+        var model = new FakeLoopModel(call =>
+            (call.ToolResults?.Count ?? 0) switch
+            {
+                0 => ModelResponses.Call("read_order", new { }),
+                1 => verb == "select"
+                    ? ModelResponses.Call(
+                        "select",
+                        new
+                        {
+                            role = "combobox",
+                            name = "Plan",
+                            value = "Pro",
+                        }
+                    )
+                    : ModelResponses.Call("scroll_to", new { text = "Order 12" }),
+                _ => ModelResponses.Done("passed", "done"),
+            }
+        );
+        ScriptedScene Scene() =>
+            new(_ =>
+            {
+                var status = new ScriptedNode
+                {
+                    Id = "status",
+                    Role = "status",
+                    Name = "Status",
+                    Text = "Waiting",
+                };
+                return
+                [
+                    new ScriptedNode
+                    {
+                        Id = "plan",
+                        Role = "combobox",
+                        Name = "Plan",
+                        Value = "Basic",
+                        Options = [new ScriptedOption("Basic", "basic"), new ScriptedOption("Pro", "pro")],
+                        On = (_, _) => status.Text = "Chosen",
+                    },
+                    new ScriptedNode
+                    {
+                        Id = "row",
+                        Role = "button",
+                        Name = "Order 12",
+                        AppearsAfterSwipes = 2,
+                        Rect = new BoundingBox(0, 20, 100, 40),
+                    },
+                    status,
+                ];
+            });
+
+        var played = await RoundsAsync(
+            new RoundsOptions
+            {
+                Engine = () => new ScriptedSceneEngine(Scene()),
+                Model = model.Model,
+                Tools = _ => Tools(("read_order", order)),
+                Instruction = "open the order the tool names",
+                Done = session =>
+                    verb == "select"
+                        ? session.Screen.GetByText("Chosen").WaitForAsync()
+                        : session.Screen.GetByRole("button", "Order 12").WaitForAsync(),
+            }
+        );
+
+        Assert.Equal(0, played.Results[1].ModelCalls);
+        AssertCache(played.Results[1], "self-finalized", replayed: 2, total: 2);
+    }
+
+    // A call that ran beside an action is a gap placed before that action, so the replay runs neither.
+    [Theory]
+    [InlineData("ran beside an action of the same turn", "slow", "tap,lookup_item")]
+    [InlineData("ran beside a mutating tool of the same turn", "slow", "lookup_item,seed_cart")]
+    [InlineData("threw", "throwing", "lookup_item")]
+    public async Task Hands_the_next_run_to_the_model_at_a_read_only_call_that(string label, string kind, string batch)
+    {
+        Assert.NotEmpty(label);
+        var names = batch.Split(',');
+        var lookup = new AgentTool("looks an item up", ItemSchema(), false, async (_, _, _) =>
         {
             await Task.Delay(50);
-            throw new InvalidOperationException("the stock service is down");
+            if (kind == "throwing")
+            {
+                throw new InvalidOperationException("the stock service is down");
+            }
+
+            return JsonNode.Parse("{\"stock\":3}");
+        });
+        var seed = new AgentTool("seeds a cart", ItemSchema(), true, (_, _, _) =>
+            Task.FromResult<JsonNode?>(JsonNode.Parse("{\"seeded\":true}"))
+        );
+        var model = new FakeLoopModel(call =>
+        {
+            var count = call.ToolResults?.Count ?? 0;
+            if (count == 0)
+            {
+                return Batch([
+                    .. names.Select(name =>
+                        name == "tap"
+                            ? ModelResponses.Tap("button", "Add to cart")
+                            : ModelResponses.Call(name, new { item = "book" })
+                    ),
+                ]);
+            }
+
+            return count == names.Length
+                ? Batch([
+                    .. names.Contains("tap") ? [] : new[] { ModelResponses.Tap("button", "Add to cart") },
+                    Check(),
+                    ModelResponses.Tap("button", "Pay now"),
+                ])
+                : ModelResponses.Done("passed", "paid");
+        });
+
+        var played = await RoundsAsync(
+            new RoundsOptions
+            {
+                World = CreateAgentTests.Shop,
+                Model = model.Model,
+                Tools = _ => Tools(("lookup_item", lookup), ("check_stock", lookup), ("seed_cart", seed)),
+                Instruction = "buy the book",
+                Done = Paid,
+            }
+        );
+
+        AssertCache(played.Results[1], reason: "gap", replayed: 0, total: 1);
+        Assert.True(played.Results[1].ModelCalls > 0);
+    }
+
+    [Fact]
+    public async Task Replays_the_read_only_calls_of_one_model_turn_with_no_model_call_in_the_order_the_model_made_them()
+    {
+        var ran = new List<string>();
+        // The recorded lookup ends only after the stock check: on replay the gate is open, so each call ends as it starts.
+        var checkedStock = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var lookupItem = new AgentTool("looks an item up", ItemSchema(), false, async (_, _, _) =>
+        {
+            await checkedStock.Task;
+            lock (ran)
+            {
+                ran.Add("lookup_item");
+            }
+
+            return JsonNode.Parse("{\"stock\":3}");
+        });
+        var checkStock = new AgentTool("checks the stock", ItemSchema(), false, (_, _, _) =>
+        {
+            lock (ran)
+            {
+                ran.Add("check_stock");
+            }
+
+            checkedStock.TrySetResult();
+            return Task.FromResult<JsonNode?>(JsonNode.Parse("{\"stock\":3}"));
         });
         var model = new FakeLoopModel(call =>
             (call.ToolResults?.Count ?? 0) switch
             {
-                0 => ModelResponses.Call("lookup_item", new { item = "book" }),
-                1 => Batch(
+                0 => Batch(
+                    ModelResponses.Call("lookup_item", new { item = "book" }),
+                    ModelResponses.Call("check_stock", new { item = "book" })
+                ),
+                2 => Batch(
                     ModelResponses.Tap("button", "Add to cart"),
                     Check(),
                     ModelResponses.Tap("button", "Pay now")
@@ -1070,14 +1240,16 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
             {
                 World = CreateAgentTests.Shop,
                 Model = model.Model,
-                Tools = _ => Tools(("lookup_item", tool)),
+                // The first call ends last, so its place comes from when it started.
+                Tools = _ => Tools(("lookup_item", lookupItem), ("check_stock", checkStock)),
                 Instruction = "buy the book",
                 Done = Paid,
             }
         );
 
-        AssertCache(played.Results[1], reason: "gap", replayed: 0, total: 1);
-        Assert.True(played.Results[1].ModelCalls > 0);
+        Assert.Equal(0, played.Results[1].ModelCalls);
+        AssertCache(played.Results[1], "self-finalized", replayed: 5, total: 5);
+        Assert.Equal(["check_stock", "lookup_item", "lookup_item", "check_stock"], ran);
     }
 
     private static async Task<JsonNode?> OfferedAsync(

@@ -31,9 +31,9 @@ answers.
 ## Constructors
 
 <a id="E2E_Engine_SemanticNode__ctor_"></a>
-<a id="E2E_Engine_SemanticNode__ctor_E2E_Engine_NodeRef_System_String_System_String_System_Collections_Generic_IReadOnlyList_E2E_Engine_SemanticNode__E2E_Engine_SemanticNodeStates_System_String_System_String_System_String_System_String_System_String_System_Nullable_System_Int32__System_Collections_Generic_IReadOnlyDictionary_System_String_System_String__E2E_Engine_BoundingBox_System_Nullable_E2E_Engine_Point__System_String_System_Collections_Generic_IReadOnlyList_System_String__"></a>
+<a id="E2E_Engine_SemanticNode__ctor_E2E_Engine_NodeRef_System_String_System_String_System_Collections_Generic_IReadOnlyList_E2E_Engine_SemanticNode__E2E_Engine_SemanticNodeStates_System_String_System_String_System_String_System_String_System_String_System_Nullable_System_Int32__System_Collections_Generic_IReadOnlyDictionary_System_String_System_String__E2E_Engine_BoundingBox_System_Nullable_E2E_Engine_Point__System_String_System_Collections_Generic_IReadOnlyList_System_String__System_Nullable_System_Int32__"></a>
 
-### `SemanticNode(NodeRef, string?, string?, IReadOnlyList<SemanticNode>?, SemanticNodeStates?, string?, string?, string?, string?, string?, int?, IReadOnlyDictionary<string, string>?, BoundingBox?, Point?, string?, IReadOnlyList<string>?)`
+### `SemanticNode(NodeRef, string?, string?, IReadOnlyList<SemanticNode>?, SemanticNodeStates?, string?, string?, string?, string?, string?, int?, IReadOnlyDictionary<string, string>?, BoundingBox?, Point?, string?, IReadOnlyList<string>?, int?)`
 
 
 ```csharp
@@ -64,7 +64,7 @@ answers.
 | `Origin` | `Point?` | The point an offset into the node is measured from, in `Rect`'s space, when it is not its top-left corner. |
 | `Selector` | [string](https://learn.microsoft.com/dotnet/api/system.string) | Platform selector that addresses this node within its own document, when the platform has one. |
 | `FramePath` | [IReadOnlyList&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1) | Enclosing nested-document chain as selectors of each boundary node, outermost first. |
-| `ChildrenOutOfView` | [int](https://learn.microsoft.com/dotnet/api/system.int32) | How many children the engine left out of `Children` because they lie wholly out of view, such as the rows of a long list scrolled away: a scroll brings them into a later observation. Null when the engine listed every child it read. The harness shows the count on the node's line, so a reader knows the list goes on. |
+| `ChildrenOutOfView` | [int?](https://learn.microsoft.com/dotnet/api/system.int32) | How many children the engine left out of `Children` because they lie wholly out of view, such as the rows of a long list scrolled away: a scroll brings them into a later observation. Null when the engine listed every child it read. The harness shows the count on the node's line, so a reader knows the list goes on. |
 
 ## Properties
 
@@ -111,7 +111,7 @@ public int? ChildrenOutOfView { get; init; }
 
 How many children the engine left out of `Children` because they lie wholly out of view, such as the rows of a long list scrolled away: a scroll brings them into a later observation. Null when the engine listed every child it read. The harness shows the count on the node's line, so a reader knows the list goes on.
 
-**Value:** [int](https://learn.microsoft.com/dotnet/api/system.int32)
+**Value:** [int?](https://learn.microsoft.com/dotnet/api/system.int32)
 
 <a id="E2E_Engine_SemanticNode_FramePath_"></a>
 <a id="E2E_Engine_SemanticNode_FramePath"></a>

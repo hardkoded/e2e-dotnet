@@ -184,7 +184,7 @@ internal static class LaunchWait
         // The surface's read refuses a locked screen, but a read that ran out of time never got that far, so macOS is asked.
         if (launched.ScreenLocked() == true)
         {
-            throw DesktopSurface.LockedScreen(app);
+            throw DesktopWindows.LockedScreen(app);
         }
 
         if (!sawWindow && listedNone && !launched.Foreground)

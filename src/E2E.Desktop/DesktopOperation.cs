@@ -18,16 +18,20 @@ public sealed class DesktopOperation
     private readonly long _deadline;
 
     /// <summary>An operation whose budget of <paramref name="timeoutMs"/> counts from now.</summary>
-    public DesktopOperation(OperationOrigin origin, int timeoutMs, CancellationToken signal)
+    public DesktopOperation(OperationOrigin origin, int timeoutMs, CancellationToken signal, string? screen = null)
     {
         Origin = origin;
         Signal = signal;
+        Screen = screen;
         BudgetMs = Math.Max(timeoutMs, 0);
         _deadline = Stopwatch.GetTimestamp() + (long)(Math.Max(timeoutMs, 0) * (Stopwatch.Frequency / 1000.0));
     }
 
     /// <summary>Who acts: the agent settles after an action, a test's own step does not. Upstream's <c>origin</c>.</summary>
     public OperationOrigin Origin { get; }
+
+    /// <summary>The window the call reads or acts on: an id a listing gave, or <see cref="OperationContext.FirstScreen"/>. Null, the call goes to the active window. Upstream's <c>screen</c>.</summary>
+    public string? Screen { get; }
 
     /// <summary>The caller's cancellation. Upstream's <c>signal</c>.</summary>
     public CancellationToken Signal { get; }
@@ -36,7 +40,7 @@ public sealed class DesktopOperation
     public int BudgetMs { get; }
 
     /// <summary>This operation with its whole budget again, counted from now: what a read of a wait gets, as upstream's constant <c>timeoutMs</c> does. .NET-only.</summary>
-    public DesktopOperation Fresh() => new(Origin, BudgetMs, Signal);
+    public DesktopOperation Fresh() => new(Origin, BudgetMs, Signal, Screen);
 
     /// <summary>What is left of the budget, in milliseconds, never below zero.</summary>
     public int TimeoutMs
@@ -49,7 +53,10 @@ public sealed class DesktopOperation
     }
 
     /// <summary>This operation with the budget it has left starting now. Upstream's <c>withDeadline</c>.</summary>
-    public DesktopOperation WithDeadline() => new(Origin, TimeoutMs, Signal);
+    public DesktopOperation WithDeadline() => new(Origin, TimeoutMs, Signal, Screen);
+
+    /// <summary>This operation naming no window: the whole app's, as a launch is. Upstream's <c>const { screen: _named, ...appWide } = context</c>.</summary>
+    public DesktopOperation WithoutScreen() => new(Origin, TimeoutMs, Signal);
 
     /// <summary>The operation of a session call: the budget, its origin, and the caller's token.</summary>
     internal static DesktopOperation Of(OperationContext context, TimeSpan fallback, CancellationToken signal)
@@ -57,6 +64,11 @@ public sealed class DesktopOperation
         ArgumentNullException.ThrowIfNull(context);
         var budget = context.Timeout ?? fallback;
         var token = context.Signal.CanBeCanceled && !signal.CanBeCanceled ? context.Signal : signal;
-        return new DesktopOperation(context.Origin, (int)Math.Min(budget.TotalMilliseconds, int.MaxValue), token);
+        return new DesktopOperation(
+            context.Origin,
+            (int)Math.Min(budget.TotalMilliseconds, int.MaxValue),
+            token,
+            context.Screen
+        );
     }
 }

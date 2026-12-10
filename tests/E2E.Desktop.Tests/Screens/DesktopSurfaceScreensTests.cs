@@ -1,0 +1,120 @@
+// Copyright 2026 TesterArmy.
+// Modified by Dario Kondratiuk.
+// SPDX-License-Identifier: Apache-2.0
+
+using E2E.Desktop;
+using E2E.Engine;
+
+namespace E2E.Desktop.Tests.Screens;
+
+/// <summary>Ported from <c>describe('DesktopSurface: screens')</c> in upstream's <c>packages/desktop/tests/unit/screens.test.ts</c>.</summary>
+public sealed class DesktopSurfaceScreensTests : ScreensTestBase
+{
+    [Fact]
+    public async Task Lists_the_readable_windows_with_the_first_one_first_and_the_rest_in_the_order_they_opened()
+    {
+        var system = Win("50", "Siri");
+        system["system"] = true;
+        var ghost = Win("60", "Ghost");
+        ghost["accessible"] = false;
+        var (surface, _, app, _) = await LaunchedApp([With(Panel, ("id", "99")), Main, system, ghost]);
+        var main = new EngineScreen("101", "Main", true, true) { Location = "SpikeForm › Main" };
+        var panel = new EngineScreen("99", "Panel", false, false) { Location = "SpikeForm › Panel" };
+        Assert.Equal([main, panel], await surface.ScreensAsync(OperationOn()));
+        // A window that opens later comes last whatever its place in the listing, and the others keep theirs.
+        app.Open = [Win("103"), With(Panel, ("id", "99")), Main];
+        Assert.Equal(
+            [main, panel, new EngineScreen("103", "", false, false) { Location = "SpikeForm" }],
+            await surface.ScreensAsync(OperationOn())
+        );
+    }
+
+    [Fact]
+    public async Task Orders_windows_one_listing_shows_for_the_first_time_by_their_window_server_ids()
+    {
+        var (surface, _, _, _) = await LaunchedApp([Main, Win("300", "C"), Win("200", "B")]);
+        Assert.Equal(["101", "200", "300"], (await surface.ScreensAsync(OperationOn())).Select(screen => screen.Id));
+    }
+
+    [Fact]
+    public async Task Activates_a_screen_by_id_or_as_FIRST_SCREEN_which_the_list_then_marks_active()
+    {
+        var (surface, fake, _, _) = await LaunchedApp([Main, Panel]);
+        await surface.ActivateScreenAsync("102", OperationOn());
+        Assert.Equal(
+            [("101", false, true), ("102", true, false)],
+            (await surface.ScreensAsync(OperationOn())).Select(screen => (screen.Id, screen.Active, screen.First))
+        );
+        await surface.ObserveAsync(OperationOn(), null);
+        Assert.Equal("102", ReadOf(fake));
+        await surface.ActivateScreenAsync(OperationContext.FirstScreen, OperationOn());
+        Assert.Equal("101", await ActiveOf(surface));
+        await Rejects(surface.ActivateScreenAsync("404", OperationOn()), "ACTION_FAILED", Closed);
+    }
+
+    [Fact]
+    public async Task Closes_a_screen_by_id_or_as_FIRST_SCREEN_and_fails_for_one_that_is_not_open()
+    {
+        var (surface, fake, app, _) = await LaunchedApp([Main, Panel]);
+        await surface.CloseScreenAsync("102", OperationOn());
+        await surface.CloseScreenAsync(OperationContext.FirstScreen, OperationOn());
+        Assert.Equal(["102", "101"], fake.Of("closeWindow").Select(call => call.Args[1]));
+        app.Open = [Main];
+        await Rejects(surface.CloseScreenAsync("102", OperationOn()), "ACTION_FAILED");
+        app.Open = [];
+        await Rejects(surface.CloseScreenAsync(OperationContext.FirstScreen, OperationOn()), "ACTION_FAILED");
+        Assert.Equal(2, fake.Of("closeWindow").Count);
+    }
+
+    [Fact]
+    public async Task Fails_a_listing_that_could_not_be_made_while_the_app_runs_and_never_answers_that_no_window_is_open()
+    {
+        var (surface, fake, _, scenario) = await LaunchedApp([Main, Panel]);
+        foreach (var code in new[] { "WINDOW_NOT_FOUND", "APP_NOT_FOUND" })
+        {
+            fake.Rescript(new Scenario(scenario) { ["listWindows"] = [Failure(code, "not_delivered")] });
+            await Rejects(
+                surface.ScreensAsync(OperationOn()),
+                "NODE_STALE",
+                "could not be listed while it runs",
+                retryable: true
+            );
+        }
+
+        fake.Rescript(scenario);
+        Assert.Equal(["101", "102"], (await surface.ScreensAsync(OperationOn())).Select(screen => screen.Id));
+    }
+
+    [Fact]
+    public async Task Fails_while_a_locked_screen_hides_every_window_listed_as_none_or_as_unreadable()
+    {
+        var (surface, fake, app, _) = await LaunchedApp([Main, Panel]);
+        fake.Locked = true;
+        app.Open = [];
+        await Rejects(surface.ScreensAsync(OperationOn()), "ENGINE_FAILURE", "screen is locked", retryable: false);
+        app.Open = [With(Main, ("accessible", false)), With(Panel, ("accessible", false))];
+        await Rejects(surface.ScreensAsync(OperationOn()), "ENGINE_FAILURE", "screen is locked", retryable: false);
+        fake.Locked = false;
+        app.Open = [Main, Panel];
+        Assert.Equal([("101", true), ("102", false)], await FirstFlags(surface));
+    }
+
+    [Fact]
+    public async Task Lists_no_screen_for_an_app_with_no_window_and_for_one_that_is_not_running_even_behind_a_locked_screen()
+    {
+        var (surface, fake, app, _) = await LaunchedApp([Main]);
+        app.Open = [];
+        Assert.Empty(await surface.ScreensAsync(OperationOn()));
+        await surface.CloseAppAsync(Operation(timeoutMs: 2_000));
+        fake.Locked = true;
+        Assert.Empty(await surface.ScreensAsync(OperationOn()));
+    }
+
+    [Fact]
+    public void Declares_screens_with_no_open_since_only_the_app_opens_a_window()
+    {
+        var screens = DesktopEngine.Create().Screens;
+        Assert.NotNull(screens);
+        Assert.Null(screens.Open);
+    }
+}

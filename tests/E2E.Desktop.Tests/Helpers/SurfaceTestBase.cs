@@ -113,8 +113,9 @@ public abstract class SurfaceTestBase : IAsyncLifetime
     internal static DesktopOperation Operation(
         OperationOrigin origin = OperationOrigin.Test,
         int timeoutMs = 10_000,
-        CancellationToken signal = default
-    ) => new(origin, timeoutMs, signal);
+        CancellationToken signal = default,
+        string? screen = null
+    ) => new(origin, timeoutMs, signal, screen);
 
     /// <summary>The <c>desktop</c> fixture on a surface, every call on the test's own budget and nothing recorded. Upstream's <c>fixtureContext</c> with <c>createDesktopFixture</c>.</summary>
     internal static Desktop FixtureOf(DesktopSurface surface) => new(surface, () => null, TimeSpan.FromSeconds(10));
