@@ -173,10 +173,11 @@ Neither layer can set `ELECTRON_RUN_AS_NODE` or `NODE_OPTIONS`.
 
 | Contract member | On Electron |
 | --- | --- |
-| `Observe` | The active window's accessibility tree. Nothing is observed in a window that shows a `file:` page outside the app's directory; see [Security](#security). |
+| `Observe` | A window's accessibility tree: the active window's, or the one the call names. Nothing is observed in a window that shows a `file:` page outside the app's directory; see [Security](#security). |
 | `Perform` | `TapAsync`, `DoubleTapAsync`, multi tap, `SecondaryTapAsync`, `LongPressAsync`, `FillAsync`, `ClearAsync`, `PressAsync`, `CheckAsync`, `UncheckAsync`, `FocusAsync`, `BlurAsync`, `HoverAsync`, scroll into view, `SelectOptionAsync`, `SetInputFilesAsync` with paths or in-memory files, `DragToAsync`, and swipe, with tap modifiers. Scroll to an edge is `UNSUPPORTED_CAPABILITY`. `PressAsync` takes the named keys and the characters of a US keyboard; any other character is `UNSUPPORTED_CAPABILITY`. |
 | Perform at a point | Tap, double tap, secondary tap, long press, hover, drag, swipe, and swipe to, at a point of the window. |
-| `Keyboard` | `TypeAsync` and `PressAsync` into whatever has focus in the active window. |
+| `Keyboard` | `TypeAsync` and `PressAsync` into whatever has focus in a window: the active one, or the one the call names. |
+| `Screens` | Each window is a screen the harness can name in a call, so it reads and acts on a window without making it the active one: the list of open windows (in the order they opened, with the active and the first one), `Activate`, and `Close`. No `Open`: only the app opens a window. A window's `Url`, a CSS locator, `Evaluate`, and `Reload` are the engine's members of each screen, and `Sibling` makes a second engine on a user-data directory of its own. |
 | Locate | Every `Screen` query, and CSS selectors through [`Electron.Locator`](#locator). |
 | Style and viewport | Computed CSS values of a node, and `ToBeInViewportAsync`. |
 | Session | `BackAsync`, `RestartAsync`, `ClearStateAsync`, and the agent's tab verbs, which switch between and close windows. `App.OpenAsync()` is served with a restart, a fresh launch. The agent cannot close the app's only window. |
@@ -441,7 +442,7 @@ Locator Locator(string selector);
 await Electron.Locator(".toolbar [data-action=\"export\"]").TapAsync();
 ```
 
-- The selector matches in the window `Screen` reads: in its document and in each open shadow root, one root at a time. It never enters a frame.
+- The selector matches in the active window: in its document and in each open shadow root, one root at a time. It never enters a frame.
 - Use it for an element no role, label, text, or test id names.
 
 | Throws | When |
@@ -552,6 +553,8 @@ await Electron.Expect.Not.ToHaveTitleAsync("Sign in");
 
 Windows work like [tabs in a browser test](/reference/web/). `Screen`, `Expect`, and the agent act on one active window, starting with the window that loaded when the app launched. A window the app opens does not become active on its own: [`WaitForWindowAsync`](#waitforwindowasync) or `ActivateAsync()` makes it so.
 
+The engine also declares each window as a screen with an id of its own, which a call can name: a window's id is its serial, which no later window of the app gets, and the first window of a launch, the one that loaded, is also named `first`. A call that names a window reads and acts on it whichever window is active, never shows it, and fails with `ACTION_FAILED` once it has closed, never reading another window in its place. A ref a window gave is that window's only: in a call that names another window it is `NODE_STALE`. A window the app opens beside the first never becomes the first; the next window to open does after every window has closed. A session started from `ElectronEngine.Create()` through `E2ESession` keeps `Screen` on the first window whichever window is active, while the `Electron` fixture and the agent follow the active one. `ElectronTest` and the other test base classes run the in-tree adapter, which does not declare screens, so their `Screen` still reads the active window; a screen per window (`Context`, `WaitForScreenAsync`, and a screen's `Url`, `Locator`, `Evaluate`, and `Reload`) comes with the typed screen members tracked in [#3200](https://github.com/hardkoded/e2e-dotnet/issues/3200).
+
 ```csharp
 var window = Electron.ActiveWindow();
 var theme = (string?)await window.EvaluateAsync("(key) => localStorage.getItem(key)", "theme");
@@ -620,7 +623,7 @@ See [COMPATIBILITY.md](/compatibility/) for the full list.
 
 - **Isolated environment:** the app gets only the variables under [Environment](#environment). Pass anything your app needs with [`Env`](#env).
 - **Password fields:** password values can't be read and are painted black in screenshots, below the window's edge too in a `FullPage` one. If a password field sits inside a closed shadow root where masks can't reach, screenshots of that window are withheld with `POLICY_DENIED`.
-- **Local file boundary:** if a window navigates to a `file:` path outside your app's directory, the agent gets no observation and screenshots and video frames of it are refused. The app's directory is what the main process reports, else `app.appPath`, else the directory or `.asar` archive of the first local page the app showed. When `app.appPath` names a main script, it is the script's package inside the project. When none is known, every `file:` page is outside.
+- **Local file boundary:** if a window navigates to a `file:` path outside your app's directory, the agent gets no observation, screenshots and video frames of it are refused, and the engine lists it as a screen with an empty title. The app's directory is what the main process reports, else `app.appPath`, else the directory or `.asar` archive of the first local page the app showed. When `app.appPath` names a main script, it is the script's package inside the project. When none is known, every `file:` page is outside.
 - **Inspector port:** window automation runs over a private pipe, while the main process listens on an unauthenticated loopback port for [`EvaluateAsync`](#evaluateasync) during each test.
 - **Secrets:** `EvaluateAsync` and a window's `EvaluateAsync` refuse an argument that is or holds a secret with `POLICY_DENIED`, and so does every `Keyboard` method given a `Secret`. `LaunchAsync` takes only strings, so a `Secret` cannot reach its arguments or variables. Fill a secret into a field with a locator's `FillAsync()`.
 

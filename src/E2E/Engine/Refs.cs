@@ -10,9 +10,20 @@ internal sealed record ListedTarget(ElementList List, int Index) : RefTarget;
 /// <summary>A complete observation and the private handles that back its semantic refs (upstream's <c>CapturedObservation</c>).</summary>
 internal sealed record CapturedObservation(Observation Snapshot, Dictionary<string, ListedTarget> Generation);
 
+/// <summary>The node ids of one attempt (upstream's <c>RefIds</c>, <c>web/src/refs.ts</c>). Its tabs' registries share them, so an id names one node of one tab.</summary>
+internal sealed class RefIds
+{
+    private int _counter;
+
+    public int Next() => Interlocked.Increment(ref _counter);
+
+    /// <summary>Reserves <paramref name="count"/> ids in a row and returns the first.</summary>
+    public int Reserve(int count) => Interlocked.Add(ref _counter, count) - count + 1;
+}
+
 /// <summary>
-/// Node reference registry for one attempt: the ids the engine mints for located and observed nodes and the Playwright targets behind
-/// them (upstream's <c>RefRegistry</c>, <c>web/src/refs.ts</c>).
+/// Node reference registry for one tab of an attempt: the ids the engine mints for located and observed nodes and the Playwright targets
+/// behind them (upstream's <c>RefRegistry</c>, <c>web/src/refs.ts</c>).
 /// </summary>
 /// <remarks>
 /// Two populations with different lifetimes live here. Locator-backed refs from <c>locate</c> hold no live handles and are pruned
@@ -20,8 +31,10 @@ internal sealed record CapturedObservation(Observation Snapshot, Dictionary<stri
 /// atomically and its element lists disposed in a sweep, so locator-ref eviction can never destroy a list an in-flight observation still
 /// references.
 /// </remarks>
-internal sealed class RefRegistry
+internal sealed class RefRegistry(RefIds? ids = null)
 {
+    private readonly RefIds _ids = ids ?? new RefIds();
+
     /// <summary>Located refs are pruned oldest-first past this bound so the map cannot grow unboundedly.</summary>
     private const int MaxStoredRefs = 2048;
 
@@ -30,7 +43,6 @@ internal sealed class RefRegistry
 
     // Located ids in the order they were stored: a Dictionary keeps no order once an entry is removed.
     private readonly Queue<string> _locatedOrder = new();
-    private int _counter;
     private int _capture;
     private Func<ActionTarget, Task>? _afterObservedLookup;
     private Dictionary<string, ListedTarget> _observation = new(StringComparer.Ordinal);
@@ -48,9 +60,7 @@ internal sealed class RefRegistry
     {
         lock (_gate)
         {
-            var first = _counter + 1;
-            _counter += count;
-            return first;
+            return _ids.Reserve(count);
         }
     }
 
@@ -285,8 +295,7 @@ internal sealed class RefRegistry
 
     private string MintIdLocked()
     {
-        _counter++;
-        return "n" + _counter;
+        return "n" + _ids.Next();
     }
 
     private void ClearLocked()

@@ -460,7 +460,9 @@ params. A setup's run-unique value in a goal's `Params` goes in as
   `JsonAsync` fail with `ACTION_FAILED`; `WaitForResponseAsync` can return
   before the body finishes, so they may still wait for it. `JsonAsync` throws
   `JsonException` if the body isn't valid JSON. `WaitForRequestAsync` resolves when the page sends the
-  request. Start either wait before the triggering action, and await it after.
+  request. Both hear every tab of the browser, not only the active one, and hear
+  page requests only, not a service worker's own fetches. `WaitForDownloadAsync` and
+  `WaitForDownloadsAsync` hear every tab too. Start either wait before the triggering action, and await it after.
   Nothing matching in time is `ACTION_FAILED`, and a relative pattern with no
   base URL is `APP_URL_REQUIRED`.
   `RouteAsync(pattern, handler)` and `UnrouteAsync(pattern)` intercept requests,
@@ -479,9 +481,12 @@ params. A setup's run-unique value in a goal's `Params` goes in as
 - **Time and tabs:** `Clock` (Playwright's `Page.Clock`): install and pause
   before `App.OpenAsync`, then `RunForAsync` to fire the page's timers; only
   the page's time moves, the test's timeouts and `Expect` polling keep real
-  time. A tab the app opens (`target="_blank"`) opens in the background:
-  `WaitForPopupAsync(() => trigger)` makes it active and returns it, and
-  `Tabs()` and `NewTabAsync()` list and open others.
+  time. A tab the app opens (`target="_blank"`) opens in the background, and
+  is a screen of the test's context (`WaitForScreenAsync`, `ScreensAsync`,
+  `NewScreenAsync`): `Screen` and `App` stay on the first tab.
+  `WaitForPopupAsync(() => trigger)` makes it the active tab the `Browser`
+  and the agent act on and returns it, and `Tabs()` and `NewTabAsync()` list
+  and open others.
 - **`Name` and `Version`:** `BrowserName.Chromium`, `Firefox`, or `Webkit`
   (always `Chromium` over CDP). Skip on a browser in the body with
   `Assert.Ignore(reason)`.

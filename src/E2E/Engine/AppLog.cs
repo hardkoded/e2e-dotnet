@@ -9,9 +9,9 @@ namespace E2E.Engine;
 
 /// <summary>Where the app log tells where the page went, and what it asks the engine to tell its navigations from the app's (upstream's <c>NavigationLog</c>).</summary>
 /// <param name="Navigated">Takes one line saying where the page went.</param>
-/// <param name="OwnNavigation">Whether a navigation of the test's page to the URL is one the engine started, which its step already tells.</param>
+/// <param name="OwnNavigation">Whether the engine is navigating the tab the page is open in, shown or not: the step that asked for it already tells it.</param>
 /// <param name="TestPage">The tab the attempt shows; every other page is a tab in the background.</param>
-internal sealed record NavigationLog(Action<string> Navigated, Func<string, bool> OwnNavigation, Func<IPage?> TestPage);
+internal sealed record NavigationLog(Action<string> Navigated, Func<IPage, bool> OwnNavigation, Func<IPage?> TestPage);
 
 /// <summary>
 /// What the page did on its own during an attempt, for the harness's app log (upstream's <c>installAppLog</c>, <c>web/src/app-log.ts</c>):
@@ -184,8 +184,8 @@ internal static class AppLog
 
         if (ReferenceEquals(frame, page.MainFrame))
         {
-            return background ? "a background tab navigated to " + url
-                : navigation.OwnNavigation(url) ? null
+            return navigation.OwnNavigation(page) ? null
+                : background ? "a background tab navigated to " + url
                 : "navigated to " + url;
         }
 

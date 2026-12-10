@@ -114,15 +114,15 @@ internal static class DesktopWindows
     }
 
     /// <summary>
-    /// The retryable <c>NODE_STALE</c> of a locked screen: macOS then lists the app's windows as unreadable, or none of them, which must not
-    /// read as a window that closed or an app with none open. Upstream's <c>lockedScreen</c>.
+    /// A locked screen: macOS then lists the app's windows as unreadable, or none of them, which must not read as a window that closed or an
+    /// app with none open. It is no race a read gets past: only the user can unlock it, so it is never retryable, or a read would wait out its
+    /// whole deadline, which in an <c>e2e mcp</c> session is the session's lifetime. Upstream's <c>lockedScreen</c>.
     /// </summary>
     public static EngineException LockedScreen(string? appName) =>
         new(
-            "NODE_STALE",
-            $"the screen is locked, so no window of {appName ?? "the app"} can be read through accessibility; reading again",
-            retryable: true,
-            Unreadable
+            "ENGINE_FAILURE",
+            $"the screen is locked, so no window of {appName ?? "the app"} can be read through accessibility; unlock it and run again",
+            retryable: false
         );
 
     /// <summary>The failure of a call that names a window no longer open: never a read of another window, nor an empty screen. Upstream's <c>closedWindow</c>.</summary>
@@ -281,7 +281,7 @@ internal sealed class OpenWindows(IScreenLock @lock)
     /// <summary>
     /// Where a call goes, in a listing made for it. A named window that closed is <c>ACTION_FAILED</c>, never another window or an empty screen in
     /// its place: <see cref="OperationContext.FirstScreen"/> once the first window closed with another still open, and an id the listing lacks. A
-    /// locked screen lists no window, which is no proof that one closed: it is the retryable <see cref="DesktopWindows.LockedScreen"/>. Upstream's <c>resolve</c>.
+    /// locked screen lists no window, which is no proof that one closed: it is <see cref="DesktopWindows.LockedScreen"/>. Upstream's <c>resolve</c>.
     /// </summary>
     public CallWindow Resolve(string? screen, IReadOnlyList<RawWindow> windows)
     {

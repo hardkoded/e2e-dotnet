@@ -45,7 +45,7 @@ directory and an `ExampleTests.cs`. A flag per question overrides one default
 (`--engine`, `--gateway`, `--endpoint`, `--model`, `--skills`, `--mcp`, `--ci`,
 `--framework xunit|tunit` (NUnit is the default), `--install`, `--example
 <name>`); `e2e init --help` lists the values. `--engine`, `--gateway`,
-`--endpoint`, and `--model` apply to a new config only. Without `--model`, the wizard lists the models Vercel AI Gateway or OpenRouter serves for agent steps, in a searchable picker; offline it writes the gateway's default. `--engine electron` scaffolds an `electron` target (`app.appPath: "."`, which you point at your app) and an `ElectronTest` example; `--ci` writes no job for it, since an Electron app needs a display (`xvfb-run` on Linux). Init leaves an existing config
+`--endpoint`, and `--model` apply to a new config only. The gateway question also reads `providers.json` from `main` of hardkoded/e2e-dotnet, so a provider added there is offered without a release; offline it offers the shipped list, and `--gateway` takes shipped ids only. Without `--model`, the wizard lists the models Vercel AI Gateway or OpenRouter serves for agent steps, in a searchable picker; offline it writes the gateway's default. `--engine electron` scaffolds an `electron` target (`app.appPath: "."`, which you point at your app) and an `ElectronTest` example; `--ci` writes no job for it, since an Electron app needs a display (`xvfb-run` on Linux). Init leaves an existing config
 alone, refreshes the skill and MCP entries on a re-run, and never writes
 through a symlink. A subscription gateway needs its sign-in before the first
 run (`e2e login <provider>`). `--gateway claude-code` and `--gateway codex` write
@@ -390,8 +390,12 @@ empties it. The `Electron` fixture holds `UserDataDir`, `LaunchAsync`,
 `WaitForWindowAsync`, `WindowAsync`, `WaitForDownloadAsync`, `OnDialogAsync`,
 `Locator`, `Keyboard`, `Mouse`, and `WaitForUrlAsync`;
 `Electron.Expect` has `ToHaveUrlAsync`, `ToHaveTitleAsync`, and
-`ToHaveClassAsync`. `Screen`, `Expect`, and the agent act on the active window,
-and the agent sees windows as tabs. `FullPage` screenshots work, as on the web.
+`ToHaveClassAsync`. With `ElectronTest`, `Screen`, `Expect`, and the agent act on the active window,
+and the agent sees windows as tabs. The engine also names each window as a screen
+(`first` for the one that loaded) in a call that reads or acts on it without
+making it active; on a session started from `ElectronEngine.Create()`, `Screen`
+stays on the first window while the `Electron` fixture and the agent follow the
+active one; a screen per window in a test (`Context`) comes with #3200. `FullPage` screenshots work, as on the web.
 
 Full reference: docs/get-started/electron.mdx and docs/reference/electron.mdx.
 

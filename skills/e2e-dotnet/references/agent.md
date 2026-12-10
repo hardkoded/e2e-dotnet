@@ -136,7 +136,9 @@ reads `agent.act failed: <summary>` or `agent.act blocked: <summary>` and whose
   else `UNSUPPORTED_CAPABILITY`. A cached run runs a read-only tool
   (`mutates: false`, no `toModelOutput`) again and goes on only when it returns
   what it did before; a mutating tool, or a tool an executor brings itself,
-  ends the recording as a gap.
+  ends the recording as a gap. An ACP agent's call is checked against the
+  tool's `InputSchema` before the tool runs; a call that fails it answers
+  `invalid input: <path>: <message>` (secrets masked) and never runs the tool.
 - `OnAction` and `OnBeforeAction`: observe each action, replayed ones
   included; never drive the app (docs/reference/agent.mdx, "ActAsync hooks").
 - No `Schema` (use `ExtractAsync`) and no `Vision`: the model decides when it

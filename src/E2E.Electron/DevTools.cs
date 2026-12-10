@@ -28,6 +28,9 @@ internal sealed class DevTools
 {
     private static int s_objectGroups;
 
+    /// <summary>.NET-only: what a test runs as a window's DOM is asked for. Upstream's tests replace <c>devtools.read</c> on an instance.</summary>
+    internal Func<PageTarget, Task>? BeforeSnapshotForTest { get; set; }
+
     /// <summary>
     /// Runs one of the <see cref="NodeOps"/> (<paramref name="name"/>, one of its constants) on a node in the isolated world and returns its
     /// JSON result: <c>default</c> (kind <see cref="JsonValueKind.Undefined"/>) when it answers nothing. The node is resolved fresh from its
@@ -278,6 +281,11 @@ internal sealed class DevTools
     /// </summary>
     public async Task<DocumentSnapshot?> SnapshotAsync(PageTarget page)
     {
+        if (BeforeSnapshotForTest is { } before)
+        {
+            await before(page).ConfigureAwait(false);
+        }
+
         var captured = await page
             .Session.SendAsync("DOMSnapshot.captureSnapshot", new { computedStyles = Snapshot.SnapshotStyles })
             .ConfigureAwait(false);

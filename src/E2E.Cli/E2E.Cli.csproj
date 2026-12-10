@@ -59,4 +59,8 @@
   <ItemGroup>
     <EmbeddedResource Include="templates/ci/*.yml" LogicalName="templates/ci/%(Filename)%(Extension)" />
   </ItemGroup>
+  <!-- The providers e2e init ships (upstream's providers.json at the package root): the wizard's shipped list is parsed from it. -->
+  <ItemGroup>
+    <EmbeddedResource Include="providers.json" LogicalName="providers.json" />
+  </ItemGroup>
 </Project>

@@ -89,9 +89,9 @@ public sealed class DesktopSurfaceQuittingTests : SurfaceTestBase
         Assert.Empty(fake.Of("press"));
         // A locked screen lists no window of the app either: that is no proof it has none, and the call reads again.
         fake.Locked = true;
-        await Rejects(surface.PressKeyAsync("ControlOrMeta+n", Operation()), "NODE_STALE", "screen is locked", true);
+        await Rejects(surface.PressKeyAsync("ControlOrMeta+n", Operation()), "ENGINE_FAILURE", LockedMessage, false);
         StartAttempt(surface);
-        await Rejects(surface.ScreenshotAsync("locked", Operation()), "NODE_STALE", "screen is locked", true);
+        await Rejects(surface.ScreenshotAsync("locked", Operation()), "ENGINE_FAILURE", LockedMessage, false);
     }
 
     [Fact]

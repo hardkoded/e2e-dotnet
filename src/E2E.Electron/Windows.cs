@@ -16,8 +16,27 @@ public sealed record AppWindow(PageTarget Page, int Serial);
 public delegate Task<string?> WindowTitle(PageTarget page);
 
 /// <summary>
-/// The running app's windows: the registry of the pages it opened, which one <c>screen</c> and the agent read, and the node refs that name a
-/// node in one. Port of upstream's <c>windows.ts</c>. The registry is read by operations and written by page events from other threads, so
+/// Where a call goes among the app's windows: the shown one for a call that names no screen, else the one its screen names. <see cref="None"/> is an
+/// app with no open window, which leaves no first one to have closed: the next to open is both. <see cref="Closed"/> is a window a call names that is
+/// no longer open, which no other stands in for. What either fails with is the caller's to say. Upstream's <c>CallWindow</c>.
+/// </summary>
+public abstract record CallWindow
+{
+    private CallWindow() { }
+
+    /// <summary>The open window the call goes to.</summary>
+    public sealed record Found(AppWindow Window) : CallWindow;
+
+    /// <summary>The app has no open window.</summary>
+    public sealed record None : CallWindow;
+
+    /// <summary>The window the call names is no longer open.</summary>
+    public sealed record Closed(string Screen) : CallWindow;
+}
+
+/// <summary>
+/// The running app's windows: the registry of the pages it opened, which one is shown (the one a call that names no window goes to, as the agent's
+/// do), which one is first (the one a test's <c>screen</c> stays on), and the node refs that name a node in one. Port of upstream's <c>windows.ts</c>. The registry is read by operations and written by page events from other threads, so
 /// each member holds a lock; upstream runs on one thread.
 /// </summary>
 public sealed partial class Windows
@@ -40,6 +59,9 @@ public sealed partial class Windows
     private List<AppWindow> _history = [];
 
     private int _nextSerial = 1;
+
+    /// <summary>The window <see cref="OperationContext.FirstScreen"/> names, open or closed: replaced only by a launch, or by a window that opens while none is open.</summary>
+    private AppWindow? _firstWindow;
 
     /// <summary>Told each time another window, or none, becomes the shown one.</summary>
     public Action<AppWindow?>? OnShown { get; set; }
@@ -70,6 +92,20 @@ public sealed partial class Windows
         return string.Create(CultureInfo.InvariantCulture, $"{window.Serial}.{generation}.{backendNodeId}");
     }
 
+    /// <summary>The id a window has as a screen (<see cref="OperationContext.Screen"/>): its serial, which no later window of the worker gets. Upstream's <c>screenId</c>.</summary>
+    public static string ScreenId(AppWindow window)
+    {
+        ArgumentNullException.ThrowIfNull(window);
+        return window.Serial.ToString(CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>The failure of a call that names a window no longer open: never a read of another window in its place. Upstream's <c>closedScreen</c>.</summary>
+    public static TestException ClosedScreen(string screen) =>
+        new(
+            "ACTION_FAILED",
+            $"{(screen == OperationContext.FirstScreen ? "the first screen, the one `screen` stays on," : "the screen")} has closed; context.screens() lists the open ones"
+        );
+
     /// <summary>Registers a page the app opened, once; null when it is already known or closed. Its node ids get a serial of their own.</summary>
     public AppWindow? Add(PageTarget page)
     {
@@ -82,6 +118,11 @@ public sealed partial class Windows
             }
 
             var window = new AppWindow(page, _nextSerial++);
+            if (Open().Count == 0)
+            {
+                _firstWindow = window;
+            }
+
             _byPage[page] = window;
             Shown ??= window;
             page.On(PageEvent.Close, () => Discard(page));
@@ -142,6 +183,7 @@ public sealed partial class Windows
             _byPage.Clear();
             Shown = null;
             _history = [];
+            _firstWindow = null;
         }
     }
 
@@ -154,7 +196,7 @@ public sealed partial class Windows
         }
     }
 
-    /// <summary>Whether a page is the window <c>screen</c> and the agent read.</summary>
+    /// <summary>Whether a page is the shown window's.</summary>
     public bool IsShownPage(PageTarget page)
     {
         lock (_gate)
@@ -176,7 +218,7 @@ public sealed partial class Windows
     }
 
     /// <summary>
-    /// The window <c>screen</c> and the agent read: the one chosen, else the first the app opened. Once that one closes, the window that
+    /// The shown window, which the agent and the <c>electron</c> fixture read: the one chosen, else the first the app opened. Once that one closes, the window that
     /// opened it, else the one shown before it that is still open, else the newest.
     /// </summary>
     public AppWindow? Current()
@@ -196,8 +238,92 @@ public sealed partial class Windows
     /// <summary>The current window, or why there is none.</summary>
     public AppWindow Require() => Current() ?? throw ElectronErrors.InvalidState("the app has no open window");
 
-    /// <summary>The window and backend node a ref names, or a stale error when it is gone or from another window.</summary>
-    public (AppWindow Window, int BackendNodeId) Bind(NodeRef nodeRef)
+    /// <summary>The window a launch ended on: the one <see cref="OperationContext.FirstScreen"/> names, though a splash or a blank window was registered before it. Upstream's <c>startOn</c>.</summary>
+    public void StartOn(AppWindow window)
+    {
+        ArgumentNullException.ThrowIfNull(window);
+        lock (_gate)
+        {
+            _firstWindow = window;
+        }
+    }
+
+    /// <summary>The window <see cref="OperationContext.FirstScreen"/> names, while it is open. Upstream's <c>first</c>.</summary>
+    public AppWindow? First()
+    {
+        lock (_gate)
+        {
+            return _firstWindow is not null && Includes(_firstWindow) ? _firstWindow : null;
+        }
+    }
+
+    /// <summary>Whether <paramref name="window"/> is one of the open windows. Upstream's <c>includes</c>.</summary>
+    public bool Includes(AppWindow window)
+    {
+        ArgumentNullException.ThrowIfNull(window);
+        lock (_gate)
+        {
+            return _byPage.TryGetValue(window.Page, out var known) && known == window && IsOpen(window);
+        }
+    }
+
+    /// <summary>
+    /// <c>screens.list</c>: the open windows in the order they opened, each with the id that names it in an operation. The titles are read at
+    /// once, so a busy window's, which is waited for, holds no other window's back; a window that closed during the wait is left out, and which
+    /// is shown and first is read after it. Upstream's <c>screens</c>.
+    /// </summary>
+    public async Task<IReadOnlyList<EngineScreen>> ScreensAsync(Func<AppWindow, Task<string>> title)
+    {
+        ArgumentNullException.ThrowIfNull(title);
+        var titled = await Task.WhenAll(
+                Open().Select(async window => (Window: window, Title: await title(window).ConfigureAwait(false)))
+            )
+            .ConfigureAwait(false);
+        var shown = Current();
+        var first = First();
+        return
+        [
+            .. titled
+                .Where(each => Includes(each.Window))
+                .Select(each => new EngineScreen(
+                    ScreenId(each.Window),
+                    each.Title,
+                    each.Window == shown,
+                    each.Window == first
+                )
+                {
+                    Location = each.Window.Page.Url(),
+                }),
+        ];
+    }
+
+    /// <summary>Where a call goes, by its <see cref="OperationContext.Screen"/>. Never throws: every caller maps <c>None</c> and <c>Closed</c> to its own failure. Upstream's <c>resolve</c>.</summary>
+    public CallWindow Resolve(string? screen)
+    {
+        // One snapshot: a window closing between the reads must not give a mixed answer. The lock is reentrant.
+        lock (_gate)
+        {
+            var open = Open();
+            var window =
+                screen is null ? Current()
+                : screen == OperationContext.FirstScreen ? First()
+                : open.FirstOrDefault(each => ScreenId(each) == screen);
+            if (window is not null)
+            {
+                return new CallWindow.Found(window);
+            }
+
+            return screen is null || (screen == OperationContext.FirstScreen && open.Count == 0)
+                ? new CallWindow.None()
+                : new CallWindow.Closed(screen);
+        }
+    }
+
+    /// <summary>
+    /// The window and backend node a ref names, in the window <paramref name="screen"/> names or else the shown one; a stale error when the node is gone
+    /// or from another window, and <c>ACTION_FAILED</c> when the window the call names has closed.
+    /// </summary>
+    public (AppWindow Window, int BackendNodeId) Bind(NodeRef nodeRef, string? screen = null)
     {
         ArgumentNullException.ThrowIfNull(nodeRef);
         var match = NodeIdPattern().Match(nodeRef.Id);
@@ -216,10 +342,19 @@ public sealed partial class Windows
             throw ElectronErrors.Stale($"node {nodeRef.Id} is not a node of this app");
         }
 
-        var window = Current();
-        if (window is null || window.Serial != serial)
+        var where = Resolve(screen);
+        if (where is CallWindow.Closed closed)
         {
-            throw ElectronErrors.Stale($"node {nodeRef.Id} is in a window that is not shown now");
+            throw ClosedScreen(closed.Screen);
+        }
+
+        if (where is not CallWindow.Found { Window: var window } || window.Serial != serial)
+        {
+            throw ElectronErrors.Stale(
+                screen is null
+                    ? $"node {nodeRef.Id} is in a window that is not shown now"
+                    : $"node {nodeRef.Id} is in another window than the one the call names"
+            );
         }
 
         if (window.Page.Generation != generation)

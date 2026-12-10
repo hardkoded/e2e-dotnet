@@ -492,6 +492,20 @@ internal sealed class EngineSession : IEngineSession, IEngineFixtureHost
     public Task CloseTabAsync(int index, OperationContext context, CancellationToken cancellationToken) =>
         Guard("tab closing", cancellationToken, () => _engine.CloseTabAsync(index, Stamp(context), cancellationToken));
 
+    public Task<IReadOnlyList<EngineScreen>> ScreensAsync(
+        OperationContext context,
+        CancellationToken cancellationToken
+    ) => Guard("screens", cancellationToken, () => _engine.ScreensAsync(Stamp(context), cancellationToken));
+
+    public Task ActivateScreenAsync(string id, OperationContext context, CancellationToken cancellationToken) =>
+        Guard("screens", cancellationToken, () => _engine.ActivateScreenAsync(id, Stamp(context), cancellationToken));
+
+    public Task CloseScreenAsync(string id, OperationContext context, CancellationToken cancellationToken) =>
+        Guard("screens", cancellationToken, () => _engine.CloseScreenAsync(id, Stamp(context), cancellationToken));
+
+    public Task<EngineScreen> OpenScreenAsync(OperationContext context, CancellationToken cancellationToken) =>
+        Guard("screens", cancellationToken, () => _engine.OpenScreenAsync(Stamp(context), cancellationToken));
+
     public Task RestartAsync(CancellationToken cancellationToken) =>
         Guard("app restart", cancellationToken, () => _engine.RestartAsync(cancellationToken));
 

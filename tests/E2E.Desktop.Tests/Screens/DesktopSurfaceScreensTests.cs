@@ -91,9 +91,9 @@ public sealed class DesktopSurfaceScreensTests : ScreensTestBase
         var (surface, fake, app, _) = await LaunchedApp([Main, Panel]);
         fake.Locked = true;
         app.Open = [];
-        await Rejects(surface.ScreensAsync(OperationOn()), "NODE_STALE", "screen is locked", retryable: true);
+        await Rejects(surface.ScreensAsync(OperationOn()), "ENGINE_FAILURE", "screen is locked", retryable: false);
         app.Open = [With(Main, ("accessible", false)), With(Panel, ("accessible", false))];
-        await Rejects(surface.ScreensAsync(OperationOn()), "NODE_STALE", "screen is locked", retryable: true);
+        await Rejects(surface.ScreensAsync(OperationOn()), "ENGINE_FAILURE", "screen is locked", retryable: false);
         fake.Locked = false;
         app.Open = [Main, Panel];
         Assert.Equal([("101", true), ("102", false)], await FirstFlags(surface));
