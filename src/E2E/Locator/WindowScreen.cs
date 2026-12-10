@@ -43,10 +43,7 @@ public class WindowScreen : Screen
     /// no members at run time.
     /// </summary>
     public T Members<T>()
-        where T : class =>
-        (EngineMembers ?? new EngineMembers("each screen", null, () => throw new InvalidOperationException())).Get<T>(
-            "screen.Members"
-        );
+        where T : class => (EngineMembers ?? E2E.EngineMembers.None("each screen")).Get<T>("screen.Members");
 
     private ISessionWindows Windows =>
         Engine.Windows

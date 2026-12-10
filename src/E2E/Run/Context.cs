@@ -56,10 +56,7 @@ public class Context
     /// when the engine adds none. Upstream's <c>addMembers</c> copies them onto the context; a C# object takes no members at run time.
     /// </summary>
     public T Members<T>()
-        where T : class =>
-        (_members ?? new EngineMembers("the context", null, () => throw new InvalidOperationException())).Get<T>(
-            "context.Members"
-        );
+        where T : class => (_members ?? EngineMembers.None("the context")).Get<T>("context.Members");
 
     /// <summary>The name of a test's own context, which no context <c>context.create()</c> makes may take. Upstream's <c>DEFAULT_CONTEXT</c>.</summary>
     internal const string DefaultName = "default";
