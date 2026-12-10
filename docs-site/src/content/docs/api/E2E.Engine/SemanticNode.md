@@ -37,7 +37,7 @@ answers.
 
 
 ```csharp
-public SemanticNode(NodeRef Ref, string? Role = null, string? Name = null, IReadOnlyList<SemanticNode>? Children = null, SemanticNodeStates? States = null, string? Text = null, string? Value = null, string? Selection = null, string? TestId = null, string? InputPurpose = null, int? Level = null, IReadOnlyDictionary<string, string>? Attributes = null, BoundingBox? Rect = null, Point? Origin = null, string? Selector = null, IReadOnlyList<string>? FramePath = null)
+public SemanticNode(NodeRef Ref, string? Role = null, string? Name = null, IReadOnlyList<SemanticNode>? Children = null, SemanticNodeStates? States = null, string? Text = null, string? Value = null, string? Selection = null, string? TestId = null, string? InputPurpose = null, int? Level = null, IReadOnlyDictionary<string, string>? Attributes = null, BoundingBox? Rect = null, Point? Origin = null, string? Selector = null, IReadOnlyList<string>? FramePath = null, int? ChildrenOutOfView = null)
 ```
 
 
@@ -64,6 +64,7 @@ answers.
 | `Origin` | `Point?` | The point an offset into the node is measured from, in `Rect`'s space, when it is not its top-left corner. |
 | `Selector` | [string](https://learn.microsoft.com/dotnet/api/system.string) | Platform selector that addresses this node within its own document, when the platform has one. |
 | `FramePath` | [IReadOnlyList&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1) | Enclosing nested-document chain as selectors of each boundary node, outermost first. |
+| `ChildrenOutOfView` | [int](https://learn.microsoft.com/dotnet/api/system.int32) | How many children the engine left out of `Children` because they lie wholly out of view, such as the rows of a long list scrolled away: a scroll brings them into a later observation. Null when the engine listed every child it read. The harness shows the count on the node's line, so a reader knows the list goes on. |
 
 ## Properties
 
@@ -96,6 +97,21 @@ public IReadOnlyList<SemanticNode>? Children { get; init; }
 Child nodes.
 
 **Value:** [IReadOnlyList&lt;SemanticNode&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1)
+
+<a id="E2E_Engine_SemanticNode_ChildrenOutOfView_"></a>
+<a id="E2E_Engine_SemanticNode_ChildrenOutOfView"></a>
+
+### ChildrenOutOfView
+
+
+```csharp
+public int? ChildrenOutOfView { get; init; }
+```
+
+
+How many children the engine left out of `Children` because they lie wholly out of view, such as the rows of a long list scrolled away: a scroll brings them into a later observation. Null when the engine listed every child it read. The harness shows the count on the node's line, so a reader knows the list goes on.
+
+**Value:** [int](https://learn.microsoft.com/dotnet/api/system.int32)
 
 <a id="E2E_Engine_SemanticNode_FramePath_"></a>
 <a id="E2E_Engine_SemanticNode_FramePath"></a>
