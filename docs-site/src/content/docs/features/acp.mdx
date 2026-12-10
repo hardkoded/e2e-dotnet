@@ -146,6 +146,18 @@ Each message carries the step, its non-secret params, the steps done so far, and
 
 An assertion cannot change the screen. `observe`, `screenshot`, and scrolling still work; hovering is refused. The agent ends every step with `complete_step`: `passed`, `failed`, or `blocked` with an error code, as the built-in agent does.
 
+## Troubleshoot an ACP run
+
+Run the test with `E2E_DEBUG=1` to save the ACP transcript as a `log` artifact of the step, and with `E2E_TRACE=on` to keep the trace. Without debug, no transcript is kept.
+
+| What you see | What to check |
+| --- | --- |
+| e2e cannot start the agent | Install the CLI or adapter for your preset. For `AcpExecutor.Create`, check `command` and `args` against the agent's ACP launch instructions. Try an absolute executable path if the test runner uses a different `PATH`. |
+| The agent is signed out | Sign in with the agent's CLI as the account running the tests, or set the agent's API key variable in the test environment. |
+| The agent does not offer the model | Use an ID listed in the error, or omit `Model` and select it with the agent's own CLI options. |
+| The agent cannot find the step tools | Check that the CLI version accepts MCP servers supplied by an ACP client. |
+| `POLICY_DENIED` | Check the reported tool. If it belongs to the agent, disable it in the agent's settings. If it belongs to e2e, the agent may report its identity in a form this version of e2e cannot recognize. |
+
 ## Limits
 
 - The Agent Client Protocol does not report model requests. Each prompt turn counts as one model call against `MaxModelCalls`, with its tokens and cost when the agent reports them. The step timeout bounds the turn.
