@@ -94,13 +94,20 @@ public sealed class DesktopSurfaceTheLaunchWaitTests : SurfaceTestBase
     }
 
     [Fact]
-    public async Task Says_the_screen_is_locked_when_macOS_reports_it_so_rather_than_that_the_app_opened_no_window()
+    public async Task Says_the_screen_is_locked_when_macOS_reports_it_so_at_once_rather_than_that_the_app_opened_no_window()
     {
+        var started = DateTime.UtcNow;
         var fake = new FakeDriver(Spawns, new Scenario { ["listWindows"] = [Ok(Array.Empty<object>())] })
         {
             Locked = true,
         };
-        await Rejects(Launched(fake, new LaunchOptions { OpenTimeoutMs = 15_000 }), message: "screen is locked");
+        await Rejects(
+            Launched(fake, new LaunchOptions { OpenTimeoutMs = 15_000 }),
+            "ENGINE_FAILURE",
+            LockedMessage,
+            false
+        );
+        Assert.True(DateTime.UtcNow - started < TimeSpan.FromSeconds(5));
     }
 
     [Fact]

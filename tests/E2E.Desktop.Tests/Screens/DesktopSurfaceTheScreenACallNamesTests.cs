@@ -185,9 +185,9 @@ public sealed class DesktopSurfaceTheScreenACallNamesTests : ScreensTestBase
         fake.Locked = true;
         await Rejects(
             surface.ObserveAsync(OperationOn(OperationContext.FirstScreen), null),
-            "NODE_STALE",
+            "ENGINE_FAILURE",
             "screen is locked",
-            retryable: true
+            retryable: false
         );
         fake.Locked = false;
         app.Open = [Panel, Main];

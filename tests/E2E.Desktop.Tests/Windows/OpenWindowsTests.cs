@@ -173,9 +173,9 @@ public sealed class OpenWindowsTests
         {
             Throws(
                 () => open.Resolve(named, []),
-                "NODE_STALE",
+                "ENGINE_FAILURE",
                 "screen is locked, so no window of Form",
-                retryable: true
+                retryable: false
             );
         }
 
