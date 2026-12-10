@@ -72,6 +72,31 @@ public sealed class DownloadRedactionTests : ArtifactStoreHarness
     }
 
     [Fact]
+    public async Task Scans_a_text_download_whatever_case_the_page_named_its_extension_in()
+    {
+        var artifacts = Downloads(true);
+        File.WriteAllText(PathOf(artifacts, "EXPORT.TXT"), $"authorization: {Secret}\n");
+        artifacts.Sink.Register(ArtifactKind.Download, "downloads/EXPORT.TXT");
+        await artifacts.SettleAsync();
+
+        Assert.Equal("text/plain", artifacts.Records[0].MediaType);
+        Assert.Equal(ArtifactRedaction.Complete, artifacts.Records[0].Redaction);
+        Assert.Equal("authorization: <secret:api-key>\n", ReadText(artifacts, "EXPORT.TXT"));
+    }
+
+    [Fact]
+    public async Task Keeps_an_extension_only_basename_text_as_the_suffix_match_did_before()
+    {
+        var artifacts = Downloads(true);
+        File.WriteAllText(PathOf(artifacts, ".TXT"), $"authorization: {Secret}\n");
+        artifacts.Sink.Register(ArtifactKind.Download, "downloads/.TXT");
+        await artifacts.SettleAsync();
+
+        Assert.Equal("text/plain", artifacts.Records[0].MediaType);
+        Assert.Equal(ArtifactRedaction.Complete, artifacts.Records[0].Redaction);
+    }
+
+    [Fact]
     public async Task Rewrites_a_provider_key_in_a_download_whole_beside_a_secret_of_the_run_or_alone()
     {
         const string key = "sk-proj-artifact-4c9e1a7f2b6d8035";
