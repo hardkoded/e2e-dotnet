@@ -162,9 +162,9 @@ internal sealed class AttemptTimeout(
 {
     /// <summary>
     /// How long before its time a timer may fire: it counts whole milliseconds on another clock (upstream's <c>TIMER_EARLY_MS</c>, 1 ms). A .NET timer
-    /// counts on a tick clock apart from the wall clock the deadline reads, so one can wake a little over a millisecond early; two covers it.
+    /// counts on a tick clock apart from the wall clock the deadline reads, so one can wake a little over a millisecond early, and under load on a shared runner more than two (2.25 ms was seen); ten covers it. .NET-only: upstream's is 1 ms.
     /// </summary>
-    private static readonly TimeSpan s_timerEarly = TimeSpan.FromMilliseconds(2);
+    private static readonly TimeSpan s_timerEarly = TimeSpan.FromMilliseconds(10);
 
     private readonly DateTimeOffset _startedAt = clock.GetUtcNow();
     private readonly Lock _gate = new();
