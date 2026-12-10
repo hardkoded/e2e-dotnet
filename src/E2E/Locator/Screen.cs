@@ -2600,11 +2600,11 @@ internal static class LocatorResolver
         }
 
         var states = node.States;
-        return StateIs(query.Checked, states?.Checked, true)
+        return StateIs(query.Checked, states?.Checked)
             && StateIs(query.Disabled, states?.Disabled)
             && StateIs(query.Selected, states?.Selected)
             && StateIs(query.Expanded, states?.Expanded, true)
-            && StateIs(query.Pressed, states?.Pressed, true)
+            && StateIs(query.Pressed, states?.Pressed)
             && (query.Level is null || node.Level == query.Level);
     }
 
@@ -2617,7 +2617,10 @@ internal static class LocatorResolver
     private static bool HasText(SemanticNode node, Func<string?, bool> matches) =>
         matches(node.Name) || matches(node.Text);
 
-    /// <summary>A state with no value to match (mixed, or an attribute that is absent) matches neither true nor false, as Playwright's role selector reads it.</summary>
+    /// <summary>
+    /// A missing state counts as false, except <c>expanded</c> (<paramref name="absentIsUnset"/>): a node that cannot expand is neither expanded
+    /// nor collapsed, as a browser's role query reads it. Upstream's <c>roleState</c>.
+    /// </summary>
     private static bool StateIs(bool? wanted, bool? actual, bool absentIsUnset = false) =>
         wanted is null || (actual is null ? !absentIsUnset && !wanted.Value : wanted.Value == actual.Value);
 

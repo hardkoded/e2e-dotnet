@@ -68,6 +68,68 @@ public sealed class LocatorExpressionsOverADeviceSnapshotTests
     }
 
     [Fact]
+    public void Matches_expanded_false_on_a_collapsed_node_only_not_on_one_that_cannot_expand()
+    {
+        RawNode[] nodes =
+        [
+            new()
+            {
+                Ref = "@e1",
+                Index = 0,
+                Depth = 0,
+                Type = "application",
+                Label = "Shop",
+                Rect = new Rect(0, 0, 390, 844),
+            },
+            new()
+            {
+                Ref = "@e2",
+                Index = 1,
+                ParentIndex = 0,
+                Depth = 1,
+                Type = "Other",
+                Label = "Size",
+                Value = "combo box, collapsed",
+                Rect = new Rect(0, 100, 390, 44),
+            },
+            new()
+            {
+                Ref = "@e3",
+                Index = 2,
+                ParentIndex = 0,
+                Depth = 1,
+                Type = "Other",
+                Label = "Color",
+                Value = "combo box, expanded",
+                Rect = new Rect(0, 150, 390, 44),
+            },
+            new()
+            {
+                Ref = "@e4",
+                Index = 3,
+                ParentIndex = 0,
+                Depth = 1,
+                Type = "Other",
+                Label = "Store",
+                Value = "combo box",
+                Rect = new Rect(0, 200, 390, 44),
+            },
+        ];
+        var counter = 0;
+        var index = SnapshotProjection.ProjectSnapshot(nodes, () => $"n{++counter}").Index;
+        List<string> Combos(RoleOptions options) =>
+            [
+                .. DeviceLocator
+                    .ResolveExpression(Role("combobox", options: options), index, MobilePlatform.Ios)
+                    .Select(entry => entry.Node.Name ?? ""),
+            ];
+        Assert.Equal(["Size"], Combos(new RoleOptions { Expanded = false }));
+        Assert.Equal(["Color"], Combos(new RoleOptions { Expanded = true }));
+        Assert.Equal(["Size", "Color", "Store"], Combos(new RoleOptions()));
+        Assert.Equal(["Size", "Color", "Store"], Combos(new RoleOptions { Pressed = false }));
+    }
+
+    [Fact]
     public void Drops_hidden_nodes_from_any_query_kind_when_it_says_visible()
     {
         Assert.Equal(["Hidden"], Names(Text("text", "Hidden")));

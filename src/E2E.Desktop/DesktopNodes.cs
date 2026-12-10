@@ -389,8 +389,9 @@ public static partial class DesktopNodes
             }
 
             var expanded = false;
+            var expandedAbsent = true;
             if (
-                (node.Role is "combobox" or "disclosure" or "menubutton")
+                (node.Role is "combobox" or "disclosure" or "menubutton" or "treeitem")
                 && (
                     node.AvailableActions?.Contains("Expand") == true
                     || node.AvailableActions?.Contains("Collapse") == true
@@ -398,10 +399,12 @@ public static partial class DesktopNodes
             )
             {
                 expanded = HasState(node, "expanded");
+                expandedAbsent = false;
             }
             else if (HasState(node, "expanded"))
             {
                 expanded = true;
+                expandedAbsent = false;
             }
 
             // The driver marks a text field whose value cannot be set `readonly`, and offers SetValue on one whose value can. A combo box takes text
@@ -504,6 +507,7 @@ public static partial class DesktopNodes
                 Disabled = disabled,
                 Secure = secure,
                 Expanded = expanded,
+                ExpandedAbsent = expandedAbsent,
                 Selected = HasState(node, "selected"),
                 Hidden = hidden,
                 Pressed = HasState(node, "pressed"),
@@ -517,6 +521,7 @@ public static partial class DesktopNodes
                     Disabled = states.Disabled,
                     Secure = states.Secure,
                     Expanded = states.Expanded,
+                    ExpandedAbsent = states.ExpandedAbsent,
                     Selected = states.Selected,
                     Hidden = states.Hidden,
                     Pressed = states.Pressed,
@@ -657,7 +662,7 @@ public static partial class DesktopNodes
                     Checked: states.CheckedReported ? states.Checked : null,
                     Disabled: states.Disabled ? true : null,
                     Selected: states.Selected ? true : null,
-                    Expanded: states.Expanded,
+                    Expanded: states.ExpandedAbsent ? null : states.Expanded,
                     Pressed: states.Pressed,
                     Focused: states.Focused ? true : null,
                     Readonly: states.Readonly

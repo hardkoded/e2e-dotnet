@@ -416,7 +416,7 @@ public static partial class SnapshotProjection
                     Checked: checkedState,
                     Disabled: reported.ContainsKey("disabled") ? true : null,
                     Selected: reported.ContainsKey("selected") ? true : null,
-                    Expanded: expanded == true,
+                    Expanded: expanded,
                     Pressed: false,
                     Focused: reported.ContainsKey("focused") ? true : null,
                     Readonly: readOnly

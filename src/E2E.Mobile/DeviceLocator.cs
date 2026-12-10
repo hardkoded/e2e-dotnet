@@ -233,7 +233,7 @@ internal static partial class DeviceLocator
                     !StateIs(query.Checked, states.Checked ?? false)
                     || !StateIs(query.Disabled, states.Disabled ?? false)
                     || !StateIs(query.Selected, states.Selected ?? false)
-                    || !StateIs(query.Expanded, states.Expanded ?? false)
+                    || !StateIs(query.Expanded, states.Expanded, true)
                     || !StateIs(query.Pressed, states.Pressed ?? false)
                 )
                 {
@@ -265,4 +265,11 @@ internal static partial class DeviceLocator
     }
 
     private static bool StateIs(bool? wanted, bool actual) => wanted is null || wanted.Value == actual;
+
+    /// <summary>
+    /// A state a node may not report (<c>expanded</c>): a node that cannot expand is neither expanded nor collapsed, as a browser's role
+    /// query reads it, so <c>Expanded = false</c> matches a collapsed node and not every plain button. Upstream's <c>roleState</c>.
+    /// </summary>
+    private static bool StateIs(bool? wanted, bool? actual, bool absentIsUnset) =>
+        wanted is null || (actual is null ? !absentIsUnset && !wanted.Value : wanted.Value == actual.Value);
 }
