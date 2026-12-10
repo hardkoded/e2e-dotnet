@@ -233,7 +233,7 @@ public sealed partial class DevicePool
     /// Upstream's <c>MobileWorkerData.reservedDevices</c>, which <c>placeAll</c> hands every worker; the port's workers read the run's
     /// bindings from its environment, so the list is read from the same place. Empty for a run that bound no local device.
     /// </summary>
-    public IReadOnlyList<string> ReservedDevices(SessionOwner owner, IReadOnlyDictionary<string, string?> env) =>
+    internal IReadOnlyList<string> ReservedDevices(SessionOwner owner, IReadOnlyDictionary<string, string?> env) =>
         [.. (BindingsOf(owner, env) ?? []).Select(DeviceBindings.DeviceKey).OfType<string>()];
 
     /// <summary>What this process's prepare bound for the target, else what prepare left in the environment, else the source's fallback.</summary>
@@ -256,7 +256,7 @@ public sealed partial class DevicePool
     /// <c>-ctx-&lt;id&gt;</c> suffix. Upstream's <c>contextSessionFor</c>; the port names sessions after the target and the slot, not
     /// after the owning process, so the name carries no owner.
     /// </summary>
-    public static string ContextSessionFor(string session) => $"{session}-ctx-{Guid.NewGuid().ToString("N")[..8]}";
+    internal static string ContextSessionFor(string session) => $"{session}-ctx-{Guid.NewGuid().ToString("N")[..8]}";
 
     /// <summary>
     /// Another free local device to drive under <paramref name="session"/>: the first the pool may drive that is not in

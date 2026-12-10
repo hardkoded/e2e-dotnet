@@ -266,9 +266,9 @@ public sealed class ADeviceAnotherAgentDeviceSessionHoldsTests
     }
 
     // Partial port of upstream's `it('opens a second context on the next device another session does not hold')`: the port has no
-    // worker that opens a second handle beside the first, so only the pool's `acquire` it calls is checked (issue filed).
+    // worker that opens a second handle beside the first, so only the pool's `acquire` it calls is checked, and the "B is held by agent-device session" log line (a worker's) is not (#3243).
     [Fact]
-    public async Task Acquires_the_next_device_another_session_does_not_hold_for_a_second_context_pool_only()
+    public async Task Partial_Opens_a_second_context_on_the_next_device_another_session_does_not_hold()
     {
         var pool = new Pool(
             (fake, _) =>
