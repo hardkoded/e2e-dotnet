@@ -92,6 +92,21 @@ public class Screen
     }
 
     /// <summary>
+    /// A screen of <paramref name="screen"/>'s attempt over another locator <paramref name="engine"/>: one whose operations name a screen
+    /// (<see cref="LocatorEngine.OnScreen(string)"/>). It shares the attempt's state with <paramref name="screen"/>, and is a screen of its own
+    /// in every other way: its locators belong to it, and refuse another screen's.
+    /// </summary>
+    internal Screen(Screen screen, LocatorEngine engine)
+    {
+        var root = screen.Root;
+        _scopeOf = root;
+        Engine = engine;
+        _verified = root._verified;
+        _swipe = engine.Swipe;
+        SoftFailures = root.SoftFailures;
+    }
+
+    /// <summary>
     /// A scope of <paramref name="screen"/> whose every query expression goes through <paramref name="wrap"/> first (upstream's
     /// <c>createScopedScreen</c>): the screen of a frame. It shares the attempt's state with <paramref name="screen"/>.
     /// </summary>
@@ -290,6 +305,9 @@ public class Screen
     /// </summary>
     public Task<string> TreeAsync(ActionOptions? options = null, CancellationToken cancellationToken = default) =>
         ReadTreeAsync("screen.tree", options, cancellationToken);
+
+    /// <summary>Keys sent to this screen, to whatever holds focus on it. Upstream's <c>screen.keyboard</c>.</summary>
+    public Keyboard Keyboard => new(this);
 
     /// <summary>
     /// Prints <see cref="TreeAsync"/> to <see cref="Console.Out"/>, which NUnit and xUnit v2 capture into the test's output.
@@ -635,12 +653,14 @@ public class Screen
     /// </summary>
     internal void OwnLocator(Locator candidate, string api)
     {
-        if (!ReferenceEquals(candidate.Screen.Root, Root))
+        // A locator that names no screen (an engine fixture's, on the active one) goes with any screen of the session.
+        var (given, own) = (candidate.Screen.Engine.Screen, Engine.Screen);
+        if (!ReferenceEquals(candidate.Screen.Root, Root) || (given is not null && own is not null && given != own))
         {
             throw new TestException(
                 "INVALID_LOCATOR",
                 api
-                    + " requires a locator made by this screen; the one given belongs to another target's screen or another engine session"
+                    + " requires a locator made by this screen; the one given belongs to another screen, another target, or another engine session"
             );
         }
     }
@@ -1539,6 +1559,7 @@ public sealed class Locator
         var startedAt = clock.GetTimestamp();
         var deadline = _screen.Engine.DeadlineFor(options?.Timeout);
         var samples = new SampleHistory("waitFor", _screen.Redact);
+        var absent = false;
         await samples
             .RecordAsync(_screen.Steps, token, () => Time.PollReadsAsync(
                     new PollReadsOptions
@@ -1578,6 +1599,7 @@ public sealed class Locator
                                 return false;
                             }
 
+                            absent = matches.Count == 0;
                             samples.Add(
                                 matches.Count == 0 ? "absent"
                                 : LocatorEngine.IsNodeVisible(matches[0]) ? "visible"
@@ -1591,10 +1613,13 @@ public sealed class Locator
                                 _ => matches.Count == 0,
                             };
                         },
-                        OnTimeout = cause =>
+                        OnTimeoutAsync = async cause =>
                             ErrorRedaction.Failure(
                                 "LOCATOR_NOT_FOUND",
-                                "locator did not become " + StateName(state) + ": " + Query.Describe(),
+                                TextRules.WithHint(
+                                    "locator did not become " + StateName(state) + ": " + Query.Describe(),
+                                    absent ? await _screen.Engine.MissHintAsync(token).ConfigureAwait(false) : ""
+                                ),
                                 cause,
                                 _screen.Redact,
                                 LocatorEngine.LocatorDetails(Query, clock.GetElapsedTime(startedAt))

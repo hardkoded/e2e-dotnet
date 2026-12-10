@@ -196,20 +196,32 @@ public static class EngineSessionFactory
         private readonly EngineHandle? _engine;
         private readonly string _targetName;
         private readonly TimeProvider _clock;
-        private readonly Dictionary<string, SemanticNode> _located = new(StringComparer.Ordinal);
-
-        // Upstream's `located` is a Map, whose insertion order is the age of an entry and which delete-then-set moves to the end. The port keeps each id's
-        // latest sequence number, so an older entry for an id that was located again is skipped when it reaches the head.
-        private readonly Dictionary<string, long> _locatedSequence = new(StringComparer.Ordinal);
-        private readonly Queue<(string Id, long Sequence)> _locatedOrder = new();
-        private long _locatedCounter;
+        // What the session remembers of one screen. Each screen an operation names has its own, and so do the calls that name none: a ref never crosses screens.
+        private readonly Dictionary<string, ScreenMemory> _memories = new(StringComparer.Ordinal);
 
         // Overlapping lookups reach the located refs from several threads: minting a revision and recording its nodes is one step, as the legacy session's was.
         private readonly object _locatedGate = new();
         private int _revision;
         private int _locateRevision;
         private bool _ended;
-        private NodeRef? _root;
+
+        /// <summary>The key of what a session remembers for the calls that name no screen; no screen id is empty.</summary>
+        private const string ActiveScreen = "";
+
+        private ScreenMemory Memory(OperationContext operation)
+        {
+            lock (_locatedGate)
+            {
+                var key = operation.Screen ?? ActiveScreen;
+                if (!_memories.TryGetValue(key, out var held))
+                {
+                    held = new ScreenMemory();
+                    _memories[key] = held;
+                }
+
+                return held;
+            }
+        }
 
         internal EngineSession(EngineSessionOptions options, TimeProvider clock)
         {
@@ -221,6 +233,7 @@ public static class EngineSessionFactory
             PointerActions = new HashSet<string>(_engine?.PointerActions ?? [], StringComparer.Ordinal);
             TapModifiers = _engine?.TapModifiers == true;
             App = new SessionApp(this);
+            Windows = new SessionWindows(this);
             Artifacts = new SessionArtifacts(this);
             Keyboard = new SessionKeyboard(this);
             AppLog = new AppLogRoute(clock);
@@ -252,6 +265,8 @@ public static class EngineSessionFactory
         public ISessionKeyboard Keyboard { get; }
 
         public ISessionApp App { get; }
+
+        public ISessionWindows Windows { get; }
 
         public ISessionArtifacts Artifacts { get; }
 
@@ -334,6 +349,7 @@ public static class EngineSessionFactory
                 RequireFullPage();
             }
 
+            var m = Memory(operation);
             var observe = _engine?.Observe ?? throw Unsupported("observation");
             var snapshot = await Call("observation", () => observe(operation, options)).ConfigureAwait(false);
             var minted = $"b{_revision + 1}";
@@ -365,13 +381,13 @@ public static class EngineSessionFactory
 
                 lock (_locatedGate)
                 {
-                    _located.Clear();
-                    _locatedSequence.Clear();
-                    _locatedOrder.Clear();
+                    m.Located.Clear();
+                    m.Sequence.Clear();
+                    m.Order.Clear();
                 }
 
                 _revision++;
-                _root = root;
+                m.Root = root;
                 return new SessionObservation
                 {
                     Kind = "pixels",
@@ -387,7 +403,7 @@ public static class EngineSessionFactory
             }
 
             _revision++;
-            _root = root;
+            m.Root = root;
 
             // Pixels stay only when their masked regions cover every secure node. Pixels or a count the engine answered a pixels request with,
             // short of that proof, are marked instead, so no reader of the observation checks it again. An unavailable tree above has no secure
@@ -417,6 +433,7 @@ public static class EngineSessionFactory
 
         public async Task<IReadOnlyList<NodeRef>> LocateAsync(LocatorExpression expression, OperationContext operation)
         {
+            var m = Memory(operation);
             var locate = _engine?.Locate ?? throw Unsupported("locators (screen)");
             var nodes = (await Call("locators (screen)", () => locate(expression, operation)).ConfigureAwait(false))
                 .Where(node => !(expression.Visible && node.States?.Hidden == true))
@@ -429,43 +446,43 @@ public static class EngineSessionFactory
                 foreach (var node in nodes)
                 {
                     var stamped = StampRevision(node, locateRev);
-                    _located[stamped.Ref.Id] = stamped;
-                    _locatedSequence[stamped.Ref.Id] = ++_locatedCounter;
-                    _locatedOrder.Enqueue((stamped.Ref.Id, _locatedCounter));
+                    m.Located[stamped.Ref.Id] = stamped;
+                    m.Sequence[stamped.Ref.Id] = ++m.Counter;
+                    m.Order.Enqueue((stamped.Ref.Id, m.Counter));
                     refs.Add(stamped.Ref);
                 }
 
                 // Pruned oldest-first, but never below what this one resolution returned: a locator matching more than the bound still reads every match.
                 var keep = Math.Max(MaxLocatedRefs, refs.Count);
                 // Entries of a ref located again behind a live head are dropped once they outnumber the live ones, so the queue stays bounded.
-                if (_locatedOrder.Count > 2 * keep)
+                if (m.Order.Count > 2 * keep)
                 {
-                    var live = _locatedOrder
+                    var live = m.Order
                         .Where(entry =>
-                            _locatedSequence.TryGetValue(entry.Id, out var latest) && latest == entry.Sequence
+                            m.Sequence.TryGetValue(entry.Id, out var latest) && latest == entry.Sequence
                         )
                         .ToArray();
-                    _locatedOrder.Clear();
+                    m.Order.Clear();
                     foreach (var entry in live)
                     {
-                        _locatedOrder.Enqueue(entry);
+                        m.Order.Enqueue(entry);
                     }
                 }
 
-                while (_locatedOrder.Count > 0)
+                while (m.Order.Count > 0)
                 {
-                    var (id, sequence) = _locatedOrder.Peek();
-                    var superseded = _locatedSequence.TryGetValue(id, out var latest) && latest != sequence;
-                    if (!superseded && _located.Count <= keep)
+                    var (id, sequence) = m.Order.Peek();
+                    var superseded = m.Sequence.TryGetValue(id, out var latest) && latest != sequence;
+                    if (!superseded && m.Located.Count <= keep)
                     {
                         break;
                     }
 
-                    _locatedOrder.Dequeue();
+                    m.Order.Dequeue();
                     if (!superseded)
                     {
-                        _located.Remove(id);
-                        _locatedSequence.Remove(id);
+                        m.Located.Remove(id);
+                        m.Sequence.Remove(id);
                     }
                 }
             }
@@ -480,10 +497,11 @@ public static class EngineSessionFactory
                 throw Unsupported("locators (screen)");
             }
 
+            var m = Memory(operation);
             SemanticNode? node;
             lock (_locatedGate)
             {
-                _located.TryGetValue(reference.Id, out node);
+                m.Located.TryGetValue(reference.Id, out node);
             }
 
             if (node is null || node.Ref.Revision != reference.Revision)
@@ -508,7 +526,7 @@ public static class EngineSessionFactory
         public async Task<ViewportIntersection> ViewportIntersectionAsync(NodeRef reference, OperationContext operation)
         {
             var measure = _engine?.ViewportIntersection ?? throw Unsupported("viewport geometry (toBeInViewport)");
-            RejectSupersededLocate(reference);
+            RejectSupersededLocate(reference, operation);
             return CheckIntersection(
                 await Call("viewport geometry (toBeInViewport)", () => measure(reference, operation))
                     .ConfigureAwait(false),
@@ -562,10 +580,10 @@ public static class EngineSessionFactory
                 RequireKey(press.Key);
             }
 
-            RejectSupersededLocate(reference);
+            RejectSupersededLocate(reference, operation);
             if (action is LocatorAction.DragTo drag)
             {
-                RejectSupersededLocate(drag.Target);
+                RejectSupersededLocate(drag.Target, operation);
             }
 
             var perform = _engine?.Perform ?? throw Unsupported("actions");
@@ -579,8 +597,9 @@ public static class EngineSessionFactory
                 throw Unsupported("swipe gestures");
             }
 
+            var m = Memory(operation);
             var swipe = new LocatorAction.Swipe(direction, momentum);
-            if (_root is { } known)
+            if (m.Root is { } known)
             {
                 await PerformAsync(known, swipe, operation).ConfigureAwait(false);
                 return;
@@ -592,7 +611,7 @@ public static class EngineSessionFactory
         }
 
         public async Task<NodeRef> RootRefAsync(OperationContext operation) =>
-            _root ?? (await ObserveAsync(operation).ConfigureAwait(false)).Root;
+            Memory(operation).Root ?? (await ObserveAsync(operation).ConfigureAwait(false)).Root;
 
         /// <summary>
         /// <paramref name="operation"/> with what is left of its budget since <paramref name="startedAt"/>, for the second call of a step that first
@@ -659,17 +678,18 @@ public static class EngineSessionFactory
         }
 
         /// <summary>A located ref from a superseded resolution never reaches the engine. Observation refs are exempt: the engine checks them.</summary>
-        private void RejectSupersededLocate(NodeRef reference)
+        private void RejectSupersededLocate(NodeRef reference, OperationContext operation)
         {
             if (!reference.Revision.StartsWith('l'))
             {
                 return;
             }
 
+            var m = Memory(operation);
             SemanticNode? known;
             lock (_locatedGate)
             {
-                _located.TryGetValue(reference.Id, out known);
+                m.Located.TryGetValue(reference.Id, out known);
             }
 
             if (known is not null && known.Ref.Revision != reference.Revision)
@@ -684,6 +704,148 @@ public static class EngineSessionFactory
         /// <summary>Normalizes what an engine threw onto the error contract: anything outside it is an engine failure, never retryable.</summary>
         private static EngineException Normalize(Exception cause, string what) =>
             new(EngineErrorCodes.EngineFailure, $"{what} failed: {cause.Message}", retryable: false, cause);
+
+        /// <summary>What a session remembers of one screen.</summary>
+        private sealed class ScreenMemory
+        {
+            /// <summary>Located nodes, cached by id so <c>read(ref)</c> answers from the resolution that minted the ref. A read against an older resolution is NODE_STALE.</summary>
+            public Dictionary<string, SemanticNode> Located { get; } = new(StringComparer.Ordinal);
+
+            // Upstream's `located` is a Map, whose insertion order is the age of an entry and which delete-then-set moves to the end. The port keeps each id's
+            // latest sequence number, so an older entry for an id that was located again is skipped when it reaches the head.
+            public Dictionary<string, long> Sequence { get; } = new(StringComparer.Ordinal);
+
+            public Queue<(string Id, long Sequence)> Order { get; } = new();
+
+            public long Counter { get; set; }
+
+            /// <summary>The root ref of the newest observation, the address of a viewport swipe; null until the first observation.</summary>
+            public NodeRef? Root { get; set; }
+        }
+
+        /// <summary>
+        /// An engine's <c>screens.list</c> answer, asked again while the engine says the failure is one to retry (a window that closed under the read)
+        /// and the operation's budget lasts. Here, so every caller of every engine gets one contract: <c>context.screens()</c>, <c>waitForScreen</c>, and
+        /// each screen's own reads. Upstream's <c>retryListing</c>.
+        /// </summary>
+        private async Task<IReadOnlyList<EngineScreen>> RetryListingAsync(
+            Func<OperationContext, Task<IReadOnlyList<EngineScreen>>> list,
+            OperationContext operation
+        )
+        {
+            var startedAt = _clock.GetTimestamp();
+            var spent = TimeSpan.Zero;
+            while (true)
+            {
+                try
+                {
+                    return await Call(
+                            "screens",
+                            () =>
+                                list(
+                                    spent == TimeSpan.Zero
+                                        ? operation
+                                        : operation with
+                                        {
+                                            Timeout = operation.Timeout is { } budget ? budget - spent : null,
+                                        }
+                                )
+                        )
+                        .ConfigureAwait(false);
+                }
+                catch (EngineException cause)
+                {
+                    var elapsed = _clock.GetElapsedTime(startedAt);
+                    var wait = E2E.Internal.Time.PollDelay(elapsed);
+                    // Only while a read can still follow the wait: at the end of the budget the failure being retried stands.
+                    if (!cause.Retryable || (operation.Timeout is { } budget && budget - elapsed <= wait))
+                    {
+                        throw;
+                    }
+
+                    await E2E.Internal.Time.Sleep(wait, _clock, operation.Signal).ConfigureAwait(false);
+                    spent = _clock.GetElapsedTime(startedAt);
+                }
+            }
+        }
+
+        /// <summary>A screen the engine reported, refused when its id is the name of the first screen: a call naming it would go to another screen.</summary>
+        private EngineScreen CheckScreen(EngineScreen screen) =>
+            screen.Id == OperationContext.FirstScreen
+                ? throw new EngineException(
+                    EngineErrorCodes.EngineFailure,
+                    $"engine {_engine?.Name} reported a screen with the id \"{OperationContext.FirstScreen}\", which names the first screen wherever a screen id goes and is never an id; the engine must give the screen another id",
+                    retryable: false
+                )
+                : screen;
+
+        /// <summary>Drops what is remembered of the screens <paramref name="listed"/> no longer holds; the calls that name no screen keep theirs.</summary>
+        private void ForgetClosedScreens(IReadOnlyList<EngineScreen> listed)
+        {
+            var open = new HashSet<string>(listed.Select(screen => screen.Id), StringComparer.Ordinal);
+            if (listed.Any(screen => screen.First))
+            {
+                open.Add(OperationContext.FirstScreen);
+            }
+
+            lock (_locatedGate)
+            {
+                foreach (var key in _memories.Keys.ToArray())
+                {
+                    if (key != ActiveScreen && !open.Contains(key))
+                    {
+                        _memories.Remove(key);
+                    }
+                }
+            }
+        }
+
+        private sealed class SessionWindows(EngineSession session) : ISessionWindows
+        {
+            public bool Addressable => session._engine?.Screens is not null;
+
+            public bool Opens => session._engine?.Screens?.Open is not null;
+
+            public async Task<IReadOnlyList<EngineScreen>> ListAsync(OperationContext operation)
+            {
+                var list = session._engine?.Screens?.List ?? throw session.Unsupported("screens");
+                var listed = (await session.RetryListingAsync(list, operation).ConfigureAwait(false))
+                    .Select(session.CheckScreen)
+                    .ToArray();
+                session.ForgetClosedScreens(listed);
+                var first = Array.FindIndex(listed, screen => screen.First);
+                return first <= 0 ? listed : [listed[first], .. listed[..first], .. listed[(first + 1)..]];
+            }
+
+            public Task ActivateAsync(string id, OperationContext operation) =>
+                session.Call(
+                    "screens",
+                    session._engine?.Screens?.Activate is { } activate ? () => activate(id, operation) : null
+                );
+
+            public async Task CloseAsync(string id, OperationContext operation)
+            {
+                await session
+                    .Call(
+                        "screens",
+                        session._engine?.Screens?.Close is { } close ? () => close(id, operation) : null
+                    )
+                    .ConfigureAwait(false);
+                lock (session._locatedGate)
+                {
+                    session._memories.Remove(id);
+                }
+            }
+
+            public async Task<EngineScreen> OpenAsync(OperationContext operation)
+            {
+                var open = session._engine?.Screens?.Open;
+                var opened = await session
+                    .Call<EngineScreen>("opening a screen", open is null ? null : () => open(operation))
+                    .ConfigureAwait(false);
+                return session.CheckScreen(opened);
+            }
+        }
 
         private sealed class SessionKeyboard(EngineSession session) : ISessionKeyboard
         {

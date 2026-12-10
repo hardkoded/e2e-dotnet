@@ -32,6 +32,15 @@ public sealed record ConnectEngineOptions
     /// <summary>Fixtures this process contributes; see <see cref="EngineHandle.Fixtures"/>. They run on the client, beside the test.</summary>
     public IReadOnlyDictionary<string, Delegate>? Fixtures { get; init; }
 
+    /// <summary>What this process adds to <c>context</c> and each <c>screen</c>; see <see cref="EngineHandle.Members"/>. They run on the client, as fixtures do.</summary>
+    public EngineMembersSpec? Members { get; init; }
+
+    /// <summary>
+    /// A fresh handle of this engine for a second, isolated host; see <see cref="EngineHandle.Sibling"/>. Called on the client; a connection that names none
+    /// cannot host a second context.
+    /// </summary>
+    public Func<EngineHandle>? Sibling { get; init; }
+
     /// <summary>Checks the target's app at config load, on the client; see <see cref="EngineHandle.ValidateApp"/>.</summary>
     public Action<EngineAppDeclaration, EngineAppCheckInfo>? ValidateApp { get; init; }
 
@@ -114,6 +123,8 @@ public static partial class ProtocolClient
                         Transport = new LoopbackTransport(engine),
                         Secrets = engine.Secrets,
                         Fixtures = engine.Fixtures,
+                        Members = engine.Members,
+                        Sibling = engine.Sibling,
                         ValidateApp = engine.ValidateApp,
                     }
                 );
@@ -271,6 +282,9 @@ public static partial class ProtocolClient
                             .ConfigureAwait(false)
                     : null,
                 Keyboard = Keyboard(Has),
+                Screens = Screens(Has),
+                Members = options.Members,
+                Sibling = options.Sibling,
                 State = State(Has),
                 Artifacts = Artifacts(Has),
                 Session = Session(Has),
@@ -329,6 +343,43 @@ public static partial class ProtocolClient
                             })
                         : null,
                     Dismiss = has("keyboard/dismiss") ? operation => OperateAsync("keyboard/dismiss", operation) : null,
+                }
+                : null;
+
+        private EngineScreensSpec? Screens(Func<string, bool> has) =>
+            has("screens/list") || has("screens/activate") || has("screens/close") || has("screens/open")
+                ? new EngineScreensSpec
+                {
+                    List = has("screens/list")
+                        ? async operation =>
+                            WireCodec.Read<EngineScreen[]>(
+                                await OperateAsync("screens/list", link => OperationOnly(link, operation))
+                                    .ConfigureAwait(false)
+                            )
+                        : null,
+                    Activate = has("screens/activate")
+                        ? (id, operation) =>
+                            OperateAsync("screens/activate", link => new JsonObject
+                            {
+                                ["id"] = id,
+                                ["operation"] = EncodeOperation(link, operation),
+                            })
+                        : null,
+                    Close = has("screens/close")
+                        ? (id, operation) =>
+                            OperateAsync("screens/close", link => new JsonObject
+                            {
+                                ["id"] = id,
+                                ["operation"] = EncodeOperation(link, operation),
+                            })
+                        : null,
+                    Open = has("screens/open")
+                        ? async operation =>
+                            WireCodec.Read<EngineScreen>(
+                                await OperateAsync("screens/open", link => OperationOnly(link, operation))
+                                    .ConfigureAwait(false)
+                            )
+                        : null,
                 }
                 : null;
 
@@ -1404,7 +1455,8 @@ public static partial class ProtocolClient
                 (operation.Timeout ?? E2EDefaults.ActionTimeout).TotalMilliseconds,
                 operation.RunId,
                 operation.AttemptId,
-                operation.Origin == OperationOrigin.Agent ? "agent" : "test"
+                operation.Origin == OperationOrigin.Agent ? "agent" : "test",
+                operation.Screen
             )
         );
 

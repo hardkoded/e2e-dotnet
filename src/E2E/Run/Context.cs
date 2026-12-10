@@ -1,0 +1,316 @@
+// Copyright 2026 TesterArmy.
+// Modified by Dario Kondratiuk.
+// SPDX-License-Identifier: Apache-2.0
+
+using System.Text.RegularExpressions;
+using E2E.Engine;
+using E2E.Internal;
+
+namespace E2E;
+
+/// <summary>
+/// One isolated client of the app: a browser context, an app process, a device. Its <see cref="App"/>, <see cref="Screen"/>, and <see cref="Agent"/> are the
+/// built-in ones, which a test's own <c>App</c>, <c>Screen</c>, and <c>Agent</c> are too. Upstream's <c>Context</c> (<c>types.ts</c>), the <c>context</c> fixture
+/// (<c>run/context.ts</c>).
+/// </summary>
+public class Context
+{
+    private readonly Func<Agent> _agent;
+
+    internal Context(string name, string target, App app, Screen screen, Func<Agent> agent)
+    {
+        Name = name;
+        Target = target;
+        App = app;
+        Screen = screen;
+        _agent = agent;
+    }
+
+    /// <summary><c>default</c> for the test's own context.</summary>
+    public string Name { get; }
+
+    /// <summary>The name of the config target the context runs on.</summary>
+    public string Target { get; }
+
+    /// <summary>App lifecycle of this context.</summary>
+    public App App { get; }
+
+    /// <summary>Agent steps on this context. Read on first use: acquiring an agent checks its model, which a test that never names one must not pay for.</summary>
+    public Agent Agent => _agent();
+
+    /// <summary>The first screen of this context, for the whole test.</summary>
+    public Screen Screen { get; }
+
+    /// <summary>The name of a test's own context, which no context <c>context.create()</c> makes may take. Upstream's <c>DEFAULT_CONTEXT</c>.</summary>
+    internal const string DefaultName = "default";
+}
+
+/// <summary>Picks screens by what a user sees of them. Upstream's <c>ScreenMatcher</c>.</summary>
+public sealed class ScreenMatcher
+{
+    /// <summary>A string matches the whole title; a <see cref="Regex"/> tests it.</summary>
+    public TextMatch? Title { get; init; }
+
+    /// <summary>A string matches the whole URL; a <see cref="Regex"/> tests it. A screen with no URL, as a desktop window, matches none.</summary>
+    public TextMatch? Url { get; init; }
+
+    internal bool Names => Title is not null || Url is not null;
+
+    internal bool Matches(EngineScreen screen) => Matches(screen.Title, Title) && Matches(screen.Location, Url);
+
+    private static bool Matches(string? text, TextMatch? wanted)
+    {
+        if (wanted is null)
+        {
+            return true;
+        }
+
+        // A screen with no URL, as a desktop window, matches none.
+        if (text is null)
+        {
+            return false;
+        }
+
+        return wanted.Pattern is { } pattern ? pattern.IsMatch(text) : text == wanted.Text;
+    }
+
+    internal string Describe()
+    {
+        var parts = new List<string>();
+        if (Title is not null)
+        {
+            parts.Add("title " + Title);
+        }
+
+        if (Url is not null)
+        {
+            parts.Add("url " + Url);
+        }
+
+        return string.Join(" and ", parts);
+    }
+}
+
+/// <summary>
+/// The context of an engine with more than one screen: the web, Electron, and the desktop. Upstream's <c>WindowContext</c>.
+/// </summary>
+public class WindowContext : Context
+{
+    private readonly LocatorEngine _engine;
+    private readonly WindowScreen _first;
+    private readonly Dictionary<string, WindowScreen> _held = new(StringComparer.Ordinal);
+
+    internal WindowContext(
+        string name,
+        string target,
+        App app,
+        WindowScreen screen,
+        LocatorEngine engine,
+        Func<Agent> agent
+    )
+        : base(name, target, app, screen, agent)
+    {
+        _engine = engine;
+        _first = screen;
+    }
+
+    /// <summary>The first screen of this context, for the whole test.</summary>
+    public new WindowScreen Screen => _first;
+
+    private ISessionWindows Windows => _engine.Windows!;
+
+    /// <summary>One object per screen for the whole attempt, so a test can compare the screens two calls gave.</summary>
+    private WindowScreen ScreenOf(EngineScreen listed)
+    {
+        if (listed.First)
+        {
+            return _first;
+        }
+
+        lock (_held)
+        {
+            if (!_held.TryGetValue(listed.Id, out var screen))
+            {
+                screen = new WindowScreen(_first, _engine.OnScreen(listed.Id), listed.Id);
+                _held[listed.Id] = screen;
+            }
+
+            return screen;
+        }
+    }
+
+    private OperationContext Operation(CancellationToken cancellationToken) =>
+        _engine.OperationWithin(_engine.DeadlineFor()) with
+        {
+            Signal = _engine.Token(cancellationToken),
+        };
+
+    /// <summary>
+    /// The open screens: <see cref="Screen"/> first while it is open, then the others in the order they opened; with <paramref name="match"/>, only the
+    /// ones it picks.
+    /// </summary>
+    public async Task<IReadOnlyList<WindowScreen>> ScreensAsync(
+        ScreenMatcher? match = null,
+        CancellationToken cancellationToken = default
+    )
+    {
+        var listed = await Windows.ListAsync(Operation(cancellationToken)).ConfigureAwait(false);
+        return [.. listed.Where(each => match is null || match.Matches(each)).Select(ScreenOf)];
+    }
+
+    /// <summary>
+    /// Runs <paramref name="trigger"/> and resolves with the screen it opened: a popup, a new window. The new screen does not become the active one, and
+    /// <see cref="Screen"/> stays the first. Throws <c>ACTION_FAILED</c> when none opens in time. <see cref="ActionOptions.Timeout"/> runs from the call and
+    /// never cuts <paramref name="trigger"/> short, whose calls keep their own timeouts: once <paramref name="trigger"/> returns, the screen is looked for at
+    /// least once, and waited for only for what is left.
+    /// </summary>
+    public Task<WindowScreen> WaitForScreenAsync(
+        Func<Task> trigger,
+        ActionOptions? options = null,
+        CancellationToken cancellationToken = default
+    )
+    {
+        ArgumentNullException.ThrowIfNull(trigger);
+        CheckOptions(options);
+        return WaitAsync(trigger, null, options, cancellationToken);
+    }
+
+    /// <summary>
+    /// Resolves with the first open screen <paramref name="match"/> picks, waiting for one to open: for a screen the app opens on its own. It does not become
+    /// the active one. Throws <c>ACTION_FAILED</c> when none is open in time.
+    /// </summary>
+    public Task<WindowScreen> WaitForScreenAsync(
+        ScreenMatcher match,
+        ActionOptions? options = null,
+        CancellationToken cancellationToken = default
+    )
+    {
+        if (match is null || !match.Names)
+        {
+            throw new TestException(
+                "INVALID_ARGUMENT",
+                match is null
+                    ? "context.waitForScreen() takes the function that opens the screen, or { title, url } for one the app opens on its own"
+                    : "context.waitForScreen() takes a title or a url to wait for"
+            );
+        }
+
+        CheckOptions(options);
+        return WaitAsync(null, match, options, cancellationToken);
+    }
+
+    /// <summary>
+    /// Opens a blank screen, which becomes neither the active one nor the first. Throws <c>UNSUPPORTED_CAPABILITY</c> where only the app opens screens
+    /// (<see cref="CanOpenScreens"/> says where that is). Upstream's <c>newScreen</c> exists only where the engine opens screens; C# has no optional member.
+    /// </summary>
+    public Task<WindowScreen> NewScreenAsync(CancellationToken cancellationToken = default)
+    {
+        if (!Windows.Opens)
+        {
+            throw new TestException(
+                "UNSUPPORTED_CAPABILITY",
+                "context.newScreen() is not available on this target: its engine does not open screens, only the app does"
+            );
+        }
+
+        return _first.RunStepAsync(
+            StepKind.Screen,
+            "context.newScreen",
+            "",
+            async () => ScreenOf(await Windows.OpenAsync(Operation(cancellationToken)).ConfigureAwait(false))
+        );
+    }
+
+    /// <summary>Whether the engine opens a blank screen on request, which <see cref="NewScreenAsync"/> needs. .NET-only: see <see cref="NewScreenAsync"/>.</summary>
+    public bool CanOpenScreens => Windows.Opens;
+
+    private static void CheckOptions(ActionOptions? options)
+    {
+        if (options is not null)
+        {
+            Time.CheckStepTimeout(options.Timeout, "context.waitForScreen option");
+        }
+    }
+
+    private Task<WindowScreen> WaitAsync(
+        Func<Task>? trigger,
+        ScreenMatcher? match,
+        ActionOptions? options,
+        CancellationToken cancellationToken
+    ) =>
+        _first.RunStepAsync(
+            StepKind.Screen,
+            "context.waitForScreen",
+            "",
+            async () =>
+            {
+                var token = _engine.Token(cancellationToken);
+                var deadline = _engine.DeadlineFor(options?.Timeout);
+                Func<EngineScreen, bool> wanted;
+                if (trigger is not null)
+                {
+                    var before = (
+                        await Windows
+                            .ListAsync(_engine.OperationWithin(deadline) with { Signal = token })
+                            .ConfigureAwait(false)
+                    )
+                        .Select(each => each.Id)
+                        .ToHashSet(StringComparer.Ordinal);
+                    await trigger().ConfigureAwait(false);
+                    wanted = each => !before.Contains(each.Id);
+                }
+                else
+                {
+                    wanted = match!.Matches;
+                }
+
+                IReadOnlyList<EngineScreen> last = [];
+                while (true)
+                {
+                    Exception? cut = null;
+                    IReadOnlyList<EngineScreen>? listed = null;
+                    try
+                    {
+                        listed = await Windows
+                            .ListAsync(_engine.OperationWithin(deadline) with { Signal = token })
+                            .ConfigureAwait(false);
+                    }
+                    catch (Exception error)
+                        when (error is not OperationCanceledException
+                            && !token.IsCancellationRequested
+                            && (
+                                error is EngineException { Retryable: true }
+                                || deadline.Remaining(_engine.Clock.GetUtcNow()) <= TimeSpan.Zero
+                            )
+                        )
+                    {
+                        // A listing that could not be read yet is this call still waiting, and at the deadline its cause: not a failure of its own.
+                        cut = error;
+                    }
+
+                    var found = listed?.FirstOrDefault(wanted);
+                    if (found is not null)
+                    {
+                        return ScreenOf(found);
+                    }
+
+                    last = listed ?? last;
+                    var remaining = deadline.Remaining(_engine.Clock.GetUtcNow());
+                    if (remaining <= TimeSpan.Zero)
+                    {
+                        var message = match is null
+                            ? "context.waitForScreen: no new screen was open in time; the trigger must open a tab or a window, and one that closes itself right after it opens is missed"
+                            : $"context.waitForScreen: no screen with {match.Describe()} was open in time; open: {(last.Count == 0 ? "none" : string.Join(", ", last.Select(each => System.Text.Json.JsonSerializer.Serialize(each.Title))))}";
+                        throw cut is null ? new TestException("ACTION_FAILED", message) : new TestException("ACTION_FAILED", message, cut);
+                    }
+
+                    await Time.Sleep(
+                            remaining < _engine.PollInterval ? remaining : _engine.PollInterval,
+                            _engine.Clock,
+                            token
+                        )
+                        .ConfigureAwait(false);
+                }
+            }
+        );
+}

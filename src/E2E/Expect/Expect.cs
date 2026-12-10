@@ -927,7 +927,18 @@ public sealed class LocatorExpect
                                 );
                                 return last.Holds;
                             },
-                            OnTimeout = cause => Failure(matcher, describeExpected, last, lastMatches, cause),
+                            OnTimeoutAsync = async cause =>
+                                // With nothing matched, the element may be on a screen the app opened since: `screen` stays on the first.
+                                Failure(
+                                    matcher,
+                                    describeExpected,
+                                    last,
+                                    lastMatches,
+                                    cause,
+                                    lastMatches.Count == 0
+                                        ? await _locator.Screen.Engine.MissHintAsync(token).ConfigureAwait(false)
+                                        : ""
+                                ),
                         }
                     ))
                 .ConfigureAwait(false);
@@ -950,18 +961,21 @@ public sealed class LocatorExpect
         string describeExpected,
         Verdict verdict,
         IReadOnlyList<SemanticNode> matches,
-        Exception? cause = null
+        Exception? cause = null,
+        string hint = ""
     )
     {
         var name = (_negated ? "not." : "") + matcher;
         var code = verdict.StrictCount > 1 ? "LOCATOR_AMBIGUOUS" : "ASSERTION_FAILED";
-        var message = string.Join(
-            "\n",
+        List<string> lines =
+        [
             ExpectHeading.WithMessage(_message, "expect." + name + " failed"),
             "locator: " + _locator.Query.Describe(),
             "expected: " + (_negated ? "not " : "") + describeExpected,
-            "observed: " + verdict.Observed + " (match count " + Number(matches.Count) + ")"
-        );
+            "observed: " + verdict.Observed + " (match count " + Number(matches.Count) + ")",
+            .. hint.Length == 0 ? (string[])[] : [hint],
+        ];
+        var message = string.Join("\n", lines);
         // The same facts, one per field, for a reporter that lays them out.
         var details = new ErrorDetails
         {

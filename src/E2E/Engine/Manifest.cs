@@ -53,6 +53,40 @@ public sealed record EngineSessionSpec
     public Func<OperationContext, Task>? Reset { get; init; }
 }
 
+/// <summary>
+/// capability: screens - requires observation. The screens of a session, each addressable on its own: an engine that declares it honors
+/// <see cref="OperationContext.Screen"/> on every call that reads or acts on a screen, without making that screen the active one. Every
+/// <c>id</c> parameter takes <see cref="OperationContext.FirstScreen"/> too. An id that names no open screen is <c>ACTION_FAILED</c>.
+/// Upstream's <c>EngineScreens</c>.
+/// </summary>
+public sealed record EngineScreensSpec
+{
+    /// <summary>The open screens, in the order they opened. A session that has shown nothing yet has none.</summary>
+    public Func<OperationContext, Task<IReadOnlyList<EngineScreen>>>? List { get; init; }
+
+    /// <summary>Makes a screen the active one, and brings it to the front where the platform has a front.</summary>
+    public Func<string, OperationContext, Task>? Activate { get; init; }
+
+    /// <summary>Closes a screen. The engine picks the next active one when it was active.</summary>
+    public Func<string, OperationContext, Task>? Close { get; init; }
+
+    /// <summary>Opens a blank screen, which becomes neither active nor first. Null where only the app opens screens.</summary>
+    public Func<OperationContext, Task<EngineScreen>>? Open { get; init; }
+}
+
+/// <summary>
+/// What an engine adds to the core <c>context</c> and to each <c>screen</c>, instead of a fixture of its own: <c>url</c> and <c>goto</c> on a
+/// browser's screens. Upstream's <c>Engine.members</c>.
+/// </summary>
+public sealed record EngineMembersSpec
+{
+    /// <summary>Declares what the engine adds to the core <c>context</c>.</summary>
+    public Delegate? Context { get; init; }
+
+    /// <summary>Declares what the engine adds to each <c>screen</c>; runs once per screen. Requires <see cref="EngineSpec.Screens"/>.</summary>
+    public Delegate? Screen { get; init; }
+}
+
 /// <summary>Upstream's <c>state</c> hooks of an engine: capturing and restoring the app's state.</summary>
 public sealed record EngineStateSpec
 {
@@ -169,6 +203,19 @@ public sealed record EngineSpec
 
     /// <summary>Input to the focused field; needs <see cref="Observe"/>.</summary>
     public EngineKeyboardSpec? Keyboard { get; init; }
+
+    /// <summary>capability: screens - requires observation. The session's tabs or windows, each addressable; see <see cref="EngineScreensSpec"/>.</summary>
+    public EngineScreensSpec? Screens { get; init; }
+
+    /// <summary>What this engine adds to the core <c>context</c> and to each <c>screen</c>; see <see cref="EngineMembersSpec"/>.</summary>
+    public EngineMembersSpec? Members { get; init; }
+
+    /// <summary>
+    /// A fresh handle with the same options: a host on it is isolated from this one's, with cookies, storage, and app data of its own, and both run
+    /// at once. <c>context.create()</c> hosts the context it makes on one. Without it the engine cannot host a second context beside the test's.
+    /// Read in the process that holds the handle, never over the protocol. Upstream's <c>sibling</c>.
+    /// </summary>
+    public Func<EngineHandle>? Sibling { get; init; }
 
     /// <summary>The app's session hooks.</summary>
     public EngineSessionSpec? Session { get; init; }
@@ -301,6 +348,15 @@ public sealed class EngineHandle
 
     public EngineKeyboardSpec? Keyboard => Spec.Keyboard;
 
+    /// <summary>The session's tabs or windows, each addressable (capability <c>screens</c>); null when the engine declares none.</summary>
+    public EngineScreensSpec? Screens => Spec.Screens;
+
+    /// <summary>What the engine adds to the core <c>context</c> and to each <c>screen</c>; null when it adds none.</summary>
+    public EngineMembersSpec? Members => Spec.Members;
+
+    /// <summary>A fresh handle with the same options, for a second isolated host; null when the engine cannot host one.</summary>
+    public Func<EngineHandle>? Sibling => Spec.Sibling;
+
     public EngineSessionSpec? Session => Spec.Session;
 
     public EngineStateSpec? State => Spec.State;
@@ -347,6 +403,7 @@ public static partial class EngineManifest
         "agent",
         "app",
         "screen",
+        "context",
         "platform",
         "request",
         "services",
@@ -564,6 +621,36 @@ public static partial class EngineManifest
             }
 
             capabilities.Add("keyboard");
+        }
+
+        if (spec.Screens is { } screens)
+        {
+            if (!capabilities.Contains("observation"))
+            {
+                throw Invalid(name, "declares screens without observe: a screen is something to read");
+            }
+
+            if (screens.List is null)
+            {
+                throw Invalid(name, "screens.list must be a function");
+            }
+
+            if (screens.Activate is null)
+            {
+                throw Invalid(name, "screens.activate must be a function");
+            }
+
+            if (screens.Close is null)
+            {
+                throw Invalid(name, "screens.close must be a function");
+            }
+
+            capabilities.Add("screens");
+        }
+
+        if (spec.Members is { } members && members.Screen is not null && spec.Screens is null)
+        {
+            throw Invalid(name, "declares members.screen without screens: its members are per screen");
         }
 
         if (spec.State is { } state)

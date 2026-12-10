@@ -48,6 +48,22 @@ public sealed record OperationContext(OperationOrigin Origin)
     /// </summary>
     public TimeSpan? Timeout { get; init; }
 
+    /// <summary>
+    /// Names the first screen of a session wherever a screen id goes (<see cref="Screen"/>, <see cref="EngineScreensSpec"/>): the one the app showed
+    /// first since the last launch, restart, or reset. A test's <c>screen</c> is pinned to it. Once it has closed it stays closed, and a call that
+    /// names it fails, until the session has no open screen and opens one again. It shares the namespace of <see cref="EngineScreen.Id"/> and is
+    /// never one: no engine may give a screen this id. Upstream's <c>FIRST_SCREEN</c>.
+    /// </summary>
+    public const string FirstScreen = "first";
+
+    /// <summary>
+    /// The screen the call reads or acts on: an id <see cref="EngineScreensSpec.List"/> gave, or <see cref="FirstScreen"/>. Null, the call goes to
+    /// the active screen. Only an engine that declares <c>screens</c> receives one. Naming a screen never makes it the active one. A screen that has
+    /// closed is <c>ACTION_FAILED</c>, never a read of another screen in its place. A call with no screen of its own (a restart, a state capture)
+    /// ignores it. Upstream's <c>screen</c>.
+    /// </summary>
+    public string? Screen { get; init; }
+
     /// <summary>A test's own step: an engine may act without settling.</summary>
     public static OperationContext Test { get; } = new(OperationOrigin.Test);
 

@@ -15,11 +15,16 @@ namespace E2E;
 internal static class TargetLocatorCalls
 {
     /// <summary>The context of a test's own call bounded by <paramref name="timeout"/> and cancelled by <paramref name="token"/>.</summary>
-    internal static OperationContext Operation(CancellationToken token, TimeSpan? timeout = null) =>
+    internal static OperationContext Operation(
+        CancellationToken token,
+        TimeSpan? timeout = null,
+        string? screen = null
+    ) =>
         OperationContext.Test with
         {
             Signal = token,
             Timeout = timeout,
+            Screen = screen,
         };
 
     /// <summary><paramref name="operation"/> cancelled by <paramref name="token"/>.</summary>
@@ -30,33 +35,39 @@ internal static class TargetLocatorCalls
         };
 
     /// <summary>Upstream's <c>session.observe</c>.</summary>
-    internal static async Task<Observation> ObserveAsync(ITargetSession target, CancellationToken token) =>
-        (await target.ObserveAsync(Operation(token)).ConfigureAwait(false)).ToObservation();
+    internal static async Task<Observation> ObserveAsync(
+        ITargetSession target,
+        CancellationToken token,
+        string? screen = null
+    ) => (await target.ObserveAsync(Operation(token, screen: screen)).ConfigureAwait(false)).ToObservation();
 
     /// <summary>Upstream's <c>session.observe</c> within the operation budget <paramref name="timeout"/>.</summary>
     internal static async Task<Observation> ObserveAsync(
         ITargetSession target,
         TimeSpan timeout,
-        CancellationToken token
-    ) => (await target.ObserveAsync(Operation(token, timeout)).ConfigureAwait(false)).ToObservation();
+        CancellationToken token,
+        string? screen = null
+    ) => (await target.ObserveAsync(Operation(token, timeout, screen)).ConfigureAwait(false)).ToObservation();
 
     /// <summary>Upstream's <c>session.observe(operation, { pixels, comparable })</c> within <paramref name="budget"/>.</summary>
     internal static async Task<Observation> ObserveAsync(
         ITargetSession target,
         ObserveOptions options,
         TimeSpan budget,
-        CancellationToken token
-    ) => (await target.ObserveAsync(Operation(token, budget), options).ConfigureAwait(false)).ToObservation();
+        CancellationToken token,
+        string? screen = null
+    ) => (await target.ObserveAsync(Operation(token, budget, screen), options).ConfigureAwait(false)).ToObservation();
 
     /// <summary>Upstream's <c>session.locate</c>, with each ref read back as the node the resolution minted it for.</summary>
     internal static async Task<IReadOnlyList<SemanticNode>> LocateAsync(
         ITargetSession target,
         LocatorExpression expression,
         TimeSpan timeout,
-        CancellationToken token
+        CancellationToken token,
+        string? screen = null
     )
     {
-        var operation = Operation(token, timeout);
+        var operation = Operation(token, timeout, screen);
         var refs = await target.LocateAsync(expression, operation).ConfigureAwait(false);
         var nodes = new List<SemanticNode>(refs.Count);
         foreach (var reference in refs)
@@ -119,8 +130,9 @@ internal static class TargetLocatorCalls
         ITargetSession target,
         ScrollDirection direction,
         Momentum? momentum,
-        CancellationToken token
-    ) => target.SwipeAsync(direction, momentum, Operation(token));
+        CancellationToken token,
+        string? screen = null
+    ) => target.SwipeAsync(direction, momentum, Operation(token, screen: screen));
 
     /// <summary>Upstream's <c>session.keyboard.type</c>.</summary>
     internal static Task TypeTextAsync(
@@ -130,6 +142,21 @@ internal static class TargetLocatorCalls
         OperationContext operation,
         CancellationToken token
     ) => target.Keyboard.TypeAsync(text, replace, Signalled(operation, token));
+
+    /// <summary>Upstream's <c>session.keyboard.press</c>.</summary>
+    internal static Task PressKeyAsync(
+        ITargetSession target,
+        string key,
+        OperationContext operation,
+        CancellationToken token
+    ) => target.Keyboard.PressAsync(key, Signalled(operation, token));
+
+    /// <summary>Upstream's <c>session.keyboard.dismiss</c>.</summary>
+    internal static Task DismissKeyboardAsync(
+        ITargetSession target,
+        OperationContext operation,
+        CancellationToken token
+    ) => target.Keyboard.DismissAsync(Signalled(operation, token));
 
     /// <summary>Upstream's <c>session.artifacts.screenshot</c>.</summary>
     internal static Task<string> ScreenshotArtifactAsync(

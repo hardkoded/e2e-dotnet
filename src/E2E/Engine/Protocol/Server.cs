@@ -707,6 +707,7 @@ public static class ProtocolServer
                 Timeout = TimeSpan.FromMilliseconds(wire.TimeoutMs),
                 RunId = wire.RunId,
                 AttemptId = wire.AttemptId,
+                Screen = wire.Screen,
             };
 
         private EngineDisposeContext Dispose(JsonNode? parameters, WireSignal? reuse)

@@ -1,0 +1,81 @@
+// Copyright 2026 TesterArmy.
+// Modified by Dario Kondratiuk.
+// SPDX-License-Identifier: Apache-2.0
+
+using E2E.Engine;
+using E2E.Internal;
+
+namespace E2E;
+
+/// <summary>
+/// Keyboard input to one screen: keys go to whatever holds focus on it, not to a locator's element (a locator has no keyboard; <see cref="Locator.PressAsync"/>
+/// and <see cref="Locator.FillAsync(string, ActionOptions?, CancellationToken)"/> send keys to that element). Upstream's <c>Keyboard</c>
+/// (<c>screen.keyboard</c>).
+/// </summary>
+public sealed class Keyboard
+{
+    private readonly Screen _screen;
+
+    internal Keyboard(Screen screen)
+    {
+        _screen = screen;
+    }
+
+    /// <summary>
+    /// Types plain text into whatever holds focus, as keystrokes. A secret goes through <see cref="Locator.FillAsync(Secret, ActionOptions?, CancellationToken)"/>,
+    /// which never types it. Throws <c>UNSUPPORTED_CAPABILITY</c> on an engine that declares no keyboard.
+    /// </summary>
+    public Task TypeAsync(string text, ActionOptions? options = null, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        CheckOptions("keyboard.type", options);
+        return _screen.RunStepAsync(
+            StepKind.Screen,
+            "keyboard.type",
+            $"{text.Length} chars",
+            () => _screen.Engine.TypeTextAsync(text, options?.Timeout, cancellationToken)
+        );
+    }
+
+    /// <summary>
+    /// Sends one key or chord: <c>Enter</c>, <c>Escape</c>, <c>Shift+Tab</c>, a character. Throws <c>UNSUPPORTED_CAPABILITY</c> on an engine that
+    /// declares no keyboard.
+    /// </summary>
+    public Task PressAsync(string key, ActionOptions? options = null, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        CheckOptions("keyboard.press", options);
+        return _screen.RunStepAsync(
+            StepKind.Screen,
+            "keyboard.press",
+            key,
+            () => _screen.Engine.PressKeyAsync(key, options?.Timeout, cancellationToken)
+        );
+    }
+
+    /// <summary>
+    /// Hides the on-screen keyboard. Upstream's <c>dismiss</c> exists only where the engine declares it; C# has no optional member, so
+    /// <see cref="CanDismiss"/> says whether it does, and a call without it throws <c>UNSUPPORTED_CAPABILITY</c>.
+    /// </summary>
+    public Task DismissAsync(ActionOptions? options = null, CancellationToken cancellationToken = default)
+    {
+        CheckOptions("keyboard.dismiss", options);
+        return _screen.RunStepAsync(
+            StepKind.Screen,
+            "keyboard.dismiss",
+            "",
+            () => _screen.Engine.DismissKeyboardAsync(options?.Timeout, cancellationToken)
+        );
+    }
+
+    /// <summary>Whether the engine has an on-screen keyboard <see cref="DismissAsync"/> hides. .NET-only: see <see cref="DismissAsync"/>.</summary>
+    public bool CanDismiss => _screen.Engine.CanDismissKeyboard;
+
+    private static void CheckOptions(string api, ActionOptions? options)
+    {
+        if (options is not null)
+        {
+            Time.CheckStepTimeout(options.Timeout, api + " option");
+        }
+    }
+}
