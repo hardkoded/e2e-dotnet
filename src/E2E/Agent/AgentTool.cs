@@ -69,7 +69,7 @@ public sealed class AgentTool
     /// <param name="mutates">Whether running the tool can change the application. A mutating tool takes an action slot and ends replay of the step.</param>
     /// <param name="executeAsync">Runs the tool with its input as the model wrote it and the context of the step, and answers its result.</param>
     /// <param name="platforms">The engine platforms the tool is offered on. Null means every platform.</param>
-    /// <param name="toModelOutput">Renders the redacted result for the model from the call's input and the result, upstream's <c>toModelOutput({ input, output })</c>. Null sends the result's JSON.</param>
+    /// <param name="toModelOutput">Renders the result for the model (text is redacted, numbers are not until the rendered text is) from the call's input and the result, upstream's <c>toModelOutput({ input, output })</c>. Null sends the result's JSON.</param>
     public AgentTool(
         string description,
         JsonObject inputSchema,
