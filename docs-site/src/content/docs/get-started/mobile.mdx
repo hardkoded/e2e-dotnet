@@ -90,7 +90,7 @@ public sealed class GreetingTests : MobileAppTest
 }
 ```
 
-`GetByTestId` finds a control by its accessibility identifier. A field's hint is its `Placeholder`, shown or not, so `GetByPlaceholder` finds it. Compose Multiplatform reports no placeholder on iOS: an empty field appends the text it draws to its label (`Name, Ada Lovelace`) over one `StaticText` child. For an empty (no value), editable, non-secure iOS field that reports no placeholder of its own, whose only child is a `StaticText` with no children, and whose label is a non-empty name, then `, `, then that child's text (`Name, Ada Lovelace`), that text is the field's `Placeholder`, the child is left out of the tree, and the name is the label before `, ` (a non-empty `ContentDescription` stays the name, and that label is then the `Text`). A field of any other shape keeps its label and children as reported. So `GetByPlaceholder("Ada Lovelace")` finds such a field and `GetByText("Ada Lovelace")` does not. `FillAsync` and `ClearAsync` read the field again before typing into it, and refuse anything that is not an editable field with `UNSUPPORTED_CAPABILITY`, a button or a text view included. An iOS `other`, the type of an element the platform did not classify, is typed into when it holds a value or only text, since a custom-drawn field (Compose Multiplatform, Flutter) can read that way; an `other` with no value and no children, such as a React Native `Pressable`, or one that holds a control, stays refused. `Device` is the device fixture: `HomeAsync`, `OpenAppAsync`, `ForegroundAppAsync`, `ViewportAsync` (the screen size, `ViewportSize(Width, Height)`, in the coordinate space of `Screen.TapAtAsync`; each call takes a fresh snapshot, but a snapshot without bounds returns the size the session already learned, or the logical size a screenshot reports; `ENGINE_FAILURE` only when no size can be determined), and `SetAppearanceAsync(Appearance.Dark)`.
+`GetByTestId` finds a control by its accessibility identifier. A field's hint is its `Placeholder`, shown or not, so `GetByPlaceholder` finds it. Compose Multiplatform reports no placeholder on iOS: an empty field appends the text it draws to its label (`Name, Ada Lovelace`) over one `StaticText` child. For an empty (no value), editable, non-secure iOS field that reports no placeholder of its own, whose only child is a `StaticText` with no children, and whose label is a non-empty name, then `, `, then that child's text (`Name, Ada Lovelace`), that text is the field's `Placeholder`, the child is left out of the tree, and the name is the label before `, ` (a non-empty `ContentDescription` stays the name, and that label is then the `Text`). A field of any other shape keeps its label and children as reported. So `GetByPlaceholder("Ada Lovelace")` finds such a field and `GetByText("Ada Lovelace")` does not. `FillAsync` and `ClearAsync` read the field again before typing into it, and refuse anything that is not an editable field with `UNSUPPORTED_CAPABILITY`, a button or a text view included. An iOS `other`, the type of an element the platform did not classify, is typed into when it holds a value or only text, since a custom-drawn field (Compose Multiplatform, Flutter) can read that way; an `other` with no value and no children, such as a React Native `Pressable`, or one that holds a control, stays refused. `Device` is the device fixture: `HomeAsync`, `OpenAppAsync`, `ForegroundAppAsync`, `ViewportAsync` (the screen size, `ViewportSize(Width, Height)`, in the coordinate space of `Screen.TapAtAsync`; each call takes a fresh snapshot, but a snapshot without bounds returns the size the session already learned, or the logical size a screenshot reports; `ENGINE_FAILURE` only when no size can be determined), `SetAppearanceAsync(Appearance.Dark)`, and `SetLocaleAsync("fr-FR")`.
 
 In NativeScript, `testID` and `accessibilityIdentifier` set the same id: `GetByTestId("login-button")` finds `<Button text="Login" testID="login-button" />` on both platforms. `accessibilityLabel` sets the name, not the id. On Android, NativeScript puts it before the text, so `<Button text="Help" accessibilityLabel="Open help" />` is named `Open help. Help`. Match it with `GetByRole("button", new Regex("^Open help"))`.
 
@@ -312,7 +312,27 @@ Tag device tests, for example `[assembly: Category("Device")]`, so a machine wit
 
 ## Run the app in another language
 
-On iOS, launch arguments set the app's language and region for that launch. The device keeps its own language. Set them in `MobileApp.LaunchArguments` (`MobileOptions.App`), one run per language:
+`Device.SetLocaleAsync` sets the device's language and region on an iOS simulator or an Android device, and e2e puts the old one back when the test ends. Call it before `App.OpenAsync()`, since an iOS app reads the locale when it launches.
+
+```csharp
+[Test]
+public async Task Opens_Settings_in_French()
+{
+    await Device.SetLocaleAsync("fr-FR");
+    await App.OpenAsync();
+    await Expect.That(Screen.GetByText("Réglages")).ToBeVisibleAsync();
+}
+```
+
+- The whole device changes, so every app on it shows the new language. The locale is a BCP 47 tag of a language, an optional script, and an optional region: `"fr-FR"`, `"ja"`, `"zh-Hans-CN"`. e2e writes it in canonical case, so `"fr-fr"` is `"fr-FR"`. Any other value, such as `"en_US"` or a tag with a variant or an extension, is `INVALID_ARGUMENT`, before any device command.
+- On an iOS simulator it sets `AppleLanguages` and `AppleLocale`. On Android 8.0 or newer it sets the system locale list. A physical iPhone or iPad, Android older than 8.0, or a device a provider drives through a backend that can't change the locale is `UNSUPPORTED_CAPABILITY`.
+- An iOS app reads the locale when it launches, so call `SetLocaleAsync` before `App.OpenAsync()`, or open the app again with `Relaunch = true`. Android applies it to running apps at once.
+- When the test ends, e2e puts back the locale the device had before the test's first `SetLocaleAsync`, or resets it when there was none. The members of a serial group share one attempt, so there it's put back when the group ends.
+- The restore puts back one locale. On iOS it's the old region setting (`AppleLocale`), which also becomes the only language, so `AppleLanguages` `["en-GB"]` with `AppleLocale` `en_US` comes back as `en-US`. On Android it's the first locale of the system list.
+- A restore that fails is a cleanup failure of the test. e2e tries it again before the next test on that device starts, and that test fails to start if it fails again. When the worker stops instead, e2e tries once more, and a failure there is a run error.
+- The app must ship the language. If it doesn't, it shows its development language.
+
+On iOS, launch arguments set the language for one app's launch and leave the device alone. Set them in `MobileApp.LaunchArguments` (`MobileOptions.App`), which is also the way on a physical iPhone:
 
 ```csharp
 App = new MobileApp
@@ -326,9 +346,7 @@ App = new MobileApp
 - On iOS each entry becomes `-name value` in the format `NSUserDefaults` reads: `YES` or `NO` for a boolean, a plist array for a list, and quotes around a string the parser could read as a plist or a comment, such as `(draft)`, `a b`, or `//cdn`. An app that reads `ProcessInfo.processInfo.arguments` takes the list form instead.
 - On Android each entry becomes an `am start` extra of the value's type: `--ez` for a boolean, `--ei` for a whole number (`--el` beyond Java's `int`), `--ef` for a fraction, `--es` for a string, `--esa` for a list. The app reads it with the matching `Intent` getter. Android reads none of Apple's arguments, so `AppleLanguages` or `AppleLocale` in an object on an Android target fails with `INVALID_CONFIG`. `am start` splits a list at each comma, so an empty list, an empty item, an item with a comma, or an item that ends in a backslash fails too.
 - `OpenAppOptions.LaunchArgumentValues` does the same for one `Device.OpenAppAsync` launch, and fails with `INVALID_ARGUMENT`.
-- The app must ship the language. If it doesn't, iOS shows its development language.
-- Android has no launch argument for the language. Set the device's language before the run.
-- BrowserStack takes `Language` and `Locale` in `BrowserStackDevicesOptions`, for example `fr` and `fr_FR`. Other hosted providers may lack these options. Set the device's language before the run in that case.
+- On a hosted device, BrowserStack takes `Language` and `Locale` in `BrowserStackDevicesOptions`, for example `fr` and `fr_FR`. Other hosted providers may lack these options.
 
 ## Test ids by framework
 

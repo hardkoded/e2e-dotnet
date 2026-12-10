@@ -161,7 +161,7 @@ Planned is on the roadmap, and Not yet has no date. Not planned is left out on p
 | `scrollUntilVisible: { centerElement, visibilityPercentage }` | No exact match. After it resolves, read `BoundingBoxAsync()`, then `Screen.SwipeAsync` with `Momentum.Slow` if the node is off center |
 | Device logs and crash reports beside a failure | `adb logcat` or `xcrun simctl spawn <udid> log stream`, collected in a `[SetUp]` or `InitializeAsync` |
 | `maestro hierarchy` as a terminal command | A one-line test that calls `Screen.DebugAsync()` |
-| `--device-locale` | `app.launchArguments` of `-AppleLanguages (de) -AppleLocale de_DE` on iOS, see [Run the app in another language](/get-started/mobile/#run-the-app-in-another-language); on Android, set the device language before the run |
+| `--device-locale` | `Device.SetLocaleAsync("de-DE")` before `App.OpenAsync()`, see [Run the app in another language](/get-started/mobile/#run-the-app-in-another-language) |
 | Maestro Cloud | Your CI with a [hosted device provider](/get-started/mobile/#hosted-devices) |
 | `pressKey: Remote Dpad Up`, `Down`, `Left`, `Right`, `Remote Dpad Center` | `Device.PressRemoteAsync(RemoteKey.Up)`, `Down`, `Left`, `Right`, `Select` |
 | `pressKey: Remote Media Play Pause`, `Remote Media Stop`, `Remote Media Next`, `Remote Media Previous`, `Remote Media Rewind`, `Remote Media Fast Forward`, `Remote Menu` | `Device.PressRemoteAsync(RemoteKey.PlayPause)`, `Stop`, `Next`, `Previous`, `Rewind`, `FastForward`, `Menu`; see [Press a TV remote button](/get-started/mobile/#press-a-tv-remote-button) for the rest |

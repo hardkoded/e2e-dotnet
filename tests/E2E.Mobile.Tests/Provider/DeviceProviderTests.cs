@@ -724,6 +724,47 @@ public sealed class DeviceProviderTests
         Assert.Equal(["lease-0"], cloud.Released.Select(lease => lease.Id));
     }
 
+    [Fact]
+    public async Task Closes_a_leased_session_it_was_allowed_to_keep_and_fails_the_dispose_when_a_device_locale_cannot_be_put_back()
+    {
+        var cloud = new ToyCloud();
+        var runner = Over(cloud);
+        var prepared = await runner.Engine.PrepareAsync(runner.PrepareInfo(1), CancellationToken.None);
+        var worker = Over(cloud);
+        worker.Fake.Respond(DeviceMethods.SettingsUpdate, args =>
+        {
+            if (args?["state"]?.GetValue<string>() == "en-GB")
+            {
+                throw new AgentDeviceError("COMMAND_FAILED", "simctl spawn failed");
+            }
+
+            return new JsonObject { ["locale"] = args?["state"]?.DeepClone(), ["previousLocale"] = "en-GB" };
+        });
+        var session = await worker.Boot("ios", 0, Harness.WorkerEnv(prepared));
+        await session.Device.SetLocaleAsync("fr-FR");
+        await Assert.ThrowsAsync<EngineException>(() =>
+            worker.Engine.EndAttemptAsync(TimeSpan.FromSeconds(5), CancellationToken.None)
+        );
+        using var reuse = new CancellationTokenSource();
+        var failure = await Assert.ThrowsAsync<EngineException>(() =>
+            worker.Engine.DisposeAsync(TimeSpan.FromSeconds(5), reuse.Token, CancellationToken.None)
+        );
+        Assert.Equal("ENGINE_FAILURE", failure.Code);
+
+        // The replacement cannot take the restore over, so it gets no session that looks clean.
+        Assert.Equal(
+            [
+                "devices.boot:",
+                "settings.update:fr-FR",
+                "settings.update:en-GB",
+                "settings.update:en-GB",
+                "sessions.close:",
+            ],
+            worker.Fake.Calls.Select(call => call.Method + ":" + call.Args?["state"]?.GetValue<string>())
+        );
+        await runner.Engine.FinishAsync(Harness.FinishInfo(), CancellationToken.None);
+    }
+
     /// <summary>
     /// .NET-only: the run's worker lifecycle, the path <c>e2e explore</c>, <c>e2e mcp</c>, and the open session take. The host prepares the
     /// engine once, runs its attempts one at a time, and finishes the engine when it closes. The leased device must stay booted across the

@@ -272,7 +272,7 @@ Planned rows are on the roadmap, and Not yet rows have no date. Not planned rows
 | `bstack:options.local`, `lt:options.tunnel` | Point the app at a backend the hosted device can reach |
 | `appium:appActivity`, `appWaitActivity`, `startActivity()` | `Device.OpenLinkAsync(url)`, or `DeviceMethods.AppsOpen` through `Device.UnstableRaw` |
 | `appium:processArguments.env` | Pass a launch argument and read it in the app |
-| `appium:language`, `appium:locale` on a local device | On iOS, `LaunchArguments = ["-AppleLanguages", "(fr)", "-AppleLocale", "fr_FR"]`, see [Run the app in another language](/get-started/mobile/#run-the-app-in-another-language). On Android, set the device language before the run |
+| `appium:language`, `appium:locale`, `mobile: configureLocalization` on a local device | On an iOS simulator or Android device, `Device.SetLocaleAsync("fr-FR")` before `App.OpenAsync()`. On a physical iPhone, `LaunchArguments = ["-AppleLanguages", "(fr)", "-AppleLocale", "fr_FR"]`. See [Run the app in another language](/get-started/mobile/#run-the-app-in-another-language) |
 | `appium:disableWindowAnimation`, `reduceMotion` | On Android, `DeviceMethods.SettingsUpdate` with `setting` `animations` through `Device.UnstableRaw`, see [what the raw client takes](/get-started/mobile/#what-the-raw-client-takes) |
 
 #### Elements and gestures
