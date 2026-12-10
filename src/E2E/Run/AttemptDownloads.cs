@@ -167,7 +167,16 @@ internal static class AttemptDownloads
                     );
                     await using (input.ConfigureAwait(false))
                     {
-                        await input.CopyToAsync(destination, cancellationToken).ConfigureAwait(false);
+                        try
+                        {
+                            await input.CopyToAsync(destination, cancellationToken).ConfigureAwait(false);
+                        }
+                        catch
+                        {
+                            // Empty the file before the delete below, so a delete that fails leaves no unredacted bytes in the report.
+                            Truncate(destination);
+                            throw;
+                        }
                     }
                 }
 
@@ -183,6 +192,19 @@ internal static class AttemptDownloads
             }
 
             return name;
+        }
+    }
+
+    private static void Truncate(FileStream file)
+    {
+        try
+        {
+            file.SetLength(0);
+        }
+        catch (Exception ex) when (ex is IOException or NotSupportedException or ObjectDisposedException)
+        {
+            // The delete that follows is the next attempt.
+            _ = ex;
         }
     }
 
