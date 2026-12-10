@@ -106,7 +106,7 @@ The agent's own `Env` and the environment it starts with are read for [provider 
 
 ## How a test runs
 
-One agent session serves one test attempt. The first agent step that the cache cannot replay starts it. Each later step is one more message in the same conversation, and the session closes when the attempt ends, or earlier on a `POLICY_DENIED` step.
+One agent session serves one test attempt. The first agent step that the cache cannot replay starts it. Each later step is one more message in the same conversation, and the session closes when the attempt ends, or earlier on a `POLICY_DENIED` step. A step that passes `ActAsync` a tool (`ActOptions.Tools`) the session does not list starts a fresh session that lists it. The session matches tools by the `AgentTool` instance, so create a tool once and pass the same instance to each step. An instance built again for each call starts a fresh session every time. A tool limited to other platforms is not listed, and starts no session. Each tool needs an object `InputSchema`, or one whose `anyOf`, `oneOf` or `allOf` members are objects, else the step fails with `POLICY_DENIED`.
 
 Each message carries the step, its non-secret params, the steps done so far, and the current screen. Action results say what changed on screen, and a `screenshot` reaches the agent as an image.
 
@@ -117,5 +117,5 @@ An assertion cannot change the screen. `observe`, `screenshot`, and scrolling st
 - The Agent Client Protocol does not report model requests. Each prompt turn counts as one model call against `MaxModelCalls`, with its tokens and cost when the agent reports them. The step timeout bounds the turn.
 - `WaitForAsync` and `ExtractAsync` run on the agent entry's `Judge` or `Model` when it has one. Otherwise the agent answers them (`IStepExecutor.AnswerAsync`) in a second session per test attempt that has no tools. There, `Vision` needs an agent that takes images in a prompt.
 - `Explore` runs on the executor too: `Extend` gives it the exploration rules and `report_finding`, so it needs no model.
-- An executor takes no `Tools`, so the agent gets no project tools.
+- The ACP executors take the tools of `ActOptions.Tools`, with an object `InputSchema` each, and the tools of an `Extend` extension. An agents entry with an `Executor` takes no `Tools` of its own, so pass them to `ActAsync`.
 - Upstream's `tests/cli.test.ts` is not ported: a config file cannot hold an executor, so the `e2e` CLI cannot run one.

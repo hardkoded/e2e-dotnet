@@ -451,6 +451,12 @@ async Task<JsonNode?> NewSession(JsonNode parameters)
         descriptions[tool!["name"]!.GetValue<string>()] = tool["description"]?.DeepClone();
     }
 
+    var schemas = new JsonObject();
+    foreach (var tool in listed)
+    {
+        schemas[tool!["name"]!.GetValue<string>()] = tool["inputSchema"]?.DeepClone();
+    }
+
     var closedWorld = listed
         .Where(tool => tool!["annotations"]?["openWorldHint"]?.GetValue<bool>() == false)
         .Select(tool => (JsonNode)tool!["name"]!.GetValue<string>())
@@ -465,6 +471,7 @@ async Task<JsonNode?> NewSession(JsonNode parameters)
                 ["meta"] = parameters["_meta"]?.DeepClone(),
                 ["tools"] = new JsonArray(tools),
                 ["descriptions"] = descriptions,
+                ["schemas"] = schemas,
                 ["readOnly"] = new JsonArray(readOnly),
                 ["closedWorld"] = new JsonArray(closedWorld),
             },

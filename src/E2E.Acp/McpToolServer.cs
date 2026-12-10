@@ -20,7 +20,7 @@ internal sealed record ToolResult(string Text, (string Data, string MimeType)? I
 internal sealed record ServedTool(
     string Name,
     Func<string> Describe,
-    JsonElement InputSchema,
+    Func<JsonElement> Schema,
     bool ReadOnly,
     bool OpenWorld,
     Func<JsonElement, CancellationToken, Task<ToolResult>> RunAsync
@@ -28,6 +28,9 @@ internal sealed record ServedTool(
 {
     /// <summary>The tool's description, read each time the agent lists its tools: masked with what the run knows at that read (upstream's <c>description</c> getter).</summary>
     public string Description => Describe();
+
+    /// <summary>The tool's input schema, read each time the agent lists its tools, with its descriptions masked with what the run knows at that read (upstream's <c>inputSchema</c> JSON Schema getter).</summary>
+    public JsonElement InputSchema => Schema();
 }
 
 /// <summary>

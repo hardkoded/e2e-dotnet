@@ -210,4 +210,4 @@ telemetry, and URL file parts are in the decision-models guide. Not ported: the
 
 ## Keep secrets out of a definition
 
-The agent reads `<secret:name>` in place of a secret value in a tool's description and in the `description`, `title` and `$comment` texts of its input schema. The rest of the definition (the name, field names, allowed values) is sent as written, so do not put a secret there. Under the ACP executor only the tool's own description is masked. A schema nested more than 512 levels deep fails the step with `POLICY_DENIED`.
+The agent reads `<secret:name>` in place of a secret value in a tool's description and in the `description`, `title` and `$comment` texts of its input schema. The rest of the definition (the name, field names, allowed values) is sent as written, so do not put a secret there. A schema nested more than 512 levels deep fails the step with `POLICY_DENIED`.

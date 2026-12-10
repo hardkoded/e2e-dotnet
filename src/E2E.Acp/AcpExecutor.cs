@@ -126,8 +126,14 @@ public static class AcpExecutor
 
         public required StepSlot Slot { get; init; }
 
-        /// <summary>The tools the session lists, fixed for the attempt.</summary>
+        /// <summary>The tools the session lists, fixed for its life.</summary>
         public required IReadOnlyList<ServedTool> Tools { get; init; }
+
+        /// <summary>The tools the session lists beside the action tools: the extension's, and the <c>agent.act</c> tools of its steps so far.</summary>
+        public required IReadOnlyDictionary<string, AgentTool> Offered { get; init; }
+
+        /// <summary>The attempt whose steps offered them: the members of a serial group share <c>attempt.memory</c>.</summary>
+        public required string AttemptId { get; init; }
 
         /// <summary>The turn in flight, settled or not: one the runner gave up on may still be running.</summary>
         public Task<TurnReport>? Turn { get; set; }
@@ -154,6 +160,8 @@ public static class AcpExecutor
         public ExecutorCache Cache => ExecutorCache.Inherit;
 
         public bool Answers => true;
+
+        public bool Tools => true;
 
         public Task<ExecutorAnswer> AnswerAsync(ExecutorQuestion question, CancellationToken cancellationToken) =>
             _answer(question, cancellationToken);
@@ -183,9 +191,11 @@ public static class AcpExecutor
 
         public async Task<StepVerdict> RunStepAsync(StepExecutorContext context, CancellationToken cancellationToken)
         {
+            // Before ReadyAsync, which closes a session that does not list the step's tools.
+            CheckStepTools(context);
             var (held, session) = await ReadyAsync(context, cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
-            var active = new ActiveStep(context, extra);
+            var active = new ActiveStep(context, OfferedBy(context, extra));
             var text = Redact(
                 context,
                 await StepMessageAsync(
@@ -288,27 +298,44 @@ public static class AcpExecutor
                 }
 
                 // A tool of the agent's own that ran as that turn stopped closed the session.
-                if (!held.Agent.Closed)
+                if (held.Agent.Closed)
                 {
-                    return (held, session);
+                    continue;
                 }
+
+                // An agent lists its tools once, when its session starts: a step with an agent.act tool the session does not list gets a session that lists it too.
+                if (!Lists(held, OfferedBy(context, extra)))
+                {
+                    held.Agent.Close();
+                    continue;
+                }
+
+                return (held, session);
             }
         }
 
         /// <summary>The attempt's session, started on its first step, and again after a step that closed it.</summary>
         private Held Hold(StepExecutorContext context, CancellationToken token)
         {
-            if (
-                context.Attempt.Memory.TryGetValue(_memoryKey, out var existing)
-                && existing is Held { Agent.Closed: false } kept
-            )
+            var found = context.Attempt.Memory.TryGetValue(_memoryKey, out var previous) ? previous as Held : null;
+            if (found is { Agent.Closed: false })
             {
-                return kept;
+                return found;
             }
 
             HeldSession? agent = null;
             var slot = new StepSlot(() => agent?.Cancel() ?? Task.CompletedTask);
-            var tools = StepTools.Create(slot, context, extra);
+            // A session that replaces a closed one of the same attempt keeps listing its tools, so steps that alternate tools do not restart the agent each time; this step's own win a name they share.
+            var offered = new Dictionary<string, AgentTool>(
+                found?.AttemptId == context.Attempt.AttemptId ? found.Offered : new Dictionary<string, AgentTool>(),
+                StringComparer.Ordinal
+            );
+            foreach (var (name, tool) in OfferedBy(context, extra))
+            {
+                offered[name] = tool;
+            }
+
+            var tools = StepTools.Create(slot, context, offered);
             agent = HeldSession.Hold(
                 new HoldSpec(
                     launch,
@@ -335,9 +362,60 @@ public static class AcpExecutor
                 Agent = agent,
                 Slot = slot,
                 Tools = tools,
+                Offered = offered,
+                AttemptId = context.Attempt.AttemptId,
             };
             context.Attempt.Memory[_memoryKey] = held;
             return held;
+        }
+
+        /// <summary>
+        /// The extension's tools and the step's own <c>agent.act</c> tools, which take a name they share, as the built-in agent's do: those of the
+        /// step's platform. Upstream's <c>offeredBy</c>.
+        /// </summary>
+        private static Dictionary<string, AgentTool> OfferedBy(
+            StepExecutorContext context,
+            IReadOnlyDictionary<string, AgentTool> extra
+        )
+        {
+            var offered = new Dictionary<string, AgentTool>(extra, StringComparer.Ordinal);
+            foreach (var (name, tool) in context.Step.Tools ?? new Dictionary<string, AgentTool>())
+            {
+                offered[name] = tool;
+            }
+
+            return offered
+                .Where(pair => pair.Value.AppliesTo(context.Target.Platform))
+                .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
+        }
+
+        /// <summary>
+        /// Whether the session lists each tool the step offers as the step defines it: the same <see cref="AgentTool"/> value, since the list shows
+        /// its description and schema. An extension's tool counts too, for a session an earlier step's <c>agent.act</c> tool of the same name
+        /// started. Upstream's <c>lists</c>.
+        /// </summary>
+        private static bool Lists(Held held, IReadOnlyDictionary<string, AgentTool> offered) =>
+            offered.All(pair => held.Offered.TryGetValue(pair.Key, out var listed) && ReferenceEquals(listed, pair.Value));
+
+        /// <summary>Refuses an <c>agent.act</c> tool an MCP server cannot list, before the step closes a session for it. Upstream's <c>checkStepTools</c>.</summary>
+        private static void CheckStepTools(StepExecutorContext context)
+        {
+            foreach (var (name, defined) in context.Step.Tools ?? new Dictionary<string, AgentTool>())
+            {
+                if (!defined.AppliesTo(context.Target.Platform))
+                {
+                    continue;
+                }
+
+                // An executor fails a step with an agent code: a configuration problem it finds is a policy denial, as core maps one.
+                if (StepTools.Unlistable(defined.InputSchema) is { } unlisted)
+                {
+                    throw new AgentException(
+                        "POLICY_DENIED",
+                        $"agent.act options.tools.{name} cannot be listed to an ACP agent: {unlisted}"
+                    );
+                }
+            }
         }
 
         /// <summary>Whether <paramref name="turn"/> settles within <paramref name="grace"/>; no turn has nothing to wait for.</summary>
