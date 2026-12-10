@@ -22,7 +22,7 @@ Public types in the `E2E.Engine` namespace.
 | [BoundingBox](/api/E2E.Engine/BoundingBox/) | A viewport-relative rectangle in CSS pixels. |
 | [BrowserClockInstallOptions](/api/E2E.Engine/BrowserClockInstallOptions/) | The options of Browser.Clock.InstallAsync. |
 | [BrowserCookie](/api/E2E.Engine/BrowserCookie/) | A browser cookie. When setting one, give either Url, or Domain with an optional Path, never both. |
-| [BrowserDownload](/api/E2E.Engine/BrowserDownload/) | A download the browser saved as an artifact of the attempt (upstream's waitForDownload result, { path, absolutePath, suggestedFilename }). |
+| [BrowserDownload](/api/E2E.Engine/BrowserDownload/) | A download the browser saved: the test's own file, kept until the test's context closes (upstream's waitForDownload result, { path, absolutePath, suggestedFilename }). The report keeps a redacted copy as a download artifact. |
 | [BrowserDownloadContext](/api/E2E.Engine/BrowserDownloadContext/) | Handed to ReadAsync, once per file. |
 | [BrowserLease](/api/E2E.Engine/BrowserLease/) | One leased browser, as AcquireAsync returns it and ReleaseAsync gets it back. A provider may derive from it and keep further fields: release gets that same object, while only the declared fields travel from the runner to the worker that attaches to it. |
 | [BrowserProviderDownloads](/api/E2E.Engine/BrowserProviderDownloads/) | How a download reaches the runner from a browser on another machine. The browser saves every file to its own disk, where the runner cannot open it, so the engine points the browser's downloads at Dir there and reads each finished file back through ReadAsync. |
