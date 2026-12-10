@@ -102,71 +102,41 @@ public sealed class SnapshotTests
     public void CanExpand_short_circuits_before_probing_AX_attributes()
     {
         var probed = new List<string>();
-        Assert.False(
-            Snapshot.CanExpand(
-                "button",
-                true,
-                name =>
-                {
-                    probed.Add(name);
-                    return true;
-                }
-            )
-        );
+        Assert.False(Snapshot.CanExpand("button", true, name =>
+            {
+                probed.Add(name);
+                return true;
+            }));
         Assert.Empty(probed);
 
-        Assert.True(
-            Snapshot.CanExpand(
-                "disclosure",
-                true,
-                name =>
-                {
-                    probed.Add(name);
-                    return false;
-                }
-            )
-        );
+        Assert.True(Snapshot.CanExpand("disclosure", true, name =>
+            {
+                probed.Add(name);
+                return false;
+            }));
         Assert.Empty(probed);
 
-        Assert.True(
-            Snapshot.CanExpand(
-                "combobox",
-                false,
-                name =>
-                {
-                    probed.Add(name);
-                    return name == "AXExpanded";
-                }
-            )
-        );
+        Assert.True(Snapshot.CanExpand("combobox", false, name =>
+            {
+                probed.Add(name);
+                return name == "AXExpanded";
+            }));
         Assert.Equal(["AXExpanded"], probed);
 
         probed.Clear();
-        Assert.True(
-            Snapshot.CanExpand(
-                "treeitem",
-                false,
-                name =>
-                {
-                    probed.Add(name);
-                    return name == "AXDisclosing";
-                }
-            )
-        );
+        Assert.True(Snapshot.CanExpand("treeitem", false, name =>
+            {
+                probed.Add(name);
+                return name == "AXDisclosing";
+            }));
         Assert.Equal(["AXExpanded", "AXDisclosing"], probed);
 
         probed.Clear();
-        Assert.False(
-            Snapshot.CanExpand(
-                "treeitem",
-                false,
-                name =>
-                {
-                    probed.Add(name);
-                    return false;
-                }
-            )
-        );
+        Assert.False(Snapshot.CanExpand("treeitem", false, name =>
+            {
+                probed.Add(name);
+                return false;
+            }));
         Assert.Equal(["AXExpanded", "AXDisclosing"], probed);
     }
 
