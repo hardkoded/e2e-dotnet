@@ -324,7 +324,7 @@ public sealed partial class Agent
                 // A tool that ignores cancellation cannot hold the step past its deadline: the stop token ends the wait.
                 output = await running.WaitAsync(token).ConfigureAwait(false);
             }
-            catch (OperationCanceledException) when (!running.IsCompleted)
+            catch (OperationCanceledException)
             {
                 // The abandoned call may still fault later: observe it so it surfaces nowhere.
                 _ = running.ContinueWith(
