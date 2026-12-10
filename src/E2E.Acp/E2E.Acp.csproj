@@ -15,7 +15,7 @@
     <None Include="README.md" Pack="true" PackagePath="\" />
     <InternalsVisibleTo Include="E2E.Acp.Tests" />
     <!-- Consumers get the relay copied to their output by this file. -->
-    <None Include="build/E2E.Acp.targets" Pack="true" PackagePath="build/" />
+    <None Include="Package.targets" Pack="true" PackagePath="build/E2E.Acp.targets" />
   </ItemGroup>
   <!--
     Packs the relay (assembly, runtimeconfig.json, deps.json) under build/relay/. The package has no apphost, because an apphost
