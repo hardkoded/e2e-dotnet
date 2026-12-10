@@ -216,6 +216,15 @@ public static class EngineHandleAdapter
                 Restart = restarts ? op => holder.Require().RestartAsync(op, op.Signal) : null,
                 Reset = restarts ? op => holder.Require().ClearStateAsync(op, op.Signal) : null,
             },
+            Screens = capabilities.HasFlag(EngineCapabilities.Screens)
+                ? new EngineScreensSpec
+                {
+                    List = op => holder.Require().ListScreensAsync(op, op.Signal),
+                    Activate = (id, op) => holder.Require().ActivateScreenAsync(id, op, op.Signal),
+                    Close = (id, op) => holder.Require().CloseScreenAsync(id, op, op.Signal),
+                    Open = engine.OpensScreens ? op => holder.Require().OpenScreenAsync(op, op.Signal) : null,
+                }
+                : null,
             State = capabilities.HasFlag(EngineCapabilities.State)
                 ? new EngineStateSpec
                 {

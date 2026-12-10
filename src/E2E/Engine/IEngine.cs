@@ -87,6 +87,13 @@ public enum EngineCapabilities
     /// node is inside the viewport, which <c>ToBeInViewportAsync</c> needs. Upstream's <c>viewport-intersection</c> capability.
     /// </summary>
     ViewportIntersection = 131072,
+
+    /// <summary>
+    /// <see cref="IEngineSession.ListScreensAsync(OperationContext, CancellationToken)"/>, <see cref="IEngineSession.ActivateScreenAsync(string, OperationContext, CancellationToken)"/>,
+    /// and <see cref="IEngineSession.CloseScreenAsync(string, OperationContext, CancellationToken)"/>: the engine's tabs or windows, each addressable on its own through
+    /// <see cref="OperationContext.Screen"/>. Upstream's <c>screens</c> capability (requires observation).
+    /// </summary>
+    Screens = 262144,
 }
 
 /// <summary>
@@ -368,6 +375,9 @@ public interface IEngine
     /// after the read are the app's. A URL taken before the read decides nothing. Upstream's <c>Engine.fileApps</c>.
     /// </summary>
     bool FileApps => false;
+
+    /// <summary>Whether <see cref="IEngineSession.OpenScreenAsync(OperationContext, CancellationToken)"/> opens a blank screen; false where only the app opens screens. Upstream's <c>screens.open</c> being defined.</summary>
+    bool OpensScreens => false;
 
     /// <summary>
     /// The engine captures the whole scrollable page: <see cref="IEngineSession.ScreenshotArtifactAsync(string?, EngineScreenshotOptions, OperationContext, CancellationToken)"/>
@@ -696,6 +706,26 @@ public interface IEngineSession : IAsyncDisposable
     /// </summary>
     Task CloseTabAsync(int index, OperationContext context, CancellationToken cancellationToken) =>
         Unsupported("tab closing");
+
+    /// <summary>The open screens, in the order they opened. Engines that declare <see cref="EngineCapabilities.Screens"/> implement it. Upstream's <c>screens.list</c>.</summary>
+    Task<IReadOnlyList<EngineScreen>> ListScreensAsync(OperationContext context, CancellationToken cancellationToken) =>
+        Task.FromException<IReadOnlyList<EngineScreen>>(
+            new EngineException("UNSUPPORTED_CAPABILITY", "screens is not supported by this engine.")
+        );
+
+    /// <summary>Makes the screen <paramref name="id"/> names the active one, and brings it to the front where the platform has a front. Upstream's <c>screens.focus</c>.</summary>
+    Task ActivateScreenAsync(string id, OperationContext context, CancellationToken cancellationToken) =>
+        Unsupported("screens");
+
+    /// <summary>Closes the screen <paramref name="id"/> names; the engine picks the next active one when it was active. Upstream's <c>screens.close</c>.</summary>
+    Task CloseScreenAsync(string id, OperationContext context, CancellationToken cancellationToken) =>
+        Unsupported("screens");
+
+    /// <summary>Opens a blank screen, which becomes neither active nor first. Upstream's <c>screens.open</c>.</summary>
+    Task<EngineScreen> OpenScreenAsync(OperationContext context, CancellationToken cancellationToken) =>
+        Task.FromException<EngineScreen>(
+            new EngineException("UNSUPPORTED_CAPABILITY", "screens is not supported by this engine.")
+        );
 
     /// <summary>Closes the current document and opens a blank one, keeping cookies and storage.</summary>
     Task RestartAsync(CancellationToken cancellationToken) => Unsupported("app.restart");
