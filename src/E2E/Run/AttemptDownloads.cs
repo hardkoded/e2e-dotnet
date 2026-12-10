@@ -134,28 +134,36 @@ internal static class AttemptDownloads
         for (var index = highest + 1; ; index++)
         {
             var name = index.ToString("D3", System.Globalization.CultureInfo.InvariantCulture) + extension;
-            FileStream destination;
+            var target = Path.Combine(directory, name);
             try
             {
-                destination = new FileStream(
-                    Path.Combine(directory, name),
+                // Reserves the number with an empty file, so two writers never share one.
+                using var reserved = new FileStream(target, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+            }
+            catch (IOException) when (File.Exists(target))
+            {
+                // Taken by another writer between the listing and the open: the next number.
+                continue;
+            }
+
+            // The bytes are copied beside the source, outside the report, and move in only once whole: a failed copy leaves nothing
+            // unredacted in the results directory, where the sink would never scan it.
+            var staged = Path.Combine(
+                Path.GetDirectoryName(Path.GetFullPath(source))!,
+                "." + Guid.NewGuid().ToString("N") + ".copy"
+            );
+            var kept = false;
+            try
+            {
+                var output = new FileStream(
+                    staged,
                     FileMode.CreateNew,
                     FileAccess.Write,
                     FileShare.None,
                     81920,
                     useAsync: true
                 );
-            }
-            catch (IOException) when (File.Exists(Path.Combine(directory, name)))
-            {
-                // Taken by another writer between the listing and the open: the next number.
-                continue;
-            }
-
-            var kept = false;
-            try
-            {
-                await using (destination.ConfigureAwait(false))
+                await using (output.ConfigureAwait(false))
                 {
                     var input = new FileStream(
                         source,
@@ -167,18 +175,20 @@ internal static class AttemptDownloads
                     );
                     await using (input.ConfigureAwait(false))
                     {
-                        await input.CopyToAsync(destination, cancellationToken).ConfigureAwait(false);
+                        await input.CopyToAsync(output, cancellationToken).ConfigureAwait(false);
                     }
                 }
 
+                File.Move(staged, target, overwrite: true);
                 kept = true;
             }
             finally
             {
-                // A partial copy is never registered, so the sink would never redact it: only this call's own file goes.
+                TryDelete(staged);
                 if (!kept)
                 {
-                    RemovePartial(Path.Combine(directory, name));
+                    // Only the empty reservation of this call is left there.
+                    TryDelete(target);
                 }
             }
 
@@ -186,35 +196,16 @@ internal static class AttemptDownloads
         }
     }
 
-    /// <summary>
-    /// Removes the partial copy of a failed call, which the sink never redacts. When it cannot be deleted its bytes are emptied by
-    /// reopening it; when neither works the call fails, since an unredacted file would stay in the report.
-    /// </summary>
-    private static void RemovePartial(string file)
+    private static void TryDelete(string file)
     {
         try
         {
             File.Delete(file);
-            return;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // Emptied below.
+            // Best effort: a staged file lives beside the source and goes with the session; an empty reservation holds no bytes.
             _ = ex;
-        }
-
-        try
-        {
-            using var emptied = new FileStream(
-                file,
-                FileMode.Truncate,
-                FileAccess.Write,
-                FileShare.ReadWrite | FileShare.Delete
-            );
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            throw new IOException($"the partial copy of a download could not be removed or emptied: {file}", ex);
         }
     }
 
