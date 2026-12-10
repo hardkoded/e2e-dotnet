@@ -572,7 +572,7 @@ public sealed class E2EMcpTests : IClassFixture<E2EMcpTests.Served>
     }
 
     [Fact]
-    public async Task Opens_sessions_headed_with_headed_and_headless_with_the_retired_headless()
+    public async Task Opens_sessions_headed_with_headed_and_headless_with_the_deprecated_headless()
     {
         foreach (var (flag, mode) in new[] { ("--headed", "headed"), ("--headless", "headless") })
         {

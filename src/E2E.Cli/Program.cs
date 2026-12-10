@@ -509,6 +509,7 @@ public static partial class Program
         string? config = null;
         string? target = null;
         var headed = false;
+        var headless = false;
         var maxSessions = SessionHost.SessionBounds.Default;
         var positional = 0;
         using var e = args.GetEnumerator();
@@ -548,9 +549,10 @@ public static partial class Program
                         break;
                     case "--headless":
                         NoValue();
-                        // Sessions were headed by default before upstream 0.18 and took --headless; a client config
-                        // that still passes it asks for the default now, and a refused flag would surface as
-                        // nothing but a failed connection.
+                        // Sessions were headed by default before upstream 0.18 and took --headless. A refused flag
+                        // would surface in the MCP client as nothing but a failed connection, so it stays a warned
+                        // no-op until the removal window.
+                        headless = true;
                         break;
                     case "--max-sessions":
                         var value = Value("<n>");
@@ -593,6 +595,15 @@ public static partial class Program
                 )
                 .ConfigureAwait(false);
             return 2;
+        }
+
+        if (headless)
+        {
+            await stderr
+                .WriteLineAsync(
+                    "e2e mcp: --headless is deprecated and does nothing, sessions are headless by default. Remove it; it goes away no earlier than April 1, 2027."
+                )
+                .ConfigureAwait(false);
         }
 
         var options = new McpCommandOptions
