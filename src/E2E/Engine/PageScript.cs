@@ -391,10 +391,11 @@ internal static class PageScript
           document.adoptedStyleSheets = [...sheets, plain];
           let truncated;
           try {
-            const body = document.documentElement.inert ? null : document.body;
-            truncated = !!body && tally(body, false) > max;
-            if (truncated) offBudget = Math.max(0, max - tally(body, true));
-            if (body) walk(body, roots, false, false);
+            // Every child of the document element, as upstream's walk reads them: a script can append one beside the body.
+            const tops = document.documentElement.inert ? [] : childrenOf(document.documentElement).filter((top) => top.tagName !== "HEAD");
+            truncated = tops.reduce((count, top) => count + tally(top, false), 0) > max;
+            if (truncated) offBudget = Math.max(0, max - tops.reduce((count, top) => count + tally(top, true), 0));
+            for (const top of tops) walk(top, roots, false, false);
           } finally {
             document.adoptedStyleSheets = sheets;
           }

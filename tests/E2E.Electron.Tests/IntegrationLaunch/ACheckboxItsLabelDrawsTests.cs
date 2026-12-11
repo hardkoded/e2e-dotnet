@@ -18,8 +18,8 @@ public sealed class ACheckboxItsLabelDrawsTests : IAsyncDisposable
     {
         const string page = """
             <body><label for="inner">Outside</label><div id="host"></div><div id="paired"></div><script>
-                  document.getElementById('host').attachShadow({ mode: 'open' }).innerHTML = '<input type="checkbox" id="inner" data-testid="inner" style="display:none">';
-                  document.getElementById('paired').attachShadow({ mode: 'open' }).innerHTML = '<div><label for="pair">Box</label></div><div><input type="checkbox" id="pair" data-testid="pair" style="display:none"></div>';
+                  document.getElementById('host').attachShadow({ mode: 'open' }).innerHTML = '<input type="checkbox" id="inner" data-testid="inner" style="position:absolute;width:0;height:0;margin:0;border:0;padding:0">';
+                  document.getElementById('paired').attachShadow({ mode: 'open' }).innerHTML = '<div><label for="pair">Box</label></div><div><input type="checkbox" id="pair" data-testid="pair" style="position:absolute;width:0;height:0;margin:0;border:0;padding:0"></div>'
                 </script></body>
             """;
         var launched = _apps.AppWith(DomReads.LoadingPage(page));
@@ -35,7 +35,7 @@ public sealed class ACheckboxItsLabelDrawsTests : IAsyncDisposable
     public async Task Is_shown_through_a_label_around_the_host_of_the_shadow_tree_it_is_slotted_into()
     {
         const string page = """
-            <body><label>Wrapped <span id="host"><input type="checkbox" data-testid="wrapped" style="display:none"></span></label><script>
+            <body><label>Wrapped <span id="host"><input type="checkbox" data-testid="wrapped" style="position:absolute;width:0;height:0;margin:0;border:0;padding:0"></span></label><script>
                   document.getElementById('host').attachShadow({ mode: 'open' }).innerHTML = '<b><slot></slot></b>';
                 </script></body>
             """;

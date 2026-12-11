@@ -55,10 +55,10 @@ public sealed class ControlsPageTests : TestbedTest
     }
 
     [Fact]
-    public async Task Shows_the_agent_an_editing_host_with_no_role_as_a_text_field_which_a_role_query_does_not_find_as_on_the_web()
+    public async Task Reads_an_editing_host_with_no_role_as_a_text_field_as_web_does()
     {
         Assert.Matches(new Regex(@"textbox[^\n]*Bare editor text"), await Screen.TreeAsync());
-        await Expect.That(Screen.GetByTestId("bare-editor")).Not.ToHaveRoleAsync("textbox");
+        await Expect.That(Screen.GetByTestId("bare-editor")).ToHaveRoleAsync("textbox");
     }
 
     [Fact]
@@ -182,7 +182,7 @@ public sealed class ControlsPageTests : TestbedTest
         await Expect.That(drawn).ToBeVisibleAsync();
         await drawn.CheckAsync();
         await Expect.That(drawn).ToBeCheckedAsync();
-        // Chromium leaves this label's text out of its tree; a tap on it toggles the checkbox.
+        // A tap on the label's text toggles the checkbox.
         await Screen.GetByText("Drawn by its label").TapAsync();
         await Expect.That(drawn).Not.ToBeCheckedAsync();
         // A label with an empty for names no control: a checkbox with no box and no id stays hidden beside it.
@@ -237,10 +237,9 @@ public sealed class ControlsPageTests : TestbedTest
         await Screen.GetByRole("link", "Download note").TapAsync();
         await Expect.Poll(() => File.Exists(Path.Combine(downloads, "note (1).txt"))).ToBeAsync(true);
         // Names are compared without case, as macOS and Windows store them: NOTE.txt is note.txt.
-        await Screen.GetByRole("link", "Download shouting note").TapAsync();
-        await Expect
-            .Poll(() => Names(downloads))
-            .ToSatisfyAsync(names => names.Contains("NOTE (2).txt"), "contain NOTE (2).txt");
+        // Waited to its end: its name is taken as it starts, and the restart below would lose a download still on its way.
+        await Electron.WaitForDownloadAsync(() => Screen.GetByRole("link", "Download shouting note").TapAsync());
+        Assert.Contains("NOTE (2).txt", Names(downloads));
         // A relaunch in the same attempt keeps what the last launch saved, and numbers past it.
         await App.RestartAsync();
         await Electron.EvaluateAsync("() => globalThis.testbedOpen('controls.html')");
@@ -272,7 +271,9 @@ public sealed class ControlsPageTests : TestbedTest
     public async Task Checks_a_box_its_app_replaces_unchecks_a_custom_radio_and_refuses_to_fill_a_field_no_user_reaches()
     {
         await Screen.GetByTestId("replace-box").CheckAsync();
-        await Expect.That(Screen.GetByText("Saved", exact: true)).ToBeVisibleAsync();
+        await Expect.That(Screen.GetByTestId("replace-box")).ToHaveCountAsync(0);
+        // The text the app put in its place has no element of its own: it reads as its container's.
+        Assert.Matches(new Regex("Saved(?! draft)"), await Screen.TreeAsync());
         await Screen.GetByTestId("aria-radio").UncheckAsync();
         await Expect.That(Screen.GetByTestId("aria-radio")).ToHaveAttributeAsync("aria-checked", "false");
         var hidden = await RefusedAsync(() => Screen.GetByTestId("hidden-date").FillAsync("2026-01-01", Within(500)));
@@ -360,9 +361,9 @@ public sealed class ControlsPageTests : TestbedTest
         await Expect.That(Screen.GetByTestId("unselect-clicks")).ToHaveTextAsync("1");
         await Screen.GetByText("Open row").TapAsync();
         await Expect.That(Screen.GetByTestId("open-row-clicks")).ToHaveTextAsync("1");
-        // A control is its text wherever the text is drawn: the query answers with the button, and its state.
-        await Expect.That(Screen.GetByText("Wide save")).ToBeDisabledAsync();
-        await Expect.That(Screen.GetByText("Wide save")).ToHaveRoleAsync("button");
+        // The query answers with the element that holds the text, as web() does, not the button around it.
+        await Expect.That(Screen.GetByText("Wide save")).Not.ToHaveRoleAsync("button");
+        await Expect.That(Screen.GetByRole("button", "Wide save")).ToBeDisabledAsync();
     }
 
     [Fact]
@@ -392,8 +393,9 @@ public sealed class ControlsPageTests : TestbedTest
         await Electron.EvaluateAsync(
             "({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.webContents.forcefullyCrashRenderer()"
         );
+        // The crash is known once the OS lets go of the renderer, which a core dump handler holds for over a second.
         var crashed = await RefusedAsync(() =>
-            Screen.GetByRole("heading", "Controls").WaitForAsync(new LocatorWaitForOptions { Timeout = Ms(1000) })
+            Screen.GetByRole("heading", "Controls").WaitForAsync(new LocatorWaitForOptions { Timeout = Ms(5000) })
         );
         Assert.Equal("APP_NOT_OPEN", crashed.Code);
         Assert.Contains("renderer crashed", crashed.Message, StringComparison.Ordinal);

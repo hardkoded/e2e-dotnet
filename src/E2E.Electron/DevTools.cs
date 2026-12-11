@@ -6,30 +6,134 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using E2E.Electron.Cdp;
 using E2E.Electron.InPage;
+using E2E.Engine;
 using CdpSession = E2E.Electron.Cdp.Session;
 
 namespace E2E.Electron;
 
-/// <summary>
-/// One DOM snapshot of a window's main document, indexed, with the document's title. Upstream's <c>DocumentSnapshot</c> in
-/// <c>devtools.ts</c>.
-/// </summary>
-/// <param name="Dom">The indexed snapshot.</param>
-/// <param name="Title">The document's title.</param>
-/// <param name="BaseUrl">The URL the document resolves its relative links against: its &lt;base href&gt;, else its own.</param>
-/// <param name="DocumentUrl">The address of the document the snapshot is of (<c>DOMSnapshot</c>'s <c>documentURL</c>). .NET-only: upstream reads the page's address after the read.</param>
-internal sealed record DocumentSnapshot(DomSnapshot Dom, string Title, string? BaseUrl, string DocumentUrl = "");
+/// <summary>The projection one read asks of the reader: its mode and limits. The <c>mode</c> of upstream's <c>PageReadOptions</c>.</summary>
+/// <param name="Kind"><c>tree</c> is the observation for a model; <c>all</c> is every element as a locator reads it.</param>
+/// <param name="MaxNodes">The most nodes the read lists.</param>
+/// <param name="IdSeed">The number the first id the read stamps is made from, reserved with <see cref="PageTarget.ReserveIds"/>.</param>
+/// <param name="NameLimit">The most a name is cut to; a <c>tree</c> read only.</param>
+/// <param name="TextLimit">The most a text is cut to; a <c>tree</c> read only.</param>
+internal sealed record ReadModeOptions(
+    string Kind,
+    int MaxNodes,
+    int IdSeed,
+    int? NameLimit = null,
+    int? TextLimit = null
+);
+
+/// <summary>What one read of a document asks of the reader. Upstream's <c>PageReadOptions</c>.</summary>
+internal sealed record PageReadOptions
+{
+    /// <summary>The attribute a test id is read from.</summary>
+    public required string TestIdAttribute { get; init; }
+
+    /// <summary>The selector of a secure field.</summary>
+    public required string SecureFieldSelector { get; init; }
+
+    /// <summary>The projection the read answers: <c>tree</c> or <c>all</c>.</summary>
+    public required ReadModeOptions Mode { get; init; }
+
+    /// <summary>A second projection of the same document, for a read whose own is not the one a trace shows (<c>tree</c>).</summary>
+    public ReadModeOptions? Screen { get; init; }
+}
+
+/// <summary>The nodes one projection of a document listed. Upstream's <c>PageNodes</c>.</summary>
+internal class PageNodes
+{
+    /// <summary>The nodes, depth first, each after its parent.</summary>
+    public List<RawObservedNode> Nodes { get; set; } = [];
+
+    /// <summary>The id the reader stamped on each node's element, aligned with <see cref="Nodes"/>.</summary>
+    public List<string> Ids { get; set; } = [];
+
+    /// <summary>Whether the read stopped at its node cap.</summary>
+    public bool Truncated { get; set; }
+}
+
+/// <summary>The window's inner size, in CSS pixels.</summary>
+internal sealed class PageViewport
+{
+    public double Width { get; set; }
+
+    public double Height { get; set; }
+}
+
+/// <summary>One document's read, as the page answers it. Upstream's <c>PageRead</c>.</summary>
+internal sealed class PageRead : PageNodes
+{
+    /// <summary>The observation projection of the same document, read in the same call, when the read asked for one.</summary>
+    public PageNodes? Screen { get; set; }
+
+    /// <summary>The document's title.</summary>
+    public string Title { get; set; } = "";
+
+    /// <summary>The window's inner size, in CSS pixels.</summary>
+    public PageViewport Viewport { get; set; } = new();
+
+    /// <summary>The ids of the elements each selector matched, by selector, in no order across shadow roots.</summary>
+    public Dictionary<string, List<string>> Selected { get; set; } = [];
+
+    /// <summary>Selectors the page could not parse, with why.</summary>
+    public Dictionary<string, string> Invalid { get; set; } = [];
+}
 
 /// <summary>
-/// The DevTools protocol calls on a window's nodes: the ones that run <c>in-page/</c> functions in the engine's isolated world, and the DOM
-/// snapshot. Port of upstream's <c>devtools.ts</c>.
+/// The DevTools protocol calls on a window's document and its nodes: the read in the page's own world, the <c>in-page/</c> functions that run
+/// in the engine's isolated world, and the DOM snapshot. Port of upstream's <c>devtools.ts</c>.
 /// </summary>
 internal sealed class DevTools
 {
+    private static readonly JsonSerializerOptions s_wire = new(JsonSerializerDefaults.Web)
+    {
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+    };
+
+    /// <summary>
+    /// The read, as one function expression of <c>(options, selectors, screen)</c>. Its answer is one JSON string, which crosses the protocol
+    /// in one piece; a page that replaced the serializer gets the protocol's own structured copy instead. Upstream's <c>PAGE_READ</c>.
+    /// </summary>
+    private static readonly string s_pageRead = $$"""
+        (options, selectors, screen) => {
+          const readSemantics = {{ReadSemantics.Function}};
+          const queryAll = {{NodeOps.QueryAll}};
+          const REF_KEY = Symbol.for('e2e.observation.ref');
+          // No prototype: __proto__ is a selector too, and an entry like any other.
+          const matched = Object.create(null);
+          const invalid = Object.create(null);
+          const keep = new Set();
+          for (const selector of selectors) {
+            try {
+              matched[selector] = queryAll(selector);
+              for (const element of matched[selector]) keep.add(element);
+            } catch (error) {
+              invalid[selector] = error instanceof Error ? error.message : String(error);
+            }
+          }
+          const registry = {{JsonSerializer.Serialize(ReadNode.RegistryKey)}};
+          const read = readSemantics(document.documentElement, { ...options, registry, keep });
+          const listed = new Set(read.ids);
+          const selected = Object.create(null);
+          for (const selector in matched) selected[selector] = matched[selector].map((element) => element[REF_KEY]).filter((id) => listed.has(id));
+          const part = (read) => ({ nodes: read.nodes, ids: read.ids, truncated: read.truncated });
+          const data = { ...part(read), title: document.title, viewport: { width: innerWidth, height: innerHeight }, selected, invalid };
+          if (screen !== null) data.screen = part(readSemantics(document.documentElement, { ...options, mode: screen, registry }));
+          try {
+            if (/^function stringify\(\)\s*\{\s*\[native code\]\s*\}$/.test(Function.prototype.toString.call(JSON.stringify)) && !('toJSON' in Object.prototype) && !('toJSON' in Array.prototype)) return JSON.stringify(data);
+          } catch {
+            // A page can also replace the intrinsics that tell its serializer apart.
+          }
+          return data;
+        }
+        """;
+
     private static int s_objectGroups;
 
-    /// <summary>.NET-only: what a test runs as a window's DOM is asked for. Upstream's tests replace <c>devtools.read</c> on an instance.</summary>
-    internal Func<PageTarget, Task>? BeforeSnapshotForTest { get; set; }
+    /// <summary>.NET-only: what a test runs as a window's document is read. Upstream's tests replace <c>devtools.read</c> on an instance.</summary>
+    internal Func<PageTarget, Task>? BeforeReadForTest { get; set; }
 
     /// <summary>
     /// Runs one of the <see cref="NodeOps"/> (<paramref name="name"/>, one of its constants) on a node in the isolated world and returns its
@@ -218,76 +322,117 @@ internal sealed class DevTools
         });
 
     /// <summary>
-    /// The backend ids of the elements a CSS selector matches in the window's document and in each open shadow root
-    /// (<see cref="NodeOps.QueryAll"/>), run in the isolated world. Upstream's <c>querySelectorAll</c>.
+    /// Attaches to every window the app opens from here on, each held before its first document runs a script until
+    /// <see cref="StartWithReaderScripts"/> lets it go. A window already running when this is sent is attached and not held. Upstream's
+    /// <c>holdNewWindows</c>.
     /// </summary>
-    public Task<IReadOnlySet<int>> QuerySelectorAllAsync(PageTarget page, string selector) =>
-        InWorldAsync<IReadOnlySet<int>>(page, async (session, contextId, objectGroup) =>
+    public static async Task HoldNewWindowsAsync(CdpSession root) =>
+        await root.SendAsync(
+                "Target.setAutoAttach",
+                new
+                {
+                    autoAttach = true,
+                    waitForDebuggerOnStart = true,
+                    flatten = true,
+                    filter = new[] { new { type = "page" } },
+                }
+            )
+            .ConfigureAwait(false);
+
+    /// <summary>
+    /// Registers the scripts the reader depends on, before the app's own scripts in every document the window loads from here on and at once
+    /// in the one it already shows, then lets a held window run. A held window answers nothing until it runs, so the release goes out behind
+    /// the scripts without waiting for their answers: the session takes its commands in order. A window that was not held is not waiting, and
+    /// the release does nothing. Upstream's <c>startWithReaderScripts</c>.
+    /// </summary>
+    public static void StartWithReaderScripts(CdpSession session)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        foreach (var source in DocumentScripts.ReaderInitScripts)
+        {
+            Ignore(session.SendAsync("Page.addScriptToEvaluateOnNewDocument", new { source, runImmediately = true }));
+        }
+
+        Ignore(session.SendAsync("Runtime.runIfWaitingForDebugger"));
+    }
+
+    /// <summary>
+    /// Reads the window's document in the page's own world, where the reader's scripts keep closed shadow roots and the order of modal
+    /// dialogs, and queries <paramref name="selectors"/> in the same call. Upstream's <c>read</c>.
+    /// </summary>
+    public async Task<PageRead> ReadAsync(PageTarget page, PageReadOptions options, IReadOnlyList<string> selectors)
+    {
+        ArgumentNullException.ThrowIfNull(page);
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(selectors);
+        if (BeforeReadForTest is { } before)
+        {
+            await before(page).ConfigureAwait(false);
+        }
+
+        var wire = options with { Screen = null };
+        var evaluated = await page
+            .Session.SendAsync(
+                "Runtime.evaluate",
+                new
+                {
+                    expression = $"({s_pageRead})({JsonSerializer.Serialize(wire, s_wire)}, {JsonSerializer.Serialize(selectors)}, {(options.Screen is { } screen ? JsonSerializer.Serialize(screen, s_wire) : "null")})",
+                    returnByValue = true,
+                }
+            )
+            .ConfigureAwait(false);
+        ThrowIfException(evaluated);
+        var value = evaluated.GetProperty("result").GetProperty("value");
+        var answer =
+            value.ValueKind == JsonValueKind.String
+                ? JsonSerializer.Deserialize<PageRead>(value.GetString()!, s_wire)
+                : value.Deserialize<PageRead>(s_wire);
+        return answer ?? throw ElectronErrors.Stale("the window answered no read");
+    }
+
+    /// <summary>
+    /// The backend id of the element a read listed under <paramref name="id"/>, which every node call addresses it by. A node the document
+    /// dropped, or one of a document the window no longer shows, fails as stale. Upstream's <c>backendNodeOf</c>.
+    /// </summary>
+    public async Task<int> BackendNodeOfAsync(PageTarget page, string id)
+    {
+        ArgumentNullException.ThrowIfNull(page);
+        var session = page.Session;
+        var objectGroup = NewObjectGroup();
+        try
         {
             var evaluated = await session
                 .SendAsync(
                     "Runtime.evaluate",
                     new
                     {
-                        expression = $"({NodeOps.QueryAll})({JsonSerializer.Serialize(selector)})",
-                        contextId,
+                        expression = $"globalThis[Symbol.for({JsonSerializer.Serialize(ReadNode.RegistryKey)})]?.get({JsonSerializer.Serialize(id)})?.deref()",
                         objectGroup,
                     }
                 )
                 .ConfigureAwait(false);
-            if (evaluated.TryGetProperty("exceptionDetails", out var details))
-            {
-                throw new TestException(
-                    "INVALID_LOCATOR",
-                    $"{JsonSerializer.Serialize(selector)} is not a CSS selector: {FirstLine(PageTarget.Thrown(details))}"
-                );
-            }
-
             if (
-                !evaluated.GetProperty("result").TryGetProperty("objectId", out var listId)
-                || listId.GetString() is not { } list
+                !evaluated.GetProperty("result").TryGetProperty("objectId", out var objectId)
+                || objectId.GetString() is not { } found
             )
             {
-                return new HashSet<int>();
+                throw ElectronErrors.Stale($"node {id} is no longer in the window");
             }
 
-            var properties = await session
-                .SendAsync("Runtime.getProperties", new { objectId = list, ownProperties = true })
-                .ConfigureAwait(false);
-            // One round trip per match, sent together: a broad selector on a long list is read on every poll of an expect.
-            var pending = new List<Task<JsonElement>>();
-            foreach (var entry in properties.GetProperty("result").EnumerateArray())
-            {
-                var name = entry.GetProperty("name").GetString() ?? "";
-                if (
-                    name.Length > 0
-                    && name.All(char.IsAsciiDigit)
-                    && entry.TryGetProperty("value", out var value)
-                    && value.TryGetProperty("objectId", out var elementId)
-                )
-                {
-                    pending.Add(session.SendAsync("DOM.describeNode", new { objectId = elementId.GetString() }));
-                }
-            }
-
-            var described = await Task.WhenAll(pending).ConfigureAwait(false);
-            return described
-                .Select(each => each.GetProperty("node").GetProperty("backendNodeId").GetInt32())
-                .ToHashSet();
-        });
-
-    /// <summary>
-    /// One DOM snapshot of the window's main document, the only place one is captured; null while it has none. Upstream's <c>snapshot</c>.
-    /// </summary>
-    public async Task<DocumentSnapshot?> SnapshotAsync(PageTarget page)
-    {
-        if (BeforeSnapshotForTest is { } before)
-        {
-            await before(page).ConfigureAwait(false);
+            var described = await session.SendAsync("DOM.describeNode", new { objectId = found }).ConfigureAwait(false);
+            return described.GetProperty("node").GetProperty("backendNodeId").GetInt32();
         }
+        finally
+        {
+            Ignore(session.SendAsync("Runtime.releaseObjectGroup", new { objectGroup }));
+        }
+    }
 
+    /// <summary>One DOM snapshot of the window's main document, the only place one is captured; null while it has none. Upstream's <c>snapshot</c>.</summary>
+    public async Task<DomSnapshot?> SnapshotAsync(PageTarget page)
+    {
         var captured = await page
-            .Session.SendAsync("DOMSnapshot.captureSnapshot", new { computedStyles = Snapshot.SnapshotStyles })
+            .Session.SendAsync("DOMSnapshot.captureSnapshot", new { computedStyles = Array.Empty<string>() })
             .ConfigureAwait(false);
         var documents = captured.GetProperty("documents");
         if (documents.GetArrayLength() == 0)
@@ -296,34 +441,17 @@ internal sealed class DevTools
         }
 
         var strings = captured.GetProperty("strings").Deserialize<List<string>>() ?? [];
-        var document = documents[0];
-        string StringAt(string property) =>
-            document.TryGetProperty(property, out var index)
-            && index.TryGetInt32(out var at)
-            && at >= 0
-            && at < strings.Count
-                ? strings[at]
-                : "";
-        var baseUrl =
-            document.TryGetProperty("baseURL", out var baseIndex)
-            && baseIndex.TryGetInt32(out var baseAt)
-            && baseAt >= 0
-            && baseAt < strings.Count
-                ? strings[baseAt]
-                : null;
-        return new DocumentSnapshot(
-            new DomSnapshot(document.Deserialize<SnapshotDocument>()!, strings),
-            StringAt("title"),
-            baseUrl,
-            StringAt("documentURL")
-        );
+        return new DomSnapshot(documents[0].Deserialize<SnapshotDocument>()!, strings);
     }
 
-    private static string FirstLine(string text)
-    {
-        var end = text.IndexOf('\n', StringComparison.Ordinal);
-        return end < 0 ? text : text[..end];
-    }
+    /// <summary>Upstream's <c>.catch(() =&gt; undefined)</c>: a command whose answer nothing waits for, and whose failure changes nothing.</summary>
+    private static void Ignore(Task<JsonElement> command) =>
+        _ = command.ContinueWith(
+            static task => _ = task.Exception,
+            CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default
+        );
 
     private static void ThrowIfException(JsonElement response)
     {

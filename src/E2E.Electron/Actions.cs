@@ -1014,7 +1014,12 @@ internal static class Actions
 
     private static async Task DragToAsync(Step step, LocatorAction.DragTo action)
     {
-        var target = step.Context.Windows.Bind(action.Target, step.Context.Screen);
+        var target = await step
+            .DevTools.BackendNodeOfAsync(
+                step.Window.Page,
+                step.Context.Windows.Bind(action.Target, step.Context.Screen).Node
+            )
+            .ConfigureAwait(false);
         // The source is pressed where it is now; only then does the target scroll into view, under the held pointer. It is
         // waited for as the source was: in view, and the topmost element at the point the drop lands on.
         await DragAsync(
@@ -1026,7 +1031,7 @@ internal static class Actions
                     try
                     {
                         return await Actionability
-                            .ActionablePointAsync(step with { BackendNodeId = target.BackendNodeId }, false)
+                            .ActionablePointAsync(step with { BackendNodeId = target }, false)
                             .ConfigureAwait(false);
                     }
                     catch (EngineException cause) when (cause.Code == EngineErrorCodes.NotActionable)

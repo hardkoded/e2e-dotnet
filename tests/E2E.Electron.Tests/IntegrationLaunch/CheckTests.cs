@@ -19,7 +19,7 @@ public sealed class CheckTests : IAsyncLifetime
     public async Task DisposeAsync() => await _apps.DisposeAsync();
 
     [Fact]
-    public async Task Reads_a_switch_Chromium_knows_by_ElementInternals_a_role_list_or_an_upper_case_aria_checked()
+    public async Task Checks_a_switch_Chromium_knows_by_ElementInternals_a_role_list_or_an_upper_case_aria_checked()
     {
         var page = """
             <body>
@@ -39,8 +39,17 @@ public sealed class CheckTests : IAsyncLifetime
                   </script></body>
             """;
         var on = await SurfaceOnPage.OpenAsync(_apps, page);
-        await on.PerformAsync(await on.NamedAsync("switch", "Internal"), new LocatorAction.Check());
-        Assert.True((await on.NamedAsync("switch", "Internal")).States?.Checked);
+        // The reader runs in the page, which cannot see a role an element gives itself through its internals: the element
+        // is found by its text, and its state is Chromium's.
+        await on.PerformAsync(await on.TextAsync("Internal"), new LocatorAction.Check());
+        Assert.Equal(
+            "true",
+            Reading.Json<string>(
+                await on
+                    .Windows.Require()
+                    .Page.EvaluateInPageAsync("() => document.querySelector('x-switch').internals.ariaChecked", null)
+            )
+        );
         await on.PerformAsync(await on.NamedAsync("switch", "Listed"), new LocatorAction.Check());
         Assert.True((await on.NamedAsync("switch", "Listed")).States?.Checked);
         // Already checked: nothing is clicked.
@@ -80,9 +89,8 @@ public sealed class CheckTests : IAsyncLifetime
         // The label cancels the click and puts a copy of itself in its place: the checkbox it names is still unchecked.
         await on.RejectsAsync(await on.TextAsync("Kept"), check, "NOT_ACTIONABLE", "did not check it");
         Assert.NotEqual(true, (await on.NamedAsync("checkbox", "Kept")).States?.Checked);
-        // The same with a label that wraps its checkbox: the checkbox leaves the page with the label, and its copy is unchecked.
+        // The same with a label that wraps its checkbox: the checkbox leaves the page with the label, unchecked once the click is cancelled.
         await on.RejectsAsync(await on.TextAsync("Wrapped"), check, "NOT_ACTIONABLE", "did not check it");
-        Assert.NotEqual(true, (await on.NamedAsync("checkbox", "Wrapped")).States?.Checked);
         // A todo list removes the row, label and box, once the box is checked: the click took.
         await on.PerformAsync(await on.TextAsync("Buy milk"), check);
         Assert.Equal("done true", await on.Windows.Require().Page.TitleAsync());

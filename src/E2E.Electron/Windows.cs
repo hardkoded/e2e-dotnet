@@ -82,14 +82,14 @@ public sealed partial class Windows
     }
 
     /// <summary>
-    /// The node id a window's node carries: the window's serial, which of its documents the node was read in, and the node's backend id.
-    /// <paramref name="generation"/> is the page's when the read began, not when the id is made: a navigation may have landed in between.
+    /// The node id a window's node carries: the window's serial, which of its documents the node was read in, and the id the reader stamped on its
+    /// element. <paramref name="generation"/> is the page's when the read began, not when the id is made: a navigation may have landed in between.
     /// Upstream's <c>nodeId</c>.
     /// </summary>
-    public static string NodeId(AppWindow window, int generation, int backendNodeId)
+    public static string NodeId(AppWindow window, int generation, string id)
     {
         ArgumentNullException.ThrowIfNull(window);
-        return string.Create(CultureInfo.InvariantCulture, $"{window.Serial}.{generation}.{backendNodeId}");
+        return string.Create(CultureInfo.InvariantCulture, $"{window.Serial}.{generation}.{id}");
     }
 
     /// <summary>The id a window has as a screen (<see cref="OperationContext.Screen"/>): its serial, which no later window of the worker gets. Upstream's <c>screenId</c>.</summary>
@@ -320,10 +320,10 @@ public sealed partial class Windows
     }
 
     /// <summary>
-    /// The window and backend node a ref names, in the window <paramref name="screen"/> names or else the shown one; a stale error when the node is gone
+    /// The window and the node id (the one the reader stamped, <c>e</c> and a number) a ref names, in the window <paramref name="screen"/> names or else the shown one; a stale error when the node is gone
     /// or from another window, and <c>ACTION_FAILED</c> when the window the call names has closed.
     /// </summary>
-    public (AppWindow Window, int BackendNodeId) Bind(NodeRef nodeRef, string? screen = null)
+    public (AppWindow Window, string Node) Bind(NodeRef nodeRef, string? screen = null)
     {
         ArgumentNullException.ThrowIfNull(nodeRef);
         var match = NodeIdPattern().Match(nodeRef.Id);
@@ -331,12 +331,6 @@ public sealed partial class Windows
             !match.Success
             || !int.TryParse(match.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var serial)
             || !int.TryParse(match.Groups[2].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var generation)
-            || !int.TryParse(
-                match.Groups[3].Value,
-                NumberStyles.None,
-                CultureInfo.InvariantCulture,
-                out var backendNodeId
-            )
         )
         {
             throw ElectronErrors.Stale($"node {nodeRef.Id} is not a node of this app");
@@ -362,7 +356,7 @@ public sealed partial class Windows
             throw ElectronErrors.Stale($"node {nodeRef.Id} is in a document the window no longer shows");
         }
 
-        return (window, backendNodeId);
+        return (window, match.Groups[3].Value);
     }
 
     /// <summary>Shows the open window at <paramref name="index"/>.</summary>
@@ -596,7 +590,7 @@ public sealed partial class Windows
         return open.Count > 0 ? open[^1] : null;
     }
 
-    [GeneratedRegex(@"^([0-9]+)\.([0-9]+)\.([0-9]+)\z", RegexOptions.CultureInvariant, 2000)]
+    [GeneratedRegex(@"^([0-9]+)\.([0-9]+)\.(e[0-9]+)\z", RegexOptions.CultureInvariant, 2000)]
     private static partial Regex NodeIdPattern();
 
     /// <summary>One open window as a matcher reads it.</summary>

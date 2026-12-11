@@ -1045,7 +1045,7 @@ internal static class ReadSemantics
               text: secure ? "" : clip(isHidden || el.tagName === "TEXTAREA" ? el.textContent : el.innerText, textLimit),
               domText: secure ? "" : domTextOf(el, textLimit ?? domTextBound),
               labels: labelsOf(el),
-              value: secure ? null : el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement ? String(el.value ?? "") : editorValue,
+              value: secure ? null : el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement || el instanceof HTMLOptionElement ? String(el.value ?? "") : editorValue,
               selection: el === focused && !secure ? selectedTextOf(el)?.slice(0, textLimit ?? Infinity) ?? null : null,
               testId: el.getAttribute(testIdAttribute),
               placeholder: el.getAttribute("placeholder"),
@@ -1241,6 +1241,11 @@ internal static class ReadSemantics
                 index = include(el, parent, fieldsFor(el));
                 const node = nodes[index];
                 if (ariaHiddenNow) node.ariaHidden = true;
+                // No size is no box on screen, as upstream's isHidden reads it: hidden, unless the observation lists the element.
+                if (!node.hidden && style.display !== "contents") {
+                  const box = el.getBoundingClientRect();
+                  if (!(box.width > 0 && box.height > 0)) node.hidden = true;
+                }
                 // The observation lists such an input as shown, and a role query has to find what the model was shown. It lists
                 // none the tree walk drops whole (display: none, aria-hidden, inert), so those stay hidden here.
                 if (node.hidden && !dropped && isDrawnByLabel(el, style)) node.hidden = false;
@@ -1279,6 +1284,8 @@ internal static class ReadSemantics
               textLimit: mode.textLimit ?? treeTextLimit,
             });
             if (rootIsDocument) rootFields.name = element.ownerDocument.title || null;
+            // Every node of the walk reads its own line only; the document element, with no text of its own, has none.
+            if (rootFields.text != null && directTextOf(element) === "") rootFields.text = "";
             if (mode.nameLimit != null && rootFields.name != null) rootFields.name = cut(rootFields.name, mode.nameLimit);
             if (mode.textLimit != null && rootFields.text != null) rootFields.text = cut(rootFields.text, mode.textLimit);
             rootFields.empty = null;

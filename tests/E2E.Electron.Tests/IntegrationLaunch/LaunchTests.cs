@@ -202,7 +202,9 @@ public sealed class LaunchTests : IAsyncDisposable
         var failure = await FailureOfAsync(() => app.LaunchAsync(TimeSpan.FromSeconds(8), timeout.Token));
         // Its reasons and its quit fit in what the launch left, so the caller's own timeout never takes the failure's place.
         Assert.True(DateTime.UtcNow - started < TimeSpan.FromSeconds(8));
-        Assert.Matches(@"the app opened no window within \d+ms", failure?.ToString());
+        // The window is attached as it is created, when the engine's attach reached the app before it got stuck, and then it
+        // is one that loaded nothing; else the stuck app never answers for it, and there is none.
+        Assert.Matches(@"the app opened no window (?:that loaded a page )?within \d+ms", failure?.ToString());
         Assert.True(await LaunchApp.GoneAsync(app.Directory));
     }
 

@@ -340,7 +340,27 @@ internal sealed partial class ElectronSurface
     /// <paramref name="deadline"/>, for the app to load it again, then says it crashed. Null when no window is open. Upstream's <c>readTarget</c>
     /// (<c>inTarget</c> runs its read).
     /// </summary>
-    private async Task<RawRead?> ReadTargetAsync(string? screen, Deadline deadline, StrongBox<AppWindow?>? named = null)
+    private async Task<WindowRead?> ReadTargetAsync(
+        string? screen,
+        Deadline deadline,
+        StrongBox<AppWindow?>? named = null
+    ) =>
+        await InTargetAsync(
+                screen,
+                deadline,
+                window => Locate.ReadWindowAsync(_devtools, window, ReadMode.Tree, ReadContext()),
+                named
+            )
+            .ConfigureAwait(false);
+
+    /// <summary>Runs one read of the window an operation goes to, as <see cref="ReadTargetAsync"/> describes. Upstream's <c>inTarget</c>.</summary>
+    private async Task<T?> InTargetAsync<T>(
+        string? screen,
+        Deadline deadline,
+        Func<AppWindow, Task<T>> readWindow,
+        StrongBox<AppWindow?>? named = null
+    )
+        where T : class
     {
         named ??= new StrongBox<AppWindow?>();
         while (true)
@@ -387,7 +407,7 @@ internal sealed partial class ElectronSurface
             // A read the renderer's crash leaves pending would never settle: the crash ends it, and the next pass waits.
             var crash = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             using var stopWaiting = window.Page.On(PageEvent.Crash, () => crash.TrySetResult(true));
-            var read = Locate.ReadWindowAsync(_devtools, window);
+            var read = readWindow(window);
             try
             {
                 if (await Task.WhenAny(read, crash.Task).ConfigureAwait(false) == read)
@@ -446,7 +466,7 @@ internal sealed partial class ElectronSurface
                     throw new ConfigurationException("POLICY_DENIED", left);
                 }
 
-                var snapshot = Locate.ProjectRead(raw, ProjectionMode.Tree, Projection());
+                var snapshot = Locate.SnapshotOf(raw, ReadContext());
                 return options?.Pixels == true
                     ? await Capture.WithPixelsAsync(_devtools, raw, snapshot, options.FullPage).ConfigureAwait(false)
                     : snapshot;
@@ -470,49 +490,33 @@ internal sealed partial class ElectronSurface
             .WithBudgetAsync<IReadOnlyList<SemanticNode>>(operation, "locate", async budget =>
             {
                 // A crashed window is waited on briefly, for a reload already under way; every read waiting the whole timeout
-                // would make each step of a test whose app crashed take it. The window a named call began on stays the one it reads across the
-                // retries: another window that became the one the name names meanwhile is not it.
-                var named = new StrongBox<AppWindow?>();
-                while (true)
+                // would make each step of a test whose app crashed take it.
+                var sink = _attempt?.Screen;
+                var wait = Min(s_crashReloadWait, budget.Waits.Remaining(DateTimeOffset.UtcNow));
+                var located = await InTargetAsync(operation.Screen, In(wait), window =>
+                        Locate.LocateInAsync(_devtools, window, expression, ReadContext(), sink is not null)
+                    )
+                    .ConfigureAwait(false);
+                if (located is null)
                 {
-                    var wait = Min(s_crashReloadWait, budget.Waits.Remaining(DateTimeOffset.UtcNow));
-                    var raw = await ReadTargetAsync(operation.Screen, In(wait), named).ConfigureAwait(false);
-                    if (raw is null)
-                    {
-                        return [];
-                    }
+                    return [];
+                }
 
-                    var sink = _attempt?.Screen;
-                    if (sink is not null && LeftApp(raw) is null)
-                    {
-                        try
-                        {
-                            sink(Locate.ProjectRead(raw, ProjectionMode.Tree, Projection()));
-                        }
-#pragma warning disable CA1031 // The trace is evidence; a sink that throws never fails the step.
-                        catch (Exception cause) when (cause is not OperationCanceledException)
-#pragma warning restore CA1031
-                        {
-                            Ignored(cause);
-                        }
-                    }
-
+                if (sink is not null && located.Screen is { } screen && LeftApp(screen) is null)
+                {
                     try
                     {
-                        return await Locate
-                            .LocateInAsync(_devtools, raw, expression, Projection())
-                            .ConfigureAwait(false);
+                        sink(Locate.SnapshotOf(screen, ReadContext()));
                     }
+#pragma warning disable CA1031 // The trace is evidence; a sink that throws never fails the step.
                     catch (Exception cause) when (cause is not OperationCanceledException)
+#pragma warning restore CA1031
                     {
-                        // The window closed between its read and the query (a popup that closes itself): the window shown in its
-                        // place is the one to find the node in, as a read that met the closed window does.
-                        if (!ClosedUnder(raw.Window, cause))
-                        {
-                            throw;
-                        }
+                        Ignored(cause);
                     }
                 }
+
+                return located.Nodes;
             })
             .ConfigureAwait(false);
     }
@@ -547,12 +551,20 @@ internal sealed partial class ElectronSurface
         }
 
         FailOnDialog();
-        var (window, backendNodeId) = _windows.Bind(nodeRef, operation.Screen);
-        await ActAsync(operation, EngineActionKinds.Of(action), window, budget =>
+        var (window, node) = _windows.Bind(nodeRef, operation.Screen);
+        await ActAsync(operation, EngineActionKinds.Of(action), window, async budget =>
             {
                 // Bound again once its turn has come: the gesture before it may have loaded another document.
                 _windows.Bind(nodeRef, operation.Screen);
-                return Actions.PerformOnNodeAsync(BuildActionContext(operation), window, backendNodeId, action, budget);
+                await Actions
+                    .PerformOnNodeAsync(
+                        BuildActionContext(operation),
+                        window,
+                        await _devtools.BackendNodeOfAsync(window.Page, node).ConfigureAwait(false),
+                        action,
+                        budget
+                    )
+                    .ConfigureAwait(false);
             })
             .ConfigureAwait(false);
     }
@@ -943,10 +955,17 @@ internal sealed partial class ElectronSurface
     )
     {
         var requested = ComputedStyles.ValidateComputedStyleProperties(properties);
-        var (window, backendNodeId) = _windows.Bind(nodeRef, operation.Screen);
+        var (window, node) = _windows.Bind(nodeRef, operation.Screen);
         var value = await Budgets
-            .WithBudgetAsync(operation, "read computed style", _ =>
-                _devtools.CallOnAsync(window.Page, backendNodeId, "readStyle", (object)requested)
+            .WithBudgetAsync(operation, "read computed style", async _ =>
+                await _devtools
+                    .CallOnAsync(
+                        window.Page,
+                        await _devtools.BackendNodeOfAsync(window.Page, node).ConfigureAwait(false),
+                        "readStyle",
+                        (object)requested
+                    )
+                    .ConfigureAwait(false)
             )
             .ConfigureAwait(false);
         return value.Deserialize<Dictionary<string, string>>(s_json) ?? [];
@@ -955,10 +974,16 @@ internal sealed partial class ElectronSurface
     /// <summary>Measures how much of a node is in the viewport. Upstream's <c>viewportIntersection</c>.</summary>
     public async Task<ViewportIntersection> ViewportIntersectionAsync(NodeRef nodeRef, OperationContext operation)
     {
-        var (window, backendNodeId) = _windows.Bind(nodeRef, operation.Screen);
+        var (window, node) = _windows.Bind(nodeRef, operation.Screen);
         var value = await Budgets
-            .WithBudgetAsync(operation, "measure viewport intersection", _ =>
-                _devtools.CallOnAsync(window.Page, backendNodeId, "viewportIntersection")
+            .WithBudgetAsync(operation, "measure viewport intersection", async _ =>
+                await _devtools
+                    .CallOnAsync(
+                        window.Page,
+                        await _devtools.BackendNodeOfAsync(window.Page, node).ConfigureAwait(false),
+                        "viewportIntersection"
+                    )
+                    .ConfigureAwait(false)
             )
             .ConfigureAwait(false);
         return value.Deserialize<ViewportIntersection>(s_json)
@@ -1408,13 +1433,13 @@ internal sealed partial class ElectronSurface
         }
     }
 
-    private ProjectionContext Projection() => new(_options.TestIdAttribute, _windows.Open());
+    private ReadContext ReadContext() => new(_options.TestIdAttribute, _windows.Open());
 
     private ActionContext BuildActionContext(OperationContext operation) =>
         new(_devtools, _windows, _projectRoot, operation.Screen);
 
     /// <summary>Why the window is not one to observe, trace, or capture: it shows a local file outside the app's directory. Upstream's <c>leftApp</c>.</summary>
-    private string? LeftApp(RawRead raw) => FileBound.OutsideApp(raw.Url, _app.AppDirectory);
+    private string? LeftApp(WindowRead raw) => FileBound.OutsideApp(raw.Url, _app.AppDirectory);
 
     private string? LeftApp(AppWindow window) => FileBound.OutsideApp(window.Page.Url(), _app.AppDirectory);
 
@@ -1478,7 +1503,7 @@ internal sealed partial class ElectronSurface
                 .ConfigureAwait(false);
             if (raw is not null && LeftApp(raw) is null)
             {
-                sink(Locate.ProjectRead(raw, ProjectionMode.Tree, Projection()));
+                sink(Locate.SnapshotOf(raw, ReadContext()));
             }
         }
 #pragma warning disable CA1031 // The trace is evidence; a read that fails or a sink that throws never fails the step.

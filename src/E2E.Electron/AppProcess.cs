@@ -1056,7 +1056,7 @@ internal sealed partial class AppProcess
         (await connected.ConfigureAwait(false))?.Close();
 
     /// <summary>
-    /// Follows one launched app: its page targets attached and registered as windows once they answer, its logs sent to the attempt that
+    /// Follows one launched app: its page targets, attached as they appear, registered as windows once they answer, its logs sent to the attempt that
     /// launched it, and its own quit noticed. Its logs stop once another launch replaced it, so an app slow to die never writes into a later
     /// attempt; what it logs while it quits still arrives.
     /// </summary>
@@ -1087,38 +1087,14 @@ internal sealed partial class AppProcess
             },
             Current
         );
-        // The targets being attached right now; one that is destroyed meanwhile is taken out.
-        var attaching = new ConcurrentDictionary<string, byte>();
-
-        async Task AttachAsync(JsonElement info)
+        async Task AdoptAsync(JsonElement info, string sessionId)
         {
             var targetId = info.GetProperty("targetId").GetString()!;
+            var session = app.Process.Browser.Session(sessionId);
             // A window or a view is a page target; workers, and the browser itself, are not windows.
-            if (
-                info.GetProperty("type").GetString() != "page"
-                || app.Pages.ContainsKey(targetId)
-                || !attaching.TryAdd(targetId, 0)
-            )
+            if (info.GetProperty("type").GetString() != "page" || app.Pages.ContainsKey(targetId))
             {
-                return;
-            }
-
-            string sessionId;
-            try
-            {
-                var attached = await root.SendAsync("Target.attachToTarget", new { targetId, flatten = true })
-                    .ConfigureAwait(false);
-                sessionId = attached.GetProperty("sessionId").GetString()!;
-            }
-            catch
-            {
-                attaching.TryRemove(targetId, out _);
-                throw;
-            }
-
-            // A target that went away while it was being attached was never a window.
-            if (!attaching.TryRemove(targetId, out _))
-            {
+                Ignore(session.SendAsync("Runtime.runIfWaitingForDebugger"));
                 return;
             }
 
@@ -1128,13 +1104,7 @@ internal sealed partial class AppProcess
                 app.Pages.TryGetValue(openerId.GetString()!, out opener);
             }
 
-            var page = new PageTarget(
-                targetId,
-                app.Process.Browser.Session(sessionId),
-                info.GetProperty("url").GetString() ?? "",
-                opener,
-                app.Held
-            );
+            var page = new PageTarget(targetId, session, info.GetProperty("url").GetString() ?? "", opener, app.Held);
             app.Pages[targetId] = page;
             // A window that has loaded nothing has no renderer and never answers: it becomes a window once it does.
             await FollowAsync(page, report, app.Process.Browser).ConfigureAwait(false);
@@ -1144,7 +1114,9 @@ internal sealed partial class AppProcess
             }
         }
 
-        root.On("Target.targetCreated", @event => Ignore(AttachAsync(@event.GetProperty("targetInfo").Clone())));
+        root.On("Target.attachedToTarget", @event =>
+            Ignore(AdoptAsync(@event.GetProperty("targetInfo").Clone(), @event.GetProperty("sessionId").GetString()!))
+        );
         root.On("Target.targetInfoChanged", @event =>
         {
             var info = @event.GetProperty("targetInfo");
@@ -1156,13 +1128,14 @@ internal sealed partial class AppProcess
         root.On("Target.targetDestroyed", @event =>
         {
             var targetId = @event.GetProperty("targetId").GetString()!;
-            attaching.TryRemove(targetId, out _);
             if (app.Pages.TryRemove(targetId, out var page))
             {
                 page.Emit(PageEvent.Close);
             }
         });
         Ignore(root.SendAsync("Target.setDiscoverTargets", new { discover = true }));
+        // Each new window waits, before its first document runs a script, for the scripts the reader depends on (`FollowAsync`).
+        Ignore(DevTools.HoldNewWindowsAsync(root));
         _ = app.Process.Exited.ContinueWith(
             exited =>
             {
@@ -1322,6 +1295,8 @@ internal sealed partial class AppProcess
             NavigatedTo(@event.GetProperty("url").GetString() ?? "");
         });
         FollowOtherRenderers(page, session, browser);
+        // The window was held for the scripts (`Watch`).
+        DevTools.StartWithReaderScripts(session);
         var enabled = session.SendAsync("Page.enable");
         Ignore(
             session

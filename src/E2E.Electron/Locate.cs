@@ -8,92 +8,194 @@ using E2E.Reports;
 
 namespace E2E.Electron;
 
-/// <summary>One window's raw read: the accessibility tree, the DOM snapshot of the same document, and its geometry. Upstream's <c>RawRead</c>.</summary>
+/// <summary>One window's read: its document as the reader answered it, built into the tree. Upstream's <c>WindowRead</c>.</summary>
 /// <param name="Window">The window read.</param>
-/// <param name="Ax">The accessibility tree.</param>
-/// <param name="Dom">The DOM snapshot of the same document.</param>
-/// <param name="Geometry">The window's geometry.</param>
 /// <param name="Generation">Which of the page's documents was read.</param>
-/// <param name="Title">The document's title.</param>
+/// <param name="Root">The tree the reader's nodes were built into.</param>
+/// <param name="Truncated">Whether the read stopped at its node cap.</param>
 /// <param name="Url">The window's address.</param>
-/// <param name="BaseUrl">What the document resolves its relative links against: its &lt;base href&gt;, else its URL.</param>
-internal sealed record RawRead(
+/// <param name="Viewport">The window's inner size, in CSS pixels.</param>
+internal record WindowRead(
     AppWindow Window,
-    IReadOnlyList<AXNode> Ax,
-    DomSnapshot Dom,
-    WindowGeometry Geometry,
     int Generation,
-    string Title,
+    SemanticNode Root,
+    bool Truncated,
     string Url,
-    string? BaseUrl
+    ViewportSize Viewport
 );
 
-/// <summary>What a projection reads beside the window itself. Upstream's <c>ProjectionContext</c>.</summary>
+/// <summary>A locator's read of a window: every element, and what the expression's selectors matched among them.</summary>
+/// <param name="Read">The read of every element.</param>
+/// <param name="Selected">The node ids each selector matched, by selector; the tree gives their order.</param>
+/// <param name="AriaHidden">The ids of the nodes under <c>aria-hidden</c>.</param>
+/// <param name="Screen">The observation of the same document, read in the same call, when the read asked for one.</param>
+internal sealed record LocateRead(
+    WindowRead Read,
+    IReadOnlyDictionary<string, IReadOnlySet<string>> Selected,
+    IReadOnlySet<string> AriaHidden,
+    WindowRead? Screen
+);
+
+/// <summary>What one locate answered: the nodes, and the observation it resolved on when the call asked for one. Upstream's anonymous <c>{ nodes, screen }</c>.</summary>
+/// <param name="Nodes">The nodes the expression matched.</param>
+/// <param name="Screen">The observation the locate resolved on, for the trace.</param>
+internal sealed record Located(IReadOnlyList<SemanticNode> Nodes, WindowRead? Screen);
+
+/// <summary>What a read needs beside the window itself. Upstream's <c>ReadContext</c>.</summary>
 /// <param name="TestIdAttribute">The attribute a test id is read from.</param>
 /// <param name="Open">The app's open windows, for the snapshot's tabs.</param>
-internal sealed record ProjectionContext(string TestIdAttribute, IReadOnlyList<AppWindow> Open);
+internal sealed record ReadContext(string TestIdAttribute, IReadOnlyList<AppWindow> Open);
+
+/// <summary><c>tree</c> is the observation for a model; <c>all</c> is every element as a locator reads it. Upstream's <c>ReadMode</c>.</summary>
+internal enum ReadMode
+{
+    Tree,
+    All,
+}
 
 /// <summary>
-/// Reading a window and finding nodes in it: one accessibility tree and one DOM snapshot of the same document, projected by <see cref="Tree"/>.
-/// Port of upstream's <c>locate.ts</c>. .NET-only holder name: C# has no free functions.
+/// Reading a window and finding nodes in it: one in-page read of the window's document by the reader the web engines use, built into the
+/// contract's tree by the same projection. <see cref="ReadWindowAsync"/> reads the observation projection; <see cref="LocateInAsync"/>
+/// reads every element with the single-node projection, queries the expression's selectors in the same pass, and resolves the expression
+/// over that tree with the resolver. Port of upstream's <c>locate.ts</c>. .NET-only holder name: C# has no free functions.
 /// </summary>
 internal static class Locate
 {
-    /// <summary>Reads the window: its accessibility tree and a DOM snapshot of the same document, with the geometry joining them. Upstream's <c>readWindow</c>.</summary>
-    public static async Task<RawRead> ReadWindowAsync(DevTools devtools, AppWindow window)
+    /// <summary>The most nodes one observation lists, as the web engines cap it. Upstream's <c>MAX_OBSERVED_NODES</c>.</summary>
+    private const int MaxObservedNodes = ObservationLimits.Nodes;
+
+    /// <summary>The most elements one locate reads. Upstream's <c>MAX_LOCATE_NODES</c>.</summary>
+    private const int MaxLocateNodes = 50_000;
+
+    /// <summary>Reads the window's document once. Upstream's <c>readWindow</c>.</summary>
+    public static async Task<WindowRead> ReadWindowAsync(
+        DevTools devtools,
+        AppWindow window,
+        ReadMode mode,
+        ReadContext context
+    )
     {
-        var session = window.Page.Session;
-        var generation = window.Page.Generation;
-        // Its three parts may come from either side of a navigation: only a read of one document is a read.
-        var (tree, snapshot, metrics) = await InDocumentAsync(window, generation, async () =>
-            {
-                var ax = session.SendAsync("Accessibility.getFullAXTree");
-                var dom = devtools.SnapshotAsync(window.Page);
-                var layout = session.SendAsync("Page.getLayoutMetrics");
-                await Task.WhenAll(ax, dom, layout).ConfigureAwait(false);
-                return (
-                    await ax.ConfigureAwait(false),
-                    await dom.ConfigureAwait(false),
-                    await layout.ConfigureAwait(false)
-                );
-            })
+        ArgumentNullException.ThrowIfNull(devtools);
+        ArgumentNullException.ThrowIfNull(window);
+        ArgumentNullException.ThrowIfNull(context);
+        if (mode == ReadMode.All)
+        {
+            return (await ReadAllAsync(devtools, window, context, [], false).ConfigureAwait(false)).Read;
+        }
+
+        var page = window.Page;
+        var generation = page.Generation;
+        var answer = await InDocumentAsync(window, generation, () =>
+                devtools.ReadAsync(page, ReadOptions(context, TreeMode(page)), [])
+            )
             .ConfigureAwait(false);
-        // The visual viewport's sizes are exact; the layout viewport's are whole pixels, which under a page zoom such as 1.5
-        // give a scale a little off, and an error that grows down the document.
-        var css = metrics.GetProperty("cssVisualViewport");
-        var device = metrics.GetProperty("visualViewport");
-        if (snapshot is null)
+        return Built(window, generation, answer, answer, true);
+    }
+
+    /// <summary>
+    /// Reads every element of the window's document, and queries <paramref name="selectors"/> in the same pass. <paramref name="withScreen"/>
+    /// reads the observation too, in the same call: a trace shows the screen a locator resolved on as a model would be shown it, not every
+    /// element with the attributes an observation leaves out. Upstream's <c>readAll</c>.
+    /// </summary>
+    private static async Task<LocateRead> ReadAllAsync(
+        DevTools devtools,
+        AppWindow window,
+        ReadContext context,
+        IReadOnlyList<string> selectors,
+        bool withScreen
+    )
+    {
+        var page = window.Page;
+        var generation = page.Generation;
+        var answer = await InDocumentAsync(window, generation, () =>
+                devtools.ReadAsync(
+                    page,
+                    ReadOptions(
+                        context,
+                        new ReadModeOptions("all", MaxLocateNodes, page.ReserveIds(MaxLocateNodes)),
+                        withScreen ? TreeMode(page) : null
+                    ),
+                    selectors
+                )
+            )
+            .ConfigureAwait(false);
+        if (answer.Invalid.FirstOrDefault() is { Key: not null } invalid)
+        {
+            throw new TestException(
+                "INVALID_LOCATOR",
+                $"{JsonSerializer.Serialize(invalid.Key)} is not a CSS selector: {invalid.Value}"
+            );
+        }
+
+        var read = Built(window, generation, answer, answer, false);
+        string IdOf(string id) => Windows.NodeId(window, generation, id);
+        return new LocateRead(
+            read,
+            answer.Selected.ToDictionary(
+                entry => entry.Key,
+                entry => (IReadOnlySet<string>)entry.Value.Select(IdOf).ToHashSet(StringComparer.Ordinal),
+                StringComparer.Ordinal
+            ),
+            answer
+                .Ids.Where((_, index) => index < answer.Nodes.Count && answer.Nodes[index].AriaHidden)
+                .Select(IdOf)
+                .ToHashSet(StringComparer.Ordinal),
+            answer.Screen is null ? null : Built(window, generation, answer, answer.Screen, true)
+        );
+    }
+
+    private static PageReadOptions ReadOptions(
+        ReadContext context,
+        ReadModeOptions mode,
+        ReadModeOptions? screen = null
+    ) =>
+        new()
+        {
+            TestIdAttribute = context.TestIdAttribute,
+            SecureFieldSelector = ReadNode.SecureFieldSelector,
+            Mode = mode,
+            Screen = screen,
+        };
+
+    private static ReadModeOptions TreeMode(PageTarget page) =>
+        new(
+            "tree",
+            MaxObservedNodes,
+            page.ReserveIds(MaxObservedNodes),
+            ObservationLimits.Name,
+            ObservationLimits.Text
+        );
+
+    /// <summary>
+    /// One projection of a read, built into the tree. An observation's root is the window, under the id every window's root has and by the
+    /// window's title; a locator's is the document's element, a node like any other. Upstream's <c>built</c>.
+    /// </summary>
+    private static WindowRead Built(AppWindow window, int generation, PageRead answer, PageNodes part, bool observation)
+    {
+        if (part.Ids.Count != part.Nodes.Count || part.Nodes.Count == 0)
         {
             throw ElectronErrors.Stale("the window has no document yet");
         }
 
-        // `documentURL` is required by the protocol: a snapshot without one is no document to check an address of, and the page's own
-        // address, which moves apart from its documents, is no stand-in for it.
-        if (snapshot.DocumentUrl == "")
-        {
-            throw ElectronErrors.Stale("the window's document has no address yet");
-        }
-
-        var cssWidth = css.GetProperty("clientWidth").GetDouble();
-        return new RawRead(
+        var tree = ProjectTree.AssembleTree(
+            part.Nodes,
+            part.Ids.Select(
+                    (id, index) => observation && index == 0 ? Windows.RootId : Windows.NodeId(window, generation, id)
+                )
+                .ToList(),
+            []
+        );
+        return new WindowRead(
             window,
-            tree.GetProperty("nodes").Deserialize<List<AXNode>>() ?? [],
-            snapshot.Dom,
-            new WindowGeometry(
-                cssWidth > 0 ? device.GetProperty("clientWidth").GetDouble() / cssWidth : 1,
-                css.GetProperty("pageX").GetDouble(),
-                css.GetProperty("pageY").GetDouble(),
-                cssWidth,
-                css.GetProperty("clientHeight").GetDouble()
-            ),
             generation,
-            snapshot.Title,
-            // The address of the document the snapshot is of: the page's own address and its generation are two writes, so a read that
-            // began between them, or after the main process told of a navigation the renderer has not committed, would have another's.
-            snapshot.DocumentUrl,
-            snapshot.BaseUrl
+            observation && answer.Title != "" ? tree with { Name = Cut(answer.Title, ObservationLimits.Name) } : tree,
+            part.Truncated,
+            window.Page.Url(),
+            new ViewportSize { Width = (int)answer.Viewport.Width, Height = (int)answer.Viewport.Height }
         );
     }
+
+    private static string Cut(string text, int limit) => text.Length <= limit ? text : text[..limit];
 
     /// <summary>
     /// Runs a read that belongs to one document of the window, the one of <paramref name="generation"/>. A navigation under it makes the
@@ -131,97 +233,68 @@ internal static class Locate
             return true;
         });
 
-    /// <summary>
-    /// Projects a read into the snapshot the harness receives; <paramref name="keep"/> holds elements a selector matched, kept where the tree
-    /// leaves them out. Upstream's <c>projectRead</c>.
-    /// </summary>
-    public static EngineSnapshot ProjectRead(
-        RawRead raw,
-        ProjectionMode mode,
-        ProjectionContext context,
-        IReadOnlySet<int>? keep = null
-    )
+    /// <summary>A read as the snapshot the harness receives. Upstream's <c>snapshotOf</c>.</summary>
+    public static EngineSnapshot SnapshotOf(WindowRead read, ReadContext context)
     {
-        var projection = Tree.ProjectTree(
-            raw.Ax,
-            raw.Dom,
-            raw.Geometry,
-            new ProjectionOptions
-            {
-                Mode = mode,
-                Keep = keep,
-                TestIdAttribute = context.TestIdAttribute,
-                IdOf = backendNodeId => Windows.NodeId(raw.Window, raw.Generation, backendNodeId),
-                RootId = Windows.RootId,
-                // A link reads as the page resolves it: against its <base href> when it has one.
-                BaseUrl = raw.BaseUrl ?? raw.Url,
-                Title = raw.Title == "" ? null : raw.Title,
-            }
-        );
-        var active = context.Open.ToList().IndexOf(raw.Window);
-        return new EngineSnapshot(
-            projection.Root,
-            new ViewportSize { Width = (int)raw.Geometry.Width, Height = (int)raw.Geometry.Height }
-        )
+        ArgumentNullException.ThrowIfNull(read);
+        ArgumentNullException.ThrowIfNull(context);
+        var active = context.Open.ToList().IndexOf(read.Window);
+        return new EngineSnapshot(read.Root, read.Viewport)
         {
-            Location = raw.Url,
-            Truncated = projection.Truncated,
+            Location = read.Url,
+            Truncated = read.Truncated,
             Tabs = context.Open.Count > 1 && active >= 0 ? new EngineTabs(context.Open.Count, active) : null,
         };
     }
 
     /// <summary>
-    /// Finds the nodes a locator expression matches in one read. The selectors the expression holds are queried first, over the page's own
-    /// DOM; the elements they match stay in the tree even where Chromium's tree leaves them out. Upstream's <c>locateIn</c>.
+    /// Resolves a locator expression in a window: every element read once, every selector of the expression queried in the same pass, and
+    /// the resolver answering over that tree. <c>Screen</c> is the observation it resolved on, for the trace, when
+    /// <paramref name="withScreen"/> asked for it. Upstream's <c>locateIn</c>.
     /// </summary>
-    public static async Task<IReadOnlyList<SemanticNode>> LocateInAsync(
+    public static async Task<Located> LocateInAsync(
         DevTools devtools,
-        RawRead raw,
+        AppWindow window,
         LocatorExpression expression,
-        ProjectionContext context
+        ReadContext context,
+        bool withScreen = false
     )
     {
         ArgumentNullException.ThrowIfNull(devtools);
-        ArgumentNullException.ThrowIfNull(raw);
+        ArgumentNullException.ThrowIfNull(window);
         ArgumentNullException.ThrowIfNull(expression);
-        var window = raw.Window;
-        var selected = new Dictionary<string, IReadOnlySet<int>>(StringComparer.Ordinal);
-        await InDocumentAsync(window, raw.Generation, async () =>
-            {
-                foreach (var selector in ExpressionResolution.ExpressionSelectors(expression))
-                {
-                    selected[selector] = await devtools
-                        .QuerySelectorAllAsync(window.Page, selector)
-                        .ConfigureAwait(false);
-                }
-            })
+        ArgumentNullException.ThrowIfNull(context);
+        var located = await ReadAllAsync(
+                devtools,
+                window,
+                context,
+                ExpressionResolution.ExpressionSelectors(expression).ToList(),
+                withScreen
+            )
             .ConfigureAwait(false);
-        var keep = selected.Values.SelectMany(static ids => ids).ToHashSet();
-        var root = ProjectRead(raw, ProjectionMode.Node, context, keep).Root;
-        // The hook answers in document order, as `querySelectorAll` does; `aria-owns` can put the tree in another one.
-        var domOrder = keep.ToDictionary(
-            backendNodeId => Windows.NodeId(window, raw.Generation, backendNodeId),
-            backendNodeId => raw.Dom.Element(backendNodeId)?.Index ?? int.MaxValue,
-            StringComparer.Ordinal
-        );
-        int Position(SemanticNode node) => domOrder.GetValueOrDefault(node.Ref.Id, int.MaxValue);
-        return ExpressionResolution.ResolveExpression(
+        var nodes = ExpressionResolution.ResolveExpression(
             expression,
-            [root],
+            [located.Read.Root],
             new ResolveExpressionOptions
             {
                 // The tree carries every element's text, so a text query reads it alone, as web() does.
                 TextQuery = TextQuery.Text,
+                OffTree = node => located.AriaHidden.Contains(node.Ref.Id),
+                // In the tree's order, which a role query answers in too, so `nth()` picks the same element in both.
                 Selector = (selector, candidates) =>
-                {
-                    var ids = selected.TryGetValue(selector, out var found)
-                        ? found
-                            .Select(backendNodeId => Windows.NodeId(window, raw.Generation, backendNodeId))
-                            .ToHashSet(StringComparer.Ordinal)
-                        : [];
-                    return candidates.Where(node => ids.Contains(node.Ref.Id)).OrderBy(Position).ToList();
-                },
+                    located.Selected.TryGetValue(selector, out var matched)
+                        ? candidates.Where(node => matched.Contains(node.Ref.Id)).ToList()
+                        : [],
             }
         );
+        // A read cut at its node cap can leave a match out, so neither no match nor the last of several is what the window holds: the locator reads again until its deadline.
+        if (located.Read.Truncated)
+        {
+            throw ElectronErrors.Stale(
+                $"the window was read only in part (more than {MaxLocateNodes} elements), so its matches may not be all of them"
+            );
+        }
+
+        return new Located(nodes, located.Screen);
     }
 }

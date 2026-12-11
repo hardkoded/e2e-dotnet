@@ -5,7 +5,7 @@ description: "Reference for ElectronEngine, the experimental engine for Electron
 
 import { Aside } from '@astrojs/starlight/components';
 
-`ElectronEngine` is the engine for Electron apps. It starts the app, reads each window's accessibility tree, and drives it with trusted input. It contributes the `Electron` fixture. `Agent`, `App`, `Screen`, and `Expect` work as they do everywhere; this page covers what is specific to an Electron target. This page ports upstream's `docs/reference/electron.mdx`. For setup and a first test, see [Electron](/get-started/electron/).
+`ElectronEngine` is the engine for Electron apps. It starts the app, reads each window's page the way the web engine reads one, and drives it with trusted input. It contributes the `Electron` fixture. `Agent`, `App`, `Screen`, and `Expect` work as they do everywhere; this page covers what is specific to an Electron target. This page ports upstream's `docs/reference/electron.mdx`. For setup and a first test, see [Electron](/get-started/electron/).
 
 <Aside type="caution">
 **Electron support is experimental.** The `ElectronOptions`, the `Electron` fixture, and how the engine behaves can change in any release, including a patch, until it's stable. Pin the `E2E.Electron` package to an exact version in your project file, with no floating version, and read the [release notes](https://github.com/hardkoded/e2e-dotnet/releases) before you upgrade.
@@ -173,7 +173,7 @@ Neither layer can set `ELECTRON_RUN_AS_NODE` or `NODE_OPTIONS`.
 
 | Contract member | On Electron |
 | --- | --- |
-| `Observe` | A window's accessibility tree: the active window's, or the one the call names. Nothing is observed in a window that shows a `file:` page outside the app's directory; see [Security](#security). |
+| `Observe` | A window's page, with the roles and names `Web` reads: the active window's, or the one the call names. Nothing is observed in a window that shows a `file:` page outside the app's directory; see [Security](#security). |
 | `Perform` | `TapAsync`, `DoubleTapAsync`, multi tap, `SecondaryTapAsync`, `LongPressAsync`, `FillAsync`, `ClearAsync`, `PressAsync`, `CheckAsync`, `UncheckAsync`, `FocusAsync`, `BlurAsync`, `HoverAsync`, scroll into view, `SelectOptionAsync`, `SetInputFilesAsync` with paths or in-memory files, `DragToAsync`, and swipe, with tap modifiers. Scroll to an edge is `UNSUPPORTED_CAPABILITY`. `PressAsync` takes the named keys and the characters of a US keyboard; any other character is `UNSUPPORTED_CAPABILITY`. |
 | Perform at a point | Tap, double tap, secondary tap, long press, hover, drag, swipe, and swipe to, at a point of the window. |
 | `Keyboard` | `TypeAsync` and `PressAsync` into whatever has focus in a window: the active one, or the one the call names. |
@@ -442,7 +442,7 @@ Locator Locator(string selector);
 await Electron.Locator(".toolbar [data-action=\"export\"]").TapAsync();
 ```
 
-- The selector matches in the active window: in its document and in each open shadow root, one root at a time. It never enters a frame.
+- The selector matches in the active window: in its document and in each shadow root, one root at a time: an open one, or a closed one a script attached. It never enters a frame.
 - Use it for an element no role, label, text, or test id names.
 
 | Throws | When |
@@ -593,8 +593,8 @@ These hold on an Electron target and differ from a web target.
 
 | Area | On Electron |
 | --- | --- |
-| Finding elements | An element inside an `inert` subtree, such as the page behind a modal, has no role or label: `GetByRole` and `GetByLabel` don't find it. `GetByText`, `GetByTestId`, and [`Electron.Locator()`](#locator) do, and input to it, such as `TapAsync()` or `FillAsync()`, fails with `it is inert`. |
-| `aria-owns` | An element `aria-owns` names reads under its owner, so query results, `Or()`, and `First()` order it there, not in document order. |
+| Finding elements | Every query finds an element inside an `inert` subtree, such as the page behind a modal. Input to it, such as `TapAsync()` or `FillAsync()`, fails with `it is inert`. |
+| Large windows | A locator fails in a window with more than 50,000 elements. |
 | Parallel workers | Each test gets its own user-data directory, so tests run in parallel. If your app overrides `app.setPath('userData', ...)`, run one worker. |
 | Clipboard | The app uses your OS clipboard, so a test's copy overwrites yours. Run one worker for clipboard tests. |
 | Theme and locale | `prefers-color-scheme` follows `nativeTheme` and the OS. Chromium UI strings follow the OS locale; add `--lang=en-US` to `app.launchArguments` to pin English. |
@@ -622,7 +622,7 @@ See [COMPATIBILITY.md](/compatibility/) for the full list.
 ## Security
 
 - **Isolated environment:** the app gets only the variables under [Environment](#environment). Pass anything your app needs with [`Env`](#env).
-- **Password fields:** password values can't be read and are painted black in screenshots, below the window's edge too in a `FullPage` one. If a password field sits inside a closed shadow root where masks can't reach, screenshots of that window are withheld with `POLICY_DENIED`.
+- **Password fields:** password values can't be read and are painted black in screenshots, below the window's edge too in a `FullPage` one. If a password field sits inside a closed shadow root where masks can't reach, screenshots of that window are withheld with `POLICY_DENIED`. A page script that replaces a built-in the reader calls, such as `Element.prototype.matches`, can hide a password field from e2e, which then reads its value as a plain field's. See [where redaction stops](/reference/security/#redaction).
 - **Local file boundary:** if a window navigates to a `file:` path outside your app's directory, the agent gets no observation, screenshots and video frames of it are refused, and the engine lists it as a screen with an empty title. The app's directory is what the main process reports, else `app.appPath`, else the directory or `.asar` archive of the first local page the app showed. When `app.appPath` names a main script, it is the script's package inside the project. When none is known, every `file:` page is outside.
 - **Inspector port:** window automation runs over a private pipe, while the main process listens on an unauthenticated loopback port for [`EvaluateAsync`](#evaluateasync) during each test.
 - **Secrets:** `EvaluateAsync` and a window's `EvaluateAsync` refuse an argument that is or holds a secret with `POLICY_DENIED`, and so does every `Keyboard` method given a `Secret`. `LaunchAsync` takes only strings, so a `Secret` cannot reach its arguments or variables. Fill a secret into a field with a locator's `FillAsync()`.

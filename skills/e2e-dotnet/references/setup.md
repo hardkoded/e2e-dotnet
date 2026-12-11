@@ -370,7 +370,7 @@ Full reference: docs/get-started/macos.mdx.
 ## Electron targets
 
 Electron apps are driven by `ElectronEngine` in the `E2E.Electron` project,
-through the app's DevTools pipe and Chromium's accessibility tree. Install
+through the app's DevTools pipe and the in-page reader the web engine uses. Install
 `E2E.Electron.NUnit`, `E2E.Electron.XUnit.V3`, or `E2E.Electron.TUnit`, declare
 the app as `"targets": [{ "platform": "electron", "app": { "appPath": "." } }]`
 (`appPath` is the app's directory or main script; a packaged app has none, and
