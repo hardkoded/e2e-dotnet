@@ -371,7 +371,15 @@ public sealed class LifecycleTests
     [Fact]
     public async Task Boots_and_starts_the_runner_without_opening_the_app_whether_one_is_pinned_none_is_or_the_suite_installs_the_build()
     {
-        string[] warmOnly = ["devices.list", "devices.list", "devices.boot", "command.prepare"];
+        string[] warmOnly =
+        [
+            "devices.list",
+            "devices.list",
+            "devices.boot",
+            "sessions.close",
+            "devices.boot",
+            "command.prepare",
+        ];
         (Func<MobileApp, MobileApp> App, bool Pinned)[] cases =
         [
             (app => app, true),
@@ -382,7 +390,11 @@ public sealed class LifecycleTests
         foreach (var (app, pinned) in cases)
         {
             var h = Harness.Create(options => options with { Device = "iPhone 16e" }, pinned: pinned, app: app);
-            h.Fake.Respond(DeviceMethods.DevicesList, _ => Inventory(("ios", "U-16E", "iPhone 16e", true)));
+            h.Fake.Respond(DeviceMethods.DevicesBoot, args =>
+                args?["device"]?.GetValue<string>() == "iPhone 16e"
+                    ? new JsonObject { ["id"] = "U-16E", ["device"] = "iPhone 16e" }
+                    : new JsonObject()
+            );
             var lines = new List<string>();
             await h.Engine.PrepareAsync(h.PrepareInfo(1, log: lines.Add), CancellationToken.None);
             Assert.Equal(warmOnly, h.Fake.Methods());
