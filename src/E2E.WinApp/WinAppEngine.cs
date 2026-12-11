@@ -173,7 +173,7 @@ public static class WinAppEngine
                         nodeRef.Id == UiaProjection.RootId ? new SemanticNode(nodeRef) : current.Resolve(nodeRef).Node;
                     return current.PerformAsync(node, action, context, context.Signal);
                 },
-                Actions = [.. WindowActions.NodeActionKinds],
+                Actions = [.. WindowActions.ActionKindsOf(engine.Options)],
                 Keyboard = new EngineKeyboardSpec
                 {
                     Type = (text, replace, context) =>

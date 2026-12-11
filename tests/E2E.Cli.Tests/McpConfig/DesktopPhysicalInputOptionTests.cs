@@ -55,17 +55,15 @@ public sealed class DesktopPhysicalInputOptionTests : IDisposable
     }
 
     [Fact]
-    public void Refuses_a_true_physicalInput_of_the_windows_desktop_engine()
+    public void Takes_physicalInput_of_the_windows_desktop_engine_as_a_boolean()
     {
-        var error = Assert.Throws<ConfigurationException>(() =>
-            Mcp.Config.LoadEngineConfig(
-                _dir,
-                null,
-                new EngineSession(Desktop("""{ "platform": "windows", "physicalInput": true }"""), null)
-            )
+        var engine = Desktop("""{ "platform": "windows", "physicalInput": true }""");
+        Mcp.Config.LoadEngineConfig(_dir, null, new EngineSession(engine, null));
+        Assert.True(Mcp.Config.WindowsPhysicalInputOf(engine));
+        Assert.False(
+            Mcp.Config.WindowsPhysicalInputOf(Desktop("""{ "platform": "windows", "physicalInput": false }"""))
         );
-        Assert.Equal("INVALID_ARGUMENT", error.Code);
-        Assert.Null(Mcp.Config.DesktopOptionsOf(Desktop("""{ "platform": "windows", "physicalInput": false }""")));
+        Assert.False(Mcp.Config.WindowsPhysicalInputOf(Desktop("""{ "platform": "macos", "physicalInput": true }""")));
     }
 
     [Fact]

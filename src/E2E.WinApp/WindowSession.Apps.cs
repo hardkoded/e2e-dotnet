@@ -64,12 +64,17 @@ public sealed partial class WindowSession
             Adopt(attached);
         }
 
-        await CommandAsync(
-                $"open {app}",
-                (driver, token) => driver.ForegroundAsync(attached.MainWindow, token),
-                cancellationToken
-            )
-            .ConfigureAwait(false);
+        // In the background unless physicalInput: otherwise the app takes the keyboard from whoever is at the computer.
+        if (Options.PhysicalInput)
+        {
+            await CommandAsync(
+                    $"open {app}",
+                    (driver, token) => driver.ForegroundAsync(attached.MainWindow, token),
+                    cancellationToken
+                )
+                .ConfigureAwait(false);
+        }
+
         await SettleAsync(cancellationToken).ConfigureAwait(false);
     }
 
@@ -148,24 +153,33 @@ public sealed partial class WindowSession
             )
             .ConfigureAwait(false);
         Adopt(launched);
-        await CommandAsync(
-                "foreground the app",
-                (driver, token) => driver.ForegroundAsync(launched.MainWindow, token),
-                cancellationToken
-            )
-            .ConfigureAwait(false);
+        // In the background unless physicalInput (upstream's `app-process.ts`): otherwise the app takes the keyboard from whoever is at
+        // the computer.
+        if (Options.PhysicalInput)
+        {
+            await CommandAsync(
+                    "foreground the app",
+                    (driver, token) => driver.ForegroundAsync(launched.MainWindow, token),
+                    cancellationToken
+                )
+                .ConfigureAwait(false);
+        }
         await SettleAsync(cancellationToken).ConfigureAwait(false);
     }
 
     private async Task ForegroundAsync(LaunchedApp app, CancellationToken cancellationToken)
     {
         var window = await MainWindowAsync(app, cancellationToken).ConfigureAwait(false);
-        await CommandAsync(
-                $"open {app.Name}",
-                (driver, token) => driver.ForegroundAsync(window, token),
-                cancellationToken
-            )
-            .ConfigureAwait(false);
+        if (Options.PhysicalInput)
+        {
+            await CommandAsync(
+                    $"open {app.Name}",
+                    (driver, token) => driver.ForegroundAsync(window, token),
+                    cancellationToken
+                )
+                .ConfigureAwait(false);
+        }
+
         await SettleAsync(cancellationToken).ConfigureAwait(false);
     }
 

@@ -36,6 +36,12 @@ public sealed record RawElement
 
     public bool IsEnabled { get; init; } = true;
 
+    /// <summary>
+    /// Whether the element's window takes input. Windows gives none to a disabled window, as a window is while a dialog is open over
+    /// it, though the controls in it still read as enabled themselves; <see cref="IsEnabled"/> is false for them then too.
+    /// </summary>
+    public bool TakesInput { get; init; } = true;
+
     public bool IsOffscreen { get; init; }
 
     /// <summary>The element's box on the screen; null when it has no size.</summary>

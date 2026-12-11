@@ -14,6 +14,7 @@ namespace E2E.WinApp;
 /// <item><term>cancellation</term><description>CANCELLED</description></item>
 /// <item><term><see cref="DriverFault.ElementVanished"/></term><description>NODE_STALE (retryable)</description></item>
 /// <item><term><see cref="DriverFault.Offscreen"/>, <see cref="DriverFault.ValueRejected"/>, <see cref="DriverFault.ForegroundLost"/></term><description>NOT_ACTIONABLE</description></item>
+/// <item><term><see cref="DriverFault.NotSupported"/></term><description>UNSUPPORTED_CAPABILITY</description></item>
 /// <item><term><see cref="DriverFault.AppNotFound"/></term><description>INVALID_STATE, naming <c>app.open()</c></description></item>
 /// <item><term><see cref="DriverFault.Launch"/></term><description>ENVIRONMENT_UNAVAILABLE</description></item>
 /// <item><term>anything else</term><description>ENGINE_FAILURE with the text</description></item>
@@ -57,6 +58,7 @@ public static class WinAppErrors
                 retryable: false,
                 cause
             ),
+            DriverFault.NotSupported => WinAppSupport.Unsupported(text),
             DriverFault.AppNotFound => WinAppSupport.InvalidState($"{text}; the app is not running, call app.open()"),
             DriverFault.Launch => WinAppSupport.Unavailable(text, cause),
             _ => WinAppSupport.Failure(text, cause),

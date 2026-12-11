@@ -33,6 +33,12 @@ internal sealed partial class UiAutomationDriver : IWindowDriver
     /// <summary>How often the foreground is read while waiting for it.</summary>
     private static readonly TimeSpan ForegroundPoll = TimeSpan.FromMilliseconds(25);
 
+    /// <summary>How long a focus or activation call made as the app's own thread is waited for. Upstream's <c>INVOKE_WAIT</c>.</summary>
+    private static readonly TimeSpan InvokeWait = TimeSpan.FromMilliseconds(1_500);
+
+    /// <summary>How long an edit control is given to answer a message sent to it. Upstream's <c>IDLE_WAIT_MS</c>.</summary>
+    private const uint IdleWaitMs = 1_000;
+
     /// <summary>Window classes that are never part of the app's UI: the drop shadow Windows paints under a menu or list.</summary>
     private const uint GwOwner = 4;
 
@@ -145,7 +151,14 @@ internal sealed partial class UiAutomationDriver : IWindowDriver
                 // Windows gives no input to a disabled window, as a window is while a dialog is open over it, though the
                 // controls in it still read as enabled themselves (upstream's `takes_input` in `win/window_list.rs`).
                 var takesInput = IsWindowEnabled((IntPtr)windowHandle);
-                var raw = ToRaw(root, children, target, read, selection, isRoot: true, takesInput);
+                // UI Automation nests a window the observed one owns (a dialog) inside it, and that window takes input of its
+                // own: the other windows of the process tell it apart (upstream's per-element `host` in `win/snapshot.rs`).
+                GetWindowThreadProcessId((IntPtr)windowHandle, out var processId);
+                var facts = new WindowFacts(
+                    [.. Windows((int)processId).Where(window => window.Handle != windowHandle)],
+                    PasswordEdits(windowHandle)
+                );
+                var raw = ToRaw(root, children, target, read, selection, isRoot: true, takesInput, facts);
                 Remember(windowHandle, read);
                 return raw;
             },
@@ -190,22 +203,65 @@ internal sealed partial class UiAutomationDriver : IWindowDriver
             cancellationToken
         );
 
+    /// <summary>
+    /// Sets a field's whole text. An edit control that is a window of its own is focused in place and takes the text as its own message
+    /// (<c>WM_SETTEXT</c>), which leaves its window behind and the caret at the start, as upstream's <c>set_text</c> sets a field UI
+    /// Automation's proxies serve; any other field takes it through its Value pattern.
+    /// </summary>
     public Task SetValueAsync(string handle, string text, CancellationToken cancellationToken) =>
         RunAsync(
             async token =>
             {
                 var (element, target) = Lookup(handle);
+                var hwnd = NativeWindowOf(element, target);
+                if (hwnd != IntPtr.Zero && IsEdit(hwnd))
+                {
+                    if ((GetWindowLongPtrW(hwnd, GwlStyle) & EsReadOnly) != 0)
+                    {
+                        throw new WindowDriverException(DriverFault.ValueRejected, "the field is read-only");
+                    }
+
+                    // A key pressed next goes to the field, as after a Value pattern's own focus.
+                    InApp(hwnd, "set the value", static field => SetFocus(field));
+                    if (
+                        SendMessageTimeoutText(hwnd, WmSetText, 0, text, SmtoAbortIfHung, IdleWaitMs, out var taken)
+                            == 0
+                        || taken == 0
+                    )
+                    {
+                        throw new WindowDriverException(DriverFault.Other, "the field did not take the text");
+                    }
+
+                    return true;
+                }
+
                 await _automation.SetValueAsync(target, element, text, token).ConfigureAwait(false);
                 return true;
             },
             cancellationToken
         );
 
+    /// <summary>Whether a window is an edit control: a Win32, Windows Forms, or rich edit box.</summary>
+    private bool IsEdit(IntPtr hwnd) =>
+        (_system.GetWindowClassName((long)hwnd) ?? "").Contains("edit", StringComparison.OrdinalIgnoreCase);
+
     public Task FocusAsync(string handle, CancellationToken cancellationToken) =>
         RunAsync(
             async token =>
             {
                 var (element, target) = Lookup(handle);
+                // UI Automation's focus brings the control's window to the front first, which takes the keyboard from the app the user
+                // has in front: a control that is a window of its own takes its thread's focus in place instead.
+                var hwnd = NativeWindowOf(element, target);
+                if (
+                    hwnd != IntPtr.Zero
+                    && InApp(hwnd, "focus", static window => SetFocus(window))
+                    && Until(() => HoldsFocus(hwnd))
+                )
+                {
+                    return true;
+                }
+
                 await _automation.FocusAsync(target, element, token).ConfigureAwait(false);
                 return true;
             },
@@ -240,26 +296,108 @@ internal sealed partial class UiAutomationDriver : IWindowDriver
         Run(
             () =>
             {
-                IReadOnlyList<KeyAction> actions;
-                try
-                {
-                    actions = verbatim ? KeyStringParser.ParseVerbatim(keys) : KeyStringParser.Parse(keys);
-                }
-                catch (FormatException cause)
-                {
-                    throw new WindowDriverException(
-                        DriverFault.Other,
-                        $"the key string is not valid: {cause.Message}",
-                        cause
-                    );
-                }
-
+                var actions = ParseKeys(keys, verbatim);
                 // WinUI controls are windowless, so posted messages are dropped: input goes through SendInput, to the foreground window.
                 _keyboard.Send(windowHandle, actions, KeyTransport.SendInput);
                 return true;
             },
             cancellationToken
         );
+
+    public Task PostKeysAsync(long windowHandle, string keys, bool verbatim, CancellationToken cancellationToken) =>
+        Run(
+            () =>
+            {
+                var actions = ParseKeys(keys, verbatim);
+                // The control that holds the focus of the window's thread takes the key, as it would from the keyboard; a focus in
+                // another top-level window of the thread is not this window's.
+                var focus = FocusWindowOf((IntPtr)windowHandle);
+                var target =
+                    focus != IntPtr.Zero && _system.GetRootWindow((long)focus) == windowHandle
+                        ? (long)focus
+                        : windowHandle;
+                _keyboard.Send(target, actions, KeyTransport.PostMessage);
+                return true;
+            },
+            cancellationToken
+        );
+
+    public Task SelectAllAsync(string handle, CancellationToken cancellationToken) =>
+        Run(
+            () =>
+            {
+                var (element, target) = Lookup(handle);
+                var hwnd = NativeWindowOf(element, target);
+                if (hwnd == IntPtr.Zero || !IsEdit(hwnd))
+                {
+                    throw new WindowDriverException(DriverFault.NotSupported, "the control has no text to select");
+                }
+
+                if (SendMessageTimeoutW(hwnd, EmSetSel, 0, -1, SmtoAbortIfHung, IdleWaitMs, out _) == 0)
+                {
+                    throw new WindowDriverException(DriverFault.Other, "the field did not answer the selection");
+                }
+
+                return true;
+            },
+            cancellationToken
+        );
+
+    public Task RightClickAsync(string handle, CancellationToken cancellationToken) =>
+        Run(
+            () =>
+            {
+                var (element, target) = Lookup(handle);
+                var hwnd = NativeWindowOf(element, target);
+                if (hwnd == IntPtr.Zero)
+                {
+                    throw new WindowDriverException(
+                        DriverFault.NotSupported,
+                        "the control has no window of its own to ask for its context menu"
+                    );
+                }
+
+                if (element.Width <= 0 || element.Height <= 0)
+                {
+                    throw new WindowDriverException(DriverFault.Offscreen, "the control has no place on screen");
+                }
+
+                // A right click activates the window it lands in, and an app opens its menu from its active window (Windows Forms owns a
+                // context menu by it). The window is made the active one of its app, which leaves it behind the window in front.
+                var window = (IntPtr)_system.GetRootWindow((long)hwnd);
+                if (window != IntPtr.Zero && ActiveWindowOf(window) != window)
+                {
+                    InApp(window, "right click", static active => SetActiveWindow(active));
+                }
+
+                var x = Round(element.X + (element.Width / 2));
+                var y = Round(element.Y + (element.Height / 2));
+                var point = (nint)(((y & 0xFFFF) << 16) | (x & 0xFFFF));
+                if (!PostMessage(hwnd, WmContextMenu, hwnd, point))
+                {
+                    throw new WindowDriverException(
+                        DriverFault.Other,
+                        $"right click: the request could not be posted (error {Marshal.GetLastPInvokeError()})"
+                    );
+                }
+
+                return true;
+            },
+            cancellationToken
+        );
+
+    /// <summary>A key string in the library's grammar, or literal text when <paramref name="verbatim"/>, as the library's key actions.</summary>
+    private static IReadOnlyList<KeyAction> ParseKeys(string keys, bool verbatim)
+    {
+        try
+        {
+            return verbatim ? KeyStringParser.ParseVerbatim(keys) : KeyStringParser.Parse(keys);
+        }
+        catch (FormatException cause)
+        {
+            throw new WindowDriverException(DriverFault.Other, $"the key string is not valid: {cause.Message}", cause);
+        }
+    }
 
     public Task ClickAsync(Point screen, bool doubleClick, bool rightClick, CancellationToken cancellationToken) =>
         Run(
@@ -640,8 +778,9 @@ internal sealed partial class UiAutomationDriver : IWindowDriver
     }
 
     /// <summary>
-    /// One element as the projection reads it, collected under its handle into <paramref name="read"/>. The password flag is not read:
-    /// the library's <c>IsPassword</c> answers true for a plain rich edit, so the projection goes by the framework class instead.
+    /// One element as the projection reads it, collected under its handle into <paramref name="read"/>. The library reads no password
+    /// flag, so a Win32 or Windows Forms edit counts as one by its window's <c>ES_PASSWORD</c> style (<see cref="PasswordEdits"/>); the
+    /// projection goes by the framework class for the rest.
     /// </summary>
     private RawElement ToRaw(
         UiElement element,
@@ -650,9 +789,20 @@ internal sealed partial class UiAutomationDriver : IWindowDriver
         Dictionary<string, (UiElement, UiTarget)> read,
         Dictionary<UiElement, bool> selection,
         bool isRoot,
-        bool takesInput = true
+        bool takesInput = true,
+        WindowFacts? facts = null
     )
     {
+        if (
+            !isRoot
+            && element.Type == "Window"
+            && element.Name is { Length: > 0 }
+            && HostOf(element, facts?.Others) is { } host
+        )
+        {
+            takesInput = IsWindowEnabled((IntPtr)host);
+        }
+
         var handle = HandleOf(element);
         read[handle] = (element, target);
         var nested = children.TryGetValue(element, out var list) ? list : [];
@@ -664,6 +814,7 @@ internal sealed partial class UiAutomationDriver : IWindowDriver
             AutomationId = element.AutomationId,
             ClassName = element.ClassName,
             IsEnabled = element.IsEnabled && takesInput,
+            TakesInput = takesInput,
             IsOffscreen = element.IsOffscreen && !isRoot,
             Bounds =
                 element.Width > 0 && element.Height > 0
@@ -675,14 +826,72 @@ internal sealed partial class UiAutomationDriver : IWindowDriver
             ExpandState = element.ExpandState,
             ScrollDir = element.ScrollDir,
             IsInvokable = element.IsInvokable,
-            IsPassword = null,
+            IsPassword =
+                element.Type == "Edit" && facts is not null && IsPasswordEdit(element, facts.PasswordEdits)
+                    ? true
+                    : null,
             HasMoreChildren = element.HasMoreChildren,
             Children =
             [
-                .. nested.Select(child => ToRaw(child, children, target, read, selection, isRoot: false, takesInput)),
+                .. nested.Select(child =>
+                    ToRaw(child, children, target, read, selection, isRoot: false, takesInput, facts)
+                ),
             ],
         };
     }
+
+    /// <summary>What the walk of one window reads of the windows around it: the other windows of its process, and the boxes of its password edits.</summary>
+    private sealed record WindowFacts(IReadOnlyList<WindowInfo> Others, IReadOnlyList<Rect> PasswordEdits);
+
+    /// <summary>
+    /// The screen boxes of the Win32 and Windows Forms edit controls inside <paramref name="windowHandle"/> that hide their text
+    /// (<c>ES_PASSWORD</c>). UI Automation reads such a control's box from its window, so an edit element with the same box is that control.
+    /// </summary>
+    private List<Rect> PasswordEdits(long windowHandle)
+    {
+        var boxes = new List<Rect>();
+        var pending = new Stack<IntPtr>();
+        pending.Push(GetWindow((IntPtr)windowHandle, GwChild));
+        while (pending.Count > 0)
+        {
+            for (var child = pending.Pop(); child != IntPtr.Zero; child = GetWindow(child, GwHwndNext))
+            {
+                pending.Push(GetWindow(child, GwChild));
+                if (
+                    (GetWindowLongPtrW(child, GwlStyle) & EsPassword) != 0
+                    && (_system.GetWindowClassName((long)child) ?? "").Contains(
+                        "EDIT",
+                        StringComparison.OrdinalIgnoreCase
+                    )
+                    && GetWindowRect(child, out var rect)
+                )
+                {
+                    boxes.Add(new Rect(rect.Left, rect.Top, rect.Right - rect.Left, rect.Bottom - rect.Top));
+                }
+            }
+        }
+
+        return boxes;
+    }
+
+    private static bool IsPasswordEdit(UiElement element, IReadOnlyList<Rect> boxes) =>
+        boxes.Any(box =>
+            Math.Abs(box.X - element.X) <= 1
+            && Math.Abs(box.Y - element.Y) <= 1
+            && Math.Abs(box.Width - element.Width) <= 1
+            && Math.Abs(box.Height - element.Height) <= 1
+        );
+
+    /// <summary>
+    /// The top-level window of the process a nested window element stands for: the one of its title, nearest its box. Null when none
+    /// is, and the element keeps the input state of the window it sits in.
+    /// </summary>
+    private static long? HostOf(UiElement element, IReadOnlyList<WindowInfo>? others) =>
+        others
+            ?.Where(window => string.Equals(window.Title, element.Name, StringComparison.Ordinal))
+            .OrderBy(window => Math.Abs(window.Bounds.X - element.X) + Math.Abs(window.Bounds.Y - element.Y))
+            .Select(window => (long?)window.Handle)
+            .FirstOrDefault();
 
     /// <summary>The element's selector slug, which the library computes from its runtime id or unique automation id; an element without one gets a key of this driver's.</summary>
     /// <summary>
@@ -859,6 +1068,161 @@ internal sealed partial class UiAutomationDriver : IWindowDriver
         return dpi > 0 ? dpi / 96.0 : 1;
     }
 
+    /// <summary>
+    /// The window a control is, when it is one of its own (a Win32 or Windows Forms control), else zero: a WinUI or WPF control draws inside
+    /// its top-level window. Upstream's <c>Element::native_window</c> (<c>win/uia.rs</c>) reads UI Automation's native window handle, which the
+    /// library does not expose; UI Automation reads such a control's box from its window, so the visible child window of the same box is
+    /// that control, the innermost when a container shares it.
+    /// </summary>
+    private static IntPtr NativeWindowOf(UiElement element, UiTarget target)
+    {
+        var top = (IntPtr)(long)target.WindowHandle;
+        if (top == IntPtr.Zero || element.Width <= 0 || element.Height <= 0)
+        {
+            return IntPtr.Zero;
+        }
+
+        var found = IntPtr.Zero;
+        var pending = new Stack<IntPtr>();
+        pending.Push(GetWindow(top, GwChild));
+        while (pending.Count > 0)
+        {
+            for (var child = pending.Pop(); child != IntPtr.Zero; child = GetWindow(child, GwHwndNext))
+            {
+                if (!IsWindowVisible(child))
+                {
+                    continue;
+                }
+
+                if (
+                    GetWindowRect(child, out var rect)
+                    && Math.Abs(rect.Left - element.X) <= 1
+                    && Math.Abs(rect.Top - element.Y) <= 1
+                    && Math.Abs(rect.Right - rect.Left - element.Width) <= 1
+                    && Math.Abs(rect.Bottom - rect.Top - element.Height) <= 1
+                )
+                {
+                    // A child of a match with the same box is the control; a container around it is not.
+                    found = child;
+                }
+
+                pending.Push(GetWindow(child, GwChild));
+            }
+        }
+
+        return found;
+    }
+
+    /// <summary>
+    /// Runs a focus or activation call (<c>SetFocus</c>, <c>SetActiveWindow</c>) on a window of another app as that app's own thread would,
+    /// without making its window the foreground one: a thread of its own shares the app's input state for the call (<c>AttachThreadInput</c>),
+    /// so the window becomes the active one of its app, and the foreground window and the keyboard stay where they were. The call waits
+    /// for the app, so it is not made for an app Windows reads as hung, and is waited for no longer than <see cref="InvokeWait"/>. False when
+    /// the app's input state cannot be shared (an app that runs as administrator refuses it), and nothing was sent. Upstream's <c>in_app</c>.
+    /// </summary>
+    private static bool InApp(IntPtr hwnd, string what, Action<IntPtr> call)
+    {
+        var theirs = GetWindowThreadProcessId(hwnd, out _);
+        if (theirs == 0)
+        {
+            return false;
+        }
+
+        if (IsHungAppWindow(hwnd))
+        {
+            throw new WindowDriverException(DriverFault.Other, $"{what}: the app is not responding");
+        }
+
+        var attached = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                // A thread needs a message queue to share input state; peeking at it makes one.
+                PeekMessageW(out _, IntPtr.Zero, 0, 0, PmNoRemove);
+                var ours = GetCurrentThreadId();
+                if (!AttachThreadInput(ours, theirs, true))
+                {
+                    attached.TrySetResult(false);
+                    return;
+                }
+
+                try
+                {
+                    call(hwnd);
+                }
+                finally
+                {
+                    AttachThreadInput(ours, theirs, false);
+                }
+
+                attached.TrySetResult(true);
+            }
+            catch (Exception cause)
+            {
+                attached.TrySetException(cause);
+            }
+        })
+        {
+            IsBackground = true,
+            Name = "E2E.WinApp in-app focus",
+        };
+        thread.Start();
+        if (!attached.Task.Wait(InvokeWait))
+        {
+            // The call may yet reach the app: the helper thread stays attached until the app answers.
+            throw new WindowDriverException(
+                DriverFault.Other,
+                $"{what}: the app did not answer the focus change in time"
+            );
+        }
+
+        return attached.Task.GetAwaiter().GetResult();
+    }
+
+    /// <summary>
+    /// Whether a control that is a window of its own holds its app's keyboard focus: its thread's focus is that window or one inside it (an
+    /// editable combo box's field), which Windows keeps while the app is in the background. Upstream's <c>holds_focus</c>.
+    /// </summary>
+    private static bool HoldsFocus(IntPtr hwnd)
+    {
+        var focus = FocusWindowOf(hwnd);
+        return focus != IntPtr.Zero && (focus == hwnd || IsChild(hwnd, focus));
+    }
+
+    /// <summary>The active window of the thread that owns <paramref name="window"/>: the one its app opens a menu from. Upstream's <c>window_list::active_window</c>.</summary>
+    private static IntPtr ActiveWindowOf(IntPtr window) => ThreadInfoOf(window) is { } info ? info.Active : IntPtr.Zero;
+
+    /// <summary>
+    /// The control of the thread that owns <paramref name="window"/> that holds its keyboard focus, which Windows keeps while its app is in the
+    /// background. Upstream's <c>window_list::focus_window</c>.
+    /// </summary>
+    private static IntPtr FocusWindowOf(IntPtr window) => ThreadInfoOf(window) is { } info ? info.Focus : IntPtr.Zero;
+
+    private static GuiThreadInfo? ThreadInfoOf(IntPtr window)
+    {
+        var thread = GetWindowThreadProcessId(window, out _);
+        var info = new GuiThreadInfo { Size = (uint)Marshal.SizeOf<GuiThreadInfo>() };
+        return thread != 0 && GetGUIThreadInfo(thread, ref info) ? info : null;
+    }
+
+    /// <summary>Waits up to <see cref="ForegroundGrace"/> for a condition, since the app answers a focus change in its own time. Upstream's <c>until</c>.</summary>
+    private static bool Until(Func<bool> condition)
+    {
+        var deadline = Environment.TickCount64 + (long)ForegroundGrace.TotalMilliseconds;
+        while (!condition())
+        {
+            if (Environment.TickCount64 >= deadline)
+            {
+                return false;
+            }
+
+            Thread.Sleep(ForegroundPoll);
+        }
+
+        return true;
+    }
+
     /// <summary>Waits up to <see cref="ForegroundGrace"/> for the foreground to be this window, since the change lags the request.</summary>
     private static bool AwaitForeground(IntPtr hwnd)
     {
@@ -902,6 +1266,94 @@ internal sealed partial class UiAutomationDriver : IWindowDriver
     }
 
     private const uint WmClose = 0x0010;
+    private const uint WmContextMenu = 0x007B;
+    private const uint EmSetSel = 0x00B1;
+    private const uint WmSetText = 0x000C;
+    private const nint EsReadOnly = 0x0800;
+    private const uint SmtoAbortIfHung = 0x0002;
+    private const uint PmNoRemove = 0x0000;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativeMessage
+    {
+        public IntPtr Window;
+        public uint Message;
+        public nuint WParam;
+        public nint LParam;
+        public uint Time;
+        public int X;
+        public int Y;
+        public uint Private;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct GuiThreadInfo
+    {
+        public uint Size;
+        public uint Flags;
+        public IntPtr Active;
+        public IntPtr Focus;
+        public IntPtr Capture;
+        public IntPtr MenuOwner;
+        public IntPtr MoveSize;
+        public IntPtr Caret;
+        public NativeRect CaretRect;
+    }
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool PeekMessageW(
+        out NativeMessage message,
+        IntPtr hwnd,
+        uint filterMin,
+        uint filterMax,
+        uint remove
+    );
+
+    [LibraryImport("user32.dll")]
+    private static partial IntPtr SetFocus(IntPtr hwnd);
+
+    [LibraryImport("user32.dll")]
+    private static partial IntPtr SetActiveWindow(IntPtr hwnd);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool IsHungAppWindow(IntPtr hwnd);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool IsChild(IntPtr parent, IntPtr hwnd);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool IsWindow(IntPtr hwnd);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GetGUIThreadInfo(uint thread, ref GuiThreadInfo info);
+
+    [LibraryImport("user32.dll", EntryPoint = "SendMessageTimeoutW", StringMarshalling = StringMarshalling.Utf16)]
+    private static partial nint SendMessageTimeoutText(
+        IntPtr hwnd,
+        uint message,
+        nuint wParam,
+        string lParam,
+        uint flags,
+        uint timeout,
+        out nuint result
+    );
+
+    [LibraryImport("user32.dll")]
+    private static partial nint SendMessageTimeoutW(
+        IntPtr hwnd,
+        uint message,
+        nuint wParam,
+        nint lParam,
+        uint flags,
+        uint timeout,
+        out nuint result
+    );
+
     private const int SwRestore = 9;
     private const int SwMinimize = 6;
     private const int SwMaximize = 3;
@@ -916,6 +1368,31 @@ internal sealed partial class UiAutomationDriver : IWindowDriver
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool IsWindowEnabled(IntPtr hwnd);
+
+    private const uint GwHwndNext = 2;
+    private const uint GwChild = 5;
+    private const int GwlStyle = -16;
+    private const nint EsPassword = 0x0020;
+
+    [LibraryImport("user32.dll")]
+    private static partial IntPtr GetWindow(IntPtr hwnd, uint command);
+
+    [LibraryImport("user32.dll")]
+    private static partial nint GetWindowLongPtrW(IntPtr hwnd, int index);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativeRect
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
+
+    // The library's window box is the top-level window's frame; a child control's box is its own window rectangle.
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GetWindowRect(IntPtr hwnd, out NativeRect rect);
 
     [LibraryImport("user32.dll")]
     private static partial uint GetDpiForWindow(IntPtr hwnd);
@@ -934,9 +1411,6 @@ internal sealed partial class UiAutomationDriver : IWindowDriver
 
     [LibraryImport("user32.dll")]
     private static partial IntPtr GetForegroundWindow();
-
-    [LibraryImport("user32.dll")]
-    private static partial IntPtr GetWindow(IntPtr hwnd, uint command);
 
     [LibraryImport("user32.dll")]
     private static partial uint GetWindowThreadProcessId(IntPtr hwnd, out uint processId);

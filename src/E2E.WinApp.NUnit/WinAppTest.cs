@@ -19,6 +19,10 @@ public abstract class WinAppTest : E2ETest
 {
     private WinAppEngineAdapter? _engine;
 
+    // The fixture reads AgentTools before it creates the engine (it checks the agents' tools before any app starts), so the
+    // tools bind to the adapter that CreateEngine hands out next.
+    private WinAppEngineAdapter? _next;
+
     /// <summary>The app's process name: <c>targets[0].app.bundleId</c>. Null when the target names the executable alone.</summary>
     protected virtual string? AppId => WinAppHost.AppId(Config);
 
@@ -38,11 +42,17 @@ public abstract class WinAppTest : E2ETest
     protected virtual WinAppOptions CreateWinAppOptions() => WinAppHost.Options(Config, AppId, AppPath);
 
     /// <summary>A <see cref="WinAppEngineAdapter"/> over the app the target names.</summary>
-    protected override IEngine CreateEngine() => _engine = new WinAppEngineAdapter(CreateWinAppOptions());
+    protected override IEngine CreateEngine()
+    {
+        _engine = NextEngine;
+        _next = null;
+        return _engine;
+    }
 
     /// <summary>The agent can open another app and answer a dialog.</summary>
-    protected override IReadOnlyDictionary<string, AgentTool>? AgentTools =>
-        WinAppTools.Create(_engine ?? throw new InvalidOperationException("The engine starts with the test session."));
+    protected override IReadOnlyDictionary<string, AgentTool>? AgentTools => WinAppTools.Create(NextEngine);
+
+    private WinAppEngineAdapter NextEngine => _next ??= new WinAppEngineAdapter(CreateWinAppOptions());
 
     /// <summary>A desktop app is slower than a browser: each action waits for the window to settle, and the model sees a new tree after it.</summary>
     protected override TimeSpan StepTimeout => TimeSpan.FromSeconds(90);

@@ -5288,6 +5288,24 @@
       "baselinedAt": "2026-12-10T16:13:48.1241671+00:00"
     },
     {
+      "hash": "e9a105df0931f7ab",
+      "ruleId": "SW001",
+      "filePath": "apps/DesktopTestbed.Windows.E2ETests/TestsWindows/SignIn/SignInFormOnWindowsTests.cs",
+      "lineNumber": 72,
+      "codeSnippet": "Ignore(\n        \"The WinApp engine brings the window forward for every key and has no background mode or physicalInput option (issue #3260).\"\n    )",
+      "message": "Test method 'Refuses_Control_A_with_the_app_in_the_background_and_sends_nothing' is disabled: The WinApp engine brings the window forward for every key and has no background mode or physicalInput option (issue #3260).",
+      "baselinedAt": "2026-12-10T20:17:28.7811503+00:00"
+    },
+    {
+      "hash": "b79298da9f15d41b",
+      "ruleId": "SW003",
+      "filePath": "apps/DesktopTestbed/app/windows/SignInForm.cs",
+      "lineNumber": 28,
+      "codeSnippet": "catch (EntryPointNotFoundException) { }",
+      "message": "Empty catch block swallows exceptions without handling",
+      "baselinedAt": "2026-12-10T20:17:28.7811878+00:00"
+    },
+    {
       "hash": "5cf5775041c38ab4",
       "ruleId": "SW003",
       "filePath": "src/E2E.WinApp/WindowSession.cs",
