@@ -302,12 +302,10 @@ public sealed class Browser
         var fixture = Fixture();
         var within = options?.Within;
         return fixture.Locator(
-            new LocatorExpression
-            {
-                Kind = "selector",
-                Selector = chosen,
-                Parent = within is null ? null : fixture.ExpressionOf("context.locator({ within })", within),
-            }
+            WebLocators.SelectorNode(
+                chosen,
+                within is null ? null : fixture.ExpressionOf("context.locator({ within })", within)
+            )
         );
     }
 
@@ -1541,10 +1539,7 @@ public sealed class FrameScreen : Screen
     /// <summary>Creates a web-only CSS or XPath locator inside this frame.</summary>
     /// <exception cref="TestException"><c>INVALID_LOCATOR</c>: <paramref name="selector"/> is empty.</exception>
     public Locator Locator(string selector) =>
-        new(
-            this,
-            Scope(_frames)(new LocatorExpression { Kind = "selector", Selector = RequireSelector("locator", selector) })
-        );
+        new(this, Scope(_frames)(WebLocators.SelectorNode(RequireSelector("locator", selector))));
 
     /// <summary>Creates a screen query scope inside an iframe nested in this frame.</summary>
     /// <exception cref="TestException"><c>INVALID_LOCATOR</c>: <paramref name="selector"/> is empty.</exception>
@@ -1560,12 +1555,7 @@ public sealed class FrameScreen : Screen
         {
             for (var i = frames.Count - 1; i >= 0; i--)
             {
-                expression = new LocatorExpression
-                {
-                    Kind = "frame",
-                    Selector = frames[i],
-                    Source = expression,
-                };
+                expression = WebLocators.FrameNode(frames[i], expression);
             }
 
             return expression;

@@ -13,27 +13,14 @@ public sealed class FrameSelectorsTests
 {
     private static readonly LocatorExpression Textbox = new() { Kind = "role", Role = "textbox" };
 
-    private static LocatorExpression InFrame(string selector) =>
-        new()
-        {
-            Kind = "frame",
-            Selector = selector,
-            Source = Textbox,
-        };
+    private static LocatorExpression InFrame(string selector) => WebLocators.FrameNode(selector, Textbox);
 
     [Fact]
     public void Lists_the_frames_along_an_expression_outermost_first()
     {
         Assert.Equal(
             ["#outer", "#inner"],
-            WebLocators.FrameSelectors(
-                new LocatorExpression
-                {
-                    Kind = "frame",
-                    Selector = "#outer",
-                    Source = InFrame("#inner"),
-                }
-            )
+            WebLocators.FrameSelectors(WebLocators.FrameNode("#outer", InFrame("#inner")))
         );
         Assert.Equal(
             ["#left"],

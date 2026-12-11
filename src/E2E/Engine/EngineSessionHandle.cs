@@ -201,6 +201,15 @@ public sealed record EngineSessionHandle
     /// <summary>Screenshots and videos.</summary>
     public EngineArtifacts? Artifacts { get; init; }
 
+    /// <summary>
+    /// Platform-specific test APIs (<c>Context</c>, <c>Metadata</c>, <c>Screen</c>, <c>Aliases</c>) and agent tools (<c>AgentTools</c>), built
+    /// over this handle for an attempt's fixtures. Core may call it more than once, within an attempt and across the attempts a reused handle
+    /// serves, so it keeps no state of its own: state that must outlive one call lives on the handle. The <see cref="EngineStepFactory"/> is bound
+    /// to that call's step recorder and budgets. The <see cref="Screen"/> is the focused screen, whichever it is when a call runs, as the
+    /// context's members act on: build a locator over it with <see cref="EngineExtend.CustomLocator"/>.
+    /// </summary>
+    public Func<EngineStepFactory, Screen, EngineExtension>? Extend { get; init; }
+
     /// <summary>Releases what the handle holds. Required: a handle without it can never be closed. Upstream's <c>dispose</c>.</summary>
     public Func<EngineDisposeOptions, Task>? Dispose { get; init; }
 }

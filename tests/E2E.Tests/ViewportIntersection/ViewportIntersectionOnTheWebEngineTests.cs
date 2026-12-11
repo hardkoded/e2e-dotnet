@@ -64,15 +64,8 @@ public sealed class ViewportIntersectionOnTheWebEngineTests : IAsyncLifetime
     // The one element `selector` names, inside `frame` when given.
     private async Task<SemanticNode> LocateAsync(string selector, string? frame = null)
     {
-        var source = new LocatorExpression { Kind = "selector", Selector = selector };
-        var expression = frame is null
-            ? source
-            : new LocatorExpression
-            {
-                Kind = "frame",
-                Selector = frame,
-                Source = source,
-            };
+        var source = WebLocators.SelectorNode(selector);
+        var expression = frame is null ? source : WebLocators.FrameNode(frame, source);
         return Assert.Single(
             await _session.LocateAsync(expression, TimeSpan.FromSeconds(5), Operation, CancellationToken.None)
         );

@@ -86,6 +86,80 @@ internal sealed record ProjectedLocator
 /// </summary>
 internal static class WebLocators
 {
+    // The web engine's own locator nodes (a "custom" expression): "selector", a CSS or XPath selector chained from each match of its scope,
+    // and "frame", its source resolved inside the one iframe the selector matches.
+
+    /// <summary>A <c>selector</c> node: the platform's CSS or XPath, within <paramref name="scope"/> when given. Upstream's <c>selectorNode</c>.</summary>
+    public static LocatorExpression SelectorNode(string selector, LocatorExpression? scope = null) =>
+        new()
+        {
+            Kind = "custom",
+            Type = "selector",
+            CustomValue = selector,
+            Parent = scope,
+        };
+
+    /// <summary>A <c>frame</c> node: <paramref name="source"/> inside the iframe <paramref name="selector"/> matches. Upstream's <c>frameNode</c>.</summary>
+    public static LocatorExpression FrameNode(string selector, LocatorExpression source) =>
+        new()
+        {
+            Kind = "custom",
+            Type = "frame",
+            CustomValue = selector,
+            Source = source,
+        };
+
+    /// <summary>
+    /// The selector of a custom node this engine defines, and what it wraps. A type it does not define, a value that is no selector, or a
+    /// frame with no query inside it or a scope around it is refused, since core passes the node through unread. Upstream's <c>webNode</c>.
+    /// </summary>
+    public static (string Type, string Selector) WebNode(LocatorExpression expression)
+    {
+        var type = expression.Type;
+        if (type is not ("selector" or "frame"))
+        {
+            throw new EngineException(
+                "UNSUPPORTED_CAPABILITY",
+                $"the web engine has no locator node of type {System.Text.Json.JsonSerializer.Serialize(type)}",
+                retryable: false
+            );
+        }
+
+        if (expression.CustomValue?.AsString() is not { Length: > 0 } selector)
+        {
+            throw new TestException("INVALID_LOCATOR", $"a {type} locator node takes a nonempty selector string");
+        }
+
+        if (type == "selector")
+        {
+            if (expression.Source is not null)
+            {
+                throw new TestException("INVALID_LOCATOR", "a selector locator node wraps no source expression");
+            }
+
+            return (type, selector);
+        }
+
+        if (expression.Source is null)
+        {
+            throw new TestException(
+                "INVALID_LOCATOR",
+                "a frame locator node needs the source expression it resolves inside the frame"
+            );
+        }
+
+        if (expression.Parent is not null)
+        {
+            throw new EngineException(
+                "UNSUPPORTED_CAPABILITY",
+                "a frame locator node runs from the page, never within a scope",
+                retryable: false
+            );
+        }
+
+        return (type, selector);
+    }
+
     // The contract's role vocabulary spelled as the ARIA role the role selector knows, where the two differ: the tree reports an img as image,
     // so an image query has to go back to img to match it (upstream's ARIA_ROLE_BY_CONTRACT_ROLE).
     private static readonly Dictionary<string, string> AriaRoleByContractRole = new(StringComparer.Ordinal)
@@ -512,16 +586,19 @@ internal static class WebLocators
                 return Plain(Positioned(source.Locator, index));
             }
 
-            case "selector":
+            case "custom":
             {
+                var (type, selector) = WebNode(expression);
+                if (type == "frame")
+                {
+                    return Project(scope.FrameLocator(selector), expression.Source!, options);
+                }
+
                 var inner = expression.Parent is null
                     ? scope
                     : PwScope.Of(RequireComposable(Project(scope, expression.Parent, options)));
-                return Plain(inner.Locator(expression.Selector!));
+                return Plain(inner.Locator(selector));
             }
-
-            case "frame":
-                return Project(scope.FrameLocator(expression.Selector!), expression.Source!, options);
             default:
             {
                 var inner = expression.Parent is null
@@ -647,8 +724,17 @@ internal static class WebLocators
             case "filter"
             or "index":
                 return FrameSelectors(expression.Source!);
-            case "frame":
-                return [expression.Selector!, .. FrameSelectors(expression.Source!)];
+            case "custom":
+            {
+                var (type, selector) = WebNode(expression);
+                if (type == "frame")
+                {
+                    return [selector, .. FrameSelectors(expression.Source!)];
+                }
+
+                return expression.Parent is null ? [] : FrameSelectors(expression.Parent);
+            }
+
             default:
                 return expression.Parent is null ? [] : FrameSelectors(expression.Parent);
         }
@@ -682,15 +768,15 @@ internal static class WebLocators
     {
         switch (expression.Kind)
         {
-            case "frame":
+            case "custom" when expression.Type == "frame":
             {
                 var leaf = expression.Source!;
-                while (leaf.Kind == "frame")
+                while (leaf.Kind == "custom" && leaf.Type == "frame")
                 {
                     leaf = leaf.Source!;
                 }
 
-                return leaf.Kind == "selector" ? expression : leaf;
+                return leaf.Kind == "custom" && leaf.Type == "selector" ? expression : leaf;
             }
 
             case "union":

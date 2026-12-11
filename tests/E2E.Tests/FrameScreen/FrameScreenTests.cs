@@ -21,31 +21,14 @@ public sealed class FrameScreenTests
         var inner = host.Browser.FrameLocator("#outer").FrameLocator("#inner");
 
         Assert.Equal(
-            new LocatorExpression
-            {
-                Kind = "frame",
-                Selector = "#outer",
-                Source = new LocatorExpression
-                {
-                    Kind = "frame",
-                    Selector = "#inner",
-                    Source = new LocatorExpression { Kind = "selector", Selector = "#drag1" },
-                },
-            },
+            WebLocators.FrameNode("#outer", WebLocators.FrameNode("#inner", WebLocators.SelectorNode("#drag1"))),
             inner.Locator("#drag1").Query
         );
         Assert.Equal(
-            new LocatorExpression
-            {
-                Kind = "frame",
-                Selector = "#outer",
-                Source = new LocatorExpression
-                {
-                    Kind = "frame",
-                    Selector = "#inner",
-                    Source = new LocatorExpression { Kind = "role", Role = "button" },
-                },
-            },
+            WebLocators.FrameNode(
+                "#outer",
+                WebLocators.FrameNode("#inner", new LocatorExpression { Kind = "role", Role = "button" })
+            ),
             inner.GetByRole("button").Query
         );
     }
@@ -83,21 +66,14 @@ public sealed class FrameScreenTests
         var row = host.Browser.FrameLocator("#grid").GetByRole("row");
 
         Assert.Equal(
-            new LocatorExpression
-            {
-                Kind = "selector",
-                Selector = "td.price",
-                Parent = new LocatorExpression
-                {
-                    Kind = "frame",
-                    Selector = "#grid",
-                    Source = new LocatorExpression { Kind = "role", Role = "row" },
-                },
-            },
+            WebLocators.SelectorNode(
+                "td.price",
+                WebLocators.FrameNode("#grid", new LocatorExpression { Kind = "role", Role = "row" })
+            ),
             host.Browser.Locator("td.price", new BrowserLocatorOptions { Within = row }).Query
         );
         Assert.Equal(
-            new LocatorExpression { Kind = "selector", Selector = "td" },
+            WebLocators.SelectorNode("td"),
             host.Browser.Locator("td", new BrowserLocatorOptions { Within = null }).Query
         );
     }

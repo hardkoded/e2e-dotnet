@@ -244,12 +244,7 @@ public sealed class BrowserClockTests
                 var page = WebEngine.SurfaceOf(session)!.Page();
                 Assert.True(await page.EvaluateAsync<double>("() => window.scrollY") > 0);
                 var footer = Assert.Single(
-                    await session.LocateAsync(
-                        new LocatorExpression { Kind = "selector", Selector = "#footer" },
-                        TimeSpan.FromSeconds(5),
-                        op,
-                        None
-                    )
+                    await session.LocateAsync(WebLocators.SelectorNode("#footer"), TimeSpan.FromSeconds(5), op, None)
                 );
 
                 // The engine's own reads queue nothing in the page's clock: a pending timer would change its requestIdleCallback.

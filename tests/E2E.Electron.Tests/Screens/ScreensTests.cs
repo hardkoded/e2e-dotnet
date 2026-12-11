@@ -394,10 +394,7 @@ public sealed class ScreensTests : IAsyncDisposable
         Assert.Equal("object", WindowReading.Json<string>(await inSecond.EvaluateAsync("() => typeof document")));
         // What `screen.locator('.note')` hands the engine.
         var note = (
-            await app.Surface.LocateAsync(
-                new LocatorExpression { Kind = "selector", Selector = ".note" },
-                Call(second.Id)
-            )
+            await app.Surface.LocateAsync(global::E2E.Electron.Locate.SelectorExpression(".note"), Call(second.Id))
         )[0];
         await app.Surface.PerformAsync(note.Ref, new LocatorAction.Fill("kept"), Call(second.Id));
         Assert.Equal(

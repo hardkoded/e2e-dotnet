@@ -247,6 +247,48 @@ internal static class Locate
         };
     }
 
+    /// <summary>The <c>custom</c> locator node of a CSS selector, what <c>electron.locator()</c> and <c>screen.locator()</c> make. Upstream's <c>SELECTOR_TYPE</c>.</summary>
+    internal const string SelectorType = "selector";
+
+    /// <summary>A CSS selector as a locator expression node. Upstream's <c>selectorExpression</c>.</summary>
+    public static LocatorExpression SelectorExpression(string selector) =>
+        new()
+        {
+            Kind = "custom",
+            Type = SelectorType,
+            CustomValue = selector,
+        };
+
+    /// <summary>Every CSS selector an expression holds, at any depth, once each: what one read queries in the page. Upstream's <c>expressionSelectors</c>.</summary>
+    private static List<string> ExpressionSelectors(LocatorExpression expression)
+    {
+        var found = new List<string>();
+
+        void Walk(LocatorExpression node)
+        {
+            if (
+                node.Kind == "custom"
+                && node.Type == SelectorType
+                && node.CustomValue?.AsString() is { } selector
+                && !found.Contains(selector)
+            )
+            {
+                found.Add(selector);
+            }
+
+            foreach (var inner in new[] { node.Parent, node.Source, node.Has, node.HasNot, node.Left, node.Right })
+            {
+                if (inner is not null)
+                {
+                    Walk(inner);
+                }
+            }
+        }
+
+        Walk(expression);
+        return found;
+    }
+
     /// <summary>
     /// Resolves a locator expression in a window: every element read once, every selector of the expression queried in the same pass, and
     /// the resolver answering over that tree. <c>Screen</c> is the observation it resolved on, for the trace, when
@@ -264,13 +306,7 @@ internal static class Locate
         ArgumentNullException.ThrowIfNull(window);
         ArgumentNullException.ThrowIfNull(expression);
         ArgumentNullException.ThrowIfNull(context);
-        var located = await ReadAllAsync(
-                devtools,
-                window,
-                context,
-                ExpressionResolution.ExpressionSelectors(expression).ToList(),
-                withScreen
-            )
+        var located = await ReadAllAsync(devtools, window, context, ExpressionSelectors(expression), withScreen)
             .ConfigureAwait(false);
         var nodes = ExpressionResolution.ResolveExpression(
             expression,
@@ -281,10 +317,21 @@ internal static class Locate
                 TextQuery = TextQuery.Text,
                 OffTree = node => located.AriaHidden.Contains(node.Ref.Id),
                 // In the tree's order, which a role query answers in too, so `nth()` picks the same element in both.
-                Selector = (selector, candidates) =>
-                    located.Selected.TryGetValue(selector, out var matched)
-                        ? candidates.Where(node => matched.Contains(node.Ref.Id)).ToList()
-                        : [],
+                Custom = (node, candidates, _) =>
+                {
+                    if (node.Type != SelectorType || node.CustomValue?.AsString() is not { } selector)
+                    {
+                        throw new EngineException(
+                            "UNSUPPORTED_CAPABILITY",
+                            $"an electron() target resolves no custom locator of type {System.Text.Json.JsonSerializer.Serialize(node.Type)}",
+                            retryable: false
+                        );
+                    }
+
+                    return located.Selected.TryGetValue(selector, out var matched)
+                        ? candidates.Where(candidate => matched.Contains(candidate.Ref.Id)).ToList()
+                        : [];
+                },
             }
         );
         // A read cut at its node cap can leave a match out, so neither no match nor the last of several is what the window holds: the locator reads again until its deadline.
