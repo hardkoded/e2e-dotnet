@@ -37,7 +37,11 @@ public static class WinAppTargetEngine
             AppPath = environment(AppPathVariable) is { Length: > 0 } path ? path : target.App.AppPath,
             LaunchArguments = target.App.LaunchArguments,
         };
-        WinAppEngineAdapter.ValidateApp(app, target.App.Url, target.Name);
+        WinAppEngineAdapter.Validate(
+            app,
+            target.App.Url,
+            target.App.Url is { } url && E2E.Internal.Urls.NamesFile(url)
+        );
         return new WinAppEngineAdapter(new WinAppOptions { TargetName = target.Name, App = app });
     }
 }

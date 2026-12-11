@@ -6,11 +6,11 @@ using System.Text.RegularExpressions;
 
 namespace E2E.Internal;
 
-/// <summary>An app base URL as <see cref="Urls.NormalizeBaseUrl"/> read it.</summary>
+/// <summary>An app base URL as <see cref="Urls.NormalizeBaseUrl"/> read it. Upstream's <c>NormalizedBaseUrl</c>, exported so an engine resolves a navigation against the app's <c>base</c>.</summary>
 /// <param name="Href">The serialized URL, with a path of at least <c>/</c>.</param>
 /// <param name="Origin">The scheme, host, and a non-default port.</param>
 /// <param name="BasePath">The path every relative navigation resolves under.</param>
-internal sealed record NormalizedBaseUrl(string Href, string Origin, string BasePath);
+public sealed record NormalizedBaseUrl(string Href, string Origin, string BasePath);
 
 /// <summary>Where a <c>file:</c> URL lies for a file app. Upstream's <c>fileScope</c> result.</summary>
 internal enum FileScopeKind
@@ -42,6 +42,21 @@ public static partial class Urls
     {
         ArgumentNullException.ThrowIfNull(protocol);
         return RefusedLinkSchemes.Contains(protocol.ToLowerInvariant());
+    }
+
+    /// <summary>
+    /// Resolves a navigation URL against <paramref name="baseUrl"/> and refuses every scheme but http(s), except the exact
+    /// <c>about:blank</c>. Returns the absolute URL string. Any http(s) origin is admitted: a click can reach one just as well, so a gate
+    /// on typed navigation alone would guard nothing. The rule is an allowlist because a browser wraps and nests schemes
+    /// (<c>view-source:file:</c>, <c>blob:</c>, <c>filesystem:</c>), and a list of forbidden ones misses the wrapper.
+    /// <c>file:</c> passes only on a target whose app is itself a file, and only for a file in that file's directory or below it, never a
+    /// directory. A relative reference with nothing to resolve against is <c>APP_URL_REQUIRED</c>, a malformed or refused one
+    /// <c>POLICY_DENIED</c>. Upstream's <c>resolveNavigationUrl</c>, exported so a browser engine resolves the raw URL <c>navigate</c> hands it.
+    /// </summary>
+    public static string ResolveNavigationUrl(string input, NormalizedBaseUrl? baseUrl)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        return Routes.Resolve(baseUrl?.Href, input);
     }
 
     /// <summary>

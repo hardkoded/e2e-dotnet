@@ -1377,7 +1377,7 @@ public sealed class ResolveConfigTests
     }
 
     [Fact]
-    public void Keys_identity_on_the_declared_identity_else_the_URL_origin_and_path_else_the_bundle_id_or_build_else_nothing()
+    public void Keys_identity_on_the_declared_identity_else_the_URL_origin_and_path_else_the_validates_appIdentity_else_nothing()
     {
         Assert.Equal(
             "checkout-app",
@@ -1385,11 +1385,30 @@ public sealed class ResolveConfigTests
         );
         Assert.Equal("https://app.test/shop/", Resolved("""{ "url": "https://app.test/shop/" }""").Identity);
         Assert.Equal("com.example.app", Resolved("""{ "identity": "com.example.app" }""").Identity);
+        // Without an engine's validate, a bundle id or build path alone keys nothing: naming the pinned app is the engine's to say.
+        Assert.Null(ResolvedOn("ios", """{ "bundleId": "dev.shop.app", "appPath": "./build/Shop.app" }""").Identity);
         Assert.Equal(
             "dev.shop.app",
-            ResolvedOn("ios", """{ "bundleId": "dev.shop.app", "appPath": "./build/Shop.app" }""").Identity
+            TargetApps
+                .ResolveTargetApp(
+                    "web",
+                    AppOn("ios", """{ "bundleId": "dev.shop.app", "appPath": "./build/Shop.app" }""").Target.App,
+                    Root,
+                    appIdentity: "dev.shop.app"
+                )
+                .Identity
         );
-        Assert.Equal("./build/shop.apk", ResolvedOn("android", """{ "appPath": "./build/shop.apk" }""").Identity);
+        Assert.Equal(
+            "./build/shop.apk",
+            TargetApps
+                .ResolveTargetApp(
+                    "web",
+                    AppOn("android", """{ "appPath": "./build/shop.apk" }""").Target.App,
+                    Root,
+                    appIdentity: "./build/shop.apk"
+                )
+                .Identity
+        );
         Assert.Null(Resolved("{}").Identity);
         var error = Assert.Throws<ConfigurationException>(() =>
             App("""{ "url": "https://app.test", "identity": "  " }""")
@@ -1658,7 +1677,11 @@ public sealed class ResolveConfigTests
                                 new E2E.Reports.ViewportSize { Width = 0, Height = 0 }
                             )
                         ),
-                    ValidateApp = (app, info) => Declared.Add(app),
+                    Validate = (app, info) =>
+                    {
+                        Declared.Add(app);
+                        return null;
+                    },
                 }
             );
     }

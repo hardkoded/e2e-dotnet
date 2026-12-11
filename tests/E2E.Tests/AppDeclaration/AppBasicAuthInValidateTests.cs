@@ -36,7 +36,11 @@ public sealed class AppBasicAuthInValidateTests
                 Version = "1.0.0",
                 SpiVersion = EngineManifest.SpiVersion,
                 Platform = "fake",
-                ValidateApp = (app, _) => seen.Add(app),
+                Validate = (app, _) =>
+                {
+                    seen.Add(app);
+                    return null;
+                },
             }
         );
         var target = Target();
@@ -71,7 +75,7 @@ public sealed class AppBasicAuthInValidateTests
                 Version = "1.0.0",
                 SpiVersion = EngineManifest.SpiVersion,
                 Platform = "fake",
-                ValidateApp = (app, _) =>
+                Validate = (app, _) =>
                 {
                     throw new Exception("cannot drive " + JsonSerializer.Serialize(app));
                 },

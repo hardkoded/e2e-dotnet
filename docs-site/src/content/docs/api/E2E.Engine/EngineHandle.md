@@ -110,21 +110,6 @@ public Func<EngineCleanupContext, Task>? EndAttempt { get; }
 
 **Value:** [Func&lt;EngineCleanupContext, Task&gt;](https://learn.microsoft.com/dotnet/api/system.func-2)
 
-<a id="E2E_Engine_EngineHandle_FileApps_"></a>
-<a id="E2E_Engine_EngineHandle_FileApps"></a>
-
-### FileApps
-
-
-```csharp
-public bool? FileApps { get; }
-```
-
-
-Whether the engine opens a `file:` URL app; null when the spec does not declare it.
-
-**Value:** [bool?](https://learn.microsoft.com/dotnet/api/system.boolean)
-
 <a id="E2E_Engine_EngineHandle_Finish_"></a>
 <a id="E2E_Engine_EngineHandle_Finish"></a>
 
@@ -511,18 +496,18 @@ Whether the tap actions take modifier keys; null when the spec does not declare 
 
 **Value:** [bool?](https://learn.microsoft.com/dotnet/api/system.boolean)
 
-<a id="E2E_Engine_EngineHandle_ValidateApp_"></a>
-<a id="E2E_Engine_EngineHandle_ValidateApp"></a>
+<a id="E2E_Engine_EngineHandle_Validate_"></a>
+<a id="E2E_Engine_EngineHandle_Validate"></a>
 
-### ValidateApp
+### Validate
 
 
 ```csharp
-public Action<EngineAppDeclaration, EngineAppCheckInfo>? ValidateApp { get; }
+public Func<EngineAppDeclaration, EngineValidateOptions, EngineValidateResult?>? Validate { get; }
 ```
 
 
-**Value:** [Action&lt;EngineAppDeclaration, EngineAppCheckInfo&gt;](https://learn.microsoft.com/dotnet/api/system.action-2)
+**Value:** [Func&lt;EngineAppDeclaration, EngineValidateOptions, EngineValidateResult?&gt;](https://learn.microsoft.com/dotnet/api/system.func-3)
 
 <a id="E2E_Engine_EngineHandle_Version_"></a>
 <a id="E2E_Engine_EngineHandle_Version"></a>

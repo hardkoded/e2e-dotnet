@@ -422,9 +422,6 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         | EngineCapabilities.Upload
         | EngineCapabilities.State;
 
-    /// <summary>The engine opens a <c>file:</c> app.url, in a browser it launches itself; see <see cref="ValidateFileApp"/>. Upstream's <c>fileApps: true</c>.</summary>
-    bool IEngine.FileApps => true;
-
     /// <inheritdoc />
     bool IEngine.AddressesScreens => true;
 
@@ -439,9 +436,9 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
     /// own disk. So the browser has to be one this engine launches here: a provider's runs elsewhere, and <c>Connect</c> attaches to one that
     /// may. A file has no origin either, and <c>Headers</c> always go to the app's. Upstream's <c>validateFileApp</c>.
     /// </summary>
-    private void ValidateFileApp(string targetName)
+    private void ValidateFileApp()
     {
-        var where = $"target \"{targetName}\" opens a file app.url";
+        var where = "opens a file app.url";
         if (_options.Browser is { } provider)
         {
             throw new ConfigurationException(
@@ -470,20 +467,20 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
     /// <summary>
     /// A web target opens the app at <c>app.url</c>, so the URL is required, and the fields that describe an installed device app
     /// (<c>bundleId</c>, <c>appPath</c>, <c>launchArguments</c>) have nothing to act on. <c>app.permissions</c> must be ones the browser
-    /// grants, and only grants. A provider or a CDP attach speaks CDP, so it takes Chromium's names. Upstream's <c>validateApp</c> in
+    /// grants, and only grants. A provider or a CDP attach speaks CDP, so it takes Chromium's names. Upstream's <c>validate</c> in
     /// <c>web/src/engine.ts</c>.
     /// </summary>
-    void IEngine.ValidateApp(EngineAppDeclaration app, EngineAppCheckInfo info)
+    EngineValidateResult? IEngine.Validate(EngineAppDeclaration app, EngineValidateOptions options)
     {
         ArgumentNullException.ThrowIfNull(app);
-        ArgumentNullException.ThrowIfNull(info);
-        var targetName = info.TargetName;
+        ArgumentNullException.ThrowIfNull(options);
         foreach (
             var (key, declared) in new[]
             {
                 ("bundleId", app.BundleId is not null),
                 ("appPath", app.AppPath is not null),
                 ("launchArguments", app.LaunchArguments is not null || app.LaunchArgumentValues is not null),
+                ("linkBase", app.LinkBase is not null),
             }
         )
         {
@@ -491,7 +488,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             {
                 throw new ConfigurationException(
                     "INVALID_CONFIG",
-                    $"target \"{targetName}\" declares app.{key}, which describes an installed device app; a web() target opens app.url"
+                    $"declares app.{key}, which describes an installed device app; a web() target opens app.url"
                 );
             }
         }
@@ -500,13 +497,13 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         {
             throw new ConfigurationException(
                 "INVALID_CONFIG",
-                $"target \"{targetName}\" needs app.url: a web() target opens the app at a URL, targets: [{{ engine: web(), app: {{ url: 'http://localhost:3000' }} }}]"
+                "needs app.url: web() opens the app at a URL, such as app: { url: 'http://localhost:3000' }"
             );
         }
 
-        if (info.FileApp == true)
+        if (options.FileApp)
         {
-            ValidateFileApp(targetName);
+            ValidateFileApp();
         }
 
         if (_options.CredentialOrigins is not null && _options.Headers is null && app.BasicAuth is null)
@@ -531,8 +528,11 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
 
         if (app.Permissions is { } permissions)
         {
-            WebPermissions.ValidatePermissions(targetName, PermissionBrowser(_options.Connect), permissions);
+            WebPermissions.ValidatePermissions(PermissionBrowser(_options.Connect), permissions);
         }
+
+        // A web target's URL is its identity; the validate names no pinned app.
+        return null;
     }
 
     /// <summary>The web engine grants <c>app.permissions: 'all'</c>: each permission its browser takes (<see cref="WebPermissions.GrantedPermissions"/>).</summary>
@@ -640,11 +640,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             // A provider or a CDP attach speaks CDP, so it takes Chromium's names.
             if (options.Permissions is { } permissions)
             {
-                WebPermissions.ValidatePermissions(
-                    options.TargetName ?? "web",
-                    PermissionBrowser(connect),
-                    permissions
-                );
+                WebPermissions.ValidatePermissions(PermissionBrowser(connect), permissions);
             }
 
             var app = Uri.TryCreate(options.BaseUrl, UriKind.Absolute, out var parsed) ? parsed : null;
@@ -1978,9 +1974,15 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         public Task OpenAsync(string url, CancellationToken cancellationToken) =>
             OpenAsync(url, OperationContext.Test, cancellationToken);
 
+        /// <summary>The app as the harness resolved it (<see cref="EngineStartOptions.BaseUrl"/>), normalized for <see cref="Urls.ResolveNavigationUrl"/>; null when the target declares no URL.</summary>
+        internal NormalizedBaseUrl? AppBase => BaseUrl is null ? null : Urls.NormalizeBaseUrl(BaseUrl);
+
         // The operation's timeout bounds the navigation (upstream's open(url, operation)); a context with none leaves the action timeout.
-        public Task OpenAsync(string url, OperationContext operation, CancellationToken cancellationToken) =>
-            OnTabAsync(
+        // The URL arrives as written: the engine resolves it against the app's base and enforces its scheme policy (upstream's `navigate`).
+        public Task OpenAsync(string url, OperationContext operation, CancellationToken cancellationToken)
+        {
+            var resolved = Urls.ResolveNavigationUrl(url, AppBase);
+            return OnTabAsync(
                 operation,
                 () => ActedAsync(cancellationToken, () => GuardAsync("navigation", cancellationToken, async () =>
                         {
@@ -1992,11 +1994,15 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                                         await EnsurePageAsync().ConfigureAwait(false);
 
                                         // The budget is the navigation's: opening the first page does not spend it.
-                                        var budget = Budget("navigate to " + url, cancellationToken, operation.Timeout);
+                                        var budget = Budget(
+                                            "navigate to " + resolved,
+                                            cancellationToken,
+                                            operation.Timeout
+                                        );
                                         await budget
                                             .WithinAsync(
                                                 Page.GotoAsync(
-                                                    url,
+                                                    resolved,
                                                     new PageGotoOptions
                                                     {
                                                         WaitUntil = WaitUntilState.Load,
@@ -2012,19 +2018,20 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                             {
                                 throw new EngineException(
                                     EngineErrorCodes.Cancelled,
-                                    "navigate to " + url + " cancelled",
+                                    "navigate to " + resolved + " cancelled",
                                     retryable: false,
                                     ex
                                 );
                             }
                             catch (Exception ex) when (WebErrors.IsPlaywright(ex))
                             {
-                                throw WebErrors.Translate(ex, "navigate to " + url);
+                                throw WebErrors.Translate(ex, "navigate to " + resolved);
                             }
                         })),
                 openPage: true,
                 cancellationToken: cancellationToken
             );
+        }
 
         public Task<Observation> ObserveAsync(CancellationToken cancellationToken) =>
             ObserveAsync(null, _actionTimeout, cancellationToken);

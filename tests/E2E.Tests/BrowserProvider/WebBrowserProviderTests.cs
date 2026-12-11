@@ -111,13 +111,13 @@ public sealed class WebBrowserProviderTests
             StringComparison.Ordinal
         );
         var credentials = Assert.Throws<ConfigurationException>(() =>
-            ((IEngine)new WebEngine(new WebEngineOptions { Browser = cloud })).ValidateApp(
+            ((IEngine)new WebEngine(new WebEngineOptions { Browser = cloud })).Validate(
                 new EngineAppDeclaration
                 {
                     Url = "https://app.example",
                     BasicAuth = new EngineBasicAuth("user", "synthetic"),
                 },
-                new EngineAppCheckInfo { TargetName = "web" }
+                new EngineValidateOptions()
             )
         );
         Assert.Contains("persistent context; app.basicAuth requires", credentials.Message, StringComparison.Ordinal);
@@ -127,13 +127,13 @@ public sealed class WebBrowserProviderTests
             StringComparison.Ordinal
         );
         _ = new WebEngine(new WebEngineOptions { Browser = new ToyCloud(), Headers = headers });
-        ((IEngine)new WebEngine(new WebEngineOptions { Browser = new ToyCloud() })).ValidateApp(
+        ((IEngine)new WebEngine(new WebEngineOptions { Browser = new ToyCloud() })).Validate(
             new EngineAppDeclaration
             {
                 Url = "https://app.example",
                 BasicAuth = new EngineBasicAuth("user", "synthetic"),
             },
-            new EngineAppCheckInfo { TargetName = "web" }
+            new EngineValidateOptions()
         );
     }
 

@@ -89,8 +89,7 @@ public sealed class DesktopTests : SurfaceTestBase
     public void Refuses_an_app_it_cannot_launch()
     {
         var engine = DesktopEngine.Create();
-        Action Check(EngineAppDeclaration app) =>
-            () => engine.ValidateApp!(app, new EngineAppCheckInfo { TargetName = "mac" });
+        Action Check(EngineAppDeclaration app) => () => engine.Validate!(app, new EngineValidateOptions());
         Assert.Equal(
             "INVALID_CONFIG",
             Assert
@@ -123,6 +122,33 @@ public sealed class DesktopTests : SurfaceTestBase
         Check(new EngineAppDeclaration { AppPath = "build/App.app" })();
         // A config loads on any OS, so a Windows build passes here too; start refuses the other OS's.
         Check(new EngineAppDeclaration { AppPath = "build/App.exe" })();
+        Assert.Equal(
+            "com.example.app",
+            engine
+                .Validate!(new EngineAppDeclaration { BundleId = "com.example.app" }, new EngineValidateOptions())
+                ?.AppIdentity
+        );
+        Assert.Equal(
+            "build/App.app",
+            engine
+                .Validate!(new EngineAppDeclaration { AppPath = "./build/App.app/" }, new EngineValidateOptions())
+                ?.AppIdentity
+        );
+        Assert.Equal(
+            "build/App.exe",
+            engine
+                .Validate!(new EngineAppDeclaration { AppPath = "build/App.exe" }, new EngineValidateOptions())
+                ?.AppIdentity
+        );
+        Assert.Equal(
+            "com.example.app",
+            engine
+                .Validate!(
+                    new EngineAppDeclaration { BundleId = "com.example.app", AppPath = "./build/App.app" },
+                    new EngineValidateOptions()
+                )
+                ?.AppIdentity
+        );
     }
 
     [Theory]

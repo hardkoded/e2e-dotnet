@@ -61,7 +61,7 @@ public static class WinAppEngine
                 Platform = Platform,
                 // One worker per target: two would share one desktop and one foreground window.
                 Workers = 1,
-                ValidateApp = ((IEngine)engine).ValidateApp,
+                Validate = ((IEngine)engine).Validate,
                 Init = info =>
                 {
                     ArgumentNullException.ThrowIfNull(info);

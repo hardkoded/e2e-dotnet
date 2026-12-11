@@ -52,6 +52,56 @@ public static partial class DeviceLinks
     /// <summary>Whether agent-device would open this string as a URL rather than resolve it as an app.</summary>
     public static bool IsLink(string value) => LinkShape().IsMatch(value.Trim());
 
+    /// <summary>
+    /// <c>app.linkBase</c> as a target declares it: an absolute URL, or a bare custom scheme (<c>shopapp://</c>), with no query or fragment
+    /// for a path to land after. The message never echoes the value: it may carry a token. Upstream's <c>checkLinkBase</c> in
+    /// <c>mobile/src/links.ts</c>, run by the mobile engine's validate.
+    /// </summary>
+    public static string? CheckLinkBase(string? value)
+    {
+        if (value is null)
+        {
+            return null;
+        }
+
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            throw new ConfigurationException("INVALID_CONFIG", "app.linkBase must be a non-empty string");
+        }
+
+        if (!Uri.TryCreate(value, UriKind.Absolute, out var url))
+        {
+            throw new ConfigurationException(
+                "INVALID_CONFIG",
+                "app.linkBase must be an absolute URL such as https://shop.example.com or a scheme such as shopapp://"
+            );
+        }
+
+        if (E2E.Internal.Urls.IsRefusedLinkScheme(url.Scheme + ":"))
+        {
+            throw new ConfigurationException(
+                "INVALID_CONFIG",
+                "app.linkBase names a refused scheme, " + url.Scheme + ":"
+            );
+        }
+
+        // Checked on the raw string, which a path joins as written: the URL parser trims whitespace and drops an empty `?` or `#`.
+        if (value.AsSpan().IndexOfAny('?', '#') >= 0)
+        {
+            throw new ConfigurationException(
+                "INVALID_CONFIG",
+                "app.linkBase must have no query or fragment: a path joins its end"
+            );
+        }
+
+        if (!string.Equals(value.Trim(), value, StringComparison.Ordinal))
+        {
+            throw new ConfigurationException("INVALID_CONFIG", "app.linkBase must have no surrounding whitespace");
+        }
+
+        return value;
+    }
+
     private static readonly HashSet<string> WebSchemes = new(StringComparer.Ordinal) { "http:", "https:" };
 
     /// <summary>

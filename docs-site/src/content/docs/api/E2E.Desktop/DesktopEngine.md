@@ -96,23 +96,25 @@ Creates one desktop engine. A test launches the app with `app.open()`; every tes
 
 **Returns:** [EngineHandle](/api/E2E.Engine/EngineHandle/)
 
-<a id="E2E_Desktop_DesktopEngine_ValidateApp_"></a>
-<a id="E2E_Desktop_DesktopEngine_ValidateApp_E2E_Engine_EngineAppDeclaration_E2E_Engine_EngineAppCheckInfo_"></a>
+<a id="E2E_Desktop_DesktopEngine_Validate_"></a>
+<a id="E2E_Desktop_DesktopEngine_Validate_E2E_Engine_EngineAppDeclaration_E2E_Engine_EngineValidateOptions_"></a>
 
-### ValidateApp(EngineAppDeclaration, EngineAppCheckInfo)
+### Validate(EngineAppDeclaration, EngineValidateOptions)
 
 
 ```csharp
-public static void ValidateApp(EngineAppDeclaration app, EngineAppCheckInfo info)
+public static EngineValidateResult? Validate(EngineAppDeclaration app, EngineValidateOptions options)
 ```
 
 
 A desktop target launches an app: `bundleId` names an installed one (a bundle id or an app name), or `appPath` names a built
-`.app` bundle. Upstream's `validateApp`.
+`.app` bundle. Upstream's `validate`.
 
 **Parameters**
 
 | Name | Type | Description |
 | --- | --- | --- |
 | `app` | [EngineAppDeclaration](/api/E2E.Engine/EngineAppDeclaration/) |  |
-| `info` | [EngineAppCheckInfo](/api/E2E.Engine/EngineAppCheckInfo/) |  |
+| `options` | [EngineValidateOptions](/api/E2E.Engine/EngineValidateOptions/) |  |
+
+**Returns:** [EngineValidateResult?](/api/E2E.Engine/EngineValidateResult/)

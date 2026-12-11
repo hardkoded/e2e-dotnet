@@ -105,22 +105,6 @@ Ends an attempt's isolation, within the cleanup budget.
 
 **Value:** [Func&lt;EngineCleanupContext, Task&gt;](https://learn.microsoft.com/dotnet/api/system.func-2)
 
-<a id="E2E_Engine_EngineSpec_FileApps_"></a>
-<a id="E2E_Engine_EngineSpec_FileApps"></a>
-
-### FileApps
-
-
-```csharp
-public bool? FileApps { get; init; }
-```
-
-
-The engine opens an app whose `url` is a `file:` URL, read from the disk of the machine the harness runs on. Without it the
-harness refuses a file `app.url` at config load.
-
-**Value:** [bool?](https://learn.microsoft.com/dotnet/api/system.boolean)
-
 <a id="E2E_Engine_EngineSpec_Finish_"></a>
 <a id="E2E_Engine_EngineSpec_Finish"></a>
 
@@ -551,20 +535,20 @@ Whether the tap actions accept modifier keys; only with [Perform](#E2E_Engine_En
 
 **Value:** [bool?](https://learn.microsoft.com/dotnet/api/system.boolean)
 
-<a id="E2E_Engine_EngineSpec_ValidateApp_"></a>
-<a id="E2E_Engine_EngineSpec_ValidateApp"></a>
+<a id="E2E_Engine_EngineSpec_Validate_"></a>
+<a id="E2E_Engine_EngineSpec_Validate"></a>
 
-### ValidateApp
+### Validate
 
 
 ```csharp
-public Action<EngineAppDeclaration, EngineAppCheckInfo>? ValidateApp { get; init; }
+public Func<EngineAppDeclaration, EngineValidateOptions, EngineValidateResult?>? Validate { get; init; }
 ```
 
 
 Checks the app a target declares against what the engine can drive, at config load.
 
-**Value:** [Action&lt;EngineAppDeclaration, EngineAppCheckInfo&gt;](https://learn.microsoft.com/dotnet/api/system.action-2)
+**Value:** [Func&lt;EngineAppDeclaration, EngineValidateOptions, EngineValidateResult?&gt;](https://learn.microsoft.com/dotnet/api/system.func-3)
 
 <a id="E2E_Engine_EngineSpec_Version_"></a>
 <a id="E2E_Engine_EngineSpec_Version"></a>

@@ -40,8 +40,9 @@ Public types in the `E2E.Engine` namespace.
 | [DocumentPage](/api/E2E.Engine/DocumentPage/) | One in-memory screen. Builder methods append controls in reading order. |
 | [DocumentWorld](/api/E2E.Engine/DocumentWorld/) | Routes a DocumentEngine can open. Each open builds a new page from the mapped factory. |
 | [EngineActionKinds](/api/E2E.Engine/EngineActionKinds/) | The action kinds of the engine contract, by upstream's names, in contract order: what an engine declares in ActionKinds and PointerActionKinds. Upstream's LOCATOR_ACTION_KINDS and POINTER_ACTION_KINDS. |
-| [EngineAppCheckInfo](/api/E2E.Engine/EngineAppCheckInfo/) | Handed to ValidateApp beside the declaration (upstream's EngineAppCheckInfo). |
-| [EngineAppDeclaration](/api/E2E.Engine/EngineAppDeclaration/) | The app a target declares, as its engine reads it at config load (upstream's EngineAppDeclaration): the target's app, with the URL the target opens. The harness has checked the shape of every field before ValidateApp sees it. |
+| [EngineValidateOptions](/api/E2E.Engine/EngineValidateOptions/) | Handed to Validate beside the declaration. Upstream's EngineValidateOptions. |
+| [EngineValidateResult](/api/E2E.Engine/EngineValidateResult/) | What Validate may return. Upstream's EngineValidateResult. |
+| [EngineAppDeclaration](/api/E2E.Engine/EngineAppDeclaration/) | The app a target declares, as its engine reads it at config load (upstream's EngineAppDeclaration): the target's app, with the URL the target opens. The harness has checked the shape of every field before Validate sees it. |
 | [EngineAppInfo](/api/E2E.Engine/EngineAppInfo/) | The app the harness resolved from the target's declaration, as an engine's doctor hook reads it: the origin and site policy, and what a device launches. The URL itself stays with the harness. Upstream's EngineAppInfo, with the members the port's config declares. |
 | [EngineArtifactsSpec](/api/E2E.Engine/EngineArtifactsSpec/) | Upstream's artifacts hooks of an engine: the screenshot, and video started and stopped together. |
 | [EngineAttemptContext](/api/E2E.Engine/EngineAttemptContext/) | Upstream's EngineAttemptContext (engine/index.ts): what an engine's StartAttempt is given once per attempt, with the callbacks that carry what the engine learns back to the harness. Over the engine protocol each callback is a message to the client. |

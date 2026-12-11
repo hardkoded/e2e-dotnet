@@ -68,7 +68,7 @@ public static class ElectronEngine
                     Type = (text, replace, operation) => surface.TypeTextAsync(text, replace, operation),
                     Press = (key, operation) => surface.PressKeyAsync(key, operation),
                 },
-                ValidateApp = (app, info) => ValidateApp(app, info, resolved.ExecutablePath),
+                Validate = (app, info) => Validate(app, info, resolved.ExecutablePath),
                 // No `Open`: an Electron app loads its own pages, so the runner serves `app.open()` with `Restart`, a fresh launch.
                 Session = new EngineSessionSpec
                 {
@@ -114,42 +114,67 @@ public static class ElectronEngine
 
     /// <summary>
     /// An Electron target names the app the Electron binary runs, <c>app.appPath</c> (its directory or main script), unless
-    /// <paramref name="executablePath"/> names a packaged app that knows its own. It has no URL: the app loads its own pages. Upstream's <c>validateApp</c>.
+    /// <paramref name="executablePath"/> names a packaged app that knows its own. It has no URL: the app loads its own pages. The identity
+    /// is the declared <c>appPath</c>, relative and with <c>/</c> separators; a packaged app gets none, so declare <c>app.identity</c> to tell
+    /// two packaged apps of one target apart. Upstream's <c>validate</c>.
     /// </summary>
-    public static void ValidateApp(EngineAppDeclaration app, EngineAppCheckInfo info, string? executablePath)
+    public static EngineValidateResult? Validate(
+        EngineAppDeclaration app,
+        EngineValidateOptions options,
+        string? executablePath
+    )
     {
         ArgumentNullException.ThrowIfNull(app);
-        ArgumentNullException.ThrowIfNull(info);
-        var where = $"target \"{info.TargetName}\"";
-        if (app.Url is not null)
+        ArgumentNullException.ThrowIfNull(options);
+        if (options.FileApp)
         {
             throw new ConfigurationException(
                 "INVALID_CONFIG",
-                $"{where} declares app.url, but an electron() target launches an app that loads its own pages; name the app with app.appPath, its directory or main script"
+                "declares app.url, but an electron() target launches an app that loads its own pages; name the app with app.appPath, its directory or main script"
             );
         }
 
-        if (app.BasicAuth is not null)
+        (string Key, string? Value, string Message)[] refused =
+        [
+            (
+                "url",
+                app.Url,
+                "declares app.url, but an electron() target launches an app that loads its own pages; name the app with app.appPath, its directory or main script"
+            ),
+            (
+                "basicAuth",
+                app.BasicAuth is null ? null : "set",
+                "declares app.basicAuth, but an electron() target has no URL to send it to"
+            ),
+            (
+                "linkBase",
+                app.LinkBase,
+                "declares app.linkBase, but an electron() target opens no links; the app loads its own pages"
+            ),
+            (
+                "bundleId",
+                app.BundleId,
+                "declares app.bundleId, which an electron() target cannot launch; name the app with app.appPath"
+            ),
+            (
+                "permissions",
+                app.Permissions is null && !app.AllPermissions ? null : "set",
+                "declares app.permissions, which an electron() target cannot set"
+            ),
+        ];
+        foreach (var entry in refused)
         {
-            throw new ConfigurationException(
-                "INVALID_CONFIG",
-                $"{where} declares app.basicAuth, but an electron() target has no URL to send it to"
-            );
+            if (entry.Value is not null)
+            {
+                throw new ConfigurationException("INVALID_CONFIG", entry.Message);
+            }
         }
 
-        if (app.BundleId is not null)
+        if (app.AppPath is not null && string.IsNullOrWhiteSpace(app.AppPath))
         {
             throw new ConfigurationException(
                 "INVALID_CONFIG",
-                $"{where} declares app.bundleId, which an electron() target cannot launch; name the app with app.appPath"
-            );
-        }
-
-        if (app.Permissions is not null)
-        {
-            throw new ConfigurationException(
-                "INVALID_CONFIG",
-                $"{where} declares app.permissions, which an electron() target cannot set"
+                "app.appPath must be a path, the app's directory or main script"
             );
         }
 
@@ -158,15 +183,21 @@ public static class ElectronEngine
             .FirstOrDefault(reason => reason is not null);
         if (owned is not null)
         {
-            throw new ConfigurationException("INVALID_CONFIG", $"{where} app.launchArguments {owned}");
+            throw new ConfigurationException("INVALID_CONFIG", $"app.launchArguments {owned}");
         }
 
         if (app.AppPath is null && executablePath is null)
         {
             throw new ConfigurationException(
                 "INVALID_CONFIG",
-                $"{where} needs app.appPath, the Electron app's directory or main script, such as app: {{ appPath: '.' }}; or name a packaged app with electron({{ executablePath }})"
+                "needs app.appPath, the Electron app's directory or main script, such as app: { appPath: '.' }; or name a packaged app with electron({ executablePath })"
             );
         }
+
+        // The declared path, relative and with `/`, names the same app on every machine and OS. A packaged app's executablePath is this
+        // machine's install location, so it names none.
+        return app.AppPath is null
+            ? null
+            : new EngineValidateResult { AppIdentity = TargetApps.NormalizeAppPath(app.AppPath) };
     }
 }

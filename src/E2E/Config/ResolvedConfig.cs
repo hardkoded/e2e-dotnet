@@ -50,6 +50,9 @@ internal sealed record ResolvedTarget(
 
     /// <summary>The target's <c>video</c> mode and where it was set (upstream's <c>video</c>).</summary>
     public ResolvedRecording Video { get; init; } = new(RecordingMode.Off, RecordingSource.Default);
+
+    /// <summary>The identity the target engine's <c>validate</c> returned for its app, when the target holds an engine handle; null when it returned none, or the target holds none.</summary>
+    public string? AppIdentity { get; init; }
 }
 
 /// <summary>
@@ -282,11 +285,16 @@ internal sealed record ResolvedConfig
         new([
             .. targets.Select(target =>
             {
+                // The identity the handle's validate returned folds in, as upstream's digestTargetApp folds its facts: a handle target
+                // was already validated at resolve, and validate is a pure check, so reading it again here names the same app.
+                var appIdentity = target.EngineHandle is { } handleForIdentity
+                    ? TargetApps.Validate(target.Name, handleForIdentity, target.App)
+                    : null;
                 var digest = new JsonObject
                 {
                     ["name"] = target.Name,
                     ["platform"] = target.Platform,
-                    ["app"] = TargetApps.DigestTargetApp(target.App),
+                    ["app"] = TargetApps.DigestTargetApp(target.App, appIdentity),
                 };
                 if (target.EngineHandle is { } handle)
                 {
@@ -492,7 +500,7 @@ internal sealed record ResolvedConfig
         ArgumentNullException.ThrowIfNull(target);
         if (target.EngineHandle is { } declared)
         {
-            TargetApps.CheckTargetApp(target, declared);
+            var appIdentity = TargetApps.CheckTargetApp(target, declared);
             return new ResolvedTarget(
                 target.Name,
                 target.Platform,
@@ -505,7 +513,10 @@ internal sealed record ResolvedConfig
                     declared.Fixtures?.Keys.ToList()
                 ),
                 declared
-            );
+            )
+            {
+                AppIdentity = appIdentity,
+            };
         }
 
         return new ResolvedTarget(target.Name, target.Platform, target.App, null);

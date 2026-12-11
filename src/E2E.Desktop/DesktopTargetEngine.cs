@@ -27,10 +27,11 @@ public static class DesktopTargetEngine
         }
 
         var engine = new DesktopEngineAdapter(options);
-        ((IEngine)engine).ValidateApp(
+        ((IEngine)engine).Validate(
             new EngineAppDeclaration
             {
                 Url = target.App.Url,
+                LinkBase = target.App.LinkBase,
                 BundleId = target.App.BundleId,
                 AppPath = target.App.AppPath,
                 LaunchArguments = target.App.LaunchArguments,
@@ -44,7 +45,7 @@ public static class DesktopTargetEngine
                 Permissions = target.App.Permissions,
                 AllPermissions = target.App.AllPermissions,
             },
-            new EngineAppCheckInfo { TargetName = target.Name }
+            new EngineValidateOptions()
         );
         return engine;
     }

@@ -22,4 +22,5 @@ Public types in the `E2E.Internal` namespace.
 | [ResolvedLaunchArguments](/api/E2E.Internal/ResolvedLaunchArguments/) | Launch arguments after the checks: a list of strings, or an object of argument name to value (upstream's ResolvedLaunchArguments, readonly string[] \| LaunchArgumentValues). Exactly one of List and Values is set. .NET-only holder: C# has no union type. |
 | [TextRules](/api/E2E.Internal/TextRules/) | Whitespace and string matching used by locators. Exact string matches are case-sensitive after whitespace is collapsed. Inexact matches are case-insensitive substrings, which is how exact: false behaves upstream. |
 | [Time](/api/E2E.Internal/Time/) | Deadline and polling helpers, as upstream's internal/time.ts. |
+| [NormalizedBaseUrl](/api/E2E.Internal/NormalizedBaseUrl/) | An app base URL as Urls.NormalizeBaseUrl read it. Upstream's NormalizedBaseUrl, exported so an engine resolves a navigation against the app's base. |
 | [Urls](/api/E2E.Internal/Urls/) | URL normalization and origin policy helpers. |
