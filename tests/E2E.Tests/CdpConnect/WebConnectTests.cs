@@ -60,11 +60,17 @@ public sealed class WebConnectTests
             ),
             StringComparison.Ordinal
         );
-        Assert.Contains(
-            "persistent context",
-            Refused(new WebEngineOptions { Connect = connect, BasicAuth = new WebBasicAuth("user", "synthetic") }),
-            StringComparison.Ordinal
+        var credentials = Assert.Throws<ConfigurationException>(() =>
+            ((IEngine)new WebEngine(new WebEngineOptions { Connect = connect })).ValidateApp(
+                new EngineAppDeclaration
+                {
+                    Url = "https://app.test",
+                    BasicAuth = new EngineBasicAuth("user", "synthetic"),
+                },
+                new EngineAppCheckInfo { TargetName = "web" }
+            )
         );
+        Assert.Contains("persistent context; app.basicAuth requires", credentials.Message, StringComparison.Ordinal);
         Assert.Contains(
             "persistent context",
             Refused(new WebEngineOptions { Connect = connect, UserAgent = "synthetic playwright" }),

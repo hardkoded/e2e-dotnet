@@ -93,15 +93,7 @@ public sealed class WebAndTheTargetAppTests
             ).Message,
             StringComparison.Ordinal
         );
-        Assert.Contains(
-            "web({ basicAuth }) always goes to the app's origin, which a file does not have",
-            Refused(
-                new WebEngine(new WebEngineOptions { BasicAuth = new WebBasicAuth("user", "synthetic") }),
-                app,
-                info
-            ).Message,
-            StringComparison.Ordinal
-        );
+        // app.basicAuth beside a file url is core's refusal, before validate (AppDeclaration's basicAuth tests).
         // A host named file is not a file app: the harness says nothing, and the options stand.
         (
             (IEngine)

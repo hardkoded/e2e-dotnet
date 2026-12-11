@@ -149,7 +149,7 @@ The usual cause and the fix of the codes a failing run most often shows. [Debugg
 | `BROWSER_INSTALL_FAILED`, `ENVIRONMENT_UNAVAILABLE` ("is not installed for Playwright") | The first-run browser download failed (exit 3), or the launch found no executable | Allow network for the first run, or `e2e install <names>` (`--with-deps` on bare Linux); unset `E2E_SKIP_BROWSER_INSTALL` |
 | `INVALID_APP_URL`, `APP_UNREACHABLE` | `app.url` has userinfo, a query, a fragment, a non-http(s) scheme, or plain HTTP on a non-loopback host; or nothing answered at the URL | Use `https://` or a loopback host; start the app, point `targets[].app.url` at it, or give the target an `app.command` |
 | `POLICY_DENIED` | A non-http(s) URL (`file:`, `view-source:`, `data:`), a read of a secure field's text, value, or attributes, or `ToHaveScreenshotAsync` when the engine cannot prove every secure field was masked | http(s) or `about:blank` only; assert the outcome, not the value; for a screenshot use an engine that reports its masked regions |
-| `UNSUPPORTED_CAPABILITY`, `UNSUPPORTED_ARTIFACT` | A `Browser` member on the document engine, or an action the engine lacks; a `video` mode set on a target whose engine cannot record | Use `WebEngine` or drop the call; set `video` at the config root or in `E2E_VIDEO`, which skip such an engine |
+| `UNSUPPORTED_CAPABILITY` | A `Browser` member on the document engine, or an action the engine lacks; a `video` mode set on a target whose engine cannot record | Use `WebEngine` or drop the call; set `video` at the config root or in `E2E_VIDEO`, which skip such an engine |
 
 A failed fill of a `Secret` never shows the value: the message reads
 `[redacted]` and the Playwright error is dropped.

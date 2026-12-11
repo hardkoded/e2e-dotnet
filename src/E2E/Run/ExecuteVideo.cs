@@ -27,44 +27,46 @@ internal sealed class ExecuteVideo
     }
 
     /// <summary>
-    /// The video this attempt records, or null for none. A mode a target or a test set is required: an engine that cannot
-    /// record it fails here, before the engine starts, with <c>UNSUPPORTED_ARTIFACT</c>. A run-wide or default mode is
-    /// skipped where the engine cannot record. Upstream <c>validateEngine</c>, for the one attempt a session is. The port has
-    /// no retries to look ahead to, so an attempt that does not record under a retry mode is never refused.
+    /// The video this attempt asks for, or null for none. Whether the handle records it is known only once it opens, so a video
+    /// a handle cannot record is skipped then (<see cref="Supported"/>), or refused when a target or a test set it. Upstream
+    /// <c>validateEngine</c>, which no longer grades the engine before the run.
     /// </summary>
-    public static VideoRecording? Plan(E2ESessionOptions options)
+    public static VideoRecording? Plan(E2ESessionOptions options) =>
+        RecordingModes.AttemptVideo(options.Video, options.Attempt - 1);
+
+    /// <summary>
+    /// The video a session was given in place of its target's mode (<see cref="E2ESessionOptions.VideoRecording"/>): recorded when the
+    /// handle can, and none otherwise, since the one who gave it asked for a best effort.
+    /// </summary>
+    public static VideoRecording? PlanGiven(E2ESessionOptions options, VideoRecording given) => given;
+
+    /// <summary>
+    /// The video to start on a handle that records <paramref name="records"/>. A handle that cannot record a video a target or a test
+    /// set fails the attempt with <c>UNSUPPORTED_CAPABILITY</c>; a run-wide or default mode is skipped.
+    /// </summary>
+    public static VideoRecording? Supported(
+        VideoRecording? recording,
+        bool records,
+        string targetName,
+        string engineName
+    )
     {
-        var video = RecordingModes.AttemptVideo(options.Video, options.Attempt - 1);
-        if (video is null)
+        if (recording is null || records)
         {
-            return null;
+            return recording;
         }
 
-        if ((options.EngineCapabilities & EngineCapabilities.Video) != 0)
+        if (recording.Source is RecordingSource.Target or RecordingSource.Test)
         {
-            return video;
-        }
-
-        if (options.Video.Source is RecordingSource.Target or RecordingSource.Test)
-        {
-            var target = string.IsNullOrWhiteSpace(options.TargetName) ? options.EnginePlatform : options.TargetName;
-            var setBy =
-                options.Video.Source == RecordingSource.Test ? $"test \"{options.TestTitle}\" sets" : "the target sets";
+            var setBy = recording.Source == RecordingSource.Test ? "test" : "target";
             throw new ConfigurationException(
-                "UNSUPPORTED_ARTIFACT",
-                $"target \"{target}\" (engine {options.EnginePlatform}) cannot record video, and {setBy} video: '{RecordingModes.Name(options.Video.Mode)}'"
+                "UNSUPPORTED_CAPABILITY",
+                $"target \"{targetName}\" (engine {engineName}) cannot record video: the handle it opened declares no artifacts.startVideo, and the {setBy} sets video"
             );
         }
 
         return null;
     }
-
-    /// <summary>
-    /// The video a session was given in place of its target's mode (<see cref="E2ESessionOptions.VideoRecording"/>): recorded when the engine can, and
-    /// none otherwise, since the one who gave it asked for a best effort.
-    /// </summary>
-    public static VideoRecording? PlanGiven(E2ESessionOptions options, VideoRecording given) =>
-        (options.EngineCapabilities & EngineCapabilities.Video) != 0 ? given : null;
 
     /// <summary>
     /// Starts the video within the launch timeout. A required video's failure fails the start; a default one's is dropped.

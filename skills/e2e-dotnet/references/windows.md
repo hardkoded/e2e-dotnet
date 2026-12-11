@@ -170,7 +170,7 @@ On another host a `windows` target is `INVALID_CONFIG` before any session opens.
 
 - `App.BackAsync` is `UNSUPPORTED_CAPABILITY`: a desktop app has no history the engine can see. Tap the app's own back button.
 - `App.ClearStateAsync` relaunches the app and removes nothing.
-- No video: `video` on a `windows` target is `UNSUPPORTED_ARTIFACT`.
+- No video: `video` on a `windows` target fails the attempt with `UNSUPPORTED_CAPABILITY`.
 - No tap modifiers: a pattern invoke holds no keys.
 - A screenshot is the main window only. A flyout, menu, or combo box list that WinUI opens in its own popup window is in the observation, not in the image. Secure fields in the main window are covered; a secure field without a box withholds the image.
 - `Selected` is read for radio buttons, tabs, list items, data items, and tree items (their selection item pattern) and for nothing else; a radio button that is selected is also checked.

@@ -10,7 +10,7 @@ namespace E2E.Tests.TraceIdentity;
 /// <summary>Upstream's <c>describe('traceCacheKeyHash')</c> in <c>trace-identity.test.ts</c>.</summary>
 public sealed partial class TraceCacheKeyHashTests
 {
-    private static readonly CacheTargetIdentity Target = new("web", "web", "playwright", 1, new string('a', 64));
+    private static readonly CacheTargetIdentity Target = new("web", "web", "playwright", new string('a', 64));
 
     private static readonly TraceCacheKeyParts Parts = new(
         new string('p', 64),
@@ -44,7 +44,6 @@ public sealed partial class TraceCacheKeyHashTests
             "test",
             "target",
             "engine name",
-            "engine SPI version",
             "policy version",
             "agent",
             "agent context",
@@ -63,7 +62,6 @@ public sealed partial class TraceCacheKeyHashTests
             "test" => Parts with { TestId = "other test" },
             "target" => Parts with { Target = Target with { TargetId = "web-b" } },
             "engine name" => Parts with { Target = Target with { EngineName = "other" } },
-            "engine SPI version" => Parts with { Target = Target with { SpiVersion = 2 } },
             "policy version" => Parts with { PolicyVersion = "replay-policy/1" },
             "agent" => Parts with { Agent = Parts.Agent with { Name = "admin" } },
             "agent context" => Parts with { Agent = Parts.Agent with { Context = "The billing period is Daily." } },
@@ -84,7 +82,7 @@ public sealed partial class TraceCacheKeyHashTests
     public void Hashes_a_fixed_key_to_the_same_value_across_releases()
     {
         Assert.Equal(
-            "a108ef464ccf8c316bc7ae7766c586eae6a3bb2cc482654246854e58793c070a",
+            "188b2eac7970db5ddd1a3f5c43c7ec3dc39324f4982f657384e0ef86367cfe60",
             Identity.TraceCacheKeyHash(Identity.BuildTraceCacheKey(Parts))
         );
         var withParams = Parts with
@@ -98,7 +96,7 @@ public sealed partial class TraceCacheKeyHashTests
             Agent = new CacheAgentIdentity("buyer", null),
         };
         Assert.Equal(
-            "400b6e2625b0feb2483a87adcd90ab7ddb03a83ef47ed5409e57680cbb1d0caf",
+            "c59a3889ac4fb971f6e0b813d5e137988e42f2cf1f73dd83c23bf01b7b13b062",
             Identity.TraceCacheKeyHash(Identity.BuildTraceCacheKey(withParams))
         );
     }

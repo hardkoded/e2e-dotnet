@@ -18,22 +18,27 @@ namespace E2E.Tests.SurfaceLifecycle;
 public sealed class SurfaceLifecycleTests
 {
     [Fact]
-    public async Task Partial_Refuses_headers_or_basicAuth_from_a_runner_that_passes_no_app_origin()
+    public async Task Partial_Refuses_headers_or_app_basicAuth_from_a_runner_that_passes_no_app_origin()
     {
-        foreach (
-            var options in new[]
-            {
+        (WebEngineOptions Options, EngineBasicAuth? BasicAuth)[] cases =
+        [
+            (
                 new WebEngineOptions
                 {
                     Headless = true,
                     Headers = new Dictionary<string, string> { ["x-gate"] = "on" },
                 },
-                new WebEngineOptions { Headless = true, BasicAuth = new WebBasicAuth("ada", "pw") },
-            }
-        )
+                null
+            ),
+            (new WebEngineOptions { Headless = true }, new EngineBasicAuth("ada", "pw")),
+        ];
+        foreach (var (options, basicAuth) in cases)
         {
             var error = await Assert.ThrowsAsync<EngineException>(() =>
-                new WebEngine(options).StartAsync(new EngineStartOptions(), CancellationToken.None)
+                new WebEngine(options).StartAsync(
+                    new EngineStartOptions { BasicAuth = basicAuth },
+                    CancellationToken.None
+                )
             );
             Assert.Equal("INVALID_CONFIG", error.Code);
         }

@@ -326,19 +326,20 @@ internal sealed class EngineSessions
             throw new ArgumentException("Set exactly one of Engine and Handle.", nameof(_options));
         }
 
-        // Session restore rides the engine's neutral state capability. Checked before any per-attempt isolation opens, so a misconfigured
-        // session never orphans a started attempt.
         var restoring = plan.State is not null || plan.Session is not null;
         var engineName = engine?.Name ?? handle!.Name;
-        if (
-            restoring
-            && ((engine?.Capabilities ?? EngineHandleCapabilities.Of(handle!)) & EngineCapabilities.State) == 0
-        )
+        var capabilities = engine?.Capabilities ?? EngineHandleCapabilities.Of(handle!);
+
+        // The target's app.basicAuth, resolved before the engine starts: a password provider is user code, bounded like the
+        // start it feeds by the launch budget, and its plaintext and base64 forms are registered for redaction under their
+        // secret's name before the engine sees them. Upstream's resolveBasicAuth in worker-engine.ts.
+        var start = _options.Start;
+        if (start.BasicAuth is not null)
         {
-            throw new ConfigurationException(
-                "UNSUPPORTED_CAPABILITY",
-                $"target \"{TargetName}\" has no engine state capability for session restore"
-            );
+            start = await Launch("resolving app.basicAuth", signal, token =>
+                    ResolveBasicAuthAsync(start, sinks.Ledger, token)
+                )
+                .ConfigureAwait(false);
         }
 
         // A handle an adapter built over an in-tree engine gets the attempt's start as the in-tree path builds it (the
@@ -347,7 +348,7 @@ internal sealed class EngineSessions
         {
             EngineHandleAdapter.TryBindStart(
                 handle,
-                _options.Start,
+                start,
                 raw =>
                     EngineSession.Create(
                         raw,
@@ -366,7 +367,7 @@ internal sealed class EngineSessions
         var starter = handle
             ?? EngineHandleAdapter.ToHandle(
                 engine!,
-                _options.Start,
+                start,
                 raw =>
                     EngineSession.Create(
                         raw,
@@ -422,6 +423,15 @@ internal sealed class EngineSessions
             );
             if (restoring)
             {
+                // Session restore rides the storage the handle declared; the handle is open by now, so the catch below ends it.
+                if ((capabilities & EngineCapabilities.State) == 0)
+                {
+                    throw new ConfigurationException(
+                        "UNSUPPORTED_CAPABILITY",
+                        $"target \"{TargetName}\" has no engine storage capability for session restore: the handle engine {engineName} opened declares no storage"
+                    );
+                }
+
                 var saved = plan.State
                     ?? await Launch("loading the session", signal, launchSignal =>
                             plan.Store!.LoadAsync(plan.Session!, plan.Identity!, launchSignal)
@@ -436,11 +446,17 @@ internal sealed class EngineSessions
                     .ConfigureAwait(false);
             }
 
-            // A video the attempt asks for starts here, when the engine has it: an engine without it was either refused before the run
-            // or skipped. A required video's failure fails the launch; a default one's is swallowed.
+            // A video a target or a test set needs a handle that records one; a run-wide or default mode skips a handle that does not.
+            var planned = ExecuteVideo.Supported(
+                plan.Video,
+                (capabilities & EngineCapabilities.Video) != 0,
+                TargetName,
+                engineName
+            );
+            // A required video's failure fails the launch; a default one's is swallowed.
             var recordings = Recordings.SessionRecordings(target, TargetName);
             var video = await ExecuteVideo
-                .StartAsync(plan.Video, recordings, artifactsDir, _options.LaunchTimeout, signal)
+                .StartAsync(planned, recordings, artifactsDir, _options.LaunchTimeout, signal)
                 .ConfigureAwait(false);
             return new LaunchedSession(starter, target, started, bound, recordings, video);
         }
@@ -667,7 +683,38 @@ internal sealed class EngineSessions
     }
 
     /// <summary>
-    /// The plaintext of a secret the target's engine declared, for an option it hands the app (basic-auth credentials). Registered for the
+    /// The target's <c>app.basicAuth</c> with its password's plaintext, registered for the session's redaction before the engine
+    /// sees it, with the base64 <c>username:password</c> an <c>Authorization</c> header carries (padded and unpadded) under the same
+    /// name. A plain password registers as <c>&lt;target&gt;.basicAuth.password</c>; a handle under the name it holds. Upstream's
+    /// <c>resolveBasicAuth</c> in <c>run/worker-engine.ts</c>.
+    /// </summary>
+    private async Task<EngineStartOptions> ResolveBasicAuthAsync(
+        EngineStartOptions start,
+        List<(string Name, string Value)> ledger,
+        CancellationToken cancellationToken
+    )
+    {
+        var declared = start.BasicAuth!;
+        string name;
+        string plaintext;
+        if (declared.Password is Secret secret)
+        {
+            name = secret.Name;
+            plaintext = await Secrecy.ResolveSecretValueAsync(secret, ledger, cancellationToken).ConfigureAwait(false);
+        }
+        else
+        {
+            name = TargetApps.BasicAuthSecretName(TargetName);
+            plaintext = (string)declared.Password;
+            Secrecy.RegisterDerivedSecrets(name, [plaintext], ledger);
+        }
+
+        Secrecy.RegisterDerivedSecrets(name, WebEngine.BasicCredentials(declared.Username, plaintext), ledger);
+        return start.WithBasicAuth(new EngineBasicAuth(declared.Username, plaintext));
+    }
+
+    /// <summary>
+    /// The plaintext of a secret the target's engine declared, for an option it hands the app. Registered for the
     /// session's redaction with every value the engine derives from it under the same name. Upstream's <c>resolveEngineSecret</c>.
     /// </summary>
     private async Task<string> ResolveEngineSecretAsync(

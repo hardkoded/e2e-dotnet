@@ -97,8 +97,8 @@ start fails with `UNSUPPORTED_CAPABILITY` while the attempt's `video` records.
 
 A video masks nothing: secrets show. Keep `video` off unless you need it, and
 do not share the files. A mode set on a target is required: an engine that
-cannot record it (`DocumentEngine`, the MAUI DevFlow engine) fails the start
-with `UNSUPPORTED_ARTIFACT`.
+cannot record it (`DocumentEngine`, the MAUI DevFlow engine) fails the attempt
+with `UNSUPPORTED_CAPABILITY` as its session opens.
 
 
 ## Timings and transcripts

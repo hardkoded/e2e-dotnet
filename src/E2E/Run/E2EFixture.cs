@@ -397,6 +397,7 @@ public abstract class E2EFixture
             : new AppConfig
             {
                 Url = configuredUrl,
+                BasicAuth = declared.App.BasicAuth,
                 BundleId = declared.App.BundleId,
                 AppPath = declared.App.AppPath,
                 LinkBase = declared.App.LinkBase,
@@ -528,6 +529,7 @@ public abstract class E2EFixture
                     Permissions = Permissions,
                     // A fixture that overrides Permissions with a map replaces the target's 'all', as upstream's one value does.
                     AllPermissions = AllPermissions && Permissions is null,
+                    BasicAuth = DeclaredTarget.App.BasicAuth,
                     BundleId = DeclaredTarget.App.BundleId,
                     AppPath = DeclaredTarget.App.AppPath,
                     LaunchArguments = DeclaredTarget.App.LaunchArguments,

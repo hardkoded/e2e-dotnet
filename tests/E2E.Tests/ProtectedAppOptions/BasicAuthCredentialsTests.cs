@@ -2,7 +2,6 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
-using System.Text;
 using E2E.Engine;
 using Microsoft.Playwright;
 using EngineProtectedApp = E2E.Engine.ProtectedApp;
@@ -10,32 +9,29 @@ using EngineProtectedApp = E2E.Engine.ProtectedApp;
 namespace E2E.Tests.ProtectedAppOptions;
 
 /// <summary>
-/// <c>describe('basic-auth credentials')</c>: the credentials a context answers a challenge with, one scoped entry per origin.
-/// Not ported: "declares a secrets.get() password as the engine secret it resolves per attempt". The port has no engine secrets
-/// to declare; the engine resolves the password through the attempt when it starts.
+/// <c>describe('basic-auth credentials')</c>: the resolved credentials a context answers a challenge with, one scoped
+/// entry per origin. Core resolves <c>app.basicAuth</c> and registers it for redaction; the engine only scopes it.
+/// Not ported: "registers the Authorization credential a secret password becomes, padded and not, for redaction" —
+/// upstream removed it with the resolution's move to core, which the engine-secrets tests cover end to end.
 /// </summary>
 public sealed class BasicAuthCredentialsTests
 {
     private const string App = "http://127.0.0.1:3000";
 
-    private static Task<string> NotASecret(Secret secret, ResolveSecretOptions? options) =>
-        throw new InvalidOperationException("not a secret");
-
     private static bool SameCredential(HttpCredentials actual, string username, string password, string? origin) =>
         actual.Username == username && actual.Password == password && actual.Origin == origin;
 
     [Fact]
-    public async Task Scopes_one_entry_to_each_origin_the_apps_then_the_extras_normalized()
+    public void Scopes_one_entry_to_each_origin_the_apps_then_the_extras_normalized()
     {
         var origins = EngineProtectedApp.CredentialOrigins(
             App,
             ["https://API.example.com:443/", "http://127.0.0.1:3000"]
         );
-        var credentials = await WebEngine.HttpCredentialsAsync(
-            new WebBasicAuth("ada", "plain-value"),
+        var credentials = WebEngine.HttpCredentials(
+            new EngineBasicAuth("ada", "plain-value"),
             origins,
-            BrowserName.Chromium,
-            NotASecret
+            BrowserName.Chromium
         );
 
         Assert.Collection(
@@ -46,25 +42,33 @@ public sealed class BasicAuthCredentialsTests
     }
 
     [Fact]
-    public async Task Goes_unscoped_on_WebKit_when_an_origin_is_on_a_default_port_or_an_IPv6_host_which_WebKit_cannot_match()
+    public void Sends_nothing_on_any_browser_for_an_app_with_no_origin_and_no_extra_listed()
     {
-        var plain = new WebBasicAuth("ada", "plain-value");
+        var none = EngineProtectedApp.CredentialOrigins(null, null);
+        foreach (var browser in new[] { BrowserName.Chromium, BrowserName.Firefox, BrowserName.Webkit })
+        {
+            Assert.Empty(WebEngine.HttpCredentials(new EngineBasicAuth("ada", "plain-value"), none, browser));
+        }
+    }
+
+    [Fact]
+    public void Goes_unscoped_on_WebKit_when_an_origin_is_on_a_default_port_or_an_IPv6_host_which_WebKit_cannot_match()
+    {
+        var plain = new EngineBasicAuth("ada", "plain-value");
         foreach (var extra in new[] { "https://api.example.com", "http://[::1]:3000" })
         {
-            var unscoped = await WebEngine.HttpCredentialsAsync(
+            var unscoped = WebEngine.HttpCredentials(
                 plain,
                 EngineProtectedApp.CredentialOrigins(App, [extra]),
-                BrowserName.Webkit,
-                NotASecret
+                BrowserName.Webkit
             );
             Assert.True(SameCredential(Assert.Single(unscoped), "ada", "plain-value", null));
         }
 
-        var scoped = await WebEngine.HttpCredentialsAsync(
+        var scoped = WebEngine.HttpCredentials(
             plain,
             EngineProtectedApp.CredentialOrigins(App, ["http://localhost:4000"]),
-            BrowserName.Webkit,
-            NotASecret
+            BrowserName.Webkit
         );
         Assert.Collection(
             scoped,
@@ -72,35 +76,11 @@ public sealed class BasicAuthCredentialsTests
             second => Assert.True(SameCredential(second, "ada", "plain-value", "http://localhost:4000"))
         );
 
-        var firefox = await WebEngine.HttpCredentialsAsync(
+        var firefox = WebEngine.HttpCredentials(
             plain,
             EngineProtectedApp.CredentialOrigins("https://example.com", null),
-            BrowserName.Firefox,
-            NotASecret
+            BrowserName.Firefox
         );
         Assert.True(SameCredential(Assert.Single(firefox), "ada", "plain-value", "https://example.com"));
-    }
-
-    [Fact]
-    public async Task Registers_the_Authorization_credential_a_secret_password_becomes_padded_and_not_for_redaction()
-    {
-        var asked = new List<(string Name, IReadOnlyList<string> Derived)>();
-        var credentials = await WebEngine.HttpCredentialsAsync(
-            new WebBasicAuth("ada", Secret.Create("stagingPassword", "pa55word!")),
-            EngineProtectedApp.CredentialOrigins(App, null),
-            BrowserName.Chromium,
-            (secret, options) =>
-            {
-                asked.Add((secret.Name, options?.Derived?.Invoke("pa55word!") ?? []));
-                return Task.FromResult("pa55word!");
-            }
-        );
-
-        Assert.True(SameCredential(Assert.Single(credentials), "ada", "pa55word!", App));
-        var encoded = Convert.ToBase64String(Encoding.UTF8.GetBytes("ada:pa55word!"));
-        Assert.EndsWith("=", encoded, StringComparison.Ordinal);
-        var (name, derived) = Assert.Single(asked);
-        Assert.Equal("stagingPassword", name);
-        Assert.Equal([encoded, encoded.TrimEnd('=')], derived);
     }
 }

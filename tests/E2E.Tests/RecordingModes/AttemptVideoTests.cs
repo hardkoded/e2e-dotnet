@@ -14,7 +14,7 @@ public sealed class AttemptVideoTests
     public void Records_under_the_same_keep_rule_best_effort_for_a_default_mode_and_required_for_one_somebody_set()
     {
         Assert.Equal(
-            new VideoRecording(Keep.OnFailure, VideoPolicy.Required),
+            new VideoRecording(Keep.OnFailure, VideoPolicy.Required, RecordingSource.Run),
             Modes.AttemptVideo(new ResolvedRecording(RecordingMode.RetainOnFailure, RecordingSource.Run), 0)
         );
         Assert.Null(Modes.AttemptVideo(new ResolvedRecording(RecordingMode.Off, RecordingSource.Run), 0));

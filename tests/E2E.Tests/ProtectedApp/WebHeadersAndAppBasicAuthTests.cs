@@ -9,14 +9,17 @@ using static E2E.Tests.ProtectedApp.ProtectedAppFixture;
 namespace E2E.Tests.ProtectedApp;
 
 /// <summary>
-/// Reaching an app behind a gate: configured request headers ride requests that start at the app's origin,
-/// on every context the attempt opens, and basic-auth credentials answer only its challenge. A request that
-/// starts at another origin gets neither unless <c>CredentialOrigins</c> lists it; a redirect keeps the headers
+/// <c>describe('web({ headers }) and app.basicAuth')</c>: reaching an app behind a gate — configured request
+/// headers ride requests that start at the app's origin, on every context the attempt opens, and the app's
+/// basic-auth credentials (resolved, as the harness hands them to the start) answer only its challenge. A request
+/// that starts at another origin gets neither unless <c>CredentialOrigins</c> lists it; a redirect keeps the headers
 /// its request started with. A second fixture instance stands in for another origin, on the same host under
-/// another port, and as <c>localhost</c> rather than <c>127.0.0.1</c> for a third-party site.
+/// another port, and as <c>localhost</c> rather than <c>127.0.0.1</c> for a third-party site. Partial: a second
+/// context opened beside the first on one worker (upstream's) has no port here — one attempt opens one context —
+/// and the secret-password <c>it</c> moved to the engine-secrets tests, where core resolves the handle.
 /// </summary>
 [Collection(BrowserCollection.Name)]
-public sealed class WebHeadersBasicAuthTests
+public sealed class WebHeadersAndAppBasicAuthTests
 {
     [Fact]
     public async Task Sends_the_headers_to_the_apps_origin_only_on_every_context_of_the_attempt()
@@ -156,7 +159,8 @@ public sealed class WebHeadersBasicAuthTests
 
         await using var session = await StartSessionAsync(
             app,
-            new WebEngineOptions { Headless = true, BasicAuth = new WebBasicAuth(Username, Password) }
+            new WebEngineOptions { Headless = true },
+            new EngineBasicAuth(Username, Password)
         );
         Assert.Equal("Protected", await HeadingAtAsync(session, app.Url + "protected"));
         Assert.Equal("Unauthorized", await HeadingAtAsync(session, otherPort.Url + "protected"));
@@ -174,34 +178,13 @@ public sealed class WebHeadersBasicAuthTests
         using var otherSite = await StartAsync("localhost");
         await using var session = await StartSessionAsync(
             app,
-            new WebEngineOptions
-            {
-                Headless = true,
-                BasicAuth = new WebBasicAuth(Username, Password),
-                CredentialOrigins = [otherPort.Url],
-            }
+            new WebEngineOptions { Headless = true, CredentialOrigins = [otherPort.Url] },
+            new EngineBasicAuth(Username, Password)
         );
 
         Assert.Equal("Protected", await HeadingAtAsync(session, app.Url + "protected"));
         Assert.Equal("Protected", await HeadingAtAsync(session, otherPort.Url + "protected"));
         Assert.Equal("Unauthorized", await HeadingAtAsync(session, otherSite.Url + "protected"));
-    }
-
-    [Fact]
-    public async Task Answers_the_challenge_with_a_secret_password()
-    {
-        using var app = await StartAsync();
-        // The port has no deferred secret: the password is a Secret value, so there is no resolver to ask.
-        await using var session = await StartSessionAsync(
-            app,
-            new WebEngineOptions
-            {
-                Headless = true,
-                BasicAuth = new WebBasicAuth(Username, Secret.Create("previewPassword", Password)),
-            }
-        );
-
-        Assert.Equal("Protected", await HeadingAtAsync(session, app.Url + "protected"));
     }
 
     [Fact]
@@ -255,9 +238,18 @@ public sealed class WebHeadersBasicAuthTests
         Assert.Equal(Expected, (await session.EvaluateAsync(Read, null, false, CancellationToken.None))?.GetString());
     }
 
-    private static Task<IEngineSession> StartSessionAsync(ProtectedFixtureApp app, WebEngineOptions options) =>
+    private static Task<IEngineSession> StartSessionAsync(
+        ProtectedFixtureApp app,
+        WebEngineOptions options,
+        EngineBasicAuth? basicAuth = null
+    ) =>
         new WebEngine(options).StartAsync(
-            new EngineStartOptions { BaseUrl = app.Url, ActionTimeout = TimeSpan.FromSeconds(10) },
+            new EngineStartOptions
+            {
+                BaseUrl = app.Url,
+                BasicAuth = basicAuth,
+                ActionTimeout = TimeSpan.FromSeconds(10),
+            },
             CancellationToken.None
         );
 

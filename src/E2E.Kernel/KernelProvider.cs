@@ -15,7 +15,7 @@ public sealed record KernelOptions : KernelBrowserParams
     /// <summary>
     /// <see cref="BrowserProviderScope.Worker"/> (default): one browser per worker slot, leased in prepare and released in
     /// finish. <see cref="BrowserProviderScope.Attempt"/>: a fresh browser per test attempt, reattached after a CDP
-    /// transport drop; rules out <c>Headers</c>, <c>BasicAuth</c>, and <c>UserAgent</c>.
+    /// transport drop; rules out <c>Headers</c>, the app's <c>basicAuth</c>, and <c>UserAgent</c>.
     /// </summary>
     public BrowserProviderScope? Scope { get; init; }
 
