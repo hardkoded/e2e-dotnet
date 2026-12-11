@@ -196,12 +196,10 @@ internal static partial class BidiErrors
             return engine.Code == EngineErrorCodes.NodeStale ? FailureKind.Gone : FailureKind.Other;
         }
 
-        // A protocol code says what happened. An `unknown error` (or a code the library does not know) says nothing, so its text decides.
+        // A protocol code says what happened. An `unknown error` says nothing, so its text decides. A code the library does not know is still a code, so it never falls to the text.
         if (
-            cause is WebDriverBiDiErrorResponseException
-            {
-                ErrorCode: not (ErrorCode.UnknownError or ErrorCode.UnsetErrorCode)
-            } bidi
+            cause is WebDriverBiDiErrorResponseException { ProtocolErrorType: { Length: > 0 } type } bidi
+            && type != "unknown error"
         )
         {
             switch (bidi.ErrorCode)

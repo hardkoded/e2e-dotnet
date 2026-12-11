@@ -65,6 +65,11 @@ public sealed class TranslateTests
             "ENGINE_FAILURE",
             Code(Failure("script.callFunction", "invalid argument", "Execution context was destroyed"), "locate", false)
         );
+        // A code the library does not know is still a code: its text does not decide.
+        Assert.Equal(
+            "ENGINE_FAILURE",
+            Code(Failure("script.callFunction", "vendor failure", "Execution context was destroyed"), "locate", false)
+        );
     }
 
     [Fact]
