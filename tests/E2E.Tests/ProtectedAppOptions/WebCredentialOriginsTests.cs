@@ -6,27 +6,32 @@ using E2E.Engine;
 
 namespace E2E.Tests.ProtectedAppOptions;
 
-/// <summary><c>describe('web({ credentialOrigins })')</c>: the extra origins that receive the headers and basic auth, checked when the engine is built.</summary>
+/// <summary>
+/// <c>describe('web({ credentialOrigins })')</c>: the extra origins that receive the headers and the app's basic
+/// auth. Their shape is checked when the engine is built; whether there is anything to send them is the app's to
+/// say, at <c>validate</c>.
+/// </summary>
 public sealed class WebCredentialOriginsTests
 {
     private static readonly Dictionary<string, string> Headers = new() { ["x-preview"] = "token" };
 
+    private static void Validate(WebEngineOptions options, EngineAppDeclaration app) =>
+        ((IEngine)new WebEngine(options)).ValidateApp(app, new EngineAppCheckInfo { TargetName = "web" });
+
     [Fact]
-    public void Accepts_exact_http_and_https_origins_beside_headers_or_basicAuth_a_trailing_slash_included()
+    public void Accepts_exact_http_and_https_origins_beside_headers_or_the_apps_basicAuth_a_trailing_slash_included()
     {
-        _ = new WebEngine(
+        Validate(
             new WebEngineOptions
             {
                 Headers = Headers,
                 CredentialOrigins = ["https://api.example.com", "http://127.0.0.1:4000/"],
-            }
+            },
+            new EngineAppDeclaration { Url = "http://127.0.0.1:3000" }
         );
-        _ = new WebEngine(
-            new WebEngineOptions
-            {
-                BasicAuth = new WebBasicAuth("ada", "x"),
-                CredentialOrigins = ["https://api.example.com"],
-            }
+        Validate(
+            new WebEngineOptions { CredentialOrigins = ["https://api.example.com"] },
+            new EngineAppDeclaration { Url = "http://127.0.0.1:3000", BasicAuth = new EngineBasicAuth("ada", "x") }
         );
     }
 
@@ -58,12 +63,15 @@ public sealed class WebCredentialOriginsTests
     }
 
     [Fact]
-    public void Rejects_credentialOrigins_without_headers_or_basicAuth_to_send()
+    public void Rejects_credentialOrigins_without_headers_or_the_apps_basicAuth_to_send()
     {
-        var error = Assert.Throws<EngineException>(() =>
-            new WebEngine(new WebEngineOptions { CredentialOrigins = ["https://api.example.com"] })
+        var error = Assert.Throws<ConfigurationException>(() =>
+            Validate(
+                new WebEngineOptions { CredentialOrigins = ["https://api.example.com"] },
+                new EngineAppDeclaration { Url = "http://127.0.0.1:3000" }
+            )
         );
         Assert.Equal("INVALID_CONFIG", error.Code);
-        Assert.Contains("requires headers or basicAuth", error.Message, StringComparison.Ordinal);
+        Assert.Contains("requires web({ headers }) or the app's basicAuth", error.Message, StringComparison.Ordinal);
     }
 }

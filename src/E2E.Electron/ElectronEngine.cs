@@ -129,6 +129,14 @@ public static class ElectronEngine
             );
         }
 
+        if (app.BasicAuth is not null)
+        {
+            throw new ConfigurationException(
+                "INVALID_CONFIG",
+                $"{where} declares app.basicAuth, but an electron() target has no URL to send it to"
+            );
+        }
+
         if (app.BundleId is not null)
         {
             throw new ConfigurationException(

@@ -470,6 +470,7 @@ internal sealed record ResolvedConfig
         }
 
         CheckEngineSecrets(targets, config.Secrets, config.Credentials);
+        CheckBasicAuthSecrets(targets, config.Secrets, config.Credentials);
         return new ResolvedConfig
         {
             ProjectRoot = config.ProjectRoot,
@@ -562,6 +563,46 @@ internal sealed record ResolvedConfig
                         + hint
                 );
             }
+        }
+    }
+
+    /// <summary>
+    /// Every <c>Secrets.Get</c> handle a target's <c>app.basicAuth.password</c> holds names a <c>config.secrets</c> entry, so a typo
+    /// fails the config load instead of the first attempt that resolves it. A credential's password is not one: <c>basicAuth</c>
+    /// takes a <c>secrets</c> entry. Upstream's <c>checkBasicAuthSecrets</c> in <c>config/basic-auth.ts</c>; <see cref="Resolve"/> calls
+    /// it, as upstream's <c>resolve</c> does.
+    /// </summary>
+    internal static void CheckBasicAuthSecrets(
+        IReadOnlyList<ResolvedTarget> targets,
+        Secrets secrets,
+        IReadOnlyDictionary<string, ResolvedCredential> credentials
+    )
+    {
+        foreach (var target in targets)
+        {
+            if (
+                target.App.BasicAuth?.Password is not Secret secret
+                || secrets.Names.Contains(secret.Name, StringComparer.Ordinal)
+            )
+            {
+                continue;
+            }
+
+            var credential = ConfigSecrets.CredentialNamed(secret.Name, credentials);
+            var hint = credential is null
+                ? Suggestions.DidYouMean(secret.Name, [.. secrets.Names])
+                : "; credential "
+                    + LocatorExpect.Quote(credential.Name)
+                    + " is not a secrets entry, and basicAuth takes one: declare the value under config.secrets";
+            throw new ConfigurationException(
+                "INVALID_CONFIG",
+                "target "
+                    + LocatorExpect.Quote(target.Name)
+                    + " app.basicAuth.password uses secrets.get("
+                    + LocatorExpect.Quote(secret.Name)
+                    + "), which is not configured; add it to config.secrets"
+                    + hint
+            );
         }
     }
 

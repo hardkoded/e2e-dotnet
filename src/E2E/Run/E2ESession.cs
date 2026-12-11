@@ -437,6 +437,7 @@ public sealed class E2ESession : IAsyncDisposable
                         RunId = AttemptReport.RunId,
                         Permissions = options.Permissions,
                         AllPermissions = options.AllPermissions,
+                        BasicAuth = options.BasicAuth,
                         BundleId = options.BundleId,
                         AppPath = options.AppPath,
                         LaunchArguments = options.LaunchArguments,
@@ -2711,6 +2712,9 @@ public sealed class E2ESessionOptions
 
     /// <summary>The target's <c>app.permissions: 'all'</c>, handed to the engine as <see cref="EngineStartOptions.AllPermissions"/>.</summary>
     public bool AllPermissions { get; init; }
+
+    /// <summary>The target's <c>app.basicAuth</c>, handed to the engine as <see cref="EngineStartOptions.BasicAuth"/>.</summary>
+    public EngineBasicAuth? BasicAuth { get; init; }
 
     /// <summary>The target's <c>app.bundleId</c>, handed to the engine as <see cref="EngineStartOptions.BundleId"/>.</summary>
     public string? BundleId { get; init; }

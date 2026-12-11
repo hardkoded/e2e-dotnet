@@ -330,13 +330,25 @@ internal sealed class EngineSessions
         var engineName = engine?.Name ?? handle!.Name;
         var capabilities = engine?.Capabilities ?? EngineHandleCapabilities.Of(handle!);
 
+        // The target's app.basicAuth, resolved before the engine starts: a password provider is user code, bounded like the
+        // start it feeds by the launch budget, and its plaintext and base64 forms are registered for redaction under their
+        // secret's name before the engine sees them. Upstream's resolveBasicAuth in worker-engine.ts.
+        var start = _options.Start;
+        if (start.BasicAuth is not null)
+        {
+            start = await Launch("resolving app.basicAuth", signal, token =>
+                    ResolveBasicAuthAsync(start, sinks.Ledger, token)
+                )
+                .ConfigureAwait(false);
+        }
+
         // A handle an adapter built over an in-tree engine gets the attempt's start as the in-tree path builds it (the
         // target's start options, the wrapped session, and the trace's raw screen), so the two paths start the same way.
         if (handle is not null)
         {
             EngineHandleAdapter.TryBindStart(
                 handle,
-                _options.Start,
+                start,
                 raw =>
                     EngineSession.Create(
                         raw,
@@ -355,7 +367,7 @@ internal sealed class EngineSessions
         var starter = handle
             ?? EngineHandleAdapter.ToHandle(
                 engine!,
-                _options.Start,
+                start,
                 raw =>
                     EngineSession.Create(
                         raw,
@@ -671,7 +683,38 @@ internal sealed class EngineSessions
     }
 
     /// <summary>
-    /// The plaintext of a secret the target's engine declared, for an option it hands the app (basic-auth credentials). Registered for the
+    /// The target's <c>app.basicAuth</c> with its password's plaintext, registered for the session's redaction before the engine
+    /// sees it, with the base64 <c>username:password</c> an <c>Authorization</c> header carries (padded and unpadded) under the same
+    /// name. A plain password registers as <c>&lt;target&gt;.basicAuth.password</c>; a handle under the name it holds. Upstream's
+    /// <c>resolveBasicAuth</c> in <c>run/worker-engine.ts</c>.
+    /// </summary>
+    private async Task<EngineStartOptions> ResolveBasicAuthAsync(
+        EngineStartOptions start,
+        List<(string Name, string Value)> ledger,
+        CancellationToken cancellationToken
+    )
+    {
+        var declared = start.BasicAuth!;
+        string name;
+        string plaintext;
+        if (declared.Password is Secret secret)
+        {
+            name = secret.Name;
+            plaintext = await Secrecy.ResolveSecretValueAsync(secret, ledger, cancellationToken).ConfigureAwait(false);
+        }
+        else
+        {
+            name = TargetApps.BasicAuthSecretName(TargetName);
+            plaintext = (string)declared.Password;
+            Secrecy.RegisterDerivedSecrets(name, [plaintext], ledger);
+        }
+
+        Secrecy.RegisterDerivedSecrets(name, WebEngine.BasicCredentials(declared.Username, plaintext), ledger);
+        return start.WithBasicAuth(new EngineBasicAuth(declared.Username, plaintext));
+    }
+
+    /// <summary>
+    /// The plaintext of a secret the target's engine declared, for an option it hands the app. Registered for the
     /// session's redaction with every value the engine derives from it under the same name. Upstream's <c>resolveEngineSecret</c>.
     /// </summary>
     private async Task<string> ResolveEngineSecretAsync(

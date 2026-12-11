@@ -237,6 +237,45 @@ public sealed class EngineStartOptions
     /// </summary>
     public bool AllPermissions { get; init; }
 
+    /// <summary>
+    /// The target's <c>app.basicAuth</c>: the credentials an engine answers a challenge from the app's origin with. The harness hands
+    /// them to the start alone, resolved: a <see cref="Secret"/> password is replaced by its plaintext before the engine sees it, and
+    /// the password is registered for redaction under its secret's name (a plain password as <c>&lt;target&gt;.basicAuth.password</c>).
+    /// <see cref="EngineAppInfo"/> and the declaration <see cref="IEngine.ValidateApp"/> reads never carry it. Upstream's
+    /// <c>EngineOpenOptions.basicAuth</c>.
+    /// </summary>
+    public EngineBasicAuth? BasicAuth { get; init; }
+
+    /// <summary>These start options with another <see cref="BasicAuth"/>: the harness's resolved credentials in place of the declared ones.</summary>
+    internal EngineStartOptions WithBasicAuth(EngineBasicAuth? basicAuth) =>
+        new()
+        {
+            BaseUrl = BaseUrl,
+            TargetName = TargetName,
+            HostId = HostId,
+            Headed = Headed,
+            LiveSession = LiveSession,
+            Log = Log,
+            BundleId = BundleId,
+            AppPath = AppPath,
+            LaunchArguments = LaunchArguments,
+            LaunchArgumentValues = LaunchArgumentValues,
+            Permissions = Permissions,
+            AllPermissions = AllPermissions,
+            BasicAuth = basicAuth,
+            ActionTimeout = ActionTimeout,
+            ProjectRoot = ProjectRoot,
+            ResolveSecret = ResolveSecret,
+            AttemptId = AttemptId,
+            RunId = RunId,
+            Env = Env,
+            ArtifactsDir = ArtifactsDir,
+            Screen = Screen,
+            Environment = Environment,
+            AppLog = AppLog,
+            Navigation = Navigation,
+        };
+
     public TimeSpan ActionTimeout { get; init; } = E2EDefaults.ActionTimeout;
 
     /// <summary>Anchors the files the engine options name, such as an init script's <c>Path</c>. Defaults to the working directory.</summary>
@@ -397,7 +436,7 @@ public interface IEngine
     bool FullPageScreenshots => false;
 
     /// <summary>
-    /// Every secret the engine's options hold (a <c>Secrets.Get</c> handle that went into an option such as <c>WebBasicAuth.Password</c>), so the
+    /// Every secret the engine's options hold (a <c>Secrets.Get</c> handle that went into an engine option), so the
     /// config can check each against <c>secrets</c>. Upstream's <c>EngineHandle.secrets</c>. The default holds none, so an engine without a secret option keeps compiling.
     /// </summary>
     IReadOnlyList<Secret> Secrets => [];
@@ -1047,6 +1086,35 @@ public sealed record EngineFinishInfo : IEngineHostIdentity
     public TimeSpan CleanupTimeout { get; init; } = E2EDefaults.CleanupTimeout;
 }
 
+/// <summary>HTTP Basic credentials for the app's origin, as a target declares them on its <c>app</c> (upstream's <c>EngineBasicAuth</c>).</summary>
+public sealed class EngineBasicAuth
+{
+    public EngineBasicAuth(string username, string password)
+    {
+        ArgumentNullException.ThrowIfNull(username);
+        ArgumentNullException.ThrowIfNull(password);
+        Username = username;
+        Password = password;
+    }
+
+    public EngineBasicAuth(string username, Secret password)
+    {
+        ArgumentNullException.ThrowIfNull(username);
+        ArgumentNullException.ThrowIfNull(password);
+        Username = username;
+        Password = password;
+    }
+
+    /// <summary>The user name. RFC 7617 does not allow <c>:</c> in one.</summary>
+    public string Username { get; }
+
+    /// <summary>
+    /// The password as declared: a plain <see cref="string"/>, or a <see cref="Secret"/> handle (<c>Secrets.Get(name)</c>) the harness
+    /// resolves before the engine starts. <c>app.basicAuth.password</c> is the only place a handle is accepted.
+    /// </summary>
+    internal object Password { get; }
+}
+
 /// <summary>
 /// The app the harness resolved from the target's declaration, as an engine's doctor hook reads it: the origin and site policy, and what a device
 /// launches. The URL itself stays with the harness. Upstream's <c>EngineAppInfo</c>, with the members the port's config declares.
@@ -1093,6 +1161,15 @@ public sealed record EngineAppDeclaration : EngineAppInfo
 {
     /// <summary>Base URL the target opens, as declared; see <c>app.url</c>.</summary>
     public string? Url { get; init; }
+
+    /// <summary>
+    /// The target's <c>app.basicAuth</c>, as <see cref="IEngine.ValidateApp"/> sees it: its password is the placeholder
+    /// <c>&lt;withheld&gt;</c>, so an engine's config error can never echo the credential. Only whether the app sends Basic credentials
+    /// is the declaration's to tell; the resolved credentials reach <see cref="IEngine.StartAsync"/> alone (see
+    /// <see cref="EngineStartOptions.BasicAuth"/>), never <see cref="EngineAppInfo"/>. Upstream's <c>EngineAppDeclaration.basicAuth</c>
+    /// at <c>validate</c>.
+    /// </summary>
+    public EngineBasicAuth? BasicAuth { get; init; }
 }
 
 /// <summary>Handed to <see cref="IEngine.ValidateApp"/> beside the declaration (upstream's <c>EngineAppCheckInfo</c>).</summary>

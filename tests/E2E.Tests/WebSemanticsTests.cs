@@ -291,8 +291,8 @@ public sealed class WebSemanticsTests
                 Viewport = new WebViewport(800, 600),
                 UserAgent = "e2e-test-agent",
                 Headers = new Dictionary<string, string> { ["X-Preview"] = "bypass" },
-                BasicAuth = new WebBasicAuth("ada", Secret.Create("pw", "s3cret")),
-            }
+            },
+            new EngineBasicAuth("ada", "s3cret")
         );
         var nodes = Flatten((await session.ObserveAsync(CancellationToken.None)).Roots).ToList();
         string TextOf(string testId) => nodes.Single(node => node.TestId == testId).Text ?? "";
@@ -393,10 +393,19 @@ public sealed class WebSemanticsTests
         }
     }
 
-    internal static async Task<IEngineSession> OpenAsync(string url, WebEngineOptions options)
+    internal static async Task<IEngineSession> OpenAsync(
+        string url,
+        WebEngineOptions options,
+        EngineBasicAuth? basicAuth = null
+    )
     {
         var session = await new WebEngine(options).StartAsync(
-            new EngineStartOptions { BaseUrl = url, ActionTimeout = TimeSpan.FromSeconds(10) },
+            new EngineStartOptions
+            {
+                BaseUrl = url,
+                BasicAuth = basicAuth,
+                ActionTimeout = TimeSpan.FromSeconds(10),
+            },
             CancellationToken.None
         );
 

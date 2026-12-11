@@ -909,6 +909,88 @@ public sealed class ResolveConfigTests
     }
 
     [Fact]
+    public void Checks_the_secret_app_basicAuth_password_holds_against_the_configured_secrets_never_a_credential()
+    {
+        var config = E2EConfig.Parse(
+            """{ "secrets": { "stagingPassword": "staging-pass" }, "credentials": { "admin": { "username": "admin", "password": "admin-pass" } } }""",
+            Root,
+            Env()
+        );
+        void Check(string name)
+        {
+            var held = config.WithTarget(
+                new TargetConfig
+                {
+                    Name = "web",
+                    Platform = "web",
+                    App = new AppConfig
+                    {
+                        Url = "https://staging.app.test",
+                        BasicAuth = new EngineBasicAuth("staging", Secret.Create(name, "synthetic-value")),
+                    },
+                }
+            );
+            ResolvedConfig.Resolve(held);
+            HostTestFilters.Resolve(held, []);
+        }
+
+        Check("stagingPassword");
+        foreach (var name in new[] { "admin", "admin.password" })
+        {
+            var credential = Assert.Throws<ConfigurationException>(() => Check(name));
+            Assert.Equal("INVALID_CONFIG", credential.Code);
+            Assert.Contains(
+                $"uses secrets.get(\"{name}\"), which is not configured; add it to config.secrets; credential \"admin\" is not a secrets entry, and basicAuth takes one: declare the value under config.secrets",
+                credential.Message,
+                StringComparison.Ordinal
+            );
+        }
+
+        var typo = Assert.Throws<ConfigurationException>(() => Check("stagingPasword"));
+        Assert.Equal("INVALID_CONFIG", typo.Code);
+        Assert.Equal(
+            "target \"web\" app.basicAuth.password uses secrets.get(\"stagingPasword\"), which is not configured; add it to config.secrets; did you mean \"stagingPassword\"?",
+            typo.Message
+        );
+    }
+
+    /// <summary>.NET-only: no upstream <c>it</c> reads the registered plain-password secret; core registers it so redaction covers it.</summary>
+    [Fact]
+    public void Registers_a_plain_basicAuth_password_as_the_targets_secret()
+    {
+        var config = E2EConfig.Parse(
+            """{ "targets": [{ "name": "web", "platform": "web", "app": { "url": "https://staging.app.test", "basicAuth": { "username": "staging", "password": "hunter2-synthetic" } } }] }""",
+            Root,
+            Env()
+        );
+        Assert.Contains(config.AllSecrets, secret =>
+            secret.Name == "web.basicAuth.password" && secret.Value == "hunter2-synthetic"
+        );
+        var resolved = ResolvedConfig.Resolve(config);
+        Assert.Contains(resolved.AllSecrets, secret =>
+            secret.Name == "web.basicAuth.password" && secret.Value == "hunter2-synthetic"
+        );
+    }
+
+    /// <summary>.NET-only: no upstream <c>it</c> names the collision; core refuses a config secret already holding the registered name.</summary>
+    [Fact]
+    public void Refuses_a_config_secret_already_named_for_a_plain_basicAuth_password()
+    {
+        var config = E2EConfig.Parse(
+            """{ "secrets": { "web.basicAuth.password": "configured-value" }, "targets": [{ "name": "web", "platform": "web", "app": { "url": "https://staging.app.test", "basicAuth": { "username": "staging", "password": "hunter2-synthetic" } } }] }""",
+            Root,
+            Env()
+        );
+        var error = Assert.Throws<ConfigurationException>(() => ResolvedConfig.Resolve(config));
+        Assert.Equal("INVALID_CONFIG", error.Code);
+        Assert.Contains(
+            "is redacted as \"web.basicAuth.password\", which another secret is named; rename that secret",
+            error.Message,
+            StringComparison.Ordinal
+        );
+    }
+
+    [Fact]
     public void A_target_engine_enters_the_config_digest_and_the_run_uses_it()
     {
         var plain = E2EConfig.Parse("{}", Root, Env());
@@ -1691,6 +1773,42 @@ public sealed class ResolveConfigTests
         }
 
         Assert.Equal(Of("first-value"), Of("second-value"));
+    }
+
+    [Fact]
+    public void Keeps_the_app_basicAuth_password_secrets_value_out_of_the_config_digest()
+    {
+        static string Of(string value)
+        {
+            var config = E2EConfig.Parse("""{ "secrets": { "key": "configured" } }""", Root, Env());
+            return ResolvedConfig
+                .Resolve(
+                    config.WithTarget(
+                        new TargetConfig
+                        {
+                            Name = "web",
+                            Platform = "web",
+                            App = new AppConfig
+                            {
+                                Url = "https://staging.app.test",
+                                BasicAuth = new EngineBasicAuth("staging", Secret.Create("key", value)),
+                            },
+                        }
+                    )
+                )
+                .ConfigDigest;
+        }
+
+        Assert.Equal(Of("first-value"), Of("second-value"));
+        // A plain password digests as 'plain', never its value.
+        Assert.Equal(
+            Digest(
+                """{ "targets": [{ "name": "web", "platform": "web", "app": { "url": "https://staging.app.test", "basicAuth": { "username": "staging", "password": "first-value" } } }] }"""
+            ),
+            Digest(
+                """{ "targets": [{ "name": "web", "platform": "web", "app": { "url": "https://staging.app.test", "basicAuth": { "username": "staging", "password": "second-value" } } }] }"""
+            )
+        );
     }
 
     [Fact]

@@ -15,6 +15,9 @@ public sealed record LaunchApp
     /// <summary>The app's URL on a browser.</summary>
     public string? Url { get; init; }
 
+    /// <summary>HTTP Basic credentials for <see cref="Url"/>'s origin (upstream's <c>app.basicAuth</c>).</summary>
+    public EngineBasicAuth? BasicAuth { get; init; }
+
     /// <summary>The bundle id or package of an installed app a device launches.</summary>
     public string? BundleId { get; init; }
 
@@ -515,6 +518,7 @@ public sealed class Host : IAsyncDisposable
             ResultsDirectory = _output,
             AppIdentity = _identity.AppIdentity,
             BaseUrl = _app?.Url,
+            BasicAuth = _app?.BasicAuth,
             BundleId = _app?.BundleId,
             AppPath = _app?.AppPath,
             LinkBase = _app?.LinkBase,
@@ -720,6 +724,7 @@ public static class Launch
                             new AppConfig
                             {
                                 Url = app?.Url,
+                                BasicAuth = app?.BasicAuth,
                                 BundleId = app?.BundleId,
                                 AppPath = app?.AppPath,
                                 LinkBase = app?.LinkBase,
