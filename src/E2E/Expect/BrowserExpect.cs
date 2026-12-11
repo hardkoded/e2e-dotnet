@@ -80,7 +80,7 @@ public sealed class BrowserExpect
     }
 
     /// <summary>
-    /// <c>browser.waitForURL</c>: the poll <see cref="ToHaveURLAsync(string, bool?, TimeSpan?, CancellationToken)"/> runs, except that a string
+    /// <c>context.waitForURL</c>: the poll <see cref="ToHaveURLAsync(string, bool?, TimeSpan?, CancellationToken)"/> runs, except that a string
     /// is a URL glob (<see cref="UrlGlob"/>), printed resolved against the base URL when the wait fails.
     /// </summary>
     internal Task WaitForUrlAsync(object expected, TimeSpan? timeout, CancellationToken cancellationToken)
@@ -241,7 +241,7 @@ public sealed class BrowserExpect
 
     private string CallName(string matcher) => "expect." + (_negated ? "not." : "") + matcher;
 
-    // `call` names the poll to its timeout and heads its failure (`expect.not.toHaveURL`, `browser.waitForURL`), as upstream's pollBrowser.
+    // `call` names the poll to its timeout and heads its failure (`expect.not.toHaveURL`, `context.waitForURL`), as upstream's pollBrowser.
     private async Task PollCoreAsync(
         string call,
         string describeExpected,

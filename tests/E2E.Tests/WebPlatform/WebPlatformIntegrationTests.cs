@@ -392,7 +392,7 @@ public sealed class WebPlatformIntegrationTests
         );
         Assert.Equal("ASSERTION_FAILED", error.Code);
         Assert.Matches(
-            "^browser\\.waitForURL failed\nexpected: URL \\*\\*/checkout\nobserved: URL http://127\\.0\\.0\\.1:\\d+/classes$",
+            "^context\\.waitForURL failed\nexpected: URL \\*\\*/checkout\nobserved: URL http://127\\.0\\.0\\.1:\\d+/classes$",
             error.Message
         );
     }
