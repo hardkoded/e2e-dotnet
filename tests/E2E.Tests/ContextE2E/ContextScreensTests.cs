@@ -100,10 +100,8 @@ public sealed class ContextScreensTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Partial_drives_a_popup_as_its_own_screen_while_screen_stays_on_the_opener()
+    public async Task Drives_a_popup_as_its_own_screen_while_screen_stays_on_the_opener()
     {
-        // `expect(context)` is a matcher of the context, which the port does not have: the port's matchers are on the browser fixture, so the
-        // titles are read through it.
         await RunAsync(
             async (session, context) =>
             {
@@ -115,7 +113,7 @@ public sealed class ContextScreensTests : IAsyncLifetime
                 Assert.Contains("/content?html=", await popup.Members<WebScreenMembers>().UrlAsync());
 
                 // Opening it did not make it the active tab.
-                await Expect.That(session.Browser).ToHaveTitleAsync("Checkout");
+                await Expect.That((WebContext)context).ToHaveTitleAsync("Checkout");
                 Assert.Equal(
                     new[] { true, false },
                     new[] { await screen.IsActiveAsync(), await popup.IsActiveAsync() }
@@ -151,7 +149,7 @@ public sealed class ContextScreensTests : IAsyncLifetime
                     new[] { false, true },
                     new[] { await screen.IsActiveAsync(), await popup.IsActiveAsync() }
                 );
-                await Expect.That(session.Browser).ToHaveTitleAsync("Receipt");
+                await Expect.That((WebContext)context).ToHaveTitleAsync("Receipt");
 
                 // The popup is the active tab, and `screen` still reads the opener.
                 await Expect.That(screen.GetByRole("status")).ToHaveTextAsync("Paid: order 7");
@@ -177,7 +175,7 @@ public sealed class ContextScreensTests : IAsyncLifetime
                 await popup.CloseAsync();
                 Assert.True(await popup.IsClosedAsync());
                 Assert.Equal([true], (await context.ScreensAsync()).Select(each => ReferenceEquals(each, screen)));
-                await Expect.That(session.Browser).ToHaveTitleAsync("Checkout");
+                await Expect.That((WebContext)context).ToHaveTitleAsync("Checkout");
                 await Expect.That(screen.GetByRole("status")).ToHaveTextAsync("Paid: order 7");
             }
         );

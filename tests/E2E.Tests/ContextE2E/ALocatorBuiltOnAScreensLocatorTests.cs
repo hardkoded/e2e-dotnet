@@ -73,7 +73,7 @@ public sealed class ALocatorBuiltOnAScreensLocatorTests : IAsyncLifetime
         await session.App.OpenAsync(FirstTab);
         var other = await context.WaitForScreenAsync(() => screen.GetByRole("button", "Open").TapAsync());
         await other.ActivateAsync();
-        await Expect.That(session.Browser).ToHaveTitleAsync("Other");
+        await Expect.That((WebContext)context).ToHaveTitleAsync("Other");
 
         var members = ((WindowScreen)screen).Members<WebScreenMembers>();
         var otherMembers = other.Members<WebScreenMembers>();
