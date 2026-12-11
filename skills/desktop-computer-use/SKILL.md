@@ -85,7 +85,8 @@ On Windows the platform is `windows`. How to name `<app>` (`bundleId` or
 - To pass engine options, write `engine` as an object, as above.
   `physicalInput` brings the app forward and moves the user's real pointer
   and keyboard: use it only for what fails without it, and tell the user
-  first. On Windows, a shortcut needs `physicalInput`.
+  first. On Windows, a shortcut, a double click, a hover, a drag, and any
+  key into a WinUI or WPF app need `physicalInput`.
 
 ## Work in the app
 

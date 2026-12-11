@@ -37,7 +37,7 @@ public sealed partial class WindowSession : IEngineSession
     private const int MaxBindings = 2048;
 
     /// <inheritdoc />
-    public IReadOnlyCollection<string> ActionKinds => WindowActions.NodeActionKinds;
+    public IReadOnlyCollection<string> ActionKinds => WindowActions.ActionKindsOf(Options);
 
     private readonly WinAppEngineAdapter _engine;
     private readonly string _projectRoot;
@@ -194,16 +194,12 @@ public sealed partial class WindowSession : IEngineSession
             return;
         }
 
-        var keys = WindowKeys.ToWinApp(key);
+        var keys = WindowKeys.ToWinApp(key, posted: !Options.PhysicalInput);
+        WindowActions.RefuseHeldCombo(this, key);
         var window = await KeyWindowAsync(screen, cancellationToken).ConfigureAwait(false);
         await CommandAsync(
                 $"press {key}",
-                async (driver, token) =>
-                {
-                    // Keys go through SendInput, which reaches the foreground window only.
-                    await driver.ForegroundAsync(window, token).ConfigureAwait(false);
-                    await driver.SendKeysAsync(window, keys.Text, keys.Verbatim, token).ConfigureAwait(false);
-                },
+                (driver, token) => WindowActions.SendKeysAsync(this, driver, window, keys, token),
                 cancellationToken
             )
             .ConfigureAwait(false);

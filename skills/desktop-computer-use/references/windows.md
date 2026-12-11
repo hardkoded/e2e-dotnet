@@ -1,8 +1,9 @@
 # Windows
 
 The engine (`WinAppEngine`, built into the `E2E.Cli` tool) runs on Windows
-10 or 11 only, on an unlocked, interactive desktop. There is no engine to
-install. It takes `physicalInput` in `open_session`:
+10 or 11 only. There is no engine to install. The app stays in the
+background, and the user's mouse and keyboard stay free, unless you pass
+`physicalInput` in `open_session`:
 `{engine: {package: "@e2e-dev/desktop", options: {platform: "windows", physicalInput: true}}, app: {...}}`.
 
 ## Name the app
@@ -23,9 +24,9 @@ open_session {engine: {package: "@e2e-dev/desktop", options: {platform: "windows
 ## Set up
 
 Windows asks for no permission. The server must run in a signed-in desktop
-session, not as a service: a locked screen, a disconnected remote desktop,
-or a session with no desktop fails key and click actions with
-`NOT_ACTIONABLE`.
+session, not as a service. With `physicalInput`, a locked screen, a
+disconnected remote desktop, or a session with no desktop fails key and
+click actions with `NOT_ACTIONABLE`.
 
 ## Which apps work
 
@@ -47,15 +48,18 @@ or a session with no desktop fails key and click actions with
 
 - Actions through a control's UI Automation pattern (tap to invoke, select,
   or toggle; `type` through the value pattern) work with the window
-  anywhere, in the background. Keys, clicks on a control with no pattern,
-  drags, and the mouse wheel go through `SendInput`, which reaches the
-  window in the foreground only; on a window in the background they fail
-  with `NOT_ACTIONABLE`. Ask the user to bring the app's window forward
-  before pressing again.
-- A shortcut with a modifier (`ControlOrMeta+s`, `Alt+f`) is sent as real
-  keys to the foreground window, like any key: it needs the app in front.
-  `ControlOrMeta` is Control and `Meta` the Windows key. `Shift` with a
-  letter types the capital letter.
+  anywhere, in the background. Keys are posted to the app's window, which
+  a Win32 or Windows Forms app handles in the background. A WinUI or WPF
+  control has no window of its own and takes no posted key: reopen with
+  `physicalInput` (telling the user first) to type into one.
+- A double click, a hover, a drag, and a click on a control with no
+  pattern need the real pointer: without `physicalInput` they fail with
+  `UNSUPPORTED_CAPABILITY`. With it they go through `SendInput` into the
+  window brought forward.
+- A shortcut with a modifier (`ControlOrMeta+s`, `Alt+f`) needs the real
+  keyboard: without `physicalInput` it fails with `UNSUPPORTED_CAPABILITY`
+  and sends nothing. `ControlOrMeta` is Control and `Meta` the Windows
+  key. `Shift` with a letter types the capital letter.
 - Do not press a shortcut that quits the app, locks the session, or opens
   Task Manager: `close_session` ends an app the session launched.
 - A screenshot is the main window only; a flyout, menu, or combo box list

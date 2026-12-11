@@ -9,7 +9,7 @@ The tests that drive [`apps/WinAppBenchmark`](../WinAppBenchmark) with `WinAppEn
 | `Device`, `DeviceFixture` | `device`, `device-fixture` | The `Window` fixture and the onboarding wizard. No model. |
 | `Scenarios` | `tests-agent/scenarios` | One `Agent.ActAsync` per scenario, checked with a locator or, for the hidden-tree scenarios, with a vision assert. |
 
-All tests are in the `RealModel` and `Windows` categories. They need a Windows desktop that is unlocked and not in use: keys, clicks, and the wheel go to the window in the foreground. The agent tests also need a model login. `dotnet test E2E.slnx --filter "TestCategory!=RealModel"` skips them, and CI does too.
+All tests are in the `RealModel` and `Windows` categories. They need a Windows desktop that is unlocked and not in use: `BenchmarkTest` sets `WinAppOptions.PhysicalInput`, since the app is WinUI, whose controls take no posted key, and its scenarios double tap, hover, and drag; keys, clicks, and the wheel then go to the window in the foreground. The agent tests also need a model login. `dotnet test E2E.slnx --filter "TestCategory!=RealModel"` skips them, and CI does too.
 
 ## Run
 

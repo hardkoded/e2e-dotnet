@@ -43,7 +43,7 @@ public interface IWindowActions
 public sealed class WinAppEngineAdapter : IEngine
 {
     /// <inheritdoc/>
-    public IReadOnlyCollection<string> ActionKinds => WindowActions.NodeActionKinds;
+    public IReadOnlyCollection<string> ActionKinds => WindowActions.ActionKindsOf(Options);
 
     /// <summary>The version of the engine.</summary>
     public const string EngineVersion = "0.1.0";

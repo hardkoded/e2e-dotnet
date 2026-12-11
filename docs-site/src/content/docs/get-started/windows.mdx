@@ -8,7 +8,7 @@ description: "Test a WinUI, WPF, WinForms, or Win32 Windows app from C# with e2e
 ## Prerequisites
 
 - Windows 10 or 11 and the .NET 10 or 11 SDK.
-- An unlocked, interactive desktop. Keys, clicks, and the wheel go to the window in the foreground, so a locked screen or a CI runner without a desktop session fails them with `NOT_ACTIONABLE`.
+- A desktop session for the app's window. The app runs in the background, so your mouse and keyboard stay free. With [physical input](#physical-input), keys, clicks, and the wheel go to the window in the foreground, so a locked screen or a CI runner without an unlocked desktop fails them with `NOT_ACTIONABLE`.
 - An app the engine can start: an unpackaged build, such as WinUI 3 with `WindowsPackageType` set to `None`, WPF, or WinForms.
 
 ## 1. Create the test project
@@ -63,7 +63,7 @@ Derive from `WinAppTest`. It launches the app fresh before each test, ends it af
 using E2E.WinApp.NUnit;
 
 [assembly: Category("Windows")]
-[assembly: NonParallelizable]   // one window in the foreground at a time
+[assembly: NonParallelizable]   // one app at a time on the desktop
 
 public sealed class LoginTests : WinAppTest
 {
@@ -108,9 +108,15 @@ A control in a window that a Win32, Windows Forms, or WPF modal dialog has disab
 await Screen.GetByRole("dialog", "Confirm").GetByRole("button", "OK").TapAsync();
 ```
 
-## Shortcuts
+## Physical input
 
-A key combo with a modifier, such as `ControlOrMeta+a` or `Alt+f`, needs the real keyboard. `Shift` with a letter is not one: it types the capital letter. Without physical input the combo fails with `UNSUPPORTED_CAPABILITY` and sends nothing. Turn physical input on in the test class:
+By default the app runs in the background. Actions go through UI Automation, and keys are posted to the app's window, so your mouse and keyboard stay free. Some steps need the real pointer and keyboard, which bring the app forward:
+
+- A key combo with a modifier, such as `ControlOrMeta+a` or `Alt+f`. `Shift` with a letter is not one: it types the capital letter. Without physical input the combo fails with `UNSUPPORTED_CAPABILITY` and sends nothing.
+- `DoubleTapAsync`, `HoverAsync`, a long press, and a drag, and a tap on a control with no UI Automation pattern to press. Without physical input they fail with `UNSUPPORTED_CAPABILITY`.
+- A WinUI or WPF app. Its controls have no window of their own, so a posted key reaches none of them.
+
+Turn physical input on in the test class:
 
 ```csharp
 protected override WinAppOptions CreateWinAppOptions() => base.CreateWinAppOptions() with { PhysicalInput = true };

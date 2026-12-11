@@ -239,6 +239,29 @@ public sealed class FakeWindowDriver : IWindowDriver
         return Task.CompletedTask;
     }
 
+    public Task PostKeysAsync(long windowHandle, string keys, bool verbatim, CancellationToken cancellationToken)
+    {
+        Record($"postKeys {windowHandle} {(verbatim ? "verbatim:" : "")}{keys}");
+        Fault("postKeys");
+        return Task.CompletedTask;
+    }
+
+    public Task SelectAllAsync(string handle, CancellationToken cancellationToken)
+    {
+        Record($"selectAll {handle}");
+        Known(handle);
+        Fault("selectAll");
+        return Task.CompletedTask;
+    }
+
+    public Task RightClickAsync(string handle, CancellationToken cancellationToken)
+    {
+        Record($"rightClick {handle}");
+        Known(handle);
+        Fault("rightClick");
+        return Task.CompletedTask;
+    }
+
     public Task ClickAsync(Point screen, bool doubleClick, bool rightClick, CancellationToken cancellationToken)
     {
         Record($"click {screen.X},{screen.Y}{(doubleClick ? " double" : "")}{(rightClick ? " right" : "")}");

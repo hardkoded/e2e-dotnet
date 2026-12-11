@@ -16,6 +16,12 @@ public abstract class BenchmarkTest : WinAppTest
     /// <summary>Every agent step includes model round trips on top of window time, and the long lists take dozens of actions: upstream gives the agentic suite 300 seconds.</summary>
     protected override TimeSpan StepTimeout => TimeSpan.FromMinutes(5);
 
+    /// <summary>
+    /// The real pointer and keyboard: the benchmark is a WinUI app, whose controls have no window of their own, so a key posted to the app
+    /// in the background reaches none of them, and its scenarios double tap, hover, and drag.
+    /// </summary>
+    protected override WinAppOptions CreateWinAppOptions() => base.CreateWinAppOptions() with { PhysicalInput = true };
+
     /// <summary>The scenario's hardcoded account, which <c>Credentials.User("benchmark")</c> reads.</summary>
     [OneTimeSetUp]
     public void DeclareTheBenchmarkAccount()
