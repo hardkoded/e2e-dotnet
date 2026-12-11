@@ -544,7 +544,7 @@ public sealed class TabsTests : IAsyncLifetime
                 Assert.Equal("video/video-part3.webm", files[^1]);
                 foreach (var file in files)
                 {
-                    var absolute = Path.Combine(_artifactsDir, file);
+                    var absolute = Path.Combine(_artifactsDir, "engine", file);
                     Assert.True(File.Exists(absolute), file);
                     Assert.True(new FileInfo(absolute).Length > 0, file);
                 }
