@@ -216,6 +216,8 @@ public static class Sockets
             finally
             {
                 RaiseClosed(reason);
+                // A loop that ended on a peer's close or the size limit leaves nothing reading: release the socket.
+                Close();
             }
         }
 

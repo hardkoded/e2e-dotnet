@@ -99,23 +99,20 @@ public sealed class BidiConnection
         CancellationToken cancellationToken = default
     )
     {
-        string? reason;
-        bool closed;
-        lock (_gate)
-        {
-            closed = _closed;
-            reason = _closedReason;
-        }
-
-        if (closed)
-        {
-            return Task.FromException<JsonElement>(new BidiClosedError(reason));
-        }
-
         cancellationToken.ThrowIfCancellationRequested();
         var id = Interlocked.Increment(ref _nextId);
         var source = new TaskCompletionSource<JsonElement>(TaskCreationOptions.RunContinuationsAsynchronously);
-        _pending[id] = new Pending(method, source);
+        lock (_gate)
+        {
+            // Registered under the lock that marks the connection closed, so a shut down cannot miss this command.
+            if (_closed)
+            {
+                return Task.FromException<JsonElement>(new BidiClosedError(_closedReason));
+            }
+
+            _pending[id] = new Pending(method, source);
+        }
+
         CancellationTokenRegistration registration = default;
         if (cancellationToken.CanBeCanceled)
         {
@@ -151,6 +148,8 @@ public sealed class BidiConnection
     /// <summary>Calls <paramref name="handler"/> for each event named <paramref name="eventName"/> until the returned action is called. Upstream's <c>on</c>.</summary>
     public Action On(string eventName, Action<JsonElement> handler)
     {
+        // A wrapper of its own, so registering one handler twice yields two independent subscriptions.
+        Action<JsonElement> registered = e => handler(e);
         lock (_gate)
         {
             if (!_listeners.TryGetValue(eventName, out var list))
@@ -159,7 +158,7 @@ public sealed class BidiConnection
                 _listeners[eventName] = list;
             }
 
-            list.Add(handler);
+            list.Add(registered);
         }
 
         return () =>
@@ -168,7 +167,7 @@ public sealed class BidiConnection
             {
                 if (_listeners.TryGetValue(eventName, out var list))
                 {
-                    list.Remove(handler);
+                    list.Remove(registered);
                 }
             }
         };
@@ -178,16 +177,17 @@ public sealed class BidiConnection
     public Action OnClose(Action<string?> handler)
     {
         string? reason;
+        Action<string?> registered = r => handler(r);
         lock (_gate)
         {
             if (!_closed)
             {
-                _closeHandlers.Add(handler);
+                _closeHandlers.Add(registered);
                 return () =>
                 {
                     lock (_gate)
                     {
-                        _closeHandlers.Remove(handler);
+                        _closeHandlers.Remove(registered);
                     }
                 };
             }
@@ -210,14 +210,9 @@ public sealed class BidiConnection
             }
         }
 
-        try
-        {
-            _transport.Close();
-        }
-        finally
-        {
-            ShutDown("closed by the engine");
-        }
+        // The reason is recorded first: a transport that reports its own close while closing would otherwise win with its text.
+        ShutDown("closed by the engine");
+        _transport.Close();
     }
 
     private static async Task<JsonElement> Await(Task<JsonElement> task, CancellationTokenRegistration registration)
@@ -257,7 +252,11 @@ public sealed class BidiConnection
                 root.TryGetProperty("type", out var typeElement) && typeElement.ValueKind == JsonValueKind.String
                     ? typeElement.GetString()
                     : null;
-            if (root.TryGetProperty("id", out var idElement) && idElement.TryGetInt64(out var id))
+            if (
+                root.TryGetProperty("id", out var idElement)
+                && idElement.ValueKind == JsonValueKind.Number
+                && idElement.TryGetInt64(out var id)
+            )
             {
                 if (!_pending.TryRemove(id, out var pending))
                 {
