@@ -107,6 +107,67 @@ public sealed class ClassifyActionErrorTests
     }
 
     [Fact]
+    public void Rounds_a_fractional_Playwright_timeout_up_to_whole_milliseconds()
+    {
+        // Playwright dims each call-log line when the terminal takes color.
+        var scroll = new System.TimeoutException(
+            "locator.scrollIntoViewIfNeeded: Timeout 1622.4099999999999ms exceeded.\nCall log:\n"
+                + "\u001b[2m  - attempting scroll into view action\u001b[22m\n"
+                + "\u001b[2m    - waiting for element to be stable\u001b[22m\n"
+                + "\u001b[2m      - element is not stable\u001b[22m\n"
+        );
+
+        Assert.Equal(
+            "scrollIntoView did not become actionable in time: locator.scrollIntoViewIfNeeded: Timeout 1623ms exceeded. element is not stable",
+            WebErrors.ClassifyAction(scroll, new LocatorAction.ScrollIntoView()).Message
+        );
+    }
+
+    // .NET-only: Playwright for .NET writes its timeout headline bare, without the `<call>:` prefix upstream's headline carries, so the
+    // rounding matches that shape too. No upstream `it` covers it.
+    [Fact]
+    public void Rounds_a_bare_fractional_Playwright_timeout_up_to_whole_milliseconds()
+    {
+        var scroll = new System.TimeoutException(
+            "Timeout 1622.4099999999999ms exceeded.\nCall log:\n  - element is not stable\n"
+        );
+
+        Assert.Equal(
+            "tap did not become actionable in time: Timeout 1623ms exceeded. element is not stable",
+            WebErrors.ClassifyAction(scroll, Tap).Message
+        );
+    }
+
+    [Fact]
+    public void Redacts_a_sensitive_fill_value_that_reads_like_a_timeout_headline_whatever_the_rounding_matches()
+    {
+        const string secret = "cart.total: Timeout 1.5ms exceeded";
+        var raw = new System.TimeoutException(
+            $"locator.fill: Timeout 800ms exceeded.\nCall log:\n  - fill(\"{secret}\")\n"
+        );
+
+        var error = WebErrors.ClassifyAction(raw, new LocatorAction.Fill(secret, Sensitive: true));
+
+        Assert.Contains("fill(\"[redacted]\")", error.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("1.5ms", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Leaves_a_fractional_timeout_in_the_call_log_or_in_an_error_that_only_reads_like_a_timeout_as_written()
+    {
+        var quoted = PwTimeout(["waiting for getByText('cart.total: Timeout 1.5ms exceeded')"]);
+        Assert.Equal(
+            "tap did not become actionable in time: " + quoted.Message,
+            WebErrors.ClassifyAction(quoted, Tap).Message
+        );
+        var thrown = new Exception("elementHandle.evaluate: Timeout 1.5ms exceeded");
+        Assert.Equal(
+            "blur did not become actionable in time: elementHandle.evaluate: Timeout 1.5ms exceeded",
+            WebErrors.ClassifyAction(thrown, new LocatorAction.Blur()).Message
+        );
+    }
+
+    [Fact]
     public void Keeps_a_not_actionable_timeout_whole_when_its_log_names_no_blocker()
     {
         foreach (
