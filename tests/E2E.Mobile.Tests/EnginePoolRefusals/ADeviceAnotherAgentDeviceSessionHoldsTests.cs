@@ -208,6 +208,60 @@ public sealed class ADeviceAnotherAgentDeviceSessionHoldsTests
             }
         }
 
+        /// <summary>Starts the worker of slot 0 on what prepare left, then a second context beside it, as upstream's <c>h.open()</c> twice does.</summary>
+        public async Task<(EngineHandle Root, EngineHandle Second)> StartWithSecondContextAsync()
+        {
+            async Task<EngineHandle> Started(EngineHandle? parent, string id)
+            {
+                var handle = parent is null ? MobileEngine.BuildEngine(_engine.Runtime) : parent.Sibling!();
+                await handle.Init!(
+                    new EngineInitInfo
+                    {
+                        RunId = "run-1",
+                        TargetName = "ios",
+                        WorkerSlot = 0,
+                        Env = _env,
+                        ProjectRoot = Harness.ProjectRoot,
+                        Log = Lines.Add,
+                    }
+                );
+                await handle.StartAttempt!(
+                    new EngineAttemptContext
+                    {
+                        AttemptId = id,
+                        ArtifactsDir = Path.Combine(Harness.ProjectRoot, "artifacts"),
+                        ResolveSecret = (_, _) => throw new InvalidOperationException("no secrets"),
+                        AppLog = _ => { },
+                        Navigation = _ => { },
+                        Environment = _ => { },
+                    }
+                );
+                return handle;
+            }
+
+            var root = await Started(null, "a1");
+            return (root, await Started(root, "a2"));
+        }
+
+        public string? LastBootedUdid()
+        {
+            lock (_clients)
+            {
+                return _clients
+                    .Select(client => client.Fake.LastArgs(DeviceMethods.DevicesBoot))
+                    .LastOrDefault(args => args is not null)
+                    ?["udid"]?.GetValue<string>();
+            }
+        }
+
+        public string LastSession()
+        {
+            lock (_clients)
+            {
+                return _clients[^1].Session;
+            }
+        }
+
         public async Task<string> PrepareAsync(int maxWorkers = 1, IReadOnlyDictionary<string, string?>? env = null)
         {
             try
@@ -266,108 +320,28 @@ public sealed class ADeviceAnotherAgentDeviceSessionHoldsTests
             };
     }
 
-    // Partial port of upstream's `it('opens a second context on the next device another session does not hold')`: the port has no
-    // worker that opens a second handle beside the first, so only the pool's `acquire` it calls is checked, and the "B is held by agent-device session" log line (a worker's) is not (#3243).
     [Fact]
-    public async Task Partial_Opens_a_second_context_on_the_next_device_another_session_does_not_hold()
+    public async Task Opens_a_second_context_on_the_next_device_another_session_does_not_hold()
     {
         var pool = new Pool(
             (fake, _) =>
             {
                 fake.Respond(DeviceMethods.DevicesList, _ => Free.DeepClone());
-                fake.Respond(DeviceMethods.DevicesBoot, Refuse(id => Claimed(id), ["B"]));
+                fake.Respond(DeviceMethods.DevicesBoot, args =>
+                    args?["udid"]?.GetValue<string>() == "B"
+                        ? throw Claimed("B")
+                        : new JsonObject { ["id"] = args?["udid"]?.GetValue<string>(), ["device"] = "iPhone" }
+                );
             },
             options => options with { Devices = ["A", "B", "C"] }
         );
         Assert.Equal(Ids("A"), await pool.PrepareAsync());
-        var owner = new SessionOwner("ios");
-        var session = pool.DevicePool.ContextSessionFor(Harness.SessionFor("ios", 0));
-        Assert.Matches($"^{Regex.Escape(Harness.SessionFor("ios", 0))}-ctx-[0-9a-f]{{8}}\\z", session);
-
-        // The worker drives A, and the slots' own devices are reserved for it.
-        Assert.Equal(["A"], pool.DevicePool.ReservedDevices(owner, pool.Env));
-        var next = await pool.DevicePool.AcquireAsync(
-            owner,
-            pool.Env,
-            session,
-            new HashSet<string> { "A" },
-            null,
-            _ => { },
-            CancellationToken.None
-        );
-        Assert.Equal("B", next?.DeviceId);
-
-        // B refused the boot, so the caller skips it, and the pool offers C.
-        next = await pool.DevicePool.AcquireAsync(
-            owner,
-            pool.Env,
-            session,
-            new HashSet<string> { "A", "B" },
-            null,
-            _ => { },
-            CancellationToken.None
-        );
-        Assert.Equal("C", next?.DeviceId);
-
-        // A device an acquire beside this one reserved is passed over.
-        var reserved = new List<string>();
-        next = await pool.DevicePool.AcquireAsync(
-            owner,
-            pool.Env,
-            session,
-            new HashSet<string> { "A" },
-            new AcquireOptions { Reserve = device => device != "B" && Reserved(reserved, device) },
-            _ => { },
-            CancellationToken.None
-        );
-        Assert.Equal("C", next?.DeviceId);
-        Assert.Equal(["C"], reserved);
-
-        // A device another session holds is never offered.
-        var held = new Pool(
-            (fake, _) =>
-                fake.Respond(DeviceMethods.DevicesList, _ => new JsonArray(
-                    Device("A"),
-                    Device("B", claimedBy: "e2e-other"),
-                    Device("C")
-                )),
-            options => options with { Devices = ["A", "B", "C"] }
-        );
-        next = await held.DevicePool.AcquireAsync(
-            owner,
-            held.Env,
-            session,
-            new HashSet<string> { "A" },
-            null,
-            _ => { },
-            CancellationToken.None
-        );
-        Assert.Equal("C", next?.DeviceId);
-
-        // Nothing is free once every device is skipped, and a leased pool has no other device to take.
-        Assert.Null(
-            await held.DevicePool.AcquireAsync(
-                owner,
-                held.Env,
-                session,
-                new HashSet<string> { "A", "B", "C" },
-                null,
-                _ => { },
-                CancellationToken.None
-            )
-        );
-        var leased = new Pool((_, _) => { }, options => options with { Provider = new ToyCloud() });
-        Assert.Null(
-            await leased.DevicePool.AcquireAsync(
-                owner,
-                leased.Env,
-                session,
-                new HashSet<string>(),
-                null,
-                _ => { },
-                CancellationToken.None
-            )
-        );
+        var (root, second) = await pool.StartWithSecondContextAsync();
+        Assert.Contains("B is held by agent-device session \"e2e-other\"; trying the next free device", pool.Lines);
+        Assert.Equal("C", pool.LastBootedUdid());
+        Assert.Matches($"^{Regex.Escape(Harness.SessionFor("ios", 0))}-ctx-[0-9a-f]{{8}}\\z", pool.LastSession());
+        await second.EndAttempt!(new EngineCleanupContext(CancellationToken.None, TimeSpan.FromSeconds(5)));
+        await root.EndAttempt!(new EngineCleanupContext(CancellationToken.None, TimeSpan.FromSeconds(5)));
     }
 
     private static bool Reserved(List<string> reserved, string device)

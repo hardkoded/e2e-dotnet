@@ -505,6 +505,7 @@ internal static partial class TargetApps
             LaunchArgumentValues = launchArgumentValues,
             Permissions = app.Permissions,
             AllPermissions = app.AllPermissions,
+            LinkBase = app.LinkBase,
         };
     }
 
