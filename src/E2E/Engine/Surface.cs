@@ -174,7 +174,7 @@ public interface ISessionArtifacts
 
     /// <summary>
     /// Stops video recording and returns the segments, in order; null without the video hooks. A recording the engine handed over as data is
-    /// written to the attempt's <c>video</c> directory as <c>video/001.webm</c>, <c>video/002.webm</c>, and so on, and comes back by its path.
+    /// written to the attempt's <c>video</c> directory as <c>video/001.webm</c>, <c>video/002.webm</c>, and so on (<c>.mp4</c> when the blob's media type is <c>video/mp4</c>), and comes back by its path.
     /// </summary>
     Func<OperationContext, Task<IReadOnlyList<SessionVideoSegment>>>? StopVideo { get; }
 }

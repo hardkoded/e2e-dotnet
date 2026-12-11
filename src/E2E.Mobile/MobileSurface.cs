@@ -680,6 +680,8 @@ internal sealed partial class MobileSurface
             await CleanupBudget
                 .WithinAsync(token => StopDanglingAsync(token), timeout, cancellationToken)
                 .ConfigureAwait(false);
+            // After the stops settle: a stop that is still finalizing writes into this directory.
+            DeleteVideoScratch();
             // The budget absorbs a failed close, but a locale that could not be put back is the dispose's failure. It is reported
             // as soon as the restore fails, so a close that hangs past the budget cannot lose it.
             Exception? restoreFailure = null;
@@ -724,6 +726,8 @@ internal sealed partial class MobileSurface
             await CleanupBudget
                 .WithinAsync(token => StopDanglingAsync(token), timeout, cancellationToken)
                 .ConfigureAwait(false);
+            // After the stops settle: a stop that is still finalizing writes into this directory.
+            DeleteVideoScratch();
             await RestoreLocaleWithinAsync(timeout, cancellationToken).ConfigureAwait(false);
         }
         finally
@@ -764,7 +768,6 @@ internal sealed partial class MobileSurface
         _latestScreen = null;
         _generation = [];
         ClearLocated();
-        DeleteVideoScratch();
     }
 
     /// <summary>

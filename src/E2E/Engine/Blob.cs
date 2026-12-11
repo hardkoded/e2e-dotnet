@@ -30,11 +30,11 @@ public sealed class Blob
     /// <summary>The length in bytes, as it was when the blob was made.</summary>
     public long Size { get; }
 
-    /// <summary>A blob over <paramref name="bytes"/>, which it does not copy.</summary>
+    /// <summary>A blob over a copy of <paramref name="bytes"/>, as upstream's <c>Blob</c> takes its parts.</summary>
     public static Blob FromBytes(byte[] bytes, string type = "")
     {
         ArgumentNullException.ThrowIfNull(bytes);
-        return new Blob(bytes, null, bytes.Length, type ?? "");
+        return new Blob([.. bytes], null, bytes.Length, type ?? "");
     }
 
     /// <summary>A blob over the file at <paramref name="file"/>, read when it is streamed (upstream's <c>openAsBlob</c>).</summary>
@@ -64,12 +64,12 @@ public sealed class Blob
             useAsync: true
         );
 
-    /// <summary>Every byte of the blob, read into memory.</summary>
+    /// <summary>A copy of every byte of the blob, read into memory.</summary>
     public async Task<byte[]> ToArrayAsync(CancellationToken cancellationToken = default)
     {
         if (_bytes is not null && _open is null)
         {
-            return _bytes;
+            return [.. _bytes];
         }
 
         var stream = OpenRead();

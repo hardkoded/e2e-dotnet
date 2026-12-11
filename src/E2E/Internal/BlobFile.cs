@@ -43,7 +43,16 @@ internal static class BlobFile
         }
         catch
         {
-            await target.DisposeAsync().ConfigureAwait(false);
+            try
+            {
+                await target.DisposeAsync().ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // The buffered bytes could not be flushed; the file is removed below and the original failure rethrown.
+                System.Diagnostics.Debug.WriteLine(ex.Message);
+            }
+
             try
             {
                 File.Delete(file);
