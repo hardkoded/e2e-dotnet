@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Text.RegularExpressions;
-using E2E.Bidi.Protocol;
+using WebDriverBiDi;
 
 namespace E2E.Bidi;
 
@@ -50,7 +50,8 @@ internal static partial class BidiErrors
     /// Whether a call into a frame failed because the frame navigated or went away: the browser's <c>no such frame</c>, or a call a
     /// navigation overtook. A session or connection failure is not one, even when its message names a target. Upstream's <c>frameGone</c>.
     /// </summary>
-    public static bool FrameGone(Exception cause) => cause is BidiError { Error: "no such frame" } || IsGone(cause);
+    public static bool FrameGone(Exception cause) =>
+        cause is WebDriverBiDiErrorResponseException { ErrorCode: ErrorCode.NoSuchFrame } || IsGone(cause);
 
     /// <summary>
     /// Translates a failure into the engine error taxonomy. <paramref name="committed"/> says input may already have reached the app:
@@ -81,7 +82,7 @@ internal static partial class BidiErrors
             return engine;
         }
 
-        var message = cause.Message;
+        var message = TextOf(cause);
         var kind = KindOf(cause);
         if (kind == FailureKind.Gone)
         {
@@ -127,11 +128,11 @@ internal static partial class BidiErrors
     {
         foreach (var (pattern, word) in UnreachableWords)
         {
-            if (pattern.IsMatch(cause.Message))
+            if (pattern.IsMatch(TextOf(cause)))
             {
                 return new EngineException(
                     EngineErrorCodes.EngineFailure,
-                    $"navigation failed: {word} ({FirstLine(cause.Message)})",
+                    $"navigation failed: {word} ({FirstLine(TextOf(cause))})",
                     false,
                     cause
                 );
@@ -185,7 +186,7 @@ internal static partial class BidiErrors
 
     private static FailureKind KindOf(Exception cause)
     {
-        if (cause is BidiClosedError)
+        if (cause is WebDriverBiDiConnectionException)
         {
             return FailureKind.Closed;
         }
@@ -195,26 +196,42 @@ internal static partial class BidiErrors
             return engine.Code == EngineErrorCodes.NodeStale ? FailureKind.Gone : FailureKind.Other;
         }
 
-        if (cause is BidiError { Error: not "unknown error" } bidi)
-        {
-            switch (bidi.Error)
+        // A protocol code says what happened. An `unknown error` (or a code the library does not know) says nothing, so its text decides.
+        if (
+            cause is WebDriverBiDiErrorResponseException
             {
-                case "no such node" or "no such handle" or "stale element reference":
+                ErrorCode: not (ErrorCode.UnknownError or ErrorCode.UnsetErrorCode)
+            } bidi
+        )
+        {
+            switch (bidi.ErrorCode)
+            {
+                case ErrorCode.NoSuchNode or ErrorCode.NoSuchHandle or ErrorCode.StaleElementReference:
                     return FailureKind.Gone;
-                case "no such frame":
-                    return Discarded().IsMatch(bidi.Message) ? FailureKind.Gone : FailureKind.Closed;
+                case ErrorCode.NoSuchFrame:
+                    return Discarded().IsMatch(bidi.ProtocolErrorMessage) ? FailureKind.Gone : FailureKind.Closed;
                 default:
                     return FailureKind.Other;
             }
         }
 
-        if (Gone().IsMatch(cause.Message))
+        var text = TextOf(cause);
+        if (Gone().IsMatch(text))
         {
             return FailureKind.Gone;
         }
 
-        return Closed().IsMatch(cause.Message) ? FailureKind.Closed : FailureKind.Other;
+        return Closed().IsMatch(text) ? FailureKind.Closed : FailureKind.Other;
     }
+
+    /// <summary>
+    /// The text a failure says, the remote end's own words included: the library's command exception keeps them apart from its message.
+    /// .NET-only; upstream's <c>BidiError</c> carries them in its message.
+    /// </summary>
+    private static string TextOf(Exception cause) =>
+        cause is WebDriverBiDiErrorResponseException { ProtocolErrorMessage: { Length: > 0 } remote }
+            ? $"{remote}"
+            : cause.Message;
 
     private static string FirstLine(string message)
     {

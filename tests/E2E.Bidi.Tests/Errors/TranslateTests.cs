@@ -2,7 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
-using E2E.Bidi.Protocol;
+using WebDriverBiDi;
 
 namespace E2E.Bidi.Tests.Errors;
 
@@ -11,7 +11,11 @@ public sealed class TranslateTests
 {
     private const string FirefoxNull = "TypeError: right-hand side of 'in' should be an object, got null";
 
-    private static BidiError Unknown(string message) => new("script.callFunction", "unknown error", message);
+    private static WebDriverBiDiCommandException Failure(string method, string error, string message) =>
+        new(method, ErrorResult.FromErrorInformation(error, message, ""));
+
+    private static WebDriverBiDiCommandException Unknown(string message) =>
+        Failure("script.callFunction", "unknown error", message);
 
     private static string Code(Exception cause, string label, bool committed) =>
         ((EngineException)BidiErrors.Translate(cause, label, committed)).Code;
@@ -39,22 +43,19 @@ public sealed class TranslateTests
     [Fact]
     public void Reads_a_protocol_code_before_any_text()
     {
-        Assert.Equal("NODE_STALE", Code(new BidiError("script.callFunction", "no such node", ""), "locate", false));
+        Assert.Equal("NODE_STALE", Code(Failure("script.callFunction", "no such node", ""), "locate", false));
         Assert.Equal(
             "INVALID_STATE",
-            Code(new BidiError("browsingContext.activate", "no such frame", ""), "switch tab", false)
+            Code(Failure("browsingContext.activate", "no such frame", ""), "switch tab", false)
         );
         // Firefox gives a closed tab's code to a document a navigation replaced: that text makes it a stale node.
         const string discarded =
             "DiscardedBrowsingContextError: Actor 'MessageHandlerFrame' destroyed before query 'MessageHandlerFrameParent:sendCommand' was resolved";
-        Assert.Equal(
-            "NODE_STALE",
-            Code(new BidiError("script.callFunction", "no such frame", discarded), "tap", false)
-        );
+        Assert.Equal("NODE_STALE", Code(Failure("script.callFunction", "no such frame", discarded), "tap", false));
         Assert.Equal(
             "INVALID_STATE",
             Code(
-                new BidiError("browsingContext.activate", "no such frame", "Browsing Context with id 12 not found"),
+                Failure("browsingContext.activate", "no such frame", "Browsing Context with id 12 not found"),
                 "switch tab",
                 false
             )
@@ -62,11 +63,7 @@ public sealed class TranslateTests
         // Another code is an engine failure whatever its text names.
         Assert.Equal(
             "ENGINE_FAILURE",
-            Code(
-                new BidiError("script.callFunction", "invalid argument", "Execution context was destroyed"),
-                "locate",
-                false
-            )
+            Code(Failure("script.callFunction", "invalid argument", "Execution context was destroyed"), "locate", false)
         );
     }
 
