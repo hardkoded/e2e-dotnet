@@ -41,7 +41,7 @@ public sealed class OpenSocketTests
             catch (Exception error)
                 when (error is ObjectDisposedException or SocketException or InvalidOperationException)
             {
-                // The listener stopped.
+                System.Diagnostics.Trace.TraceInformation($"the listener stopped: {error.Message}");
             }
         });
         try
