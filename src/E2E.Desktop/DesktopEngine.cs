@@ -190,7 +190,8 @@ public static partial class DesktopEngine
 
     /// <summary>
     /// A desktop target launches an app: <c>bundleId</c> names an installed one (a bundle id or an app name), or <c>appPath</c> names a built
-    /// <c>.app</c> bundle. Upstream's <c>validateApp</c>.
+    /// <c>.app</c> bundle or <c>.exe</c>. Either extension passes here, since a config loads on any OS; <c>init</c> refuses the other OS's.
+    /// Upstream's <c>validateApp</c>.
     /// </summary>
     public static void ValidateApp(EngineAppDeclaration app, EngineAppCheckInfo info)
     {
@@ -213,11 +214,11 @@ public static partial class DesktopEngine
             );
         }
 
-        if (app.AppPath is not null && !AppBundlePath().IsMatch(app.AppPath))
+        if (app.AppPath is not null && !AppPathKind().IsMatch(app.AppPath))
         {
             throw new ConfigurationException(
                 "INVALID_CONFIG",
-                $"{where} app.appPath must name a macOS .app bundle, got {System.Text.Json.JsonSerializer.Serialize(app.AppPath)}"
+                $"{where} app.appPath must name a macOS .app bundle or a Windows .exe, got {System.Text.Json.JsonSerializer.Serialize(app.AppPath)}"
             );
         }
 
@@ -265,6 +266,10 @@ public static partial class DesktopEngine
             ? 0
             : (png[offset] << 24) | (png[offset + 1] << 16) | (png[offset + 2] << 8) | png[offset + 3];
 
-    [GeneratedRegex(@"\.app/?\z", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
-    private static partial Regex AppBundlePath();
+    [GeneratedRegex(
+        @"(\.app[/\\]?|\.exe)\z",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
+        matchTimeoutMilliseconds: 1000
+    )]
+    private static partial Regex AppPathKind();
 }

@@ -172,7 +172,7 @@ internal sealed partial class DesktopSurface
             case LocatorAction.Press press:
             {
                 // A key the engine cannot press is refused before focus moves, and so is one this Mac's keyboard layout cannot type (a digit shortcut on AZERTY).
-                var combo = DesktopKeys.ToCombo(press.Key);
+                var combo = DesktopKeys.ToCombo(press.Key, Platform);
                 var window = binding.WindowId
                     ?? throw NotActionable($"node {binding.Id} was read in no window to press a key into");
                 try
@@ -819,7 +819,14 @@ internal sealed partial class DesktopSurface
                 );
             }
 
-            await SendKeyAsync("cmd+a", window, "select all", operation, focused.Ref).ConfigureAwait(false);
+            await SendKeyAsync(
+                    DesktopKeys.ToCombo("ControlOrMeta+a", Platform),
+                    window,
+                    "select all",
+                    operation,
+                    focused.Ref
+                )
+                .ConfigureAwait(false);
         }
     }
 
@@ -827,7 +834,7 @@ internal sealed partial class DesktopSurface
     public async Task PressKeyAsync(string key, DesktopOperation context)
     {
         var operation = context.WithDeadline();
-        var combo = DesktopKeys.ToCombo(key);
+        var combo = DesktopKeys.ToCombo(key, Platform);
         var where = await KeyWindowAsync($"press {key}", operation).ConfigureAwait(false);
         var window = where switch
         {
