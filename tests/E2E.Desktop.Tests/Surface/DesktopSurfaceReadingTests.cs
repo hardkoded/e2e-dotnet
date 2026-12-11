@@ -507,8 +507,9 @@ public sealed class DesktopSurfaceReadingTests : SurfaceTestBase
         // Under a selector too, before the selector itself is refused for want of a selector language.
         var underSelector = new LocatorExpression
         {
-            Kind = "selector",
-            Selector = "input",
+            Kind = "custom",
+            Type = "selector",
+            CustomValue = "input",
             Parent = placeholder,
         };
         var scoped = await Rejects(surface.LocateAsync(underSelector, Operation()), "UNSUPPORTED_CAPABILITY");

@@ -18,6 +18,16 @@ public enum TextQuery
     Text,
 }
 
+/// <summary>
+/// The type of <see cref="ResolveExpressionOptions.Custom"/>: a custom node, the candidates it searches, and a function that resolves another
+/// expression over the same range. .NET-only: C# names the function type TypeScript writes inline.
+/// </summary>
+public delegate IReadOnlyList<SemanticNode> CustomResolver(
+    LocatorExpression expression,
+    IReadOnlyList<SemanticNode> candidates,
+    Func<LocatorExpression, IReadOnlyList<SemanticNode>> resolve
+);
+
 /// <summary>Options for <see cref="ExpressionResolution.ResolveExpression"/>: upstream's <c>ResolveExpressionOptions</c> (<c>engine/resolve.ts</c>).</summary>
 public sealed record ResolveExpressionOptions
 {
@@ -25,10 +35,12 @@ public sealed record ResolveExpressionOptions
     public TextQuery TextQuery { get; init; }
 
     /// <summary>
-    /// Answers a <c>selector</c> expression: the nodes the platform-native selector addresses among the candidates, in document
-    /// order. Without it a selector is <c>UNSUPPORTED_CAPABILITY</c>, since a semantic tree has no selector language of its own.
+    /// Answers a <c>custom</c> expression, the engine's own kind of node (a platform selector, say): the nodes it addresses among the
+    /// candidates, in document order. The candidates are the descendants of what the node's scope matches, or the whole range without one;
+    /// the third argument resolves another expression (the node's <c>Source</c>, say) over the same range. Without it a custom node is
+    /// <c>UNSUPPORTED_CAPABILITY</c>, since a semantic tree knows no engine's own kinds. Upstream's <c>ResolveExpressionOptions.custom</c>.
     /// </summary>
-    public Func<string, IReadOnlyList<SemanticNode>, IReadOnlyList<SemanticNode>>? Selector { get; init; }
+    public CustomResolver? Custom { get; init; }
 
     /// <summary>
     /// Whether a node is out of the accessibility tree though it may render, as one under <c>aria-hidden</c> is on the web. A
@@ -50,7 +62,7 @@ public static class ExpressionResolution
     /// <summary>
     /// Resolves one expression to the nodes it currently matches, in document order. <paramref name="nodes"/> are the tree's top-level nodes
     /// (an observation root's children, or the root itself); every node under them is a candidate.
-    /// <c>frame</c> is <c>FRAME_NOT_FOUND</c>: a semantic tree has no nested documents.
+    /// A <c>custom</c> node goes to <see cref="ResolveExpressionOptions.Custom"/>, and is <c>UNSUPPORTED_CAPABILITY</c> without one.
     /// </summary>
     public static IReadOnlyList<SemanticNode> ResolveExpression(
         LocatorExpression expression,
@@ -63,73 +75,10 @@ public static class ExpressionResolution
         return LocatorResolver.ResolveExpression(
             expression,
             nodes,
-            options?.Selector,
+            options?.Custom,
             options?.TextQuery == TextQuery.Text,
             options?.OffTree
         );
-    }
-
-    /// <summary>
-    /// Every selector an expression holds, in the order it is first met: what an engine with a native selector language queries first, and
-    /// answers the expression from. A <c>frame</c> expression's selector is not among them: resolution refuses a frame. Upstream's
-    /// <c>expressionSelectors</c>.
-    /// </summary>
-    public static IReadOnlyList<string> ExpressionSelectors(LocatorExpression expression)
-    {
-        ArgumentNullException.ThrowIfNull(expression);
-        var found = new List<string>();
-
-        void Walk(LocatorExpression node)
-        {
-            switch (node.Kind)
-            {
-                case "selector":
-                    // The scope is resolved before the selector is asked for.
-                    if (node.Parent is not null)
-                    {
-                        Walk(node.Parent);
-                    }
-
-                    if (!found.Contains(node.Selector!))
-                    {
-                        found.Add(node.Selector!);
-                    }
-
-                    return;
-                case "frame":
-                    return;
-                case "filter":
-                    Walk(node.Source!);
-                    if (node.Has is not null)
-                    {
-                        Walk(node.Has);
-                    }
-
-                    if (node.HasNot is not null)
-                    {
-                        Walk(node.HasNot);
-                    }
-
-                    return;
-                case "index":
-                    Walk(node.Source!);
-                    return;
-                case "union":
-                    Walk(node.Left!);
-                    Walk(node.Right!);
-                    return;
-                default:
-                    if (node.Parent is not null)
-                    {
-                        Walk(node.Parent);
-                    }
-
-                    return;
-            }
-        }
-
-        Walk(expression);
-        return found;
     }
 
     /// <summary>

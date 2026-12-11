@@ -160,7 +160,7 @@ public sealed class Device
     public Locator Locator(string selector)
     {
         ArgumentNullException.ThrowIfNull(selector);
-        return _session.FixtureContext.Locator(new LocatorExpression { Kind = "selector", Selector = selector });
+        return _session.FixtureContext.Locator(DeviceLocator.SelectorExpression(selector));
     }
 
     /// <summary>

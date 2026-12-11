@@ -2430,9 +2430,9 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         /// <summary>Refuses a <c>selector</c> that captures with <c>*</c>, wherever the expression holds one.</summary>
         private static void RefuseCaptures(LocatorExpression expression)
         {
-            if (expression.Kind == "selector")
+            if (expression.Kind == "custom" && WebLocators.WebNode(expression) is ("selector", var selector))
             {
-                WebLocators.RefuseCapture(expression.Selector!);
+                WebLocators.RefuseCapture(selector);
             }
 
             foreach (

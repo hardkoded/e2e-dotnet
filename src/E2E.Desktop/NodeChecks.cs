@@ -120,7 +120,7 @@ internal static class NodeChecks
                     || expression.HasNotText is not null;
                 return !conditions
                     || !ExpressionResolution.ResolveExpression(expression.Source!, [root]).Any(HoldsItemsOutOfView);
-            case "selector" or "frame":
+            case "custom":
                 return false;
             default:
                 return ((expression.Kind == "role" && !includeHidden) || expression.Visible)

@@ -31,7 +31,7 @@ public sealed class ADisplayContentsWrapperTests : IAsyncLifetime
         var devtools = new DevTools();
         var expression = LocatorExpression.ForRole("button", null, new RoleOptions()) with
         {
-            Parent = new LocatorExpression { Kind = "selector", Selector = "span[style=\"display:contents\"]" },
+            Parent = global::E2E.Electron.Locate.SelectorExpression("span[style=\"display:contents\"]"),
         };
         var found = (await ElectronLocate.LocateInAsync(devtools, window, expression, Reading.Context(window))).Nodes;
         Assert.Equal(["Inside"], found.Select(node => node.Name));

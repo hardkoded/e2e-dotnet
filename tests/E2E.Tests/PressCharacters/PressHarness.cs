@@ -57,12 +57,7 @@ internal sealed class PressHarness : IAsyncDisposable
     public static readonly LocatorExpression Rich = By("testid", "rich");
     public static readonly LocatorExpression Count = By("testid", "count");
 
-    public static readonly LocatorExpression Inner = new()
-    {
-        Kind = "frame",
-        Selector = "iframe",
-        Source = By("testid", "inner"),
-    };
+    public static readonly LocatorExpression Inner = WebLocators.FrameNode("iframe", By("testid", "inner"));
 
     public static async Task<PressHarness> StartAsync(BrowserName browser)
     {

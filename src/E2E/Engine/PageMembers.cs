@@ -183,12 +183,10 @@ public sealed class WebScreenMembers : PageMembers
         var chosen = FrameScreen.RequireSelector("screen.locator", selector);
         var within = options?.Within;
         return _fixture.Locator(
-            new LocatorExpression
-            {
-                Kind = "selector",
-                Selector = chosen,
-                Parent = within is null ? null : _fixture.ExpressionOf("screen.locator({ within })", within),
-            }
+            WebLocators.SelectorNode(
+                chosen,
+                within is null ? null : _fixture.ExpressionOf("screen.locator({ within })", within)
+            )
         );
     }
 

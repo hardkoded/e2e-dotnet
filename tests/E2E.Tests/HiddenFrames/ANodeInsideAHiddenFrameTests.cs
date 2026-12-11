@@ -25,7 +25,7 @@ public sealed class ANodeInsideAHiddenFrameTests : IAsyncLifetime
         <iframe id="outer" style="visibility: hidden" srcdoc="<iframe id='inner' srcdoc='<button>Nested</button>'></iframe>"></iframe>
         """;
 
-    private static readonly LocatorExpression Button = new() { Kind = "selector", Selector = "button" };
+    private static readonly LocatorExpression Button = WebLocators.SelectorNode("button");
 
     private static readonly LocatorExpression RoleButton = new() { Kind = "role", Role = "button" };
 
@@ -58,14 +58,7 @@ public sealed class ANodeInsideAHiddenFrameTests : IAsyncLifetime
 
     /// <summary>Wraps <paramref name="source"/> in <c>frame</c> scopes, outermost first, as a <c>Browser.FrameLocator</c> chain does.</summary>
     private static LocatorExpression WithinFrames(string[] selectors, LocatorExpression source) =>
-        selectors
-            .Reverse()
-            .Aggregate(source, (inner, selector) => new LocatorExpression
-                {
-                    Kind = "frame",
-                    Selector = selector,
-                    Source = inner,
-                });
+        selectors.Reverse().Aggregate(source, (inner, selector) => WebLocators.FrameNode(selector, inner));
 
     private Task<IReadOnlyList<SemanticNode>> LocateAsync(string[] frames, LocatorExpression source) =>
         _session.LocateAsync(WithinFrames(frames, source), Timeout, CancellationToken.None);
