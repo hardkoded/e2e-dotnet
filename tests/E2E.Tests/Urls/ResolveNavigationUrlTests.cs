@@ -110,6 +110,31 @@ public sealed class ResolveNavigationUrlTests
     }
 
     [Fact]
+    public void Keeps_an_app_url_path_that_starts_with_slashes_on_the_app_origin_never_reading_it_as_a_host()
+    {
+        var origin = "http://localhost:3000";
+        var slashes = E2E.Internal.Urls.NormalizeBaseUrl("http://localhost:3000//");
+        Assert.Equal($"{origin}/page", E2E.Internal.Urls.ResolveNavigationUrl("/page", slashes));
+        Assert.Equal($"{origin}//page", E2E.Internal.Urls.ResolveNavigationUrl("page", slashes));
+        var evil = E2E.Internal.Urls.NormalizeBaseUrl("http://localhost:3000//evil.test/app/");
+        Assert.Equal($"{origin}//evil.test/app/next", E2E.Internal.Urls.ResolveNavigationUrl("next", evil));
+    }
+
+    [Fact]
+    public void Reads_an_app_url_the_way_the_config_does_trimmed_keeping_its_trailing_slash()
+    {
+        var cart = E2E.Internal.Urls.NormalizeBaseUrl(" https://example.test/cart/ ");
+        Assert.Equal("https://example.test/cart/item", E2E.Internal.Urls.ResolveNavigationUrl("item", cart));
+    }
+
+    [Fact]
+    public void Refuses_a_relative_URL_when_the_app_has_no_base()
+    {
+        var error = Assert.Throws<TestException>(() => E2E.Internal.Urls.ResolveNavigationUrl("item", null));
+        Assert.Equal("APP_URL_REQUIRED", error.Code);
+    }
+
+    [Fact]
     public void Admits_http_s_in_any_case_and_with_surrounding_whitespace()
     {
         Assert.Equal(

@@ -203,7 +203,7 @@ For platform operations the action set lacks, ship tools the way `MobileTools` a
 
 ## Check the target's app
 
-`ValidateApp` runs once per target at config load, before any session starts. Refuse a field the platform needs and the target left out, or one it cannot drive, with `INVALID_CONFIG` naming `EngineAppCheckInfo.TargetName`. See [ValidateApp](/reference/engine/#validateapp).
+`Validate` runs once per target at config load, before any session starts. Refuse a field the platform needs and the target left out, or one it cannot drive, with `INVALID_CONFIG` (the harness prefixes the target's name), and return an `EngineValidateResult` naming the pinned app's `AppIdentity` when there is one. See [Validate](/reference/engine/#validate).
 
 ## Verify it
 

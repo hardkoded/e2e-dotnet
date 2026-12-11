@@ -564,12 +564,16 @@ public sealed class DefineEngineTests
     /// close over the spec, so the binding is the closure, and the call is checked to run.
     /// </summary>
     [Fact]
-    public async Task Partial_Binds_validateApp_prepare_finish_and_fixture_factories_to_the_spec()
+    public async Task Partial_Binds_validate_prepare_finish_and_fixture_factories_to_the_spec()
     {
         var bound = new List<string>();
         var spec = Toy() with
         {
-            ValidateApp = (_, _) => bound.Add("validateApp"),
+            Validate = (_, _) =>
+            {
+                bound.Add("validate");
+                return null;
+            },
             Prepare = _ =>
             {
                 bound.Add("prepare");
@@ -584,12 +588,12 @@ public sealed class DefineEngineTests
         };
         var handle = EngineManifest.DefineEngine(spec);
 
-        handle.ValidateApp!(new EngineAppDeclaration(), new EngineAppCheckInfo { TargetName = "toy" });
+        handle.Validate!(new EngineAppDeclaration(), new EngineValidateOptions());
         await handle.Prepare!(null!);
         await handle.Finish!(null!);
         handle.Fixtures!["hello"].DynamicInvoke();
 
-        Assert.Equal(["validateApp", "prepare", "finish", "fixture"], bound);
+        Assert.Equal(["validate", "prepare", "finish", "fixture"], bound);
     }
 
     /// <summary>

@@ -56,7 +56,20 @@ public static class MobileTargetEngine
             AllPermissions = target.App.AllPermissions,
             LinkBase = target.App.LinkBase,
         };
-        MobileEngineAdapter.ValidateApp(app, target.App.Url, target.Name, platform);
+        try
+        {
+            MobileEngineAdapter.Validate(
+                app,
+                target.App.Url,
+                target.App.Url is { } url && Urls.NamesFile(url),
+                platform
+            );
+        }
+        catch (ConfigurationException error)
+        {
+            // This builder is the config-load road for a platform target, where core's checkTargetApp wrap does not run.
+            throw new ConfigurationException(error.Code, $"target \"{target.Name}\": {error.Message}", error);
+        }
         IDeviceProvider? provider = null;
         if (
             environment("E2E_MOBILE_PROVIDER") is { Length: > 0 } name
@@ -86,7 +99,7 @@ public static class MobileTargetEngine
 
     /// <summary>
     /// The target's <c>app.permissions</c> as the device names them, for <see cref="MobileApp.Permissions"/>. A name agent-device does not know
-    /// is <c>INVALID_CONFIG</c>, with the nearest one (upstream's <c>assertPermissions</c>, which the mobile engine's <c>validateApp</c> runs).
+    /// is <c>INVALID_CONFIG</c>, with the nearest one (upstream's <c>assertPermissions</c>, which the mobile engine's <c>validate</c> runs).
     /// </summary>
     /// <exception cref="ConfigurationException"><c>INVALID_CONFIG</c>: a permission name the device does not know.</exception>
     public static Dictionary<DevicePermission, PermissionState>? DevicePermissionsOf(

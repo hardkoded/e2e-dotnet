@@ -37,7 +37,7 @@ internal static class AppLines
                 $"App: {appBase.Href}{(app.PortRequest?.Port is { } assigned ? $" (port {assigned}, assigned for the declared port 0)" : "")}."
             );
         }
-        else if (launchesPinnedApp && (app.BundleId ?? app.AppPath) is { } pinned)
+        else if (launchesPinnedApp && (app.AppIdentity ?? app.BundleId ?? app.AppPath) is { } pinned)
         {
             lines.Add($"App: {pinned}{HowOpened(opened ?? [])}");
         }
