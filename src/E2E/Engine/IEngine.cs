@@ -404,6 +404,12 @@ public interface IEngine
     Func<IEngineSession, EngineFixtureContext, object>? ScreenMembers => null;
 
     /// <summary>
+    /// What this engine adds to the <c>context</c> (<see cref="EngineMembersSpec.Context"/>): given the session and the context, the object a test reads as
+    /// <c>context.Members&lt;T&gt;()</c>. .NET-only and transitional, removed with <see cref="IEngine"/> (#2341). The default adds none.
+    /// </summary>
+    Func<IEngineSession, EngineFixtureContext, object>? ContextMembers => null;
+
+    /// <summary>
     /// The name of the fixture this engine's sessions contribute (<c>browser</c> on a web engine, <c>device</c> on a mobile one), known before a session
     /// starts, so a handle can declare its factory up front as upstream's <c>fixtures</c> does (<c>run/fixtures.ts</c>). .NET-only and transitional,
     /// removed with <see cref="IEngine"/> (#2341). Null contributes none.
