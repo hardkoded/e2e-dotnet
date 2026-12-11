@@ -51,10 +51,13 @@ internal enum RunPhase
 /// <summary>
 /// A test run for a session: its live session and engine, the test's name, and its failure, null when it passed (upstream's
 /// <c>StandaloneTestOutcome</c>). <see cref="Phase"/> is where the failure landed. A test whose <c>beforeAll</c> failed never started a session:
-/// <see cref="Session"/> and <see cref="Engine"/> are null, and the host opens a fresh one. <see cref="Secondary"/> are the failures that landed
-/// after the first, such as another promise the test left rejected. <see cref="Run"/> is the run the host ends at <c>close_session</c>, null when
-/// the test had no session. <see cref="ExpectedFailure"/> is the reason the test is marked as expected to fail (upstream's <c>fail</c> option or
-/// <c>test.fail</c>), null when it is not; the marker is an NUnit property, so the verdict of the run itself is not inverted (see COMPATIBILITY.md).
+/// <see cref="Session"/>, <see cref="Engine"/>, and <see cref="Handle"/> are null, and the host opens a fresh one. Exactly one of
+/// <see cref="Engine"/> and <see cref="Handle"/> is set when a session was handed over: the engine the fixture built, or the handle it built
+/// instead (.NET-only seam: upstream's test runs on the host's engine, so its outcome names no engine). <see cref="Secondary"/> are the failures
+/// that landed after the first, such as another promise the test left rejected. <see cref="Run"/> is the run the host ends at
+/// <c>close_session</c>, null when the test had no session. <see cref="ExpectedFailure"/> is the reason the test is marked as expected to fail
+/// (upstream's <c>fail</c> option or <c>test.fail</c>), null when it is not; the marker is an NUnit property, so the verdict of the run itself is
+/// not inverted (see COMPATIBILITY.md).
 /// </summary>
 internal sealed record SessionTestOutcome(
     string TestName,
@@ -64,7 +67,8 @@ internal sealed record SessionTestOutcome(
     RunPhase Phase = RunPhase.Body,
     IReadOnlyList<Exception>? Secondary = null,
     LiveRun? Run = null,
-    string? ExpectedFailure = null
+    string? ExpectedFailure = null,
+    EngineHandle? Handle = null
 ) : IAsyncDisposable
 {
     /// <summary>Closes what the test left: ends its run, then disposes its session. A host that reports the close's failures does both itself.</summary>
@@ -418,9 +422,23 @@ internal static class SessionHandover
         }
     }
 
-    /// <summary>Offers the session of <paramref name="testName"/>; true when a request took it and the caller must leave it alone.</summary>
-    public static bool TryOffer(string testName, E2ESession session, IEngine engine, Exception? failure)
+    /// <summary>
+    /// Offers the session of <paramref name="testName"/>, with the engine or the handle the fixture built for it (exactly one set); true when a
+    /// request took it and the caller must leave it alone.
+    /// </summary>
+    public static bool TryOffer(
+        string testName,
+        E2ESession session,
+        IEngine? engine,
+        EngineHandle? handle,
+        Exception? failure
+    )
     {
+        if (engine is null && handle is null)
+        {
+            return false;
+        }
+
         lock (Gate)
         {
             if (_current is not { } request || !string.Equals(request.TestName, testName, StringComparison.Ordinal))
@@ -442,7 +460,8 @@ internal static class SessionHandover
                     failure,
                     RunPhase.Body,
                     null,
-                    StrayRejections.Keep(testName)
+                    StrayRejections.Keep(testName),
+                    Handle: handle
                 )
             );
         }

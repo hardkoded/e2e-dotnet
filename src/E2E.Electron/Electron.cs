@@ -530,7 +530,7 @@ public sealed class Electron
 
     /// <summary>
     /// Runs <paramref name="trigger"/> and waits for the download it starts to finish, up to <paramref name="timeout"/> or else the action
-    /// timeout. The file is copied into the attempt's artifacts: <see cref="ElectronDownload.Path"/> is relative to them. Upstream's <c>waitForDownload</c>.
+    /// timeout. It returns the app's own file, which the test reads and may delete; the report keeps a copy of its own as a <c>download</c> artifact. Upstream's <c>waitForDownload</c>.
     /// </summary>
     public Task<ElectronDownload> WaitForDownloadAsync(
         Func<Task> trigger,
@@ -546,9 +546,11 @@ public sealed class Electron
             );
         }
 
-        return RunAsync("waitForDownload", "", timeout, ElectronDefault.Action, cancellationToken, operation =>
-            Surface.WaitForDownloadAsync(trigger, operation)
-        );
+        return RunAsync("waitForDownload", "", timeout, ElectronDefault.Action, cancellationToken, async operation =>
+        {
+            var file = await Surface.WaitForDownloadAsync(trigger, operation).ConfigureAwait(false);
+            return new ElectronDownload(file.Path, file.Path, file.SuggestedFilename);
+        });
     }
 
     /// <summary>

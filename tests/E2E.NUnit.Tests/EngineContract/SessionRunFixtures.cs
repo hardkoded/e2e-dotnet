@@ -141,6 +141,13 @@ public sealed class InitFactsFixture : SessionFixtureBase
     /// <summary>What each attempt's context carried when the engine started it: its id, artifacts directory, and whether its signal was already cancelled.</summary>
     public static List<(string AttemptId, string ArtifactsDir, bool Cancelled)> Attempts { get; } = [];
 
+    /// <summary>
+    /// The <see cref="AppContext"/> key a driver that runs this fixture through <c>e2e mcp</c>'s host sets to a <see cref="List{T}"/> of
+    /// <see cref="EngineInitInfo"/>: the assembly loads again in a load context of its own on every open, so the copy that runs reaches the driver
+    /// through <see cref="AppContext"/> data, as upstream's fixtures reach it through <c>globalThis</c>.
+    /// </summary>
+    internal const string InitsKey = "e2e.init-facts.inits";
+
     protected override IEngine CreateEngine() =>
         throw new InvalidOperationException("this fixture hands the runner an engine handle");
 
@@ -169,6 +176,15 @@ public sealed class InitFactsFixture : SessionFixtureBase
                         lock (Inits)
                         {
                             Inits.Add(info);
+                        }
+
+                        // A driver in another load context (e2e mcp's host) reads what its copy of this fixture was handed here.
+                        if (AppContext.GetData(InitsKey) is List<EngineInitInfo> shared)
+                        {
+                            lock (shared)
+                            {
+                                shared.Add(info);
+                            }
                         }
 
                         return Task.CompletedTask;

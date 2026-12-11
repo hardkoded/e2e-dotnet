@@ -383,7 +383,7 @@ var file = await Electron.WaitForDownloadAsync(() =>
 Assert.That(file.SuggestedFilename, Is.EqualTo("report.csv"));
 ```
 
-- It registers the file as a `download` artifact, saved as `downloads/<NNN>-<name>`, and returns that relative `Path`, the `AbsolutePath` of the saved copy, and `SuggestedFilename`.
+- It returns the file where the app saved it as `AbsolutePath`, the same value as `Path`, and `SuggestedFilename`. The report keeps a copy as a `download` artifact, saved as `downloads/<NNN>.<ext>`, so a test that deletes or moves the file leaves the report's copy readable.
 - The engine saves a download in the `Downloads` folder of the test's [user-data directory](#userdatadir), not your own Downloads folder. A name already taken there gets a number, as `note (1).txt`: by a file there at launch, one the app wrote or saved there itself, or another download. An Electron older than 32 knows only the files there at launch and the downloads. A path the app sets in its own `will-download` handler stays as the app set it, with no number. A download that starts before the app's first window loads goes where the app would save it, and `WaitForDownloadAsync` does not see it.
 - The wait includes the trigger's own time. A trigger that throws fails with its own error.
 

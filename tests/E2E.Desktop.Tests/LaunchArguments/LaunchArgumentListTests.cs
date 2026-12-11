@@ -7,7 +7,7 @@ using E2E.Engine;
 
 namespace E2E.Desktop.Tests.LaunchArguments;
 
-/// <summary>Ported from <c>describe('launchArgumentList')</c> in upstream's <c>packages/desktop/tests/unit/launch-arguments.test.ts</c>.</summary>
+/// <summary>Ported from <c>describe('launchArgumentList')</c> in upstream's <c>packages/desktop/tests/unit/app.test.ts</c>.</summary>
 public sealed class LaunchArgumentListTests
 {
     [Fact]
@@ -63,5 +63,43 @@ public sealed class LaunchArgumentListTests
             ],
             DesktopLaunchArguments.LaunchArgumentList(new EngineAppInfo { LaunchArgumentValues = values })
         );
+    }
+
+    [Fact]
+    public void Passes_a_list_through_as_given_and_sends_nothing_for_none_on_either_OS()
+    {
+        foreach (var platform in new[] { "macos", "windows" })
+        {
+            Assert.Equal(
+                ["-e2e", "YES"],
+                DesktopLaunchArguments.LaunchArgumentList(
+                    new EngineAppInfo { LaunchArguments = ["-e2e", "YES"] },
+                    platform
+                )
+            );
+            Assert.Empty(DesktopLaunchArguments.LaunchArgumentList(new EngineAppInfo(), platform));
+        }
+
+        Assert.Empty(
+            DesktopLaunchArguments.LaunchArgumentList(
+                new EngineAppInfo { LaunchArgumentValues = new Dictionary<string, LaunchArgumentValue>() },
+                "macos"
+            )
+        );
+    }
+
+    [Fact]
+    public void Never_spells_an_object_as_macOS_user_defaults_for_a_Windows_app()
+    {
+        var thrown = Assert.Throws<ConfigurationException>(() =>
+            DesktopLaunchArguments.LaunchArgumentList(
+                new EngineAppInfo
+                {
+                    LaunchArgumentValues = new Dictionary<string, LaunchArgumentValue> { ["e2e"] = true },
+                },
+                "windows"
+            )
+        );
+        Assert.Equal("INVALID_CONFIG", thrown.Code);
     }
 }

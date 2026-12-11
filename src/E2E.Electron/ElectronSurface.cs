@@ -12,11 +12,16 @@ using E2E.Reports;
 
 namespace E2E.Electron;
 
-/// <summary>A download the app finished, copied into the attempt's artifacts. The shape of upstream's <c>waitForDownload</c> result.</summary>
-/// <param name="Path">The file's path, relative to the attempt's artifacts.</param>
-/// <param name="AbsolutePath">The file's absolute path.</param>
+/// <summary>A download the app finished: the file the app saved itself, which the test reads. The result of <see cref="Electron.WaitForDownloadAsync"/>.</summary>
+/// <param name="Path">The app's own file, as an absolute path: the same as <paramref name="AbsolutePath"/>.</param>
+/// <param name="AbsolutePath">Where the file is on this machine.</param>
 /// <param name="SuggestedFilename">The name the server or the link gave the download.</param>
 public sealed record ElectronDownload(string Path, string AbsolutePath, string SuggestedFilename);
+
+/// <summary>A download <c>context.waitForDownload</c> saw finish. Upstream's <c>FinishedDownload</c>.</summary>
+/// <param name="Path">Where the app saved it, in the attempt's user-data directory unless the app chose another place.</param>
+/// <param name="SuggestedFilename">The name the server or the link gave the download.</param>
+public sealed record FinishedDownload(string Path, string SuggestedFilename);
 
 /// <summary>
 /// The Electron surface: one app per attempt, launched by <c>app.open()</c> with an empty user-data directory of the attempt's own, its
@@ -57,6 +62,12 @@ internal sealed partial class ElectronSurface
     private LaunchExtra _launchExtra = s_noExtra;
 
     private int _artifactCounter;
+
+    /// <summary>Where the attempt's download copies are written, kept until the attempt ends.</summary>
+    private string? _scratchDir;
+
+    /// <summary>Downloads copied into the scratch directory, which names each copy.</summary>
+    private int _downloads;
     private Recorder? _recorder;
 
     /// <summary>Recordings started this attempt, for their file names.</summary>
@@ -233,6 +244,14 @@ internal sealed partial class ElectronSurface
             _attempt = null;
             // settleAttempt reported what the attempt's dialogs left; its handlers go with it.
             _dialogs.Reset();
+            var scratch = _scratchDir;
+            _scratchDir = null;
+            _downloads = 0;
+            if (scratch is not null)
+            {
+                await RemoveDirectoryAsync(scratch).ConfigureAwait(false);
+            }
+
             if (userDataDir is not null)
             {
                 await RemoveDirectoryAsync(userDataDir).ConfigureAwait(false);
@@ -1041,10 +1060,10 @@ internal sealed partial class ElectronSurface
     // --- downloads ---
 
     /// <summary>
-    /// Runs <paramref name="trigger"/> and waits for the next download the app starts to finish, then copies the file into the attempt's
-    /// artifacts. The trigger is test code: its error is reported as it is. Upstream's <c>waitForDownload</c>.
+    /// Runs <paramref name="trigger"/> and waits for the next download the app starts to finish, then hands the attempt the file (a
+    /// <c>download</c> event), which it copies into its report. The trigger is test code: its error is reported as it is. Upstream's <c>waitForDownload</c>.
     /// </summary>
-    public async Task<ElectronDownload> WaitForDownloadAsync(Func<Task> trigger, OperationContext operation)
+    public async Task<FinishedDownload> WaitForDownloadAsync(Func<Task> trigger, OperationContext operation)
     {
         ArgumentNullException.ThrowIfNull(trigger);
         var attempt = _attempt ?? throw ElectronErrors.InvalidState("a download is waited for inside a test");
@@ -1165,15 +1184,63 @@ internal sealed partial class ElectronSurface
             );
         }
 
-        _artifactCounter++;
-        var safe = UnsafeFilenameRun().Replace(Path.GetFileName(download.Filename), "-");
-        var relative =
-            $"downloads/{_artifactCounter.ToString("D3", CultureInfo.InvariantCulture)}-{(safe == "" ? "download" : safe)}";
-        var absolute = Path.Combine(attempt.ArtifactsDir, relative);
-        Directory.CreateDirectory(Path.GetDirectoryName(absolute)!);
-        File.Copy(download.Path, absolute, true);
-        return new ElectronDownload(relative, absolute, download.Filename);
+        // The app's own file, which the test reads and may move or delete as soon as this returns: the report reads a copy of its own in
+        // the attempt's scratch directory, which goes with the attempt.
+        string? copy = null;
+        try
+        {
+            var copies = Path.Combine(Scratch(), "downloads");
+            Directory.CreateDirectory(copies);
+            _downloads++;
+            copy = Path.Combine(
+                copies,
+                _downloads.ToString(CultureInfo.InvariantCulture) + Path.GetExtension(download.Filename)
+            );
+            File.Copy(download.Path, copy, true);
+        }
+        catch (Exception cause) when (cause is IOException or UnauthorizedAccessException)
+        {
+            // Gone before it was copied: the download finished, and only the report's copy is lost.
+            copy = null;
+            Ignored(cause);
+        }
+
+        // None is reported once the wait gave up: a late one would land in a later step.
+        if (operation.Signal.IsCancellationRequested)
+        {
+            throw new EngineException(
+                EngineErrorCodes.Cancelled,
+                "electron.waitForDownload cancelled",
+                retryable: false
+            );
+        }
+
+        if (deadline.Expired(DateTimeOffset.UtcNow))
+        {
+            throw TimedOut();
+        }
+
+        if (copy is not null && attempt.Download is { } report)
+        {
+            await report(new EngineDownload(copy, download.Filename)).ConfigureAwait(false);
+        }
+
+        return new FinishedDownload(download.Path, download.Filename);
     }
+
+    /// <summary>A directory of the attempt's own for the copies of downloads core keeps, removed when the attempt ends. Upstream's <c>scratch</c>.</summary>
+    private string Scratch()
+    {
+        if (ScratchHook is { } hook)
+        {
+            return hook();
+        }
+
+        return _scratchDir ??= Directory.CreateTempSubdirectory("e2e-electron-artifacts-").FullName;
+    }
+
+    /// <summary>.NET-only: where a test makes the scratch directory instead. Upstream's tests replace <c>surface.scratch</c>.</summary>
+    internal Func<string>? ScratchHook { get; set; }
 
     // --- pixels ---
 

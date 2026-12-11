@@ -18,7 +18,11 @@ public sealed class AStepWaitingOnTheEngineAtItsDeadlineTests
 {
     private const int Rounds = 5;
 
-    /// <summary>A locate the app never answers: it ends when its budget does, as an engine's own timer ends it, or when it is cancelled.</summary>
+    /// <summary>
+    /// A locate the app never answers: it ends when its call's signal aborts, as cancelled. Upstream's <c>unanswered</c>
+    /// (<c>step-at-deadline.test.ts</c>) has no timer of its own; the budget timer this fake used to run raced the phase's
+    /// cancellation for the same instant and turned the step's <c>CANCELLED</c> into <c>ACTION_FAILED</c> on some runs (#3246).
+    /// </summary>
     private static async Task<IReadOnlyList<SemanticNode>> UnansweredAsync(
         LocatorExpression expression,
         OperationContext operation
@@ -26,14 +30,14 @@ public sealed class AStepWaitingOnTheEngineAtItsDeadlineTests
     {
         try
         {
-            await Task.Delay(operation.Timeout ?? Timeout.InfiniteTimeSpan, operation.Signal);
+            await Task.Delay(Timeout.InfiniteTimeSpan, operation.Signal);
         }
         catch (OperationCanceledException)
         {
             throw new EngineException("CANCELLED", "locate cancelled");
         }
 
-        throw new EngineException("OPERATION_TIMEOUT", "locate timed out");
+        throw new InvalidOperationException("A locate that is never answered ends only by cancellation.");
     }
 
     /// <summary>Upstream's fake engine <c>fixtures: true, isolation: 'worker'</c>.</summary>

@@ -7,9 +7,10 @@ using E2E.Engine;
 
 namespace E2E.Desktop;
 
-/// <summary>What a launch gives the app besides its target: the target's launch arguments, the environment it inherits, and whether it comes forward. Upstream's <c>LaunchSpec</c>.</summary>
+/// <summary>What a launch gives the app besides its target: the target's launch arguments, whether the app is a macOS one (which gets the fresh-state arguments first), the environment it inherits, and whether it comes forward. Upstream's <c>LaunchSpec</c>.</summary>
 internal sealed record LaunchSpec(
     IReadOnlyList<string> Arguments,
+    bool Macos,
     IReadOnlyDictionary<string, string> Environment,
     bool Activate
 );
@@ -209,7 +210,7 @@ internal sealed class AppProcess(IAppProcessHost host)
                 {
                     Path = target.Path,
                     BundleId = target.BundleId,
-                    Arguments = [.. FreshStateArguments, .. spec.Arguments],
+                    Arguments = spec.Macos ? [.. FreshStateArguments, .. spec.Arguments] : spec.Arguments,
                     Environment = spec.Environment,
                     Token = token,
                     // In the background unless `physicalInput` or the run's `--headed`: otherwise the app takes the keyboard from whoever is at the Mac.

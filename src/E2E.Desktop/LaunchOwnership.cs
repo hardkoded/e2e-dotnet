@@ -8,6 +8,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using E2E.Engine;
 
 namespace E2E.Desktop;
@@ -45,20 +46,48 @@ internal static partial class LaunchOwnership
     private static readonly TimeSpan OrphanAge = TimeSpan.FromHours(24);
 
     /// <summary>
-    /// The variables of the run's environment the app under test gets, and nothing else: the run's secrets, model keys, and CI tokens never reach a
-    /// process the runner does not control. <c>LC_*</c> passes too.
+    /// The variables of the run's environment the app under test gets, per platform, and nothing else: the run's secrets, model keys, and CI
+    /// tokens never reach a process the runner does not control. On macOS <c>LC_*</c> passes too. Windows names variables in any case, so its
+    /// names are kept upper case and compared that way; an app there needs the system's folders (<c>SystemRoot</c>) to start at all. Upstream's
+    /// <c>INHERITED_ENV</c>.
     /// </summary>
-    private static readonly HashSet<string> InheritedEnvNames =
-    [
-        "HOME",
-        "USER",
-        "LOGNAME",
-        "SHELL",
-        "PATH",
-        "TMPDIR",
-        "LANG",
-        "__CF_USER_TEXT_ENCODING",
-    ];
+    private static readonly Dictionary<string, HashSet<string>> InheritedEnvNamesByPlatform = new(
+        StringComparer.Ordinal
+    )
+    {
+        ["macos"] = ["HOME", "USER", "LOGNAME", "SHELL", "PATH", "TMPDIR", "LANG", "__CF_USER_TEXT_ENCODING"],
+        ["windows"] =
+        [
+            "SYSTEMROOT",
+            "WINDIR",
+            "SYSTEMDRIVE",
+            "COMSPEC",
+            "PATH",
+            "PATHEXT",
+            "TEMP",
+            "TMP",
+            "USERPROFILE",
+            "USERNAME",
+            "USERDOMAIN",
+            "HOMEDRIVE",
+            "HOMEPATH",
+            "APPDATA",
+            "LOCALAPPDATA",
+            "PROGRAMDATA",
+            "ALLUSERSPROFILE",
+            "PUBLIC",
+            "PROGRAMFILES",
+            "PROGRAMFILES(X86)",
+            "PROGRAMW6432",
+            "COMMONPROGRAMFILES",
+            "COMMONPROGRAMFILES(X86)",
+            "COMMONPROGRAMW6432",
+            "COMPUTERNAME",
+            "OS",
+            "PROCESSOR_ARCHITECTURE",
+            "NUMBER_OF_PROCESSORS",
+        ],
+    };
 
     /// <summary>Milliseconds on a clock that is the same for every caller: upstream's <c>Date.now()</c>.</summary>
     public static long Now() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
@@ -79,6 +108,57 @@ internal static partial class LaunchOwnership
         {
             // A cancelled wait ends at once, as upstream's does: the caller reads the signal.
         }
+    }
+
+    /// <summary>
+    /// What <c>init</c> needs of a target's <c>appPath</c> on this OS: a <c>.app</c> bundle on macOS (<see cref="CheckBundleAsync"/>), an <c>.exe</c>
+    /// on Windows (<see cref="CheckExecutable"/>). Answers the label the engine names the app by until it reports its own name. Upstream's
+    /// <c>checkAppPath</c>.
+    /// </summary>
+    public static async Task<BundleCheck> CheckAppPathAsync(
+        string appPath,
+        string? bundleId,
+        string platform,
+        CancellationToken signal
+    )
+    {
+        var executable = ExecutableSuffix().IsMatch(appPath);
+        if (platform == "windows")
+        {
+            return executable
+                ? CheckExecutable(appPath, bundleId)
+                : BundleCheck.Failed($"app.appPath {appPath} is not a Windows .exe; a .app bundle runs on macOS only");
+        }
+
+        return executable
+            ? BundleCheck.Failed($"app.appPath {appPath} is a Windows .exe; on macOS name a .app bundle")
+            : await CheckBundleAsync(appPath, bundleId, signal).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// What <c>init</c> needs of an <c>appPath</c> on Windows: a file, which Windows runs. A <c>bundleId</c> set too must name the same
+    /// executable, with or without <c>.exe</c>, in any case. Upstream's <c>checkExecutable</c>.
+    /// </summary>
+    private static BundleCheck CheckExecutable(string file, string? bundleId)
+    {
+        if (!File.Exists(file))
+        {
+            return BundleCheck.Failed($"app.appPath {file} is not a file. Build the app first");
+        }
+
+        var basename = file[(Math.Max(file.LastIndexOf('/'), file.LastIndexOf('\\')) + 1)..];
+        var name = ExecutableSuffix().Replace(basename, "");
+        if (
+            bundleId is not null
+            && !string.Equals(ExecutableSuffix().Replace(bundleId, ""), name, StringComparison.OrdinalIgnoreCase)
+        )
+        {
+            return BundleCheck.Failed(
+                $"app.bundleId \"{bundleId}\" is not the executable \"{basename}\" of app.appPath; the build at appPath is what app.open() launches"
+            );
+        }
+
+        return BundleCheck.Ok(name);
     }
 
     /// <summary>
@@ -195,17 +275,34 @@ internal static partial class LaunchOwnership
         throw new IOException($"too many levels of symbolic links: {path}");
     }
 
-    /// <summary>The run's environment cut to the variables the app may see (<c>INHERITED_ENV</c>, and <c>LC_*</c>). Upstream's <c>inheritedEnv</c>.</summary>
-    public static IReadOnlyDictionary<string, string> InheritedEnv(IReadOnlyDictionary<string, string?> env)
+    /// <summary>The run's environment cut to the variables the app may see on macOS: upstream's <c>inheritedEnv(env, 'macos')</c>. .NET-only overload, kept for callers that drive a Mac.</summary>
+    public static IReadOnlyDictionary<string, string> InheritedEnv(IReadOnlyDictionary<string, string?> env) =>
+        InheritedEnv(env, "macos");
+
+    /// <summary>
+    /// The run's environment cut to the variables the app may see on <paramref name="platform"/> (<c>INHERITED_ENV</c>, and <c>LC_*</c> on
+    /// macOS). Upstream's <c>inheritedEnv</c>.
+    /// </summary>
+    public static IReadOnlyDictionary<string, string> InheritedEnv(
+        IReadOnlyDictionary<string, string?> env,
+        string platform
+    )
     {
         ArgumentNullException.ThrowIfNull(env);
+        var names = InheritedEnvNamesByPlatform[platform == "windows" ? "windows" : "macos"];
         var kept = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var (name, value) in env)
         {
-            if (
-                value is not null
-                && (InheritedEnvNames.Contains(name) || name.StartsWith("LC_", StringComparison.Ordinal))
-            )
+            if (value is null)
+            {
+                continue;
+            }
+
+            var inherited =
+                platform == "windows"
+                    ? names.Contains(name.ToUpperInvariant())
+                    : names.Contains(name) || name.StartsWith("LC_", StringComparison.Ordinal);
+            if (inherited)
             {
                 kept[name] = value;
             }
@@ -213,6 +310,13 @@ internal static partial class LaunchOwnership
 
         return kept;
     }
+
+    [GeneratedRegex(
+        @"\.exe\z",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
+        matchTimeoutMilliseconds: 1000
+    )]
+    private static partial Regex ExecutableSuffix();
 
     /// <summary>
     /// Removes the state directories workers left behind, and quits the app such a worker launched and left running: every process whose

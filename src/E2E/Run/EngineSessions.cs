@@ -19,8 +19,8 @@ internal sealed record EngineSessionsOptions
     public IEngine? Engine { get; init; }
 
     /// <summary>
-    /// The target's engine when it is an <see cref="EngineHandle"/> (served over the protocol, as <c>ProtocolClient.ProtocolEngine</c> does). Set
-    /// this or <see cref="Engine"/>. Upstream's <c>target.engine</c>, which is always a handle.
+    /// The target's engine when it is an <see cref="EngineHandle"/>. Set this or <see cref="Engine"/>. Upstream's
+    /// <c>target.engine</c>, which is always a handle.
     /// </summary>
     public EngineHandle? Handle { get; init; }
 
@@ -129,6 +129,9 @@ internal sealed record EngineAttemptSinks
     public required Action<string> Navigation { get; init; }
 
     public required Action<IReadOnlyDictionary<string, string>> Environment { get; init; }
+
+    /// <summary>Keeps a download the app finished in the report; null until the attempt's scope exists.</summary>
+    public Func<EngineDownload, Task>? Download { get; init; }
 
     /// <summary>Takes the screen an action left for the attempt's trace; used when the plan is traced.</summary>
     public Action<Observation>? Screen { get; init; }
@@ -394,6 +397,7 @@ internal sealed class EngineSessions
                                 AppLog = sinks.AppLog,
                                 Navigation = sinks.Navigation,
                                 Environment = sinks.Environment,
+                                Download = sinks.Download,
                                 // A handle's screens go to the target's route, which exists once the attempt has started; an in-tree engine's go through its own sink.
                                 Screen =
                                     plan.Traced && handle is not null

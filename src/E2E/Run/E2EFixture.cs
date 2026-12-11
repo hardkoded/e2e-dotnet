@@ -3,7 +3,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using E2E.Engine;
-using E2E.Engine.Protocol;
 using E2E.Internal;
 
 namespace E2E;
@@ -27,6 +26,7 @@ public abstract class E2EFixture
 
     private E2ESession? _session;
     private IEngine? _engine;
+    private EngineHandle? _engineHandle;
 
     protected App App => Session.App;
 
@@ -330,10 +330,8 @@ public abstract class E2EFixture
         var baseUrl = BaseUrl;
         var configuredUrl = baseUrl;
         var declared = DeclaredTarget;
-        // A target that declares an engine handle runs it as it is, served over the protocol (upstream's target.engine is always a handle).
-        var handle = declared.EngineHandle is { } declaredHandle
-            ? ProtocolClient.ProtocolEngine(declaredHandle)
-            : CreateEngineHandle();
+        // A target that declares an engine handle runs it as it is (upstream's target.engine is always a handle).
+        var handle = declared.EngineHandle ?? CreateEngineHandle();
 
         // Services start before the app commands, so the app boots with them ready, and the test reads their values.
         // A test a host runs (open_session {test}) takes the services the host holds, as upstream's test runs with the host's; it starts none of its own.
@@ -392,6 +390,7 @@ public abstract class E2EFixture
         }
 
         _engine = engine;
+        _engineHandle = handle;
         var declaredApp = string.Equals(configuredUrl, declared.App.Url, StringComparison.Ordinal)
             ? declared.App
             : new AppConfig
@@ -715,6 +714,13 @@ public abstract class E2EFixture
 
     /// <summary>The engine of the running session, for an adapter that offers the session to <see cref="SessionHandover"/>.</summary>
     internal IEngine? EngineInUse => _engine;
+
+    /// <summary>
+    /// The handle of the running session when the fixture built one instead of an <see cref="IEngine"/> (see <see cref="CreateEngineHandle"/>),
+    /// for an adapter that offers the session to <see cref="SessionHandover"/>. .NET-only seam, as <see cref="EngineInUse"/>: upstream's test
+    /// runs on the host's engine, so a fixture there hands over no engine.
+    /// </summary>
+    internal EngineHandle? EngineHandleInUse => _engineHandle;
 
     /// <summary>Hands the running session to the adapter to complete and dispose, or null when setup never started one.</summary>
     protected E2ESession? TakeSession()

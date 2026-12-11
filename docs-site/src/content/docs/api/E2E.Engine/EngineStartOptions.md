@@ -168,6 +168,22 @@ The installed app to launch, as the target declared it (upstream's `EngineAppInf
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
+<a id="E2E_Engine_EngineStartOptions_Download_"></a>
+<a id="E2E_Engine_EngineStartOptions_Download"></a>
+
+### Download
+
+
+```csharp
+public Func<EngineDownload, Task>? Download { get; init; }
+```
+
+
+Takes a download the app finished, for the attempt's report. Upstream's `{ type: 'download' }` engine event. Null when the
+attempt keeps no report; an engine then reports none.
+
+**Value:** [Func&lt;EngineDownload, Task&gt;](https://learn.microsoft.com/dotnet/api/system.func-2)
+
 <a id="E2E_Engine_EngineStartOptions_Env_"></a>
 <a id="E2E_Engine_EngineStartOptions_Env"></a>
 

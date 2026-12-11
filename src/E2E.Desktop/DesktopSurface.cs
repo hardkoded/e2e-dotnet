@@ -172,7 +172,7 @@ internal sealed partial class DesktopSurface
         Forget();
         _foreground = Options.PhysicalInput || info.Headed;
         var driver = _driver = _loadDriver();
-        _appEnv = LaunchOwnership.InheritedEnv(info.Env);
+        _appEnv = LaunchOwnership.InheritedEnv(info.Env, Platform);
         // A worker that was killed left its launch record behind, and maybe the app it launched.
         await LaunchOwnership.SweepStateDirectoriesAsync(driver).ConfigureAwait(false);
         // A private state directory per worker, named for the process that owns it so a later sweep can tell it was left behind.
@@ -189,12 +189,12 @@ internal sealed partial class DesktopSurface
         }
 
         _launchTarget = await ResolveLaunchTargetAsync(info.Signal).ConfigureAwait(false);
-        info.Log($"desktop driver {_driverVersion} on macOS");
+        info.Log($"desktop driver {_driverVersion} on {(Platform == "windows" ? "Windows" : "macOS")}");
     }
 
     /// <summary>
     /// What <c>app.open()</c> launches. An <c>appPath</c> on macOS is an <c>.app</c> bundle, which is what gets launched even when <c>bundleId</c> is set
-    /// too, and its <c>CFBundleIdentifier</c> must then equal <c>bundleId</c>.
+    /// too, and its <c>CFBundleIdentifier</c> must then equal <c>bundleId</c>. On Windows it is an <c>.exe</c>, which <c>bundleId</c> must then name.
     /// </summary>
     private async Task<LaunchTarget?> ResolveLaunchTargetAsync(CancellationToken signal)
     {
@@ -204,7 +204,9 @@ internal sealed partial class DesktopSurface
         }
 
         var bundle = Path.GetFullPath(_app.AppPath, _projectRoot);
-        var checkedBundle = await LaunchOwnership.CheckBundleAsync(bundle, _app.BundleId, signal).ConfigureAwait(false);
+        var checkedBundle = await LaunchOwnership
+            .CheckAppPathAsync(bundle, _app.BundleId, Platform, signal)
+            .ConfigureAwait(false);
         if (checkedBundle.Problem is { } problem)
         {
             throw new EngineException("ENGINE_FAILURE", problem, retryable: false);
@@ -280,32 +282,36 @@ internal sealed partial class DesktopSurface
             checks.Add(
                 new EngineDoctorCheck("desktop-driver", EngineDoctorStatus.Pass, $"desktop driver {driver.Version}")
             );
-            checks.Add(
-                status.Accessibility
-                    ? new EngineDoctorCheck(
-                        "accessibility",
-                        EngineDoctorStatus.Pass,
-                        "Accessibility permission granted"
-                    )
-                    : new EngineDoctorCheck(
-                        "accessibility",
-                        EngineDoctorStatus.Fail,
-                        "Allow the app that starts e2e in System Settings > Privacy & Security > Accessibility"
-                    )
-            );
-            checks.Add(
-                status.ScreenRecording
-                    ? new EngineDoctorCheck(
-                        "screen-recording",
-                        EngineDoctorStatus.Pass,
-                        "Screen Recording permission granted"
-                    )
-                    : new EngineDoctorCheck(
-                        "screen-recording",
-                        EngineDoctorStatus.Warn,
-                        "Screenshots need Screen Recording: allow the app that starts e2e in System Settings > Privacy & Security > Screen Recording"
-                    )
-            );
+            // Windows asks for neither permission: UI Automation and window capture need none.
+            if (Platform == DesktopOptionsResolver.Platform)
+            {
+                checks.Add(
+                    status.Accessibility
+                        ? new EngineDoctorCheck(
+                            "accessibility",
+                            EngineDoctorStatus.Pass,
+                            "Accessibility permission granted"
+                        )
+                        : new EngineDoctorCheck(
+                            "accessibility",
+                            EngineDoctorStatus.Fail,
+                            "Allow the app that starts e2e in System Settings > Privacy & Security > Accessibility"
+                        )
+                );
+                checks.Add(
+                    status.ScreenRecording
+                        ? new EngineDoctorCheck(
+                            "screen-recording",
+                            EngineDoctorStatus.Pass,
+                            "Screen Recording permission granted"
+                        )
+                        : new EngineDoctorCheck(
+                            "screen-recording",
+                            EngineDoctorStatus.Warn,
+                            "Screenshots need Screen Recording: allow the app that starts e2e in System Settings > Privacy & Security > Screen Recording"
+                        )
+                );
+            }
         }
 
         if (info.App.AppPath is { } appPath)
@@ -315,7 +321,7 @@ internal sealed partial class DesktopSurface
             var checkedBundle =
                 Directory.Exists(bundle) || File.Exists(bundle)
                     ? await LaunchOwnership
-                        .CheckBundleAsync(bundle, info.App.BundleId, info.Signal)
+                        .CheckAppPathAsync(bundle, info.App.BundleId, Platform, info.Signal)
                         .ConfigureAwait(false)
                     : BundleCheck.Failed($"app.appPath {bundle} does not exist; build the app or fix the path");
             checks.Add(
@@ -362,7 +368,7 @@ internal sealed partial class DesktopSurface
             if (copy is not null)
             {
                 // The copy runs with the arguments the user started it with: a session that needs its own cannot have them, so it fails rather than drive a copy set up otherwise.
-                if (DesktopLaunchArguments.LaunchArgumentList(_app).Count > 0)
+                if (DesktopLaunchArguments.LaunchArgumentList(_app, Platform).Count > 0)
                 {
                     _appProcess.Drop();
                     throw InvalidState(
@@ -381,7 +387,12 @@ internal sealed partial class DesktopSurface
         var launched = await _appProcess
             .LaunchAsync(
                 target,
-                new LaunchSpec(DesktopLaunchArguments.LaunchArgumentList(_app), _appEnv, _foreground),
+                new LaunchSpec(
+                    DesktopLaunchArguments.LaunchArgumentList(_app, Platform),
+                    Platform == DesktopOptionsResolver.Platform,
+                    _appEnv,
+                    _foreground
+                ),
                 operation
             )
             .ConfigureAwait(false);

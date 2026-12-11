@@ -317,12 +317,14 @@ public abstract partial class E2ETest : E2EFixture
         }
 
         // A host that asked for this test (e2e mcp's open_session {test}) keeps the session open: it completes and disposes it at close.
+        // A fixture that built an engine handle hands that over in place of an engine, as it ran the test on it.
         if (
-            EngineInUse is { } engine
+            (EngineInUse is not null || EngineHandleInUse is not null)
             && SessionHandover.TryOffer(
                 current.Test.FullName,
                 session,
-                engine,
+                EngineInUse,
+                EngineHandleInUse,
                 session.VerdictOf(ErrorForCache(current.Result) ?? late, current.CancellationToken)
             )
         )
