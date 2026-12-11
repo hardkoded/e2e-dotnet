@@ -412,8 +412,9 @@ public abstract class E2EFixture
         // A test that restores a session, or a setup test that saves some, works with the run's store.
         var restore = SessionAttributes.Restore(GetType(), testMethod);
         var saves = SessionAttributes.Saves(testMethod);
+        var consumed = SessionAttributes.Consumed(GetType(), testMethod);
         var sessions =
-            restore is null && saves is null
+            consumed.Count == 0 && saves is null
                 ? null
                 : new AttemptSessions(
                     SessionRun.Store(ProjectRoot, Config.Output),
@@ -423,11 +424,15 @@ public abstract class E2EFixture
                 );
 
         // A session nobody saved yet is saved by its setup test first, as upstream's runner schedules it.
-        if (restore is not null && saves is null && sessions is not null)
+        if (saves is null && sessions is not null)
         {
-            await SetupDependencies
-                .EnsureAsync(sessions, restore, GetType(), RunSetupAsync, cancellationToken)
-                .ConfigureAwait(false);
+            // The one it restores and each it starts a context from (upstream's consumedSessions).
+            foreach (var name in consumed)
+            {
+                await SetupDependencies
+                    .EnsureAsync(sessions, name, GetType(), RunSetupAsync, cancellationToken)
+                    .ConfigureAwait(false);
+            }
         }
 
         var defaultModel = CreateModel();

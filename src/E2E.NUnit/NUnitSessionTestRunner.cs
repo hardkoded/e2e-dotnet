@@ -65,7 +65,7 @@ internal sealed class NUnitSessionTestRunner : ISessionTestRunner
 
     // A saved session comes from a setup test that ran earlier in the same run, which a run of one test does not have (upstream refuses it too).
     private static string? UnsupportedReason(ITest test) =>
-        test.TypeInfo?.Type is { } type && SessionAttributes.Restore(type, test.Method?.MethodInfo) is { } saved
+        test.TypeInfo?.Type is { } type && SessionAttributes.Consumed(type, test.Method?.MethodInfo) is [{ } saved, ..]
             ? "test \""
                 + test.FullName
                 + "\" starts from session \""
