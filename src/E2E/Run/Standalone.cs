@@ -634,7 +634,7 @@ internal sealed class StandaloneHost
                 _released.TrySetException(
                     new EngineException(
                         EngineErrorCodes.EngineFailure,
-                        "the engine instance's last shutdown did not finish cleanly, so a host cannot start on it yet; launch again"
+                        "the engine instance's last shutdown did not finish cleanly, so a host cannot start on it; use a new engine instance"
                     )
                 );
                 _ = _released.Task.Exception;

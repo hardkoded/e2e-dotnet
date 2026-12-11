@@ -120,11 +120,17 @@ internal static class SharedEngines
 
             shared.Closing = closed;
             _ = closed.ContinueWith(
-                _ =>
+                ended =>
                 {
+                    // A shutdown that failed or timed out may still be running: the instance stays refused, and a host that tries it gets the failure.
+                    if (!ended.IsCompletedSuccessfully)
+                    {
+                        return;
+                    }
+
                     lock (Gate)
                     {
-                        if (Hosts.GetValueOrDefault(engine) is { Count: <= 0 } ended)
+                        if (Hosts.GetValueOrDefault(engine) is { Count: <= 0 })
                         {
                             Hosts.Remove(engine);
                         }
