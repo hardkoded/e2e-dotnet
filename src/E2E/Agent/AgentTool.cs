@@ -71,13 +71,15 @@ public sealed class AgentTool
     /// <param name="executeAsync">Runs the tool with its input as the model wrote it and the context of the step, and answers its result.</param>
     /// <param name="platforms">The engine platforms the tool is offered on. Null means every platform.</param>
     /// <param name="toModelOutput">Renders the result for the model (text is redacted, numbers are not until the rendered text is) from the call's input and the result, upstream's <c>toModelOutput({ input, output })</c>. Null sends the result's JSON.</param>
+    /// <param name="needsApproval">Decides per call whether the tool asks for approval, upstream's <c>needsApproval</c>. A tool that sets it is never replayed from a cache: the recording ends there as a gap.</param>
     public AgentTool(
         string description,
         JsonObject inputSchema,
         bool mutates,
         Func<JsonObject, AgentToolContext, CancellationToken, Task<JsonNode?>> executeAsync,
         IReadOnlyList<string>? platforms = null,
-        Func<JsonObject, JsonNode?, AgentToolModelOutput>? toModelOutput = null
+        Func<JsonObject, JsonNode?, AgentToolModelOutput>? toModelOutput = null,
+        Func<JsonObject, CancellationToken, Task<bool>>? needsApproval = null
     )
     {
         ArgumentNullException.ThrowIfNull(description);
@@ -96,6 +98,7 @@ public sealed class AgentTool
         Mutates = mutates;
         _run = executeAsync;
         _toModelOutput = toModelOutput;
+        NeedsApproval = needsApproval;
         Platforms = platforms?.ToArray();
     }
 
@@ -104,6 +107,9 @@ public sealed class AgentTool
     public JsonObject InputSchema { get; }
 
     public bool Mutates { get; }
+
+    /// <summary>Upstream's <c>needsApproval</c>: decides per call whether the tool asks for approval. Null means it never does.</summary>
+    public Func<JsonObject, CancellationToken, Task<bool>>? NeedsApproval { get; }
 
     /// <summary>True for a tool the harness adds itself, such as the finding tool of <see cref="Explore"/>, which may take a name no project tool can.</summary>
     internal bool IsHarness { get; init; }
@@ -123,12 +129,12 @@ public sealed class AgentTool
 
     /// <summary>
     /// Upstream's <c>replayCheck</c>: the check of a recorded input when a trace replay may run the tool again, else null: a read-only tool whose
-    /// result reaches the model as it returned it (no <c>toModelOutput</c>). The check accepts a stored input only when the tool's
+    /// result reaches the model as it returned it (no <c>toModelOutput</c>) and that never asks for approval (no <c>needsApproval</c>). The check accepts a stored input only when the tool's
     /// <see cref="InputSchema"/> does, and judges a copy, so the input stays as stored; a schema that cannot judge the input rejects it. A tool that
     /// renders its result for the model ends replay as a gap, as a mutating one does.
     /// </summary>
     internal Func<JsonNode, Task<bool>>? ReplayCheck() =>
-        Mutates || HasModelOutput ? null : input => Task.FromResult(InputCheck(input));
+        Mutates || NeedsApproval is not null || HasModelOutput ? null : input => Task.FromResult(InputCheck(input));
 
     /// <summary>Upstream's <c>inputCheck</c>: whether <see cref="InputSchema"/> accepts a stored input, judging a copy; a schema that cannot judge it rejects it.</summary>
     private bool InputCheck(JsonNode input)

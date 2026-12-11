@@ -15,8 +15,8 @@ namespace E2E.Tests.Core;
 /// <summary>
 /// Upstream's <c>describe('project tools on a cached run')</c> (<c>tests/integration/core.test.ts</c>): a cached <c>agent.act</c> runs its read-only
 /// project tools again and goes on only when each returns what it did before. The port checks a recorded input against the tool's JSON schema, but has no
-/// <c>needsApproval</c> and no input transforms, so "replays a call to a tool whose JSON schema has a validate function" is ported as a partial test (the port has no validate function), the cases of "hands every
-/// later checkout to the model at a call to %s" that name a schema with no runtime validator or an approval, "fails the checkout under cache.strict
+/// input transforms, so "replays a call to a tool whose JSON schema has a validate function" is ported as a partial test (the port has no validate function), the case of "hands every
+/// later checkout to the model at a call to %s" that names a schema with no runtime validator, "fails the checkout under cache.strict
 /// naming a read-only tool that returns what no cache can store", every case of "runs a tool whose schema turns its input into %s live". The other cases of "re-records the checkout when %s" are ported. "Replays %s a tool returned" runs on a scripted scene
 /// with swipes (<see cref="ScriptedSceneEngine"/>), and a turn's tool calls run together, as the AI SDK runs them.
 /// </summary>
@@ -422,6 +422,31 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
             false,
             (_, _, _) => Task.FromResult<JsonNode?>(new JsonObject { ["stock"] = 3 }),
             toModelOutput: (_, _) => new AgentToolModelOutput.Text("in stock")
+        );
+
+        var played = await CheckoutAsync(
+            _ => [Turn.Add, LookupBook, Turn.Pay],
+            _ => Tools(("lookup_item", tool)),
+            rounds: 3
+        );
+
+        AssertCache(played.Results[0], "missed");
+        AssertCache(played.Results[1], reason: "gap", replayed: 1, total: 2);
+        AssertCache(played.Results[2], reason: "gap", replayed: 1, total: 2);
+        Assert.True(played.Results[1].ModelCalls > 0);
+        Assert.Equal(played.Stored[0], played.Stored[1]);
+        Assert.Equal(played.Stored[0], played.Stored[2]);
+    }
+
+    [Fact]
+    public async Task Hands_every_later_checkout_to_the_model_at_a_call_to_a_tool_that_decides_per_call_whether_to_ask_for_approval_and_keeps_the_entry_as_it_is()
+    {
+        var tool = new AgentTool(
+            "looks an item up",
+            ItemSchema(),
+            false,
+            (_, _, _) => Task.FromResult<JsonNode?>(new JsonObject { ["stock"] = 3 }),
+            needsApproval: (_, _) => Task.FromResult(false)
         );
 
         var played = await CheckoutAsync(
