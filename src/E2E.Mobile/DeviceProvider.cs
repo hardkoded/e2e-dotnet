@@ -211,8 +211,8 @@ internal sealed class LeasedDevices(IDeviceProvider provider, MobilePlatform pla
     private const string RejectedLease =
         "returned a lease without an id and a daemon baseUrl or JSON client configuration (no `session` or daemon keys)";
 
-    /// <summary>Leases granted so far, per target and slot, filled as each acquire settles. A lease the engine then rejects is among them.</summary>
-    private readonly Dictionary<string, Held> _held = [];
+    /// <summary>Leases granted so far, per target, host, and slot, filled as each acquire settles. A lease the engine then rejects is among them.</summary>
+    private readonly Dictionary<(string Target, string? Host), Held> _held = [];
 
     /// <summary>The leases of one bind. Once finish took them, a lease that lands late is released where it lands: nobody would ask for it again.</summary>
     private sealed class Held(int slots)
@@ -237,7 +237,7 @@ internal sealed class LeasedDevices(IDeviceProvider provider, MobilePlatform pla
         var held = state.Leases;
         lock (_held)
         {
-            _held[info.TargetName] = state;
+            _held[(info.TargetName, info.HostId)] = state;
         }
 
         info.Log($"leasing {info.Slots} {platform.WireName()} device(s) from {provider.Name}");
@@ -363,7 +363,7 @@ internal sealed class LeasedDevices(IDeviceProvider provider, MobilePlatform pla
         lock (_held)
         {
             leases = null;
-            if (_held.Remove(info.TargetName, out var state))
+            if (_held.Remove((info.TargetName, info.HostId), out var state))
             {
                 state.Finished = true;
                 leases = [.. state.Leases.OfType<DeviceLease>()];
