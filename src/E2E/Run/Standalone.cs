@@ -17,10 +17,10 @@ internal sealed record StandaloneHostOptions
     public EngineHandle? EngineHandle { get; init; }
 
     /// <summary>
-    /// Another worker whose engine this one opens its handles beside (upstream's <c>WorkerPolicy.borrows</c> of <c>run/standalone.ts</c>, as a context
+    /// Another host whose engine worker this one opens its handles beside (upstream's <c>WorkerPolicy.borrows</c> of <c>run/standalone.ts</c>, as a context
     /// <c>context.create()</c> makes): nothing is prepared, initialized, or finished for this host, and its close leaves the engine to its owner.
     /// </summary>
-    public EngineSessions? Borrows { get; init; }
+    public StandaloneHost? Borrows { get; init; }
 
     public required string TargetName { get; init; }
 
@@ -319,7 +319,7 @@ internal sealed class StandaloneHost
         if (_options.Borrows is { } borrowed)
         {
             // The engine's worker is the borrowed one's to start and to finish: this host only opens a handle on it.
-            _workerSessions = borrowed;
+            _workerSessions = borrowed.Worker;
             return;
         }
 

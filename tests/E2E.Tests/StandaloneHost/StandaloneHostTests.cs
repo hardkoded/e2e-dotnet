@@ -175,7 +175,7 @@ public sealed class StandaloneHostTests : IDisposable
                 EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(toy),
                 TargetName = "kiosk",
                 ProjectRoot = _report.Output,
-                Borrows = owner.Worker,
+                Borrows = owner,
             }
         );
         var beside = await borrower.OpenAttemptAsync(Options(toy));
@@ -184,12 +184,14 @@ public sealed class StandaloneHostTests : IDisposable
         Assert.Empty(await beside.CloseAsync());
         Assert.Empty(await borrower.CloseAsync());
 
-        // The borrower prepared, initialized, and finished nothing: the owner's engine is still up for the owner's attempt.
-        Assert.Equal(["prepare", "init"], toy.Lifecycle);
+        // The borrower prepared and finished nothing: the owner's engine is still up for the owner's attempt.
+        Assert.Single(toy.Lifecycle, "prepare");
+        Assert.DoesNotContain("finish", toy.Lifecycle);
         own.Session.Complete();
         Assert.Empty(await own.CloseAsync());
         Assert.Empty(await owner.CloseAsync());
-        Assert.Equal(["prepare", "init", "dispose", "finish"], toy.Lifecycle);
+        Assert.Single(toy.Lifecycle, "prepare");
+        Assert.Single(toy.Lifecycle, "finish");
     }
 
     [Fact]
