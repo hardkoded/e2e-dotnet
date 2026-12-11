@@ -83,9 +83,9 @@ On Windows the platform is `windows`. How to name `<app>` (`bundleId` or
   pointer stays free; tell the user that their typing goes to that app
   while it is in front.
 - To pass engine options, write `engine` as an object, as above.
-  `physicalInput` (macOS only) brings the app forward and moves the user's
-  real pointer and keyboard: use it only for what fails without it, and
-  tell the user first. The Windows engine takes no `physicalInput` option.
+  `physicalInput` brings the app forward and moves the user's real pointer
+  and keyboard: use it only for what fails without it, and tell the user
+  first. On Windows, a shortcut needs `physicalInput`.
 
 ## Work in the app
 
@@ -152,7 +152,7 @@ user so. (A copy the session attached to, or on Windows an app named by
 | `INVALID_ARGUMENT`: a config file exists | The server runs in an e2e project, where `engine` is refused. Open a desktop target of that config if it has one; otherwise tell the user the server must start outside the project. |
 | `ACTION_FAILED`: no field has keyboard focus | Tap the field, then type. |
 | `ACTION_FAILED`: a menu item is disabled while the app is in the background | Nothing was sent. Ask the user to bring the app's window to the front, then press again. Close and reopen with `headed: true` (or, on macOS, with `physicalInput: true`, telling the user first) only when nothing in the app would be lost: closing quits the app. |
-| `UNSUPPORTED_CAPABILITY` | The engine cannot do that on this OS, or not without `physicalInput` (macOS). The message and the OS reference name another way. |
+| `UNSUPPORTED_CAPABILITY` | The engine cannot do that on this OS, or not without `physicalInput`. The message and the OS reference name another way. |
 
 ## OS references
 

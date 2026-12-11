@@ -2,8 +2,8 @@
 
 The engine (`WinAppEngine`, built into the `E2E.Cli` tool) runs on Windows
 10 or 11 only, on an unlocked, interactive desktop. There is no engine to
-install and no `physicalInput` option: the Windows engine takes no such
-option in `open_session`.
+install. It takes `physicalInput` in `open_session`:
+`{engine: {package: "@e2e-dev/desktop", options: {platform: "windows", physicalInput: true}}, app: {...}}`.
 
 ## Name the app
 

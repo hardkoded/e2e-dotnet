@@ -108,6 +108,16 @@ A control in a window that a Win32, Windows Forms, or WPF modal dialog has disab
 await Screen.GetByRole("dialog", "Confirm").GetByRole("button", "OK").TapAsync();
 ```
 
+## Shortcuts
+
+A key combo with a modifier, such as `ControlOrMeta+a` or `Alt+f`, needs the real keyboard. `Shift` with a letter is not one: it types the capital letter. Without physical input the combo fails with `UNSUPPORTED_CAPABILITY` and sends nothing. Turn physical input on in the test class:
+
+```csharp
+protected override WinAppOptions CreateWinAppOptions() => base.CreateWinAppOptions() with { PhysicalInput = true };
+```
+
+In `e2e mcp`, pass `options: {platform: "windows", physicalInput: true}` to the `@e2e-dev/desktop` engine of `open_session`.
+
 ## Known limits
 
 No video, `App.BackAsync` is `UNSUPPORTED_CAPABILITY` (tap the app's own Back button), `ScrollToAsync(edge)` is `UNSUPPORTED_CAPABILITY` (use `ScrollUntilVisibleAsync` instead), and a screenshot is the main window only. A screenshot masks secure fields only, after a secret fill too, so a value shown anywhere else reaches your model provider: use test credentials.

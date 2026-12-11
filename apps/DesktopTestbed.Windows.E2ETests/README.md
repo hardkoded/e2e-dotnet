@@ -19,7 +19,7 @@ dotnet test apps/DesktopTestbed.Windows.E2ETests
 
 - `Reads_the_form_as_disabled_while_a_dialog_is_open_over_it_and_taps_it_only_once_the_dialog_closes` taps the dialog's OK on the test's own screen, nested in the form's window: the WinApp engine has no screen per window yet, so upstream's `context.waitForScreen` has no counterpart here, and the dialog is also observed as its own window, so the locator is scoped to the nested `dialog` node (#3263).
 - `Puts_the_keyboard_in_the_password_field_when_it_is_tapped` presses the key through the window session (`Session.PressAsync`), where upstream uses `desktop.keyboard.press`; `Starts_every_test_from_a_fresh_launch` reads the platform from the config target and the window titles from `Window.ListWindowsAsync`, where upstream reads `desktop.platform` and `desktop.windows()`. The WinApp engine has no `desktop` fixture.
-- `Refuses_Control_A_with_the_app_in_the_background_and_sends_nothing` is ignored: the WinApp engine brings the window forward for every key and has no background mode or `physicalInput` option, so it sends the combo rather than refusing it (issue #3260).
+- `Refuses_Control_A_with_the_app_in_the_background_and_sends_nothing` checks every upstream assertion, but the app is not in the background: `WinAppEngine` refuses the combo without `WinAppOptions.PhysicalInput`, as upstream does, yet still brings the window forward for other keys, since it has no background input (#3260).
 
 ## .NET-only
 

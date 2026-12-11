@@ -218,7 +218,7 @@ public sealed class PerformTests
     [Fact]
     public async Task A_press_focuses_the_node_and_sends_the_key_in_the_library_grammar()
     {
-        var (harness, session, observation) = await OpenAsync();
+        var (harness, session, observation) = await OpenAsync(Harness.Options() with { PhysicalInput = true });
         await using var _ = harness;
         await session.PerformAsync(
             Harness.ByTestId(observation, "name-input"),

@@ -69,9 +69,6 @@ public sealed class SignInFormOnWindowsTests : TestbedTest
     }
 
     [Test]
-    [Ignore(
-        "The WinApp engine brings the window forward for every key and has no background mode or physicalInput option (issue #3260)."
-    )]
     public async Task Refuses_Control_A_with_the_app_in_the_background_and_sends_nothing()
     {
         var username = Screen.GetByRole("textbox", "Username");

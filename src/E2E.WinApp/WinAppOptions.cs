@@ -36,6 +36,15 @@ public sealed record WinAppOptions
     /// <summary>False skips the settle wait.</summary>
     public bool Settle { get; init; } = true;
 
+    /// <summary>
+    /// Allows physical input: the real keyboard, which takes focus from whoever is at the machine. Off by default. Upstream's
+    /// <c>desktop({ physicalInput })</c>. Without it, a key combo with a modifier (other than Shift with a letter), such as
+    /// <c>ControlOrMeta+a</c>, is refused with <c>UNSUPPORTED_CAPABILITY</c> before any key is sent, since only the real keyboard holds a
+    /// modifier for the app to read. Unlike upstream's engine, this engine still brings the window forward for every other key and
+    /// pointer input: it has no background input yet.
+    /// </summary>
+    public bool PhysicalInput { get; init; }
+
     /// <summary>How long a launch may take to show a window.</summary>
     public TimeSpan LaunchTimeout { get; init; } = E2EDefaults.LaunchTimeout;
 
