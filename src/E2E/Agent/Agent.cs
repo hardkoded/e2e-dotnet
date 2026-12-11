@@ -2380,13 +2380,7 @@ internal sealed class AttemptScope : ISecretFillRuntime
             CacheContexts.KeyClaimer(
                 CacheProjectId,
                 TestTitle,
-                new CacheTargetIdentity(
-                    TargetName,
-                    EnginePlatform,
-                    EngineName,
-                    BuildReport.EngineSpiVersion,
-                    AppIdentity
-                )
+                new CacheTargetIdentity(TargetName, EnginePlatform, EngineName, AppIdentity)
             )
         )!;
 

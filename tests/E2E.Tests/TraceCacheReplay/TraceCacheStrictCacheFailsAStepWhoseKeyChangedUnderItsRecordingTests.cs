@@ -99,7 +99,6 @@ public sealed class TraceCacheStrictCacheFailsAStepWhoseKeyChangedUnderItsRecord
                     "document",
                     "document",
                     "document",
-                    1,
                     E2E.Internal.Ids.CanonicalDigest(new JsonObject { ["environment"] = "test" })
                 ),
                 Identity.TraceCallSignature("act", "upgrade the workspace to the Pro plan", null),

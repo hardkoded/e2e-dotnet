@@ -174,8 +174,8 @@ framework owns both).
   `retain-on-failure` and `off`). `E2E_TRACE` and `E2E_VIDEO` win over the
   target's key, which wins over the config root's. A video keeps whatever the
   screen shows, secrets included, so keep it `off` unless you need it. A
-  `video` mode on a target is required of its engine (`UNSUPPORTED_ARTIFACT`
-  when it cannot record); one at the root or in `E2E_VIDEO` skips an engine
+  `video` mode on a target is required of its engine (`UNSUPPORTED_CAPABILITY`
+  when the opened session cannot record); one at the root or in `E2E_VIDEO` skips an engine
   that cannot. The port writes no trace page yet.
 - `output` (default `.e2e`) must be a directory inside the project, not the
   project root, and apart from the cache directory.

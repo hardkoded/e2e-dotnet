@@ -53,23 +53,25 @@ public sealed class RunnerEngineContractTests : IDisposable
     }
 
     [Fact]
-    public async Task Surfaces_UNSUPPORTED_ARTIFACT_before_any_attempt_when_a_target_demands_more_than_the_engine_offers_PARTIAL_a_session_is_refused_where_a_run_has_no_attempt_started()
+    public async Task Refuses_a_video_the_target_sets_once_the_handle_it_opened_shows_it_cannot_record_PARTIAL_a_session_is_refused_where_a_run_reports_the_attempt_s_error()
     {
-        // The engine hangs when started, so a refusal that comes back at all came before the engine started.
+        var engine = new NoVideoEngine();
         var error = await Assert.ThrowsAsync<ConfigurationException>(() =>
             E2ESession.StartAsync(
                 new E2ESessionOptions
                 {
-                    EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new HangingEngine()),
+                    EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(engine),
                     TestTitle = "artifact",
                     TargetName = "fake",
                     Video = new ResolvedRecording(RecordingMode.On, RecordingSource.Target),
+                    ResultsDirectory = Path.Combine(Path.GetTempPath(), "e2e-no-video-" + Guid.NewGuid().ToString("N")),
                 }
             )
         );
-        Assert.Equal("UNSUPPORTED_ARTIFACT", error.Code);
+        Assert.Equal(1, engine.Started);
+        Assert.Equal("UNSUPPORTED_CAPABILITY", error.Code);
         Assert.Equal(
-            "target \"fake\" (engine web) cannot record video, and the target sets video: 'on'",
+            "target \"fake\" (engine web) cannot record video: the handle it opened declares no artifacts.startVideo, and the target sets video",
             error.Message
         );
     }
@@ -428,6 +430,25 @@ public sealed class RunnerEngineContractTests : IDisposable
         );
         session.Complete(failure);
         return failure;
+    }
+
+    private sealed class NoVideoEngine : IEngine
+    {
+        public int Started { get; private set; }
+
+        public string Platform => "web";
+
+        public string Version => "1.0";
+
+        public EngineCapabilities Capabilities => EngineCapabilities.Observation;
+
+        public Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken)
+        {
+            Started++;
+            return Task.FromResult(
+                System.Reflection.DispatchProxy.Create<IEngineSession, VideoArtifactsTests.SessionProxy>()
+            );
+        }
     }
 
     internal sealed class HangingEngine : IEngine

@@ -18,7 +18,6 @@ internal sealed record TraceCacheKey(
     string TargetId,
     string Platform,
     string EngineName,
-    int EngineSpiVersion,
     string Kind,
     int CallIndex,
     string InstructionDigest,
@@ -40,7 +39,6 @@ internal sealed record TraceCacheKey(
             ["targetId"] = TargetId,
             ["platform"] = Platform,
             ["engineName"] = EngineName,
-            ["engineSpiVersion"] = EngineSpiVersion,
             ["kind"] = Kind,
             ["callIndex"] = CallIndex,
             ["instructionDigest"] = InstructionDigest,
@@ -56,13 +54,7 @@ internal sealed record TraceCacheKey(
 internal sealed record CacheAgentIdentity(string Name, string? Context);
 
 /// <summary>Upstream's <c>CacheTargetIdentity</c>: identity of the target, engine, and app a trace was recorded against.</summary>
-internal sealed record CacheTargetIdentity(
-    string TargetId,
-    string Platform,
-    string EngineName,
-    int SpiVersion,
-    string AppIdentity
-);
+internal sealed record CacheTargetIdentity(string TargetId, string Platform, string EngineName, string AppIdentity);
 
 /// <summary>Upstream's <c>TraceCallSignature</c>: what a step asks for, independent of where it sits in the test.</summary>
 internal sealed record TraceCallSignature(string Kind, string InstructionDigest, string ParamsDigest);
@@ -152,7 +144,6 @@ internal static class Identity
             parts.Target.TargetId,
             parts.Target.Platform,
             parts.Target.EngineName,
-            parts.Target.SpiVersion,
             parts.Signature.Kind,
             parts.CallIndex,
             parts.Signature.InstructionDigest,
@@ -177,7 +168,6 @@ internal static class Identity
             key.Project,
             key.Platform,
             key.EngineName,
-            key.EngineSpiVersion,
             key.AppIdentity,
             key.AgentContextDigest
         );
@@ -190,13 +180,12 @@ internal static class Identity
         ["project"] = ("the projectId", false),
         ["platform"] = ("the platform", true),
         ["engineName"] = ("the engine", true),
-        ["engineSpiVersion"] = ("the engine contract", true),
         ["appIdentity"] = ("the app's identity (app.identity, else its URL) or environment", false),
         ["agentContextDigest"] = ("the agent's context (its context, or the test's agentContext)", false),
     };
 
     /// <summary>
-    /// What differs between the context an entry was recorded under and this run's: <c>the engine contract (1 -> 2)</c>, <c>the app's
+    /// What differs between the context an entry was recorded under and this run's: <c>the engine (web -> bidi)</c>, <c>the app's
     /// identity ...</c>. Empty when nothing differs or the entry recorded no context.
     /// </summary>
     public static IReadOnlyList<string> KeyContextChanges(TraceKeyContext? recorded, TraceKeyContext now)

@@ -13,7 +13,6 @@ public sealed class KeyContextChangesTests
         new string('p', 64),
         "web",
         "web",
-        1,
         new string('a', 64),
         new string('c', 64)
     );
@@ -21,9 +20,9 @@ public sealed class KeyContextChangesTests
     [Fact]
     public void Names_what_changed_since_the_recording_with_the_values_a_reader_can_act_on()
     {
-        var recorded = Context with { EngineSpiVersion = 0, AppIdentity = new string('b', 64) };
+        var recorded = Context with { EngineName = "bidi", AppIdentity = new string('b', 64) };
         Assert.Equal(
-            ["the engine contract (0 -> 1)", "the app's identity (app.identity, else its URL) or environment"],
+            ["the engine (bidi -> web)", "the app's identity (app.identity, else its URL) or environment"],
             Identity.KeyContextChanges(recorded, Context)
         );
     }
