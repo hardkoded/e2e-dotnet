@@ -57,7 +57,7 @@ public sealed class FrameScreenTests
         var frame = host.Browser.FrameLocator("#result");
 
         Assert.Contains(
-            "browser.frameLocator() requires a nonempty selector",
+            "context.frameLocator() requires a nonempty selector",
             Assert.Throws<TestException>(() => host.Browser.FrameLocator("")).Message,
             StringComparison.Ordinal
         );

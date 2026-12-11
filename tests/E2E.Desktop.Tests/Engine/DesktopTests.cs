@@ -121,6 +121,8 @@ public sealed class DesktopTests : SurfaceTestBase
             Assert.Throws<ConfigurationException>(Check(new EngineAppDeclaration { AppPath = "build/App.zip" })).Code
         );
         Check(new EngineAppDeclaration { AppPath = "build/App.app" })();
+        // A config loads on any OS, so a Windows build passes here too; start refuses the other OS's.
+        Check(new EngineAppDeclaration { AppPath = "build/App.exe" })();
     }
 
     [Theory]

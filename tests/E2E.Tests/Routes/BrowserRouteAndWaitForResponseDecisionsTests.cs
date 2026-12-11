@@ -909,7 +909,7 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
                     ),
                     BaseUrl = site.Origin + "/",
                     ProjectRoot = projectRoot,
-                    TestTitle = "browser.route decisions",
+                    TestTitle = "context.route decisions",
                     ActionTimeout = TimeSpan.FromSeconds(10),
                     TestTimeout = TimeSpan.FromSeconds(30),
                 }
@@ -1151,16 +1151,16 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
             await routes.Browser.UnrouteAsync(regex);
             string LabelOf(string api, int index) =>
                 routes.Steps().Where(step => step.Api == api).ElementAt(index).Label;
-            Assert.Equal("POST \"**/api/orders\"", LabelOf("browser.route", 0));
-            Assert.Equal("POST /orders$/", LabelOf("browser.route", 1));
-            Assert.Equal("POST \"**/api/orders\"", LabelOf("browser.waitForResponse", 0));
-            Assert.Equal("POST /orders$/", LabelOf("browser.unroute", 0));
+            Assert.Equal("POST \"**/api/orders\"", LabelOf("context.route", 0));
+            Assert.Equal("POST /orders$/", LabelOf("context.route", 1));
+            Assert.Equal("POST \"**/api/orders\"", LabelOf("context.waitForResponse", 0));
+            Assert.Equal("POST /orders$/", LabelOf("context.unroute", 0));
             Assert.Equal("POST \"**/api/orders\"", E2E.Internal.Routes.PatternLabel(lower));
             Assert.Equal("POST /orders$/", E2E.Internal.Routes.PatternLabel(regex));
         });
 
     public static TheoryData<string> MethodMembers =>
-        new() { "browser.route", "browser.unroute", "browser.waitForResponse", "browser.waitForRequest" };
+        new() { "context.route", "context.unroute", "context.waitForResponse", "context.waitForRequest" };
 
     [Theory]
     [MemberData(nameof(MethodMembers))]
@@ -1170,9 +1170,9 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
             Task Call(RouteMatcher pattern) =>
                 api switch
                 {
-                    "browser.route" => routes.Browser.RouteAsync(pattern, _ => Task.CompletedTask),
-                    "browser.unroute" => routes.Browser.UnrouteAsync(pattern),
-                    "browser.waitForResponse" => routes.Browser.WaitForResponseAsync(pattern),
+                    "context.route" => routes.Browser.RouteAsync(pattern, _ => Task.CompletedTask),
+                    "context.unroute" => routes.Browser.UnrouteAsync(pattern),
+                    "context.waitForResponse" => routes.Browser.WaitForResponseAsync(pattern),
                     _ => routes.Browser.WaitForRequestAsync(pattern),
                 };
 
@@ -1180,7 +1180,7 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
             [
                 (
                     new RouteMatcher(),
-                    api.StartsWith("browser.waitFor", StringComparison.Ordinal)
+                    api.StartsWith("context.waitFor", StringComparison.Ordinal)
                         ? "must be a string, RegExp, { method, url }, or a predicate function; got an object"
                         : "must be a string, RegExp, or { method, url }; got an object"
                 ),

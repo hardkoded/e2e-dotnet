@@ -18,16 +18,16 @@ public sealed class ClockErrorsTests
         var thrown = Assert.IsType<TestException>(
             WebClock.TranslateClockError(
                 Failed("clock.runFor: Error: boom\n    at ClockController._callFirstTimer"),
-                "browser.clock.runFor",
+                "context.clock.runFor",
                 ClockMethod.RunFor
             )
         );
         Assert.Equal("EVALUATE_FAILED", thrown.Code);
-        Assert.Equal("browser.clock.runFor: a page timer threw: Error: boom", thrown.Message);
+        Assert.Equal("context.clock.runFor: a page timer threw: Error: boom", thrown.Message);
         var odd = Assert.IsType<EngineException>(
             WebClock.TranslateClockError(
                 Failed("clock.install: something odd"),
-                "browser.clock.install",
+                "context.clock.install",
                 ClockMethod.Install
             )
         );
@@ -40,12 +40,12 @@ public sealed class ClockErrorsTests
         var thrown = Assert.IsType<TestException>(
             WebClock.TranslateClockError(
                 Failed("clock.pauseAt: Error: Cannot fast-forward to the past"),
-                "browser.clock.pauseAt",
+                "context.clock.pauseAt",
                 ClockMethod.PauseAt
             )
         );
         Assert.Equal("INVALID_ARGUMENT", thrown.Code);
-        Assert.Equal("browser.clock.pauseAt: the time is before the clock's current time", thrown.Message);
+        Assert.Equal("context.clock.pauseAt: the time is before the clock's current time", thrown.Message);
     }
 
     [Fact]
@@ -62,7 +62,7 @@ public sealed class ClockErrorsTests
         )
         {
             var thrown = Assert.IsType<EngineException>(
-                WebClock.TranslateClockError(Failed(text), "browser.clock.runFor", ClockMethod.RunFor)
+                WebClock.TranslateClockError(Failed(text), "context.clock.runFor", ClockMethod.RunFor)
             );
             Assert.Equal("ENGINE_FAILURE", thrown.Code);
         }
@@ -84,12 +84,12 @@ public sealed class ClockErrorsTests
             var thrown = Assert.IsType<TestException>(
                 WebClock.TranslateClockError(
                     Failed($"clock.runFor: {page}\n    at ClockController._callFirstTimer"),
-                    "browser.clock.runFor",
+                    "context.clock.runFor",
                     ClockMethod.RunFor
                 )
             );
             Assert.Equal("EVALUATE_FAILED", thrown.Code);
-            Assert.Equal($"browser.clock.runFor: a page timer threw: {page}", thrown.Message);
+            Assert.Equal($"context.clock.runFor: a page timer threw: {page}", thrown.Message);
         }
     }
 }
