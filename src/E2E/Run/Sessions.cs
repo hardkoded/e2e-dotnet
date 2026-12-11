@@ -31,8 +31,8 @@ internal static class Sessions
 {
     /// <summary>
     /// The identity session and replay cache entries key on for one target (upstream's <c>targetIdentity</c>). It comes from the engine's
-    /// name and version and the target's resolved app, so an engine swap never restores another engine's state. The app's declared
-    /// identity (else its URL, bundle id, or build path) keys entries, so an ephemeral per-deploy origin (a PR preview) can share them
+    /// name and version and the target's resolved app, so an engine swap never restores another engine's state. The app's resolved
+    /// identity (the declared <c>app.identity</c>, else its URL, else the identity the engine's validate returned) keys entries, so an ephemeral per-deploy origin (a PR preview) can share them
     /// with the app it is a deployment of. The environment always joins the digest: an identity must never bleed entries across
     /// environments.
     /// </summary>

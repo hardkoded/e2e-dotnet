@@ -119,7 +119,7 @@ public sealed class ElectronEngineAdapter : IEngine<ElectronFixtures>, IDoctorEn
     /// An Electron target names the app the Electron binary runs, <c>app.appPath</c> (its directory or main script), unless
     /// <c>ExecutablePath</c> names a packaged app that knows its own. It has no URL: the app loads its own pages. Upstream's <c>validateApp</c>.
     /// </summary>
-    void IEngine.ValidateApp(EngineAppDeclaration app, EngineAppCheckInfo info) =>
+    EngineValidateResult? IEngine.ValidateApp(EngineAppDeclaration app, EngineAppCheckInfo info) =>
         ElectronEngine.ValidateApp(app, info, Options.ExecutablePath);
 
     /// <summary>Downloads the project's Electron binary once in the runner, so a missing one fails before any test starts. Upstream's <c>prepare</c>.</summary>

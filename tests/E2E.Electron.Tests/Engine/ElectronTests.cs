@@ -59,10 +59,24 @@ public sealed class ElectronTests
             ElectronEngine.Create().ValidateApp!(new EngineAppDeclaration(), s_info)
         );
         Assert.Contains("needs app.appPath", needs.Message, StringComparison.Ordinal);
-        ElectronEngine.Create().ValidateApp!(new EngineAppDeclaration { AppPath = "." }, s_info);
-        ElectronEngine
-            .Create(new ElectronOptions { ExecutablePath = "dist/My App" })
-            .ValidateApp!(new EngineAppDeclaration(), s_info);
+        var validate = ElectronEngine.Create().ValidateApp!;
+        Assert.Equal("app/", validate(new EngineAppDeclaration { AppPath = "./app/" }, s_info)?.AppIdentity);
+        var sep = Path.DirectorySeparatorChar;
+        Assert.Equal(
+            "apps/desktop/main.js",
+            validate(new EngineAppDeclaration { AppPath = $"apps{sep}desktop{sep}.{sep}main.js" }, s_info)?.AppIdentity
+        );
+        Assert.Equal(
+            ".",
+            validate(new EngineAppDeclaration { AppPath = ".", LaunchArguments = ["--lang=de"] }, s_info)?.AppIdentity
+        );
+        // A packaged app's executable path is where this machine installed it, not the app: it names no identity.
+        Assert.Null(
+            ElectronEngine
+                .Create(new ElectronOptions { ExecutablePath = "/Applications/My App.app/Contents/MacOS/My App" })
+                .ValidateApp!(new EngineAppDeclaration(), s_info)
+                ?.AppIdentity
+        );
     }
 
     [Fact]
@@ -93,5 +107,6 @@ public sealed class ElectronTests
             new EngineAppDeclaration { AppPath = ".", LaunchArguments = ["--user-data-dir=/tmp/shared"] },
             "--user-data-dir"
         );
+        Refused(new EngineAppDeclaration { AppPath = "" }, "app.appPath must be a path");
     }
 }

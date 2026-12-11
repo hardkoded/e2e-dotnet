@@ -558,13 +558,13 @@ Whether the tap actions accept modifier keys; only with [Perform](#E2E_Engine_En
 
 
 ```csharp
-public Action<EngineAppDeclaration, EngineAppCheckInfo>? ValidateApp { get; init; }
+public Func<EngineAppDeclaration, EngineAppCheckInfo, EngineValidateResult?>? ValidateApp { get; init; }
 ```
 
 
-Checks the app a target declares against what the engine can drive, at config load.
+Checks the app a target declares against what the engine can drive, at config load, and may name the pinned app's identity.
 
-**Value:** [Action&lt;EngineAppDeclaration, EngineAppCheckInfo&gt;](https://learn.microsoft.com/dotnet/api/system.action-2)
+**Value:** [Func&lt;EngineAppDeclaration, EngineAppCheckInfo, EngineValidateResult?&gt;](https://learn.microsoft.com/dotnet/api/system.func-3)
 
 <a id="E2E_Engine_EngineSpec_Version_"></a>
 <a id="E2E_Engine_EngineSpec_Version"></a>

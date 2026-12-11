@@ -734,22 +734,25 @@ public static class Launch
                         engine,
                         "target \"" + target + "\" app"
                     );
+                    var declaredApp = new AppConfig
+                    {
+                        Url = app?.Url,
+                        BasicAuth = app?.BasicAuth,
+                        BundleId = app?.BundleId,
+                        AppPath = app?.AppPath,
+                        LinkBase = app?.LinkBase,
+                        Identity = app?.Identity,
+                        LaunchArguments = app?.LaunchArguments,
+                        LaunchArgumentValues = app?.LaunchArgumentValues,
+                        Permissions = app?.Permissions,
+                        AllPermissions = app?.AllPermissions ?? false,
+                    };
+                    var appIdentity = TargetApps.ValidateApp(target, engine, declaredApp);
                     var resolved = TargetApps.ResolveTargetApp(
                         target,
-                        new AppConfig
-                        {
-                            Url = app?.Url,
-                            BasicAuth = app?.BasicAuth,
-                            BundleId = app?.BundleId,
-                            AppPath = app?.AppPath,
-                            LinkBase = app?.LinkBase,
-                            Identity = app?.Identity,
-                            LaunchArguments = app?.LaunchArguments,
-                            LaunchArgumentValues = app?.LaunchArgumentValues,
-                            Permissions = app?.Permissions,
-                            AllPermissions = app?.AllPermissions ?? false,
-                        },
-                        projectRoot
+                        declaredApp,
+                        projectRoot,
+                        appIdentity: appIdentity
                     );
                     var identity = new StateIdentity(
                         engine.Name,

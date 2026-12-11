@@ -103,7 +103,7 @@ Creates one desktop engine. A test launches the app with `app.open()`; every tes
 
 
 ```csharp
-public static void ValidateApp(EngineAppDeclaration app, EngineAppCheckInfo info)
+public static EngineValidateResult? ValidateApp(EngineAppDeclaration app, EngineAppCheckInfo info)
 ```
 
 

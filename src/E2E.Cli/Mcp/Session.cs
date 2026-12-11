@@ -763,12 +763,18 @@ internal sealed class SessionHost : IDisposable
                 hasAgent: config.Agent.HasModel || config.Agent.Executor is not null
             );
 
-            // The app as the session resolved it: the declared URL on the port its command was started on.
+            // The app as the session resolved it: the declared URL on the port its command was started on, keyed on the identity the
+            // engine that opened it pinned, read back from that engine as it stands now (a test may have replaced it).
+            var appIdentity =
+                handle is not null ? TargetApps.ValidateApp(target.Name, handle, target.App)
+                : engine is not null ? TargetApps.ValidateApp(target.Name, engine, target.App)
+                : null;
             var app = TargetApps.ResolveTargetApp(
                 target.Name,
                 declared.App,
                 config.ProjectRoot,
-                Uri.TryCreate(target.App.Url, UriKind.Absolute, out var served) ? served.Port : null
+                Uri.TryCreate(target.App.Url, UriKind.Absolute, out var served) ? served.Port : null,
+                appIdentity
             );
             var text = OpeningText(
                 live,

@@ -29,7 +29,7 @@ internal sealed record PortRequest(string Host, int? Port);
 /// <param name="Environment"><c>test</c>, <c>staging</c>, or <c>production</c>.</param>
 /// <param name="Identity">
 /// Stable identity keying cache and session entries: the declared identity, else the base URL's origin and path as declared (a free
-/// port still 0), else the bundle id, else the build path. Null when the target declares none of them, so entries key on the target
+/// port still 0), else the identity the engine's validate returned. Null when there is none of them, so entries key on the target
 /// and environment alone.
 /// </param>
 /// <param name="BundleId"><c>app.bundleId</c>.</param>
@@ -41,6 +41,7 @@ internal sealed record PortRequest(string Host, int? Port);
 /// <param name="Command"><c>app.command</c> with <c>{port}</c> expanded to the port the app is served on.</param>
 /// <param name="ReadyUrl">Readiness probe for <paramref name="Command"/>; set whenever the command is.</param>
 /// <param name="BasicAuth">The target's <c>app.basicAuth</c>, as declared: a plain password the config registers as a secret, or a <c>Secrets.Get</c> handle.</param>
+/// <param name="AppIdentity">The identity the engine's validate returned: the app it pins, such as a bundle id or a build path; null when it returned none, or the app was resolved without an engine.</param>
 internal sealed record ResolvedApp(
     NormalizedBaseUrl? Base,
     PortRequest? PortRequest,
@@ -55,7 +56,8 @@ internal sealed record ResolvedApp(
     bool AllPermissions,
     CommandConfig? Command,
     string? ReadyUrl,
-    EngineBasicAuth? BasicAuth
+    EngineBasicAuth? BasicAuth,
+    string? AppIdentity = null
 );
 
 /// <summary>Per-target app resolution (upstream's <c>config/app.ts</c>): the declared <c>app</c> checked, then resolved on the port the run assigned when <c>app.url</c> asked for a free one.</summary>
@@ -68,8 +70,10 @@ internal static partial class TargetApps
     /// Config load: checks the target's app against the engine that will drive it (upstream's <c>checkTargetApp</c>, run once per target): the
     /// link base against the engine that must open its links, a <c>file:</c> URL against the engine's <c>FileApps</c>, then the engine's own
     /// <see cref="IEngine.ValidateApp"/>, told that the app is a file by the harness's one reading of the URL.
+    /// Returns the <c>appIdentity</c> the validate gave (upstream's <c>validateApp</c>), or null when it gave none: the caller hands it to
+    /// <see cref="ResolveTargetApp(string, AppConfig, string, int?, string?)"/>, whose identity falls back to it. An empty one is refused here.
     /// </summary>
-    public static void CheckTargetApp(TargetConfig target, IEngine engine)
+    public static string? CheckTargetApp(TargetConfig target, IEngine engine)
     {
         ArgumentNullException.ThrowIfNull(target);
         ArgumentNullException.ThrowIfNull(engine);
@@ -87,17 +91,121 @@ internal static partial class TargetApps
             );
         }
 
-        engine.ValidateApp(
-            EngineAppDeclarationOf(target.Name, target.App),
-            new EngineAppCheckInfo { TargetName = target.Name, FileApp = file ? true : null }
+        return ValidateApp(target.Name, engine, target.App);
+    }
+
+    /// <summary>
+    /// The engine's own checks over one target's app, and the identity they give (upstream's <c>validateApp</c>): the declaration as
+    /// <see cref="EngineAppDeclarationOf"/> reads it, told whether the app is a file by the harness's one reading of the URL. The checks
+    /// beyond the engine's own (link base, launch arguments, permissions, basic auth, the file gate) are <see cref="CheckTargetApp(TargetConfig, IEngine)"/>'s.
+    /// </summary>
+    internal static string? ValidateApp(string targetName, IEngine engine, AppConfig app)
+    {
+        ArgumentNullException.ThrowIfNull(engine);
+        ArgumentNullException.ThrowIfNull(app);
+        return AppIdentityOf(
+            targetName,
+            engine.Name,
+            engine.ValidateApp(
+                EngineAppDeclarationOf(targetName, app),
+                new EngineAppCheckInfo
+                {
+                    TargetName = targetName,
+                    FileApp = app.Url is { } url && Urls.NamesFile(url) ? true : null,
+                }
+            )
+        );
+    }
+
+    /// <summary><see cref="ValidateApp(string, IEngine, AppConfig)"/> for an engine handle, whose validate a handle may leave out.</summary>
+    internal static string? ValidateApp(string targetName, EngineHandle engine, AppConfig app)
+    {
+        ArgumentNullException.ThrowIfNull(engine);
+        ArgumentNullException.ThrowIfNull(app);
+        return AppIdentityOf(
+            targetName,
+            engine.Name,
+            engine.ValidateApp?.Invoke(
+                EngineAppDeclarationOf(targetName, app),
+                new EngineAppCheckInfo
+                {
+                    TargetName = targetName,
+                    FileApp = app.Url is { } url && Urls.NamesFile(url) ? true : null,
+                }
+            )
         );
     }
 
     /// <summary>
-    /// <see cref="CheckTargetApp(TargetConfig, IEngine)"/> for an engine handle, the form upstream's <c>checkTargetApp</c> takes: the same
-    /// checks against what the handle declares, then its <see cref="EngineHandle.ValidateApp"/>, which a handle may leave out.
+    /// The <c>appIdentity</c> a validate result carries, refused when it is present but empty (upstream's <c>validateApp</c> in
+    /// <c>config/app.ts</c>): a result that returns none, or no result at all, gives null.
     /// </summary>
-    public static void CheckTargetApp(TargetConfig target, EngineHandle engine)
+    internal static string? AppIdentityOf(string targetName, string engineName, EngineValidateResult? result)
+    {
+        var appIdentity = result?.AppIdentity;
+        if (appIdentity is not null && appIdentity.Length == 0)
+        {
+            throw new ConfigurationException(
+                "INVALID_CONFIG",
+                $"target \"{targetName}\": engine \"{engineName}\" validate returned an appIdentity that is not a non-empty string"
+            );
+        }
+
+        return appIdentity;
+    }
+
+    /// <summary>
+    /// A declared build path as an app identity: relative and with <c>/</c> separators on every OS, so the same build names the same app
+    /// on every machine (upstream's <c>path.posix.normalize(appPath.split(path.sep).join('/'))</c> in each engine's validate, kept as the
+    /// port's one such road: <c>\</c> is a separator here whatever the OS declares paths with). A trailing <c>/</c> stays, as
+    /// <c>path.posix.normalize</c> keeps it; an engine that drops it does so itself. .NET-only name for upstream's inline call.
+    /// </summary>
+    internal static string NormalizeAppPath(string appPath)
+    {
+        ArgumentNullException.ThrowIfNull(appPath);
+        var slash = appPath.Replace('\\', '/');
+        var absolute = slash.StartsWith('/');
+        var trailingSlash = slash.EndsWith('/');
+        var segments = new List<string>();
+        foreach (var segment in slash.Split('/'))
+        {
+            if (segment.Length == 0 || segment == ".")
+            {
+                continue;
+            }
+
+            if (segment == "..")
+            {
+                if (segments.Count > 0 && segments[^1] != "..")
+                {
+                    segments.RemoveAt(segments.Count - 1);
+                }
+                else if (!absolute)
+                {
+                    segments.Add(segment);
+                }
+
+                continue;
+            }
+
+            segments.Add(segment);
+        }
+
+        var result = (absolute ? "/" : "") + string.Join("/", segments);
+        if (result.Length == 0)
+        {
+            result = ".";
+        }
+
+        return trailingSlash && result != "/" ? result + "/" : result;
+    }
+
+    /// <summary>
+    /// <see cref="CheckTargetApp(TargetConfig, IEngine)"/> for an engine handle, the form upstream's <c>checkTargetApp</c> takes: the same
+    /// checks against what the handle declares, then its <see cref="EngineHandle.ValidateApp"/>, which a handle may leave out. Returns the
+    /// <c>appIdentity</c> it gave, or null when it gave none.
+    /// </summary>
+    public static string? CheckTargetApp(TargetConfig target, EngineHandle engine)
     {
         ArgumentNullException.ThrowIfNull(target);
         ArgumentNullException.ThrowIfNull(engine);
@@ -115,20 +223,17 @@ internal static partial class TargetApps
             );
         }
 
-        engine.ValidateApp?.Invoke(
-            EngineAppDeclarationOf(target.Name, target.App),
-            new EngineAppCheckInfo { TargetName = target.Name, FileApp = file ? true : null }
-        );
+        return ValidateApp(target.Name, engine, target.App);
     }
 
-    /// <summary><see cref="CheckFileAppUrl(EngineAppDeclaration, IEngine, string)"/> for an engine handle, which declares <see cref="EngineHandle.FileApps"/>.</summary>
-    public static void CheckFileAppUrl(EngineAppDeclaration app, EngineHandle engine, string targetName)
+    /// <summary><see cref="CheckFileAppUrl(EngineAppDeclaration, IEngine, string)"/> for an engine handle, which declares <see cref="EngineHandle.FileApps"/>. Returns the <c>appIdentity</c> the validate gave, or null when the URL is no file or it gave none.</summary>
+    public static string? CheckFileAppUrl(EngineAppDeclaration app, EngineHandle engine, string targetName)
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(engine);
         if (app.Url is not { } url || !Urls.NamesFile(url))
         {
-            return;
+            return null;
         }
 
         if (engine.FileApps != true)
@@ -139,21 +244,26 @@ internal static partial class TargetApps
             );
         }
 
-        engine.ValidateApp?.Invoke(app, new EngineAppCheckInfo { TargetName = targetName, FileApp = true });
+        return AppIdentityOf(
+            targetName,
+            engine.Name,
+            engine.ValidateApp?.Invoke(app, new EngineAppCheckInfo { TargetName = targetName, FileApp = true })
+        );
     }
 
     /// <summary>
     /// A <c>file:</c> app URL against the engine that will open it, for a session started with a base URL and no target config: the engine
     /// must declare <see cref="IEngine.FileApps"/>, and its own <see cref="IEngine.ValidateApp"/> is told <see cref="EngineAppCheckInfo.FileApp"/>.
-    /// Any other URL passes. The same two checks as <see cref="CheckTargetApp(TargetConfig, IEngine)"/>.
+    /// Any other URL passes. The same two checks as <see cref="CheckTargetApp(TargetConfig, IEngine)"/>. Returns the <c>appIdentity</c> the
+    /// validate gave, or null when the URL is no file or it gave none.
     /// </summary>
-    public static void CheckFileAppUrl(EngineAppDeclaration app, IEngine engine, string targetName)
+    public static string? CheckFileAppUrl(EngineAppDeclaration app, IEngine engine, string targetName)
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(engine);
         if (app.Url is not { } url || !Urls.NamesFile(url))
         {
-            return;
+            return null;
         }
 
         if (!engine.FileApps)
@@ -164,7 +274,11 @@ internal static partial class TargetApps
             );
         }
 
-        engine.ValidateApp(app, new EngineAppCheckInfo { TargetName = targetName, FileApp = true });
+        return AppIdentityOf(
+            targetName,
+            engine.Name,
+            engine.ValidateApp(app, new EngineAppCheckInfo { TargetName = targetName, FileApp = true })
+        );
     }
 
     /// <summary>
@@ -386,9 +500,17 @@ internal static partial class TargetApps
     /// port 0: it replaces the 0 in the base URL and the default readiness probe. <c>{port}</c> in the command and its readiness URL
     /// expands to the port the app is served on, assigned or fixed; while a requested port is unassigned that is 0, so the config resolves
     /// the same way before and after assignment. A free port nothing starts on, and <c>reuseExisting</c> on a free port, are refused: what
-    /// already answers cannot serve a port the run assigns.
+    /// already answers cannot serve a port the run assigns. <paramref name="appIdentity"/> is the identity the engine's validate returned
+    /// (<see cref="CheckTargetApp(TargetConfig, IEngine)"/>); the resolved identity falls back to it after the declared identity and the URL,
+    /// and never to the raw <c>bundleId</c> or <c>appPath</c>: naming the pinned app is the engine's to say.
     /// </summary>
-    public static ResolvedApp ResolveTargetApp(string targetName, AppConfig app, string projectRoot, int? port = null)
+    public static ResolvedApp ResolveTargetApp(
+        string targetName,
+        AppConfig app,
+        string projectRoot,
+        int? port = null,
+        string? appIdentity = null
+    )
     {
         var where = "target \"" + targetName + "\"";
         var declaredBase = app.Url is null ? null : Urls.NormalizeBaseUrl(app.Url);
@@ -456,8 +578,7 @@ internal static partial class TargetApps
                     : file ? declaredBase.Href
                     : declaredBase.Origin + declaredBase.BasePath
                 )
-                ?? app.BundleId
-                ?? app.AppPath,
+                ?? appIdentity,
             app.BundleId,
             app.AppPath,
             app.LinkBase,
@@ -470,7 +591,8 @@ internal static partial class TargetApps
             app.AllPermissions,
             command,
             command is null ? null : readyUrl,
-            basicAuth
+            basicAuth,
+            appIdentity
         );
     }
 

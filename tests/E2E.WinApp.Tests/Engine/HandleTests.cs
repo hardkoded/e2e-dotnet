@@ -49,6 +49,28 @@ public sealed class HandleTests
     }
 
     [Fact]
+    public void Names_a_windows_build_by_its_path_and_refuses_an_empty_bundle_id()
+    {
+        var handle = WinAppEngine.Create(Harness.Options());
+        Assert.Equal(
+            "bin/Desk.exe",
+            handle
+                .ValidateApp!(
+                    new EngineAppDeclaration { AppPath = @"bin\Desk.exe" },
+                    new EngineAppCheckInfo { TargetName = "desk" }
+                )
+                ?.AppIdentity
+        );
+        var error = Assert.Throws<ConfigurationException>(() =>
+            handle.ValidateApp!(
+                new EngineAppDeclaration { BundleId = "" },
+                new EngineAppCheckInfo { TargetName = "desk" }
+            )
+        );
+        Assert.Contains("app.bundleId must be a non-empty string", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Runs_an_attempt_through_its_hooks()
     {
         await using var harness = new Harness();

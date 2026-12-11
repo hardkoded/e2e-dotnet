@@ -120,7 +120,7 @@ on the first, whichever one is active. Upstream's `electron()`.
 
 
 ```csharp
-public static void ValidateApp(EngineAppDeclaration app, EngineAppCheckInfo info, string? executablePath)
+public static EngineValidateResult? ValidateApp(EngineAppDeclaration app, EngineAppCheckInfo info, string? executablePath)
 ```
 
 
