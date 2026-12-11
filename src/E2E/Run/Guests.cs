@@ -354,9 +354,10 @@ internal sealed class AttemptGuestSessions
         catch (Exception cause)
 #pragma warning restore CA1031
         {
+            // A close that found several failures throws them as one AggregateException (HostLifecycle.ThrowClosingErrors): each is the attempt's own cleanup failure, with its own code.
             lock (_gate)
             {
-                _failures.Add(cause);
+                _failures.AddRange(cause is AggregateException found ? found.Flatten().InnerExceptions : [cause]);
             }
         }
         finally
