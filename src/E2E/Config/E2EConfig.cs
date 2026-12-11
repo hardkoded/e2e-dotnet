@@ -659,10 +659,10 @@ public sealed class E2EConfig
 
     /// <summary>
     /// A copy of the config whose target <c>name</c> runs the engine handle, in place of the target of the same name (which keeps its app, trace, and
-    /// video) or after the others when none has it (upstream's <c>engine</c> of a target, <c>defineEngine(...)</c> or
-    /// <c>connectEngine(...)</c>). .NET-only: the config file cannot hold an engine, so code puts one in a target. Config resolution serves it through <see cref="E2E.Engine.Protocol.ProtocolClient.ProtocolEngine"/>, so a
-    /// connected engine stays as declared. The runner, <c>E2EFixture</c>, <c>E2EHost.OpenAsync</c>, explore, mcp, and doctor run a handle target as
-    /// it is. The target's platform is the handle's, which every engine declares.
+    /// video) or after the others when none has it (upstream's <c>engine</c> of a target, <c>defineEngine(...)</c>).
+    /// .NET-only: the config file cannot hold an engine, so code puts one in a target. The runner, <c>E2EFixture</c>,
+    /// <c>E2EHost.OpenAsync</c>, explore, mcp, and doctor run a handle target as it is. The target's platform is the
+    /// handle's, which every engine declares.
     /// </summary>
     public E2EConfig WithTarget(string name, EngineHandle engine)
     {
@@ -2453,10 +2453,10 @@ public sealed class TargetConfig
         };
 
     /// <summary>
-    /// The engine handle this target runs (upstream's <c>engine</c> of a target, <c>defineEngine(...)</c> or <c>connectEngine(...)</c>); null for a JSON
-    /// target, whose engine its platform chooses. <see cref="E2EConfig.WithTarget(string, EngineHandle)"/> sets it. Config resolution serves it
-    /// through <see cref="E2E.Engine.Protocol.ProtocolClient.ProtocolEngine"/>; the runner, <c>E2EFixture</c>, and <c>E2EHost.OpenAsync</c> run it as it
-    /// is. Explore, mcp, and doctor drive it as it is (doctor runs its <see cref="EngineHandle.Doctor"/>); <c>Launch.LaunchAsync</c> has no handle overload.
+    /// The engine handle this target runs (upstream's <c>engine</c> of a target, <c>defineEngine(...)</c>); null for a JSON
+    /// target, whose engine its platform chooses. <see cref="E2EConfig.WithTarget(string, EngineHandle)"/> sets it. The runner,
+    /// <c>E2EFixture</c>, and <c>E2EHost.OpenAsync</c> run it as it is. Explore, mcp, and doctor drive it as it is (doctor runs its
+    /// <see cref="EngineHandle.Doctor"/>); <c>Launch.LaunchAsync</c> has no handle overload.
     /// .NET-only name: <c>Engine</c> is also the namespace of the engine types.
     /// </summary>
     public EngineHandle? EngineHandle { get; init; }

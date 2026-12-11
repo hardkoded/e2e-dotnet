@@ -723,13 +723,12 @@ An engine that has more than one tab or window declares `EngineSpec.Screens` (up
 | --- | --- |
 | `workers`, `EngineInitInfo.workerSlot` at a hook | No worker pool or runner. |
 | `EngineDisposeContext.reuseSignal` | `EngineDisposeContext.ReuseSignal`, honored by `IDisposableEngine` on the mobile engine. No scheduler in the port grants it. |
-| `EngineAttemptContext.resolveSecret`, `ResolveSecretOptions` | `EngineAttemptContext.ResolveSecret` and `ResolveSecretOptions` are public and carry the secret over the engine protocol. `EngineStartOptions.ResolveSecret` stays `internal`; the harness resolves only a secret in `IEngine.Secrets` and fails any other with `SECRET_UNAVAILABLE`. [#1246](https://github.com/hardkoded/e2e-dotnet/issues/1246) tracks making it public. |
+| `EngineAttemptContext.resolveSecret`, `ResolveSecretOptions` | `EngineAttemptContext.ResolveSecret` and `ResolveSecretOptions` are public. `EngineStartOptions.ResolveSecret` stays `internal`; the harness resolves only a secret in `IEngine.Secrets` and fails any other with `SECRET_UNAVAILABLE`. [#1246](https://github.com/hardkoded/e2e-dotnet/issues/1246) tracks making it public. |
 | Engine `members` copied onto `Context` and each screen (`context.fixture('context' | 'screen', ...)`) | A C# object has no members added to it at run time. `EngineSpec.Members` is read: a test reads the object it declares with `context.Members<T>()` and `screen.Members<T>()` on a `WindowScreen`, which `Members.Screen` builds once per screen over a context whose operations name it. A member cannot take the name of a core one, so upstream's refusal has no C# counterpart. |
 | `Engine.fixtures`, `EngineFixtureContext.fixture`, `FixtureOperation`, `expectable`, `requires` | [#1197](https://github.com/hardkoded/e2e-dotnet/issues/1197) and [#1185](https://github.com/hardkoded/e2e-dotnet/issues/1185). |
 | `timeoutMs` on `SwipeAsync`, `BackAsync`, `ResizeAsync` and the session hooks | `OperationContext.Timeout` on the agent's swipe, back and resize (what is left of the step's budget), and on the app's open, back, restart, clear-state and screenshot (the browser's budget, bounded by the test). The web engine bounds `OpenAsync`, `BackAsync`, `RestartAsync`, `ClearStateAsync`, `ResizeAsync`, `PressAsync`, `TypeTextAsync`, `ScreenshotAsync`, `ScreenshotArtifactAsync`, `CaptureStateAsync`, `RestoreStateAsync`, and the video start and stop by it. The other engines carry it. The agent's perform calls carry the step's budget too, and so does a replayed recorded action. ([#1366](https://github.com/hardkoded/e2e-dotnet/issues/1366)) |
 | `artifacts.startTrace`, `stopTrace` | Removed upstream. |
-| `serveEngine`, `spawnTransport`, `socketTransport`, `loopbackTransport` | `ProtocolServer.ServeEngineAsync`, `SpawnTransport`, `SocketTransport`, `LoopbackTransport`. |
-| `connectEngine`, `protocolEngine` | `ProtocolClient.ConnectEngine` and `ProtocolClient.ProtocolEngine`. The harness takes an `IEngine`, so it does not drive its engines through them yet; `Prepare` returns no `EnginePrepareResult`, and an abort reason does not cross (a `CancellationToken` carries none). |
+| `serveEngine`, `connectEngine`, `protocolEngine`, `spawnTransport`, `socketTransport`, `loopbackTransport`, `ENGINE_METHODS`, `ENGINE_PROTOCOL_VERSION`, the protocol `EngineManifest` | Removed upstream in engine contract v2, with no replacement: engines run in-process through `EngineManifest.DefineEngine`, and an engine that drives another machine or device opens its own connection. |
 | `RETRYABLE_ENGINE_ERROR_CODES` as an exported set, `rejectUnknownKeys` | `EngineErrorCodes.IsRetryable`, and typed options need no key check. |
 | `ObservationPixels` | The port's `Observation.Pixels` is an `EngineScreenshot`. |
 
@@ -787,13 +786,7 @@ An engine that has more than one tab or window declares `EngineSpec.Screens` (up
   (upstream's `createEngineSession`) wraps a handle as an `ITargetSession`: it
   mints the refs' revisions, routes each verb to the member that implements it,
   and refuses an action kind the engine did not declare. It sits beside `IEngine`;
-  the test runner and the agent still take an `IEngine`. `ProtocolServer.ServeEngineAsync(handle)`
-  (upstream's `serveEngine`) serves a handle over the engine protocol on stdin and
-  stdout, and `SpawnTransport`, `SocketTransport` and `LoopbackTransport` open the
-  streams a client speaks over. `ProtocolClient.ConnectEngine(new ConnectEngineOptions { Manifest, Transport })`
-  (upstream's `connectEngine`) turns a server into an `EngineHandle`, and
-  `ProtocolClient.ProtocolEngine(handle)` (`protocolEngine`) serves an in-process
-  handle through `LoopbackTransport`; the harness still takes an `IEngine`. `EngineSpec.StartAttempt`
+  the test runner and the agent still take an `IEngine`. `EngineSpec.StartAttempt`
   takes an `EngineAttemptContext` and `EngineSpec.Dispose` an `EngineDisposeContext`. `EngineSpec.ReadStyle`
   (upstream's `readStyle`) adds the `computed-style` capability, which needs `Observe`:
   an engine reads allow-listed rendered properties of an observed node
@@ -806,7 +799,7 @@ An engine that has more than one tab or window declares `EngineSpec.Screens` (up
   and implements `MeasuresViewport` and `ViewportIntersectionAsync`). `EngineSpec` also
   declares `SelectsDevice` (needs `Prepare`), `GrantsAllPermissions`,
   `LaunchArgumentValues`, `FileApps`, and `Isolation` (`EngineIsolation.Attempt`, the
-  default, or `EngineIsolation.Worker`). The manifest carries them; config validation reads `FileApps`,
+  default, or `EngineIsolation.Worker`). Config validation reads `FileApps`,
   `LaunchArgumentValues`, and `GrantsAllPermissions`, and the runner reads only `FileApps`. `IEngine.FileApps` lets a target's `app.url` be a
   `file:` URL (one file on this machine, no host, never a directory): an engine without
   it gets `INVALID_CONFIG`, and `EngineAppCheckInfo.FileApp` tells `ValidateApp`.

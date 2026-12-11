@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using E2E.Engine;
-using static E2E.Tests.EngineProtocol.OverLoopback;
+using E2E.Reports;
 
 namespace E2E.Tests.OpenHostLifecycle;
 
@@ -59,6 +59,31 @@ internal sealed class LaunchFailureEngine
                     },
                 }
             )
+        );
+
+    /// <summary>Upstream's <c>toy</c> root: a root with a Save and a Cancel button (<c>engine-protocol.test.ts</c>'s <c>ROOT</c>, removed with the protocol, #3246).</summary>
+    private static readonly SemanticNode RootNode = new(
+        new NodeRef("root", ""),
+        "root",
+        null,
+        [Node("n1", "Save"), Node("n2", "Cancel")]
+    );
+
+    private static SemanticNode Node(string id, string name, string role = "button") =>
+        new(new NodeRef(id, ""), role, name);
+
+    /// <summary>Upstream's <c>toy</c>: an engine that observes <see cref="RootNode"/>, with <paramref name="extra"/> changing it.</summary>
+    private static EngineSpec Toy(Func<EngineSpec, EngineSpec> extra) =>
+        extra(
+            new EngineSpec
+            {
+                Name = "toy",
+                Version = "1.0.0",
+                SpiVersion = 1,
+                Platform = "toy",
+                Observe = (_, _) =>
+                    Task.FromResult(new EngineSnapshot(RootNode, new ViewportSize { Width = 1280, Height = 720 })),
+            }
         );
 
     public EngineHandle Handle { get; }

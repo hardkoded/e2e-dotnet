@@ -5,7 +5,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using E2E.Engine;
-using E2E.Engine.Protocol;
 using E2E.Internal;
 
 namespace E2E;
@@ -493,21 +492,19 @@ internal sealed record ResolvedConfig
         ArgumentNullException.ThrowIfNull(target);
         if (target.EngineHandle is { } declared)
         {
-            // Every in-process engine is served over the protocol, so each call crosses the wire format a remote engine would receive.
-            var served = ProtocolClient.ProtocolEngine(declared);
-            TargetApps.CheckTargetApp(target, served);
+            TargetApps.CheckTargetApp(target, declared);
             return new ResolvedTarget(
                 target.Name,
                 target.Platform,
                 target.App,
                 new ResolvedEngine(
-                    served.Name,
-                    served.Capabilities,
-                    served.Secrets,
-                    served.Isolation,
-                    served.Fixtures?.Keys.ToList()
+                    declared.Name,
+                    declared.Capabilities,
+                    declared.Secrets,
+                    declared.Isolation,
+                    declared.Fixtures?.Keys.ToList()
                 ),
-                served
+                declared
             );
         }
 

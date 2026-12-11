@@ -220,58 +220,12 @@ Run a test class against your engine. Check the lifecycle order, observations, a
 | `context.resolveSecret` | `EngineStartOptions.ResolveSecret` is `internal`. It resolves only a secret the engine lists in `Secrets` and fails any other with `SECRET_UNAVAILABLE`. [#1246](https://github.com/hardkoded/e2e-dotnet/issues/1246) tracks making it public. |
 | `fixtures`, `context.fixture`, `expectable`, `requires: ['<name>']` | Not public. [#1197](https://github.com/hardkoded/e2e-dotnet/issues/1197) tracks contributed fixtures and [#1185](https://github.com/hardkoded/e2e-dotnet/issues/1185) the `requires` its. |
 | `observe(context, options)` `signal` on every call | Every call takes a `CancellationToken`. |
-| `serveEngine` | `ProtocolServer.ServeEngineAsync(handle, streams)`: see [Serve an engine](#serve-an-engine). |
-| `connectEngine`, `protocolEngine` | `ProtocolClient.ConnectEngine` and `ProtocolClient.ProtocolEngine`: see [Connect to an engine server](#connect-to-an-engine-server). The runner, `E2EFixture`, and `E2EHost.OpenAsync` serve a handle target through `ProtocolEngine`; explore and mcp drive it as it is, and doctor runs its `Doctor` hook. |
+| `serveEngine`, `connectEngine`, `protocolEngine`, `spawnTransport`, `socketTransport`, `loopbackTransport`, `EngineManifest` (the protocol manifest) | Removed upstream in engine contract v2, with no replacement: engines run in-process through `EngineManifest.DefineEngine`, and an engine that drives another machine or device opens its own connection. The runner, `E2EFixture`, and `E2EHost.OpenAsync` run a handle target as it is; explore and mcp drive it as it is, and doctor runs its `Doctor` hook. |
 | Project tools with `platforms` | Not a public extension point. |
 
-## Serve an engine
+`EngineSpec.StartAttempt` takes an `EngineAttemptContext`: `AttemptId`, `ArtifactsDir`, `Signal`, `ResolveSecret`, `AppLog`, `Navigation`, `Environment`, and `Screen` when the attempt keeps a trace. `EngineSpec.Dispose` takes an `EngineDisposeContext`: its `ReuseSignal` is upstream's `reuseSignal`, and `Signal` and `CleanupTimeout` are the cleanup context's `signal` and `timeoutMs`.
 
-`ProtocolServer.ServeEngineAsync` (upstream's `serveEngine`) answers the engine protocol with an `EngineManifest.DefineEngine` handle, over stdin and stdout by default, until the client sends `exit` or the streams close. Pass a factory to build the engine from the client's `initializationOptions`. Keep the engine's own logging on stderr: stdout carries the protocol.
-
-```csharp
-using E2E.Engine;
-using E2E.Engine.Protocol;
-
-// E2E.Engine.Protocol has an EngineManifest record of its own, so the static class is qualified.
-var engine = E2E.Engine.EngineManifest.DefineEngine(
-    new EngineSpec { Name = "kiosk", Version = "1.0.0", SpiVersion = 1 /* ... */ }
-);
-await ProtocolServer.ServeEngineAsync(engine);
-```
-
-A client reaches a server through an `IEngineTransport`: `SpawnTransport` starts the server as a child process and speaks over its stdio (the last 4096 characters of stderr go into a failure message, and a close past its budget kills the process tree; on Unix a server stopped by a signal is named in the message, such as `killed by SIGKILL`), `SocketTransport` connects to a listening TCP port, and `LoopbackTransport` serves an engine in the same process over in-memory streams.
-
-`EngineSpec.StartAttempt` takes an `EngineAttemptContext`: `AttemptId`, `ArtifactsDir`, `Signal`, `ResolveSecret`, `AppLog`, `Navigation`, `Environment`, and `Screen` when the attempt keeps a trace. Over the protocol each callback is a message to the client. `EngineSpec.Dispose` takes an `EngineDisposeContext`: its `ReuseSignal` is upstream's `reuseSignal`, and `Signal` and `CleanupTimeout` are the cleanup context's `signal` and `timeoutMs`.
-
-A wire signal id maps to one `CancellationTokenSource` per connection, so an engine comparing tokens sees the client's identity for a live signal. A signal that arrives already aborted gets a canceled token with no identity, and the ids first seen during an attempt are retired when it ends. `$/abort` cancels the token. A token carries no reason, so the client's abort reason does not cross, and the infos of the `prepare`, `finish`, `doctor` and `init` hooks carry their token as `Signal`.
-
-## Connect to an engine server
-
-`ProtocolClient.ConnectEngine` (upstream's `connectEngine`) turns an engine server into an `EngineHandle`, so the code that drives an engine in this process drives a server in another process, on another machine, or in another language the same way. The manifest says what the server is and which methods it answers; the manifest the server returns from `initialize` must match it, or the first hook that opens a connection throws `ENGINE_FAILURE` naming the fields that differ.
-
-```csharp
-using E2E.Engine;
-using E2E.Engine.Protocol;
-
-var kiosk = ProtocolClient.ConnectEngine(
-    new ConnectEngineOptions
-    {
-        Manifest = new E2E.Engine.Protocol.EngineManifest("kiosk", "1.0.0", 1, ["engine/observe", "engine/perform"])
-        {
-            Actions = ["tap", "fill"],
-        },
-        Transport = new SpawnTransport(new SpawnTransportOptions { Command = "kiosk-server" }),
-    }
-);
-```
-
-`ConnectEngineOptions` also takes `InitializationOptions` (JSON the server's factory receives), `Secrets` (the handles the server may resolve), `Fixtures` and `ValidateApp` (they run on the client), `ResolveLocators` (answers `Locate` on the client over the server's observation, for a server without `engine/locate`, so the server only has to produce a tree; the tree's nodes carry `Text`, `Value`, `TestId`, `Attributes` and `States` for the `testId`, text, placeholder and display-value queries to match), and `Session` (hooks this process answers instead of the server's).
-
-A handle opens one connection per role: a `run` connection per target from `Prepare` to `Finish`, a `worker` connection from `Init` to `Dispose`, and a `doctor` connection for `Doctor`'s one call. A second `Init` before the first `Dispose` opens another worker connection: calls go to the newest, and `Dispose` ends the oldest. A call before `Init` throws `INVALID_STATE`. A server's failure comes back as the exception the engine member threw: an `EngineException` or a harness error keeps its code, category, and retryability, and anything else is a plain `Exception` with the server's stack in `Exception.Data["e2e.remoteStack"]`.
-
-`ProtocolClient.ProtocolEngine(handle)` serves an engine in this process through `LoopbackTransport`, so every call crosses the wire format, and returns the same client for the same handle.
-
-A `Signal` on `EnginePrepareInfo`, `EngineFinishInfo`, `EngineDoctorInfo`, and `EngineInitInfo` (upstream's `signal`) is the token the host abandons the call with. A token carries no reason, so the reason of an abort does not cross, and the server's engine sees a plain cancellation. The `Prepare` hook returns no result, so what a server's `prepare` returns is dropped.
+A `Signal` on `EnginePrepareInfo`, `EngineFinishInfo`, `EngineDoctorInfo`, and `EngineInitInfo` (upstream's `signal`) is the token the host abandons the call with. A token carries no reason, so the reason of an abort does not cross.
 
 ## Next
 

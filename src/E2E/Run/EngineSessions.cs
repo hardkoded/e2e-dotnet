@@ -19,8 +19,8 @@ internal sealed record EngineSessionsOptions
     public IEngine? Engine { get; init; }
 
     /// <summary>
-    /// The target's engine when it is an <see cref="EngineHandle"/> (served over the protocol, as <c>ProtocolClient.ProtocolEngine</c> does). Set
-    /// this or <see cref="Engine"/>. Upstream's <c>target.engine</c>, which is always a handle.
+    /// The target's engine when it is an <see cref="EngineHandle"/>. Set this or <see cref="Engine"/>. Upstream's
+    /// <c>target.engine</c>, which is always a handle.
     /// </summary>
     public EngineHandle? Handle { get; init; }
 
