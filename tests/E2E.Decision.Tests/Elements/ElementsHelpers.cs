@@ -44,7 +44,7 @@ internal static class ElementsHelpers
         bool? keyboardVisible = null
     )
     {
-        var fixture = Context(new ContextOptions { Verbs = verbs });
+        var fixture = Context(new FixtureOptions { Verbs = verbs });
         return global::E2E.Decision.Elements.ActionSpace(
             fixture.Ctx,
             new SpaceObservation

@@ -18,7 +18,7 @@ public sealed class TextModelCancellationTests
     {
         using var caller = new CancellationTokenSource();
         var text = new CancellingText(caller);
-        var fixture = Context(new ContextOptions { Model = text });
+        var fixture = Context(new FixtureOptions { Model = text });
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
             global::E2E.Decision.Text.AskTextAsync(

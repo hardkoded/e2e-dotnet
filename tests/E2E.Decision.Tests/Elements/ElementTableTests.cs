@@ -228,7 +228,7 @@ public sealed class ElementTableTests
         var noLocate = SpaceOf(fixture.Ctx, [], "/", true, pixels);
         Assert.False(noLocate.TapAt);
         var noVerb = SpaceOf(
-            Context(new ContextOptions { Verbs = VerbSet(ExecutorVerb.Tap) }).Ctx,
+            Context(new FixtureOptions { Verbs = VerbSet(ExecutorVerb.Tap) }).Ctx,
             [],
             "/",
             true,

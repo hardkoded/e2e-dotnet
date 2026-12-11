@@ -35,7 +35,7 @@ public sealed class SecretsTests
                 }
         );
         var fixture = Context(
-            new ContextOptions
+            new FixtureOptions
             {
                 Tree = Login,
                 Secrets = [new ExecutorSecret("password", "password"), new ExecutorSecret("token", "generic-secret")],
@@ -54,7 +54,7 @@ public sealed class SecretsTests
     public async Task Fills_a_lone_secret_with_no_secret_question()
     {
         var scripted = ScriptedDecision(Script(call => call == 0 ? "typeSecret" : "done"));
-        var fixture = Context(new ContextOptions { Tree = Login });
+        var fixture = Context(new FixtureOptions { Tree = Login });
 
         await RunAsync(scripted.Model, fixture);
 

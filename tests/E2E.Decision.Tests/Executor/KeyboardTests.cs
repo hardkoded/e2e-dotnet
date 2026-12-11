@@ -24,7 +24,7 @@ public sealed class KeyboardTests
     {
         var (model, requests) = ScriptedDecision(Script(call => call == 0 ? "dismiss_keyboard" : "done"));
         var fixture = Context(
-            new ContextOptions
+            new FixtureOptions
             {
                 Tree =
                 [
@@ -52,7 +52,7 @@ public sealed class KeyboardTests
     {
         var (model, requests) = ScriptedDecision(Script(call => call == 0 ? "dismiss_keyboard" : "done"));
         var fixture = Context(
-            new ContextOptions { Tree = [Reps()], Observation = o => o with { KeyboardVisible = true } }
+            new FixtureOptions { Tree = [Reps()], Observation = o => o with { KeyboardVisible = true } }
         );
 
         await RunAsync(model, fixture);

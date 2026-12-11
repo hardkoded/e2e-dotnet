@@ -119,10 +119,10 @@ internal static class Helpers
     public static ScriptedTextModel ScriptedOutputs(IEnumerable<object?> values) => new(values);
 
     /// <summary>Upstream's <c>context</c>: a step context over a scripted screen, whose actions, budgets, turns, and transcripts a test reads back.</summary>
-    public static Fixture Context(ContextOptions? options = null) => new(options ?? new ContextOptions());
+    public static Fixture Context(FixtureOptions? options = null) => new(options ?? new FixtureOptions());
 
     /// <summary>A step context that ends with <paramref name="signal"/>.</summary>
-    public static Fixture Context(CancellationToken signal) => new(new ContextOptions { Signal = signal });
+    public static Fixture Context(CancellationToken signal) => new(new FixtureOptions { Signal = signal });
 
     /// <summary>One scripted answer: the choice, its distribution, and the reported confidence (upstream's <c>ScriptedAnswer</c>).</summary>
     /// <param name="Choice">The chosen option, or the chosen level of a score question.</param>
@@ -346,7 +346,7 @@ internal static class Helpers
     }
 
     /// <summary>What <see cref="Fixture"/> builds the context from (upstream's <c>context</c> options).</summary>
-    public sealed class ContextOptions
+    public sealed class FixtureOptions
     {
         public ExecutorStepKind Kind { get; init; } = ExecutorStepKind.Act;
 
@@ -377,7 +377,7 @@ internal static class Helpers
     /// <summary>A step context over a scripted screen (upstream's <c>context</c> result).</summary>
     public sealed class Fixture
     {
-        internal Fixture(ContextOptions options)
+        internal Fixture(FixtureOptions options)
         {
             var tree = options.Tree
                 ??
@@ -584,7 +584,7 @@ internal static class Helpers
         private int _looks;
 
         [SetsRequiredMembers]
-        public ScriptedContext(Fixture fixture, ContextOptions options)
+        public ScriptedContext(Fixture fixture, FixtureOptions options)
         {
             _fixture = fixture;
             Step = new ExecutorStep
