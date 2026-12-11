@@ -137,6 +137,8 @@ public sealed class DesktopSurfaceAttachingToARunningCopyTests : SurfaceTestBase
         fake.Locked = true;
         var started = DateTime.UtcNow;
         await Rejects(surface.RestartAsync(Operation()), "ENGINE_FAILURE", LockedMessage, false);
+        // The open fails anyway, so the user's app is not sent the reopen event first.
+        Assert.Empty(fake.Of("reopen"));
         Assert.True(DateTime.UtcNow - started < TimeSpan.FromSeconds(5));
         await Rejects(surface.ObserveAsync(Operation(), null), "ENGINE_FAILURE", LockedMessage, false);
         Assert.True(LaunchOwnership.Alive(fake.Pid));
@@ -173,16 +175,115 @@ public sealed class DesktopSurfaceAttachingToARunningCopyTests : SurfaceTestBase
     }
 
     [Fact]
-    public async Task Opens_an_attached_copy_with_no_window_open_on_an_empty_screen_without_waiting_for_one()
+    public async Task Opens_an_attached_copy_that_opens_no_window_on_the_reopen_event_on_an_empty_screen_without_waiting_for_one()
     {
-        var (surface, _) = await Initialized(
-            new Scenario { ["runningCopies"] = [RunningCopy()], ["listWindows"] = [Ok(Array.Empty<object>())] },
+        var (surface, fake) = await Initialized(
+            new Scenario
+            {
+                ["runningCopies"] = [RunningCopy()],
+                ["reopen"] = [Ok(new { sent = true, window = false })],
+                ["listWindows"] = [Ok(Array.Empty<object>())],
+            },
             Attach
         );
         var started = DateTime.UtcNow;
         await surface.RestartAsync(Operation());
         Assert.True(DateTime.UtcNow - started < TimeSpan.FromSeconds(5));
+        var call = fake.Of("reopen")[^1].Args;
+        Assert.Equal(fake.Pid, call[0]);
+        // The copy's start time goes along, so the driver refuses a later process given the same id.
+        Assert.Equal(fake.ProcessStarted(fake.Pid), call[1]);
+        Assert.NotNull(call[2]);
+        Assert.Equal(
+            "SpikeForm showed no window and opened none on the reopen event a click on its Dock icon sends; the session opens on an empty screen",
+            Logs[^1]
+        );
         Assert.Empty((await surface.ObserveAsync(Operation(), null)).Roots[0].Children ?? []);
+    }
+
+    [Fact]
+    public async Task Sends_an_attached_copy_with_no_window_the_reopen_event_and_opens_on_the_window_it_shows()
+    {
+        var (surface, fake) = await Initialized(
+            new Scenario { ["runningCopies"] = [RunningCopy()], ["reopen"] = [Ok(new { sent = true, window = true })] },
+            Attach
+        );
+        await surface.RestartAsync(Operation());
+        Assert.Single(fake.Of("reopen"));
+        Assert.Equal(
+            "SpikeForm showed no window, so the session sent it the reopen event a click on its Dock icon sends, and it opened one in the background",
+            Logs[^1]
+        );
+        Assert.NotEmpty((await surface.ObserveAsync(Operation(), null)).Roots[0].Children ?? []);
+    }
+
+    [Fact]
+    public async Task Opens_on_an_empty_screen_and_says_why_when_the_reopen_event_could_not_be_sent()
+    {
+        const string Reason =
+            "2 copies of dev.e2e.spike.form run, and the reopen event names the app by its bundle id, so it could reach another copy";
+        var (surface, _) = await Initialized(
+            new Scenario
+            {
+                ["runningCopies"] = [RunningCopy()],
+                ["reopen"] = [Failure("ACTION_NOT_SUPPORTED", "not_delivered", Reason)],
+                ["listWindows"] = [Ok(Array.Empty<object>())],
+            },
+            Attach
+        );
+        await surface.RestartAsync(Operation());
+        Assert.Equal(
+            $"SpikeForm shows no window, and the session could not send it the reopen event that opens one ({Reason}); it opens on an empty screen",
+            Logs[^1]
+        );
+        Assert.Empty((await surface.ObserveAsync(Operation(), null)).Roots[0].Children ?? []);
+    }
+
+    [Fact]
+    public async Task Never_says_the_reopen_event_was_not_sent_when_the_driver_cannot_tell_whether_it_went()
+    {
+        var (surface, _) = await Initialized(
+            new Scenario
+            {
+                ["runningCopies"] = [RunningCopy()],
+                ["reopen"] =
+                [
+                    Failure("TIMEOUT", "delivered_unverified", "reopening dev.e2e.spike.form did not finish in time"),
+                ],
+                ["listWindows"] = [Ok(Array.Empty<object>())],
+            },
+            Attach
+        );
+        await surface.RestartAsync(Operation());
+        Assert.Equal(
+            "SpikeForm shows no window, and the reopen event the session sent may or may not have reached it (reopening dev.e2e.spike.form did not finish in time); it opens on the screen it shows now",
+            Logs[^1]
+        );
+    }
+
+    [Fact]
+    public async Task Cancels_a_reopen_the_open_gave_up_on_so_the_driver_sends_no_event_after_the_session_moved_on()
+    {
+        var (surface, fake) = await Initialized(
+            new Scenario
+            {
+                ["runningCopies"] = [RunningCopy()],
+                ["reopen"] = [Slowly(Ok(new { sent = true, window = true }), 2_000)],
+            },
+            Attach
+        );
+        using var controller = new CancellationTokenSource();
+        controller.CancelAfter(100);
+        await Rejects(surface.RestartAsync(Operation(signal: controller.Token)), "CANCELLED");
+        var inputId = fake.Of("reopen")[^1].Args[2];
+        Assert.Equal([inputId], fake.Of("cancelInput").Select(call => call.Args[0]).ToArray());
+    }
+
+    [Fact]
+    public async Task Never_sends_the_reopen_event_to_a_copy_it_launched()
+    {
+        var (_, fake, _) = await Launched((Scenario?)null, Attach);
+        Assert.Empty(fake.Of("reopen"));
     }
 
     [Fact]

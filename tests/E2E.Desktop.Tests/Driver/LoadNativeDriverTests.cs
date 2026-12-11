@@ -21,6 +21,7 @@ public sealed class LoadNativeDriverTests
         "ForgetProcess",
         "LaunchAsync",
         "RunningCopiesAsync",
+        "ReopenAsync",
         "ListWindowsAsync",
         "SnapshotAsync",
         "StatusItemsAsync",

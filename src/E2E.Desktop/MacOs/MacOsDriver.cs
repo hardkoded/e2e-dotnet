@@ -154,6 +154,13 @@ public sealed class MacOsDriver : IDesktopDriver
         Blocking<IReadOnlyList<RunningCopy>>(() => MacOs.Launch.Running(path, bundleId));
 
     /// <inheritdoc />
+    public Task<Envelope<Reopened>> ReopenAsync(int pid, long? started, uint? inputId, int timeoutMs)
+    {
+        var deadline = Deadline(timeoutMs);
+        return Blocking(() => MacOs.Launch.Reopen(pid, started, inputId, deadline));
+    }
+
+    /// <inheritdoc />
     public Task<Envelope<IReadOnlyList<RawWindow>>> ListWindowsAsync(int pid) =>
         Blocking<IReadOnlyList<RawWindow>>(() => Windows.List(pid));
 
