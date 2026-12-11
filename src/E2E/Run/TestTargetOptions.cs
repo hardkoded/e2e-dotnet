@@ -9,11 +9,13 @@ namespace E2E;
 /// <summary>The <c>platforms</c> and <c>targets</c> of a test once resolved, or why they are refused at collection.</summary>
 /// <param name="Platforms">The platforms the test declares; null runs it on any.</param>
 /// <param name="Targets">The target names the test declares; null runs it on every target.</param>
+/// <param name="Sessions">The saved sessions the test starts more contexts from (<see cref="E2ESessionsAttribute"/>): the innermost list, or none.</param>
 /// <param name="Error">Why the attributes are refused (a <c>COLLECTION_ERROR</c>); null when they are fine.</param>
 internal sealed record TestTargetOptions(
     IReadOnlyList<string>? Platforms = null,
     IReadOnlyList<string>? Targets = null,
-    string? Error = null
+    string? Error = null,
+    IReadOnlyList<string>? Sessions = null
 )
 {
     /// <summary>
@@ -27,6 +29,7 @@ internal sealed record TestTargetOptions(
         ArgumentNullException.ThrowIfNull(isSerial);
         IReadOnlyList<string>? platforms = null;
         IReadOnlyList<string>? targets = null;
+        IReadOnlyList<string> sessions = [];
         var insideSerial = false;
         foreach (var layer in TestAgentOptions.Layers(type, method))
         {
@@ -70,6 +73,26 @@ internal sealed record TestTargetOptions(
                 platforms = layerPlatforms;
             }
 
+            if (layer.GetCustomAttribute<E2ESessionsAttribute>(false) is { } layerSessions)
+            {
+                if (SessionAttributes.InvalidSessions(layerSessions.Names, label) is { } invalid)
+                {
+                    return new(Error: invalid);
+                }
+
+                // A setup test takes only its own method's list; a serial group's unit owns its members' (a setup that fails skips the group as one unit).
+                if (insideSerial)
+                {
+                    return new(
+                        Error: isTest
+                            ? "test option \"sessions\" cannot be overridden inside a serial group; it belongs to the unit"
+                            : "describe option \"sessions\" cannot be set inside a serial group, which runs as one unit; set it on the serial group or a group around it"
+                    );
+                }
+
+                sessions = layerSessions.Names;
+            }
+
             if (insideSerial)
             {
                 if (layerTargets is not null || layerPlatforms is not null)
@@ -89,6 +112,16 @@ internal sealed record TestTargetOptions(
             }
         }
 
-        return new(platforms, targets);
+        // A setup test starts clean unless its own method lists sessions: a class's list is for the tests that use what setup saved.
+        if (
+            method is not null
+            && method.GetCustomAttribute<E2ESessionsAttribute>(false) is null
+            && method.GetCustomAttributes(true).OfType<ISessionSetup>().Any()
+        )
+        {
+            sessions = [];
+        }
+
+        return new(platforms, targets, Sessions: sessions);
     }
 }

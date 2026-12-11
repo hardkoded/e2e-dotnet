@@ -487,7 +487,8 @@ There is no `test.setup` or saved `session` in a test body. Sign in inside each
 test, or in the framework's per-test setup (NUnit `[SetUp]`, xUnit v3
 `InitializeAsync`), with `Screen` actions or `Agent.ActAsync`; both fill a
 `Secret`. To save a sign-in once and restore it, see `[E2ESetup]` and
-`[E2ESession]` in the framework topics.
+`[E2ESession]` in the framework topics. `[E2ESessions("a", "b")]` on a test or class lists the
+saved sessions it starts more contexts from, so their setup tests run first too.
 
 More: docs/reference/test-behavior.mdx, "Sign-in details".
 
