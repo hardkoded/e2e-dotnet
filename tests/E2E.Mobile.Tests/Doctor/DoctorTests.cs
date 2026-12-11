@@ -274,7 +274,7 @@ public sealed class DoctorTests : IDisposable
             """{"platform":"ios","targetApp":"Settings"}""",
             harness.Fake.LastArgs(DeviceMethods.CommandDoctor)
         );
-        Assert.Equal(["e2e-ios-simulator-0"], harness.Sessions);
+        Assert.Equal(["e2e-doctor"], harness.Sessions);
     }
 
     [Fact]
@@ -584,10 +584,6 @@ public sealed class DoctorTests : IDisposable
                 InventoryEntry("iPhone 15", DeviceUdid, "device"),
             ],
             [InventoryEntry("iPhone 17", SimulatorUdid, "simulator", "other-run")],
-            [
-                InventoryEntry("iPhone 17", SimulatorUdid, "simulator"),
-                InventoryEntry("iPhone 15", DeviceUdid, "device", "e2e-ios-simulator-0"),
-            ],
         ];
         foreach (var inventory in inventories)
         {

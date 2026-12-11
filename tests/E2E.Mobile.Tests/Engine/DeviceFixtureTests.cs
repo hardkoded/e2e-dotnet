@@ -502,7 +502,7 @@ public sealed class DeviceFixtureTests
     [Fact]
     public async Task Opens_app_open_path_links_on_a_target_with_app_linkBase_in_the_pinned_app_through_session_openLink()
     {
-        var h = Harness.Create();
+        var h = Harness.Create(app: app => app with { LinkBase = "e2e-benchmark://" });
         var session = await OpenAttempt(h);
         h.Fake.Respond(DeviceMethods.AppsOpen, _ => new JsonObject
         {
@@ -529,6 +529,29 @@ public sealed class DeviceFixtureTests
             )
         );
         Assert.Equal("POLICY_DENIED", refused.Code);
+    }
+
+    [Fact]
+    public async Task Navigate_without_app_linkBase_opens_a_web_link_alone_and_a_path_is_APP_URL_REQUIRED()
+    {
+        var h = Harness.Create();
+        var session = (IEngineSession)await OpenAttempt(h);
+        var before = h.Fake.Calls.Count;
+        var path = await Assert.ThrowsAsync<ConfigurationException>(() =>
+            session.OpenLinkAsync("/orders/42", OperationContext.Test, CancellationToken.None)
+        );
+        Assert.Equal("APP_URL_REQUIRED", path.Code);
+        Assert.Contains("app.linkBase", path.Message, StringComparison.Ordinal);
+        var custom = await Assert.ThrowsAsync<ConfigurationException>(() =>
+            session.OpenLinkAsync("e2e-benchmark://orders/42", OperationContext.Test, CancellationToken.None)
+        );
+        Assert.Equal("POLICY_DENIED", custom.Code);
+        Assert.Equal(before, h.Fake.Calls.Count);
+        await session.OpenLinkAsync("https://example.com/verify", OperationContext.Test, CancellationToken.None);
+        JsonAssert.Args(
+            """{"platform":"ios","app":"Settings","url":"https://example.com/verify"}""",
+            h.Fake.LastArgs("apps.open")
+        );
     }
 
     [Fact]

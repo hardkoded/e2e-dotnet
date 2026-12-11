@@ -142,7 +142,7 @@ public sealed class AgentToolPackTests
         var androidSession = await androidHarness.Boot("android");
         var raw = MobileTools.UnstableDeviceSession(ios, android);
         Assert.Equal(MobilePlatform.Android, raw.Platform);
-        Assert.Equal("e2e-android-0", raw.Session);
+        Assert.Equal(Harness.SessionFor("android", 0), raw.Session);
         Assert.Same(androidSession.Surface.Client, raw.Client);
 
         var iosSession = await iosHarness.Boot("ios");

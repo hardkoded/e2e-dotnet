@@ -544,7 +544,9 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
 
     // Upstream's `attempt` of the web engine: one attempt at a time, held from startAttempt until its session is disposed (endAttempt).
     private readonly object _attemptGate = new();
-    private bool _attemptOpen;
+
+    // One per worker: the hosts that share this instance each run an attempt of their own (upstream's workers are scopes of their own).
+    private readonly HashSet<string> _openAttempts = [];
 
     public async Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken)
     {
@@ -552,7 +554,8 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         cancellationToken.ThrowIfCancellationRequested();
 
         // Refused before anything is leased or launched, so the attempt that is running keeps its browser.
-        ReserveAttempt();
+        var worker = options.HostId ?? "";
+        ReserveAttempt(worker);
         try
         {
             IEngineSession session;
@@ -586,7 +589,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             // The attempt holds the engine until its session is disposed.
             if (session is WebSession web)
             {
-                web.Retired = ReleaseAttempt;
+                web.Retired = () => ReleaseAttempt(worker);
                 web.BaseUrl = options.BaseUrl;
 
                 // Nobody owns the dispose of an engine a caller started on its own, so its attempt closes what the connection holds.
@@ -597,29 +600,27 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         }
         catch
         {
-            ReleaseAttempt();
+            ReleaseAttempt(worker);
             throw;
         }
     }
 
-    private void ReserveAttempt()
+    private void ReserveAttempt(string worker)
     {
         lock (_attemptGate)
         {
-            if (_attemptOpen)
+            if (!_openAttempts.Add(worker))
             {
                 throw new EngineException("INVALID_STATE", "an attempt is already running");
             }
-
-            _attemptOpen = true;
         }
     }
 
-    private void ReleaseAttempt()
+    private void ReleaseAttempt(string worker)
     {
         lock (_attemptGate)
         {
-            _attemptOpen = false;
+            _openAttempts.Remove(worker);
         }
     }
 

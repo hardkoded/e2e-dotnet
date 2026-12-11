@@ -29,13 +29,237 @@ public sealed class LifecycleTests
     private static List<string> Methods(Harness harness, string method) =>
         [.. harness.Fake.Methods().Where(name => name == method)];
 
+    private static readonly string[] ThreePhones = ["iPhone 17", "iPhone 17 Pro", "iPhone Air"];
+
+    private static JsonArray ThreeBooted() =>
+        Inventory(
+            ("ios", "U-17", "iPhone 17", true),
+            ("ios", "U-17P", "iPhone 17 Pro", true),
+            ("ios", "U-AIR", "iPhone Air", true)
+        );
+
+    private static async Task<EngineHandle> StartedWorker(Harness harness, EngineHandle? parent = null)
+    {
+        var handle = parent is null ? MobileEngine.BuildEngine(harness.Engine.Runtime) : parent.Sibling!();
+        await handle.Init!(
+            new EngineInitInfo
+            {
+                RunId = "run-1",
+                TargetName = "ios",
+                WorkerSlot = 0,
+                Env = new Dictionary<string, string?>(),
+                ProjectRoot = harness.Root,
+                Log = _ => { },
+            }
+        );
+        return handle;
+    }
+
+    private static Task StartAttempt(EngineHandle handle, string id = "a1") =>
+        handle.StartAttempt!(
+            new EngineAttemptContext
+            {
+                AttemptId = id,
+                ArtifactsDir = Path.Combine(Harness.ProjectRoot, "artifacts"),
+                ResolveSecret = (_, _) => throw new InvalidOperationException("no secrets"),
+                AppLog = _ => { },
+                Navigation = _ => { },
+                Environment = _ => { },
+            }
+        );
+
+    private static Task EndAttempt(EngineHandle handle) =>
+        handle.EndAttempt!(new EngineCleanupContext(CancellationToken.None, TimeSpan.FromSeconds(5)));
+
+    [Fact]
+    public async Task Names_each_slots_session_after_the_run_the_target_and_the_slot_or_after_the_session_option()
+    {
+        var pool = Harness.Create().Engine.Runtime.Pool;
+        Assert.Matches(
+            $"^e2e-{SessionNames.Owner}-0193a5b2_7c4d_7e8f_9a0b_1c2d3e4f5a6b-t[0-9a-f]{{8}}-1$",
+            pool.SessionFor("0193a5b2-7c4d-7e8f-9a0b-1c2d3e4f5a6b", 1, "ios")
+        );
+
+        // A run id with characters a session name cannot carry, `-` among them, is sanitized.
+        Assert.Matches($"^e2e-{SessionNames.Owner}-run_1_a-t[0-9a-f]{{8}}-0$", pool.SessionFor("run:1/a", 0, "ios"));
+
+        // Two mobile targets of one run never share a session.
+        Assert.NotEqual(pool.SessionFor("run-1", 0, "ios"), pool.SessionFor("run-1", 0, "android"));
+        Assert.Matches($"^e2e-{SessionNames.Owner}-run_1-t[0-9a-f]{{8}}-0$", pool.SessionFor("run-1", 0, "android"));
+        var h = Harness.Create(options => options with { Devices = ["iPhone 17", "iPhone 17 Pro"], Session = "qa" });
+        await h.Engine.PrepareAsync(h.PrepareInfo(2), CancellationToken.None);
+        Assert.Equal(
+            [Harness.SessionFor("ios", 0, prefix: "qa"), Harness.SessionFor("ios", 1, prefix: "qa")],
+            h.Sessions.Where(session => session != "qa" && !session.Contains("-boot-", StringComparison.Ordinal))
+                .Distinct()
+        );
+    }
+
+    [Fact]
+    public async Task Names_a_second_contexts_session_after_the_workers_own_process_so_a_run_reclaims_it_when_the_worker_dies()
+    {
+        var h = Harness.Create(options => options with { Devices = ["iPhone 17", "iPhone 17 Pro"] });
+        h.Fake.Respond(DeviceMethods.DevicesList, _ =>
+            Inventory(("ios", "U-17", "iPhone 17", true), ("ios", "U-17P", "iPhone 17 Pro", true))
+        );
+        var root = await StartedWorker(h);
+        await StartAttempt(root);
+        var second = await StartedWorker(h, root);
+        await StartAttempt(second, "a2");
+        Assert.Matches(
+            $"^{System.Text.RegularExpressions.Regex.Escape(Harness.SessionFor("ios", 0))}-ctx-[0-9a-f]{{8}}$",
+            h.Sessions[^1]
+        );
+
+        // A session of a process that is gone is one a later run closes; this process's own never is.
+        Assert.False(SessionNames.IsDeadOwnedSession(h.Sessions[^1], "e2e"));
+        var dead = h.Sessions[^1].Replace($"-p{Environment.ProcessId}-", "-p2000000000-", StringComparison.Ordinal);
+        Assert.True(SessionNames.IsDeadOwnedSession(dead, "e2e"));
+        await EndAttempt(second);
+        await EndAttempt(root);
+    }
+
+    [Fact]
+    public async Task Opens_a_second_handle_on_another_free_device_of_the_pool_and_refuses_one_when_none_is_free()
+    {
+        var h = Harness.Create(options => options with { Devices = ["iPhone 17", "iPhone 17 Pro"] });
+        h.Fake.Respond(DeviceMethods.DevicesList, _ =>
+            Inventory(("ios", "U-17", "iPhone 17", true), ("ios", "U-17P", "iPhone 17 Pro", true))
+        );
+        var root = await StartedWorker(h);
+        await StartAttempt(root);
+        var second = await StartedWorker(h, root);
+        await StartAttempt(second, "a2");
+
+        // A session of its own, named after the worker's, so it never resumes another worker's or run's.
+        Assert.Matches("-ctx-[0-9a-f]{8}$", h.Sessions[^1]);
+        Assert.Contains(h.Fake.Calls, call =>
+            call.Method == "devices.boot" && call.Args?["udid"]?.GetValue<string>() == "U-17P"
+        );
+        var closes = h.Fake.Methods().Count(method => method == "sessions.close");
+
+        // Closing it ends its session, which frees the device; the first handle stays open.
+        await EndAttempt(second);
+        await second.Dispose!(
+            new EngineDisposeContext { CleanupTimeout = TimeSpan.FromSeconds(5), Signal = CancellationToken.None }
+        );
+        Assert.Equal(closes + 1, h.Fake.Methods().Count(method => method == "sessions.close"));
+        var again = await StartedWorker(h, root);
+        await StartAttempt(again, "a3");
+        await EndAttempt(again);
+
+        // One device, already driven: another context has nowhere to run.
+        var single = Harness.Create(options => options with { Device = "iPhone 17" });
+        single.Fake.Respond(DeviceMethods.DevicesList, _ => Inventory(("ios", "U-17", "iPhone 17", true)));
+        var only = await StartedWorker(single);
+        await StartAttempt(only);
+        var refused = await Assert.ThrowsAsync<EngineException>(async () =>
+            await StartAttempt(await StartedWorker(single, only), "a2")
+        );
+        Assert.Equal("UNSUPPORTED_CAPABILITY", refused.Code);
+        Assert.Contains("another context needs another ios device", refused.Message, StringComparison.Ordinal);
+        await EndAttempt(root);
+    }
+
+    [Fact]
+    public async Task Never_hands_two_contexts_opened_at_once_the_same_free_device()
+    {
+        var h = Harness.Create(options => options with { Devices = ThreePhones });
+        h.Fake.Respond(DeviceMethods.DevicesList, _ => ThreeBooted());
+        var root = await StartedWorker(h);
+        await StartAttempt(root);
+        var second = await StartedWorker(h, root);
+        var third = await StartedWorker(h, root);
+        await Task.WhenAll(StartAttempt(second, "a2"), StartAttempt(third, "a3"));
+        var driven = h
+            .Fake.Calls.Where(call => call.Method == "devices.boot")
+            .Select(call => call.Args?["udid"]?.GetValue<string>() ?? call.Args?["device"]?.GetValue<string>())
+            .ToList();
+        Assert.Contains("U-17P", driven);
+        Assert.Contains("U-AIR", driven);
+        await EndAttempt(second);
+        await EndAttempt(third);
+        await EndAttempt(root);
+    }
+
+    [Fact]
+    public async Task Never_hands_a_second_context_the_device_the_first_one_drives_under_the_session_option()
+    {
+        var h = Harness.Create(options => options with { Session = "qa" });
+        h.Fake.Respond(DeviceMethods.DevicesList, _ => Inventory(("ios", "A", "A", true)));
+        h.Fake.Respond(DeviceMethods.DevicesBoot, _ => new JsonObject { ["id"] = "A", ["device"] = "A" });
+        var root = await StartedWorker(h);
+        await StartAttempt(root);
+
+        // A is still the device under the worker's session: no second context on it, under any session name.
+        var refused = await Assert.ThrowsAsync<EngineException>(async () =>
+            await StartAttempt(await StartedWorker(h, root), "a2")
+        );
+        Assert.Equal("UNSUPPORTED_CAPABILITY", refused.Code);
+
+        h.Fake.Respond(DeviceMethods.DevicesList, _ => Inventory(("ios", "A", "A", true), ("ios", "B", "B", true)));
+        var second = await StartedWorker(h, root);
+        await StartAttempt(second, "a3");
+        Assert.Matches(
+            $"^{System.Text.RegularExpressions.Regex.Escape(Harness.SessionFor("ios", 0, prefix: "qa"))}-ctx-[0-9a-f]{{8}}$",
+            h.Sessions[^1]
+        );
+        await EndAttempt(second);
+        await EndAttempt(root);
+    }
+
+    [Fact]
+    public async Task Never_steals_a_device_reserved_for_another_worker_slot_during_context_create()
+    {
+        var h = Harness.Create(options => options with { Device = null, Devices = null });
+        h.Fake.Respond(DeviceMethods.DevicesList, _ => Inventory(("ios", "A", "A", true), ("ios", "B", "B", true)));
+        var prepared = await h.Engine.PrepareAsync(h.PrepareInfo(2), CancellationToken.None);
+        var worker0 = Harness.Create(options => options with { Device = null, Devices = null });
+        worker0.Fake.Respond(DeviceMethods.DevicesList, _ =>
+            Inventory(("ios", "A", "A", true), ("ios", "B", "B", true))
+        );
+        var root = MobileEngine.BuildEngine(worker0.Engine.Runtime);
+        await root.Init!(
+            new EngineInitInfo
+            {
+                RunId = "run-1",
+                TargetName = "ios",
+                WorkerSlot = 0,
+                Env = Harness.WorkerEnv(prepared),
+                ProjectRoot = worker0.Root,
+                Log = _ => { },
+            }
+        );
+        await StartAttempt(root);
+
+        // Even if slot 1's device B appears unclaimed while slot 1 recycles, slot 0's context.create() skips it.
+        var refused = await Assert.ThrowsAsync<EngineException>(async () =>
+        {
+            var second = root.Sibling!();
+            await second.Init!(
+                new EngineInitInfo
+                {
+                    RunId = "run-1",
+                    TargetName = "ios",
+                    WorkerSlot = 0,
+                    Env = Harness.WorkerEnv(prepared),
+                    ProjectRoot = worker0.Root,
+                    Log = _ => { },
+                }
+            );
+            await StartAttempt(second, "a2");
+        });
+        Assert.Equal("UNSUPPORTED_CAPABILITY", refused.Code);
+        await EndAttempt(root);
+    }
+
     [Fact]
     public async Task Boots_under_a_session_named_after_the_target_and_worker_slot_launches_the_app_only_when_asked_and_closes_on_dispose()
     {
         var h = Harness.Create();
         var session = await h.Boot();
         await session.RestartAsync(CancellationToken.None);
-        Assert.Equal(["e2e-ios-simulator-0"], h.Sessions);
+        Assert.Equal([Harness.SessionFor("ios-simulator", 0)], h.Sessions);
         Assert.Equal(["devices.boot", "apps.open"], h.Fake.Methods());
         JsonAssert.Args("""{"platform":"ios","pick":"newest"}""", h.Fake.LastArgs("devices.boot"));
         JsonAssert.Args("""{"app":"Settings","platform":"ios","relaunch":true}""", h.Fake.LastArgs("apps.open"));
@@ -47,7 +271,7 @@ public sealed class LifecycleTests
 
         // A closed session is gone, and the engine boots another: the engine outlives a worker.
         await h.Boot("second");
-        Assert.Equal(["e2e-ios-simulator-0", "e2e-second-0"], h.Sessions);
+        Assert.Equal([Harness.SessionFor("ios-simulator", 0), Harness.SessionFor("second", 0)], h.Sessions);
     }
 
     [Fact]
@@ -55,7 +279,7 @@ public sealed class LifecycleTests
     {
         var h = Harness.Create(options => options with { Session = "qa-run", Device = "iPhone 16e" }, pinned: false);
         await h.Boot();
-        Assert.Equal(["qa-run-0"], h.Sessions);
+        Assert.Equal([Harness.SessionFor("ios-simulator", 0, prefix: "qa-run")], h.Sessions);
         Assert.Equal(["devices.boot"], h.Fake.Methods());
         JsonAssert.Args("""{"platform":"ios","device":"iPhone 16e"}""", h.Fake.LastArgs("devices.boot"));
     }
@@ -66,7 +290,7 @@ public sealed class LifecycleTests
         string[] pool = ["iPhone 17", "iPhone 17 Pro"];
         var first = Harness.Create(options => options with { Devices = pool });
         var firstSession = await first.Boot("ios", 0);
-        Assert.Equal(["e2e-ios-0"], first.Sessions);
+        Assert.Equal([Harness.SessionFor("ios", 0)], first.Sessions);
         JsonAssert.Args("""{"platform":"ios","device":"iPhone 17"}""", first.Fake.LastArgs("devices.boot"));
         await firstSession.RestartAsync(CancellationToken.None);
         JsonAssert.Args(
@@ -76,7 +300,7 @@ public sealed class LifecycleTests
 
         var second = Harness.Create(options => options with { Devices = pool, Session = "qa" });
         await second.Boot("ios", 1);
-        Assert.Equal(["qa-1"], second.Sessions);
+        Assert.Equal([Harness.SessionFor("ios", 1, prefix: "qa")], second.Sessions);
         JsonAssert.Args("""{"platform":"ios","device":"iPhone 17 Pro"}""", second.Fake.LastArgs("devices.boot"));
 
         var third = Harness.Create(options => options with { Devices = pool });
@@ -101,8 +325,8 @@ public sealed class LifecycleTests
         );
         var lines = new List<string>();
         await h.Engine.PrepareAsync(h.PrepareInfo(2, log: lines.Add), CancellationToken.None);
-        // The inventory is read through slot 0's session, to bind the pool and to match each name to its id.
-        Assert.Equal(["e2e-ios-0", "e2e-ios-0", "e2e-ios-0", "e2e-ios-0", "e2e-ios-1"], h.Sessions);
+        // The inventory is read through a session of its own, which the harness leaves out; each slot warms its own.
+        Assert.Equal([Harness.SessionFor("ios", 0), Harness.SessionFor("ios", 1)], h.Sessions);
         Assert.Equal(
             [
                 "devices.list",
@@ -159,7 +383,7 @@ public sealed class LifecycleTests
         Assert.Equal(1, single.Engine.Pool.Size);
         single.Fake.Respond(DeviceMethods.DevicesList, _ => Inventory(("ios", "U-16E", "iPhone 16e", true)));
         await single.Engine.PrepareAsync(single.PrepareInfo(1), CancellationToken.None);
-        Assert.Equal(["qa-0", "qa-0", "qa-0"], single.Sessions);
+        Assert.Equal(["qa", "qa", Harness.SessionFor("ios", 0, prefix: "qa")], single.Sessions);
         JsonAssert.Args("""{"platform":"ios","udid":"U-16E"}""", single.Fake.LastArgs("devices.boot"));
     }
 
@@ -298,7 +522,7 @@ public sealed class LifecycleTests
         Assert.Equal(2, boots.Count);
         JsonAssert.Args("""{"platform":"ios","udid":"2BBF3F07-AF66-4F95-82AB-BF442506FC89"}""", boots[0].Args);
         JsonAssert.Args("""{"platform":"ios","udid":"8A2DC8D6-7B20-44FA-ADBB-47D3EAE6E8F3"}""", boots[1].Args);
-        Assert.Equal(["e2e-ios-0", "e2e-ios-0", "e2e-ios-1"], h.Sessions);
+        Assert.Equal([Harness.SessionFor("ios", 0), Harness.SessionFor("ios", 1)], h.Sessions);
         Assert.Matches(@"2 booted ios device\(s\); driving 2", lines[0]);
 
         // The workers read the pool from the environment prepare's result adds, never from a second inventory.
@@ -314,7 +538,7 @@ public sealed class LifecycleTests
             """{"platform":"ios","udid":"8A2DC8D6-7B20-44FA-ADBB-47D3EAE6E8F3"}""",
             worker.Fake.LastArgs("devices.boot")
         );
-        Assert.Equal(["e2e-ios-1"], worker.Sessions);
+        Assert.Equal([Harness.SessionFor("ios", 1)], worker.Sessions);
     }
 
     [Fact]
@@ -373,8 +597,8 @@ public sealed class LifecycleTests
                 ["name"] = "B",
                 ["booted"] = true,
             },
-            Claimed("C", "e2e-ios-1", "/project"),
-            Claimed("D", "e2e-ios-2", "/project")
+            Claimed("C", Harness.SessionFor("ios", 1), "/project"),
+            Claimed("D", Harness.SessionFor("ios", 2), "/project")
         ));
         var lines = new List<string>();
         var result = await h.Engine.PrepareAsync(
@@ -389,7 +613,7 @@ public sealed class LifecycleTests
         JsonAssert.Args("""{"platform":"ios","udid":"B"}""", boots[0].Args);
         JsonAssert.Args("""{"platform":"ios","udid":"C"}""", boots[1].Args);
         Assert.Equal(
-            "4 booted ios device(s), skipping 2 held by another agent-device session (A by session \"t3-holder\", D by session \"e2e-ios-2\"); driving 2: B, C",
+            $"4 booted ios device(s), skipping 2 held by another agent-device session (A by session \"t3-holder\", D by session \"{Harness.SessionFor("ios", 2)}\"); driving 2: B, C",
             lines[0]
         );
 
@@ -424,34 +648,6 @@ public sealed class LifecycleTests
         ];
 
     [Fact]
-    public async Task Names_a_launch_hosts_session_after_its_host_id_so_it_leaves_the_device_a_worker_of_the_same_target_holds_and_keeps_the_one_it_holds_itself()
-    {
-        var h = Harness.Create();
-        h.Fake.Respond(DeviceMethods.DevicesList, _ => new JsonArray(
-            Claimed("A", "e2e-ios-0", "/project"),
-            Claimed("B", "e2e-ios-abc123-0", "/project")
-        ));
-        var info = h.PrepareInfo(1, targetName: "ios", hostId: "abc123");
-        var prepared = await h.Engine.PrepareAsync(info, CancellationToken.None);
-        Assert.Equal(1, prepared.Workers);
-        var boots = h.Fake.Calls.Where(call => call.Method == "devices.boot").ToList();
-        JsonAssert.Args("""{"platform":"ios","udid":"B"}""", Assert.Single(boots).Args);
-
-        // The worker's init resumes the session prepare warmed, not the target's plain one.
-        await h.Boot("ios", 0, Harness.WorkerEnv(prepared), hostId: "abc123");
-        Assert.Equal(["e2e-ios-abc123-0"], h.Sessions.Distinct());
-
-        // The `session` option names the session whole, as it documents.
-        var optioned = Harness.Create(options => options with { Session = "mine" });
-        optioned.Fake.Respond(DeviceMethods.DevicesList, _ => Booted());
-        await optioned.Engine.PrepareAsync(
-            optioned.PrepareInfo(1, targetName: "ios", hostId: "abc123"),
-            CancellationToken.None
-        );
-        Assert.Equal(["mine-0"], optioned.Sessions.Distinct());
-    }
-
-    [Fact]
     public async Task Hands_a_launch_hosts_bindings_to_its_worker_under_a_variable_of_its_own_so_a_host_inside_a_run_never_reads_the_runs()
     {
         var h = Harness.Create();
@@ -481,58 +677,6 @@ public sealed class LifecycleTests
         var env = inherited.Concat(handed).ToDictionary(pair => pair.Key, pair => (string?)pair.Value);
         await worker.Boot("ios", 0, env, hostId: "abc123");
         JsonAssert.Args("""{"platform":"ios","udid":"B"}""", worker.Fake.LastArgs("devices.boot"));
-    }
-
-    [Fact]
-    public async Task Fails_a_launch_hosts_finish_when_its_session_will_not_close_since_no_later_host_shares_the_name_to_take_the_device_back()
-    {
-        Harness Refusing(
-            Func<MobileOptions, MobileOptions>? configure = null,
-            string code = "COMMAND_FAILED",
-            string message = "daemon refused"
-        )
-        {
-            var h = Harness.Create(configure);
-            h.Fake.Respond(DeviceMethods.DevicesList, _ => Booted());
-            h.Fake.Respond(DeviceMethods.SessionsClose, _ => throw new AgentDeviceError(code, message));
-            return h;
-        }
-
-        var host = Refusing();
-        await host.Engine.PrepareAsync(
-            host.PrepareInfo(1, targetName: "ios", hostId: "abc123"),
-            CancellationToken.None
-        );
-        var failure = await Assert.ThrowsAsync<EngineException>(() =>
-            host.Engine.FinishAsync(Harness.FinishInfo(targetName: "ios", hostId: "abc123"), CancellationToken.None)
-        );
-        Assert.Equal(EngineErrorCodes.EngineFailure, failure.Code);
-        Assert.Matches(
-            @"session ""e2e-ios-abc123-0"" \(daemon refused\) did not close, so its device stays held",
-            failure.Message
-        );
-
-        // A session its worker already closed is closed.
-        var gone = Refusing(code: "SESSION_NOT_FOUND", message: "no such session");
-        await gone.Engine.PrepareAsync(
-            gone.PrepareInfo(1, targetName: "ios", hostId: "abc123"),
-            CancellationToken.None
-        );
-        await gone.Engine.FinishAsync(Harness.FinishInfo(targetName: "ios", hostId: "abc123"), CancellationToken.None);
-
-        // A run's worker and a `session` option keep their names, so the next one takes the device back.
-        var worker = Refusing();
-        await worker.Engine.PrepareAsync(worker.PrepareInfo(1, targetName: "ios"), CancellationToken.None);
-        await worker.Engine.FinishAsync(Harness.FinishInfo(targetName: "ios"), CancellationToken.None);
-        var optioned = Refusing(options => options with { Session = "mine" });
-        await optioned.Engine.PrepareAsync(
-            optioned.PrepareInfo(1, targetName: "ios", hostId: "abc123"),
-            CancellationToken.None
-        );
-        await optioned.Engine.FinishAsync(
-            Harness.FinishInfo(targetName: "ios", hostId: "abc123"),
-            CancellationToken.None
-        );
     }
 
     [Fact]

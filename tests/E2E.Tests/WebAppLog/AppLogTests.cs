@@ -119,11 +119,18 @@ public sealed partial class AppLogTests
             == new AppLogEntry(
                 AppLogSource.Network,
                 AppLogLevel.Error,
-                $"GET {url}/api/todos 500 Internal Server Error"
+                $"GET {url}/api/todos 500 Internal Server Error",
+                new AppLogRequest("GET", $"{url}/api/todos", 500)
             )
         );
         Assert.Contains(logged, entry =>
-            entry == new AppLogEntry(AppLogSource.Network, AppLogLevel.Warning, $"GET {url}/api/missing 404 Not Found")
+            entry
+            == new AppLogEntry(
+                AppLogSource.Network,
+                AppLogLevel.Warning,
+                $"GET {url}/api/missing 404 Not Found",
+                new AppLogRequest("GET", $"{url}/api/missing", 404)
+            )
         );
         Assert.Contains(logged, entry =>
             entry is { Source: AppLogSource.Error, Level: AppLogLevel.Error }

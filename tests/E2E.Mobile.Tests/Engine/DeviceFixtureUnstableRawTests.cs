@@ -34,7 +34,7 @@ public sealed class DeviceFixtureUnstableRawTests
 
         var raw = device.UnstableRaw;
         Assert.Equal(MobilePlatform.Ios, raw.Platform);
-        Assert.Equal("e2e-ios-simulator-0", raw.Session);
+        Assert.Equal(Harness.SessionFor("ios-simulator", 0), raw.Session);
         Assert.Equal(BootedId, raw.DeviceId);
         Assert.Equal("iPhone 17 Pro", raw.DeviceName);
         Assert.Equal(new DeviceSelection(MobilePlatform.Ios, "iPhone 17 Pro"), raw.Selection);
@@ -57,7 +57,7 @@ public sealed class DeviceFixtureUnstableRawTests
         var session = await OpenAttempt(h);
 
         var raw = session.Device.UnstableRaw;
-        Assert.Equal("host-0", raw.Session);
+        Assert.Equal(Harness.SessionFor("ios-simulator", 0, prefix: "host"), raw.Session);
         Assert.Equal(new DeviceSelection(MobilePlatform.Ios, Udid: BootedId), raw.Selection);
     }
 

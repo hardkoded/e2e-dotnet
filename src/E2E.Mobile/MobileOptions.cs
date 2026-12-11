@@ -106,6 +106,12 @@ public sealed record MobileApp
     /// Upstream's <c>LaunchPermissions</c> <c>'all'</c>.
     /// </summary>
     public bool AllPermissions { get; init; }
+
+    /// <summary>
+    /// The link base a path <c>navigate</c> opens joins: <c>app.open("/orders/42")</c> opens <c>shopapp://orders/42</c> under <c>shopapp://</c>. Upstream's
+    /// <c>MobileApp.linkBase</c>.
+    /// </summary>
+    public string? LinkBase { get; init; }
 }
 
 /// <summary>
@@ -133,9 +139,10 @@ public sealed record MobileOptions
     public IDeviceProvider? Provider { get; init; }
 
     /// <summary>
-    /// agent-device session name, before the worker slot: slot <c>n</c> drives its device under
-    /// <c>&lt;session&gt;-&lt;n&gt;</c>, <c>e2e-&lt;target name&gt;-&lt;n&gt;</c> by default. Without this option a <c>Launch.LaunchAsync</c> host
-    /// drives <c>e2e-&lt;target name&gt;-&lt;host token&gt;-&lt;n&gt;</c>, a session of its own.
+    /// agent-device session name prefix: worker <c>n</c> drives its device under
+    /// <c>&lt;session&gt;-h&lt;host&gt;-p&lt;pid&gt;-&lt;run id&gt;-t&lt;target hash&gt;-&lt;n&gt;</c> (<c>e2e-</c> by default), and a second context
+    /// beside it under the worker's session with <c>-ctx-&lt;id&gt;</c> added, owned by the worker's own pid. Every run and nested
+    /// <c>Launch.LaunchAsync</c> has its own run id, and a later run on the same machine closes sessions left by a killed pid.
     /// </summary>
     public string? Session { get; init; }
 

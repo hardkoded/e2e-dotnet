@@ -181,6 +181,23 @@ public sealed class E2ESession : IAsyncDisposable
     }
 
     /// <summary>What the app logged this attempt, each line under the step it happened in.</summary>
+    // Before the session's scope exists, what the engine registered while it started (a basic-auth password) redacts too.
+    private static string RedactWithStartupLedger(List<(string Name, string Value)> ledger, string text)
+    {
+        // The engine adds to the list while it starts; a copy taken as it grows is taken again.
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                return Redactor.For([.. ledger]).Redact(OpenSession.Redact(text));
+            }
+            catch (InvalidOperationException) when (attempt < 5)
+            {
+                Thread.Yield();
+            }
+        }
+    }
+
     internal IReadOnlyList<AppLogRecord> AppLog => _scope.Steps.AppLog();
 
     /// <summary>What the engine said the attempt runs on, redacted and bounded; null when it said nothing.</summary>
@@ -407,11 +424,30 @@ public sealed class E2ESession : IAsyncDisposable
         );
         var environment = new EnvironmentFacts();
         var appLog = new AppLogRoute();
+        // The values the engine registers while it starts, before the attempt's scope exists to take them.
+        var ledger = new List<(string Name, string Value)>();
+        // What a program hears of the app: redacted by the session's ledger once it exists, and by the process's before.
+        var hearing = new AttemptScope?[1];
+        if (options.OnEvent is { } hear)
+        {
+            appLog.Heard = appEvent =>
+            {
+                if (HeardEvents.Of(appEvent) is { } heard)
+                {
+                    hear(
+                        HeardEvents.Redacted(heard, text =>
+                            Volatile.Read(ref hearing[0]) is { } own
+                                ? own.Redactor.Redact(OpenSession.Redact(text))
+                                : RedactWithStartupLedger(ledger, text)
+                        )
+                    );
+                }
+            };
+        }
+
         var targetName = string.IsNullOrWhiteSpace(options.TargetName) ? options.EnginePlatform : options.TargetName;
         var events = SessionEvents.For(options, targetName);
 
-        // The values the engine registers while it starts, before the attempt's scope exists to take them.
-        var ledger = new List<(string Name, string Value)>();
         // The worker-scoped instance the caller holds (upstream's one EngineSessions per worker) is used when given, so the attempt's
         // launch, settle and close run on the worker's instance; otherwise a fresh one is built for the attempt.
         var engineSessions = workerEngineSessions
@@ -616,6 +652,8 @@ public sealed class E2ESession : IAsyncDisposable
             // Seeded with the static values of the run's config, as upstream's sessionLedger is; what it carries into a saved state leaves them out.
             Secrecy.SessionLedger(scope, options.Config?.AllSecrets ?? []);
             Secrecy.AdoptSecrets(scope, ledger);
+            // Published once the session's ledger holds what the engine registered while it started.
+            Volatile.Write(ref hearing[0], scope);
 
             // A screen is read once, when its step ends, redacted with what the attempt knows by then.
             screens.Route(screen =>
@@ -656,8 +694,7 @@ public sealed class E2ESession : IAsyncDisposable
                 () => budget.Token,
                 scope.Steps,
                 (options.EngineCapabilities & EngineCapabilities.PinnedApp) != 0,
-                scope.TargetName,
-                options.LinkBase
+                scope.TargetName
             )
             {
                 ArtifactsDir = attemptDir,
@@ -2617,6 +2654,12 @@ public sealed class E2ESessionOptions
     /// <summary>Takes a progress line an engine hook logs while the session opens. Upstream's <c>events.onNotice</c>.</summary>
     internal Action<string>? OnNotice { get; init; }
 
+    /// <summary>
+    /// A program's own ear on the session (<c>launch({ onEvent })</c>): what the app did on its own, besides the session's own routes, redacted with
+    /// the session's secrets. What it throws is ignored. Upstream's <c>onEvent</c> of <c>HandleSessionOptions</c>.
+    /// </summary>
+    internal Action<SessionEvent>? OnEvent { get; init; }
+
     /// <summary>Takes each progress of the session's steps with the record it is of, for a session whose steps a test's recorder mirrors (<see cref="GuestSteps"/>). Upstream's <c>mirror</c> of <c>StandaloneSessionOptions</c>.</summary>
     internal Action<StepProgress, StepRecord>? Mirror { get; init; }
 
@@ -2719,9 +2762,6 @@ public sealed class E2ESessionOptions
 
     /// <summary>The target's <c>app.bundleId</c>, handed to the engine as <see cref="EngineStartOptions.BundleId"/>.</summary>
     public string? BundleId { get; init; }
-
-    /// <summary>The target's <c>app.linkBase</c>, which <c>App.OpenAsync(path)</c> joins a path to on a device. It applies only to a pinned app with no <see cref="BaseUrl"/>; with a base URL a path resolves against that URL.</summary>
-    public string? LinkBase { get; init; }
 
     /// <summary>The target's <c>app.appPath</c>, handed to the engine as <see cref="EngineStartOptions.AppPath"/>.</summary>
     public string? AppPath { get; init; }

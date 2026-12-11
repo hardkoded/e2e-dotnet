@@ -86,10 +86,9 @@ public bool? Attach { get; init; }
 ```
 
 
-For an `e2e mcp` session only: `app.open()` attaches to the copy of the app the user already runs, with the user's documents and
+On macOS only, in a session or a test run: `app.open()` attaches to the copy of the app the user already runs, with the user's documents and
 accounts, and the end of the session leaves it open. When no copy runs, the engine launches one as usual and quits it at the end. A test
-run (`e2e run`, `OpenHost`, `open_session {test}`) refuses this option: a test must start from a copy the engine launched.
-Off by default.
+that attaches reads and changes the user's own copy and its data, so keep it out of CI. Off by default.
 
 **Value:** [bool?](https://learn.microsoft.com/dotnet/api/system.boolean)
 

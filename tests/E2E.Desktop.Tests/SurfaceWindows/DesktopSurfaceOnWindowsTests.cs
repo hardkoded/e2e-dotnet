@@ -26,26 +26,21 @@ public sealed class DesktopSurfaceOnWindowsTests : SurfaceTestBase
         ["E2E_PROBE_SECRET"] = "hunter2",
     };
 
-    private static LaunchOptions OnWindows(
-        string? projectRoot = null,
-        DesktopOptions? options = null,
-        bool liveSession = false
-    ) =>
+    private static LaunchOptions OnWindows(string? projectRoot = null, DesktopOptions? options = null) =>
         new()
         {
             Platform = "windows",
             Env = WindowsEnv,
             ProjectRoot = projectRoot,
             Options = options,
-            LiveSession = liveSession,
         };
 
     [Fact]
-    public async Task Refuses_desktop_attach_even_in_an_e2e_mcp_session_before_it_touches_anything()
+    public async Task Refuses_desktop_attach_before_it_touches_anything()
     {
         var fake = NewFake();
         var thrown = await Assert.ThrowsAsync<ConfigurationException>(() =>
-            Initialized(fake, OnWindows(options: new DesktopOptions { Attach = true }, liveSession: true))
+            Initialized(fake, OnWindows(options: new DesktopOptions { Attach = true }))
         );
         Assert.Equal("INVALID_CONFIG", thrown.Code);
         Assert.Matches("attaches on macOS only; on Windows the session launches its own copy", thrown.Message);
