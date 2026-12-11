@@ -9,6 +9,7 @@ namespace E2E.Electron.Tests.Settle;
 /// <summary>Ported from <c>describe('app.restart() and app.clearState() in their time')</c> in upstream's <c>packages/electron/tests/unit/settle.test.ts</c>.</summary>
 public sealed class AppRestartAndAppClearStateInTheirTimeTests : IDisposable
 {
+    private AppProcess? _app;
     private readonly string _data = Directory.CreateTempSubdirectory("e2e-electron-budget-").FullName;
 
     public void Dispose() => Directory.Delete(_data, true);
@@ -51,12 +52,55 @@ public sealed class AppRestartAndAppClearStateInTheirTimeTests : IDisposable
         Assert.True(budget.Deadline.Remaining(budget.Clock.GetUtcNow()) < TimeSpan.FromMilliseconds(850));
     }
 
+    [Fact]
+    public async Task Leaves_the_app_data_of_a_disposed_handle_deleted()
+    {
+        var (surface, _, _, file) = SurfaceWith(0);
+        var directory = surface.DataDirectory();
+        await surface.DisposeAsync(new EngineDisposeContext { CleanupTimeout = TimeSpan.FromSeconds(5) });
+        var error = await Assert.ThrowsAsync<EngineException>(() => surface.ResetAsync(SettleSupport.Operation(1000)));
+        Assert.Equal(EngineErrorCodes.InvalidState, error.Code);
+        Assert.False(Directory.Exists(directory));
+        Assert.False(File.Exists(file));
+    }
+
+    [Fact]
+    public async Task Leaves_the_app_data_deleted_when_clearState_waited_behind_the_disposes_quit()
+    {
+        var (surface, _, _, _) = SurfaceWith(0);
+        var directory = surface.DataDirectory();
+        var app = _app!;
+        var quitHeld = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var quitStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var first = true;
+        app.QuitOverride = async (_, _) =>
+        {
+            if (first)
+            {
+                first = false;
+                quitStarted.SetResult();
+                await quitHeld.Task;
+            }
+        };
+        var disposing = surface.DisposeAsync(new EngineDisposeContext { CleanupTimeout = TimeSpan.FromSeconds(5) });
+        await quitStarted.Task;
+        var resetting = surface.ResetAsync(SettleSupport.Operation(1000));
+        await Task.Delay(50);
+        Assert.False(resetting.IsCompleted);
+        quitHeld.SetResult();
+        var error = await Assert.ThrowsAsync<EngineException>(() => resetting);
+        Assert.Equal(EngineErrorCodes.InvalidState, error.Code);
+        await disposing;
+        Assert.False(Directory.Exists(directory));
+    }
+
     /// <summary>A surface mid-attempt whose app quits in <paramref name="quitMs"/> and launches at once, recording the budget each launch got.</summary>
     private (ElectronSurface Surface, Func<int> Quits, List<E2E.Electron.Budget> Budgets, string File) SurfaceWith(
         int quitMs
     )
     {
         var (surface, _) = SettleSupport.NewSurface(out var app);
+        _app = app;
         var userDataDir = Directory
             .CreateDirectory(Path.Combine(_data, "attempt-" + Guid.NewGuid().ToString("N")))
             .FullName;
