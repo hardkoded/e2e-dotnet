@@ -3,7 +3,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using E2E.Engine;
-using E2E.Engine.Protocol;
 using E2E.Internal;
 
 namespace E2E;
@@ -330,10 +329,8 @@ public abstract class E2EFixture
         var baseUrl = BaseUrl;
         var configuredUrl = baseUrl;
         var declared = DeclaredTarget;
-        // A target that declares an engine handle runs it as it is, served over the protocol (upstream's target.engine is always a handle).
-        var handle = declared.EngineHandle is { } declaredHandle
-            ? ProtocolClient.ProtocolEngine(declaredHandle)
-            : CreateEngineHandle();
+        // A target that declares an engine handle runs it as it is (upstream's target.engine is always a handle).
+        var handle = declared.EngineHandle ?? CreateEngineHandle();
 
         // Services start before the app commands, so the app boots with them ready, and the test reads their values.
         // A test a host runs (open_session {test}) takes the services the host holds, as upstream's test runs with the host's; it starts none of its own.

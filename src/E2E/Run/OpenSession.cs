@@ -3,7 +3,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using E2E.Engine;
-using E2E.Engine.Protocol;
 using E2E.Internal;
 
 namespace E2E;
@@ -143,7 +142,7 @@ public sealed class E2EHost : IAsyncDisposable
             // .NET process runs hosts side by side. A test's own launch host shares its secrets (Launch.LaunchAsync).
             OpenSession.SeedProcess(config.AllSecrets);
             var declared = SelectTarget.Select(config.Targets, options.Target, "pass `Target` to E2EHost.OpenAsync");
-            // A target that declares an engine handle runs it as it is, served over the protocol (upstream's target.engine is always a handle).
+            // A target that declares an engine handle runs it as it is (upstream's target.engine is always a handle).
             if (options.EngineFactory is not null && declared.EngineHandle is not null)
             {
                 throw new ConfigurationException(
@@ -152,9 +151,7 @@ public sealed class E2EHost : IAsyncDisposable
                 );
             }
 
-            var handle = declared.EngineHandle is { } declaredHandle
-                ? ProtocolClient.ProtocolEngine(declaredHandle)
-                : null;
+            var handle = declared.EngineHandle;
             var engine = handle is null
                 ? options.EngineFactory?.Invoke(declared)
                     ?? TargetEngines.Create(declared, options.Headed ? false : null, null)
