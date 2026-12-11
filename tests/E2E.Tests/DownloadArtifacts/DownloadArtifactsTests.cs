@@ -22,16 +22,7 @@ public sealed class DownloadArtifactsTests : IDisposable
     {
         foreach (var directory in _scratch)
         {
-            try
-            {
-                System.IO.Directory.Delete(directory, recursive: true);
-            }
-#pragma warning disable CA1031 // Cleanup must run for every directory.
-            catch (Exception)
-#pragma warning restore CA1031
-            {
-                // A later test's scratch is cleaned with the temp folder.
-            }
+            System.IO.Directory.Delete(directory, recursive: true);
         }
     }
 
