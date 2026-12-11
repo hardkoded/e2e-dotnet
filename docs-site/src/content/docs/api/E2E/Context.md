@@ -61,6 +61,22 @@ App lifecycle of this context.
 
 **Value:** [App](/api/E2E/App/)
 
+<a id="E2E_Context_Metadata_"></a>
+<a id="E2E_Context_Metadata"></a>
+
+### Metadata
+
+
+```csharp
+public virtual object? Metadata { get; }
+```
+
+
+Facts about what the context runs on, none of them the platform: a [WebMetadata](/api/E2E/WebMetadata/) on the web. &lt;a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null"&gt;null&lt;/a&gt; where the
+context's type declares none. Upstream's `context.metadata`.
+
+**Value:** [object](https://learn.microsoft.com/dotnet/api/system.object)
+
 <a id="E2E_Context_Name_"></a>
 <a id="E2E_Context_Name"></a>
 
@@ -73,6 +89,22 @@ public string Name { get; }
 
 
 `default` for the test's own context.
+
+**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
+
+<a id="E2E_Context_Platform_"></a>
+<a id="E2E_Context_Platform"></a>
+
+### Platform
+
+
+```csharp
+public string Platform { get; }
+```
+
+
+The platform of the target the context runs on: `web`, `ios`, `android`, `electron`, `macos`, `windows`. Upstream's
+`context.platform`. Upstream's types narrow `context` by it; C# narrows by type, a [WebContext](/api/E2E/WebContext/) on `web`.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 

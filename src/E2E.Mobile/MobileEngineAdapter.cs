@@ -243,6 +243,7 @@ public sealed partial class MobileEngineAdapter
                     StringComparer.Ordinal
                 ),
                 AllPermissions = app.AllPermissions,
+                LinkBase = app.LinkBase,
             },
             app.Url,
             info.TargetName,
@@ -282,6 +283,7 @@ public sealed partial class MobileEngineAdapter
             );
         }
 
+        DeviceLinks.CheckLinkBase(app.LinkBase, $"{where} app.linkBase");
         DeviceLaunchArguments.AssertLaunchArgumentsFor(
             platform,
             $"{where} app.launchArguments",

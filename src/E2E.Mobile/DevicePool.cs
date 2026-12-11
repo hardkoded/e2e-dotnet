@@ -277,6 +277,21 @@ public sealed partial class DevicePool
         return [.. (bindings ?? []).Select(DeviceBindings.DeviceKey).OfType<string>()];
     }
 
+    /// <summary>Whether a <c>prepare</c> bound this target's devices, in this process or another. A worker without one is upstream's worker without <c>worker</c> data.</summary>
+    internal bool IsPrepared(SessionOwner owner, IReadOnlyDictionary<string, string?> env)
+    {
+        lock (_bound)
+        {
+            if (_bound.ContainsKey(owner.TargetName))
+            {
+                return true;
+            }
+        }
+
+        return DeviceBindings.Decode(env.GetValueOrDefault(DeviceBindings.Variable(owner.TargetName, owner.HostId)))
+            is not null;
+    }
+
     /// <summary>What this process's prepare bound for the target, else what prepare left in the environment, else the source's fallback.</summary>
     private IReadOnlyList<SlotBinding>? BindingsOf(SessionOwner owner, IReadOnlyDictionary<string, string?> env)
     {

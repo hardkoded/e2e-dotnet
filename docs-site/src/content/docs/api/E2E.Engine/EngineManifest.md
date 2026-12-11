@@ -87,3 +87,46 @@ True when `value` is an engine handle built by [DefineEngine(EngineSpec)](#E2E_E
 | `value` | [object](https://learn.microsoft.com/dotnet/api/system.object) |  |
 
 **Returns:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
+
+<a id="E2E_Engine_EngineManifest_StartAsync_"></a>
+<a id="E2E_Engine_EngineManifest_StartAsync__1_E2E_Engine_Engine___0__E2E_Engine_EngineStartOptions___0__"></a>
+
+### `StartAsync<TWorkerData>(Engine<TWorkerData>, EngineStartOptions<TWorkerData>)`
+
+
+```csharp
+public static Task<EngineWorker> StartAsync<TWorkerData>(Engine<TWorkerData> engine, EngineStartOptions<TWorkerData> options)
+```
+
+
+Starts one worker of `engine`: its `Start`, or the empty worker when it declares none.
+
+**Type parameters**
+
+| Name | Description |
+| --- | --- |
+| `TWorkerData` |  |
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `engine` | `Engine&lt;TWorkerData&gt;` |  |
+| `options` | `EngineStartOptions&lt;TWorkerData&gt;` |  |
+
+**Returns:** [Task&lt;EngineWorker&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+
+<a id="E2E_Engine_EngineManifest_StartEmpty_"></a>
+<a id="E2E_Engine_EngineManifest_StartEmpty"></a>
+
+### StartEmpty()
+
+
+```csharp
+public static EngineWorker StartEmpty()
+```
+
+
+The worker of an engine without `Start`: its handles declare nothing beside `Dispose`. Upstream's `startEmpty`.
+
+**Returns:** [EngineWorker](/api/E2E.Engine/EngineWorker/)
