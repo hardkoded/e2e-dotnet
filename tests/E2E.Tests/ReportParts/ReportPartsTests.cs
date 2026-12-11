@@ -43,8 +43,7 @@ public sealed class ReportPartsTests
                 State = capabilities.HasFlag(EngineCapabilities.State)
                     ? new EngineStateSpec
                     {
-                        Capture = context =>
-                            Task.FromResult(new EngineState("fake", 1, new System.Text.Json.Nodes.JsonObject())),
+                        Capture = context => Task.FromResult(new EngineStorageData([])),
                         Restore = (state, context) => Task.CompletedTask,
                     }
                     : null,

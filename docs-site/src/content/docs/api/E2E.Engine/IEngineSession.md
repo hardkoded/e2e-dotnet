@@ -185,7 +185,7 @@ Engines that declare [History](/api/E2E.Engine/EngineCapabilities/#E2E_Engine_En
 
 
 ```csharp
-Task<EngineState> CaptureStateAsync(OperationContext context, CancellationToken cancellationToken)
+Task<EngineStorageData> CaptureStateAsync(OperationContext context, CancellationToken cancellationToken)
 ```
 
 
@@ -198,7 +198,7 @@ Task<EngineState> CaptureStateAsync(OperationContext context, CancellationToken 
 | `context` | [OperationContext](/api/E2E.Engine/OperationContext/) |  |
 | `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
 
-**Returns:** [Task&lt;EngineState&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+**Returns:** [Task&lt;EngineStorageData&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
 
 <a id="E2E_Engine_IEngineSession_CaptureStateAsync_System_Threading_CancellationToken_"></a>
 
@@ -206,13 +206,13 @@ Task<EngineState> CaptureStateAsync(OperationContext context, CancellationToken 
 
 
 ```csharp
-Task<EngineState> CaptureStateAsync(CancellationToken cancellationToken)
+Task<EngineStorageData> CaptureStateAsync(CancellationToken cancellationToken)
 ```
 
 
-Captures the app's state (cookies and storage) as a payload another session can restore. The payload's `Data` is a mutable
-`JsonNode`, so a caller must not change it between capture and restore. Upstream's optional
-`captureState`; a session that keeps none fails with `UNSUPPORTED_CAPABILITY`, as upstream's `session.save()` does.
+Captures the app's state (cookies and storage) as a payload another session can restore: upstream's optional `captureState`
+over an [EngineStorageData](/api/E2E/EngineStorageData/) (the port's Blob equivalent is a [byte](https://learn.microsoft.com/dotnet/api/system.byte) array). A session that keeps none
+fails with `UNSUPPORTED_CAPABILITY`, as upstream's `session.save()` does.
 
 **Parameters**
 
@@ -220,7 +220,7 @@ Captures the app's state (cookies and storage) as a payload another session can 
 | --- | --- | --- |
 | `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
 
-**Returns:** [Task&lt;EngineState&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+**Returns:** [Task&lt;EngineStorageData&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
 
 <a id="E2E_Engine_IEngineSession_ClearStateAsync_"></a>
 <a id="E2E_Engine_IEngineSession_ClearStateAsync_E2E_Engine_OperationContext_System_Threading_CancellationToken_"></a>
@@ -865,13 +865,13 @@ Closes the current document and opens a blank one, keeping cookies and storage.
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
 <a id="E2E_Engine_IEngineSession_RestoreStateAsync_"></a>
-<a id="E2E_Engine_IEngineSession_RestoreStateAsync_E2E_EngineState_E2E_Engine_OperationContext_System_Threading_CancellationToken_"></a>
+<a id="E2E_Engine_IEngineSession_RestoreStateAsync_E2E_EngineStorageData_E2E_Engine_OperationContext_System_Threading_CancellationToken_"></a>
 
-### RestoreStateAsync(EngineState, OperationContext, CancellationToken)
+### RestoreStateAsync(EngineStorageData, OperationContext, CancellationToken)
 
 
 ```csharp
-Task RestoreStateAsync(EngineState state, OperationContext context, CancellationToken cancellationToken)
+Task RestoreStateAsync(EngineStorageData state, OperationContext context, CancellationToken cancellationToken)
 ```
 
 
@@ -881,19 +881,19 @@ Task RestoreStateAsync(EngineState state, OperationContext context, Cancellation
 
 | Name | Type | Description |
 | --- | --- | --- |
-| `state` | [EngineState](/api/E2E/EngineState/) |  |
+| `state` | [EngineStorageData](/api/E2E/EngineStorageData/) |  |
 | `context` | [OperationContext](/api/E2E.Engine/OperationContext/) |  |
 | `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
-<a id="E2E_Engine_IEngineSession_RestoreStateAsync_E2E_EngineState_System_Threading_CancellationToken_"></a>
+<a id="E2E_Engine_IEngineSession_RestoreStateAsync_E2E_EngineStorageData_System_Threading_CancellationToken_"></a>
 
-### RestoreStateAsync(EngineState, CancellationToken)
+### RestoreStateAsync(EngineStorageData, CancellationToken)
 
 
 ```csharp
-Task RestoreStateAsync(EngineState state, CancellationToken cancellationToken)
+Task RestoreStateAsync(EngineStorageData state, CancellationToken cancellationToken)
 ```
 
 
@@ -903,7 +903,7 @@ Replaces the app's current state with one [CaptureStateAsync(CancellationToken)]
 
 | Name | Type | Description |
 | --- | --- | --- |
-| `state` | [EngineState](/api/E2E/EngineState/) |  |
+| `state` | [EngineStorageData](/api/E2E/EngineStorageData/) |  |
 | `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)

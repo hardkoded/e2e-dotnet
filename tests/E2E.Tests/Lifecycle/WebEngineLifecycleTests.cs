@@ -2,6 +2,8 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Text;
+using System.Text.Json.Nodes;
 using E2E.Engine;
 using E2E.Internal;
 using Microsoft.Playwright;
@@ -80,7 +82,9 @@ public sealed class WebEngineLifecycleTests
         await session.OpenAsync(site.Url + "state?set=abc", CancellationToken.None);
         Assert.Equal("abc", await HeadingAsync(session));
         var state = await session.CaptureStateAsync(CancellationToken.None);
-        Assert.Equal("playwright-storage-state", state.Format);
+        var captured = JsonNode.Parse(Encoding.UTF8.GetString(state.Data))!.AsObject();
+        Assert.Equal("playwright-storage-state", (string?)captured["format"]);
+        Assert.Equal(1, (int?)captured["version"]);
 
         await session.ClearStateAsync(CancellationToken.None);
         await session.OpenAsync(site.Url + "state", CancellationToken.None);
@@ -100,7 +104,11 @@ public sealed class WebEngineLifecycleTests
 
         var invalid = await Assert.ThrowsAsync<EngineException>(() =>
             session.RestoreStateAsync(
-                new EngineState("playwright-storage-state", 1, System.Text.Json.Nodes.JsonValue.Create("/etc/passwd")),
+                new EngineStorageData(
+                    Encoding.UTF8.GetBytes(
+                        """{"format":"playwright-storage-state","version":1,"state":"/etc/passwd"}"""
+                    )
+                ),
                 CancellationToken.None
             )
         );

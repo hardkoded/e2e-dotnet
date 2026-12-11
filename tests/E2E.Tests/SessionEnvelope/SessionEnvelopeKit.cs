@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Text;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Time.Testing;
 
@@ -10,14 +11,7 @@ namespace E2E.Tests.SessionEnvelope;
 /// <summary>The helpers of <c>tests/unit/session-envelope.test.ts</c>: one identity, a temp-dir list the cases clean up, and <c>saveEnvelope</c>.</summary>
 public abstract class SessionEnvelopeKit : IDisposable
 {
-    internal static readonly SessionIdentity Identity = new(
-        "web",
-        "playwright",
-        "1.61.1",
-        1,
-        "web",
-        new string('a', 64)
-    );
+    internal static readonly SessionIdentity Identity = new("web", "playwright", "1.61.1", "web", new string('a', 64));
 
     protected const string SecretValue = "provider-minted-token-7391";
 
@@ -26,9 +20,14 @@ public abstract class SessionEnvelopeKit : IDisposable
 
     internal static IReadOnlyList<(string Name, string Value)> NoSecrets => [];
 
+    /// <summary>Engine storage holding <paramref name="json"/> as JSON, the way an engine's storage read might encode it (upstream's <c>encoded</c>).</summary>
+    internal static byte[] Encoded(string json) => Encoding.UTF8.GetBytes(json);
+
+    /// <summary>The JSON value storage holds (upstream's <c>decoded</c>).</summary>
+    internal static JsonNode? Decoded(byte[] data) => JsonNode.Parse(Encoding.UTF8.GetString(data));
+
     /// <summary>The state every case saves.</summary>
-    internal static EngineState Cookies() =>
-        new("playwright-state", 1, JsonNode.Parse("""{"cookies":[{"name":"sid","value":"abc"}]}"""));
+    internal static EngineStorageData Cookies() => new(Encoded("""{"cookies":[{"name":"sid","value":"abc"}]}"""));
 
     public void Dispose()
     {

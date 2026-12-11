@@ -254,7 +254,7 @@ internal sealed class FakeEngine
                     ? new EngineStateSpec
                     {
                         Capture = context =>
-                            Task.FromException<EngineState>(
+                            Task.FromException<EngineStorageData>(
                                 new EngineException(
                                     "UNSUPPORTED_CAPABILITY",
                                     "capturing a state is not supported by this engine."

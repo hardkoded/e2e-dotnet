@@ -3574,12 +3574,14 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             budget is null ? call : budget.WithinAsync(call);
 
         /// <summary>Upstream's <c>captureState</c>: the context's cookies, local storage, and IndexedDB, as a Playwright storage state.</summary>
-        public Task<EngineState> CaptureStateAsync(CancellationToken cancellationToken) =>
+        public Task<EngineStorageData> CaptureStateAsync(CancellationToken cancellationToken) =>
             CaptureStateAsync(OperationContext.Test, cancellationToken);
 
         /// <summary>Upstream's <c>state.capture</c> within <paramref name="context"/>'s timeout.</summary>
-        public Task<EngineState> CaptureStateAsync(OperationContext context, CancellationToken cancellationToken) =>
-            GuardAsync("state capture", cancellationToken, async () =>
+        public Task<EngineStorageData> CaptureStateAsync(
+            OperationContext context,
+            CancellationToken cancellationToken
+        ) => GuardAsync("state capture", cancellationToken, async () =>
             {
                 var budget = Budget("state capture", cancellationToken, context.Timeout);
                 try
@@ -3590,7 +3592,13 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                                 .StorageStateAsync(new BrowserContextStorageStateOptions { IndexedDB = true })
                         )
                         .ConfigureAwait(false);
-                    return new EngineState(StateFormat, 1, JsonNode.Parse(storageState));
+                    var envelope = new JsonObject
+                    {
+                        ["format"] = StateFormat,
+                        ["version"] = 1,
+                        ["state"] = JsonNode.Parse(storageState),
+                    };
+                    return new EngineStorageData(Encoding.UTF8.GetBytes(envelope.ToJsonString()));
                 }
                 catch (Exception ex) when (WebErrors.IsPlaywright(ex))
                 {
@@ -3599,37 +3607,61 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             });
 
         /// <summary>Upstream's <c>restoreState</c>: replaces the attempt's context with one seeded from the storage state.</summary>
-        public Task RestoreStateAsync(EngineState state, CancellationToken cancellationToken) =>
+        public Task RestoreStateAsync(EngineStorageData state, CancellationToken cancellationToken) =>
             RestoreStateAsync(state, OperationContext.Test, cancellationToken);
 
         /// <summary>Upstream's <c>state.restore</c> within <paramref name="context"/>'s timeout.</summary>
         public async Task RestoreStateAsync(
-            EngineState state,
+            EngineStorageData state,
             OperationContext context,
             CancellationToken cancellationToken
         )
         {
             ArgumentNullException.ThrowIfNull(state);
             cancellationToken.ThrowIfCancellationRequested();
-            if (state.Format != StateFormat || state.Version != 1)
+            JsonNode? envelope;
+            try
+            {
+                envelope = JsonNode.Parse(state.Data is null ? "" : Encoding.UTF8.GetString(state.Data));
+            }
+            catch (JsonException)
             {
                 throw new EngineException(
                     EngineErrorCodes.InvalidState,
-                    $"unsupported state format {state.Format}@{state.Version}",
+                    "the stored browser storage is not JSON",
                     retryable: false
                 );
             }
 
-            // A string here would be read by Playwright as a file path; a session envelope must never be able to point the browser at the filesystem.
+            // A missing key reads as upstream's `undefined`; a present JSON null is a null node, `null` to upstream.
+            var fields = envelope as JsonObject;
+            var formatText = DescribeField(fields, "format");
+            var version = fields is not null && fields.ContainsKey("version") ? fields["version"] : null;
             if (
-                state.Data is not JsonObject data
+                formatText != StateFormat
+                || version is not JsonValue versionValue
+                || !versionValue.TryGetValue<double>(out var versionNumber)
+                || versionNumber != 1
+            )
+            {
+                throw new EngineException(
+                    EngineErrorCodes.InvalidState,
+                    $"unsupported storage format {formatText}@{DescribeField(fields, "version")}",
+                    retryable: false
+                );
+            }
+
+            // A string here would be read by Playwright as a file path; stored storage must never point the browser at the filesystem.
+            if (
+                envelope is not JsonObject envelopeObject
+                || envelopeObject["state"] is not JsonObject data
                 || data["cookies"] is not JsonArray
                 || data["origins"] is not JsonArray
             )
             {
                 throw new EngineException(
                     EngineErrorCodes.InvalidState,
-                    "state data must be a storage-state object",
+                    "the stored storage is not a storage-state object",
                     retryable: false
                 );
             }
@@ -3652,6 +3684,34 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 throw WebErrors.Translate(ex, "state restore");
             }
         }
+
+        /// <summary>An envelope field as upstream's template prints it: a missing field is <c>undefined</c>, a JSON null <c>null</c>, a string itself, and any other value its JSON text.</summary>
+        private static string DescribeField(JsonObject? fields, string key)
+        {
+            if (fields is null || !fields.ContainsKey(key))
+            {
+                return "undefined";
+            }
+
+            return fields[key] switch
+            {
+                null => "null",
+                JsonValue value when value.TryGetValue<string>(out var text) => text,
+                JsonObject => "[object Object]",
+                JsonArray array => string.Join(",", array.Select(node => DescribeJsonValue(node))),
+                JsonNode node => node.ToJsonString(),
+            };
+        }
+
+        private static string DescribeJsonValue(JsonNode? node) =>
+            node switch
+            {
+                null => "null",
+                JsonValue value when value.TryGetValue<string>(out var text) => text,
+                JsonObject => "[object Object]",
+                JsonArray array => string.Join(",", array.Select(DescribeJsonValue)),
+                _ => node.ToJsonString(),
+            };
 
         /// <summary>The app's base URL (<see cref="EngineStartOptions.BaseUrl"/>), which a relative <c>goto</c> of the page members resolves against.</summary>
         public string? BaseUrl { get; set; }
