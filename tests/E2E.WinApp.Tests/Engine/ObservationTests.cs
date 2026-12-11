@@ -135,6 +135,21 @@ public sealed class ObservationTests
     }
 
     [Fact]
+    public async Task Observes_a_window_its_owner_already_nests_once()
+    {
+        await using var harness = new Harness();
+        var session = await harness.OpenAsync();
+        var pid = session.App!.ProcessId;
+        harness.Driver.Script(pid, 0x4000, "Dialog", RawElements.Window("Dialog"), new Rect(200, 100, 300, 200));
+        var main = harness.Driver.Windows[pid].First(window => window.Handle != 0x4000);
+        var owned = harness.Driver.Windows[pid].First(window => window.Handle == 0x4000);
+        harness.Driver.Windows[pid].Remove(owned);
+        harness.Driver.Windows[pid].Add(owned with { Owner = main.Handle });
+        var observation = await session.ObserveAsync(CancellationToken.None);
+        Assert.Single(observation.Roots[0].Children!);
+    }
+
+    [Fact]
     public async Task An_app_with_no_window_left_asks_for_an_open()
     {
         await using var harness = new Harness();
