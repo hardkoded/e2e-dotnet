@@ -66,15 +66,16 @@ public sealed class APressWithNoTargetNamesOnlyWhatItPressedTests
     }
 
     [Fact]
-    public async Task Claims_no_focused_field_when_a_key_sent_with_no_target_goes_through()
+    public async Task Partial_Claims_no_focused_field_when_a_key_sent_with_no_target_goes_through()
     {
         var results = await ResultsOfAsync(new { key = "Escape" }, new { key = "Tab", times = 2 });
         Assert.Matches("^Pressed Escape\\.", results[0]);
         Assert.Matches("^Pressed Tab 2 times\\.", results[1]);
+        Assert.All(results, text => Assert.DoesNotContain("focused field", text, StringComparison.Ordinal));
     }
 
     [Fact]
-    public async Task Claims_no_focused_field_for_a_key_sent_with_no_target_since_focus_may_sit_on_no_field_or_no_window()
+    public async Task Partial_Claims_no_focused_field_for_a_key_sent_with_no_target_since_focus_may_sit_on_no_field_or_no_window()
     {
         var results = await ResultsOfAsync(new { key = "NoSuchKeyAtAll" });
         var text = Assert.Single(results);

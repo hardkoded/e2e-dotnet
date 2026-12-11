@@ -234,7 +234,7 @@ public sealed class DesktopSurfaceLaunchingTests : SurfaceTestBase
     }
 
     [Fact]
-    public async Task Says_to_attach_when_LaunchServices_refused_a_second_copy_of_an_app_that_runs_already_such_as_Finder()
+    public async Task Partial_Says_to_attach_when_LaunchServices_refused_a_second_copy_of_an_app_that_runs_already_such_as_Finder()
     {
         var running = StandIn();
         var (surface, _) = await Initialized(

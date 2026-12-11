@@ -12,7 +12,7 @@ namespace E2E.Desktop.Tests.LaunchReport;
 public sealed class SecondCopyClauseTests : SurfaceTestBase
 {
     [Fact]
-    public void Names_the_copy_that_runs_and_says_to_attach_to_it_and_nothing_once_none_runs()
+    public void Partial_Names_the_copy_that_runs_and_says_to_attach_to_it_and_nothing_once_none_runs()
     {
         var (first, second) = (StandIn(), StandIn());
         Assert.Equal(
@@ -27,7 +27,7 @@ public sealed class SecondCopyClauseTests : SurfaceTestBase
     }
 
     [Fact]
-    public void Tells_a_target_with_launch_arguments_to_drop_them_since_attaching_gives_a_running_copy_none()
+    public void Partial_Tells_a_target_with_launch_arguments_to_drop_them_since_attaching_gives_a_running_copy_none()
     {
         var first = StandIn();
         Assert.Equal(
