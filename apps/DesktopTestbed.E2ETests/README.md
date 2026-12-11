@@ -9,7 +9,7 @@ The tests that drive [`apps/DesktopTestbed`](../DesktopTestbed) with `DesktopEng
 | `Physical` | `tests-physical/physical.e2e.ts` | Double-click, hover, and a tap at a point, with `PhysicalInput`. It moves your pointer. |
 | `TestsAgent/SignIn` | `tests-agent/sign-in.e2e.ts` | One `Agent.ActAsync` against the form. Needs a model login. |
 
-The SwiftUI `TaskBoard` suite (`tests-swiftui/taskboard.e2e.ts`) is in [`DesktopTestbed.SwiftUI.E2ETests`](../DesktopTestbed.SwiftUI.E2ETests), its own project because it has its own target.
+The SwiftUI `TaskBoard` suite (`tests-swiftui/taskboard.e2e.ts`) is in [`DesktopTestbed.SwiftUI.E2ETests`](../DesktopTestbed.SwiftUI.E2ETests), and the menu bar `FocusTimer` suite (`tests-menubar/focus-timer.e2e.ts`) in [`DesktopTestbed.MenuBar.E2ETests`](../DesktopTestbed.MenuBar.E2ETests), each its own project because it has its own target.
 
 All tests are in the `RealModel` and `MacOS` categories and are skipped off macOS. The Mac needs Accessibility permission for the process that starts the run, and Screen Recording for screenshots.
 

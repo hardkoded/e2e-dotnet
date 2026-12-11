@@ -253,3 +253,19 @@ public string? WindowId { get; init; }
 
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
+
+<a id="E2E_Desktop_ProjectedScreen_WindowRead_"></a>
+<a id="E2E_Desktop_ProjectedScreen_WindowRead"></a>
+
+### WindowRead
+
+
+```csharp
+public ProjectedScreen? WindowRead { get; init; }
+```
+
+
+The window as it was read, before the app's status items joined it: a screenshot is of the window alone, so only its own read says
+whether it can be masked. Upstream's `windowRead`.
+
+**Value:** [ProjectedScreen](./)

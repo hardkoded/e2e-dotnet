@@ -27,6 +27,12 @@ internal interface ILaunchedApp
     /// <summary>The screen of a read; throws the retryable <c>NODE_STALE</c> of one that found windows and could read none, and <c>LockedScreen</c> on a locked screen.</summary>
     ProjectedScreen? Readable(WindowsRead read);
 
+    /// <summary>
+    /// Whether the app shows in the Dock. One that does not, such as a menu bar app, may never open a window, so its status items alone are a
+    /// screen to open on. Upstream's <c>inDock</c>.
+    /// </summary>
+    bool InDock();
+
     /// <summary>Whether the launched process is gone, which the surface has then forgotten.</summary>
     Task<bool> ExitedAsync();
 
@@ -42,13 +48,18 @@ internal static class LaunchWait
     /// <summary>The cause of a read of an app that quit since it launched. Upstream's <c>QUIT</c>.</summary>
     public static readonly Exception Quit = new InvalidOperationException("the app quit");
 
+    /// <summary>The cause of a read that found no window and whose status items the app did not answer for. Upstream's <c>STATUS_ITEMS_UNREAD</c>.</summary>
+    public static readonly Exception StatusItemsUnread = new InvalidOperationException(
+        "the status items could not be read"
+    );
+
     /// <summary>
     /// Waits until the launched app's window can be read: a window exists soon after the launch, but its accessibility element can arrive a moment
     /// later, and an observation then would show the agent an empty screen. A window that stays unreadable for <c>LaunchReadyMs</c> fails the open:
     /// every later step would only time out on an empty screen. The last read gets as long as the slowest finished read, within the operation's
     /// budget, as in core's waits, so a read that runs out of time was slow, not one the wait ended mid-read. Any other failure of a read is
     /// reported as it is. An app in the background is never brought forward: one that opens no window there (a document-based app opens its first
-    /// one only when it comes forward) fails the open, and needs <c>physicalInput</c>. A copy the session attached to has no window to wait for: with none open it opens on an empty screen, as after a test closes its last one, and one it has must be readable as a launched app's must. Upstream's <c>windowReadable</c>.
+    /// one only when it comes forward) fails the open, and needs <c>physicalInput</c>. An app with no Dock icon is open once its status items can be read: it may never open a window. One with a Dock icon still waits for its window, which can come a moment after its status item. A copy the session attached to has no window to wait for: with none open it opens on an empty screen, as after a test closes its last one, and one it has must be readable as a launched app's must. Upstream's <c>windowReadable</c>.
     /// </summary>
     public static async Task WindowReadableAsync(
         DesktopOperation operation,
@@ -70,8 +81,11 @@ internal static class LaunchWait
         // No read runs past the operation's own deadline: the extra time a last read gets comes from the operation's budget, never beyond it.
         var reads = new ReadWindow(deadline, clock, new Deadline(startedAt + TimeSpan.FromMilliseconds(budgetMs)));
         var sawWindow = false;
+        // Whether a read found the app's status items and no window.
+        var sawStatusItems = false;
         // Whether a read finished and listed no window of the app: only that shows it opened none. A read that ran out of time saw nothing.
         var listedNone = false;
+        var itemsUnread = false;
         var timedOut = false;
         // Whether the read that ran out of time gave no answer, so the last one is a read before it.
         var cutOff = false;
@@ -86,7 +100,7 @@ internal static class LaunchWait
             }
 
             ProjectedScreen? screen = null;
-            // Whether this read finished and the app showed no window to read.
+            // Whether this read finished and the app showed no window to read: its status items alone are none.
             var noWindow = false;
             WindowsRead? current = null;
             try
@@ -96,7 +110,7 @@ internal static class LaunchWait
                 lastRead = current;
                 lastFailure = null;
                 screen = launched.Readable(current);
-                noWindow = screen is null;
+                noWindow = screen?.WindowId is null;
             }
             catch (EngineException cause)
             {
@@ -129,20 +143,48 @@ internal static class LaunchWait
                     throw;
                 }
 
-                if (stale)
+                // Status items the app did not answer for, with no window listed, are no window that cannot be read.
+                if (ReferenceEquals(cause.InnerException, StatusItemsUnread))
+                {
+                    itemsUnread = true;
+                }
+                else if (stale)
                 {
                     sawWindow = true;
                 }
             }
 
-            // A window whose root the app did not answer for is there but not readable yet, which is what this wait is for.
-            if (screen is not null && !screen.RootUnread)
+            // A read that finished says anew whether the status items went unread.
+            if (current is not null)
             {
-                return;
+                itemsUnread = false;
             }
 
-            if (screen is not null)
+            if (screen is not null && screen.WindowId is null)
             {
+                // A screen with no window is the app's status items alone: all there is to wait for in an app with no Dock icon.
+                // A read of them cut short may have left out every one: no screen to open on yet.
+                if (!launched.InDock() && screen.CutShort)
+                {
+                    itemsUnread = true;
+                }
+                else if (!launched.InDock())
+                {
+                    return;
+                }
+                else
+                {
+                    sawStatusItems = listedNone = true;
+                }
+            }
+            else if (screen is not null)
+            {
+                // A window whose root the app did not answer for is there but not readable yet, which is what this wait is for.
+                if (!screen.RootUnread)
+                {
+                    return;
+                }
+
                 sawWindow = true;
             }
             else if (current is not null)
@@ -187,21 +229,20 @@ internal static class LaunchWait
             throw DesktopWindows.LockedScreen(app);
         }
 
-        if (!sawWindow && listedNone && !launched.Foreground)
+        if (!sawWindow && itemsUnread && !sawStatusItems)
         {
             throw new EngineException(
                 EngineErrorCodes.EngineFailure,
-                $"{app} launched in the background and opened no window. Some apps, such as document-based ones, show a window only once they come forward; run with --headed for them, or set desktop({{ physicalInput: true }})",
+                $"{app} {opened} and listed no window, and did not answer for its status items in the menu bar within {LaunchReadyMs / 1000} s",
                 retryable: false
             );
         }
 
-        // In the foreground there is no background to blame: the app listed no window at all.
         if (!sawWindow && listedNone)
         {
             throw new EngineException(
                 EngineErrorCodes.EngineFailure,
-                $"{app} launched, but listed no window within {LaunchReadyMs / 1000} s: it may open none (a menu-bar app) or take longer to show its first window",
+                OpenedNoWindow(app, sawStatusItems, launched.InDock(), launched.Foreground),
                 retryable: false
             );
         }
@@ -211,5 +252,31 @@ internal static class LaunchWait
             $"{app} {opened}, but its window cannot be read through accessibility{(timedOut ? " (a read ran out of time)" : "")}: {LaunchReport.DescribeLastRead(lastRead, lastFailure, cutOff)}. The window may be off screen",
             retryable: false
         );
+    }
+
+    /// <summary>Why an app that launched and listed no window is not open, from what the wait saw of it. Upstream's <c>openedNoWindow</c>.</summary>
+    private static string OpenedNoWindow(string app, bool statusItems, bool inDock, bool foreground)
+    {
+        var within = $"within {LaunchReadyMs / 1000} s";
+        if (!inDock)
+        {
+            return $"{app} launched, but showed no window and no status item in the menu bar {within}";
+        }
+
+        // An app in the background is never brought forward, and some open their first window only there.
+        const string Forward =
+            "Some apps, such as document-based ones, show a window only once they come forward; run with --headed for them, or set desktop({ physicalInput: true })";
+        if (statusItems)
+        {
+            return $"{app} launched and shows a status item in the menu bar, but opened no window {within}. An app with a Dock icon is open once its window can be read; one with none (LSUIElement, or the accessory activation policy) is open on its status item alone{(foreground ? "" : $". {Forward}")}";
+        }
+
+        if (!foreground)
+        {
+            return $"{app} launched in the background and opened no window. {Forward}";
+        }
+
+        // In the foreground there is no background to blame: the app listed no window at all.
+        return $"{app} launched, but listed no window {within}: it may open none or take longer to show its first window";
     }
 }

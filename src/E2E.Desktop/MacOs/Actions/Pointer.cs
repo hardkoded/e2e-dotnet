@@ -214,7 +214,7 @@ internal static partial class Actions
     /// <summary>Physical pointer input at the element's center, once its window is forward and nothing covers it.</summary>
     internal static void Physical(Entry entry, PointerKind action)
     {
-        var window = Windows.Find(entry.Pid, entry.Window);
+        var window = WindowOf(entry, "the pointer");
         Go("pointer");
         Raise(entry.Pid, window);
         var (x, y) = Center(entry.Element);

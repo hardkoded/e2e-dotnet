@@ -505,10 +505,6 @@ internal static partial class Actions
             : AxResult<bool>.Ok(false);
     }
 
-    /// <summary>Waits a moment for a menu an action opened to show, so the next read finds it; an action that opens none waits it out and is still done.</summary>
-    private static void MenuShown(int pid, int before, Instant deadline) =>
-        Until(Instant.Min(deadline, Instant.After(s_menuShowWait)), () => Windows.OpenMenus(pid) > before);
-
     /// <summary>
     /// Waits within the action's budget for a control to be enabled, as an actionability wait does, and refuses it if it stays
     /// disabled: a disabled AppKit control may still offer AXPress and acknowledge it while ignoring it. A control with no enabled state
@@ -658,16 +654,34 @@ internal static partial class Actions
             return;
         }
 
+        var inStatusItems = entry.Home.IsStatusItems;
+        if (inStatusItems && axRole == "AXMenuBarItem")
+        {
+            ClickStatusItem(element, entry.Pid, deadline);
+            return;
+        }
+
         var names = ActionNames(element, "click");
         var action = new[] { "AXPress", "AXOpen", "AXConfirm" }.FirstOrDefault(name => names.Contains(name));
         if (action is not null)
         {
             // Only a press that opens a menu waits for it, so only it counts the open menus, a read of every window there is.
             int? before = axRole is "AXPopUpButton" or "AXMenuButton" ? Windows.OpenMenus(entry.Pid) : null;
+
+            // A press on an item of a status menu changes what is open: it closes the menu, or shows the item's submenu.
+            int? pickedFrom =
+                inStatusItems && axRole == "AXMenuItem" && Windows.OpenMenus(entry.Pid) is > 0 and var open
+                    ? open
+                    : null;
             Perform(element, action, "click");
             if (before is { } count)
             {
                 MenuShown(entry.Pid, count, deadline);
+            }
+
+            if (pickedFrom is { } opened)
+            {
+                MenuSettled(entry.Pid, opened, deadline);
             }
 
             return;

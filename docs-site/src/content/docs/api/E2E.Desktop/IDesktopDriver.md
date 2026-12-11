@@ -169,6 +169,28 @@ Drops the refs of a process that quit.
 | --- | --- | --- |
 | `pid` | [int](https://learn.microsoft.com/dotnet/api/system.int32) |  |
 
+<a id="E2E_Desktop_IDesktopDriver_InDock_"></a>
+<a id="E2E_Desktop_IDesktopDriver_InDock_System_Int32_"></a>
+
+### InDock(int)
+
+
+```csharp
+bool? InDock(int pid)
+```
+
+
+Whether the app shows in the Dock; null when no app runs as `pid`. An app that does not, such as a menu bar app, may
+run with no window at all. Upstream's `inDock`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `pid` | [int](https://learn.microsoft.com/dotnet/api/system.int32) |  |
+
+**Returns:** [bool?](https://learn.microsoft.com/dotnet/api/system.boolean)
+
 <a id="E2E_Desktop_IDesktopDriver_InputId_"></a>
 <a id="E2E_Desktop_IDesktopDriver_InputId"></a>
 
@@ -395,3 +417,25 @@ DriverStatus Status()
 
 
 **Returns:** [DriverStatus](/api/E2E.Desktop/DriverStatus/)
+
+<a id="E2E_Desktop_IDesktopDriver_StatusItemsAsync_"></a>
+<a id="E2E_Desktop_IDesktopDriver_StatusItemsAsync_E2E_Desktop_StatusItemsRequest_"></a>
+
+### StatusItemsAsync(StatusItemsRequest)
+
+
+```csharp
+Task<Envelope<RawSnapshot?>> StatusItemsAsync(StatusItemsRequest request)
+```
+
+
+The app's status items in the menu bar, as a snapshot of their own: an `application` holding a `menubar` of one node per
+item, with its open menu or the popover it shows. Null when the app shows none. Upstream's `statusItems`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `request` | [StatusItemsRequest](/api/E2E.Desktop/StatusItemsRequest/) |  |
+
+**Returns:** [Task&lt;Envelope&lt;RawSnapshot&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)

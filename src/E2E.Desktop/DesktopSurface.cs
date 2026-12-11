@@ -471,6 +471,8 @@ internal sealed partial class DesktopSurface
 
         public ProjectedScreen? Readable(WindowsRead read) => surface.Readable(read);
 
+        public bool InDock() => surface.InDock();
+
         public async Task<bool> ExitedAsync()
         {
             if (

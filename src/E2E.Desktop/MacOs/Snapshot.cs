@@ -30,7 +30,7 @@ internal enum Placement
 internal static partial class Snapshot
 {
     /// <summary>The most nodes one snapshot reads; a window with more is read in part (<c>truncated</c>).</summary>
-    private const int MaxNodes = 8_000;
+    internal const int MaxNodes = 8_000;
 
     /// <summary>
     /// The most children read under one node; the rest are left out, and the node says so. As many as a snapshot reads in all, so a
@@ -66,14 +66,7 @@ internal static partial class Snapshot
     ];
 
     /// <summary>What a snapshot is asked for.</summary>
-    public sealed record Request(
-        int Pid,
-        uint Window,
-        int MaxDepth,
-        bool Interactive,
-        bool OffscreenItems,
-        Instant Deadline
-    );
+    public sealed record Request(int Pid, int MaxDepth, bool Interactive, bool OffscreenItems, Instant Deadline);
 
     /// <summary>What a node's attributes say, read in one request.</summary>
     private sealed record Read
@@ -438,43 +431,31 @@ internal static partial class Snapshot
     internal static string? ContentName(IEnumerable<string> texts) =>
         Label(string.Join(" ", texts.Select(text => text.Trim()).Where(text => text.Length > 0)));
 
-    /// <summary>Reads one window of a process.</summary>
-    public static RawSnapshot Take(Request request)
+    /// <summary>
+    /// Accessibility permission taken away during a walk answers every read with an error the walk takes for an element's own answer,
+    /// and leaves it out: the tree would read as complete, and empty where it was not read. Upstream's <c>still_trusted</c>.
+    /// </summary>
+    internal static void StillTrusted(string what)
     {
-        var window = Windows.Find(request.Pid, request.Window);
-        var app = Element.Application(request.Pid);
-        Element? focused = null;
-        var focusUnknown = false;
-        var focusRead = app.Attribute("AXFocusedUIElement");
-        if (focusRead.IsOk)
+        if (!Element.Trusted())
         {
-            focused = focusRead.Value!.Element;
+            throw Failure.Refused(
+                Codes.PermDenied,
+                $"this process lost its Accessibility permission while it read {what}"
+            );
         }
-        else if (focusRead.Error == AxError.CannotComplete)
-        {
-            focusUnknown = true;
-        }
+    }
 
+    /// <summary>Reads window <paramref name="id"/> of a process.</summary>
+    public static RawSnapshot Take(Request request, uint id)
+    {
+        var window = Windows.Find(request.Pid, id);
         var windowBounds = window.Frame() is { } frame
             ? new Rect(frame.X, frame.Y, frame.Width, frame.Height)
             : (Rect?)null;
         var title = window.Text("AXTitle");
         var chrome = WindowChrome(window);
-        var walk = new Walk
-        {
-            Pid = request.Pid,
-            Window = request.Window,
-            SnapshotId = Refs.SnapshotId(),
-            MaxDepth = Math.Max(request.MaxDepth, 1),
-            Interactive = request.Interactive,
-            OffscreenItems = request.OffscreenItems,
-            Deadline = request.Deadline,
-            Focused = focused,
-            FocusUnknown = focusUnknown,
-            TitleBar = chrome is null ? null : TitleBarBand(chrome),
-            Chrome = chrome,
-            Complete = !focusUnknown,
-        };
+        var walk = Walk.Begin(request, Home.InWindow(id), chrome, chrome is null ? null : TitleBarBand(chrome));
 
         // The window must answer: one that does not is gone, or its app is.
         var role = window.Attribute("AXRole");
@@ -483,7 +464,7 @@ internal static partial class Snapshot
             switch (role.Error)
             {
                 case AxError.InvalidElement:
-                    throw Failure.Refused(Codes.WindowNotFound, $"window {request.Window} closed");
+                    throw Failure.Refused(Codes.WindowNotFound, $"window {id} closed");
                 case AxError.CannotComplete:
                     throw Failure
                         .Refused(Codes.AppUnresponsive, "the app did not answer in time")
@@ -499,41 +480,26 @@ internal static partial class Snapshot
             walk.Fill();
         }
 
-        // Accessibility permission taken away during the walk answers every read with an error the walk takes for an element's own
-        // answer, and leaves it out: the tree would read as complete, and empty where it was not read.
-        if (!Element.Trusted())
-        {
-            throw Failure.Refused(
-                Codes.PermDenied,
-                "this process lost its Accessibility permission while it read the window"
-            );
-        }
-
+        StillTrusted("the window");
         if (tree is null)
         {
-            throw Failure.Refused(Codes.WindowNotFound, $"window {request.Window} could not be read");
+            throw Failure.Refused(Codes.WindowNotFound, $"window {id} could not be read");
         }
 
-        Refs.InsertAll(walk.Refs);
-        return new RawSnapshot
-        {
-            SnapshotId = walk.SnapshotId,
-            Complete = walk.Complete,
-            TimedOut = walk.TimedOut ? true : null,
-            RootUnread = walk.RootUnread ? true : null,
-            Truncated = walk.Truncated,
-            Tree = tree,
-            Window = new SnapshotWindow(request.Window.ToString(CultureInfo.InvariantCulture), title),
-        };
+        return walk.Finish(tree, new SnapshotWindow(id.ToString(CultureInfo.InvariantCulture), title));
     }
 
-    private sealed partial class Walk
+    internal sealed partial class Walk
     {
         public required int Pid { get; init; }
 
-        public required uint Window { get; init; }
+        /// <summary>Where the elements being read are, which their refs carry.</summary>
+        public required Home Home { get; init; }
 
         public required string SnapshotId { get; init; }
+
+        /// <summary>Elements the walk does not go into, as if their parent did not list them. Upstream's <c>left_out</c>.</summary>
+        private readonly List<Element> _leftOut = [];
 
         public required int MaxDepth { get; init; }
 
@@ -591,6 +557,123 @@ internal static partial class Snapshot
         private readonly List<string> _content = [];
 
         private bool Expired => Instant.Now >= Deadline;
+
+        /// <summary>A walk of elements at <paramref name="home"/>, with nothing read yet. Upstream's <c>Walk::begin</c>.</summary>
+        internal static Walk Begin(
+            Request request,
+            Home home,
+            List<Element>? chrome = null,
+            (double Top, double Bottom)? titleBar = null
+        )
+        {
+            Element? focused = null;
+            var focusUnknown = false;
+            var focusRead = Element.Application(request.Pid).Attribute("AXFocusedUIElement");
+            if (focusRead.IsOk)
+            {
+                focused = focusRead.Value!.Element;
+            }
+            else if (focusRead.Error == AxError.CannotComplete)
+            {
+                focusUnknown = true;
+            }
+
+            return FocusedOn(request, home, focused, focusUnknown, chrome, titleBar);
+        }
+
+        /// <summary>A walk of elements at <paramref name="home"/> whose app holds its focus in <paramref name="focused"/>, or did not say where (<paramref name="focusUnknown"/>). Upstream's <c>focused_on</c>.</summary>
+        internal static Walk FocusedOn(
+            Request request,
+            Home home,
+            Element? focused,
+            bool focusUnknown,
+            List<Element>? chrome = null,
+            (double Top, double Bottom)? titleBar = null
+        ) =>
+            new()
+            {
+                Pid = request.Pid,
+                Home = home,
+                SnapshotId = MacOs.Refs.SnapshotId(),
+                MaxDepth = Math.Max(request.MaxDepth, 1),
+                Interactive = request.Interactive,
+                OffscreenItems = request.OffscreenItems,
+                Deadline = request.Deadline,
+                Focused = focused,
+                FocusUnknown = focusUnknown,
+                TitleBar = titleBar,
+                Chrome = chrome,
+                Complete = !focusUnknown,
+            };
+
+        /// <summary>The snapshot of a walk that read <paramref name="tree"/>, its refs kept for the actions that name them. Upstream's <c>Walk::finish</c>.</summary>
+        internal RawSnapshot Finish(RawNode tree, SnapshotWindow? window)
+        {
+            MacOs.Refs.InsertAll(Refs);
+            return new RawSnapshot
+            {
+                SnapshotId = SnapshotId,
+                Complete = Complete,
+                TimedOut = TimedOut ? true : null,
+                RootUnread = RootUnread ? true : null,
+                Truncated = Truncated,
+                Tree = tree,
+                Window = window,
+            };
+        }
+
+        /// <summary>How many nodes the walk has read; settable for a test of the node budget (.NET-only: Rust's test sets the field).</summary>
+        internal int NodesRead
+        {
+            get => _nodes;
+            set => _nodes = value;
+        }
+
+        /// <summary>Whether the deadline passed: the snapshot is then incomplete, and says it ran out of time. Upstream's <c>out_of_time</c>.</summary>
+        internal bool OutOfTime()
+        {
+            var late = Expired;
+            TimedOut |= late;
+            Complete &= !late;
+            return late;
+        }
+
+        /// <summary>
+        /// Whether the walk can read nothing more: the deadline passed, or the node budget is spent. The snapshot then says which: it ran
+        /// out of time, or it was cut (<c>Truncated</c>). Upstream's <c>spent</c>.
+        /// </summary>
+        internal bool Spent()
+        {
+            if (OutOfTime())
+            {
+                return true;
+            }
+
+            var full = _nodes >= MaxNodes;
+            Truncated |= full;
+            return full;
+        }
+
+        /// <summary>Keeps the walk out of <paramref name="element"/>: its parent reads as if it did not list it. Upstream's <c>leave_out</c>.</summary>
+        internal void LeaveOut(Element element) => _leftOut.Add(element);
+
+        /// <summary>How many holes the read has so far: a read that adds one under a node lists only some of its children. Upstream's <c>holes</c>.</summary>
+        internal int Holes => _lost;
+
+        /// <summary>Notes a read of an element that still exists and did not answer. Upstream's <c>lose</c>.</summary>
+        internal void LoseElement() => Lose();
+
+        /// <summary>Takes the node a deferred read waits for as <paramref name="replacement"/>, where a copy of it took its place in the tree.</summary>
+        internal void Replace(RawNode node, RawNode replacement)
+        {
+            for (var index = 0; index < _deferred.Count; index++)
+            {
+                if (ReferenceEquals(_deferred[index].Node, node))
+                {
+                    _deferred[index] = _deferred[index] with { Node = replacement };
+                }
+            }
+        }
 
         /// <summary>Notes a read of an element that still exists and did not answer: the snapshot is no longer complete.</summary>
         private void Lose()
@@ -811,7 +894,15 @@ internal static partial class Snapshot
         }
 
         /// <summary>What macOS draws over the title bar, read the first time it is asked for in this snapshot.</summary>
-        private List<Rect> DrawnRects() => _drawn ??= Windows.DrawnOverTitleBar(Pid, Window);
+        private List<Rect> DrawnRects()
+        {
+            if (Home.Window is not { } window)
+            {
+                return [];
+            }
+
+            return _drawn ??= Windows.DrawnOverTitleBar(Pid, window);
+        }
 
         private static Read RootFallback() => new() { Role = "window", AxRole = "AXWindow" };
 
@@ -999,7 +1090,7 @@ internal static partial class Snapshot
             )
             {
                 refId = $"@{SnapshotId}:e{Refs.Count + 1}";
-                Refs.Add((refId, new Entry(element, Pid, Window)));
+                Refs.Add((refId, new Entry(element, Pid, Home)));
             }
 
             var subtreeTruncated = false;
@@ -1033,10 +1124,8 @@ internal static partial class Snapshot
                     childrenCount = count;
                 }
             }
-            else if (Expired)
+            else if (OutOfTime())
             {
-                Complete = false;
-                TimedOut = true;
                 var counted = element.Count("AXChildren");
                 subtreeTruncated = counted.IsOk && counted.Value > 0;
             }
@@ -1044,6 +1133,13 @@ internal static partial class Snapshot
             {
                 var lost = _lost;
                 var (listed, count) = Children(element, role);
+                if (_leftOut.Count > 0)
+                {
+                    var before = listed.Count;
+                    listed = listed.Where(child => !_leftOut.Contains(child)).ToList();
+                    count -= before - listed.Count;
+                }
+
                 if (count > listed.Count)
                 {
                     subtreeTruncated = true;
@@ -1059,10 +1155,8 @@ internal static partial class Snapshot
                         continue;
                     }
 
-                    if (Expired)
+                    if (OutOfTime())
                     {
-                        Complete = false;
-                        TimedOut = true;
                         subtreeTruncated = true;
                         break;
                     }

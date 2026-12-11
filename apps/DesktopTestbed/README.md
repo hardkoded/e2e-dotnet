@@ -12,6 +12,8 @@ sh apps/DesktopTestbed/scripts/build-macos.sh   # writes build/SignInForm.app an
 
 The same script also builds `build/TaskBoard.app` from `app/macos-swiftui/TaskBoard.swift`, upstream's SwiftUI app unchanged: the surfaces the AppKit form has none of (sheets, alerts, popovers, a stepper, a toolbar menu, a lazy 200-row list, tabs, and a window with no focusable control). Its tests are in [`DesktopTestbed.SwiftUI.E2ETests`](../DesktopTestbed.SwiftUI.E2ETests).
 
+It also builds `build/FocusTimer.app` from `app/macos-menubar/main.swift`, upstream's menu bar app unchanged: no Dock icon and no window at launch, a status item with a menu and a submenu, and one named by its tooltip that shows a popover with a long list. Its tests are in [`DesktopTestbed.MenuBar.E2ETests`](../DesktopTestbed.MenuBar.E2ETests).
+
 ## Windows
 
 `app/windows/SignInForm.cs` is upstream's Windows Forms app unchanged: the sign-in form, a "Controls…" window, and a "Confirm…" dialog that disables the form until it closes, as a modal dialog does. It is written in C# 5, so the C# compiler of .NET Framework 4, which every Windows ships, builds it with no SDK:

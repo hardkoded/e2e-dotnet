@@ -65,7 +65,7 @@ internal static partial class Snapshot
         }
     }
 
-    private sealed partial class Walk
+    internal sealed partial class Walk
     {
         /// <summary>The children of long lists left for the end of the read, in the order the walk met the lists.</summary>
         private readonly List<Deferred> _deferred = [];

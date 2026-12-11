@@ -345,6 +345,28 @@ public sealed class ProjectSnapshotTests
     }
 
     [Fact]
+    public void Reads_an_apps_status_items_with_no_window_under_the_menubar_role_each_box_where_it_is_on_the_screen()
+    {
+        var item = Node("menuitem", "Focus", refId: "@s:e1", states: ["expanded"], bounds: R(1409, 3, 59, 24));
+        var screen = DesktopNodes.ProjectSnapshot(
+            Snapshot(Node("application", children: [Node("menubar", children: [item])])),
+            Minter()
+        );
+        Assert.Null(screen.WindowId);
+        Assert.Equal(0, screen.ViewportWidth);
+        Assert.Equal(0, screen.ViewportHeight);
+        Assert.Equal("application", screen.Root.Role);
+        var menubar = Assert.Single(screen.Root.Children!);
+        Assert.Equal("menubar", menubar.Role);
+        var focus = Assert.Single(menubar.Children!);
+        Assert.Equal("menuitem", focus.Role);
+        Assert.Equal("Focus", focus.Name);
+        Assert.True(focus.States!.Expanded);
+        Assert.Equal(new BoundingBox(1409, 3, 59, 24), focus.Rect);
+        Assert.All(screen.Bindings.Values, binding => Assert.Null(binding.WindowId));
+    }
+
+    [Fact]
     public void Takes_the_windows_title_from_its_accessibility_root_not_the_window_lists_app_name()
     {
         var screen = Project(Node("window", "Sign In"), window: new SnapshotWindow("w-1", "SignInForm"));
@@ -390,6 +412,104 @@ public sealed class ProjectSnapshotTests
         var carousel = screen.Root.Children![0];
         var list = screen.Root.Children[1];
         Assert.Equal(new ScrollTargets(list.Ref.Id, carousel.Ref.Id), screen.ScrollTargets);
+    }
+
+    [Fact]
+    public void Swipes_a_status_items_popover_on_an_axis_the_window_has_nothing_to_scroll_on_and_the_windows_node_on_the_other()
+    {
+        // One minter for both reads, as the surface hands out ids: the window's and the status items' nodes never share one.
+        var mint = Minter();
+        var window = DesktopNodes.ProjectSnapshot(
+            Snapshot(
+                Node(
+                    "window",
+                    "Store",
+                    children:
+                    [
+                        Node("scrollarea", "Carousel", refId: "@s:e1", actions: ["Scroll"], scrollAxes: ["horizontal"]),
+                    ]
+                ),
+                window: new SnapshotWindow("w-1", "Store")
+            ),
+            mint
+        );
+        var popover = Node(
+            "scrollarea",
+            "Timers",
+            refId: "@t:e2",
+            actions: ["Scroll"],
+            scrollAxes: ["vertical", "horizontal"]
+        );
+        var items = DesktopNodes.ProjectSnapshot(
+            Snapshot(
+                Node(
+                    "application",
+                    children:
+                    [
+                        Node(
+                            "menubar",
+                            children:
+                            [
+                                Node("menuitem", "Focus", refId: "@t:e1", states: ["expanded"], children: popover),
+                            ]
+                        ),
+                    ]
+                ),
+                id: "t"
+            ),
+            mint
+        );
+        var merged = DesktopNodes.WithStatusItems(window, items);
+        Assert.Equal(
+            new ScrollTargets(items.ScrollTargets?.Vertical, window.ScrollTargets?.Horizontal),
+            merged.ScrollTargets
+        );
+        Assert.NotEqual(merged.ScrollTargets!.Vertical, merged.ScrollTargets.Horizontal);
+        var vertical = merged.Bindings[merged.ScrollTargets.Vertical!];
+        Assert.Equal("@t:e2", vertical.Ref);
+        Assert.Equal("Timers", vertical.Name);
+        Assert.Null(vertical.WindowId);
+        var horizontal = merged.Bindings[merged.ScrollTargets.Horizontal!];
+        Assert.Equal("@s:e1", horizontal.Ref);
+        Assert.Equal("Carousel", horizontal.Name);
+        Assert.Equal("w-1", horizontal.WindowId);
+    }
+
+    [Fact]
+    public void Keeps_a_status_popovers_list_with_items_left_out_of_view_as_a_screen_that_left_some_out_beside_a_window_that_left_none_out()
+    {
+        var mint = Minter();
+        var window = DesktopNodes.ProjectSnapshot(
+            Snapshot(Node("window", "Store"), window: new SnapshotWindow("w-1", "Store")),
+            mint
+        );
+        var list = Node(
+            "table",
+            "Timers",
+            refId: "@t:e2",
+            elided: 80,
+            children: Node("row", "Timer 1", refId: "@t:e3")
+        );
+        var items = DesktopNodes.ProjectSnapshot(
+            Snapshot(
+                Node(
+                    "application",
+                    children:
+                    [
+                        Node(
+                            "menubar",
+                            children: [Node("menuitem", "Focus", refId: "@t:e1", states: ["expanded"], children: list)]
+                        ),
+                    ]
+                ),
+                id: "t"
+            ),
+            mint
+        );
+        Assert.False(window.Elided);
+        Assert.True(items.Elided);
+        Assert.True(DesktopNodes.WithStatusItems(window, items).Elided);
+        Assert.False(DesktopNodes.WithStatusItems(window, items with { Elided = false }).Elided);
     }
 
     [Fact]
