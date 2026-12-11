@@ -107,7 +107,7 @@ Cypress, Detox, Maestro, or TesterArmy suite to e2e one slice at a time.
   `Browser.WaitForResponseAsync`, `WaitForRequestAsync`, and
   `WaitForDownloadAsync` hear every tab (topic `writing-tests`, "Popups and
   windows").
-- **Web context:** on a web target `Context.Context` is a `WebContext`, with
+- **Web context:** on a web target `Context.Context` is a `WebContext` (cast it: `var context = (WebContext)session.Context.Context!`), with
   what the browser does flat on it (`GotoAsync`, `CookiesAsync`,
   `WaitForDownloadAsync`, `Expect.That(context)`), `Platform` (`"web"`), and
   `Metadata` (`WebMetadata`: browser and version). `Browser` is the same

@@ -57,7 +57,7 @@ public class Context
     /// Facts about what the context runs on, none of them the platform: a <see cref="WebMetadata"/> on the web. <see langword="null"/> where the
     /// context's type declares none. Upstream's <c>context.metadata</c>.
     /// </summary>
-    public object? Metadata => null;
+    public virtual object? Metadata => null;
 
     /// <summary>App lifecycle of this context.</summary>
     public App App { get; }

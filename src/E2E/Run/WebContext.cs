@@ -37,7 +37,7 @@ public sealed class WebContext : WindowContext
         : base(name, target, app, screen, engine, agent, members, screenMembers) => _browser = browser;
 
     /// <summary>The browser and its version. Reads the running browser, and fails with <c>INVALID_STATE</c> once the attempt has ended.</summary>
-    public new WebMetadata Metadata => new(_browser.Name, _browser.Version);
+    public override WebMetadata Metadata => new(_browser.Name, _browser.Version);
 
     /// <summary>The deprecated alias of this context's members: the same calls, kept for tests written before the members moved onto the context.</summary>
     public Browser Browser => _browser;

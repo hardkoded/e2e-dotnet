@@ -39,8 +39,7 @@ public sealed class WhatAHandleAddsToContextTests
         var members = typeof(WebContext).GetMethods().Select(method => method.Name).ToHashSet();
         Assert.Contains("GotoAsync", members);
         Assert.Contains("CookiesAsync", members);
-        Assert.DoesNotContain("Name", members);
-        Assert.DoesNotContain("Version", members);
+        Assert.Null(typeof(WebContext).GetProperty("Version"));
 
         var browser = session.Browser;
         var metadata = Assert.IsType<WebMetadata>(context.Metadata);
