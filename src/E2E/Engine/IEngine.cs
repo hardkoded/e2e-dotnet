@@ -419,6 +419,12 @@ public interface IEngine
     Func<IEngineSession, EngineFixtureContext, object>? ContextMembers => null;
 
     /// <summary>
+    /// Builds the <c>context</c> a test reads (<see cref="EngineMembersSpec.ContextFactory"/>), for an engine whose context has a type of its own, such
+    /// as a mobile engine's <c>MobileContext</c>. .NET-only and transitional, removed with <see cref="IEngine"/> (#2341). The default builds the core context.
+    /// </summary>
+    Func<ContextInit, Context>? ContextFactory => null;
+
+    /// <summary>
     /// The name of the fixture this engine's sessions contribute (<c>browser</c> on a web engine, <c>device</c> on a mobile one), known before a session
     /// starts, so a handle can declare its factory up front as upstream's <c>fixtures</c> does (<c>run/fixtures.ts</c>). .NET-only and transitional,
     /// removed with <see cref="IEngine"/> (#2341). Null contributes none.

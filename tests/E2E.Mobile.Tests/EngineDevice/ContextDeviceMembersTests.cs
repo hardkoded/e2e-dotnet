@@ -41,7 +41,11 @@ public sealed class ContextDeviceMembersTests
             var context = Assert.IsType<MobileContext>(members.ContextFactory!(init));
 
             Assert.NotNull(context.SetLocaleAsync("fr-FR"));
-            Assert.Same(context.Device, session.Device);
+            var deprecated = Assert.IsType<Func<EngineFixtureContext, Device>>(
+                handle.Fixtures![MobileEngine.FixtureName]
+            );
+            Assert.Same(context.Device, deprecated(fixture));
+            Assert.Same(session.Device, context.Device);
             var raw = context.UnstableRaw;
             Assert.Equal(new MobileMetadata(raw.DeviceId, raw.DeviceName, raw.Session), context.Metadata);
         }

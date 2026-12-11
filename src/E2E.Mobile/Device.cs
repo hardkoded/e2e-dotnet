@@ -120,6 +120,14 @@ internal static class DeviceFixtureNames
 }
 
 /// <summary>
+/// What <see cref="MobileContext.Metadata"/> names about the device a mobile context drives. Upstream's <c>MobileMetadata</c> (<c>mobile/device.ts</c>).
+/// </summary>
+/// <param name="DeviceId">The device id: a simulator UDID or an Android serial.</param>
+/// <param name="DeviceName">The device's name, such as <c>iPhone 16</c>.</param>
+/// <param name="Session">The raw driver session name.</param>
+public sealed record MobileMetadata(string DeviceId, string DeviceName, string Session);
+
+/// <summary>
 /// The device fixture: deterministic device management this engine contributes. It is not an agent tool. A test calls
 /// these directly to arrange or assert device state. Every method reads the cancellation token of its own call, so a
 /// fixture follows a harness from the test body into its teardown.

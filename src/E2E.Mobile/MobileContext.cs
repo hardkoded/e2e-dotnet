@@ -7,14 +7,6 @@ using E2E.Engine;
 namespace E2E.Mobile;
 
 /// <summary>
-/// What <see cref="MobileContext.Metadata"/> names about the device a mobile context drives. Upstream's <c>MobileMetadata</c> (<c>mobile/device.ts</c>).
-/// </summary>
-/// <param name="DeviceId">The device id: a simulator UDID or an Android serial.</param>
-/// <param name="DeviceName">The device's name, such as <c>iPhone 16</c>.</param>
-/// <param name="Session">The raw driver session name.</param>
-public sealed record MobileMetadata(string DeviceId, string DeviceName, string Session);
-
-/// <summary>
 /// The context of a mobile target: the app on one device, with its one screen and the deterministic device management of that device flat on it:
 /// <c>context.SetLocaleAsync(...)</c>, <c>context.InstallAppAsync()</c>. <see cref="Metadata"/> names the device. Each call but <see cref="Locator"/> is a
 /// <c>context.&lt;method&gt;</c> step. Upstream's <c>MobileContext</c> (<c>mobile/fixtures.ts</c>). The <see cref="Device"/> fixture is the deprecated alias of the
