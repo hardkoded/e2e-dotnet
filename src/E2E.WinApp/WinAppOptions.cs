@@ -37,11 +37,13 @@ public sealed record WinAppOptions
     public bool Settle { get; init; } = true;
 
     /// <summary>
-    /// Allows physical input: the real keyboard, which takes focus from whoever is at the machine. Off by default. Upstream's
-    /// <c>desktop({ physicalInput })</c>. Without it, a key combo with a modifier (other than Shift with a letter), such as
-    /// <c>ControlOrMeta+a</c>, is refused with <c>UNSUPPORTED_CAPABILITY</c> before any key is sent, since only the real keyboard holds a
-    /// modifier for the app to read. Unlike upstream's engine, this engine still brings the window forward for every other key and
-    /// pointer input: it has no background input yet.
+    /// Allows physical input: the real pointer and keyboard, which take focus from whoever is at the machine. Off by default. Upstream's
+    /// <c>desktop({ physicalInput })</c>. Without it the app stays in the background: it is launched without being brought forward, actions go
+    /// through UI Automation, and keys are posted to the app's window. Then a key combo with a modifier (other than Shift with a letter),
+    /// such as <c>ControlOrMeta+a</c>, is refused with <c>UNSUPPORTED_CAPABILITY</c> before any key is sent, since only the real keyboard holds a
+    /// modifier for the app to read; <c>doubleTap</c>, <c>hover</c>, <c>longPress</c>, and <c>dragTo</c> are not offered, since they need the
+    /// real pointer; and a tap on a control with no pattern to press refuses. A WinUI or WPF control has no window of its own, so it takes no
+    /// posted key: drive such an app with this on.
     /// </summary>
     public bool PhysicalInput { get; init; }
 

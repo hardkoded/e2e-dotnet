@@ -66,9 +66,10 @@ public static class WindowKeys
     /// <summary>
     /// The winapp spelling of one <c>press</c> key. A bare character is literal text, so the library types it whatever the keyboard
     /// layout; a character held with a modifier is a chord of the modifiers and the character, where <c>+</c> is its virtual key and a
-    /// space is <c>space</c>. <c>UNSUPPORTED_CAPABILITY</c> for a key outside the grammar.
+    /// space is <c>space</c>. A key <paramref name="posted"/> to the app's window holds no Shift, so a capital letter with Shift goes as
+    /// the capital itself (upstream's <c>post_key</c>). <c>UNSUPPORTED_CAPABILITY</c> for a key outside the grammar.
     /// </summary>
-    public static WinAppKeys ToWinApp(string key)
+    public static WinAppKeys ToWinApp(string key, bool posted = false)
     {
         ArgumentNullException.ThrowIfNull(key);
         var parsed = KeyGrammar.ParseKey(key)
@@ -78,6 +79,11 @@ public static class WindowKeys
         if (parsed.Modifiers.Count == 0 && parsed.Character is { } typed)
         {
             return new WinAppKeys(typed, Verbatim: true);
+        }
+
+        if (posted && !Held(key) && parsed.Character is { } capital)
+        {
+            return new WinAppKeys(capital, Verbatim: true);
         }
 
         var last = parsed switch

@@ -38,7 +38,12 @@ public sealed class LifecycleTests
     [Fact]
     public async Task Open_launches_the_executable_of_the_target_with_its_arguments_and_brings_it_forward()
     {
-        await using var harness = new Harness(Harness.Options(launchArguments: ["--benchmark"]));
+        await using var harness = new Harness(
+            Harness.Options(launchArguments: ["--benchmark"]) with
+            {
+                PhysicalInput = true,
+            }
+        );
         var session = await harness.StartAsync();
         await session.OpenAsync("", CancellationToken.None);
         Assert.Equal("launch Desk.exe --benchmark", harness.Driver.Calls[0]);
@@ -224,7 +229,7 @@ public sealed class LifecycleTests
     [Fact]
     public async Task Open_app_of_another_name_attaches_and_brings_it_forward_without_adopting_it()
     {
-        await using var harness = new Harness();
+        await using var harness = new Harness(Harness.Options() with { PhysicalInput = true });
         var session = await harness.OpenAsync();
         var own = session.App;
         harness.Driver.Attachable["Calculator"] = new LaunchedApp(900, 0x2000, "Calculator", Owned: false);
@@ -237,13 +242,23 @@ public sealed class LifecycleTests
     [Fact]
     public async Task Open_app_of_the_pinned_app_without_relaunch_only_brings_it_forward()
     {
-        await using var harness = new Harness();
+        await using var harness = new Harness(Harness.Options() with { PhysicalInput = true });
         var session = await harness.OpenAsync();
         harness.Driver.Calls.Clear();
         await session.OpenAppAsync("Desk");
         Assert.DoesNotContain(harness.Driver.Calls, call => call.StartsWith("launch", StringComparison.Ordinal));
         Assert.Contains($"foreground {FakeWindowDriver.MainHandle}", harness.Driver.Calls);
         Assert.Empty(harness.Driver.Closed);
+    }
+
+    [Fact]
+    public async Task Without_physical_input_the_app_is_launched_and_opened_again_in_the_background()
+    {
+        await using var harness = new Harness();
+        var session = await harness.OpenAsync();
+        await session.OpenAppAsync("Desk");
+        Assert.Contains(harness.Driver.Calls, call => call.StartsWith("launch", StringComparison.Ordinal));
+        Assert.DoesNotContain(harness.Driver.Calls, call => call.StartsWith("foreground", StringComparison.Ordinal));
     }
 
     [Fact]

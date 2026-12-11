@@ -98,8 +98,8 @@ public sealed class WindowScreensTests
         await using var _ = harness;
         harness.Driver.Calls.Clear();
         await session.TypeTextAsync("ada", false, Second.ToString(), CancellationToken.None);
-        Assert.Contains($"foreground {Second}", harness.Driver.Calls);
-        Assert.Contains(harness.Driver.Calls, call => call.StartsWith($"sendKeys {Second} "));
+        Assert.Contains($"postKeys {Second} verbatim:ada", harness.Driver.Calls);
+        Assert.DoesNotContain(harness.Driver.Calls, call => call.StartsWith("foreground", StringComparison.Ordinal));
     }
 
     [Fact]

@@ -79,10 +79,7 @@ public sealed class WindowFixtureTests
         await session.ObserveAsync(CancellationToken.None);
         harness.Driver.Calls.Clear();
         await session.Window.AlertAsync(AlertAction.Dismiss);
-        Assert.Equal(
-            [$"foreground {FakeWindowDriver.MainHandle}", $"sendKeys {FakeWindowDriver.MainHandle} esc"],
-            harness.Driver.Calls
-        );
+        Assert.Equal([$"postKeys {FakeWindowDriver.MainHandle} esc"], harness.Driver.Calls);
     }
 
     [Fact]
