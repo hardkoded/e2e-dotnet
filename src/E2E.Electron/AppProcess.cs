@@ -1106,8 +1106,18 @@ internal sealed partial class AppProcess
 
             var page = new PageTarget(targetId, session, info.GetProperty("url").GetString() ?? "", opener, app.Held);
             app.Pages[targetId] = page;
-            // A window that has loaded nothing has no renderer and never answers: it becomes a window once it does.
-            await FollowAsync(page, report, app.Process.Browser).ConfigureAwait(false);
+            try
+            {
+                // A window that has loaded nothing has no renderer and never answers: it becomes a window once it does.
+                await FollowAsync(page, report, app.Process.Browser).ConfigureAwait(false);
+            }
+            catch
+            {
+                // .NET-only: a window held for the reader's scripts must not stay paused when following it failed.
+                Ignore(session.SendAsync("Runtime.runIfWaitingForDebugger"));
+                throw;
+            }
+
             if (Current() && !page.IsClosed())
             {
                 _windows.Add(page);

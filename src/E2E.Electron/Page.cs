@@ -43,7 +43,7 @@ public sealed class PageTarget : IInputTarget
     private bool _closed;
     private Task<int>? _isolated;
     private int _documents;
-    private int _nextNodeId = 1;
+    private long _nextNodeId = 1;
     private int _withinDocument;
     private int _inChildFrames;
     private bool _loaded;
@@ -98,7 +98,7 @@ public sealed class PageTarget : IInputTarget
     public int Generation => Volatile.Read(ref _documents);
 
     /// <summary>Reserves <paramref name="count"/> ids for one read's new nodes and returns the first: a read that was abandoned never shares one with a later read. Upstream's <c>reserveIds</c>.</summary>
-    public int ReserveIds(int count) => Interlocked.Add(ref _nextNodeId, count) - count;
+    public long ReserveIds(int count) => Interlocked.Add(ref _nextNodeId, count) - count;
 
     /// <summary>How many times the page went to another history entry of the same document (a fragment, pushState, back to one).</summary>
     public int SameDocumentNavigations => Volatile.Read(ref _withinDocument);

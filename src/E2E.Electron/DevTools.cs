@@ -20,7 +20,7 @@ namespace E2E.Electron;
 internal sealed record ReadModeOptions(
     string Kind,
     int MaxNodes,
-    int IdSeed,
+    long IdSeed,
     int? NameLimit = null,
     int? TextLimit = null
 );
@@ -382,7 +382,11 @@ internal sealed class DevTools
             )
             .ConfigureAwait(false);
         ThrowIfException(evaluated);
-        var value = evaluated.GetProperty("result").GetProperty("value");
+        if (!evaluated.GetProperty("result").TryGetProperty("value", out var value))
+        {
+            throw ElectronErrors.Stale("the window answered no read");
+        }
+
         var answer =
             value.ValueKind == JsonValueKind.String
                 ? JsonSerializer.Deserialize<PageRead>(value.GetString()!, s_wire)
@@ -411,6 +415,7 @@ internal sealed class DevTools
                     }
                 )
                 .ConfigureAwait(false);
+            ThrowIfException(evaluated);
             if (
                 !evaluated.GetProperty("result").TryGetProperty("objectId", out var objectId)
                 || objectId.GetString() is not { } found
