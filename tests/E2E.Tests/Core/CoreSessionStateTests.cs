@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
 
@@ -14,27 +15,19 @@ public sealed class CoreSessionStateTests
 
     private static readonly byte[] Key = [.. Enumerable.Repeat((byte)1, 32)];
 
+    private static readonly byte[] StorageBytes = Encoding.UTF8.GetBytes(
+        """{"cookies":[{"name":"sid","value":"cookie-value"}]}"""
+    );
+
     private static SessionState Captured(string? expiresAt = null) =>
         SessionState.Captured(
             Identity,
-            new EngineState(
-                "storage",
-                1,
-                new JsonObject
-                {
-                    ["cookies"] = new JsonArray(new JsonObject { ["name"] = "sid", ["value"] = "cookie-value" }),
-                },
-                expiresAt
-            ),
+            new EngineStorageData(StorageBytes, expiresAt),
             [("token", "provider-token-value")]
         );
 
-    private static SessionState CapturedText(string text) =>
-        SessionState.Captured(
-            Identity,
-            new EngineState("storage", 1, System.Text.Json.Nodes.JsonValue.Create(text)),
-            []
-        );
+    private static SessionState CapturedBytes(byte[] data) =>
+        SessionState.Captured(Identity, new EngineStorageData(data), []);
 
     private static string Text(byte[] bytes) => Encoding.UTF8.GetString(bytes);
 
@@ -68,10 +61,8 @@ public sealed class CoreSessionStateTests
 
         Assert.Equal("web", restored.Engine);
         var saved = SessionState.RestoredStateFor(restored, Identity);
-        Assert.Equal("storage", saved.State.Format);
-        Assert.Equal(1, saved.State.Version);
         Assert.Null(saved.State.ExpiresAt);
-        Assert.Equal("""{"cookies":[{"name":"sid","value":"cookie-value"}]}""", saved.State.Data!.ToJsonString());
+        Assert.Equal(StorageBytes, saved.State.Data);
         Assert.Equal([("token", "provider-token-value")], saved.Secrets);
     }
 
@@ -86,6 +77,11 @@ public sealed class CoreSessionStateTests
         Assert.Equal("SESSION_INVALID", (await Invalid(Encoding.UTF8.GetBytes(edited.ToJsonString()), Key)).Code);
         Assert.Equal("SESSION_INVALID", (await Invalid(Encoding.UTF8.GetBytes("{}"), Key)).Code);
         Assert.Equal("SESSION_INVALID", (await Invalid(Encoding.UTF8.GetBytes("not json"), Key)).Code);
+        // An unknown field JSON parses to Infinity, which the canonical JSON the tag covers cannot hold.
+        Assert.Equal(
+            "SESSION_INVALID",
+            (await Invalid(Encoding.UTF8.GetBytes("{\"note\":1e400," + Text(bytes)[1..]), Key)).Code
+        );
         foreach (var field in new[] { "iv", "tag" })
         {
             var malformed = JsonNode.Parse(Text(bytes))!.AsObject();
@@ -95,6 +91,42 @@ public sealed class CoreSessionStateTests
                 (await Invalid(Encoding.UTF8.GetBytes(malformed.ToJsonString()), Key)).Code
             );
         }
+    }
+
+    [Fact]
+    public async Task Refuses_an_authentic_payload_that_is_not_JSON_without_quoting_it_in_the_error()
+    {
+        var document = JsonNode
+            .Parse(Text(await Captured().ExportAsync(new SessionStateKeyOptions { Key = Key })))!
+            .AsObject();
+        var clear = document["state"]!.AsObject().DeepClone().AsObject();
+        clear.Remove("tag");
+        clear.Remove("ciphertext");
+        var authenticated = document.DeepClone().AsObject();
+        authenticated["state"] = clear.DeepClone();
+        var plaintext = Encoding.UTF8.GetBytes("{\"data\": plaintext-marker");
+        var ciphertext = new byte[plaintext.Length];
+        var tag = new byte[16];
+        using (var cipher = new AesGcm(Key, 16))
+        {
+            cipher.Encrypt(
+                Convert.FromBase64String(clear["iv"]!.GetValue<string>()),
+                plaintext,
+                ciphertext,
+                tag,
+                Encoding.UTF8.GetBytes(E2E.Internal.Ids.CanonicalJson(authenticated))
+            );
+        }
+
+        clear["tag"] = Convert.ToBase64String(tag);
+        clear["ciphertext"] = Convert.ToBase64String(ciphertext);
+        document["state"] = clear;
+        var error = await Invalid(Encoding.UTF8.GetBytes(document.ToJsonString()), Key);
+        Assert.Equal("SESSION_INVALID", error.Code);
+        Assert.Equal("the session state has an unexpected payload", error.Message);
+        Assert.DoesNotContain("plaintext-marker", error.Message, StringComparison.Ordinal);
+        // A JSON syntax error quotes the text it failed on, here the decrypted payload, so none is kept as the cause.
+        Assert.Null(error.InnerException);
     }
 
     [Fact]
@@ -150,32 +182,29 @@ public sealed class CoreSessionStateTests
     [Fact]
     public async Task Round_trips_a_4_MiB_state()
     {
-        var large = Convert.ToBase64String(
-            System.Security.Cryptography.RandomNumberGenerator.GetBytes(4 * 1024 * 1024)
-        );
-        var state = CapturedText(large);
+        var large = System.Security.Cryptography.RandomNumberGenerator.GetBytes(4 * 1024 * 1024);
+        var state = CapturedBytes(large);
 
         var restored = await SessionState.ImportAsync(
             await state.ExportAsync(new SessionStateKeyOptions { Key = Key }),
             new SessionStateKeyOptions { Key = Key }
         );
 
-        Assert.Equal(large, (string?)SessionState.RestoredStateFor(restored, Identity).State.Data);
+        Assert.Equal(large, SessionState.RestoredStateFor(restored, Identity).State.Data);
     }
 
-    // The port's state is JSON, not a Blob, so the payload holds the state as written: the cap is on the ciphertext, 64 MiB of base64.
+    // The payload holds the state in base64, so 48 MiB of state is the 64 MiB of ciphertext the schema admits.
     [Fact]
     public async Task Refuses_to_export_a_state_larger_than_import_reads_back_and_exports_one_just_under_it()
     {
-        const int limit = 64 * 1024 * 1024;
-        var over = CapturedText(new string('a', limit + 1024));
+        var over = CapturedBytes(new byte[48 * 1024 * 1024 + 1024]);
         var refused = await Assert.ThrowsAsync<ConfigurationException>(() =>
             over.ExportAsync(new SessionStateKeyOptions { Key = Key })
         );
         Assert.Equal("SESSION_INVALID", refused.Code);
         Assert.Matches("past the 64 MiB a session-state-2 document holds", refused.Message);
 
-        var under = CapturedText(new string('a', limit - 1024));
+        var under = CapturedBytes(new byte[48 * 1024 * 1024 - 1024]);
         var imported = await SessionState.ImportAsync(
             await under.ExportAsync(new SessionStateKeyOptions { Key = Key }),
             new SessionStateKeyOptions { Key = Key }

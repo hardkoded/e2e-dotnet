@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Text;
 using System.Text.Json.Nodes;
 using E2E.Engine;
 
@@ -50,7 +51,7 @@ public sealed class WebEngineStateTests
             </body></html>
             """;
         using var site = await TinySite.StartAsync(idbPage);
-        EngineState state;
+        EngineStorageData state;
         await using (var saving = await StartAsync(site.Url))
         {
             await saving.OpenAsync(site.Url + "/?set", CancellationToken.None);
@@ -81,15 +82,32 @@ public sealed class WebEngineStateTests
         Assert.Equal(expected, actual);
     }
 
+    /// <summary>The storage bytes a web <c>storage.get</c> returns for <paramref name="state"/>: a versioned JSON envelope.</summary>
+    private static EngineStorageData Stored(
+        JsonNode? state,
+        string format = "playwright-storage-state",
+        int version = 1
+    ) =>
+        new(
+            Encoding.UTF8.GetBytes(
+                new JsonObject
+                {
+                    ["format"] = format,
+                    ["version"] = version,
+                    ["state"] = state?.DeepClone(),
+                }.ToJsonString()
+            )
+        );
+
     [Fact]
     public async Task Refuses_a_state_Playwright_rejects_with_an_engine_error()
     {
         await using var session = await StartAsync("http://127.0.0.1:1/");
         var cookie = new JsonObject { ["name"] = "a" };
-        var data = new JsonObject { ["cookies"] = new JsonArray(cookie), ["origins"] = new JsonArray() };
+        var state = new JsonObject { ["cookies"] = new JsonArray(cookie), ["origins"] = new JsonArray() };
 
         var error = await Assert.ThrowsAsync<EngineException>(() =>
-            session.RestoreStateAsync(new EngineState("playwright-storage-state", 1, data), CancellationToken.None)
+            session.RestoreStateAsync(Stored(state), CancellationToken.None)
         );
         Assert.NotEmpty(error.Code);
     }
@@ -107,37 +125,45 @@ public sealed class WebEngineStateTests
         );
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
             session.RestoreStateAsync(
-                new EngineState(
-                    "playwright-storage-state",
-                    1,
-                    new JsonObject { ["cookies"] = new JsonArray(), ["origins"] = new JsonArray() }
-                ),
+                Stored(new JsonObject { ["cookies"] = new JsonArray(), ["origins"] = new JsonArray() }),
                 cancelled.Token
             )
         );
     }
 
     [Theory]
-    [InlineData("other-format", 1, "unsupported state format other-format@1")]
-    [InlineData("playwright-storage-state", 2, "unsupported state format playwright-storage-state@2")]
+    [InlineData("other-format", 1, "unsupported storage format other-format@1")]
+    [InlineData("playwright-storage-state", 2, "unsupported storage format playwright-storage-state@2")]
     public async Task Refuses_a_state_of_another_format_or_version(string format, int version, string message)
     {
         await using var session = await StartAsync("http://127.0.0.1:1/");
 
         var error = await Assert.ThrowsAsync<EngineException>(() =>
-            session.RestoreStateAsync(new EngineState(format, version, new JsonObject()), CancellationToken.None)
+            session.RestoreStateAsync(Stored(new JsonObject(), format, version), CancellationToken.None)
         );
         Assert.Equal("INVALID_STATE", error.Code);
         Assert.Equal(message, error.Message);
     }
 
     [Fact]
-    public async Task Refuses_state_data_that_is_not_a_storage_state_object_so_a_string_is_never_read_as_a_path()
+    public async Task Refuses_stored_bytes_that_are_not_JSON()
+    {
+        await using var session = await StartAsync("http://127.0.0.1:1/");
+
+        var error = await Assert.ThrowsAsync<EngineException>(() =>
+            session.RestoreStateAsync(new EngineStorageData(Encoding.UTF8.GetBytes("not json")), CancellationToken.None)
+        );
+        Assert.Equal("INVALID_STATE", error.Code);
+        Assert.Equal("the stored browser storage is not JSON", error.Message);
+    }
+
+    [Fact]
+    public async Task Refuses_stored_state_that_is_not_a_storage_state_object_so_a_string_is_never_read_as_a_path()
     {
         await using var session = await StartAsync("http://127.0.0.1:1/");
 
         foreach (
-            var data in new JsonNode?[]
+            var state in new JsonNode?[]
             {
                 System.Text.Json.Nodes.JsonValue.Create("/etc/passwd"),
                 new JsonObject { ["cookies"] = new JsonArray() },
@@ -146,10 +172,10 @@ public sealed class WebEngineStateTests
         )
         {
             var error = await Assert.ThrowsAsync<EngineException>(() =>
-                session.RestoreStateAsync(new EngineState("playwright-storage-state", 1, data), CancellationToken.None)
+                session.RestoreStateAsync(Stored(state), CancellationToken.None)
             );
             Assert.Equal("INVALID_STATE", error.Code);
-            Assert.Equal("state data must be a storage-state object", error.Message);
+            Assert.Equal("the stored storage is not a storage-state object", error.Message);
         }
     }
 }

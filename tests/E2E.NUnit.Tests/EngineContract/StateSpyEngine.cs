@@ -13,9 +13,9 @@ namespace E2E.NUnit.Tests.EngineContract;
 /// </summary>
 internal sealed class StateSpyEngine(IEngine inner, bool state = true, bool failRestore = false) : IEngine
 {
-    public List<EngineState> Captured { get; } = [];
+    public List<EngineStorageData> Captured { get; } = [];
 
-    public List<EngineState> Restored { get; } = [];
+    public List<EngineStorageData> Restored { get; } = [];
 
     public int Started;
 
@@ -59,7 +59,7 @@ internal sealed class StateSpyEngine(IEngine inner, bool state = true, bool fail
             ArgumentNullException.ThrowIfNull(targetMethod);
             if (targetMethod.Name == nameof(IEngineSession.RestoreStateAsync))
             {
-                var restoring = (EngineState)args![0]!;
+                var restoring = (EngineStorageData)args![0]!;
                 _engine.Restored.Add(restoring);
                 if (_failRestore)
                 {
@@ -77,7 +77,7 @@ internal sealed class StateSpyEngine(IEngine inner, bool state = true, bool fail
                 var result = targetMethod.Invoke(_session, args);
                 if (targetMethod.Name == nameof(IEngineSession.CaptureStateAsync))
                 {
-                    return Capture((Task<EngineState>)result!);
+                    return Capture((Task<EngineStorageData>)result!);
                 }
 
                 return result;
@@ -89,7 +89,7 @@ internal sealed class StateSpyEngine(IEngine inner, bool state = true, bool fail
             }
         }
 
-        private async Task<EngineState> Capture(Task<EngineState> task)
+        private async Task<EngineStorageData> Capture(Task<EngineStorageData> task)
         {
             var captured = await task.ConfigureAwait(false);
             _engine.Captured.Add(captured);

@@ -90,9 +90,9 @@ public sealed record EngineMembersSpec
 /// <summary>Upstream's <c>state</c> hooks of an engine: capturing and restoring the app's state.</summary>
 public sealed record EngineStateSpec
 {
-    public Func<OperationContext, Task<EngineState>>? Capture { get; init; }
+    public Func<OperationContext, Task<EngineStorageData>>? Capture { get; init; }
 
-    public Func<EngineState, OperationContext, Task>? Restore { get; init; }
+    public Func<EngineStorageData, OperationContext, Task>? Restore { get; init; }
 }
 
 /// <summary>Upstream's <c>artifacts</c> hooks of an engine: the screenshot, and video started and stopped together.</summary>

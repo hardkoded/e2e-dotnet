@@ -42,7 +42,7 @@ public enum EngineCapabilities
     Upload = 1024,
 
     /// <summary>
-    /// <see cref="IEngineSession.CaptureStateAsync(CancellationToken)"/> and <see cref="IEngineSession.RestoreStateAsync(EngineState, CancellationToken)"/>: the engine saves and restores the
+    /// <see cref="IEngineSession.CaptureStateAsync(CancellationToken)"/> and <see cref="IEngineSession.RestoreStateAsync(EngineStorageData, CancellationToken)"/>: the engine saves and restores the
     /// app's state, which a saved session needs. .NET-only name for upstream's optional <c>engine.state</c>, which the report records as
     /// <c>stateCapability</c>; the report's <c>capabilities</c> does not list it.
     /// </summary>
@@ -919,28 +919,29 @@ public interface IEngineSession : IAsyncDisposable
         StopVideoAsync(cancellationToken);
 
     /// <summary>
-    /// Captures the app's state (cookies and storage) as a payload another session can restore. The payload's <c>Data</c> is a mutable
-    /// <c>JsonNode</c>, so a caller must not change it between capture and restore. Upstream's optional
-    /// <c>captureState</c>; a session that keeps none fails with <c>UNSUPPORTED_CAPABILITY</c>, as upstream's <c>session.save()</c> does.
+    /// Captures the app's state (cookies and storage) as a payload another session can restore: upstream's optional <c>captureState</c>
+    /// over an <see cref="EngineStorageData"/> (the port's Blob equivalent is a <see cref="byte"/> array). A session that keeps none
+    /// fails with <c>UNSUPPORTED_CAPABILITY</c>, as upstream's <c>session.save()</c> does.
     /// </summary>
-    Task<EngineState> CaptureStateAsync(CancellationToken cancellationToken) =>
-        Task.FromException<EngineState>(
+    Task<EngineStorageData> CaptureStateAsync(CancellationToken cancellationToken) =>
+        Task.FromException<EngineStorageData>(
             new EngineException("UNSUPPORTED_CAPABILITY", "capturing a state is not supported by this engine.")
         );
 
     /// <summary>
     /// <see cref="CaptureStateAsync(CancellationToken)"/> with <paramref name="context"/>: upstream's <c>state.capture</c>. The default drops the context (.NET-only).
     /// </summary>
-    Task<EngineState> CaptureStateAsync(OperationContext context, CancellationToken cancellationToken) =>
+    Task<EngineStorageData> CaptureStateAsync(OperationContext context, CancellationToken cancellationToken) =>
         CaptureStateAsync(cancellationToken);
 
     /// <summary>Replaces the app's current state with one <see cref="CaptureStateAsync(CancellationToken)"/> captured. Upstream's optional <c>restoreState</c>.</summary>
-    Task RestoreStateAsync(EngineState state, CancellationToken cancellationToken) => Unsupported("restoring a state");
+    Task RestoreStateAsync(EngineStorageData state, CancellationToken cancellationToken) =>
+        Unsupported("restoring a state");
 
     /// <summary>
-    /// <see cref="RestoreStateAsync(EngineState, CancellationToken)"/> with <paramref name="context"/>: upstream's <c>state.restore</c>. The default drops the context (.NET-only).
+    /// <see cref="RestoreStateAsync(EngineStorageData, CancellationToken)"/> with <paramref name="context"/>: upstream's <c>state.restore</c>. The default drops the context (.NET-only).
     /// </summary>
-    Task RestoreStateAsync(EngineState state, OperationContext context, CancellationToken cancellationToken) =>
+    Task RestoreStateAsync(EngineStorageData state, OperationContext context, CancellationToken cancellationToken) =>
         RestoreStateAsync(state, cancellationToken);
 
     /// <summary>

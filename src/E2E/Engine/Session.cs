@@ -243,7 +243,10 @@ public static class EngineSessionFactory
             Environment = new EnvironmentFacts();
             CaptureState = _engine?.State is { } state
                 ? (operation) =>
-                    Call<EngineState>("state capture", state.Capture is null ? null : () => state.Capture(operation))
+                    Call<EngineStorageData>(
+                        "state capture",
+                        state.Capture is null ? null : () => state.Capture(operation)
+                    )
                 : null;
             RestoreState = _engine?.State is { } restoreState
                 ? (captured, operation) =>
@@ -278,9 +281,9 @@ public static class EngineSessionFactory
 
         public EnvironmentFacts Environment { get; }
 
-        public Func<OperationContext, Task<EngineState>>? CaptureState { get; }
+        public Func<OperationContext, Task<EngineStorageData>>? CaptureState { get; }
 
-        public Func<EngineState, OperationContext, Task>? RestoreState { get; }
+        public Func<EngineStorageData, OperationContext, Task>? RestoreState { get; }
 
         /// <summary>Throws the engine's unsupported-capability error for a member the engine does not declare.</summary>
         internal ConfigurationException Unsupported(string what)

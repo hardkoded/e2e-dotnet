@@ -145,7 +145,7 @@ public sealed class SessionState
     /// <summary>A state a session just captured. Upstream's <c>SessionState.captured</c>.</summary>
     internal static SessionState Captured(
         StateIdentity identity,
-        EngineState state,
+        EngineStorageData state,
         IReadOnlyList<(string Name, string Value)> secrets
     ) => new(identity, new SavedSession(state, secrets));
 
@@ -224,7 +224,7 @@ public sealed class SessionState
             );
         }
 
-        var (format, version, data2, secrets) = ParsePayload(Encoding.UTF8.GetString(plaintext));
+        var (dataBytes, secrets) = ParsePayload(Encoding.UTF8.GetString(plaintext));
         if (IsExpired(expiresAt))
         {
             throw new ConfigurationException("SESSION_EXPIRED", "the session state is expired");
@@ -236,7 +236,7 @@ public sealed class SessionState
                 document["platform"]!.GetValue<string>(),
                 document["appIdentity"]!.GetValue<string>()
             ),
-            new SavedSession(new EngineState(format, version, data2, expiresAt), secrets)
+            new SavedSession(new EngineStorageData(dataBytes, expiresAt), secrets)
         );
     }
 
@@ -270,13 +270,10 @@ public sealed class SessionState
         };
         unsealed["state"] = new JsonObject { ["algorithm"] = "A256GCM", ["iv"] = Convert.ToBase64String(iv) };
 
-        // The engine's state format and version ride inside the ciphertext, not in the document: the engine contract of this port still
-        // names them (EngineState), and session-state-2 does not (tester-army/e2e#2830).
+        // The encrypted payload: the engine's storage bytes, as base64, beside the secret values the document names.
         var payload = new JsonObject
         {
-            ["format"] = _saved.State.Format,
-            ["version"] = _saved.State.Version,
-            ["data"] = _saved.State.Data?.DeepClone(),
+            ["data"] = Convert.ToBase64String(_saved.State.Data),
             ["secrets"] = new JsonArray([
                 .. _saved.Secrets.Select(secret => (JsonNode)new JsonArray(secret.Name, secret.Value)),
             ]),
@@ -379,36 +376,30 @@ public sealed class SessionState
     }
 
     // Parses an authenticated payload; one ExportAsync did not write is SESSION_INVALID.
-    private static (
-        string Format,
-        int Version,
-        JsonNode? Data,
-        IReadOnlyList<(string Name, string Value)> Secrets
-    ) ParsePayload(string text)
+    private static (byte[] Data, IReadOnlyList<(string Name, string Value)> Secrets) ParsePayload(string text)
     {
         JsonNode? parsed;
         try
         {
             parsed = JsonNode.Parse(text);
         }
-        catch (JsonException cause)
+        catch (JsonException)
         {
-            throw new ConfigurationException("SESSION_INVALID", "the session state has an unexpected payload", cause);
+            // No cause: a JSON syntax error quotes the text it failed on, here the decrypted payload.
+            throw new ConfigurationException("SESSION_INVALID", "the session state has an unexpected payload");
         }
 
         if (
             parsed is JsonObject payload
-            && IsString(payload["format"])
-            && IsInteger(payload["version"])
             && payload.ContainsKey("data")
+            && IsString(payload["data"])
+            && IsBase64(payload["data"]!.GetValue<string>())
             && payload["secrets"] is JsonArray secrets
             && secrets.All(entry => entry is JsonArray { Count: 2 } pair && IsString(pair[0]) && IsString(pair[1]))
         )
         {
             return (
-                payload["format"]!.GetValue<string>(),
-                payload["version"]!.GetValue<int>(),
-                payload["data"]?.DeepClone(),
+                Convert.FromBase64String(payload["data"]!.GetValue<string>()),
                 [.. secrets.Select(entry => (entry![0]!.GetValue<string>(), entry[1]!.GetValue<string>()))]
             );
         }
@@ -432,8 +423,6 @@ public sealed class SessionState
         && DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out _);
 
     private static bool IsString(JsonNode? node) => node is JsonValue value && value.TryGetValue<string>(out _);
-
-    private static bool IsInteger(JsonNode? node) => node is JsonValue value && value.TryGetValue<int>(out _);
 
     // Strict base64 with padding: no whitespace, a multiple of four, padding only at the end.
     private static bool IsBase64(string text)

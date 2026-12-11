@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Text;
 using System.Text.Json.Nodes;
 using E2E.Engine;
 
@@ -15,7 +16,7 @@ namespace E2E.Tests.Core;
 /// </summary>
 internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEngine, IDisposableEngine
 {
-    private readonly List<EngineState> _restored = [];
+    private readonly List<EngineStorageData> _restored = [];
     private readonly List<(SemanticNode Node, LocatorAction Action)> _performed = [];
     private readonly bool _fills;
     private readonly Dictionary<string, string> _filled = [];
@@ -224,7 +225,7 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
 
     public int Disposes => Volatile.Read(ref _disposes);
 
-    public IReadOnlyList<EngineState> RestoredStates => _restored;
+    public IReadOnlyList<EngineStorageData> RestoredStates => _restored;
 
     public IReadOnlyList<(SemanticNode Node, LocatorAction Action)> Performed => _performed;
 
@@ -428,12 +429,12 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
             return Task.FromResult("screenshots/fake.png");
         }
 
-        public Task<EngineState> CaptureStateAsync(CancellationToken cancellationToken) =>
+        public Task<EngineStorageData> CaptureStateAsync(CancellationToken cancellationToken) =>
             owner.OnCapture?.Invoke() is { } failure
-                ? Task.FromException<EngineState>(failure)
-                : Task.FromResult(new EngineState("fake-state", 1, new JsonObject { ["ok"] = true }));
+                ? Task.FromException<EngineStorageData>(failure)
+                : Task.FromResult(new EngineStorageData(Encoding.UTF8.GetBytes("""{"ok":true}""")));
 
-        public Task RestoreStateAsync(EngineState state, CancellationToken cancellationToken)
+        public Task RestoreStateAsync(EngineStorageData state, CancellationToken cancellationToken)
         {
             lock (owner._restored)
             {

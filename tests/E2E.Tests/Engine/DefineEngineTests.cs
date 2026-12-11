@@ -419,7 +419,7 @@ public sealed class DefineEngineTests
             EngineManifest.DefineEngine(
                 Toy() with
                 {
-                    State = new EngineStateSpec { Capture = _ => Task.FromResult(new EngineState("json", 1, null)) },
+                    State = new EngineStateSpec { Capture = _ => Task.FromResult(new EngineStorageData([])) },
                 }
             )
         );

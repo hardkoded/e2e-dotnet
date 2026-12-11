@@ -588,16 +588,20 @@ internal sealed class EngineSession : IEngineSession, IEngineFixtureHost
         CancellationToken cancellationToken
     ) => Guard("video recording", cancellationToken, () => _engine.StopVideoAsync(Stamp(context), cancellationToken));
 
-    public Task<EngineState> CaptureStateAsync(CancellationToken cancellationToken) =>
+    public Task<EngineStorageData> CaptureStateAsync(CancellationToken cancellationToken) =>
         Guard("state capture", cancellationToken, () => _engine.CaptureStateAsync(cancellationToken));
 
-    public Task<EngineState> CaptureStateAsync(OperationContext context, CancellationToken cancellationToken) =>
+    public Task<EngineStorageData> CaptureStateAsync(OperationContext context, CancellationToken cancellationToken) =>
         Guard("state capture", cancellationToken, () => _engine.CaptureStateAsync(Stamp(context), cancellationToken));
 
-    public Task RestoreStateAsync(EngineState state, CancellationToken cancellationToken) =>
+    public Task RestoreStateAsync(EngineStorageData state, CancellationToken cancellationToken) =>
         Guard("state restore", cancellationToken, () => _engine.RestoreStateAsync(state, cancellationToken));
 
-    public Task RestoreStateAsync(EngineState state, OperationContext context, CancellationToken cancellationToken) =>
+    public Task RestoreStateAsync(
+        EngineStorageData state,
+        OperationContext context,
+        CancellationToken cancellationToken
+    ) =>
         Guard("state restore", cancellationToken, () =>
             _engine.RestoreStateAsync(state, Stamp(context), cancellationToken)
         );

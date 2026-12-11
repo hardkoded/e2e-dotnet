@@ -14,11 +14,10 @@
     "engine": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["name", "version", "spiVersion"],
+      "required": ["name", "version"],
       "properties": {
         "name": { "type": "string", "minLength": 1, "maxLength": 256 },
-        "version": { "type": "string", "minLength": 1, "maxLength": 128 },
-        "spiVersion": { "const": 1 }
+        "version": { "type": "string", "minLength": 1, "maxLength": 128 }
       }
     },
     "appIdentity": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
