@@ -32,6 +32,32 @@ internal sealed partial class MobileSurface
     /// <summary>The engine's own directory, below the attempt's, a recording is written into until the attempt ends.</summary>
     private const string VideoScratch = "engine";
 
+    /// <summary>
+    /// Removes the engine's own directory once a recording stop still running has settled. A cleanup budget that expired leaves that
+    /// stop finalizing into the directory, so the removal waits for it without extending the caller's budget.
+    /// </summary>
+    private void DeleteVideoScratchOnceStopsSettle()
+    {
+        Task? pending = _worker.Recording switch
+        {
+            LeaseRecording lease => lease.Stopping,
+            ScreenRecording screen => screen.Stopping,
+            _ => null,
+        };
+        if (pending is null || pending.IsCompleted)
+        {
+            DeleteVideoScratch();
+            return;
+        }
+
+        _ = pending.ContinueWith(
+            _ => DeleteVideoScratch(),
+            CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default
+        );
+    }
+
     /// <summary>Removes what the engine recorded into its own directory; the session has copied it by now.</summary>
     private void DeleteVideoScratch()
     {
