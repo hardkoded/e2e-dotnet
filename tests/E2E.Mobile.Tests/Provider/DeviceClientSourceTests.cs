@@ -72,7 +72,7 @@ public sealed class DeviceClientSourceTests
         );
 
         // The warm-up went through the provider's client, with the lease's client configuration in the binding.
-        Assert.Equal(["devices.boot", "command.prepare", "apps.open"], provider.Fake.Methods());
+        Assert.Equal(["devices.boot", "command.prepare"], provider.Fake.Methods());
         Assert.Equal("device-0", provider.Made[0].Connection!.Client!["handle"]!.GetValue<string>());
         Assert.Null(provider.Made[0].Connection!.Daemon);
 

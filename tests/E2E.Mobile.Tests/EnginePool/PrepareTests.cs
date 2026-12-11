@@ -31,7 +31,6 @@ public sealed class PrepareTests
                 "sessions.close",
                 "devices.boot",
                 "command.prepare",
-                "apps.open",
             ],
             h.Fake.Methods()
         );

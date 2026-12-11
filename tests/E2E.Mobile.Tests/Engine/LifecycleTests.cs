@@ -11,7 +11,7 @@ namespace E2E.Mobile.Tests.Engine;
 
 public sealed class LifecycleTests
 {
-    private static readonly string[] BootRunnerOpen = ["devices.boot", "command.prepare", "apps.open"];
+    private static readonly string[] BootRunner = ["devices.boot", "command.prepare"];
 
     private static JsonArray Inventory(params (string Platform, string Id, string Name, bool Booted)[] devices) =>
         [
@@ -322,7 +322,7 @@ public sealed class LifecycleTests
     }
 
     [Fact]
-    public async Task Declares_one_worker_per_device_and_prepares_each_slot_the_run_uses_a_boot_then_the_pinned_app_opened_once_to_bring_the_runner_up()
+    public async Task Binds_one_device_per_slot_the_run_uses_from_a_configured_pool_by_the_id_the_inventory_lists_and_warms_each_boot_and_runner_never_the_app()
     {
         string[] pool = ["iPhone 17", "iPhone 17 Pro", "iPhone Air"];
         var h = Harness.Create(options => options with { Devices = pool });
@@ -344,51 +344,21 @@ public sealed class LifecycleTests
                 "devices.list",
                 "devices.boot",
                 "command.prepare",
-                "apps.open",
                 "devices.list",
                 "devices.boot",
                 "command.prepare",
-                "apps.open",
             ],
             h.Fake.Methods()
         );
         JsonAssert.Args("""{"platform":"ios","udid":"U-17"}""", h.Fake.Calls[2].Args);
         JsonAssert.Args("""{"action":"ios-runner","platform":"ios","udid":"U-17"}""", h.Fake.Calls[3].Args);
-        JsonAssert.Args("""{"app":"Settings","platform":"ios","udid":"U-17"}""", h.Fake.Calls[4].Args);
-        JsonAssert.Args("""{"platform":"ios","udid":"U-17P"}""", h.Fake.Calls[6].Args);
+        JsonAssert.Args("""{"platform":"ios","udid":"U-17P"}""", h.Fake.Calls[5].Args);
         // One line of step times per slot, after its `booting` line.
         Assert.Equal(4, lines.Count);
         Assert.Equal("booting U-17 (1 of 2)", lines[0]);
-        Assert.Matches(@"^U-17: boot \d+\.\ds, iOS runner \d+\.\ds, open Settings \d+\.\ds$", lines[1]);
+        Assert.Matches(@"^U-17: boot \d+\.\ds, iOS runner \d+\.\ds$", lines[1]);
         Assert.Equal("booting U-17P (2 of 2)", lines[2]);
-        Assert.Matches(@"^U-17P: boot \d+\.\ds, iOS runner \d+\.\ds, open Settings \d+\.\ds$", lines[3]);
-
-        // Without a pinned app there is nothing to open, so it boots and starts the runner only. So does a build
-        // `appPath` nobody has installed and no bundle id, since the engine installs nothing on its own and the
-        // suite's `device.installApp()` comes later. A pinned app whose build is not on yet is not opened either,
-        // and the log says why.
-        var bare = Harness.Create(options => options with { Device = "iPhone 16e" }, pinned: false);
-        bare.Fake.Respond(DeviceMethods.DevicesList, _ => Inventory(("ios", "U-16E", "iPhone 16e", true)));
-        await bare.Engine.PrepareAsync(bare.PrepareInfo(1), CancellationToken.None);
-        Assert.Equal(["devices.list", "devices.list", "devices.boot", "command.prepare"], bare.Fake.Methods());
-        var build = Harness.Create(
-            options => options with { Device = "iPhone 16e" },
-            pinned: false,
-            app: app => app with { AppPath = "build/App.app" }
-        );
-        build.Fake.Respond(DeviceMethods.DevicesList, _ => Inventory(("ios", "U-16E", "iPhone 16e", true)));
-        await build.Engine.PrepareAsync(build.PrepareInfo(1), CancellationToken.None);
-        Assert.Equal(["devices.list", "devices.list", "devices.boot", "command.prepare"], build.Fake.Methods());
-        var pinnedBuild = Harness.Create(
-            options => options with { Device = "iPhone 16e" },
-            app: app => app with { AppPath = "build/App.app" }
-        );
-        var pinnedLines = new List<string>();
-        pinnedBuild.Fake.Respond(DeviceMethods.DevicesList, _ => Inventory(("ios", "U-16E", "iPhone 16e", true)));
-        await pinnedBuild.Engine.PrepareAsync(pinnedBuild.PrepareInfo(1, log: pinnedLines.Add), CancellationToken.None);
-        Assert.Equal(["devices.list", "devices.list", "devices.boot", "command.prepare"], pinnedBuild.Fake.Methods());
-        Assert.Matches(@"Settings awaits the suite's device.installApp\(\)", pinnedLines[1]);
-        Assert.Matches(@"^U-16E: boot \d+\.\ds, iOS runner \d+\.\ds$", pinnedLines[2]);
+        Assert.Matches(@"^U-17P: boot \d+\.\ds, iOS runner \d+\.\ds$", lines[3]);
 
         var single = Harness.Create(options => options with { Device = "iPhone 16e", Session = "qa" });
         Assert.Equal(1, single.Engine.Pool.Size);
@@ -399,7 +369,29 @@ public sealed class LifecycleTests
     }
 
     [Fact]
-    public async Task Warms_each_device_with_a_plain_open_and_no_launch_arguments()
+    public async Task Boots_and_starts_the_runner_without_opening_the_app_whether_one_is_pinned_none_is_or_the_suite_installs_the_build()
+    {
+        string[] warmOnly = ["devices.list", "devices.list", "devices.boot", "command.prepare"];
+        (Func<MobileApp, MobileApp> App, bool Pinned)[] cases =
+        [
+            (app => app, true),
+            (app => app, false),
+            (app => app with { AppPath = "build/App.app" }, false),
+            (app => app with { AppPath = "build/App.app" }, true),
+        ];
+        foreach (var (app, pinned) in cases)
+        {
+            var h = Harness.Create(options => options with { Device = "iPhone 16e" }, pinned: pinned, app: app);
+            h.Fake.Respond(DeviceMethods.DevicesList, _ => Inventory(("ios", "U-16E", "iPhone 16e", true)));
+            var lines = new List<string>();
+            await h.Engine.PrepareAsync(h.PrepareInfo(1, log: lines.Add), CancellationToken.None);
+            Assert.Equal(warmOnly, h.Fake.Methods());
+            Assert.Matches(@"^U-16E: boot \d+\.\ds, iOS runner \d+\.\ds$", lines[^1]);
+        }
+    }
+
+    [Fact]
+    public async Task Leaves_the_app_to_the_workers_first_fresh_launch_which_carries_the_launch_arguments_and_permissions()
     {
         var h = Harness.Create(
             options => options with { Device = "iPhone 16e" },
@@ -415,8 +407,8 @@ public sealed class LifecycleTests
         );
         h.Fake.Respond(DeviceMethods.DevicesList, _ => Inventory(("ios", "U-16E", "iPhone 16e", true)));
         var result = await h.Engine.PrepareAsync(h.PrepareInfo(1), CancellationToken.None);
-        Assert.Equal(["devices.list", "devices.list", .. BootRunnerOpen], h.Fake.Methods());
-        JsonAssert.Args("""{"app":"Settings","platform":"ios","udid":"U-16E"}""", h.Fake.LastArgs("apps.open"));
+        Assert.Equal(["devices.list", "devices.list", .. BootRunner], h.Fake.Methods());
+        Assert.DoesNotContain("apps.open", h.Fake.Methods());
         Assert.Equal("""[{"deviceId":"U-16E"}]""", result.Env[Harness.PoolVariableIn(result.Env, "IOS")]);
 
         // The worker's first fresh launch presets the permissions on the app by name, with no open first.
@@ -436,20 +428,6 @@ public sealed class LifecycleTests
     }
 
     [Fact]
-    public async Task Logs_an_app_that_does_not_open_in_prepare_instead_of_failing_the_run_and_hands_the_slot_over_unbound()
-    {
-        var h = Harness.Create(options => options with { Device = "iPhone 16e" });
-        h.Fake.Respond(DeviceMethods.AppsOpen, _ => throw new InvalidOperationException("runner still installing"));
-        h.Fake.Respond(DeviceMethods.DevicesList, _ => Inventory(("ios", "U-16E", "iPhone 16e", true)));
-        var lines = new List<string>();
-        var result = await h.Engine.PrepareAsync(h.PrepareInfo(1, log: lines.Add), CancellationToken.None);
-        Assert.Matches(@"Settings did not open.*runner still installing", lines[1]);
-
-        // Nothing put the session on the app, and the binding says so: the worker's first launch binds it itself.
-        Assert.Equal("""[{"deviceId":"U-16E"}]""", result.Env[Harness.PoolVariableIn(result.Env, "IOS")]);
-    }
-
-    [Fact]
     public async Task Starts_the_iOS_runner_in_prepare_leaves_one_that_does_not_start_to_the_first_attempt_and_ends_the_run_on_a_wedged_one()
     {
         var h = Harness.Create(options => options with { Device = "iPhone 16e" });
@@ -459,8 +437,6 @@ public sealed class LifecycleTests
         await h.Engine.PrepareAsync(h.PrepareInfo(1, log: lines.Add), CancellationToken.None);
         Assert.Matches(@"runner not prepared.*runner still building", lines[1]);
 
-        // The warm-up open would start the runner again under open's shorter budget, so the slot is left unopened.
-        Assert.Equal(["devices.list", "devices.list", "devices.boot", "command.prepare"], h.Fake.Methods());
 
         h.Fake.Respond(DeviceMethods.CommandPrepare, _ =>
             throw new AgentDeviceError("RUNNER_BUSY", "the runner is still finishing a command")
@@ -483,8 +459,8 @@ public sealed class LifecycleTests
             android.PrepareInfo(1, targetName: "android", log: androidLines.Add),
             CancellationToken.None
         );
-        Assert.DoesNotContain("command.prepare", android.Fake.Methods());
-        Assert.Matches(@"^emulator-5556: boot \d+\.\ds, open Settings \d+\.\ds$", androidLines[1]);
+        Assert.Equal(["devices.boot"], android.Fake.Methods());
+        Assert.Matches(@"^emulator-5556: boot \d+\.\ds$", androidLines[1]);
     }
 
     [Fact]
