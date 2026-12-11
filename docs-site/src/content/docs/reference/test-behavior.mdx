@@ -527,12 +527,16 @@ var file = await Browser.WaitForDownloadAsync(() =>
 var csv = await File.ReadAllTextAsync(file.AbsolutePath);
 ```
 
-The file is a `download` artifact of the step. Read it through `AbsolutePath`,
-which works with a hosted browser whose provider serves `Downloads` too; `Path`
-is relative to the attempt's artifact directory, not to the project. A trigger
+The returned file is the test's own: `Path` is its absolute path, the same as
+`AbsolutePath`, it keeps the bytes the app served, and it is deleted when the
+test's context closes. It works with a hosted browser whose provider serves
+`Downloads` too. The report keeps a copy as a `download` artifact of the step,
+saved as `downloads/NNN.ext` (numbered past the highest already there; only
+common extensions such as `.csv`, `.pdf` and `.json` are kept, any other
+download has none), and the redaction below applies to that copy. A trigger
 that returns and starts no download within the timeout fails with
 `ACTION_FAILED`. Without `Downloads` on the provider, a download on a browser on
-another machine fails with `ENGINE_FAILURE`. A text download (`text/*` or
+another machine fails with `ENGINE_FAILURE`. The copy of a text download (`text/*` or
 `application/json`) is rewritten in place when the session holds a secret value
 (every form of it becomes `<secret:name>`); a binary file, a file that is not
 UTF-8 or contains NUL bytes, or a session with no secret leaves it as served and

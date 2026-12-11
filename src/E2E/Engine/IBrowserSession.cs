@@ -107,8 +107,8 @@ public interface IBrowserSession : IEngineSession
         );
 
     /// <summary>
-    /// Runs <paramref name="trigger"/> and waits up to <paramref name="timeout"/> for the download it starts, saved under the attempt's
-    /// <c>downloads</c> artifact folder. A trigger that throws fails the call with its own error. A session that does not override it
+    /// Runs <paramref name="trigger"/> and waits up to <paramref name="timeout"/> for the download it starts, saved as a file of the test's own,
+    /// kept until the session closes. A trigger that throws fails the call with its own error. A session that does not override it
     /// fails with <c>UNSUPPORTED_CAPABILITY</c>.
     /// </summary>
     Task<BrowserDownload> WaitForDownloadAsync(
@@ -122,7 +122,7 @@ public interface IBrowserSession : IEngineSession
 
     /// <summary>
     /// Runs <paramref name="trigger"/> once and waits up to <paramref name="timeout"/> for the first <paramref name="count"/> downloads it
-    /// starts, saved under the attempt's <c>downloads</c> artifact folder in start order. One budget bounds the start, completion and
+    /// starts, saved as files of the test's own, kept until the session closes, in start order. One budget bounds the start, completion and
     /// save of every file. A trigger that throws fails the call with its own error. A session that does not override it fails with
     /// <c>UNSUPPORTED_CAPABILITY</c>.
     /// </summary>
@@ -317,12 +317,12 @@ public sealed record CookieFilter
 }
 
 /// <summary>
-/// A download the browser saved as an artifact of the attempt (upstream's <c>waitForDownload</c> result,
-/// <c>{ path, absolutePath, suggestedFilename }</c>).
+/// A download the browser saved: the test's own file, kept until the test's context closes (upstream's <c>waitForDownload</c> result,
+/// <c>{ path, absolutePath, suggestedFilename }</c>). The report keeps a redacted copy as a <c>download</c> artifact.
 /// </summary>
 public sealed record BrowserDownload
 {
-    /// <summary>Relative to the attempt's artifact directory, with <c>/</c> separators: <c>downloads/001-report.csv</c>.</summary>
+    /// <summary>The saved file's absolute path, the same as <see cref="AbsolutePath"/>.</summary>
     public required string Path { get; init; }
 
     /// <summary>Where the file is on this machine.</summary>

@@ -107,6 +107,11 @@ Cypress, Detox, Maestro, or TesterArmy suite to e2e one slice at a time.
   `Browser.WaitForResponseAsync`, `WaitForRequestAsync`, and
   `WaitForDownloadAsync` hear every tab (topic `writing-tests`, "Popups and
   windows").
+- **Downloads:** `Browser.WaitForDownloadAsync` and `WaitForDownloadsAsync`
+  return the saved file itself: `Path` is its absolute path (the same as
+  `AbsolutePath`), with the bytes the app served, and it is deleted when the
+  test's context closes. The report keeps a redacted copy as a `download`
+  artifact, saved as `downloads/NNN.ext` with only common extensions kept.
 - **Test shape:** one behavior per test, arrange, act, assert with every check
   last. Bad: add, check, mark done, check. Good: two tests, the second adding
   its todo in its arrange block.
