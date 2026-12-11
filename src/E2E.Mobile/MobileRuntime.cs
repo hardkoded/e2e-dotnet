@@ -139,12 +139,13 @@ internal sealed partial class MobileRuntime
     /// <summary>The devices an open beside the first is acquiring, until its surface is started, so two such opens never boot the same one.</summary>
     internal HashSet<string> Reserving { get; } = new(StringComparer.Ordinal);
 
-    /// <summary>Reserves a device for an open beside the first, unless <paramref name="driven"/> or another open holds it; what it reserved is <paramref name="claimed"/>, to release.</summary>
-    internal bool Reserve(string device, IReadOnlySet<string> driven, List<string> claimed)
+    /// <summary>Reserves a device for an open beside the first, unless <paramref name="reserved"/>, a worker, or another open holds it; what it reserved is <paramref name="claimed"/>, to release.</summary>
+    internal bool Reserve(string device, IReadOnlySet<string> reserved, List<string> claimed)
     {
         lock (Reserving)
         {
-            if (driven.Contains(device) || !Reserving.Add(device))
+            // Read again under the lock: an open beside this one may have started its surface since the caller looked.
+            if (reserved.Contains(device) || DrivenDevices().Contains(device) || !Reserving.Add(device))
             {
                 return false;
             }
