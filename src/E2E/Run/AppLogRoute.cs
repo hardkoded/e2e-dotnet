@@ -43,6 +43,7 @@ internal sealed class AppLogRoute
     private readonly List<(AppEvent Event, DateTimeOffset At)> _waiting = [];
     private Action<AppEvent, DateTimeOffset>? _sink;
     private Action<AppEvent>? _heard;
+    private readonly Lock _hearing = new();
 
     // How many of each kind wait: errors and warnings, info, navigations.
     private readonly int[] _held = new int[3];
@@ -73,7 +74,7 @@ internal sealed class AppLogRoute
 
     /// <summary>
     /// A program's own ear on the route (<c>launch({ onEvent })</c>): it hears each event as it arrives, besides the sink and whether or not one is
-    /// routed. What it throws is ignored. Set before the engine starts; null hears nothing.
+    /// routed, one at a time. What it throws is ignored. Set before the engine starts; null hears nothing.
     /// </summary>
     public Action<AppEvent>? Heard
     {
@@ -139,7 +140,11 @@ internal sealed class AppLogRoute
 
         try
         {
-            heard(appEvent);
+            // One event at a time and in the order they came, as a program's listener reads them: the engine reports from several threads.
+            lock (_hearing)
+            {
+                heard(appEvent);
+            }
         }
         catch (Exception)
         {

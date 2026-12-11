@@ -408,7 +408,7 @@ public sealed class E2ESession : IAsyncDisposable
         var environment = new EnvironmentFacts();
         var appLog = new AppLogRoute();
         // What a program hears of the app: redacted by the session's ledger once it exists, and by the process's before.
-        AttemptScope? hearing = null;
+        var hearing = new AttemptScope?[1];
         if (options.OnEvent is { } hear)
         {
             appLog.Heard = appEvent =>
@@ -417,9 +417,9 @@ public sealed class E2ESession : IAsyncDisposable
                 {
                     hear(
                         HeardEvents.Redacted(heard, text =>
-                            hearing is null
-                                ? OpenSession.Redact(text)
-                                : hearing.Redactor.Redact(OpenSession.Redact(text))
+                            Volatile.Read(ref hearing[0]) is { } own
+                                ? own.Redactor.Redact(OpenSession.Redact(text))
+                                : OpenSession.Redact(text)
                         )
                     );
                 }
@@ -624,7 +624,7 @@ public sealed class E2ESession : IAsyncDisposable
                 TestFailed = () => softFailures.Any || testFailed(),
             };
             created = scope;
-            hearing = scope;
+            Volatile.Write(ref hearing[0], scope);
             if (options.Shared is { } shared)
             {
                 scope.Steps.Prior = [.. shared.PriorSteps];

@@ -28,7 +28,7 @@ public abstract record SessionEvent
 
     /// <summary>A request that failed, or was answered with an error status. Upstream's <c>{ type: 'network', method, url, status?, error? }</c>.</summary>
     /// <param name="Method">The request's method; empty when the engine reported the line alone.</param>
-    /// <param name="Url">The request's URL, with the host's secrets redacted.</param>
+    /// <param name="Url">The request's URL, with the host's secrets redacted; empty when the engine reported the line alone, which <paramref name="Error"/> then holds.</param>
     /// <param name="Status">The status the response carried; unset when none arrived.</param>
     /// <param name="Error">Why a request with no response failed, with the host's secrets redacted.</param>
     public sealed record Network(string Method, string Url, int? Status = null, string? Error = null) : SessionEvent;
@@ -58,7 +58,7 @@ internal static class HeardEvents
                 AppLogSource.System => new SessionEvent.System(entry.Level, entry.Text),
                 AppLogSource.Network => entry.Request is { } request
                     ? new SessionEvent.Network(request.Method, request.Url, request.Status, request.Error)
-                    : new SessionEvent.Network("", entry.Text),
+                    : new SessionEvent.Network("", "", Error: entry.Text),
                 _ => null,
             },
             _ => null,
