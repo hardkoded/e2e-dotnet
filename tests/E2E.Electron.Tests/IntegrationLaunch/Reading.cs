@@ -44,7 +44,7 @@ internal static class Reading
         }
     }
 
-    public static ProjectionContext Projection(AppWindow window) => new("data-testid", [window]);
+    public static ReadContext Context(AppWindow window) => new("data-testid", [window]);
 
     public static OperationContext Operation(TimeSpan timeout) =>
         new(OperationOrigin.Test)

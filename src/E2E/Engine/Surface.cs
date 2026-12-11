@@ -85,10 +85,10 @@ public interface ITargetSession
     EnvironmentFacts Environment { get; }
 
     /// <summary>Captures immutable app state for a session envelope; null without the state capability.</summary>
-    Func<OperationContext, Task<EngineState>>? CaptureState { get; }
+    Func<OperationContext, Task<EngineStorageData>>? CaptureState { get; }
 
     /// <summary>Replaces current app state with a captured state; null without the state capability.</summary>
-    Func<EngineState, OperationContext, Task>? RestoreState { get; }
+    Func<EngineStorageData, OperationContext, Task>? RestoreState { get; }
 
     /// <summary>Rethrows a failure the engine collected on a path no step awaited; a no-op without the hook.</summary>
     Task SettleAsync(OperationContext operation);

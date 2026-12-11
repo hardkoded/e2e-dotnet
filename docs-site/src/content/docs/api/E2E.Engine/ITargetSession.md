@@ -94,13 +94,13 @@ The app's artifact hooks.
 
 
 ```csharp
-Func<OperationContext, Task<EngineState>>? CaptureState { get; }
+Func<OperationContext, Task<EngineStorageData>>? CaptureState { get; }
 ```
 
 
 Captures immutable app state for a session envelope; null without the state capability.
 
-**Value:** [Func&lt;OperationContext, Task&lt;EngineState&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.func-2)
+**Value:** [Func&lt;OperationContext, Task&lt;EngineStorageData&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.func-2)
 
 <a id="E2E_Engine_ITargetSession_Environment_"></a>
 <a id="E2E_Engine_ITargetSession_Environment"></a>
@@ -169,13 +169,13 @@ The pointer action kinds the engine declared for `performAt`; empty without the 
 
 
 ```csharp
-Func<EngineState, OperationContext, Task>? RestoreState { get; }
+Func<EngineStorageData, OperationContext, Task>? RestoreState { get; }
 ```
 
 
 Replaces current app state with a captured state; null without the state capability.
 
-**Value:** [Func&lt;EngineState, OperationContext, Task&gt;](https://learn.microsoft.com/dotnet/api/system.func-3)
+**Value:** [Func&lt;EngineStorageData, OperationContext, Task&gt;](https://learn.microsoft.com/dotnet/api/system.func-3)
 
 <a id="E2E_Engine_ITargetSession_Screens_"></a>
 <a id="E2E_Engine_ITargetSession_Screens"></a>

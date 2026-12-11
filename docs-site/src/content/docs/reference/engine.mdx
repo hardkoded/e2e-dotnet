@@ -562,20 +562,20 @@ Platform-neutral state capture and restore, behind saved sessions (`[E2ESetup]`,
 
 | Member | Does |
 | --- | --- |
-| `CaptureStateAsync(ct)` | Captures the surface's persisted state as an `EngineState`. |
+| `CaptureStateAsync(ct)` | Captures the surface's persisted state as an `EngineStorageData`. |
 | `RestoreStateAsync(state, ct)` | Replaces the surface's whole persisted state with `state`. |
 
 ```csharp
-public async Task<EngineState> CaptureStateAsync(CancellationToken cancellationToken) =>
-    new("kiosk-storage", 1, await client.ExportStorageAsync(cancellationToken));
+public async Task<EngineStorageData> CaptureStateAsync(CancellationToken cancellationToken) =>
+    new(await client.ExportStorageAsync(cancellationToken));
 
-public Task RestoreStateAsync(EngineState state, CancellationToken cancellationToken) =>
+public Task RestoreStateAsync(EngineStorageData state, CancellationToken cancellationToken) =>
     client.ReplaceStorageAsync(state.Data, cancellationToken);
 ```
 
 Snapshots are credentials: cookies, tokens, and storage that authenticate the app under test. An engine must not persist, cache, or log a snapshot on its own, must not echo snapshot contents in an error message, and must treat `RestoreStateAsync` as a replacement, never a merge, so a restored session cannot leak into the next attempt.
 
-`EngineState(Format, Version, Data, ExpiresAt)` is an opaque, versioned payload. `Data` is a `JsonNode` the harness never inspects, and it is mutable, so a caller must not change it between capture and restore. `Format` and `Version` let an engine reject a snapshot it can no longer read. `ExpiresAt` is an RFC 3339 timestamp after which the state must not be restored.
+`EngineStorageData(Data, ExpiresAt)` is an opaque payload: `Data` is a `byte[]`, the port's Blob equivalent, which the harness never inspects; it encrypts the bytes at rest and binds them to the engine, its version, the platform, and the app. An engine that versions its own snapshot writes that envelope inside its bytes, as the web engine does. `ExpiresAt` is an ISO-8601 time from which the storage is known to be invalid, when the engine declares one.
 
 ### Artifacts
 
@@ -769,8 +769,8 @@ An engine that has more than one tab or window declares `EngineSpec.Screens` (up
   leaves them while `ReuseSignal` (a live `CancellationToken`) is not
   canceled. No scheduler in the port grants that signal.
 - An engine that can save and reuse the app's state overrides
-  `IEngineSession.CaptureStateAsync` and `RestoreStateAsync` (an `EngineState`:
-  a format, a version, opaque data). Without them they fail with
+  `IEngineSession.CaptureStateAsync` and `RestoreStateAsync` (an `EngineStorageData`:
+  opaque bytes and an optional expiry). Without them they fail with
   `UNSUPPORTED_CAPABILITY`. Each call is bounded by the action timeout
   (`OPERATION_TIMEOUT`). `WebEngine` implements both (cookies, local
   storage, IndexedDB) and declares `EngineCapabilities.State`, which the report

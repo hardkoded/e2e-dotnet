@@ -2,7 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
-using System.Text.Json.Nodes;
+using System.Text;
 using E2E.Engine;
 
 namespace E2E.Tests.SessionStaging;
@@ -13,7 +13,7 @@ namespace E2E.Tests.SessionStaging;
 /// </summary>
 public sealed class SessionStagingTests
 {
-    private static readonly EngineState State = new("fake-state", 1, new JsonObject { ["stored"] = "token" });
+    private static readonly EngineStorageData State = new(Encoding.UTF8.GetBytes("""{"stored":"token"}"""));
 
     private static readonly IReadOnlyList<(string Name, string Value)> Secrets = [("token", "s3cret")];
 

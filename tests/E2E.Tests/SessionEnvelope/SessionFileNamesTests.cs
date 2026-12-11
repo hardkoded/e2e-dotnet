@@ -11,9 +11,12 @@ public sealed class SessionFileNamesTests : SessionEnvelopeKit
 {
     /// <summary>A session whose payload names the pair that produced it.</summary>
     private static SavedSession StateFor(string targetId, string name) =>
-        new(new EngineState("state", 1, new JsonObject { ["pair"] = $"{targetId}/{name}" }), NoSecrets);
+        new(
+            new EngineStorageData(Encoded(new JsonObject { ["pair"] = $"{targetId}/{name}" }.ToJsonString())),
+            NoSecrets
+        );
 
-    private static string Pair(SavedSession loaded) => (string)loaded.State.Data!["pair"]!;
+    private static string Pair(SavedSession loaded) => (string)Decoded(loaded.State.Data)!["pair"]!;
 
     [Fact]
     public async Task Keeps_two_pairs_whose_joined_names_collide_apart()

@@ -334,7 +334,7 @@ public sealed class ScreensTests : IAsyncDisposable
         PageTarget? closing = null;
         AppProcess? process = null;
         var app = await LaunchAppAsync(devtools =>
-            devtools.BeforeSnapshotForTest = async page =>
+            devtools.BeforeReadForTest = async page =>
             {
                 if (page == closing)
                 {

@@ -21,7 +21,6 @@ internal sealed record SessionIdentity(
     string TargetId,
     string EngineName,
     string EngineVersion,
-    int SpiVersion,
     string Platform,
     string AppIdentity
 );
@@ -39,10 +38,10 @@ internal static class Sessions
     public static SessionIdentity TargetIdentity(string targetName, string platform, IEngine engine, ResolvedApp app)
     {
         ArgumentNullException.ThrowIfNull(engine);
-        return TargetIdentity(targetName, platform, engine.Name, engine.Version, BuildReport.EngineSpiVersion, app);
+        return TargetIdentity(targetName, platform, engine.Name, engine.Version, app);
     }
 
-    /// <summary><see cref="TargetIdentity(string, string, IEngine, ResolvedApp)"/> for an engine handle, which declares its own SPI version.</summary>
+    /// <summary><see cref="TargetIdentity(string, string, IEngine, ResolvedApp)"/> for an engine handle.</summary>
     public static SessionIdentity TargetIdentity(
         string targetName,
         string platform,
@@ -51,7 +50,7 @@ internal static class Sessions
     )
     {
         ArgumentNullException.ThrowIfNull(engine);
-        return TargetIdentity(targetName, platform, engine.Name, engine.Version, engine.SpiVersion, app);
+        return TargetIdentity(targetName, platform, engine.Name, engine.Version, app);
     }
 
     private static SessionIdentity TargetIdentity(
@@ -59,7 +58,6 @@ internal static class Sessions
         string platform,
         string engineName,
         string engineVersion,
-        int spiVersion,
         ResolvedApp app
     )
     {
@@ -71,14 +69,7 @@ internal static class Sessions
         }
 
         identity["environment"] = app.Environment;
-        return new SessionIdentity(
-            targetName,
-            engineName,
-            engineVersion,
-            spiVersion,
-            platform,
-            Ids.CanonicalDigest(identity)
-        );
+        return new SessionIdentity(targetName, engineName, engineVersion, platform, Ids.CanonicalDigest(identity));
     }
 }
 
@@ -88,7 +79,7 @@ internal static class Sessions
 /// Name and value pairs the saving session learned beyond the static config values (upstream's <c>SavedSecrets</c>); they travel only
 /// inside the encrypted payload.
 /// </param>
-internal sealed record SavedSession(EngineState State, IReadOnlyList<(string Name, string Value)> Secrets);
+internal sealed record SavedSession(EngineStorageData State, IReadOnlyList<(string Name, string Value)> Secrets);
 
 /// <summary>
 /// Collects the states saved by one setup attempt and owns the setup session contract (upstream's <c>SessionStaging</c>,
@@ -99,7 +90,7 @@ internal sealed class SessionStaging(IReadOnlyList<string> declared)
     private readonly Dictionary<string, SavedSession> _staged = new(StringComparer.Ordinal);
 
     /// <summary>Stages one captured state with the secret values of the session it came from, rejecting a duplicate or undeclared name.</summary>
-    public void Stage(string name, EngineState state, IReadOnlyList<(string Name, string Value)> secrets)
+    public void Stage(string name, EngineStorageData state, IReadOnlyList<(string Name, string Value)> secrets)
     {
         if (_staged.ContainsKey(name))
         {
@@ -219,12 +210,7 @@ internal sealed class SessionStore
             ["runId"] = _runId,
             ["name"] = name,
             ["targetId"] = identity.TargetId,
-            ["engine"] = new JsonObject
-            {
-                ["name"] = identity.EngineName,
-                ["version"] = identity.EngineVersion,
-                ["spiVersion"] = identity.SpiVersion,
-            },
+            ["engine"] = new JsonObject { ["name"] = identity.EngineName, ["version"] = identity.EngineVersion },
             ["platform"] = identity.Platform,
             ["appIdentity"] = identity.AppIdentity,
             ["createdAt"] = Ids.Timestamp(now),
@@ -241,13 +227,10 @@ internal sealed class SessionStore
             ["state"] = new JsonObject { ["algorithm"] = "A256GCM", ["iv"] = Convert.ToBase64String(nonce) },
         };
 
-        // The state's format and version ride inside the ciphertext, not in the envelope: session-1 names neither (tester-army/e2e#2830),
-        // while this port's engine contract still does (EngineState).
+        // The encrypted payload: the engine's storage bytes, as base64, beside the secret values the envelope names.
         var payload = new JsonObject
         {
-            ["format"] = saved.State.Format,
-            ["version"] = saved.State.Version,
-            ["data"] = saved.State.Data?.DeepClone(),
+            ["data"] = Convert.ToBase64String(saved.State.Data),
             ["secrets"] = new JsonArray([
                 .. saved.Secrets.Select(secret => (JsonNode)new JsonArray(secret.Name, secret.Value)),
             ]),
@@ -438,7 +421,6 @@ internal sealed class SessionStore
             || Text(envelope, "targetId") != identity.TargetId
             || Text(engine, "name") != identity.EngineName
             || Text(engine, "version") != identity.EngineVersion
-            || (int?)engine["spiVersion"] != identity.SpiVersion
             || Text(envelope, "platform") != identity.Platform
             || Text(envelope, "appIdentity") != identity.AppIdentity
         )
@@ -477,18 +459,26 @@ internal sealed class SessionStore
 
         var payload = ParsePayload(Encoding.UTF8.GetString(plaintext), name);
         return new SavedSession(
-            new EngineState(
-                Text(payload, "format"),
-                payload["version"]?.GetValue<int>() ?? throw new InvalidOperationException("version is not a number"),
-                payload["data"]?.DeepClone(),
-                expiresAt
-            ),
+            new EngineStorageData(Convert.FromBase64String(Text(payload, "data")), expiresAt),
             [.. payload["secrets"]!.AsArray().Select(entry => ((string)entry![0]!, (string)entry[1]!))]
         );
     }
 
     private static string Text(JsonObject owner, string key) =>
         (string?)owner[key] ?? throw new InvalidOperationException(key + " is not text");
+
+    private static bool IsBase64(string text)
+    {
+        try
+        {
+            Convert.FromBase64String(text);
+            return true;
+        }
+        catch (FormatException)
+        {
+            return false;
+        }
+    }
 
     /// <summary>Parses an envelope file, classifying a corrupt or truncated one as SESSION_INVALID.</summary>
     private static JsonObject ParseEnvelope(string rawText, string name)
@@ -522,6 +512,9 @@ internal sealed class SessionStore
         if (
             parsed is not JsonObject payload
             || !payload.ContainsKey("data")
+            || payload["data"] is not JsonValue dataValue
+            || !dataValue.TryGetValue<string>(out var data)
+            || !IsBase64(data)
             || payload["secrets"] is not JsonArray secrets
             || !secrets.All(entry =>
                 entry is JsonArray { Count: 2 } pair

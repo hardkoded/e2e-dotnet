@@ -4,6 +4,7 @@
 
 using System.Text.Json;
 using E2E.Electron.Tests.Support;
+using ElectronLocate = E2E.Electron.Locate;
 
 namespace E2E.Electron.Tests.IntegrationLaunch;
 
@@ -26,9 +27,8 @@ public sealed class ALinkTests : IAsyncLifetime
         var launched = _apps.AppWith(Reading.HiddenWindow(page));
         await launched.LaunchAsync();
         var window = launched.Windows.Require();
-        var read = await Locate.ReadWindowAsync(new DevTools(), window);
         var tree = JsonSerializer.Serialize(
-            Locate.ProjectRead(read, ProjectionMode.Tree, Reading.Projection(window)).Root
+            (await ElectronLocate.ReadWindowAsync(new DevTools(), window, ReadMode.Tree, Reading.Context(window))).Root
         );
         Assert.Contains("https://example.com/help/faq", tree);
     }

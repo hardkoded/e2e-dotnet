@@ -36,11 +36,11 @@ Upstream's `state` hooks of an engine: capturing and restoring the app's state.
 
 
 ```csharp
-public Func<OperationContext, Task<EngineState>>? Capture { get; init; }
+public Func<OperationContext, Task<EngineStorageData>>? Capture { get; init; }
 ```
 
 
-**Value:** [Func&lt;OperationContext, Task&lt;EngineState&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.func-2)
+**Value:** [Func&lt;OperationContext, Task&lt;EngineStorageData&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.func-2)
 
 <a id="E2E_Engine_EngineStateSpec_Restore_"></a>
 <a id="E2E_Engine_EngineStateSpec_Restore"></a>
@@ -49,8 +49,8 @@ public Func<OperationContext, Task<EngineState>>? Capture { get; init; }
 
 
 ```csharp
-public Func<EngineState, OperationContext, Task>? Restore { get; init; }
+public Func<EngineStorageData, OperationContext, Task>? Restore { get; init; }
 ```
 
 
-**Value:** [Func&lt;EngineState, OperationContext, Task&gt;](https://learn.microsoft.com/dotnet/api/system.func-3)
+**Value:** [Func&lt;EngineStorageData, OperationContext, Task&gt;](https://learn.microsoft.com/dotnet/api/system.func-3)

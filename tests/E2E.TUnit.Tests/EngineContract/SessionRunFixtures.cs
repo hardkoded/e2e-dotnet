@@ -3,6 +3,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Diagnostics;
+using System.Text;
+using System.Text.Json.Nodes;
 using System.Xml.Linq;
 using E2E.Engine;
 
@@ -198,7 +200,9 @@ public sealed class RoundTripFixture : SessionFixtureBase
         await Assert.That(await SignedInAsync()).IsEqualTo("admin");
         await Assert.That(Spy.Captured).Count().IsEqualTo(1);
         await Assert.That(Spy.Restored).Count().IsEqualTo(1);
-        await Assert.That(Spy.Restored[0].Format).IsEqualTo("playwright-storage-state");
+        await Assert
+            .That((string?)JsonNode.Parse(Encoding.UTF8.GetString(Spy.Restored[0].Data))!["format"])
+            .IsEqualTo("playwright-storage-state");
     }
 }
 

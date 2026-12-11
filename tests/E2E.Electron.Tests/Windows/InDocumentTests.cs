@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using E2E.Electron.Tests.Support;
+using ElectronLocate = E2E.Electron.Locate;
 
 namespace E2E.Electron.Tests.Windows;
 
@@ -19,9 +20,12 @@ public sealed class InDocumentTests
     {
         var page = new FakePage();
         var generation = page.Page.Generation;
-        Assert.Equal("read", await Locate.InDocumentAsync(WindowAt(page), generation, () => Task.FromResult("read")));
+        Assert.Equal(
+            "read",
+            await ElectronLocate.InDocumentAsync(WindowAt(page), generation, () => Task.FromResult("read"))
+        );
         var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            Locate.InDocumentAsync<string>(WindowAt(page), generation, () =>
+            ElectronLocate.InDocumentAsync<string>(WindowAt(page), generation, () =>
                 Task.FromException<string>(new InvalidOperationException("its own"))
             )
         );
@@ -40,13 +44,17 @@ public sealed class InDocumentTests
             };
 
         var answered = await StaleAsync(
-            Locate.InDocumentAsync(WindowAt(page), page.Page.Generation, Navigate(() => Task.FromResult("mixed")))
+            ElectronLocate.InDocumentAsync(
+                WindowAt(page),
+                page.Page.Generation,
+                Navigate(() => Task.FromResult("mixed"))
+            )
         );
         Assert.Equal(EngineErrorCodes.NodeStale, answered.Code);
         Assert.True(answered.Retryable);
 
         var failed = await StaleAsync(
-            Locate.InDocumentAsync(
+            ElectronLocate.InDocumentAsync(
                 WindowAt(page),
                 page.Page.Generation,
                 Navigate(() =>

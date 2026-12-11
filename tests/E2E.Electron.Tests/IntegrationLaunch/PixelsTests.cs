@@ -5,6 +5,7 @@
 using System.Text.Json;
 using E2E.Engine;
 using E2E.Internal;
+using ElectronLocate = E2E.Electron.Locate;
 
 namespace E2E.Electron.Tests.IntegrationLaunch;
 
@@ -55,7 +56,7 @@ public sealed class PixelsTests : IAsyncLifetime
         var devtools = new DevTools();
         var result = await Capture.WithPixelsAsync(
             devtools,
-            await Locate.ReadWindowAsync(devtools, window),
+            await ElectronLocate.ReadWindowAsync(devtools, window, ReadMode.Tree, Reading.Context(window)),
             snapshot ?? Reading.WindowSnapshot,
             fullPage
         );
@@ -75,7 +76,7 @@ public sealed class PixelsTests : IAsyncLifetime
         var devtools = new DevTools();
         var result = await Capture.WithPixelsAsync(
             devtools,
-            await Locate.ReadWindowAsync(devtools, window),
+            await ElectronLocate.ReadWindowAsync(devtools, window, ReadMode.Tree, Reading.Context(window)),
             Reading.WindowSnapshot
         );
         if (result.Pixels is null)
@@ -99,7 +100,7 @@ public sealed class PixelsTests : IAsyncLifetime
         var devtools = new DevTools();
         var result = await Capture.WithPixelsAsync(
             devtools,
-            await Locate.ReadWindowAsync(devtools, window),
+            await ElectronLocate.ReadWindowAsync(devtools, window, ReadMode.Tree, Reading.Context(window)),
             Reading.WindowSnapshot
         );
         Assert.Null(result.Pixels);
@@ -238,7 +239,7 @@ public sealed class PixelsTests : IAsyncLifetime
         await launched.LaunchAsync();
         var window = launched.Windows.Require();
         var devtools = new DevTools();
-        var raw = await Locate.ReadWindowAsync(devtools, window);
+        var raw = await ElectronLocate.ReadWindowAsync(devtools, window, ReadMode.Tree, Reading.Context(window));
         var captures = await Task.WhenAll(
             Enumerable.Range(1, 3).Select(_ => Capture.WithPixelsAsync(devtools, raw, Reading.WindowSnapshot))
         );

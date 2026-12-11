@@ -2,6 +2,8 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Text;
+using System.Text.Json.Nodes;
 using E2E.Engine;
 using NUnit.Framework.Interfaces;
 
@@ -96,7 +98,10 @@ public sealed class RunnerEngineContractTests
         );
         Assert.That(spy.Captured, Has.Count.EqualTo(1));
         Assert.That(spy.Restored, Has.Count.EqualTo(1));
-        Assert.That(spy.Restored[0].Format, Is.EqualTo("playwright-storage-state"));
+        Assert.That(
+            (string?)JsonNode.Parse(Encoding.UTF8.GetString(spy.Restored[0].Data))!["format"],
+            Is.EqualTo("playwright-storage-state")
+        );
         Assert.That(SessionContractFixture.Seen, Is.EqualTo("admin"));
     }
 

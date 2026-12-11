@@ -514,10 +514,7 @@ public sealed class CoreTests : IAsyncLifetime
         var second = await opened.NewSessionAsync(new NewSessionOptions { State = restored });
         await second.CloseAsync();
         var applied = Assert.Single(fake.RestoredStates);
-        Assert.Equal(
-            ("fake-state", 1, """{"ok":true}"""),
-            (applied.Format, applied.Version, applied.Data!.ToJsonString())
-        );
+        Assert.Equal("""{"ok":true}""", Encoding.UTF8.GetString(applied.Data));
 
         var elsewhere = await HostOf(
             new CoreFakeEngine(state: true),

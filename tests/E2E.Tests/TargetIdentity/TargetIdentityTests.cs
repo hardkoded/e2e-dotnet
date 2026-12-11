@@ -104,6 +104,6 @@ public sealed class TargetIdentityTests
             resolved
         );
 
-        Assert.Equal(new SessionIdentity(name, engineName, "1.2.3", 1, platform, appIdentity), identity);
+        Assert.Equal(new SessionIdentity(name, engineName, "1.2.3", platform, appIdentity), identity);
     }
 }
