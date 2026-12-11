@@ -40,9 +40,9 @@ public sealed class HandleTests
     {
         var handle = WinAppEngine.Create(Harness.Options());
         var error = Assert.Throws<ConfigurationException>(() =>
-            handle.ValidateApp!(
+            handle.Validate!(
                 new EngineAppDeclaration { Url = "http://localhost", AppPath = "bin/Desk.exe" },
-                new EngineAppCheckInfo { TargetName = "desk" }
+                new EngineValidateOptions()
             )
         );
         Assert.Equal("INVALID_CONFIG", error.Code);

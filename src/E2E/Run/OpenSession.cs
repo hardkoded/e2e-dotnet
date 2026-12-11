@@ -163,7 +163,6 @@ public sealed class E2EHost : IAsyncDisposable
             }
             else
             {
-                TargetApps.CheckLinkBase(declared.App.LinkBase, engine, where);
                 TargetApps.CheckLaunchArgumentsFor(declared.App, engine!, where);
                 TargetApps.CheckAllPermissions(declared.App.AllPermissions, engine!, where);
             }
@@ -328,7 +327,16 @@ public sealed class E2EHost : IAsyncDisposable
     {
         var agent = _config.Agent;
         var cacheMode = _config.Cache.Mode;
-        var resolvedApp = TargetApps.ResolveTargetApp(_target.Name, _declared.App, _config.ProjectRoot);
+        var effectiveApp = _declared.App.WithUrl(_target.App.Url ?? _declared.App.Url);
+        var appIdentity = _handle is null
+            ? TargetApps.ValidateIdentity(_declared.Name, _engine!, effectiveApp)
+            : TargetApps.ValidateIdentity(_declared.Name, _handle, effectiveApp);
+        var resolvedApp = TargetApps.ResolveTargetApp(
+            _target.Name,
+            _declared.App,
+            _config.ProjectRoot,
+            appIdentity: appIdentity
+        );
         var identity = (
             _handle is null
                 ? Sessions.TargetIdentity(_target.Name, _declared.Platform, _engine!, resolvedApp)

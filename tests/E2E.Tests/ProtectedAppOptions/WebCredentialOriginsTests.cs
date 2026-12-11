@@ -16,7 +16,7 @@ public sealed class WebCredentialOriginsTests
     private static readonly Dictionary<string, string> Headers = new() { ["x-preview"] = "token" };
 
     private static void Validate(WebEngineOptions options, EngineAppDeclaration app) =>
-        ((IEngine)new WebEngine(options)).ValidateApp(app, new EngineAppCheckInfo { TargetName = "web" });
+        ((IEngine)new WebEngine(options)).Validate(app, new EngineValidateOptions());
 
     [Fact]
     public void Accepts_exact_http_and_https_origins_beside_headers_or_the_apps_basicAuth_a_trailing_slash_included()

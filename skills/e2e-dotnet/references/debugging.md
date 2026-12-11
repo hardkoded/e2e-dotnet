@@ -133,7 +133,7 @@ An `E2EException` has a `Code`; the usual cause and fix of each is in
 docs/reference/errors.mdx ("Common errors"). The ones you meet most:
 
 - `LOCATOR_NOT_FOUND`: read the accessible name on the screen at failure;
-  `exact: false`, a `Regex`, `Browser.FrameLocator` for an iframe, or
+  `exact: false`, a `Regex`, `screen.FrameLocator` for an iframe, or
   `App.OpenAsync` first.
 - `LOCATOR_AMBIGUOUS`: a name, a container scope, `Filter(...)`, `First()`, or
   `Nth(i)`.

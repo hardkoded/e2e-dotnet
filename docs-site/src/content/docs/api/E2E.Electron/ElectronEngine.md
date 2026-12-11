@@ -113,24 +113,26 @@ on the first, whichever one is active. Upstream's `electron()`.
 
 **Returns:** [EngineHandle](/api/E2E.Engine/EngineHandle/)
 
-<a id="E2E_Electron_ElectronEngine_ValidateApp_"></a>
-<a id="E2E_Electron_ElectronEngine_ValidateApp_E2E_Engine_EngineAppDeclaration_E2E_Engine_EngineAppCheckInfo_System_String_"></a>
+<a id="E2E_Electron_ElectronEngine_Validate_"></a>
+<a id="E2E_Electron_ElectronEngine_Validate_E2E_Engine_EngineAppDeclaration_E2E_Engine_EngineValidateOptions_System_String_"></a>
 
-### ValidateApp(EngineAppDeclaration, EngineAppCheckInfo, string?)
+### Validate(EngineAppDeclaration, EngineValidateOptions, string?)
 
 
 ```csharp
-public static void ValidateApp(EngineAppDeclaration app, EngineAppCheckInfo info, string? executablePath)
+public static EngineValidateResult? Validate(EngineAppDeclaration app, EngineValidateOptions options, string? executablePath)
 ```
 
 
 An Electron target names the app the Electron binary runs, `app.appPath` (its directory or main script), unless
-`executablePath` names a packaged app that knows its own. It has no URL: the app loads its own pages. Upstream's `validateApp`.
+`executablePath` names a packaged app that knows its own. It has no URL: the app loads its own pages. Upstream's `validate`.
 
 **Parameters**
 
 | Name | Type | Description |
 | --- | --- | --- |
 | `app` | [EngineAppDeclaration](/api/E2E.Engine/EngineAppDeclaration/) |  |
-| `info` | [EngineAppCheckInfo](/api/E2E.Engine/EngineAppCheckInfo/) |  |
+| `options` | [EngineValidateOptions](/api/E2E.Engine/EngineValidateOptions/) |  |
+
+**Returns:** [EngineValidateResult?](/api/E2E.Engine/EngineValidateResult/)
 | `executablePath` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |

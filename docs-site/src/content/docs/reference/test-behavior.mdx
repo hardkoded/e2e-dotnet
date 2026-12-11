@@ -18,7 +18,7 @@ Text downloads are redacted only when they are UTF-8 without NUL bytes; other fi
   step left, counted after the failure; the step where the count jumps or
   drops to 0 is the one to change.
 - On the web, queries are Playwright's, run on the page: a plain query does
-  not enter an iframe (use `Browser.FrameLocator(css)`; the agent's tree leaves out a frame from another site, so reach it with that and pixels), `GetByRole("textbox")`
+  not enter an iframe (use `screen.FrameLocator(css)`; the agent's tree leaves out a frame from another site, so reach it with that and pixels), `GetByRole("textbox")`
   finds a `contenteditable` host only with `role="textbox"` on it (otherwise
   use `GetByLabel` or `GetByTestId`), and a `Regex` is a JavaScript regular
   expression tested against the raw text.
@@ -442,10 +442,10 @@ params. A setup's run-unique value in a goal's `Params` goes in as
   `Keyboard.*` and `Mouse.*` are unfocused input: prefer `PressAsync` and
   `FillAsync` on a locator.
 - **`FrameLocator("#payment")`:** a `Screen` scoped to one iframe
-  (`Browser.FrameLocator("#payment").GetByLabel("Card number")`); only a frame
+  (`screen.FrameLocator("#payment").GetByLabel("Card number")`); only a frame
   locator reaches its content. The agent's tree shows a frame from another site
   (a hosted card field) as an `iframe` node with none of its content, so script
-  steps there with `Browser.FrameLocator` and judge its content with `Vision`;
+  steps there with `screen.FrameLocator` and judge its content with `Vision`;
   an `Agent.ActAsync` whose only change is in that frame records no replay.
   `Expect.That(frame).ToHaveScreenshotAsync` and `TreeAsync` refuse a frame with
   `INVALID_ARGUMENT`: call them on `Screen`, or on a locator inside it.

@@ -2,6 +2,8 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using E2E.Internal;
+
 namespace E2E.Engine;
 
 /// <summary>Capabilities the harness reads off an engine. An engine never calls a model.</summary>
@@ -241,7 +243,7 @@ public sealed class EngineStartOptions
     /// The target's <c>app.basicAuth</c>: the credentials an engine answers a challenge from the app's origin with. The harness hands
     /// them to the start alone, resolved: a <see cref="Secret"/> password is replaced by its plaintext before the engine sees it, and
     /// the password is registered for redaction under its secret's name (a plain password as <c>&lt;target&gt;.basicAuth.password</c>).
-    /// <see cref="EngineAppInfo"/> and the declaration <see cref="IEngine.ValidateApp"/> reads never carry it. Upstream's
+    /// <see cref="EngineAppInfo"/> and the declaration <see cref="IEngine.Validate"/> reads never carry it. Upstream's
     /// <c>EngineOpenOptions.basicAuth</c>.
     /// </summary>
     public EngineBasicAuth? BasicAuth { get; init; }
@@ -425,16 +427,6 @@ public interface IEngine
 
     EngineCapabilities Capabilities { get; }
 
-    /// <summary>
-    /// The engine opens an app whose <c>url</c> is a <c>file:</c> URL, reading the file from the disk of the machine the harness runs on.
-    /// The harness checks every file navigation against that disk, so an engine whose surface may read another one must not declare this, or
-    /// must refuse such a target in <see cref="ValidateApp"/> (<see cref="EngineAppCheckInfo.FileApp"/>). Without it the harness refuses a
-    /// file <c>app.url</c> at config load. The harness checks only <see cref="Observation.Location"/>, so <c>ObserveAsync</c> must report the
-    /// location of the top-level document it read, and leave out a child document unless both the document read and the browser's URL for it
-    /// after the read are the app's. A URL taken before the read decides nothing. Upstream's <c>Engine.fileApps</c>.
-    /// </summary>
-    bool FileApps => false;
-
     /// <summary>Whether <see cref="IEngineSession.OpenScreenAsync(OperationContext, CancellationToken)"/> opens a blank screen; false where only the app opens screens. Upstream's <c>screens.open</c> being defined.</summary>
     bool OpensScreens => false;
 
@@ -465,10 +457,14 @@ public interface IEngine
 
     /// <summary>
     /// Checks the app a target declares against what this engine can drive, at config load, synchronously: throw <c>INVALID_CONFIG</c>
-    /// naming <see cref="EngineAppCheckInfo.TargetName"/> for a field the platform needs and the target left out (a URL, a bundle id) or one
-    /// it cannot drive. The harness has already checked every field's shape. Upstream's optional <c>validateApp</c>; the default checks nothing.
+    /// for a field the platform needs and the target left out (a URL, a bundle id) or one it cannot drive; the harness prefixes the
+    /// target's name. Core checks <c>url</c>, <c>basicAuth</c>, <c>identity</c>, and <c>environment</c> and passes every other field through
+    /// as written (<c>linkBase</c> among them), so this is the only check they get. <c>basicAuth.password</c> arrives as a placeholder: the
+    /// password itself reaches the engine's start. May return a stable, non-secret <see cref="EngineValidateResult.AppIdentity"/> (a bundle
+    /// id, a resolved build path) that binds saved sessions when the app has no <c>url</c>, and names the pinned app <c>app.open()</c> launches.
+    /// Upstream's optional <c>validate</c>; the default checks nothing and returns null, as upstream's <c>void</c>.
     /// </summary>
-    void ValidateApp(EngineAppDeclaration app, EngineAppCheckInfo info) { }
+    EngineValidateResult? Validate(EngineAppDeclaration app, EngineValidateOptions options) => null;
 
     /// <summary>
     /// The engine grants <c>app.permissions: 'all'</c>, which reaches it as <see cref="EngineStartOptions.AllPermissions"/>. Without it the harness
@@ -1130,11 +1126,19 @@ public sealed class EngineBasicAuth
 }
 
 /// <summary>
-/// The app the harness resolved from the target's declaration, as an engine's doctor hook reads it: the origin and site policy, and what a device
-/// launches. The URL itself stays with the harness. Upstream's <c>EngineAppInfo</c>, with the members the port's config declares.
+/// The app the harness resolved from the target's declaration, as an engine reads it: its base URL, origin, and site policy, and what a
+/// device launches. Upstream's <c>EngineApp</c> (the port's <c>EngineAppInfo</c> before it, kept for the doctor hook), with the members the
+/// port's config declares.
 /// </summary>
 public record EngineAppInfo
 {
+    /// <summary>
+    /// The app's <c>url</c>, normalized, on the run's port: what a relative URL a test writes resolves against, through
+    /// <see cref="Urls.ResolveNavigationUrl"/>. A file app has one too. Null for an app without a URL, and for a free port the run has not
+    /// assigned (<c>e2e doctor</c>). Upstream's <c>EngineApp.base</c>.
+    /// </summary>
+    public NormalizedBaseUrl? Base { get; init; }
+
     /// <summary>
     /// The origin of the app's URL on the run's port (<c>scheme://host:port</c>, as <c>URL.origin</c> serializes it): where credentials an
     /// engine injects into requests (headers, basic auth) go by default. Null for an app without a URL, and for a free port the run has not
@@ -1169,7 +1173,7 @@ public record EngineAppInfo
 
 /// <summary>
 /// The app a target declares, as its engine reads it at config load (upstream's <c>EngineAppDeclaration</c>): the target's <c>app</c>, with the
-/// URL the target opens. The harness has checked the shape of every field before <see cref="IEngine.ValidateApp"/> sees it.
+/// URL the target opens. The harness has checked the shape of every field before <see cref="IEngine.Validate"/> sees it.
 /// </summary>
 public sealed record EngineAppDeclaration : EngineAppInfo
 {
@@ -1177,33 +1181,41 @@ public sealed record EngineAppDeclaration : EngineAppInfo
     public string? Url { get; init; }
 
     /// <summary>
-    /// The target's <c>app.basicAuth</c>, as <see cref="IEngine.ValidateApp"/> sees it: its password is the placeholder
+    /// The link base <c>app.open(path)</c> joins a path to on a device target, as declared; see <c>app.linkBase</c>. Core passes it through
+    /// unchecked: the engine that opens links checks it in <see cref="IEngine.Validate"/>, and one that opens none refuses it there.
+    /// </summary>
+    public string? LinkBase { get; init; }
+
+    /// <summary>
+    /// The target's <c>app.basicAuth</c>, as <see cref="IEngine.Validate"/> sees it: its password is the placeholder
     /// <c>&lt;withheld&gt;</c>, so an engine's config error can never echo the credential. Only whether the app sends Basic credentials
     /// is the declaration's to tell; the resolved credentials reach <see cref="IEngine.StartAsync"/> alone (see
     /// <see cref="EngineStartOptions.BasicAuth"/>), never <see cref="EngineAppInfo"/>. Upstream's <c>EngineAppDeclaration.basicAuth</c>
     /// at <c>validate</c>.
     /// </summary>
     public EngineBasicAuth? BasicAuth { get; init; }
-
-    /// <summary>
-    /// The target's <c>app.linkBase</c> as declared, which a device engine checks in <see cref="IEngine.ValidateApp"/>. Upstream reads it
-    /// from the declared app's <c>linkBase</c>.
-    /// </summary>
-    public string? LinkBase { get; init; }
 }
 
-/// <summary>Handed to <see cref="IEngine.ValidateApp"/> beside the declaration (upstream's <c>EngineAppCheckInfo</c>).</summary>
-public sealed record EngineAppCheckInfo
+/// <summary>Handed to <see cref="IEngine.Validate"/> beside the declaration. Upstream's <c>EngineValidateOptions</c>.</summary>
+public sealed record EngineValidateOptions
 {
-    /// <summary>The target declaring the app, for the message of a refusal.</summary>
-    public required string TargetName { get; init; }
-
     /// <summary>
-    /// The app's <c>url</c> names a file on the runner's disk, as the harness reads the URL. Only an engine that declares
-    /// <c>FileApps</c> is handed one. Refuse here what cannot read that disk, such as a browser on another machine. Upstream's
-    /// <c>EngineAppCheckInfo.fileApp</c>.
+    /// The <c>url</c> names a file on the runner's disk, as the harness reads the URL. Refuse it if this surface cannot read local files.
+    /// The harness checks only <see cref="Observation.Location"/>, so <c>ObserveAsync</c> must report the location of the top-level document
+    /// it read, and leave out a child document unless both the document read and the browser's URL for it after the read are the app's. A URL
+    /// taken before the read decides nothing. Upstream's <c>EngineValidateOptions.fileApp</c>.
     /// </summary>
-    public bool? FileApp { get; init; }
+    public bool FileApp { get; init; }
+}
+
+/// <summary>What <see cref="IEngine.Validate"/> may return. Upstream's <c>EngineValidateResult</c>.</summary>
+public sealed record EngineValidateResult
+{
+    /// <summary>
+    /// Stable, non-secret identity of the app (a bundle id, a resolved build path) that binds saved sessions when the app has no <c>url</c>,
+    /// and names the pinned app <c>app.open()</c> launches. Null when the validate names none, as upstream's empty result.
+    /// </summary>
+    public string? AppIdentity { get; init; }
 }
 
 /// <summary>

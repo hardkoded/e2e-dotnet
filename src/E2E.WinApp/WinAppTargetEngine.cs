@@ -41,7 +41,19 @@ public static class WinAppTargetEngine
             AppPath = environment(AppPathVariable) is { Length: > 0 } path ? path : target.App.AppPath,
             LaunchArguments = target.App.LaunchArguments,
         };
-        WinAppEngineAdapter.ValidateApp(app, target.App.Url, target.Name);
+        try
+        {
+            WinAppEngineAdapter.Validate(
+                app,
+                target.App.Url,
+                target.App.Url is { } url && E2E.Internal.Urls.NamesFile(url)
+            );
+        }
+        catch (ConfigurationException error)
+        {
+            // This builder is the config-load road for a platform target, where core's checkTargetApp wrap does not run.
+            throw new ConfigurationException(error.Code, $"target \"{target.Name}\": {error.Message}", error);
+        }
         return new WinAppEngineAdapter(
             new WinAppOptions
             {

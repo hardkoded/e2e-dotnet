@@ -652,12 +652,31 @@ internal sealed partial class ActionDispatcher : IExecutorActions
         );
     }
 
+    /// <summary>
+    /// What <c>navigate</c> reads a URL against to find its credentials, never navigated to: a credential would land in the step log and
+    /// the replay cache as typed. Read against an http base, so a scheme-relative <c>//user:pass@host</c> shows its credentials whatever
+    /// the app's base is, a file's included. Upstream's <c>CREDENTIAL_PROBE_BASE</c> check in <c>navigate</c>.
+    /// </summary>
+    internal static void RefuseNavigateCredentials(string url)
+    {
+        ArgumentNullException.ThrowIfNull(url);
+        if (Uri.TryCreate(new Uri("http://navigate.invalid/"), url.Trim(), out var probe) && probe.UserInfo.Length > 0)
+        {
+            throw new TestException(
+                "POLICY_DENIED",
+                "navigate refuses a URL with credentials; configure app.basicAuth instead"
+            );
+        }
+    }
+
     public Task NavigateAsync(string url, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(url))
         {
             throw new TestException("INVALID_ARGUMENT", "navigate requires a URL");
         }
+
+        RefuseNavigateCredentials(url);
 
         return RunAsync(
             "navigate",
@@ -671,9 +690,8 @@ internal sealed partial class ActionDispatcher : IExecutorActions
                 }
                 else
                 {
-                    await _scope
-                        .Target.App.OpenAsync(Routes.Resolve(_scope.BaseUrl, url), operation)
-                        .ConfigureAwait(false);
+                    // The engine's navigate resolves the URL and enforces its scheme policy.
+                    await _scope.Target.App.OpenAsync(url.Trim(), operation).ConfigureAwait(false);
                 }
 
                 await CommitAsync(

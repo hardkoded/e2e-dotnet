@@ -340,7 +340,7 @@ public sealed class E2ESession : IAsyncDisposable
             : Urls.NormalizeAppUrl(options.BaseUrl, "the base URL").Href;
         if (baseUrl is not null)
         {
-            // A file URL reaches the engine only when it declares it opens one, and the engine's own file checks (a browser it cannot read the disk of) run as they do for a configured target.
+            // A file URL reaches the engine as it does for a configured target: its own validate says whether it can read the disk.
             if (options.EngineHandle is not null)
             {
                 TargetApps.CheckFileAppUrl(

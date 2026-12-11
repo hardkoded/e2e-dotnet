@@ -180,12 +180,6 @@ public sealed record EngineSpec
     public bool? LaunchArgumentValues { get; init; }
 
     /// <summary>
-    /// The engine opens an app whose <c>url</c> is a <c>file:</c> URL, read from the disk of the machine the harness runs on. Without it the
-    /// harness refuses a file <c>app.url</c> at config load.
-    /// </summary>
-    public bool? FileApps { get; init; }
-
-    /// <summary>
     /// The engine captures the whole scrollable page: <see cref="EngineArtifactsSpec.Screenshot"/> honors <see cref="EngineScreenshotOptions"/> and
     /// <c>Observe</c> honors <see cref="ObserveOptions.FullPage"/> beside <see cref="ObserveOptions.Pixels"/>. Requires <c>Artifacts</c>. A full-page
     /// capture masks every secure field on the page, not only those in the viewport. Without it the harness fails a full-page capture with
@@ -233,8 +227,8 @@ public sealed record EngineSpec
     /// <summary>The secrets the engine's options hold, as handles; each name is kept once.</summary>
     public IReadOnlyList<Secret>? Secrets { get; init; }
 
-    /// <summary>Checks the app a target declares against what the engine can drive, at config load.</summary>
-    public Action<EngineAppDeclaration, EngineAppCheckInfo>? ValidateApp { get; init; }
+    /// <summary>Checks the app a target declares against what the engine can drive, at config load. May return the app's identity, or null as upstream's <c>void</c>.</summary>
+    public Func<EngineAppDeclaration, EngineValidateOptions, EngineValidateResult?>? Validate { get; init; }
 
     /// <summary>Prepares the engine for a run. Returns what prepare learned that the run must honour, or null when it bound nothing.</summary>
     public Func<EnginePrepareInfo, Task<EnginePrepareResult?>>? Prepare { get; init; }
@@ -321,9 +315,6 @@ public sealed class EngineHandle
     /// <summary>Whether the engine reads the object form of <c>app.launchArguments</c>; null when the spec does not declare it.</summary>
     public bool? LaunchArgumentValues => Spec.LaunchArgumentValues == true ? true : null;
 
-    /// <summary>Whether the engine opens a <c>file:</c> URL app; null when the spec does not declare it.</summary>
-    public bool? FileApps => Spec.FileApps == true ? true : null;
-
     /// <summary>Whether the engine captures the whole page; null when the spec does not declare it.</summary>
     public bool? FullPageScreenshots => Spec.FullPageScreenshots == true ? true : null;
 
@@ -370,7 +361,7 @@ public sealed class EngineHandle
 
     public IReadOnlyDictionary<string, Delegate>? Fixtures => Spec.Fixtures;
 
-    public Action<EngineAppDeclaration, EngineAppCheckInfo>? ValidateApp => Spec.ValidateApp;
+    public Func<EngineAppDeclaration, EngineValidateOptions, EngineValidateResult?>? Validate => Spec.Validate;
 
     public Func<EnginePrepareInfo, Task<EnginePrepareResult?>>? Prepare => Spec.Prepare;
 

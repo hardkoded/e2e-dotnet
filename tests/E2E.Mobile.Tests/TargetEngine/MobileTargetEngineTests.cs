@@ -91,7 +91,7 @@ public sealed class MobileTargetEngineTests
     }
 
     [Fact]
-    public void Takes_all_permissions_as_one_grant_and_hands_it_to_validateApp_as_allPermissions()
+    public void Takes_all_permissions_as_one_grant_and_hands_it_to_validate_as_allPermissions()
     {
         var app = new AppConfig { BundleId = "com.example.shop", AllPermissions = true };
         var engine = MobileTargetEngine.Create(Target("ios", app), NoEnvironment, null);
@@ -99,10 +99,7 @@ public sealed class MobileTargetEngineTests
         Assert.True(engine.Options.App.AllPermissions);
         Assert.Null(engine.Options.App.Permissions);
         // Config load hands an engine 'all' as AllPermissions, never as a map.
-        ((IEngine)engine).ValidateApp(
-            TargetApps.EngineAppDeclarationOf("ios", app),
-            new EngineAppCheckInfo { TargetName = "ios" }
-        );
+        ((IEngine)engine).Validate(TargetApps.EngineAppDeclarationOf("ios", app), new EngineValidateOptions());
     }
 
     [Fact]

@@ -12,8 +12,8 @@ public sealed class AFileAppUrlTests
 {
     private const string Url = "file:///tmp/e2e-file-app/site/index.html";
 
-    /// <summary>An engine that declares it opens a file app.</summary>
-    private static readonly FilesEngine FileEngine = new("files", fileApps: true);
+    /// <summary>An engine whose <c>validate</c> accepts any app, a file one included.</summary>
+    private static readonly FilesEngine FileEngine = new("files");
 
     /// <summary>The app a target named <c>web</c> resolves to from what its config declares.</summary>
     private static ResolvedApp Resolve(AppConfig declared)
@@ -39,7 +39,11 @@ public sealed class AFileAppUrlTests
         Assert.Equal("test", app.Environment);
         Assert.Equal(Url, app.Identity);
         Assert.Null(app.PortRequest);
-        Assert.Equal(new EngineAppInfo(), TargetApps.EngineAppInfoOf(app));
+        Assert.Equal(
+            new EngineAppInfo { Base = E2E.Internal.Urls.NormalizeBaseUrl(Url) },
+            TargetApps.EngineAppInfoOf(app)
+        );
+        Assert.Null(TargetApps.EngineAppInfoOf(app).Origin);
     }
 
     [Fact]
@@ -47,7 +51,12 @@ public sealed class AFileAppUrlTests
     {
         var app = Resolve(new AppConfig { Url = "https://app.example.com/shop" });
         Assert.Equal(
-            new EngineAppInfo { Origin = "https://app.example.com", Site = "example.com" },
+            new EngineAppInfo
+            {
+                Base = E2E.Internal.Urls.NormalizeBaseUrl("https://app.example.com/shop"),
+                Origin = "https://app.example.com",
+                Site = "example.com",
+            },
             TargetApps.EngineAppInfoOf(app)
         );
         Assert.Equal("https://app.example.com/shop", app.Identity);
@@ -80,26 +89,34 @@ public sealed class AFileAppUrlTests
     }
 
     [Fact]
-    public void Is_refused_for_an_engine_that_does_not_declare_it_opens_one()
+    public void Is_refused_when_the_engines_validate_refuses_a_file_app_prefixed_with_the_target()
     {
-        var plain = new FilesEngine("plain", fileApps: false);
+        var plain = new FilesEngine("plain", (_, options) =>
+        {
+            if (options.FileApp)
+            {
+                throw new Exception("engine \"plain\" opens no app from this machine's disk");
+            }
+
+            return null;
+        });
         var error = Assert.Throws<ConfigurationException>(() =>
             TargetApps.CheckTargetApp(Target(new AppConfig { Url = Url }), plain.Handle)
         );
         Assert.Equal("INVALID_CONFIG", error.Code);
-        Assert.Contains(
-            "engine \"plain\" does not declare that it opens one from this machine's disk",
-            error.Message,
-            StringComparison.Ordinal
-        );
+        Assert.Equal("target \"web\": engine \"plain\" opens no app from this machine's disk", error.Message);
         TargetApps.CheckTargetApp(Target(new AppConfig { Url = "https://app.example.com" }), plain.Handle);
     }
 
     [Fact]
     public void Tells_the_engine_it_is_a_file_app_by_the_harnesss_own_reading_of_the_URL()
     {
-        var seen = new List<EngineAppCheckInfo>();
-        var engine = new FilesEngine("files", fileApps: true, (_, info) => seen.Add(info));
+        var seen = new List<EngineValidateOptions>();
+        var engine = new FilesEngine("files", (_, info) =>
+        {
+            seen.Add(info);
+            return null;
+        });
         foreach (
             var url in new[]
             {
@@ -116,10 +133,10 @@ public sealed class AFileAppUrlTests
 
         Assert.Equal(
             [
-                new EngineAppCheckInfo { TargetName = "web", FileApp = true },
-                new EngineAppCheckInfo { TargetName = "web", FileApp = true },
-                new EngineAppCheckInfo { TargetName = "web" },
-                new EngineAppCheckInfo { TargetName = "web" },
+                new EngineValidateOptions { FileApp = true },
+                new EngineValidateOptions { FileApp = true },
+                new EngineValidateOptions(),
+                new EngineValidateOptions(),
             ],
             seen
         );

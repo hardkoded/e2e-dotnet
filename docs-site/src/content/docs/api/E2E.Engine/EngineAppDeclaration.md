@@ -20,7 +20,7 @@ public sealed record EngineAppDeclaration : EngineAppInfo, IEquatable<EngineAppI
 
 
 The app a target declares, as its engine reads it at config load (upstream's `EngineAppDeclaration`): the target's `app`, with the
-URL the target opens. The harness has checked the shape of every field before `ValidateApp` sees it.
+URL the target opens. The harness has checked the shape of every field before `Validate` sees it.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object) → [EngineAppInfo](/api/E2E.Engine/EngineAppInfo/)
 
@@ -41,7 +41,7 @@ public EngineBasicAuth? BasicAuth { get; init; }
 ```
 
 
-The target's `app.basicAuth`, as `ValidateApp` sees it: its password is the placeholder
+The target's `app.basicAuth`, as `Validate` sees it: its password is the placeholder
 `<withheld>`, so an engine's config error can never echo the credential. Only whether the app sends Basic credentials
 is the declaration's to tell; the resolved credentials reach `StartAsync` alone (see
 [BasicAuth](/api/E2E.Engine/EngineStartOptions/#E2E_Engine_EngineStartOptions_BasicAuth)), never [EngineAppInfo](/api/E2E.Engine/EngineAppInfo/). Upstream's `EngineAppDeclaration.basicAuth`
@@ -60,8 +60,7 @@ public string? LinkBase { get; init; }
 ```
 
 
-The target's `app.linkBase` as declared, which a device engine checks in `ValidateApp`. Upstream reads it
-from the declared app's `linkBase`.
+The link base `app.open(path)` joins a path to on a device target, as declared; see `app.linkBase`. Core passes it through unchecked: the engine that opens links checks it in `Validate`, and one that opens none refuses it there.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
