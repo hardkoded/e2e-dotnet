@@ -213,10 +213,7 @@ public sealed class ElectronKeyboard
         throw SecretRefused("insertText");
 
     private static ConfigurationException SecretRefused(string method) =>
-        new(
-            "POLICY_DENIED",
-            $"context.keyboard.{method} cannot take a secret: fill it into a field with locator.fill"
-        );
+        new("POLICY_DENIED", $"context.keyboard.{method} cannot take a secret: fill it into a field with locator.fill");
 
     private Task HoldAsync(string direction, string key, CancellationToken cancellationToken)
     {
@@ -607,7 +604,8 @@ public sealed class Electron
     )
     {
         // What only the deprecated alias keeps stays `electron.<method>`; the members flat on the context are `context.<method>`; a window's own are `window.<method>`.
-        var name = api.StartsWith("window.", StringComparison.Ordinal) ? api
+        var name =
+            api.StartsWith("window.", StringComparison.Ordinal) ? api
             : api is "waitForWindow" or "window" ? $"electron.{api}"
             : $"context.{api}";
         Time.CheckStepTimeout(timeout, name);

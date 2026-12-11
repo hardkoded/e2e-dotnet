@@ -34,5 +34,6 @@ public sealed class DesktopContext : WindowContext
     public DesktopKeyboard Keyboard => Desktop.Keyboard;
 
     /// <inheritdoc cref="E2E.Desktop.Desktop.CloseAppAsync"/>
-    public Task CloseAppAsync(CancellationToken cancellationToken = default) => Desktop.CloseAppAsync(cancellationToken);
+    public Task CloseAppAsync(CancellationToken cancellationToken = default) =>
+        Desktop.CloseAppAsync(cancellationToken);
 }
