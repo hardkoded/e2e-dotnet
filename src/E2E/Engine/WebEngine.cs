@@ -1975,7 +1975,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             OpenAsync(url, OperationContext.Test, cancellationToken);
 
         /// <summary>The app as the harness resolved it (<see cref="EngineStartOptions.BaseUrl"/>), normalized for <see cref="Urls.ResolveNavigationUrl"/>; null when the target declares no URL.</summary>
-        internal NormalizedBaseUrl? AppBase => BaseUrl is null ? null : Urls.NormalizeBaseUrl(BaseUrl);
+        internal NormalizedBaseUrl? AppBase => Urls.BaseOf(BaseUrl);
 
         // The operation's timeout bounds the navigation (upstream's open(url, operation)); a context with none leaves the action timeout.
         // The URL arrives as written: the engine resolves it against the app's base and enforces its scheme policy (upstream's `navigate`).

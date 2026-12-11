@@ -379,6 +379,39 @@ public static partial class Urls
         return current;
     }
 
+    /// <summary>
+    /// The base a session was actually started with, as a <see cref="NormalizedBaseUrl"/> for navigating against, or null when it names
+    /// none: an opaque scheme (<c>about:blank</c>), an unparseable string, or a file URL with a host or a directory names no base, while an
+    /// http(s) URL a config would refuse (plain HTTP to a non-loopback host) still resolves relative navigation, as <see cref="Routes.Resolve"/>
+    /// read it before the engine resolved its own. .NET-only: a direct session's <c>BaseUrl</c> is as given, not yet config-checked.
+    /// </summary>
+    internal static NormalizedBaseUrl? BaseOf(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return null;
+        }
+
+        if (!Uri.TryCreate(WithScheme(raw.Trim()), UriKind.Absolute, out var url))
+        {
+            return null;
+        }
+
+        if (url.Scheme == "file")
+        {
+            try
+            {
+                return FileBase(url, raw);
+            }
+            catch (ConfigurationException)
+            {
+                return null;
+            }
+        }
+
+        return url.Scheme is ("http" or "https") ? Describe(url) : null;
+    }
+
     /// <summary>The base URL re-serialized on another port; everything else is kept.</summary>
     internal static NormalizedBaseUrl WithPort(NormalizedBaseUrl url, int port) =>
         Describe(new UriBuilder(url.Href) { Port = port }.Uri);

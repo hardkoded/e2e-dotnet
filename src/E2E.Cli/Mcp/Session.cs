@@ -768,8 +768,8 @@ internal sealed class SessionHost : IDisposable
             // The app as the session resolved it: the declared URL on the port its command was started on, keyed on the identity the
             // engine that opened it pinned, read back from that engine as it stands now (a test may have replaced it).
             var appIdentity =
-                handle is not null ? TargetApps.Validate(target.Name, handle, target.App)
-                : engine is not null ? TargetApps.Validate(target.Name, engine, target.App)
+                handle is not null ? TargetApps.ValidateIdentity(target.Name, handle, target.App)
+                : engine is not null ? TargetApps.ValidateIdentity(target.Name, engine, target.App)
                 : null;
             var app = TargetApps.ResolveTargetApp(
                 target.Name,

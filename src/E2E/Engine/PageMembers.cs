@@ -71,10 +71,7 @@ public class PageMembers
                 : Time.Unbounded;
             await _engine
                 .GotoAsync(
-                    Urls.ResolveNavigationUrl(
-                        url,
-                        _engine.BaseUrl is null ? null : Urls.NormalizeBaseUrl(_engine.BaseUrl)
-                    ),
+                    Urls.ResolveNavigationUrl(url, Urls.BaseOf(_engine.BaseUrl)),
                     options?.WaitUntil ?? GotoWaitUntil.Load,
                     timeout,
                     operation,

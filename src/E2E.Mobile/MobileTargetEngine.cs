@@ -56,7 +56,20 @@ public static class MobileTargetEngine
             AllPermissions = target.App.AllPermissions,
             LinkBase = target.App.LinkBase,
         };
-        MobileEngineAdapter.Validate(app, target.App.Url, target.App.Url is { } url && Urls.NamesFile(url), platform);
+        try
+        {
+            MobileEngineAdapter.Validate(
+                app,
+                target.App.Url,
+                target.App.Url is { } url && Urls.NamesFile(url),
+                platform
+            );
+        }
+        catch (ConfigurationException error)
+        {
+            // This builder is the config-load road for a platform target, where core's checkTargetApp wrap does not run.
+            throw new ConfigurationException(error.Code, $"target \"{target.Name}\": {error.Message}", error);
+        }
         IDeviceProvider? provider = null;
         if (
             environment("E2E_MOBILE_PROVIDER") is { Length: > 0 } name

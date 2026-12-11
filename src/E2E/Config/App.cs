@@ -145,6 +145,37 @@ internal static partial class TargetApps
     }
 
     /// <summary>
+    /// The identity a session road reads from the engine's validate without refusing the session for it (.NET-only): a direct session's
+    /// engine may carry its app in its options rather than the target's declaration (a mobile engine started in code), so a validate
+    /// refusal there leaves the identity null and the engine's own start refuses the app, as it did before identity threading existed.
+    /// A target declared in config was already validated at config load (<see cref="CheckTargetApp(TargetConfig, IEngine)"/>).
+    /// </summary>
+    internal static string? ValidateIdentity(string targetName, IEngine engine, AppConfig app)
+    {
+        try
+        {
+            return Validate(targetName, engine, app);
+        }
+        catch (ConfigurationException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary><see cref="ValidateIdentity(string, IEngine, AppConfig)"/> for an engine handle.</summary>
+    internal static string? ValidateIdentity(string targetName, EngineHandle engine, AppConfig app)
+    {
+        try
+        {
+            return Validate(targetName, engine, app);
+        }
+        catch (ConfigurationException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
     /// The <c>appIdentity</c> a validate result carries, refused when it is present but empty (upstream's <c>validateApp</c> in
     /// <c>config/app.ts</c>): a result that returns none, or no result at all, gives null.
     /// </summary>

@@ -327,9 +327,10 @@ public sealed class E2EHost : IAsyncDisposable
     {
         var agent = _config.Agent;
         var cacheMode = _config.Cache.Mode;
+        var effectiveApp = _declared.App.WithUrl(_target.App.Url ?? _declared.App.Url);
         var appIdentity = _handle is null
-            ? TargetApps.Validate(_declared.Name, _engine!, _declared.App)
-            : TargetApps.Validate(_declared.Name, _handle, _declared.App);
+            ? TargetApps.ValidateIdentity(_declared.Name, _engine!, effectiveApp)
+            : TargetApps.ValidateIdentity(_declared.Name, _handle, effectiveApp);
         var resolvedApp = TargetApps.ResolveTargetApp(
             _target.Name,
             _declared.App,
