@@ -65,25 +65,6 @@ internal static partial class TargetApps
     private const string PortToken = "{port}";
 
     /// <summary>
-    /// The link <c>app.open(path)</c> opens on a target with a link base: an absolute link as given, else the path joined to the base with one slash,
-    /// none after a bare scheme (<c>shopapp://</c> and <c>/orders/42</c> join to <c>shopapp://orders/42</c>). Upstream's <c>joinLink</c>.
-    /// </summary>
-    public static string JoinLink(string linkBase, string path)
-    {
-        ArgumentNullException.ThrowIfNull(linkBase);
-        ArgumentNullException.ThrowIfNull(path);
-        if (LinkScheme().IsMatch(path))
-        {
-            return path;
-        }
-
-        var tail = path.TrimStart('/');
-        return linkBase.EndsWith("://", StringComparison.Ordinal)
-            ? linkBase + tail
-            : linkBase.TrimEnd('/') + "/" + tail;
-    }
-
-    /// <summary>
     /// Config load: checks the target's app against the engine that will drive it (upstream's <c>checkTargetApp</c>, run once per target): the
     /// link base against the engine that must open its links, a <c>file:</c> URL against the engine's <c>FileApps</c>, then the engine's own
     /// <see cref="IEngine.ValidateApp"/>, told that the app is a file by the harness's one reading of the URL.
@@ -234,7 +215,7 @@ internal static partial class TargetApps
             );
         }
 
-        if (RefusesLink(linkBase.Trim()))
+        if (Urls.IsRefusedLinkScheme(url.Scheme + ":"))
         {
             throw new ConfigurationException(
                 "INVALID_CONFIG",
@@ -399,16 +380,6 @@ internal static partial class TargetApps
 
     /// <summary>The secret a plain-string <c>app.basicAuth.password</c> registers as: <c>web.basicAuth.password</c> on target <c>web</c> (upstream's <c>basicAuthSecretName</c>).</summary>
     internal static string BasicAuthSecretName(string target) => target + ".basicAuth.password";
-
-    /// <summary>Whether a link names a refused scheme (see <see cref="Urls.IsRefusedLinkScheme"/>); one that does not parse is refused too. Upstream's <c>refusesLink</c>.</summary>
-    public static bool RefusesLink(string link)
-    {
-        ArgumentNullException.ThrowIfNull(link);
-        return !Uri.TryCreate(link, UriKind.Absolute, out var url) || Urls.IsRefusedLinkScheme(url.Scheme + ":");
-    }
-
-    [GeneratedRegex(@"^[A-Za-z][A-Za-z0-9+.-]*:")]
-    private static partial Regex LinkScheme();
 
     /// <summary>
     /// Resolves one target's app from its declaration. <paramref name="port"/> is the free port the run assigned to a URL declared with

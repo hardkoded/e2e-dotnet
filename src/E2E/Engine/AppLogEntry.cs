@@ -11,4 +11,12 @@ namespace E2E.Engine;
 /// <param name="Source">Where the line came from.</param>
 /// <param name="Level">How bad it was.</param>
 /// <param name="Text">The line. A blank one is dropped.</param>
-public sealed record AppLogEntry(AppLogSource Source, AppLogLevel Level, string Text);
+/// <param name="Request">The request a <see cref="AppLogSource.Network"/> line is about, when the engine knows it; <c>launch</c>'s <c>OnEvent</c> hears it as a <see cref="SessionEvent.Network"/>.</param>
+public sealed record AppLogEntry(AppLogSource Source, AppLogLevel Level, string Text, AppLogRequest? Request = null);
+
+/// <summary>A request that failed or got an error status: the fields of upstream's <c>network</c> engine event.</summary>
+/// <param name="Method">The request's method.</param>
+/// <param name="Url">The request's URL.</param>
+/// <param name="Status">The status the response carried; unset for a request that failed with no response.</param>
+/// <param name="Error">Why a request with no response failed.</param>
+public sealed record AppLogRequest(string Method, string Url, int? Status = null, string? Error = null);

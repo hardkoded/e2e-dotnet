@@ -532,7 +532,6 @@ public abstract class E2EFixture
                     BasicAuth = DeclaredTarget.App.BasicAuth,
                     BundleId = DeclaredTarget.App.BundleId,
                     AppPath = DeclaredTarget.App.AppPath,
-                    LinkBase = DeclaredTarget.App.LinkBase,
                     LaunchArguments = DeclaredTarget.App.LaunchArguments,
                     LaunchArgumentValues = LaunchArgumentRules.WithoutNulls(DeclaredTarget.App.LaunchArgumentValues),
                     ProjectRoot = ProjectRoot,

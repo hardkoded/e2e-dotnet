@@ -52,6 +52,97 @@ internal sealed record FinishScope
 
     /// <summary>Takes every failure; none skips another target's release.</summary>
     public required Action<Exception> OnFailure { get; init; }
+
+    /// <summary>
+    /// Whether another live host shares the engine instance, so the worker shutdown (<see cref="IDisposableEngine"/>) is left to the last of them. .NET-only:
+    /// upstream's workers are scopes of their own, while an <see cref="IEngine"/> holds its worker's browser or process in the instance.
+    /// </summary>
+    public bool SharesWorker { get; init; }
+}
+
+/// <summary>
+/// The hosts that drive one <see cref="IEngine"/> instance at once (<c>launch</c> hosts may share an instance). .NET-only: an engine instance holds
+/// the one worker it started, so the hosts that share it shut it down together, when the last of them closes.
+/// </summary>
+internal static class SharedEngines
+{
+    private static readonly Lock Gate = new();
+    private static readonly Dictionary<IEngine, Shared> Hosts = new(ReferenceEqualityComparer.Instance);
+
+    private sealed class Shared
+    {
+        public int Count { get; set; }
+
+        /// <summary>The shutdown of the worker the last host started and has not finished: a host that joins waits for it.</summary>
+        public Task? Closing { get; set; }
+    }
+
+    /// <summary>Counts a live host on <paramref name="engine"/>, once the shutdown the last host before it began has ended.</summary>
+    public static async Task JoinAsync(IEngine engine)
+    {
+        while (true)
+        {
+            Task? closing;
+            lock (Gate)
+            {
+                var shared = Hosts.GetValueOrDefault(engine);
+                closing = shared?.Closing;
+                if (closing is null)
+                {
+                    shared ??= Hosts[engine] = new Shared();
+                    shared.Count++;
+                    return;
+                }
+            }
+
+            await closing.ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Counts a host off <paramref name="engine"/>. True when another live host still shares it. False for the last host, which then owes the
+    /// shutdown: it passes <paramref name="closed"/>, completed when the shutdown ends, and a host that joins meanwhile waits for it.
+    /// </summary>
+    public static bool Leave(IEngine engine, Task closed)
+    {
+        lock (Gate)
+        {
+            var shared = Hosts.GetValueOrDefault(engine);
+            if (shared is null)
+            {
+                return false;
+            }
+
+            if (--shared.Count > 0)
+            {
+                return true;
+            }
+
+            shared.Closing = closed;
+            _ = closed.ContinueWith(
+                ended =>
+                {
+                    // A shutdown that failed or timed out may still be running: the instance stays refused, and a host that tries it gets the failure.
+                    if (!ended.IsCompletedSuccessfully)
+                    {
+                        return;
+                    }
+
+                    lock (Gate)
+                    {
+                        if (Hosts.GetValueOrDefault(engine) is { Count: <= 0 })
+                        {
+                            Hosts.Remove(engine);
+                        }
+                    }
+                },
+                CancellationToken.None,
+                TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default
+            );
+            return false;
+        }
+    }
 }
 
 /// <summary>
@@ -492,18 +583,22 @@ internal sealed class PreparedEngines
                 ).DisposeAsync(onFailure: scope.OnFailure).ConfigureAwait(false);
             }
         }
-        else if (engine is IDisposableEngine disposableEngine)
+        else if (engine is IDisposableEngine disposableEngine && !scope.SharesWorker)
         {
             await DisposeOneAsync(disposableEngine.DisposeAsync, platform, targetName, scope, disposeBudget)
                 .ConfigureAwait(false);
         }
 
-        Func<EngineFinishInfo, CancellationToken, Task>? finish = engine switch
-        {
-            IPreparableEngine preparable => preparable.FinishAsync,
-            EngineHandle { Finish: { } hook } => (info, _) => hook(info),
-            _ => null,
-        };
+        // What the hosts that share an engine instance prepared is released by the last of them, whose finish sees every lease.
+        Func<EngineFinishInfo, CancellationToken, Task>? finish =
+            scope.SharesWorker && engine is IEngine
+                ? null
+                : engine switch
+                {
+                    IPreparableEngine preparable => preparable.FinishAsync,
+                    EngineHandle { Finish: { } hook } => (info, _) => hook(info),
+                    _ => null,
+                };
         if (finish is null)
         {
             return;

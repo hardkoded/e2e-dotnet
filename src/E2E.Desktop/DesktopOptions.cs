@@ -59,10 +59,9 @@ public sealed record DesktopOptions
     public int? MaxDepth { get; init; }
 
     /// <summary>
-    /// For an <c>e2e mcp</c> session only: <c>app.open()</c> attaches to the copy of the app the user already runs, with the user's documents and
+    /// On macOS only, in a session or a test run: <c>app.open()</c> attaches to the copy of the app the user already runs, with the user's documents and
     /// accounts, and the end of the session leaves it open. When no copy runs, the engine launches one as usual and quits it at the end. A test
-    /// run (<c>e2e run</c>, <c>OpenHost</c>, <c>open_session {test}</c>) refuses this option: a test must start from a copy the engine launched.
-    /// Off by default.
+    /// that attaches reads and changes the user's own copy and its data, so keep it out of CI. Off by default.
     /// </summary>
     public bool? Attach { get; init; }
 }

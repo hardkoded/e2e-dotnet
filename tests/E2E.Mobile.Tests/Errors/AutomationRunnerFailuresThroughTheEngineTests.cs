@@ -84,7 +84,7 @@ public sealed class AutomationRunnerFailuresThroughTheEngineTests
         );
         Assert.Equal("ENGINE_FAILURE", busy.Code);
         Assert.Contains(
-            "open Settings failed: the iOS automation runner is still finishing a command that overran its watchdog (session e2e-ios-0 on U-17P)",
+            $"open Settings failed: the iOS automation runner is still finishing a command that overran its watchdog (session {Harness.SessionFor("ios", 0)} on U-17P)",
             busy.Message,
             StringComparison.Ordinal
         );
@@ -118,8 +118,12 @@ public sealed class AutomationRunnerFailuresThroughTheEngineTests
         var failure = await Assert.ThrowsAsync<EngineException>(() =>
             h.Engine.PrepareAsync(info, CancellationToken.None)
         );
-        Assert.Contains("(session e2e-ios-1 on sim-1)", failure.Message, StringComparison.Ordinal);
-        Assert.Equal(["e2e-ios-0", "e2e-ios-1"], h.Sessions);
+        Assert.Contains(
+            $"(session {Harness.SessionFor("ios", 1)} on sim-1)",
+            failure.Message,
+            StringComparison.Ordinal
+        );
+        Assert.Equal([Harness.SessionFor("ios", 0), Harness.SessionFor("ios", 1)], h.Sessions);
         Assert.Equal(0, Closes());
 
         h.Fake.Respond(DeviceMethods.SessionsClose, _ => throw new InvalidOperationException("daemon gone"));
@@ -185,7 +189,7 @@ public sealed class AutomationRunnerFailuresThroughTheEngineTests
         var second = await Assert.ThrowsAsync<EngineException>(() => session.ObserveAsync(CancellationToken.None));
         Assert.Equal("ENGINE_FAILURE", second.Code);
         Assert.Contains(
-            "snapshot failed: the iOS automation runner could not present the accessibility snapshot (session e2e-ios-simulator-0 on iPhone 17 Pro)",
+            $"snapshot failed: the iOS automation runner could not present the accessibility snapshot (session {Harness.SessionFor("ios-simulator", 0)} on iPhone 17 Pro)",
             second.Message,
             StringComparison.Ordinal
         );
@@ -206,7 +210,7 @@ public sealed class AutomationRunnerFailuresThroughTheEngineTests
         Assert.Equal("ENGINE_FAILURE", tap.Code);
         Assert.False(tap.Retryable);
         Assert.Contains(
-            "perform tap failed: the iOS automation runner is still finishing a command that overran its watchdog (session e2e-ios-simulator-0 on iPhone 17 Pro)",
+            $"perform tap failed: the iOS automation runner is still finishing a command that overran its watchdog (session {Harness.SessionFor("ios-simulator", 0)} on iPhone 17 Pro)",
             tap.Message,
             StringComparison.Ordinal
         );
@@ -216,7 +220,7 @@ public sealed class AutomationRunnerFailuresThroughTheEngineTests
         );
         Assert.Equal("ENGINE_FAILURE", scroll.Code);
         Assert.Contains(
-            "swipe failed: the iOS automation runner is still finishing a command that overran its watchdog (session e2e-ios-simulator-0 on iPhone 17 Pro)",
+            $"swipe failed: the iOS automation runner is still finishing a command that overran its watchdog (session {Harness.SessionFor("ios-simulator", 0)} on iPhone 17 Pro)",
             scroll.Message,
             StringComparison.Ordinal
         );
@@ -231,7 +235,7 @@ public sealed class AutomationRunnerFailuresThroughTheEngineTests
         var busy = await Assert.ThrowsAsync<EngineException>(() => session.ObserveAsync(CancellationToken.None));
         Assert.Equal("ENGINE_FAILURE", busy.Code);
         Assert.Contains(
-            "the iOS automation runner is still finishing a command that overran its watchdog (session e2e-ios-simulator-0)",
+            $"the iOS automation runner is still finishing a command that overran its watchdog (session {Harness.SessionFor("ios-simulator", 0)})",
             busy.Message,
             StringComparison.Ordinal
         );

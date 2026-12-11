@@ -40,6 +40,10 @@ internal sealed class Harness
         App = app;
     }
 
+    /// <summary>The session <see cref="DevicePool.SessionFor"/> names for worker slot <paramref name="slot"/> of the harness's run on a target. Upstream's <c>IOS_TARGET</c> and <c>OWNER</c>.</summary>
+    public static string SessionFor(string target, int slot, string runId = "run-1", string prefix = "e2e") =>
+        $"{prefix}-{SessionNames.Owner}{SessionNames.OwnedTail(runId, slot, target)}";
+
     /// <summary>The project root this harness boots with: <see cref="ProjectRoot"/>, unless a test passed a real directory.</summary>
     public string Root { get; }
 
@@ -102,7 +106,11 @@ internal sealed class Harness
         options = configure?.Invoke(options) ?? options;
         var engine = new MobileEngineAdapter(options, (session, connection) =>
         {
-            sessions.Add(session);
+            if (session != "e2e-inventory")
+            {
+                sessions.Add(session);
+            }
+
             connections.Add(connection);
             return fake;
         })

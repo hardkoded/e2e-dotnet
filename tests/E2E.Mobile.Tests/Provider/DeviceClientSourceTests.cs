@@ -91,7 +91,7 @@ public sealed class DeviceClientSourceTests
         );
 
         Assert.Equal("device-0", provider.Made[^1].Connection!.Client!["handle"]!.GetValue<string>());
-        Assert.Equal("e2e-ios-0", provider.Made[^1].Session);
+        Assert.Equal(Harness.SessionFor("ios", 0), provider.Made[^1].Session);
         Assert.Equal("devices.boot", provider.Fake.Methods()[^1]);
     }
 }

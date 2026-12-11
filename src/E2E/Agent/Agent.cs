@@ -2110,6 +2110,12 @@ internal sealed class AttemptScope : ISecretFillRuntime
     public EngineCapabilities EngineCapabilities { get; init; }
 
     /// <summary>
+    /// Whether the agent's <c>navigate</c> opens a link in the pinned app (a device engine, which declares <see cref="EngineCapabilities.OpenLink"/>
+    /// and has no URL to open) rather than a URL in a browser.
+    /// </summary>
+    public bool OpensLinks => string.IsNullOrEmpty(BaseUrl) && (EngineCapabilities & EngineCapabilities.OpenLink) != 0;
+
+    /// <summary>
     /// The locator action kinds the engine declared (<see cref="IEngineSession.ActionKinds"/>): the pointer verbs of the grammar
     /// (<c>long_press</c>, <c>right_click</c>, <c>hover</c>, <c>drag</c>) are offered, and run, only for the kinds named here. Null declares none.
     /// </summary>

@@ -76,6 +76,12 @@ public sealed record MobileStartInfo
 
     public int WorkerSlot { get; init; }
 
+    /// <summary>
+    /// The device and session a context opened beside a worker's drives (<c>context.create()</c>, upstream's <c>openAnother</c>), in place of the ones the
+    /// worker's slot has from <c>prepare</c>.
+    /// </summary>
+    internal (SlotBinding Binding, string Session)? Another { get; init; }
+
     /// <summary>The <c>launch()</c> host this worker belongs to; see <see cref="IEngineHostIdentity.HostId"/>.</summary>
     public string? HostId { get; init; }
 
@@ -337,6 +343,7 @@ public sealed partial class MobileEngineAdapter
         return await StartAsync(
                 new MobileStartInfo
                 {
+                    RunId = options.RunId ?? "",
                     TargetName = Options.TargetName,
                     HostId = options.HostId,
                     AttemptId = options.AttemptId ?? Guid.NewGuid().ToString("n"),

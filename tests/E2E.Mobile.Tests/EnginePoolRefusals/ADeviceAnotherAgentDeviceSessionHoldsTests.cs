@@ -4,6 +4,7 @@
 
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using E2E.Engine;
 
 namespace E2E.Mobile.Tests.EnginePoolRefusals;
@@ -280,8 +281,8 @@ public sealed class ADeviceAnotherAgentDeviceSessionHoldsTests
         );
         Assert.Equal(Ids("A"), await pool.PrepareAsync());
         var owner = new SessionOwner("ios");
-        var session = DevicePool.ContextSessionFor("e2e-ios-0");
-        Assert.Matches(@"^e2e-ios-0-ctx-[0-9a-f]{8}\z", session);
+        var session = pool.DevicePool.ContextSessionFor(Harness.SessionFor("ios", 0));
+        Assert.Matches($"^{Regex.Escape(Harness.SessionFor("ios", 0))}-ctx-[0-9a-f]{{8}}\\z", session);
 
         // The worker drives A, and the slots' own devices are reserved for it.
         Assert.Equal(["A"], pool.DevicePool.ReservedDevices(owner, pool.Env));
@@ -408,7 +409,7 @@ public sealed class ADeviceAnotherAgentDeviceSessionHoldsTests
             Assert.Contains("slot 0 drives C instead", pool.Lines);
 
             // The slot's session is named after the target and the slot, on A and then on C; each warm-up is closed.
-            Assert.Equal(["e2e-ios-0", "e2e-ios-0"], await pool.ClosedAsync());
+            Assert.Equal([Harness.SessionFor("ios", 0), Harness.SessionFor("ios", 0)], await pool.ClosedAsync());
         }
 
         // A configured pool moves to its next entry too, a device no other slot drives.

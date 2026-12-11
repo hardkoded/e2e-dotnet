@@ -54,6 +54,7 @@ public static class MobileTargetEngine
             LaunchArgumentValues = target.App.LaunchArgumentValues,
             Permissions = DevicePermissionsOf(target.Name, target.App.Permissions),
             AllPermissions = target.App.AllPermissions,
+            LinkBase = target.App.LinkBase,
         };
         MobileEngineAdapter.ValidateApp(app, target.App.Url, target.Name, platform);
         IDeviceProvider? provider = null;
