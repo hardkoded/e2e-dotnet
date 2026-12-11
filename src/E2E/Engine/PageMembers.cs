@@ -94,7 +94,7 @@ public class PageMembers
     public Task<T?> EvaluateAsync<T>(string expression, object? arg, CancellationToken cancellationToken = default) =>
         EvaluateCoreAsync<T>(expression, arg, hasArg: true, cancellationToken);
 
-    private async Task<T?> EvaluateCoreAsync<T>(
+    private Task<T?> EvaluateCoreAsync<T>(
         string expression,
         object? arg,
         bool hasArg,
@@ -102,6 +102,16 @@ public class PageMembers
     )
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(expression);
+        return ReadEvaluationAsync<T>(expression, arg, hasArg, cancellationToken);
+    }
+
+    private async Task<T?> ReadEvaluationAsync<T>(
+        string expression,
+        object? arg,
+        bool hasArg,
+        CancellationToken cancellationToken
+    )
+    {
         var result = await RunAsync("evaluate", "", cancellationToken, (operation, token) =>
                 _engine.EvaluateAsync(expression, arg, hasArg, operation, token)
             )
