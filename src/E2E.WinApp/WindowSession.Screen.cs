@@ -57,6 +57,13 @@ public sealed partial class WindowSession
         CancellationToken cancellationToken
     ) => ObserveAsync(options, cancellationToken, screen);
 
+    /// <summary>
+    /// Whether UI Automation already shows <paramref name="window"/> inside its owner's tree (a dialog shown with an owner): the
+    /// observation keeps that copy, so the dialog's controls are not seen twice. A screen still names the window on its own.
+    /// </summary>
+    private static bool IsNestedInOwner(WindowInfo window, IReadOnlyList<WindowInfo> windows) =>
+        window.Owner != 0 && windows.Any(other => other.Handle == window.Owner);
+
     private async Task<Observation> ObserveAsync(
         ObserveOptions? options,
         CancellationToken cancellationToken,
@@ -105,7 +112,7 @@ public sealed partial class WindowSession
         var truncated = false;
         foreach (
             var window in windows
-                .Where(window => named is null || window.Handle == named.Handle)
+                .Where(window => named is null ? !IsNestedInOwner(window, windows) : window.Handle == named.Handle)
                 .OrderBy(window => window.Handle == main.Handle ? 0 : 1)
         )
         {

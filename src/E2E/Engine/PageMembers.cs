@@ -3,16 +3,20 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Text.Json;
+using E2E.Internal;
 
 namespace E2E.Engine;
 
 /// <summary>
 /// What <c>context</c> and every <c>screen</c> share: <c>goto</c>, <c>url</c>, and <c>evaluate</c>, on the tab a call names
 /// (<see cref="OperationContext.Screen"/>), else the tab shown. Upstream's <c>PageMembers</c> (<c>web/src/page-members.ts</c>). The harness reads
-/// <c>Engine.Members</c> as <see cref="Context.Members{T}"/> and <see cref="WindowScreen.Members{T}"/>; the web engine declares its typed members in #3249.
+/// <c>Engine.Members</c> as <see cref="Context.Members{T}"/> and <see cref="WindowScreen.Members{T}"/>; the web engine declares its typed members, <see cref="PageMembers"/> and <see cref="WebScreenMembers"/>.
 /// </summary>
 internal interface IPageMembers
 {
+    /// <summary>The app's base URL, which a relative <c>goto</c> resolves against; null when the target declares none.</summary>
+    string? BaseUrl { get; }
+
     /// <summary>Navigates the tab to <paramref name="url"/>, which the harness resolved; opens the attempt's page when none is open.</summary>
     Task GotoAsync(
         string url,
@@ -33,4 +37,163 @@ internal interface IPageMembers
         OperationContext context,
         CancellationToken cancellationToken
     );
+}
+
+/// <summary>
+/// What <c>context</c> shares with every <c>screen</c> of a web target: <c>goto</c>, <c>url</c>, and <c>evaluate</c>, on the tab the owner names. The
+/// <c>context</c>'s name no screen, so they go to the tab shown; a screen's name that screen's tab. Read as <c>context.Members&lt;PageMembers&gt;()</c>.
+/// Upstream's <c>PageMembers</c> (<c>web/src/page-members.ts</c>), whose <c>pageMembers</c> builds them.
+/// </summary>
+public class PageMembers
+{
+    private readonly IPageMembers _engine;
+    private readonly EngineFixtureContext _context;
+    private readonly string _owner;
+
+    internal PageMembers(IPageMembers engine, EngineFixtureContext context, string owner)
+    {
+        _engine = engine;
+        _context = context;
+        _owner = owner;
+    }
+
+    /// <summary>
+    /// Navigates the tab to <paramref name="url"/>, relative to the app's URL, and waits for <see cref="GotoOptions.WaitUntil"/> within
+    /// <see cref="GotoOptions.Timeout"/>; the test timeout bounds it when none is given. Opens the attempt's page when none is open. Upstream's <c>goto</c>.
+    /// </summary>
+    public Task GotoAsync(string url, GotoOptions? options = null, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(url);
+        return RunAsync("goto", url, cancellationToken, async (operation, token) =>
+        {
+            var timeout = options?.Timeout is { } given
+                ? Time.StepBudget(given, _owner + ".goto", E2EDefaults.ActionTimeout, null, TimeProvider.System)
+                : Time.Unbounded;
+            await _engine
+                .GotoAsync(
+                    Routes.Resolve(_engine.BaseUrl, url),
+                    options?.WaitUntil ?? GotoWaitUntil.Load,
+                    timeout,
+                    operation,
+                    token
+                )
+                .ConfigureAwait(false);
+            return 0;
+        });
+    }
+
+    /// <summary>The tab's current URL. Upstream's <c>url</c>.</summary>
+    public Task<string> UrlAsync(CancellationToken cancellationToken = default) =>
+        RunAsync("url", "", cancellationToken, (operation, token) => _engine.GetUrlAsync(operation, token));
+
+    /// <summary>Evaluates trusted test code in the tab: an expression, or a function source that is called. The result is plain JSON, deserialized to <typeparamref name="T"/>. Upstream's <c>evaluate</c>.</summary>
+    public Task<T?> EvaluateAsync<T>(string expression, CancellationToken cancellationToken = default) =>
+        EvaluateCoreAsync<T>(expression, null, hasArg: false, cancellationToken);
+
+    /// <summary>Evaluates a function source in the tab with one JSON-safe argument. Upstream's <c>evaluate(fn, arg)</c>.</summary>
+    public Task<T?> EvaluateAsync<T>(string expression, object? arg, CancellationToken cancellationToken = default) =>
+        EvaluateCoreAsync<T>(expression, arg, hasArg: true, cancellationToken);
+
+    private Task<T?> EvaluateCoreAsync<T>(
+        string expression,
+        object? arg,
+        bool hasArg,
+        CancellationToken cancellationToken
+    )
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(expression);
+        return ReadEvaluationAsync<T>(expression, arg, hasArg, cancellationToken);
+    }
+
+    private async Task<T?> ReadEvaluationAsync<T>(
+        string expression,
+        object? arg,
+        bool hasArg,
+        CancellationToken cancellationToken
+    )
+    {
+        var result = await RunAsync("evaluate", "", cancellationToken, (operation, token) =>
+                _engine.EvaluateAsync(expression, arg, hasArg, operation, token)
+            )
+            .ConfigureAwait(false);
+        if (result is not { } element || element.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null)
+        {
+            return default;
+        }
+
+        try
+        {
+            return element.Deserialize<T>(Evaluation.ResultOptions);
+        }
+        catch (JsonException ex)
+        {
+            throw new TestException(
+                "EVALUATE_FAILED",
+                "evaluate result does not convert to " + typeof(T).Name + ": " + ex.Message,
+                ex
+            );
+        }
+    }
+
+    /// <summary>Runs one member as a recorded <c>resource</c> step of the attempt; the caller's token and the harness's both end it.</summary>
+    private Task<T> RunAsync<T>(
+        string member,
+        string label,
+        CancellationToken cancellationToken,
+        Func<OperationContext, CancellationToken, Task<T>> body
+    ) => _context.RunOperationAsync(StepKind.Resource, $"{_owner}.{member}", label, async () =>
+        {
+            var inherited = _context.Operation();
+            using var linked =
+                inherited.Signal.CanBeCanceled && cancellationToken.CanBeCanceled
+                    ? CancellationTokenSource.CreateLinkedTokenSource(inherited.Signal, cancellationToken)
+                    : null;
+            var signal = linked?.Token ?? (cancellationToken.CanBeCanceled ? cancellationToken : inherited.Signal);
+            var operation = inherited with
+            {
+                Timeout = inherited.Timeout ?? E2EDefaults.ActionTimeout,
+                Signal = signal,
+            };
+            return await AppNotOpen.GuardAsync(() => body(operation, signal)).ConfigureAwait(false);
+        });
+}
+
+/// <summary>
+/// What each <c>screen</c> of a web target adds to <see cref="PageMembers"/>: the engine's own queries on it, <see cref="Locator"/> and
+/// <see cref="FrameLocator"/>. Read as <c>screen.Members&lt;WebScreenMembers&gt;()</c>. Upstream's <c>WebScreenMembers</c> (<c>fixtures.ts</c>), whose
+/// <c>screenMembers</c> (<c>page-members.ts</c>) builds them.
+/// </summary>
+public sealed class WebScreenMembers : PageMembers
+{
+    private readonly EngineFixtureContext _fixture;
+
+    internal WebScreenMembers(IPageMembers engine, EngineFixtureContext context)
+        : base(engine, context, "screen")
+    {
+        _fixture = context;
+    }
+
+    /// <summary>
+    /// A locator for a CSS or XPath selector in this screen's tab, for a control no role, label, text, or test id names. With
+    /// <see cref="BrowserLocatorOptions.Within"/> the selector runs from each element that locator matches. Upstream's <c>locator(selector, { within })</c>.
+    /// </summary>
+    /// <exception cref="TestException"><c>INVALID_LOCATOR</c>: <paramref name="selector"/> is empty, or <see cref="BrowserLocatorOptions.Within"/> belongs to another screen.</exception>
+    public Locator Locator(string selector, BrowserLocatorOptions? options = null)
+    {
+        var chosen = FrameScreen.RequireSelector("screen.locator", selector);
+        var within = options?.Within;
+        return _fixture.Locator(
+            new LocatorExpression
+            {
+                Kind = "selector",
+                Selector = chosen,
+                Parent = within is null ? null : _fixture.ExpressionOf("screen.locator({ within })", within),
+            }
+        );
+    }
+
+    /// <summary>A screen query scope inside the iframe <paramref name="selector"/> names, on this screen's tab. Upstream's <c>frameLocator</c>.</summary>
+    /// <exception cref="TestException"><c>INVALID_LOCATOR</c>: <paramref name="selector"/> is empty.</exception>
+    public FrameScreen FrameLocator(string selector) =>
+        new(_fixture.Root, [FrameScreen.RequireSelector("screen.frameLocator", selector)]);
 }

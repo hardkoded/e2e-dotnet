@@ -30,6 +30,25 @@ URL the target opens. The harness has checked the shape of every field before `V
 
 ## Properties
 
+<a id="E2E_Engine_EngineAppDeclaration_BasicAuth_"></a>
+<a id="E2E_Engine_EngineAppDeclaration_BasicAuth"></a>
+
+### BasicAuth
+
+
+```csharp
+public EngineBasicAuth? BasicAuth { get; init; }
+```
+
+
+The target's `app.basicAuth`, as `ValidateApp` sees it: its password is the placeholder
+`<withheld>`, so an engine's config error can never echo the credential. Only whether the app sends Basic credentials
+is the declaration's to tell; the resolved credentials reach `StartAsync` alone (see
+[BasicAuth](/api/E2E.Engine/EngineStartOptions/#E2E_Engine_EngineStartOptions_BasicAuth)), never [EngineAppInfo](/api/E2E.Engine/EngineAppInfo/). Upstream's `EngineAppDeclaration.basicAuth`
+at `validate`.
+
+**Value:** [EngineBasicAuth](/api/E2E.Engine/EngineBasicAuth/)
+
 <a id="E2E_Engine_EngineAppDeclaration_Url_"></a>
 <a id="E2E_Engine_EngineAppDeclaration_Url"></a>
 

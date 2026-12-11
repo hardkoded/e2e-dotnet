@@ -40,7 +40,7 @@ public bool IsActive { get; }
 ```
 
 
-Whether this is the active window, the one `screen`, `expect`, and the agent act on. Upstream's `isActive()`.
+Whether this is the active window, the one the `electron` fixture and the agent act on. A test's `screen` stays on the first window. Upstream's `isActive()`.
 
 **Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
 

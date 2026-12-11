@@ -38,6 +38,35 @@ public sealed class ResolveOptionsTests
         Assert.Null(Resolve(null, null)); // plain group
     }
 
+    [Fact]
+    public void Takes_the_innermost_sessions_list_and_none_when_no_layer_names_one()
+    {
+        static IReadOnlyList<string> Resolved(Type fixture, string method) =>
+            global::E2E.SessionAttributes.Sessions(fixture, fixture.GetMethod(method));
+
+        Assert.Equal(["a"], Resolved(typeof(Outer), nameof(Outer.Inherits)));
+        Assert.Equal(["b", "c"], Resolved(typeof(Outer), nameof(Outer.Replaces)));
+        Assert.Empty(Resolved(typeof(Outer), nameof(Outer.Empties)));
+        Assert.Empty(Resolved(typeof(Plain), nameof(Plain.X)));
+    }
+
+    [E2ESessions("a")]
+    private sealed class Outer
+    {
+        public void Inherits() { }
+
+        [E2ESessions("b", "c")]
+        public void Replaces() { }
+
+        [E2ESessions]
+        public void Empties() { }
+    }
+
+    private sealed class Plain
+    {
+        public void X() { }
+    }
+
     private static string? Resolve(params string?[] layers) =>
         E2E.Internal.ExpectedFailureMarks.ResolveExpectedFailure(layers);
 }

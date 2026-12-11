@@ -32,13 +32,13 @@ finds the entry, comparing it with the run's says what changed.
 ## Constructors
 
 <a id="E2E_TraceKeyContext__ctor_"></a>
-<a id="E2E_TraceKeyContext__ctor_System_String_System_String_System_String_System_String_System_String_System_Int32_System_String_System_String_"></a>
+<a id="E2E_TraceKeyContext__ctor_System_String_System_String_System_String_System_String_System_String_System_String_System_String_"></a>
 
-### TraceKeyContext(string, string, string, string, string, int, string, string)
+### TraceKeyContext(string, string, string, string, string, string, string)
 
 
 ```csharp
-public TraceKeyContext(string CacheSchema, string PolicyVersion, string Project, string Platform, string EngineName, int EngineSpiVersion, string AppIdentity, string AgentContextDigest)
+public TraceKeyContext(string CacheSchema, string PolicyVersion, string Project, string Platform, string EngineName, string AppIdentity, string AgentContextDigest)
 ```
 
 
@@ -55,7 +55,6 @@ finds the entry, comparing it with the run's says what changed.
 | `Project` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
 | `Platform` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
 | `EngineName` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
-| `EngineSpiVersion` | [int](https://learn.microsoft.com/dotnet/api/system.int32) |  |
 | `AppIdentity` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
 | `AgentContextDigest` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
 
@@ -112,19 +111,6 @@ public string EngineName { get; init; }
 
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
-
-<a id="E2E_TraceKeyContext_EngineSpiVersion_"></a>
-<a id="E2E_TraceKeyContext_EngineSpiVersion"></a>
-
-### EngineSpiVersion
-
-
-```csharp
-public int EngineSpiVersion { get; init; }
-```
-
-
-**Value:** [int](https://learn.microsoft.com/dotnet/api/system.int32)
 
 <a id="E2E_TraceKeyContext_Platform_"></a>
 <a id="E2E_TraceKeyContext_Platform"></a>

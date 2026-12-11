@@ -79,7 +79,8 @@ public sealed record RawElement
 /// <param name="Title">Its title, empty for an untitled window.</param>
 /// <param name="Bounds">Its box on the screen, in physical pixels.</param>
 /// <param name="Scale">Physical pixels per device-independent pixel on the window's monitor.</param>
-public sealed record WindowInfo(long Handle, int ProcessId, string Title, Rect Bounds, double Scale);
+/// <param name="Owner">The handle of the window that owns it (a dialog shown with an owner), 0 for none.</param>
+public sealed record WindowInfo(long Handle, int ProcessId, string Title, Rect Bounds, double Scale, long Owner = 0);
 
 /// <summary>A window's pixels as the driver captured them: BGRA, rows top to bottom.</summary>
 public sealed record RawScreenshot(byte[] Bgra, int Width, int Height);

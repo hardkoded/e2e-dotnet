@@ -102,7 +102,8 @@ public static EngineHandle Create(ElectronOptions? options = null)
 
 Creates one Electron engine. A test launches the app with `app.open()`, on an empty user-data directory of its attempt's own;
 `app.restart()` relaunches it on the same data, `app.clearState()` on empty data, and every test ends with the app quit.
-Its windows are the tabs the agent and a window's `activate()` switch between. Upstream's `electron()`.
+Its windows are the tabs the agent and a window's `activate()` switch between, and the screens of a test's `context`: `screen` stays
+on the first, whichever one is active. Upstream's `electron()`.
 
 **Parameters**
 

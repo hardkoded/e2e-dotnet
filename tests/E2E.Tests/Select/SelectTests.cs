@@ -175,6 +175,64 @@ public sealed class SelectTests
             "describe option \"targets\" cannot be set inside a serial group",
             Refused(typeof(TargetsOnSerialTest.Inner), "X")
         );
+        Assert.Contains(
+            "describe option \"sessions\" cannot be set inside a serial group",
+            Refused(typeof(SessionsOnSerialTest.Inner), "X")
+        );
+        Assert.Null(
+            TestTargetOptions
+                .Of(typeof(SessionsOnSerialTest), typeof(SessionsOnSerialTest).GetMethod("X"), IsSerial)
+                .Error
+        );
+    }
+
+    // Partial: a sessions option that is not a list (sessions: 'reviewer') cannot be written: [E2ESessions] takes a string array.
+    [Fact]
+    public void Partial_Rejects_a_sessions_option_that_is_not_a_list_of_distinct_session_names()
+    {
+        static string Refused(Type fixture) =>
+            TestTargetOptions.Of(fixture, fixture.GetMethod("X"), IsSerial).Error
+            ?? throw new InvalidOperationException("not refused: " + fixture.Name);
+
+        Assert.Contains(
+            "every entry of sessions must be the name of a session a setup test saves",
+            Refused(typeof(SessionWithSpace))
+        );
+        Assert.Contains("sessions lists each name once", Refused(typeof(RepeatedSessions)));
+        Assert.StartsWith("describe options: every entry of sessions", Refused(typeof(EmptySessionNameOnClass)));
+    }
+
+    private static bool IsSerial(Type type) => type.IsDefined(typeof(SerialMarkerAttribute), false);
+
+    private sealed class SessionWithSpace
+    {
+        [E2ESessions("a b")]
+        public void X() { }
+    }
+
+    private sealed class RepeatedSessions
+    {
+        [E2ESessions("a", "a")]
+        public void X() { }
+    }
+
+    [E2ESessions("")]
+    private sealed class EmptySessionNameOnClass
+    {
+        public void X() { }
+    }
+
+    [SerialMarker]
+    [E2ESessions("reviewer")]
+    private sealed class SessionsOnSerialTest
+    {
+        public void X() { }
+
+        [E2ESessions("reviewer")]
+        public sealed class Inner
+        {
+            public void X() { }
+        }
     }
 
     private static DiscoveredTest Discover(Type fixture, string method) =>
