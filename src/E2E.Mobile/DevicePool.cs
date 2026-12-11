@@ -1091,7 +1091,7 @@ public sealed partial class DevicePool
                     catch (Exception cause) when (cause is not OperationCanceledException)
                     {
                         // Leave as claimed if closing failed: the next inventory reads it again.
-                        Trace.TraceWarning(
+                        System.Diagnostics.Trace.TraceWarning(
                             $"agent-device session {session} of a gone process did not close: {DeviceErrors.Message(cause)}"
                         );
                     }
