@@ -1480,8 +1480,7 @@ internal sealed partial class ElectronSurface
     }
 
     /// <summary>The attempt's app data directory, which an ended attempt (a disposed handle) no longer has. Upstream's <c>checkOpen</c>.</summary>
-    private string CheckOpen() =>
-        _userDataDir ?? throw ElectronErrors.InvalidState("the context has closed");
+    private string CheckOpen() => _userDataDir ?? throw ElectronErrors.InvalidState("the context has closed");
 
     private async Task LaunchAsync(OperationContext operation, Budget budget)
     {
