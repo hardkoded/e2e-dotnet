@@ -6,6 +6,7 @@ using System.Diagnostics;
 using System.Net;
 using System.Text;
 using E2E.Engine;
+using E2E.Tests.Video;
 
 namespace E2E.Tests.Tabs;
 
@@ -535,7 +536,7 @@ public sealed class TabsTests : IAsyncLifetime
                 var files = segments
                     .Select(segment =>
                         segment is VideoFile file
-                            ? file.Path
+                            ? file.Relative()
                             : throw new InvalidOperationException("the screencast writes files")
                     )
                     .ToList();

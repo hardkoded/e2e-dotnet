@@ -129,7 +129,7 @@ public sealed class AppRecordingsTests : IDisposable
         Assert.Equal("INVALID_ARGUMENT", nothing.Code);
         Assert.Equal(["start"], _calls);
         Assert.Equal(
-            [new VideoFile { Path = "video/video.webm", StartedAt = StartedAt }],
+            [new SessionVideoSegmentFile { Path = "video/video.webm", StartedAt = StartedAt }],
             await recordings.StopAttemptVideoAsync(default, default)
         );
         await recordings.StartSpanAsync("after", default);
@@ -230,19 +230,19 @@ public sealed class AppRecordingsTests : IDisposable
                 }
                 : null;
 
-        public Func<OperationContext, Task<IReadOnlyList<VideoSegment>>>? StopVideo =>
+        public Func<OperationContext, Task<IReadOnlyList<SessionVideoSegment>>>? StopVideo =>
             video
                 ? _ =>
                 {
                     owner._calls.Add("stop");
-                    IReadOnlyList<VideoSegment> segments =
+                    IReadOnlyList<SessionVideoSegment> segments =
                     [
                         .. owner._written.Select(relative =>
                         {
                             if (relative.StartsWith("https://", StringComparison.Ordinal))
                             {
-                                return (VideoSegment)
-                                    new VideoLink
+                                return (SessionVideoSegment)
+                                    new SessionVideoSegmentLink
                                     {
                                         Url = relative,
                                         MediaType = "video/mp4",
@@ -255,7 +255,7 @@ public sealed class AppRecordingsTests : IDisposable
                                 Path.Combine(owner._dir, relative),
                                 owner._calls.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)
                             );
-                            return new VideoFile { Path = relative, StartedAt = StartedAt };
+                            return new SessionVideoSegmentFile { Path = relative, StartedAt = StartedAt };
                         }),
                     ];
                     return Task.FromResult(segments);

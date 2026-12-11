@@ -38,8 +38,11 @@ public sealed class StopProviderRecordingTests : IDisposable
             where,
             None
         );
-        Assert.Equal(new VideoFile { Path = "video/replay.mp4", StartedAt = "2026-09-28T10:00:00.000Z" }, segment);
-        Assert.True(File.Exists(Path.Combine(where.ArtifactsDir, "video", "replay.mp4")));
+        var file = Assert.IsType<VideoFile>(segment);
+        Assert.Equal("2026-09-28T10:00:00.000Z", file.StartedAt);
+        Assert.Equal("video/mp4", file.Data.Type);
+        Assert.Equal("mp4", System.Text.Encoding.UTF8.GetString(await file.Data.ToArrayAsync(None)));
+        Assert.True(File.Exists(Path.Combine(where.Dir, "replay.mp4")));
     }
 
     [Fact]
@@ -127,11 +130,7 @@ public sealed class StopProviderRecordingTests : IDisposable
     public async Task Names_the_provider_and_the_lease_when_the_video_directory_cannot_be_made()
     {
         var where = Target();
-        await File.WriteAllTextAsync(
-            Path.Combine(where.ArtifactsDir, "video"),
-            "a file where the directory goes",
-            None
-        );
+        await File.WriteAllTextAsync(where.Dir, "a file where the directory goes", None);
         var error = await Assert.ThrowsAsync<EngineException>(() =>
             ProviderRecordings.StopProviderRecordingAsync(
                 Recording(_ => Task.FromResult(new ProviderRecordingResult { File = "replay.mp4" })),
@@ -173,7 +172,7 @@ public sealed class StopProviderRecordingTests : IDisposable
         _made.Add(artifactsDir);
         return new ProviderRecordingTarget
         {
-            ArtifactsDir = artifactsDir,
+            Dir = Path.Combine(artifactsDir, "video"),
             Provider = "browser provider \"cloud\"",
             LeaseId = "lease-7",
         };

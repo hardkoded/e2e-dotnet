@@ -29,6 +29,27 @@ internal sealed partial class MobileSurface
         public Task<JsonNode?>? Stopping { get; set; }
     }
 
+    /// <summary>The engine's own directory, below the attempt's, a recording is written into until the attempt ends.</summary>
+    private const string VideoScratch = "engine";
+
+    /// <summary>Removes what the engine recorded into its own directory; the session has copied it by now.</summary>
+    private void DeleteVideoScratch()
+    {
+        if (_artifactsDir is null)
+        {
+            return;
+        }
+
+        try
+        {
+            Directory.Delete(Path.Combine(_artifactsDir, VideoScratch), recursive: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // A directory that cannot be removed is left; the attempt's own files are what the report names.
+        }
+    }
+
     /// <summary>The device provider's recording of the leased device, as its <c>RecordAsync</c> is starting it or started it.</summary>
     internal sealed class LeaseRecording(LeaseRecorder recorder, string artifactsDir, Task<ProviderRecording?> started)
         : Recording
@@ -77,10 +98,14 @@ internal sealed partial class MobileSurface
     /// </summary>
     public async Task StartVideoAsync(CancellationToken cancellationToken)
     {
-        var artifactsDir = _artifactsDir
-            ?? throw DeviceSupport.InvalidState(
-                "startVideo outside an attempt: start the session with an artifact directory"
-            );
+        // The engine's own directory, below the attempt's: the session streams the recording from it into the attempt's folder, and the attempt's end removes it.
+        var artifactsDir = Path.Combine(
+            _artifactsDir
+                ?? throw DeviceSupport.InvalidState(
+                    "startVideo outside an attempt: start the session with an artifact directory"
+                ),
+            VideoScratch
+        );
         if (_worker.Recording is not null)
         {
             throw DeviceSupport.InvalidState("a video is already recording");
@@ -146,7 +171,7 @@ internal sealed partial class MobileSurface
         }
 
         return File.Exists(video.Absolute)
-            ? [new VideoFile { Path = video.Relative, StartedAt = video.StartedAt }]
+            ? [new VideoFile { Data = Blob.OpenAsBlob(video.Absolute, "video/mp4"), StartedAt = video.StartedAt }]
             : [];
     }
 
@@ -309,7 +334,7 @@ internal sealed partial class MobileSurface
                     new ConfirmedRecording(recording, () => ClearRecording(worker, video)),
                     new ProviderRecordingTarget
                     {
-                        ArtifactsDir = video.ArtifactsDir,
+                        Dir = Path.Combine(video.ArtifactsDir, "video"),
                         Provider = $"device provider \"{video.Recorder.Provider.Name}\"",
                         LeaseId = video.Recorder.Lease.Id,
                     },

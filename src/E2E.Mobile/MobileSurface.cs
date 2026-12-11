@@ -764,6 +764,7 @@ internal sealed partial class MobileSurface
         _latestScreen = null;
         _generation = [];
         ClearLocated();
+        DeleteVideoScratch();
     }
 
     /// <summary>

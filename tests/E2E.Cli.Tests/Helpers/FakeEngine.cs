@@ -297,13 +297,13 @@ internal sealed class FakeEngine
                                 }
 
                                 _recording = false;
-                                var directory = Path.Combine(_artifactsDir!, "video");
+                                var directory = Path.Combine(_artifactsDir!, "engine", "video");
                                 Directory.CreateDirectory(directory);
                                 File.WriteAllText(Path.Combine(directory, "fake.webm"), "video");
                                 return Task.FromResult<IReadOnlyList<VideoSegment>>([
                                     new VideoFile
                                     {
-                                        Path = "video/fake.webm",
+                                        Data = Blob.OpenAsBlob(Path.Combine(directory, "fake.webm"), "video/webm"),
                                         StartedAt = DateTimeOffset.UtcNow.ToString("O"),
                                     },
                                 ]);

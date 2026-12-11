@@ -1286,7 +1286,7 @@ internal sealed partial class ElectronSurface
         _recordings++;
         var name = _recordings == 1 ? "video" : $"video-part{_recordings.ToString(CultureInfo.InvariantCulture)}";
         // Never pixels of a local file outside the app's directory, as no screenshot is.
-        var recorder = new Recorder(ffmpeg, attempt.ArtifactsDir, $"video/{name}.webm", page =>
+        var recorder = new Recorder(ffmpeg, Scratch(), $"video/{name}.webm", page =>
             FileBound.OutsideApp(page.Url(), _app.AppDirectory) is null
         );
         _recorder = recorder;
