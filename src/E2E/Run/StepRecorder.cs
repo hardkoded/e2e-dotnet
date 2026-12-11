@@ -10,6 +10,14 @@ using E2E.Internal;
 namespace E2E;
 
 /// <summary>
+/// The step that owns an artifact, captured when the artifact was produced, and the <see cref="Attach"/> that attaches to that step
+/// however late the write lands (upstream's return of <c>captureAttachment</c>, <c>run/steps.ts</c>).
+/// </summary>
+/// <param name="StepId">The captured step's id, or null when no step owned the artifact then.</param>
+/// <param name="Attach">Attaches an artifact id to the captured step, or nowhere when there was none.</param>
+internal sealed record CapturedAttachment(string? StepId, Action<string> Attach);
+
+/// <summary>
 /// Upstream's <c>StepRecorder</c> (<c>run/steps.ts</c>): the attempt-scoped step timeline. Every public API call that touches the app
 /// runs as one recorded step, whose record keeps what it was, where the test called it from, how long it took, and how it ended.
 /// Work a step starts is attributed to it through an <see cref="AsyncLocal{T}"/>, so overlapping steps and nested ones keep their
@@ -1092,11 +1100,25 @@ internal sealed class StepRecorder
     }
 
     /// <summary>The id of the step <see cref="AttachArtifact"/> would attach to, which a store is told produced the artifact; null when there is none.</summary>
-    public string? ArtifactStepId()
+    public string? ArtifactStepId() => CaptureAttachment().StepId;
+
+    /// <summary>
+    /// Captures the step that owns an artifact right now, so an asynchronous write (such as a streamed download) still attaches to
+    /// the step that triggered it after that step returns. Cleanup outside a scope may attach to the last step. Work inherited from a
+    /// closed scope must never attach to a newer step. Upstream's <c>captureAttachment</c>.
+    /// </summary>
+    public CapturedAttachment CaptureAttachment()
     {
         lock (_gate)
         {
-            return (_scope.Value is null ? LastOwnLocked() : CurrentLocked())?.Id;
+            var target = _scope.Value is null ? LastOwnLocked() : CurrentLocked();
+            return new CapturedAttachment(target?.Id, artifactId =>
+            {
+                lock (_gate)
+                {
+                    target?.Artifacts.Add(artifactId);
+                }
+            });
         }
     }
 

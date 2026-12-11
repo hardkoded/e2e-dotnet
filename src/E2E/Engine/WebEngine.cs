@@ -4301,6 +4301,17 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     // An abandoned save that fails later is already reported as the timeout.
                     ObserveFault(save);
                     await budget.WithinAsync(save).ConfigureAwait(false);
+
+                    // The attempt keeps a copy of each finished download (upstream's `download` engine event, with the saved
+                    // file's path in place of its `Blob`): reported only once the save is whole, within the same budget, so a
+                    // download whose save never finished is never reported.
+                    if (_download is { } report)
+                    {
+                        var reported = report(new EngineDownload(absolute, suggested));
+                        ObserveFault(reported);
+                        await budget.WithinAsync(reported).ConfigureAwait(false);
+                    }
+
                     files.Add(
                         new BrowserDownload
                         {

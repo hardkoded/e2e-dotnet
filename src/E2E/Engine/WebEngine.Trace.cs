@@ -22,6 +22,9 @@ public sealed partial class WebEngine
         private volatile Action<AppLogEntry>? _appLog;
         private volatile Action<string>? _navigation;
 
+        // What the attempt takes a finished download for its report; null when the attempt keeps no report.
+        private volatile Func<EngineDownload, Task>? _download;
+
         // One entry per navigation the engine has in flight: the app log leaves the tab's navigation to the step that asked for it, and
         // the entry is set to the URL of a document request a test route aborted during it.
         private readonly List<RouteAbortWatch> _navigationAborts = [];
@@ -32,6 +35,7 @@ public sealed partial class WebEngine
             _trace = new TraceFeed(options.Screen, options.Environment, OpenPage, CaptureScreenAsync, _seams.Clock);
             _appLog = options.AppLog;
             _navigation = options.Navigation;
+            _download = options.Download;
             return this;
         }
 

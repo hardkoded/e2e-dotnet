@@ -3,12 +3,14 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using E2E.Engine;
+using E2E.Internal;
+using E2E.Reports;
 
 namespace E2E;
 
 /// <summary>
-/// The files an app downloads, as an attempt keeps them (upstream's <c>run/downloads.ts</c>; named apart from <c>E2E.Decision</c>'s <c>Downloads</c>): each one is copied under the attempt's
-/// <c>downloads</c> folder and registered there. The sink redacts a text download against the session's secret ledger.
+/// The files an app downloads, as an attempt keeps them (upstream's <c>run/downloads.ts</c>; named apart from <c>E2E.Decision</c>'s <c>Downloads</c>): each one the engine reported is copied under the attempt's
+/// <c>downloads</c> folder and registered there, a text download redacted against the session's secret ledger before it is written, so the sink never scans it again.
 /// </summary>
 internal static class AttemptDownloads
 {
@@ -75,24 +77,75 @@ internal static class AttemptDownloads
     };
 
     /// <summary>
-    /// Copies <paramref name="download"/> to the next free <c>downloads/NNN.ext</c> under <paramref name="artifactsDir"/> (upstream's
-    /// <c>routeDownloads</c>), and returns the path relative to it, for the sink to register. The name is the attempt's own: the page chose
-    /// the suggested one, and a report path must never carry what the page put there.
+    /// Sends every download <paramref name="route"/> hands it to <paramref name="sink"/>: written to <c>downloads/NNN.ext</c>, then
+    /// registered, then the captured step given its artifact id (upstream's <c>routeDownloads</c>). The name is the attempt's own:
+    /// the page chose the suggested one, and a report path must never carry what the page put there. <c>NNN</c> follows the highest
+    /// number already in the directory, so the members of a serial group, which share it, never write over one another's.
+    /// <paramref name="ledger"/> is the session's, read as each download is written. In the port the session's route is the
+    /// <see cref="EngineAttemptContext.Download"/> callback the engine awaits (.NET-only shape: upstream's <c>session.downloads.route</c>
+    /// over a <c>Blob</c>), and an <see cref="EngineDownload"/> names the engine's own copy instead.
     /// </summary>
-    public static async Task<string> KeepAsync(
-        string artifactsDir,
-        BrowserDownload download,
-        CancellationToken cancellationToken
+    public static void RouteDownloads(
+        Action<Func<EngineDownload, Task>> route,
+        IArtifactSink sink,
+        Func<CapturedAttachment> captureAttach,
+        Func<Redactor?> ledger
     )
     {
+        ArgumentNullException.ThrowIfNull(route);
+        ArgumentNullException.ThrowIfNull(sink);
+        ArgumentNullException.ThrowIfNull(captureAttach);
+        ArgumentNullException.ThrowIfNull(ledger);
+        route(download =>
+        {
+            // Capture the active step synchronously when the download event fires, before the async copy lets the wait return.
+            var captured = captureAttach();
+            return RouteDownloadAsync(sink, captured, ledger, download);
+        });
+    }
+
+    /// <summary>
+    /// Writes one download the engine reported to <paramref name="sink"/> and registers it, under the step <paramref name="captured"/>
+    /// caught when the event fired. A text download is scanned against <paramref name="ledger"/> before it is written, and the sink is
+    /// handed the label that scan earned, so it never scans the written file again (upstream's <c>redactDownloadBlob</c> over the
+    /// file the engine saved, in place of its <c>Blob</c>). The label is absent when nothing was scanned, which leaves it to the sink.
+    /// </summary>
+    internal static async Task RouteDownloadAsync(
+        IArtifactSink sink,
+        CapturedAttachment captured,
+        Func<Redactor?> ledger,
+        EngineDownload download
+    )
+    {
+        var extension = DownloadExtension(download.SuggestedFilename);
         var name = await WriteNumberedAsync(
-                Path.Combine(artifactsDir, "downloads"),
-                DownloadExtension(download.SuggestedFilename),
-                download.AbsolutePath,
-                cancellationToken
+                Path.Combine(sink.Dir, "downloads"),
+                extension,
+                download.Path,
+                CancellationToken.None
             )
             .ConfigureAwait(false);
-        return "downloads/" + name;
+        var relative = "downloads/" + name;
+
+        // Named by its extension alone, which is all that says whether it is text to scan.
+        ArtifactRedaction? redaction = null;
+        var redactor = ledger();
+        if (
+            redactor is not null
+            && Secrecy.RedactsDownloads(redactor)
+            && ArtifactPaths.IsTextLike(ArtifactPaths.MediaTypeFor("download" + extension))
+        )
+        {
+            redaction = ArtifactPaths.RedactDownload(Path.Combine(sink.Dir, relative), redactor);
+        }
+
+        captured.Attach(
+            sink.Register(
+                ArtifactKind.Download,
+                relative,
+                new ArtifactRegistration { StepId = captured.StepId, Redaction = redaction }
+            )
+        );
     }
 
     /// <summary>
