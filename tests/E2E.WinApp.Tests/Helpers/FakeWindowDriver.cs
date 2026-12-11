@@ -30,6 +30,9 @@ public sealed class FakeWindowDriver : IWindowDriver
     /// <summary>Every call, in order, as a short line: <c>launch app.exe --flag</c>, <c>invoke btn Auto</c>, <c>sendKeys 4096 ctrl+a</c>.</summary>
     public List<string> Calls { get; } = [];
 
+    /// <summary>Runs on each inspect, with the handle: a test changes the scripted tree while an action waits.</summary>
+    public Action<long>? OnInspect { get; set; }
+
     /// <summary>The windows of each process id.</summary>
     public Dictionary<int, List<WindowInfo>> Windows { get; } = [];
 
@@ -174,6 +177,7 @@ public sealed class FakeWindowDriver : IWindowDriver
     {
         Record($"inspect {windowHandle}");
         Fault("inspect");
+        OnInspect?.Invoke(windowHandle);
         return Task.FromResult(
             Trees.TryGetValue(windowHandle, out var tree)
                 ? tree

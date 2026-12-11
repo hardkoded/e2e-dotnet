@@ -104,7 +104,15 @@ public sealed partial class WindowSession
             );
     }
 
-    /// <summary>The window a key goes to: the one a screen names, else the active one.</summary>
+    /// <summary>The window a key with no screen goes to: the active one, as a fresh listing reads it, else the main one. .NET-only: upstream's <c>press</c> takes the window its caller names.</summary>
+    internal async Task<long> ActiveWindowAsync(CancellationToken cancellationToken)
+    {
+        var windows = await WindowsAsync(cancellationToken).ConfigureAwait(false);
+        SeeWindows(windows);
+        return ActiveWindowOf(windows) ?? MainWindow;
+    }
+
+    /// <summary>The window a key goes to: the one a screen names, else the main one.</summary>
     private async Task<long> KeyWindowAsync(string? screen, CancellationToken cancellationToken)
     {
         if (screen is null)
