@@ -267,9 +267,10 @@ public static class EngineWorkers
                 .Dispose!(new EngineDisposeOptions { Signal = cts.Token, Timeout = LateHandleDisposeTimeout })
                 .ConfigureAwait(false);
         }
-        catch (Exception)
+        catch (Exception cause)
         {
             // The open already failed; a dispose that fails too adds nothing to report.
+            System.Diagnostics.Debug.WriteLine($"late dispose of a refused handle failed: {cause.Message}");
         }
     }
 }
