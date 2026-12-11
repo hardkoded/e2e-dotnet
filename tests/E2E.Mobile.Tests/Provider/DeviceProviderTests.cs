@@ -198,6 +198,36 @@ public sealed class DeviceProviderTests
     }
 
     [Fact]
+    public async Task Releases_each_prepared_runs_own_leases_when_two_hosts_share_one_engine_and_target_name()
+    {
+        var next = -1;
+        var provider = new ScriptedProvider(
+            "toy-cloud",
+            request =>
+            {
+                var id = $"lease-{Interlocked.Increment(ref next)}";
+                return Task.FromResult(
+                    new DeviceLease
+                    {
+                        Id = id,
+                        Daemon = new DeviceDaemon($"https://{id}.example"),
+                        Device = id,
+                    }
+                );
+            }
+        );
+        var h = Over(provider);
+        var first = await h.Engine.PrepareAsync(h.PrepareInfo(1, hostId: "host-a"), CancellationToken.None);
+        var second = await h.Engine.PrepareAsync(h.PrepareInfo(1, hostId: "host-b"), CancellationToken.None);
+        Assert.Contains("lease-0", first.Env.Values.Single(), StringComparison.Ordinal);
+        Assert.Contains("lease-1", second.Env.Values.Single(), StringComparison.Ordinal);
+        await h.Engine.FinishAsync(Harness.FinishInfo(hostId: "host-a"), CancellationToken.None);
+        Assert.Equal(["lease-0"], provider.Released.Select(lease => lease.Id));
+        await h.Engine.FinishAsync(Harness.FinishInfo(hostId: "host-b"), CancellationToken.None);
+        Assert.Equal(["lease-0", "lease-1"], provider.Released.Select(lease => lease.Id));
+    }
+
+    [Fact]
     public async Task Asks_the_provider_for_the_resolved_build_and_leaves_the_install_to_the_suite_when_the_lease_did_not()
     {
         var cloud = new ToyCloud();
