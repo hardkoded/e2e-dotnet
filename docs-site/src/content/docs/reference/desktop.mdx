@@ -259,6 +259,10 @@ Roles use the names the web uses: `textbox`, `checkbox`, `combobox`, `button`.
 
 Minimized windows and rows scrolled out of their list read as hidden, so `GetByRole` skips them. `GetByText` and `GetByTestId` still match hidden nodes.
 
+A row scrolled out of its list is read without its content when the list reports that it draws none of the row, as AppKit tables and SwiftUI lists do. Its text and controls aren't found until the row is on screen, so a locator for them waits, and `ToBeHiddenAsync()` passes. Use `ScrollUntilVisibleAsync` to bring one into view. This keeps reads fast on long lists, such as a SwiftUI `List`, which builds a row's content only when it is read. A list that does not report it is still read whole.
+
+A row's node id comes from its text, so two rows with the same text and no test id can pass one id between them as they scroll in and out of view. After a scroll, locate a row again rather than act on an id read before it.
+
 ### Not supported
 
 `GetByPlaceholder`, `ToBeInViewportAsync`, `ToBeEmptyAsync`, `BlurAsync`, `LongPressAsync`, `DragToAsync`, `SetInputFilesAsync`, tap modifiers, and `SelectOptionAsync` by index fail with a message that says so.

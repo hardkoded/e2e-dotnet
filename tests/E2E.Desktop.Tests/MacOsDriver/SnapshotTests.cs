@@ -58,6 +58,25 @@ public sealed class SnapshotTests
     }
 
     [Fact]
+    public void Leaves_out_the_content_of_a_scrolled_out_row_its_list_draws_none_of()
+    {
+        Assert.True(Snapshot.UndrawnRow("AXRow", true, () => AxResult<int>.Ok(0)));
+        // On screen, drawn, or a row that cannot say: read whole.
+        Assert.False(Snapshot.UndrawnRow("AXRow", false, () => AxResult<int>.Ok(0)));
+        Assert.False(Snapshot.UndrawnRow("AXRow", true, () => AxResult<int>.Ok(1)));
+        Assert.False(Snapshot.UndrawnRow("AXRow", true, () => AxResult<int>.Err(AxError.AttributeUnsupported)));
+        Assert.False(Snapshot.UndrawnRow("AXRow", true, () => AxResult<int>.Err(AxError.CannotComplete)));
+        // Only a row: a scrolled-out group keeps its content.
+        Assert.False(Snapshot.UndrawnRow("AXGroup", true, () => AxResult<int>.Ok(0)));
+        // An on-screen row is never asked.
+        Assert.False(
+            Snapshot.UndrawnRow("AXRow", false, () =>
+                throw new InvalidOperationException("read AXVisibleChildren of a row on screen")
+            )
+        );
+    }
+
+    [Fact]
     public void Counts_only_a_stall_as_a_hole_in_the_read()
     {
         Assert.True(Snapshot.Missed(AxError.CannotComplete));

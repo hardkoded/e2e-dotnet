@@ -38,6 +38,15 @@ internal static partial class Snapshot
     /// </summary>
     internal const int MaxChildren = MaxNodes;
 
+    /// <summary>
+    /// Whether a row is scrolled out of its list and the list draws none of it (<c>AXVisibleChildren</c> empty), so its content is not
+    /// read. A SwiftUI <c>List</c> lists every row but builds an undrawn row's cells only when they are read, at tens of milliseconds
+    /// each, which made one read of a 200-row list take seconds. A row that answers no <c>AXVisibleChildren</c>, or that stalls, is read
+    /// whole. Upstream's <c>undrawn_row</c>.
+    /// </summary>
+    internal static bool UndrawnRow(string axRole, bool offscreen, Func<AxResult<int>> visibleChildren) =>
+        axRole == "AXRow" && offscreen && visibleChildren() is { IsOk: true, Value: 0 };
+
     /// <summary>The most ancestors <see cref="PlacementOf"/> walks up from an element to its window.</summary>
     private const int MaxAncestors = 256;
 
@@ -1012,6 +1021,13 @@ internal static partial class Snapshot
             if (role == "scrollbar")
             {
                 // A scroll bar's arrows and page areas are its parts, not controls of their own.
+            }
+            else if (UndrawnRow(read.AxRole, states.Contains("offscreen"), () => element.Count("AXVisibleChildren")))
+            {
+                // Its content is left out, as a list that adds rows as they scroll into view would show it: whole, not a hole in the read.
+                // The row itself stays, hidden, so a scroll can bring it into view; `unread` says its name, which a row takes from that
+                // content, is missing too, so it cannot stand for the row.
+                states.Add("unread");
             }
             else if (level >= MaxDepth)
             {
