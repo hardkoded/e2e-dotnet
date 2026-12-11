@@ -865,7 +865,9 @@ public sealed partial class DevicePool
         }
 
         var boot = BootTail().Match(session.Substring(prefix.Length));
-        return boot.Success && long.TryParse(boot.Groups[2].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var pid)
+        return
+            boot.Success
+            && long.TryParse(boot.Groups[2].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var pid)
             ? (boot.Groups[1].Value, pid)
             : null;
     }

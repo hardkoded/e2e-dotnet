@@ -398,7 +398,10 @@ public sealed class LifecycleTests
         var deadBoot = Harness.Create();
         var deadBootSession = $"e2e-h{host}-p2000000000-boot-0123abcd";
         deadBoot.Fake.Respond(DeviceMethods.DevicesList, _ => new JsonArray(Claimed("F", deadBootSession, "/project")));
-        var reclaimed = await deadBoot.Engine.PrepareAsync(deadBoot.PrepareInfo(1, targetName: "ios"), CancellationToken.None);
+        var reclaimed = await deadBoot.Engine.PrepareAsync(
+            deadBoot.PrepareInfo(1, targetName: "ios"),
+            CancellationToken.None
+        );
         Assert.Equal("""[{"deviceId":"F"}]""", reclaimed.Env[Harness.PoolVariableIn(reclaimed.Env, "IOS")]);
         Assert.Contains(deadBootSession, deadBoot.Sessions);
         Assert.Contains("sessions.close", deadBoot.Fake.Methods());
@@ -418,8 +421,20 @@ public sealed class LifecycleTests
         )
         {
             var live = Harness.Create(options => option is null ? options : options with { Session = option });
-            live.Fake.Respond(DeviceMethods.DevicesList, _ => new JsonArray(Claimed("F", session, "/project"), new JsonObject { ["platform"] = "ios", ["id"] = "G", ["name"] = "G", ["booted"] = true }));
-            var prepared = await live.Engine.PrepareAsync(live.PrepareInfo(1, targetName: "ios"), CancellationToken.None);
+            live.Fake.Respond(DeviceMethods.DevicesList, _ => new JsonArray(
+                Claimed("F", session, "/project"),
+                new JsonObject
+                {
+                    ["platform"] = "ios",
+                    ["id"] = "G",
+                    ["name"] = "G",
+                    ["booted"] = true,
+                }
+            ));
+            var prepared = await live.Engine.PrepareAsync(
+                live.PrepareInfo(1, targetName: "ios"),
+                CancellationToken.None
+            );
             Assert.Equal("""[{"deviceId":"G"}]""", prepared.Env[Harness.PoolVariableIn(prepared.Env, "IOS")]);
             Assert.DoesNotContain(session, live.Sessions);
         }
