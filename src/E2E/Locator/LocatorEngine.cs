@@ -260,8 +260,12 @@ internal sealed class LocatorEngine
         node is not null
         && node.States?.Hidden is not true
         // .NET-only: upstream's hidden state includes a box with no size, the port keeps that state to the render rules and reads the box here.
-        // An option has none while its select is closed.
-        && !(node.Rect is { } box && (box.Width <= 0 || box.Height <= 0) && node.Role != "option");
+        // An option has none while its select is closed, and a checkbox or radio a label draws has none (the reader lists one with no size as hidden unless it is drawn).
+        && !(
+            node.Rect is { } box
+            && (box.Width <= 0 || box.Height <= 0)
+            && node.Role is not ("option" or "checkbox" or "radio")
+        );
 
     /// <summary>
     /// Denies reading a value, text, or attribute when any node is a secure field: the engine withholds them there, so what reads as

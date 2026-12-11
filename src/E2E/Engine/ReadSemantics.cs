@@ -1045,7 +1045,7 @@ internal static class ReadSemantics
               text: secure ? "" : clip(isHidden || el.tagName === "TEXTAREA" ? el.textContent : el.innerText, textLimit),
               domText: secure ? "" : domTextOf(el, textLimit ?? domTextBound),
               labels: labelsOf(el),
-              value: secure ? null : el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement || el instanceof HTMLOptionElement ? String(el.value ?? "") : editorValue,
+              value: secure ? null : el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement || (textLimit === null && el instanceof HTMLOptionElement) ? String(el.value ?? "") : editorValue,
               selection: el === focused && !secure ? selectedTextOf(el)?.slice(0, textLimit ?? Infinity) ?? null : null,
               testId: el.getAttribute(testIdAttribute),
               placeholder: el.getAttribute("placeholder"),
@@ -1219,6 +1219,22 @@ internal static class ReadSemantics
               const fields = fieldsOf(el, roleOf(el), { isHidden: hiddenOf(el), focused, testIdAttribute, textLimit: null });
               const href = el.getAttribute("href");
               if (href !== null) fields.attributes.href = href;
+              // A locator read keeps every attribute, the test id's too, as upstream's all projection does.
+              if (el.hasAttribute(testIdAttribute)) fields.attributes[testIdAttribute] = el.getAttribute(testIdAttribute);
+              // A range widget's value as a locator read reports it: an ARIA value, else a native progress or meter's own.
+              if (fields.value == null && ["progressbar", "scrollbar", "slider", "spinbutton", "meter"].includes(fields.role)
+                && !["input", "textarea", "select", "option"].includes(el.localName)) {
+                const filled = (name) => {
+                  const text = el.getAttribute(name);
+                  return text === null || text.trim() === "" ? null : text;
+                };
+                let range = filled("aria-valuetext") ?? filled("aria-valuenow");
+                if (range === null && isHtml(el) && (el.localName === "meter" || el.localName === "progress") && el.hasAttribute("value")) {
+                  const read = Object.getOwnPropertyDescriptor(el.localName === "progress" ? HTMLProgressElement.prototype : HTMLMeterElement.prototype, "value")?.get;
+                  range = read === undefined ? null : String(read.call(el));
+                }
+                fields.value = range;
+              }
               return fields;
             };
             // Every element, hidden ones too: a locator finds a hidden element (and `toBeHidden` asks about it); a role query
@@ -1241,8 +1257,8 @@ internal static class ReadSemantics
                 index = include(el, parent, fieldsFor(el));
                 const node = nodes[index];
                 if (ariaHiddenNow) node.ariaHidden = true;
-                // No size is no box on screen, as upstream's isHidden reads it: hidden, unless the observation lists the element.
-                if (!node.hidden && style.display !== "contents") {
+                // A checkbox or radio with no size is no box on screen, as upstream's isHidden reads it: hidden, unless a label draws it (below).
+                if (!node.hidden && style.display !== "contents" && el instanceof HTMLInputElement && (el.type === "checkbox" || el.type === "radio")) {
                   const box = el.getBoundingClientRect();
                   if (!(box.width > 0 && box.height > 0)) node.hidden = true;
                 }

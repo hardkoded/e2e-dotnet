@@ -385,7 +385,7 @@ internal static class PageScript
           // text, as Playwright's do. The walk runs with text-transform
           // turned off, so an uppercase-styled "Net worth" reads as written.
           const roots = [];
-          const sheets = document.adoptedStyleSheets;
+          const sheets = [...document.adoptedStyleSheets];
           const plain = new CSSStyleSheet();
           plain.replaceSync("* { text-transform: none !important; }");
           document.adoptedStyleSheets = [...sheets, plain];
