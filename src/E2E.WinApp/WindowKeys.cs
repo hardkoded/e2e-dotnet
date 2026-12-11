@@ -47,6 +47,23 @@ public static class WindowKeys
     };
 
     /// <summary>
+    /// Whether a <c>press</c> key holds a modifier the app reads from the keyboard's state: any but the Shift of a capital letter, which goes
+    /// as the capital itself. Upstream's <c>Combo::held</c> (<c>win/input.rs</c>). False for a key outside the grammar, which
+    /// <see cref="ToWinApp"/> refuses.
+    /// </summary>
+    public static bool Held(string key)
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        if (KeyGrammar.ParseKey(key) is not { } parsed)
+        {
+            return false;
+        }
+
+        var capital = parsed.Character is [var only] && only is >= 'A' and <= 'Z';
+        return parsed.Modifiers.Any(modifier => modifier != "Shift" || !capital);
+    }
+
+    /// <summary>
     /// The winapp spelling of one <c>press</c> key. A bare character is literal text, so the library types it whatever the keyboard
     /// layout; a character held with a modifier is a chord of the modifiers and the character, where <c>+</c> is its virtual key and a
     /// space is <c>space</c>. <c>UNSUPPORTED_CAPABILITY</c> for a key outside the grammar.

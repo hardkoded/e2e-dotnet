@@ -98,7 +98,7 @@ Every action goes through the control's own UI Automation pattern when it has on
 | `TapAsync` | The control's pattern: invoke, select, toggle, or expand. A control without one gets a click on its middle. |
 | `DoubleTapAsync` | A double click on the control's middle. |
 | `FillAsync`, `ClearAsync` | The value pattern. A control that refuses it (a `RichEditBox`) gets focus, `Ctrl+A`, and the text typed. |
-| `PressAsync` | Focus, then the key: `Enter`, `Escape`, `Tab`, arrows, `F1` to `F12`, `Control+`, `Shift+`, `Alt+`, `Meta+` (the Windows key) and `ControlOrMeta+` (Control). One character is typed as itself. |
+| `PressAsync` | Focus, then the key: `Enter`, `Escape`, `Tab`, arrows, `F1` to `F12`, `Control+`, `Shift+`, `Alt+`, `Meta+` (the Windows key) and `ControlOrMeta+` (Control). One character is typed as itself. A combo with a modifier, other than `Shift` with a letter, needs `PhysicalInput = true` in `WinAppOptions` (override `CreateWinAppOptions`). Without it the combo fails with `UNSUPPORTED_CAPABILITY` and sends nothing. |
 | `PressSequentiallyAsync` | Focus, then the text typed. |
 | `SelectOptionAsync` | Expands a combo box, reads the options, and selects the one with that name, value, or automation id. A list, tab list, or radio group is read as it is. |
 | `CheckAsync`, `UncheckAsync` | The toggle pattern. A radio button is selected; it cannot be unchecked. Nothing is sent when the state already matches. |

@@ -215,6 +215,7 @@ public sealed class WindowActions : IWindowActions
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(key);
         var keys = WindowKeys.ToWinApp(key);
+        RefuseHeldCombo(session, key);
         var window = session.MainWindow;
         await session
             .CommandAsync(
@@ -483,6 +484,7 @@ public sealed class WindowActions : IWindowActions
             case LocatorAction.Press press:
             {
                 var keys = WindowKeys.ToWinApp(press.Key);
+                RefuseHeldCombo(session, press.Key);
                 await driver.FocusAsync(entry.Handle, cancellationToken).ConfigureAwait(false);
                 await driver.ForegroundAsync(entry.WindowHandle, cancellationToken).ConfigureAwait(false);
                 await driver
@@ -620,6 +622,21 @@ public sealed class WindowActions : IWindowActions
                 break;
             default:
                 throw WinAppSupport.Unsupported($"{KindOf(action)} is not supported by the Windows app engine");
+        }
+    }
+
+    /// <summary>
+    /// Refuses a key combo with a modifier (other than Shift with a letter) without <see cref="WinAppOptions.PhysicalInput"/>, before anything is
+    /// sent: only the real keyboard holds a modifier for the app to read. Upstream's refusal in <c>press</c> (<c>win/actions/mod.rs</c>), which
+    /// refuses such a combo even when the window happens to be in front, so a test does the same wherever it runs.
+    /// </summary>
+    private static void RefuseHeldCombo(WindowSession session, string key)
+    {
+        if (!session.Options.PhysicalInput && WindowKeys.Held(key))
+        {
+            throw WinAppSupport.Unsupported(
+                "a key combo with a modifier (other than Shift with a letter) needs the real keyboard, which only physicalInput uses (WinAppOptions.PhysicalInput)"
+            );
         }
     }
 
