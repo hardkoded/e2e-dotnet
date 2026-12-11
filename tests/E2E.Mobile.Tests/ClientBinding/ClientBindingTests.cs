@@ -48,7 +48,7 @@ public sealed class ClientBindingTests
         );
 
         var config = Assert.Single(created);
-        Assert.Equal("e2e-ios-0", config.Session);
+        Assert.Equal(Harness.SessionFor("ios", 0, "run"), config.Session);
         JsonAssert.Args("""{"stateDir":"/leased-daemon","leaseId":"lease-1"}""", config.Settings);
         Assert.Equal(remote ? "https://leased.example" : "", config.DaemonBaseUrl);
         Assert.Equal(remote ? "lease-token" : "", config.DaemonAuthToken);

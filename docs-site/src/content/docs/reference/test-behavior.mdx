@@ -408,7 +408,7 @@ public async Task Renames_a_project()
 
 On a device there are no cookies and `App.OpenAsync()` takes no path, unless the
 target declares `app.linkBase` (`"linkBase": "myapp://"` makes
-`App.OpenAsync("/projects/42")` open `myapp://projects/42`):
+`App.OpenAsync("/projects/42")` open `myapp://projects/42`; the agent's `navigate` tool takes the same links):
 `Device.OpenLinkAsync("myapp://projects/42")` opens a route, or a sign-in
 link, in the app.
 

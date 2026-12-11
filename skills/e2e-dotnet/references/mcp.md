@@ -74,9 +74,10 @@ signed-in accounts), attach to it:
 `{engine: {package: "@e2e-dev/desktop", options: {platform: "macos", attach: true}}, app: {bundleId: "com.apple.Notes"}}`.
 Closing the session leaves that copy open; with no copy running, the session
 launches one and quits it at the end, and the opening text says how the app
-opened. `dotnet test` and `open_session {test}` refuse `attach`. A desktop
-engine also takes `options.physicalInput: true` here, on macOS and on Windows, for
-steps that need the real pointer and keyboard (on Windows also any key into a WinUI or WPF app). For a desktop app on this computer with no project at
+opened. A test run takes `attach` too, on macOS. A desktop
+engine also takes `options.physicalInput: true` here, on macOS and on Windows,
+for steps that need the real pointer and keyboard (on Windows also any key into a WinUI or WPF app). For a desktop app on this
+computer with no project at
 all, the consumer skill `desktop-computer-use` walks through the same
 `open_session` (installed separately; it is not bundled or printed by
 `e2e guide`).

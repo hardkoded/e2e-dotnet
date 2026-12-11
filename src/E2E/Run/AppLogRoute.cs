@@ -42,6 +42,8 @@ internal sealed class AppLogRoute
     private readonly Lock _gate = new();
     private readonly List<(AppEvent Event, DateTimeOffset At)> _waiting = [];
     private Action<AppEvent, DateTimeOffset>? _sink;
+    private Action<AppEvent>? _heard;
+    private readonly Lock _hearing = new();
 
     // How many of each kind wait: errors and warnings, info, navigations.
     private readonly int[] _held = new int[3];
@@ -57,7 +59,7 @@ internal sealed class AppLogRoute
             && !string.IsNullOrWhiteSpace(text)
         )
         {
-            Pass(new AppEvent.Log(new AppLogEntry(source, level, text)));
+            Pass(new AppEvent.Log(entry with { Text = text }));
         }
     }
 
@@ -68,6 +70,15 @@ internal sealed class AppLogRoute
         {
             Pass(new AppEvent.Navigation(line));
         }
+    }
+
+    /// <summary>
+    /// A program's own ear on the route (<c>launch({ onEvent })</c>): it hears each event as it arrives, besides the sink and whether or not one is
+    /// routed, one at a time. What it throws is ignored. Set before the engine starts; null hears nothing.
+    /// </summary>
+    public Action<AppEvent>? Heard
+    {
+        set => Volatile.Write(ref _heard, value);
     }
 
     /// <summary>Sends everything from now on, and everything still waiting, to <paramref name="sink"/>; null holds it again.</summary>
@@ -93,6 +104,7 @@ internal sealed class AppLogRoute
 
     private void Pass(AppEvent appEvent)
     {
+        Hear(appEvent);
         lock (_gate)
         {
             var at = DateTimeOffset.UtcNow;
@@ -115,6 +127,29 @@ internal sealed class AppLogRoute
 
             _held[kind]++;
             _waiting.Add((appEvent, at));
+        }
+    }
+
+    // A listener is a reader too: one that throws never fails what the engine was doing.
+    private void Hear(AppEvent appEvent)
+    {
+        if (Volatile.Read(ref _heard) is not { } heard)
+        {
+            return;
+        }
+
+        try
+        {
+            // One event at a time and in the order they came, as a program's listener reads them: the engine reports from several threads.
+            lock (_hearing)
+            {
+                heard(appEvent);
+            }
+        }
+        catch (Exception cause)
+        {
+            // Ignored, as the program's: only the type is traced, since the message may quote what the app printed.
+            System.Diagnostics.Trace.TraceWarning("e2e: the OnEvent listener threw " + cause.GetType().Name);
         }
     }
 

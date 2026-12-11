@@ -544,7 +544,9 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
 
     // Upstream's `attempt` of the web engine: one attempt at a time, held from startAttempt until its session is disposed (endAttempt).
     private readonly object _attemptGate = new();
-    private bool _attemptOpen;
+
+    // One per worker: the hosts that share this instance each run an attempt of their own (upstream's workers are scopes of their own).
+    private readonly HashSet<string> _openAttempts = [];
 
     public async Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken)
     {
@@ -552,7 +554,8 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         cancellationToken.ThrowIfCancellationRequested();
 
         // Refused before anything is leased or launched, so the attempt that is running keeps its browser.
-        ReserveAttempt();
+        var worker = options.HostId ?? "";
+        ReserveAttempt(worker);
         try
         {
             IEngineSession session;
@@ -586,7 +589,8 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             // The attempt holds the engine until its session is disposed.
             if (session is WebSession web)
             {
-                web.Retired = ReleaseAttempt;
+                web.Retired = () => ReleaseAttempt(worker);
+                web.BaseUrl = options.BaseUrl;
 
                 // Nobody owns the dispose of an engine a caller started on its own, so its attempt closes what the connection holds.
                 web.ReleaseShared = () => DisposeOwned ? Task.CompletedTask : CloseSharedAsync();
@@ -596,29 +600,27 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         }
         catch
         {
-            ReleaseAttempt();
+            ReleaseAttempt(worker);
             throw;
         }
     }
 
-    private void ReserveAttempt()
+    private void ReserveAttempt(string worker)
     {
         lock (_attemptGate)
         {
-            if (_attemptOpen)
+            if (!_openAttempts.Add(worker))
             {
                 throw new EngineException("INVALID_STATE", "an attempt is already running");
             }
-
-            _attemptOpen = true;
         }
     }
 
-    private void ReleaseAttempt()
+    private void ReleaseAttempt(string worker)
     {
         lock (_attemptGate)
         {
-            _attemptOpen = false;
+            _openAttempts.Remove(worker);
         }
     }
 
@@ -1373,6 +1375,21 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         EngineSession.Unwrap(session) is WebSession web
             ? new LiveSurface(() => web.LivePage, () => web.LiveContext, web.ArtifactPath)
             : null;
+
+    /// <summary>What each screen of a web session adds: <c>goto</c>, <c>url</c>, <c>evaluate</c>, <c>locator</c>, and <c>frameLocator</c>, on the screen's tab. Upstream's <c>members.screen</c>.</summary>
+    Func<IEngineSession, EngineFixtureContext, object>? IEngine.ScreenMembers =>
+        (session, context) => new WebScreenMembers(PageMembersOrThrow(session), context);
+
+    /// <summary>What the <c>context</c> of a web session adds: <c>goto</c>, <c>url</c>, and <c>evaluate</c>, on the tab shown. Upstream's <c>members.context</c>.</summary>
+    Func<IEngineSession, EngineFixtureContext, object>? IEngine.ContextMembers =>
+        (session, context) => new PageMembers(PageMembersOrThrow(session), context, "context");
+
+    private static IPageMembers PageMembersOrThrow(IEngineSession session) =>
+        PageMembersOf(session)
+        ?? throw new EngineException(
+            "WORKER_PROTOCOL",
+            "a web engine builds its members from the web session it started"
+        );
 
     /// <summary>The page members of a web session (<c>goto</c>, <c>url</c>, <c>evaluate</c> on the tab a call names); null for any other session.</summary>
     internal static IPageMembers? PageMembersOf(IEngineSession session) =>
@@ -3635,6 +3652,9 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 throw WebErrors.Translate(ex, "state restore");
             }
         }
+
+        /// <summary>The app's base URL (<see cref="EngineStartOptions.BaseUrl"/>), which a relative <c>goto</c> of the page members resolves against.</summary>
+        public string? BaseUrl { get; set; }
 
         public Task<string> GetUrlAsync(CancellationToken cancellationToken) =>
             GetUrlAsync(OperationContext.Test, cancellationToken);

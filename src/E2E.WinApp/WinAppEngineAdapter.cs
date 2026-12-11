@@ -27,7 +27,7 @@ public interface IWindowActions
         CancellationToken cancellationToken
     ) => PerformAsync(session, node, action, cancellationToken);
 
-    Task PressAsync(WindowSession session, string key, CancellationToken cancellationToken);
+    Task PressAsync(WindowSession session, string key, CancellationToken cancellationToken, TimeSpan? timeout = null);
 
     Task SwipeAsync(WindowSession session, ScrollDirection direction, CancellationToken cancellationToken);
 

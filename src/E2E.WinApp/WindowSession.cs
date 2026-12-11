@@ -183,20 +183,29 @@ public sealed partial class WindowSession : IEngineSession
     /// <summary>Waits through the engine's clock, so a test steps it.</summary>
     internal Task Delay(TimeSpan span, CancellationToken cancellationToken) => _engine.Delay(span, cancellationToken);
 
-    public Task PressAsync(string key, CancellationToken cancellationToken) => PressAsync(key, null, cancellationToken);
+    public Task PressAsync(string key, CancellationToken cancellationToken) =>
+        PressAsync(key, null, cancellationToken, null);
 
     /// <summary><see cref="PressAsync(string, CancellationToken)"/> into the window <paramref name="screen"/> names, or the active one when it names none.</summary>
-    internal async Task PressAsync(string key, string? screen, CancellationToken cancellationToken)
+    internal async Task PressAsync(
+        string key,
+        string? screen,
+        CancellationToken cancellationToken,
+        TimeSpan? timeout = null
+    )
     {
         if (screen is null)
         {
-            await _engine.Actions.PressAsync(this, key, cancellationToken).ConfigureAwait(false);
+            await _engine.Actions.PressAsync(this, key, cancellationToken, timeout).ConfigureAwait(false);
             return;
         }
 
         var keys = WindowKeys.ToWinApp(key, posted: !Options.PhysicalInput);
         WindowActions.RefuseHeldCombo(this, key);
         var window = await KeyWindowAsync(screen, cancellationToken).ConfigureAwait(false);
+        await WindowActions
+            .WaitTakesInputAsync(this, window, timeout ?? WindowActions.DefaultEnabledWait, cancellationToken)
+            .ConfigureAwait(false);
         await CommandAsync(
                 $"press {key}",
                 (driver, token) => WindowActions.SendKeysAsync(this, driver, window, keys, token),

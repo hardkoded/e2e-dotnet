@@ -48,7 +48,7 @@ One open window of the app under test, as the `desktop` fixture's window handles
 | --- | --- | --- |
 | `Id` | [string](https://learn.microsoft.com/dotnet/api/system.string) | The window server's id of the window, valid while the window stays open. |
 | `Title` | [string](https://learn.microsoft.com/dotnet/api/system.string) | The window's title. |
-| `Active` | [bool](https://learn.microsoft.com/dotnet/api/system.boolean) | Whether it is the active window, the one `screen` reads. |
+| `Active` | [bool](https://learn.microsoft.com/dotnet/api/system.boolean) | Whether it is the active window, the one a call that names no screen reads. |
 | `Readable` | [bool](https://learn.microsoft.com/dotnet/api/system.boolean) | Whether it is a window of the app's own that accessibility reads: not a dialog macOS put over the app, nor one only the window server lists. |
 
 ## Properties
@@ -64,7 +64,7 @@ public bool Active { get; init; }
 ```
 
 
-Whether it is the active window, the one `screen` reads.
+Whether it is the active window, the one a call that names no screen reads.
 
 **Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
 

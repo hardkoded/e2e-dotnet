@@ -178,7 +178,8 @@ public static class WinAppEngine
                 {
                     Type = (text, replace, context) =>
                         Require().TypeTextAsync(text, replace, context.Screen, context.Signal),
-                    Press = (key, context) => Require().PressAsync(key, context.Screen, context.Signal),
+                    Press = (key, context) =>
+                        Require().PressAsync(key, context.Screen, context.Signal, context.Timeout),
                 },
                 // No `Open`: a Windows app has no URL, so the runner serves `app.open()` with `Restart`, the fresh launch of the pinned app.
                 Session = new EngineSessionSpec

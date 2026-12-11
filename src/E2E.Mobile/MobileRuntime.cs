@@ -105,6 +105,82 @@ internal sealed partial class MobileRuntime
         }
     }
 
+    /// <summary>
+    /// Every device the runtime's workers drive, by the binding each was handed and the id its boot reported, so <see cref="DevicePool.AcquireAsync"/>
+    /// never hands a second context a device the first one is on. Upstream's <c>MobileWorkerScope.driven</c>.
+    /// </summary>
+    internal HashSet<string> DrivenDevices()
+    {
+        var devices = new HashSet<string>(StringComparer.Ordinal);
+        lock (_workersGate)
+        {
+            foreach (var worker in _workers.Values)
+            {
+                if (DeviceBindings.DeviceKey(worker.Binding) is { } key)
+                {
+                    devices.Add(key);
+                }
+
+                if (worker.Bound is { } bound)
+                {
+                    foreach (
+                        var id in new[] { bound.DeviceId, bound.DeviceName }.Where(id => !string.IsNullOrEmpty(id))
+                    )
+                    {
+                        devices.Add(id);
+                    }
+                }
+            }
+        }
+
+        return devices;
+    }
+
+    /// <summary>The devices an open beside the first is acquiring, until its surface is started, so two such opens never boot the same one.</summary>
+    internal HashSet<string> Reserving { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>Reserves a device for an open beside the first, unless <paramref name="reserved"/>, a worker, or another open holds it; what it reserved is <paramref name="claimed"/>, to release.</summary>
+    internal bool Reserve(string device, IReadOnlySet<string> reserved, List<string> claimed)
+    {
+        lock (Reserving)
+        {
+            // Read again under the lock: an open beside this one may have started its surface since the caller looked.
+            if (reserved.Contains(device) || DrivenDevices().Contains(device) || !Reserving.Add(device))
+            {
+                return false;
+            }
+
+            claimed.Add(device);
+            return true;
+        }
+    }
+
+    /// <summary>Releases what <see cref="Reserve"/> took, once the surface's own devices keep the next open off them.</summary>
+    internal void ReleaseReservations(IEnumerable<string> devices)
+    {
+        lock (Reserving)
+        {
+            foreach (var device in devices)
+            {
+                Reserving.Remove(device);
+            }
+        }
+    }
+
+    private int _contextSlots;
+
+    /// <summary>A worker slot of its own for a context opened beside a worker's, which no prepared slot takes.</summary>
+    internal int NextContextSlot() => int.MaxValue / 2 + Interlocked.Increment(ref _contextSlots);
+
+    /// <summary>Takes the worker a slot keeps off the runtime, so it is disposed once.</summary>
+    internal DeviceWorker? TakeWorker(string targetName, int slot)
+    {
+        lock (_workersGate)
+        {
+            return _workers.Remove((targetName, slot), out var worker) ? worker : null;
+        }
+    }
+
     /// <summary>Forgets a worker the runtime disposed, if it still holds that one for the slot.</summary>
     internal void DropWorker((string Target, int Slot) slot, DeviceWorker worker)
     {

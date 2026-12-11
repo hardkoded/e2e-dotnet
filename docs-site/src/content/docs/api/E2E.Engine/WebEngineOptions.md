@@ -27,23 +27,6 @@ Options of the browser engine: how it drives the app.
 
 ## Properties
 
-<a id="E2E_Engine_WebEngineOptions_BasicAuth_"></a>
-<a id="E2E_Engine_WebEngineOptions_BasicAuth"></a>
-
-### BasicAuth
-
-
-```csharp
-public WebBasicAuth? BasicAuth { get; init; }
-```
-
-
-Basic-auth credentials the browser answers a challenge from the app's origin, or one in [CredentialOrigins](#E2E_Engine_WebEngineOptions_CredentialOrigins),
-with, and no other. WebKit cannot scope a credential to an origin on its scheme's default port or with an IPv6 host, so
-when one of those origins is such an origin, WebKit answers every origin's challenge.
-
-**Value:** [WebBasicAuth](/api/E2E.Engine/WebBasicAuth/)
-
 <a id="E2E_Engine_WebEngineOptions_Browser_"></a>
 <a id="E2E_Engine_WebEngineOptions_Browser"></a>
 
@@ -140,8 +123,9 @@ public IReadOnlyList<string>? CredentialOrigins { get; init; }
 ```
 
 
-More origins that receive [Headers](#E2E_Engine_WebEngineOptions_Headers) and [BasicAuth](#E2E_Engine_WebEngineOptions_BasicAuth), beyond the app's own: an API host or a redirect
-target behind the same gate. Exact origins, such as `https://api.example.com`; requires headers or basic auth.
+More origins that receive [Headers](#E2E_Engine_WebEngineOptions_Headers) and the app's `basicAuth` (see [BasicAuth](/api/E2E.Engine/EngineStartOptions/#E2E_Engine_EngineStartOptions_BasicAuth)),
+beyond the app's own: an API host or a redirect target behind the same gate. Exact origins, such as
+`https://api.example.com`; requires [Headers](#E2E_Engine_WebEngineOptions_Headers), or `basicAuth` on the target's `app`.
 
 **Value:** [IReadOnlyList&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1)
 

@@ -61,7 +61,7 @@ public sealed class WindowActions : IWindowActions
     private static readonly TimeSpan EnabledPoll = TimeSpan.FromMilliseconds(50);
 
     /// <summary>How long an action waits for a disabled control when the operation names no timeout.</summary>
-    private static readonly TimeSpan DefaultEnabledWait = TimeSpan.FromSeconds(5);
+    internal static readonly TimeSpan DefaultEnabledWait = TimeSpan.FromSeconds(5);
 
     public Task PerformAsync(
         WindowSession session,
@@ -232,13 +232,21 @@ public sealed class WindowActions : IWindowActions
         return null;
     }
 
-    public async Task PressAsync(WindowSession session, string key, CancellationToken cancellationToken)
+    public async Task PressAsync(
+        WindowSession session,
+        string key,
+        CancellationToken cancellationToken,
+        TimeSpan? timeout = null
+    )
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(key);
         var keys = WindowKeys.ToWinApp(key, posted: !session.Options.PhysicalInput);
         RefuseHeldCombo(session, key);
-        var window = session.MainWindow;
+        // A key with no node goes to the active window, so a dialog the test activated takes an Escape its parent could not.
+        var window = await session.ActiveWindowAsync(cancellationToken).ConfigureAwait(false);
+        await WaitTakesInputAsync(session, window, timeout ?? DefaultEnabledWait, cancellationToken)
+            .ConfigureAwait(false);
         await session
             .CommandAsync(
                 $"press {key}",
@@ -247,6 +255,39 @@ public sealed class WindowActions : IWindowActions
             )
             .ConfigureAwait(false);
         await session.SettleAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Waits until <paramref name="window"/> takes input, for at most <paramref name="timeout"/>, then refuses the key. Windows gives no
+    /// input to a window a dialog has disabled, though the controls in it read as enabled (upstream's <c>Guard::needs_input</c>, <c>takes_input</c>
+    /// in <c>win/actions/mod.rs</c>). The window's own state is its root's <see cref="RawElement.IsEnabled"/>.
+    /// </summary>
+    internal static async Task WaitTakesInputAsync(
+        WindowSession session,
+        long window,
+        TimeSpan timeout,
+        CancellationToken cancellationToken
+    )
+    {
+        var stamp = System.Diagnostics.Stopwatch.GetTimestamp();
+        while (true)
+        {
+            var root = await session
+                .CommandAsync("press", (driver, token) => driver.InspectAsync(window, token), cancellationToken)
+                .ConfigureAwait(false);
+            if (root.IsEnabled)
+            {
+                return;
+            }
+
+            var left = timeout - System.Diagnostics.Stopwatch.GetElapsedTime(stamp);
+            if (left <= TimeSpan.Zero)
+            {
+                throw WinAppSupport.NotActionable("a dialog keeps the window disabled past the timeout");
+            }
+
+            await session.Delay(left < EnabledPoll ? left : EnabledPoll, cancellationToken).ConfigureAwait(false);
+        }
     }
 
     /// <summary>

@@ -92,6 +92,22 @@ EngineCapabilities Capabilities { get; }
 
 **Value:** [EngineCapabilities](/api/E2E.Engine/EngineCapabilities/)
 
+<a id="E2E_Engine_IEngine_ContextMembers_"></a>
+<a id="E2E_Engine_IEngine_ContextMembers"></a>
+
+### ContextMembers
+
+
+```csharp
+Func<IEngineSession, EngineFixtureContext, object>? ContextMembers { get; }
+```
+
+
+What this engine adds to the `context` ([Context](/api/E2E.Engine/EngineMembersSpec/#E2E_Engine_EngineMembersSpec_Context)): given the session and the context, the object a test reads as
+`context.Members<T>()`. .NET-only and transitional, removed with [IEngine](./) (#2341). The default adds none.
+
+**Value:** [Func&lt;IEngineSession, EngineFixtureContext, object&gt;](https://learn.microsoft.com/dotnet/api/system.func-3)
+
 <a id="E2E_Engine_IEngine_FileApps_"></a>
 <a id="E2E_Engine_IEngine_FileApps"></a>
 
@@ -198,6 +214,21 @@ Defaults to [Platform](#E2E_Engine_IEngine_Platform), so an engine that does not
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
+<a id="E2E_Engine_IEngine_OpensScreens_"></a>
+<a id="E2E_Engine_IEngine_OpensScreens"></a>
+
+### OpensScreens
+
+
+```csharp
+bool OpensScreens { get; }
+```
+
+
+Whether `OpenScreenAsync` opens a blank screen; false where only the app opens screens. Upstream's `screens.open` being defined.
+
+**Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
+
 <a id="E2E_Engine_IEngine_Platform_"></a>
 <a id="E2E_Engine_IEngine_Platform"></a>
 
@@ -228,6 +259,23 @@ transitional, removed with [IEngine](./) (#2341). The default declares none.
 
 **Value:** [IReadOnlyCollection&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlycollection-1)
 
+<a id="E2E_Engine_IEngine_ScreenMembers_"></a>
+<a id="E2E_Engine_IEngine_ScreenMembers"></a>
+
+### ScreenMembers
+
+
+```csharp
+Func<IEngineSession, EngineFixtureContext, object>? ScreenMembers { get; }
+```
+
+
+What this engine adds to each screen of a session ([Screen](/api/E2E.Engine/EngineMembersSpec/#E2E_Engine_EngineMembersSpec_Screen)): given the session and the context of the screen, the
+object a test reads as `screen.Members<T>()`. .NET-only and transitional, removed with [IEngine](./) (#2341). The default
+adds none.
+
+**Value:** [Func&lt;IEngineSession, EngineFixtureContext, object&gt;](https://learn.microsoft.com/dotnet/api/system.func-3)
+
 <a id="E2E_Engine_IEngine_Secrets_"></a>
 <a id="E2E_Engine_IEngine_Secrets"></a>
 
@@ -239,7 +287,7 @@ IReadOnlyList<Secret> Secrets { get; }
 ```
 
 
-Every secret the engine's options hold (a `Secrets.Get` handle that went into an option such as `WebBasicAuth.Password`), so the
+Every secret the engine's options hold (a `Secrets.Get` handle that went into an engine option), so the
 config can check each against `secrets`. Upstream's `EngineHandle.secrets`. The default holds none, so an engine without a secret option keeps compiling.
 
 **Value:** [IReadOnlyList&lt;Secret&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1)

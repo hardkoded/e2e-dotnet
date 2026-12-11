@@ -43,10 +43,10 @@ public static class MobileEngine
     }
 
     /// <summary>Assembles the engine for one runtime: the seam unit tests script. Upstream's <c>buildEngine</c>.</summary>
-    internal static EngineHandle BuildEngine(MobileRuntime runtime)
+    internal static EngineHandle BuildEngine(MobileRuntime runtime, MobileWorkerScope? parent = null)
     {
         ArgumentNullException.ThrowIfNull(runtime);
-        var scope = new MobileWorkerScope(runtime);
+        var scope = new MobileWorkerScope(runtime, parent);
         MobileSurface Surface() => scope.Require();
         return EngineManifest.DefineEngine(
             new EngineSpec
@@ -65,6 +65,8 @@ public static class MobileEngine
                 // A device keeps permissions, keychain, and installed apps from one attempt to the next, so `device`, `app`, and `screen`
                 // are worker fixtures: `beforeAll` and `afterAll` can drive them.
                 Isolation = EngineIsolation.Worker,
+                // A context beside the test's drives another free device of the target's pool, under a session named after this worker's.
+                Sibling = () => BuildEngine(runtime, scope),
                 ValidateApp = (app, info) => MobileEngineAdapter.ValidateApp(app, info, runtime.Options.Platform),
                 Prepare = async info =>
                     (EnginePrepareResult?)await runtime.PrepareEngineAsync(info, info.Signal).ConfigureAwait(false),

@@ -88,5 +88,5 @@ Both throw `UNSUPPORTED_CAPABILITY` on an engine that declares no keyboard. A `L
 | Upstream | Where |
 | --- | --- |
 | `context.create({ name, session })`, `context.close()`, the `sessions` test option, context steps, video and agent recordings under the context name | [#3149](https://github.com/hardkoded/e2e-dotnet/issues/3149) |
-| Members an engine adds to `context` and each screen (`url`, `goto`, `newPage`) copied onto them | A C# object takes none at run time: read them with `Members<T>()`. The web engine's typed members come with [#3249](https://github.com/hardkoded/e2e-dotnet/issues/3249). |
+| Members an engine adds to `context` and each screen (`url`, `goto`, `newPage`) copied onto them | A C# object takes none at run time: read them with `Members<T>()`. On a web target the context's is `PageMembers` (`UrlAsync`, `GotoAsync`, `EvaluateAsync<T>`, on the tab shown) and each screen's is `WebScreenMembers`, which adds `Locator(selector, { Within })` and `FrameLocator(selector)`: `context.Members<PageMembers>()`, `screen.Members<WebScreenMembers>()`. A screen's members stay on its own tab whichever tab is active. |
 | The deprecation of `Browser.Tabs`, `Electron.Windows`, and `Desktop.Windows` | [#3150](https://github.com/hardkoded/e2e-dotnet/issues/3150) |

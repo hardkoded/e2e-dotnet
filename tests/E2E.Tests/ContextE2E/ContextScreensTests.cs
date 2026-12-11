@@ -102,8 +102,8 @@ public sealed class ContextScreensTests : IAsyncLifetime
     [Fact]
     public async Task Partial_drives_a_popup_as_its_own_screen_while_screen_stays_on_the_opener()
     {
-        // `popup.url()` is a member of the engine, which the harness does not give a screen yet (#3200), and `expect(context)` is a matcher
-        // of the context fixture, so the titles are read through the screens and the browser.
+        // `expect(context)` is a matcher of the context, which the port does not have: the port's matchers are on the browser fixture, so the
+        // titles are read through it.
         await RunAsync(
             async (session, context) =>
             {
@@ -112,6 +112,7 @@ public sealed class ContextScreensTests : IAsyncLifetime
 
                 // A popup is listed once its navigation commits, which is before its document has a title.
                 Assert.Equal("Receipt", await TitleEventuallyAsync(popup, "Receipt"));
+                Assert.Contains("/content?html=", await popup.Members<WebScreenMembers>().UrlAsync());
 
                 // Opening it did not make it the active tab.
                 await Expect.That(session.Browser).ToHaveTitleAsync("Checkout");

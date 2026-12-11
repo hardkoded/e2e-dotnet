@@ -57,6 +57,24 @@ The build a device target installs, relative to the folder of `e2e.config.json`.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
+<a id="E2E_AppConfig_BasicAuth_"></a>
+<a id="E2E_AppConfig_BasicAuth"></a>
+
+### BasicAuth
+
+
+```csharp
+public EngineBasicAuth? BasicAuth { get; init; }
+```
+
+
+HTTP Basic credentials for [Url](#E2E_AppConfig_Url)'s origin (upstream's `app.basicAuth`): the browser answers a
+challenge from that origin with them, and no other. A plain-string password is registered as the secret
+`<target>.basicAuth.password` and redacted (at least 6 characters); a `Secrets.Get` handle is the only
+place one is accepted besides `secrets` itself. Needs a [Url](#E2E_AppConfig_Url) with an origin.
+
+**Value:** [EngineBasicAuth](/api/E2E.Engine/EngineBasicAuth/)
+
 <a id="E2E_AppConfig_BundleId_"></a>
 <a id="E2E_AppConfig_BundleId"></a>
 

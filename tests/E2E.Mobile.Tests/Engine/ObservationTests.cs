@@ -553,7 +553,7 @@ public sealed class ObservationTests
             "keyboard dismiss" => ((IEngineSession)session).DismissKeyboardAsync(CancellationToken.None),
             "back" => session.BackAsync(OperationContext.Test, CancellationToken.None),
             "open link" => ((IEngineSession)session).OpenLinkAsync(
-                "e2e-benchmark://orders/42",
+                "https://example.com/orders/42",
                 OperationContext.Test,
                 CancellationToken.None
             ),

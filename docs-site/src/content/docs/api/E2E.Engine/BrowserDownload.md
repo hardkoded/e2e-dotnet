@@ -1,6 +1,6 @@
 ---
 title: "BrowserDownload"
-description: "A download the browser saved: the test's own file, kept until the test's context closes (upstream's waitForDownload result, { path, absolutePath, suggestedFilename }). The report keeps a redacted copy as a download artifact."
+description: "A download the browser saved: the test's own file, kept until the test's context closes (upstream's waitForDownload result, { path, absolutePath, suggestedFi..."
 editUrl: false
 prev: false
 next: false
@@ -56,7 +56,7 @@ public required string Path { get; init; }
 ```
 
 
-The saved file's absolute path, the same as [AbsolutePath](E2E.Engine/BrowserDownload.md#E2E_Engine_BrowserDownload_AbsolutePath_).
+The saved file's absolute path, the same as [AbsolutePath](#E2E_Engine_BrowserDownload_AbsolutePath).
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 

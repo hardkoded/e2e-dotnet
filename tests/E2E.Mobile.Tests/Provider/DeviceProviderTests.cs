@@ -180,7 +180,7 @@ public sealed class DeviceProviderTests
             [new DeviceDaemon("https://1.example", "token-1")],
             worker.Connections.Select(connection => connection?.Daemon)
         );
-        Assert.Equal(["e2e-ios-1"], worker.Sessions);
+        Assert.Equal([Harness.SessionFor("ios", 1)], worker.Sessions);
         JsonAssert.Args("""{"platform":"ios","device":"sim-1"}""", worker.Fake.LastArgs("devices.boot"));
 
         // The runner-side engine reads its own bindings and releases the leases at finish.
@@ -685,8 +685,8 @@ public sealed class DeviceProviderTests
 
         var replacement = Over(cloud);
         await replacement.Boot("ios", 0, env);
-        Assert.Equal(["e2e-ios-0"], retired.Sessions);
-        Assert.Equal(["e2e-ios-0"], replacement.Sessions);
+        Assert.Equal([Harness.SessionFor("ios", 0)], retired.Sessions);
+        Assert.Equal([Harness.SessionFor("ios", 0)], replacement.Sessions);
         var connection = Assert.IsType<SlotBinding>(Assert.Single(replacement.Connections));
         Assert.Equal(
             ("lease-0", "sim-0", new DeviceDaemon("https://0.example", "token-0")),

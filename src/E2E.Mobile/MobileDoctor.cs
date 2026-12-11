@@ -52,9 +52,9 @@ internal sealed partial class MobileRuntime
 
         IReadOnlyList<string?> devices = Options.Devices is { } pool ? [.. pool] : [Options.Device];
         var targetApp = info.App.AppPath is null ? info.App.BundleId : null;
-        var session = Pool.Session(new SessionOwner(info.TargetName), 0);
+        var session = Options.Session ?? "e2e-doctor";
         var client = CreateClient(session, null);
-        var build = await BuildCheckAsync(devices, client, session, info, cancellationToken).ConfigureAwait(false);
+        var build = await BuildCheckAsync(devices, client, info, cancellationToken).ConfigureAwait(false);
         var checks = new List<EngineDoctorCheck>(build);
         var reported = new HashSet<string>(StringComparer.Ordinal);
         var bindings = await DoctorBindingsAsync(devices, client, cancellationToken).ConfigureAwait(false);
@@ -165,7 +165,6 @@ internal sealed partial class MobileRuntime
     private async Task<IosTargetKind> ClassifyIosTargetAsync(
         IReadOnlyList<string?> devices,
         IDeviceClient client,
-        string session,
         CancellationToken cancellationToken
     )
     {
@@ -237,11 +236,11 @@ internal sealed partial class MobileRuntime
             return IosTargetKind.Simulator;
         }
 
+        // Every run names sessions after its own run id, so a claimed device is another run's.
         var free = booted
             .Where(entry =>
                 (entry["claimedBy"] as JsonObject)?["session"] is not JsonValue claim
-                || !claim.TryGetValue<string>(out var claimed)
-                || IsOwnSlotSession(session, claimed)
+                || !claim.TryGetValue<string>(out _)
             )
             .ToList();
         if (free.Count == 0)
@@ -255,17 +254,6 @@ internal sealed partial class MobileRuntime
         }
 
         return free.All(entry => Text(entry["kind"]) == "device") ? IosTargetKind.Device : IosTargetKind.Unknown;
-    }
-
-    private static bool IsOwnSlotSession(string slot0Session, string claimedSession)
-    {
-        var prefix = TrailingSlot().Replace(slot0Session, "");
-        return claimedSession == slot0Session
-            || (
-                claimedSession.StartsWith($"{prefix}-", StringComparison.Ordinal)
-                && claimedSession.Length > prefix.Length + 1
-                && claimedSession.Skip(prefix.Length + 1).All(char.IsAsciiDigit)
-            );
     }
 
     private static string NormalizeDeviceName(string name) =>
@@ -289,7 +277,6 @@ internal sealed partial class MobileRuntime
     private async Task<EngineDoctorCheck[]> BuildCheckAsync(
         IReadOnlyList<string?> devices,
         IDeviceClient client,
-        string session,
         EngineDoctorInfo info,
         CancellationToken cancellationToken
     )
@@ -346,8 +333,7 @@ internal sealed partial class MobileRuntime
             && !platforms.Any(platform => platform.EndsWith("Simulator", StringComparison.Ordinal))
         )
         {
-            var targetKind = await ClassifyIosTargetAsync(devices, client, session, cancellationToken)
-                .ConfigureAwait(false);
+            var targetKind = await ClassifyIosTargetAsync(devices, client, cancellationToken).ConfigureAwait(false);
             if (targetKind == IosTargetKind.Simulator)
             {
                 var sdk = platforms
@@ -403,9 +389,6 @@ internal sealed partial class MobileRuntime
         Device,
         Unknown,
     }
-
-    [GeneratedRegex(@"-\d+\z", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
-    private static partial Regex TrailingSlot();
 
     [GeneratedRegex(@"[\s_]+", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
     private static partial Regex SpaceOrUnderscore();

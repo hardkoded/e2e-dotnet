@@ -79,7 +79,14 @@ internal static class AppLog
             var failure = request.Failure ?? "failed";
             if (!IsCancelled(failure))
             {
-                Report(new AppLogEntry(AppLogSource.Network, AppLogLevel.Error, RequestLine(request) + " " + failure));
+                Report(
+                    new AppLogEntry(
+                        AppLogSource.Network,
+                        AppLogLevel.Error,
+                        RequestLine(request) + " " + failure,
+                        new AppLogRequest(request.Method, request.Url, Error: failure)
+                    )
+                );
             }
         };
         context.Response += (_, response) =>
@@ -90,7 +97,8 @@ internal static class AppLog
                     new AppLogEntry(
                         AppLogSource.Network,
                         response.Status >= 500 ? AppLogLevel.Error : AppLogLevel.Warning,
-                        ResponseLine(response)
+                        ResponseLine(response),
+                        new AppLogRequest(response.Request.Method, response.Request.Url, response.Status)
                     )
                 );
             }
