@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>E2E.Bidi</RootNamespace>
+    <AssemblyName>E2E.Bidi</AssemblyName>
+    <Description>Experimental WebDriver BiDi browser engine for the community .NET port of the e2e agentic testing framework: Chromium and Firefox, with no automation library. Not an official TesterArmy product.</Description>
+    <PackageId>E2E.Bidi</PackageId>
+    <PackageTags>e2e;testing;agent;webdriver-bidi;chromium;firefox</PackageTags>
+    <IsPackable>true</IsPackable>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../E2E/E2E.csproj" />
+    <PackageReference Include="WebDriverBiDi" Version="0.0.64" />
+    <InternalsVisibleTo Include="E2E.Bidi.Tests" />
+    <None Include="..\..\README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+</Project>
