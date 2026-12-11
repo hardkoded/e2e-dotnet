@@ -248,6 +248,34 @@ public sealed class CoreTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Partial_Redacts_a_basic_auth_password_an_app_prints_while_it_starts_before_OnEvent_hears_it()
+    {
+        var fake = new CoreFakeEngine { StartupLogLine = "booting with unique-password-123" };
+        var heard = new List<SessionEvent>();
+        var opened = await HostOf(
+            fake,
+            new LaunchOptions
+            {
+                App = new LaunchApp
+                {
+                    Url = "http://127.0.0.1:4500",
+                    BasicAuth = new EngineBasicAuth("admin", "unique-password-123"),
+                },
+                OnEvent = heard.Add,
+            }
+        );
+        var session = await opened.NewSessionAsync();
+        await session.CloseAsync();
+
+        Assert.NotEmpty(heard);
+        Assert.DoesNotContain(
+            "unique-password-123",
+            string.Join("\n", heard.Select(heardEvent => heardEvent.ToString())),
+            StringComparison.Ordinal
+        );
+    }
+
+    [Fact]
     public async Task Hands_the_engine_of_each_host_a_token_of_its_own_and_leaves_the_target_named_as_the_program_wrote_it()
     {
         var fakes = new[] { new CoreFakeEngine(), new CoreFakeEngine(), new CoreFakeEngine() };

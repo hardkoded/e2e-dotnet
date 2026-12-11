@@ -438,7 +438,7 @@ public sealed class E2ESession : IAsyncDisposable
                         HeardEvents.Redacted(heard, text =>
                             Volatile.Read(ref hearing[0]) is { } own
                                 ? own.Redactor.Redact(OpenSession.Redact(text))
-                                : OpenSession.Redact(text)
+                                : RedactWithStartupLedger(ledger, text)
                         )
                     );
                 }
@@ -641,7 +641,6 @@ public sealed class E2ESession : IAsyncDisposable
                 TestFailed = () => softFailures.Any || testFailed(),
             };
             created = scope;
-            Volatile.Write(ref hearing[0], scope);
             if (options.Shared is { } shared)
             {
                 scope.Steps.Prior = [.. shared.PriorSteps];
@@ -653,6 +652,8 @@ public sealed class E2ESession : IAsyncDisposable
             // Seeded with the static values of the run's config, as upstream's sessionLedger is; what it carries into a saved state leaves them out.
             Secrecy.SessionLedger(scope, options.Config?.AllSecrets ?? []);
             Secrecy.AdoptSecrets(scope, ledger);
+            // Published once the session's ledger holds what the engine registered while it started.
+            Volatile.Write(ref hearing[0], scope);
 
             // A screen is read once, when its step ends, redacted with what the attempt knows by then.
             screens.Route(screen =>
