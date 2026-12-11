@@ -8,6 +8,13 @@ namespace E2E.Tests.SchemaFixtures;
 public sealed class SessionV1SchemaTests
 {
     [Fact]
+    public void Names_itself_by_its_file() =>
+        Assert.Equal(
+            "https://e2e.dev/schema/session-v1.schema.json",
+            (string?)ReportSchema.ReadJson("session-v1.schema.json")["$id"]
+        );
+
+    [Fact]
     public void Accepts_the_valid_fixture() =>
         SessionSchema.AssertValidSessionEnvelope(ReportSchema.ReadJson("fixtures", "session-v1.valid.json"));
 

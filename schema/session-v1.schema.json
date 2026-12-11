@@ -39,10 +39,8 @@
     "state": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["format", "version", "algorithm", "iv", "tag", "ciphertext"],
+      "required": ["algorithm", "iv", "tag", "ciphertext"],
       "properties": {
-        "format": { "type": "string", "minLength": 1, "maxLength": 128 },
-        "version": { "type": "integer", "minimum": 1 },
         "algorithm": { "const": "A256GCM" },
         "iv": { "type": "string", "pattern": "^[A-Za-z0-9+/]{16}$" },
         "tag": { "type": "string", "pattern": "^[A-Za-z0-9+/]{22}==$" },
