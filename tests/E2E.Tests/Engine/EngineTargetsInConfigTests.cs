@@ -25,7 +25,6 @@ public sealed class EngineTargetsInConfigTests
                     {
                         Name = "x",
                         Version = "1",
-                        SpiVersion = 1,
                         Platform = platform,
                     }
                 )
@@ -88,7 +87,6 @@ public sealed class EngineTargetsInConfigTests
             {
                 Name = "toy",
                 Version = "1.0.0",
-                SpiVersion = EngineManifest.SpiVersion,
                 Platform = platform,
             }
         );

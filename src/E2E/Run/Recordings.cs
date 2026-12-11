@@ -88,7 +88,7 @@ internal sealed partial class SessionRecordings
         )(context with { Signal = cancellationToken });
 
     /// <summary>The session's <c>artifacts.stopVideo</c> under the caller's cancellation; <c>UNSUPPORTED_CAPABILITY</c> without the video hooks.</summary>
-    private Task<IReadOnlyList<VideoSegment>> StopVideoAsync(
+    private Task<IReadOnlyList<SessionVideoSegment>> StopVideoAsync(
         OperationContext context,
         CancellationToken cancellationToken
     ) =>
@@ -118,7 +118,7 @@ internal sealed partial class SessionRecordings
     }
 
     /// <summary>Stops the attempt's video and returns its segments.</summary>
-    public Task<IReadOnlyList<VideoSegment>> StopAttemptVideoAsync(
+    public Task<IReadOnlyList<SessionVideoSegment>> StopAttemptVideoAsync(
         TimeSpan timeout,
         CancellationToken cancellationToken
     )
@@ -215,7 +215,7 @@ internal sealed partial class SessionRecordings
         // Every file is checked before the first one moves, so a refused path leaves none half-moved.
         foreach (var segment in segments)
         {
-            if (segment is VideoFile checkedFile)
+            if (segment is SessionVideoSegmentFile checkedFile)
             {
                 ArtifactPaths.ArtifactFile(sink.Dir, checkedFile.Path);
             }
@@ -224,7 +224,7 @@ internal sealed partial class SessionRecordings
         for (var position = 0; position < segments.Count; position++)
         {
             var segment = segments[position];
-            if (segment is VideoLink link)
+            if (segment is SessionVideoSegmentLink link)
             {
                 var url = ProviderRecordings.HostedVideoUrl(link.Url)
                     ?? throw new EngineException(
@@ -246,7 +246,7 @@ internal sealed partial class SessionRecordings
                 continue;
             }
 
-            var file = (VideoFile)segment;
+            var file = (SessionVideoSegmentFile)segment;
             var part = position == 0 ? "" : "-part" + (position + 1).ToString(CultureInfo.InvariantCulture);
             var relative = "recordings/" + span.Stem + part + Path.GetExtension(file.Path);
             var absolute = Path.GetFullPath(Path.Combine(directory, relative));

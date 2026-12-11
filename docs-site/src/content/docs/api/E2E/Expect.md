@@ -374,6 +374,26 @@ The screen matcher, but a failure is kept as `Soft` keeps one.
 
 **Returns:** [SoftScreenExpect](/api/E2E/SoftScreenExpect/)
 
+<a id="E2E_Expect_Soft_E2E_WebContext_"></a>
+
+### Soft(WebContext)
+
+
+```csharp
+public static SoftBrowserExpect Soft(WebContext context)
+```
+
+
+The context matchers of [That(WebContext)](#E2E_Expect_That_E2E_WebContext_), but a failure is kept as `Soft` keeps one.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `context` | [WebContext](/api/E2E/WebContext/) |  |
+
+**Returns:** [SoftBrowserExpect](/api/E2E/SoftBrowserExpect/)
+
 <a id="E2E_Expect_Soft__1_E2E_Screen___0_System_String_"></a>
 
 ### `Soft<T>(Screen, T, string?)`
@@ -529,6 +549,26 @@ Compares the whole screen against a stored screenshot with `ToHaveScreenshotAsyn
 | `message` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
 
 **Returns:** [ScreenExpect](/api/E2E/ScreenExpect/)
+
+<a id="E2E_Expect_That_E2E_WebContext_"></a>
+
+### That(WebContext)
+
+
+```csharp
+public static BrowserExpect That(WebContext context)
+```
+
+
+Waits for the context's URL or title with [BrowserExpect](/api/E2E/BrowserExpect/). Upstream's `expect(context)` on a web target.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `context` | [WebContext](/api/E2E/WebContext/) |  |
+
+**Returns:** [BrowserExpect](/api/E2E/BrowserExpect/)
 
 <a id="E2E_Expect_That_System_Action_System_String_"></a>
 

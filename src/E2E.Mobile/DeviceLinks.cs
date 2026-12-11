@@ -55,6 +55,57 @@ public static partial class DeviceLinks
     private static readonly HashSet<string> WebSchemes = new(StringComparer.Ordinal) { "http:", "https:" };
 
     /// <summary>
+    /// <c>app.linkBase</c> as a target declares it: an absolute URL, or a bare custom scheme (<c>shopapp://</c>), with no query or
+    /// fragment for a path to land after. The message never echoes the value: it may carry a token. Upstream's <c>checkLinkBase</c>.
+    /// </summary>
+    internal static string? CheckLinkBase(string? value, string what = "app.linkBase")
+    {
+        if (value is null)
+        {
+            return null;
+        }
+
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            throw new ConfigurationException("INVALID_CONFIG", $"{what} must be a non-empty string");
+        }
+
+        if (!TryParseBase(value.Trim(), out var scheme))
+        {
+            throw new ConfigurationException(
+                "INVALID_CONFIG",
+                $"{what} must be an absolute URL such as https://shop.example.com or a scheme such as shopapp://"
+            );
+        }
+
+        if (E2E.Internal.Urls.IsRefusedLinkScheme(scheme + ":"))
+        {
+            throw new ConfigurationException("INVALID_CONFIG", $"{what} names a refused scheme, {scheme}:");
+        }
+
+        // Checked on the raw string, which a path joins as written: the URL parser trims whitespace and drops an empty `?` or `#`.
+        if (value.AsSpan().IndexOfAny('?', '#') >= 0)
+        {
+            throw new ConfigurationException(
+                "INVALID_CONFIG",
+                $"{what} must have no query or fragment: a path joins its end"
+            );
+        }
+
+        return string.Equals(value.Trim(), value, StringComparison.Ordinal)
+            ? value
+            : throw new ConfigurationException("INVALID_CONFIG", $"{what} must have no surrounding whitespace");
+    }
+
+    private static bool TryParseBase(string value, out string scheme)
+    {
+        // `new URL('shopapp://')` parses where `Uri` wants a host: a custom scheme counts as written, a web one needs its host.
+        var match = SchemeSplit().Match(value);
+        scheme = match.Success ? match.Groups[1].Value.ToLowerInvariant() : "";
+        return match.Success && (!WebSchemes.Contains(scheme + ":") || Uri.TryCreate(value, UriKind.Absolute, out _));
+    }
+
+    /// <summary>
     /// The link a path opens under a link base: an absolute link as given, else the path joined to the base with one slash, none after a
     /// bare scheme (<c>shopapp://</c> and <c>/orders/42</c> join to <c>shopapp://orders/42</c>). Upstream's <c>joinLink</c>.
     /// </summary>

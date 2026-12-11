@@ -191,11 +191,15 @@ internal sealed class HostFakeEngine : IEngine, IPreparableEngine, IDisposableEn
 
         public Task<IReadOnlyList<VideoSegment>> StopVideoAsync(CancellationToken cancellationToken)
         {
-            Directory.CreateDirectory(Path.Combine(artifactsDir!, "video"));
-            File.WriteAllText(Path.Combine(artifactsDir!, "video", "fake.webm"), "fake-vid");
+            Directory.CreateDirectory(Path.Combine(artifactsDir!, "engine", "video"));
+            File.WriteAllText(Path.Combine(artifactsDir!, "engine", "video", "fake.webm"), "fake-vid");
             IReadOnlyList<VideoSegment> segments =
             [
-                new VideoFile { Path = "video/fake.webm", StartedAt = "2026-09-28T10:00:00.000Z" },
+                new VideoFile
+                {
+                    Data = Blob.OpenAsBlob(Path.Combine(artifactsDir!, "engine", "video", "fake.webm"), "video/webm"),
+                    StartedAt = "2026-09-28T10:00:00.000Z",
+                },
             ];
             return Task.FromResult(segments);
         }

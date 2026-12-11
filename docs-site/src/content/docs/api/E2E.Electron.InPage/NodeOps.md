@@ -278,12 +278,12 @@ Upstream's `nodeOp`, as the source of a function expression: `(node, name, args)
 
 
 ```csharp
-public const string QueryAll = "function queryAll(selector) {\n  const found = [];\n  const visit = (root) => {\n    found.push(...root.querySelectorAll(selector));\n    for (const element of root.querySelectorAll('*')) if (element.shadowRoot !== null) visit(element.shadowRoot);\n  };\n  visit(document);\n  return found;\n}"
+public const string QueryAll = "function queryAll(selector) {\n  const closed = globalThis[Symbol.for('e2e.closedShadowRoots')];\n  const found = [];\n  const visit = (root) => {\n    found.push(...root.querySelectorAll(selector));\n    for (const element of root.querySelectorAll('*')) {\n      const shadow = element.shadowRoot ?? closed?.get(element) ?? null;\n      if (shadow !== null) visit(shadow);\n    }\n  };\n  visit(document);\n  return found;\n}"
 ```
 
 
-Upstream's `queryAll`: the elements a CSS selector matches in the document and in each open shadow root, one root at a time as
-`querySelectorAll` does. It never enters a frame.
+Upstream's `queryAll`: the elements a CSS selector matches in the document and in each shadow root, open or recorded by the reader's
+script as closed, in no order across roots: the caller orders them by the tree it read. It never enters a frame.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 

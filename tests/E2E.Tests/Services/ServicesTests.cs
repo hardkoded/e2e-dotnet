@@ -1387,7 +1387,6 @@ public sealed class ServicesTests
                 {
                     Name = "shadow",
                     Version = "1.0.0",
-                    SpiVersion = 1,
                     Platform = "shadow",
                     Fixtures = new Dictionary<string, Delegate> { ["services"] = new Func<object>(() => new object()) },
                 }

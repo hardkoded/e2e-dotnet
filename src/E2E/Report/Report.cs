@@ -181,15 +181,6 @@ public sealed record ReportEngine
     public string Name { get; init; } = "";
 
     public string Version { get; init; } = "";
-
-    public int SpiVersion { get; init; }
-}
-
-/// <summary>What an engine can capture.</summary>
-public enum ArtifactCapability
-{
-    Screenshot,
-    Video,
 }
 
 /// <summary>What the app a target tests is.</summary>
@@ -216,14 +207,6 @@ public sealed record ReportTarget
     public TargetEnvironment Environment { get; init; }
 
     public ReportEngine Engine { get; init; } = new();
-
-    /// <summary>What the engine can do, sorted.</summary>
-    public IReadOnlyList<string> Capabilities { get; init; } = [];
-
-    public IReadOnlyList<ArtifactCapability> ArtifactCapabilities { get; init; } = [];
-
-    /// <summary>Whether the engine can capture and restore state.</summary>
-    public bool StateCapability { get; init; }
 }
 
 /// <summary>The limits the run ran under (upstream's <c>ReportLimits</c>).</summary>

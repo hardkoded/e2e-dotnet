@@ -76,7 +76,6 @@ internal sealed class ScreenshotSession : IEngineSession
             {
                 Name = "fake",
                 Version = "0",
-                SpiVersion = EngineManifest.SpiVersion,
                 Platform = "fake",
                 FullPageScreenshots = fullPageScreenshots ? true : null,
                 Observe = (context, options) =>

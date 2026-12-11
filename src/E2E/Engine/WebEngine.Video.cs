@@ -27,6 +27,28 @@ public sealed partial class WebEngine
     {
         private IAttemptVideo? _video;
 
+        /// <summary>The engine's own directory, below the attempt's, that a recording is written into until the session is disposed.</summary>
+        private const string VideoScratch = "engine";
+
+        /// <summary>Removes what the engine recorded into its own directory; the session has copied it by now.</summary>
+        private void DeleteVideoScratch()
+        {
+            if (Video?.ArtifactsDir is not { } attemptDir)
+            {
+                return;
+            }
+
+            try
+            {
+                Directory.Delete(Path.Combine(attemptDir, VideoScratch), recursive: true);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // A directory that cannot be removed is left; the attempt's own files are what the report names.
+                System.Diagnostics.Debug.WriteLine(ex.Message);
+            }
+        }
+
         /// <summary>How the session records video. Null for a session started without an artifact directory.</summary>
         public VideoSetup? Video { get; init; }
 
@@ -39,7 +61,8 @@ public sealed partial class WebEngine
             {
                 var budget = Budget("video", cancellationToken, context.Timeout);
                 var setup = Video;
-                var dir = setup?.ArtifactsDir
+                // The engine's own directory: the session streams what is recorded from it into the attempt's folder, and the dispose removes it.
+                var dir = (setup?.ArtifactsDir is { } attemptDir ? Path.Combine(attemptDir, VideoScratch) : null)
                     ?? throw new EngineException(
                         EngineErrorCodes.InvalidState,
                         "video needs the attempt's artifact directory; start the session with EngineStartOptions.ArtifactsDir"
@@ -63,7 +86,7 @@ public sealed partial class WebEngine
                         return;
                     }
 
-                    if (setup.Record is { } record)
+                    if (setup!.Record is { } record)
                     {
                         var provided = new ProviderVideo(record, dir);
                         await budget.WithinAsync(provided.ArmAsync(page, token)).ConfigureAwait(false);
@@ -74,7 +97,7 @@ public sealed partial class WebEngine
                         }
                     }
 
-                    var screencast = new VideoRecorder(dir, setup.Screencast);
+                    var screencast = new VideoRecorder(dir, setup!.Screencast);
                     await budget.WithinAsync(screencast.ArmAsync(page, token)).ConfigureAwait(false);
                     _video = screencast;
                 }

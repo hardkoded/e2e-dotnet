@@ -56,7 +56,6 @@ internal sealed class EvidenceEngine
             {
                 Name = "fake",
                 Version = "0",
-                SpiVersion = EngineManifest.SpiVersion,
                 Platform = "fake",
                 Observe = (context, options) => ObserveCore(context),
                 Locate = async (expression, context) =>

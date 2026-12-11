@@ -135,7 +135,7 @@ internal sealed class ExecuteVideo
         };
 
     /// <summary>The segments the attempt keeps, set by <see cref="StopAsync"/> even when it then throws.</summary>
-    public IReadOnlyList<VideoSegment> Kept { get; private set; } = [];
+    public IReadOnlyList<SessionVideoSegment> Kept { get; private set; } = [];
 
     /// <summary>
     /// Finalizes the video within the cleanup timeout and sets <see cref="Kept"/> to the segments the attempt keeps. A video
@@ -159,7 +159,7 @@ internal sealed class ExecuteVideo
             if (!RecordingModes.Keeps(_recording.Keep, status))
             {
                 var files = segments
-                    .OfType<VideoFile>()
+                    .OfType<SessionVideoSegmentFile>()
                     .Select(file => ArtifactPaths.ArtifactFile(_artifactsDir, file.Path));
                 foreach (var file in files.ToList())
                 {
@@ -182,13 +182,13 @@ internal sealed class ExecuteVideo
     /// provider's is, an http(s) URL; one that is not fails the cleanup once every other recording is kept, so it costs no
     /// other video. Upstream <c>registerVideos</c>.
     /// </summary>
-    private void Register(IReadOnlyList<VideoSegment> segments, IArtifactSink? sink)
+    private void Register(IReadOnlyList<SessionVideoSegment> segments, IArtifactSink? sink)
     {
         var rejected = segments
-            .OfType<VideoLink>()
+            .OfType<SessionVideoSegmentLink>()
             .Where(link => ProviderRecordings.HostedVideoUrl(link.Url) is null)
             .ToList();
-        Kept = [.. segments.Where(segment => segment is not VideoLink link || !rejected.Contains(link))];
+        Kept = [.. segments.Where(segment => segment is not SessionVideoSegmentLink link || !rejected.Contains(link))];
         foreach (var segment in Kept)
         {
             var startedAt = DateTimeOffset.TryParse(
@@ -201,14 +201,14 @@ internal sealed class ExecuteVideo
                 : (DateTimeOffset?)null;
             switch (segment)
             {
-                case VideoFile file when sink is not null:
+                case SessionVideoSegmentFile file when sink is not null:
                     sink.Register(
                         E2E.Reports.ArtifactKind.Video,
                         file.Path,
                         new ArtifactRegistration { StartedAt = startedAt }
                     );
                     break;
-                case VideoLink link:
+                case SessionVideoSegmentLink link:
                     sink?.Link(link.Url, new ArtifactLink(link.MediaType, startedAt ?? DateTimeOffset.UtcNow));
                     break;
             }

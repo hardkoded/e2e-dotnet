@@ -168,7 +168,9 @@ internal static class RunSelection
                         ),
                         Scope: TestTargetOptions.Of(type, method, around =>
                             around.IsDefined(typeof(SerialAttribute), true)
-                        )
+                        ),
+                        Saves: SessionAttributes.Saves(method),
+                        Session: SessionAttributes.Restore(type, method)
                     )
                 );
             }

@@ -156,14 +156,14 @@ public sealed partial class DevicePool
     private readonly IDeviceSource _source;
     private readonly DeviceInventory _inventory;
 
-    /// <summary>What this process's prepare bound, per target: a pool may serve several targets and runs.</summary>
-    private readonly Dictionary<string, IReadOnlyList<SlotBinding>> _bound = [];
+    /// <summary>What this process's prepare bound, per target and host: a pool may serve several targets, runs, and hosts sharing one engine. Upstream keeps it on each prepare's result (<c>PreparedRun</c>).</summary>
+    private readonly Dictionary<(string Target, string? Host), IReadOnlyList<SlotBinding>> _bound = [];
 
     /// <summary>How many finishes ran per target, so a prepare that a finish overtook does not bind devices that were already given back.</summary>
-    private readonly Dictionary<string, int> _finishes = [];
+    private readonly Dictionary<(string Target, string? Host), int> _finishes = [];
 
     /// <summary>The clients warm opened sessions with, per target, held for finish to close whatever warm got to.</summary>
-    private readonly Dictionary<string, List<WarmedSession>> _warmed = [];
+    private readonly Dictionary<(string Target, string? Host), List<WarmedSession>> _warmed = [];
 
     private readonly DeviceClientFactory _createClient;
 
@@ -268,13 +268,28 @@ public sealed partial class DevicePool
         IReadOnlyList<SlotBinding>? bindings;
         lock (_bound)
         {
-            bindings = _bound.GetValueOrDefault(owner.TargetName);
+            bindings = _bound.GetValueOrDefault((owner.TargetName, owner.HostId));
         }
 
         bindings ??= DeviceBindings.Decode(
             env.GetValueOrDefault(DeviceBindings.Variable(owner.TargetName, owner.HostId))
         );
         return [.. (bindings ?? []).Select(DeviceBindings.DeviceKey).OfType<string>()];
+    }
+
+    /// <summary>Whether a <c>prepare</c> bound this target's devices, in this process or another. A worker without one is upstream's worker without <c>worker</c> data.</summary>
+    internal bool IsPrepared(SessionOwner owner, IReadOnlyDictionary<string, string?> env)
+    {
+        lock (_bound)
+        {
+            if (_bound.ContainsKey(owner.TargetName))
+            {
+                return true;
+            }
+        }
+
+        return DeviceBindings.Decode(env.GetValueOrDefault(DeviceBindings.Variable(owner.TargetName, owner.HostId)))
+            is not null;
     }
 
     /// <summary>What this process's prepare bound for the target, else what prepare left in the environment, else the source's fallback.</summary>
@@ -284,7 +299,7 @@ public sealed partial class DevicePool
         IReadOnlyList<SlotBinding>? bindings;
         lock (_bound)
         {
-            bindings = _bound.GetValueOrDefault(targetName);
+            bindings = _bound.GetValueOrDefault((targetName, hostId));
         }
 
         return bindings
@@ -375,7 +390,7 @@ public sealed partial class DevicePool
         int finishes;
         lock (_bound)
         {
-            finishes = _finishes.GetValueOrDefault(info.TargetName);
+            finishes = _finishes.GetValueOrDefault((info.TargetName, info.HostId));
         }
 
         IReadOnlyList<SlotBinding> bindings;
@@ -383,27 +398,27 @@ public sealed partial class DevicePool
         {
             bindings = await PlaceAllAsync(RunSource(info.Env), info, cancellationToken).ConfigureAwait(false);
         }
-        catch when (Overtaken(info.TargetName, finishes))
+        catch when (Overtaken((info.TargetName, info.HostId), finishes))
         {
             // A finish ran while this prepare was still binding or warming: what warm opened after it is closed here, and the failure stays the one reported.
-            await CloseWarmedAsync(info.TargetName).ConfigureAwait(false);
+            await CloseWarmedAsync((info.TargetName, info.HostId)).ConfigureAwait(false);
             throw;
         }
 
         bool overtaken;
         lock (_bound)
         {
-            overtaken = _finishes.GetValueOrDefault(info.TargetName) != finishes;
+            overtaken = _finishes.GetValueOrDefault((info.TargetName, info.HostId)) != finishes;
             if (!overtaken)
             {
-                _bound[info.TargetName] = bindings;
+                _bound[(info.TargetName, info.HostId)] = bindings;
             }
         }
 
         if (overtaken)
         {
             // The finish gave the devices back, so none are bound.
-            await CloseWarmedAsync(info.TargetName).ConfigureAwait(false);
+            await CloseWarmedAsync((info.TargetName, info.HostId)).ConfigureAwait(false);
             throw new OperationCanceledException("the run ended before its devices were bound");
         }
 
@@ -428,14 +443,14 @@ public sealed partial class DevicePool
     {
         lock (_bound)
         {
-            _finishes[info.TargetName] = _finishes.GetValueOrDefault(info.TargetName) + 1;
-            _bound.Remove(info.TargetName);
+            _finishes[(info.TargetName, info.HostId)] = _finishes.GetValueOrDefault((info.TargetName, info.HostId)) + 1;
+            _bound.Remove((info.TargetName, info.HostId));
         }
 
         List<WarmedSession> sessions;
         lock (_warmed)
         {
-            _warmed.Remove(info.TargetName, out var held);
+            _warmed.Remove((info.TargetName, info.HostId), out var held);
             sessions = held ?? [];
         }
 
@@ -487,21 +502,21 @@ public sealed partial class DevicePool
         }
     }
 
-    private bool Overtaken(string targetName, int finishes)
+    private bool Overtaken((string Target, string? Host) key, int finishes)
     {
         lock (_bound)
         {
-            return _finishes.GetValueOrDefault(targetName) != finishes;
+            return _finishes.GetValueOrDefault(key) != finishes;
         }
     }
 
     /// <summary>Closes the sessions warm opened for the target, within the cleanup budget; a close that fails leaves nothing more to do.</summary>
-    private async Task CloseWarmedAsync(string targetName)
+    private async Task CloseWarmedAsync((string Target, string? Host) key)
     {
         List<WarmedSession> sessions;
         lock (_warmed)
         {
-            _warmed.Remove(targetName, out var held);
+            _warmed.Remove(key, out var held);
             sessions = held ?? [];
         }
 
@@ -624,7 +639,7 @@ public sealed partial class DevicePool
                     // A short-lived refusal kept the slot's session in case the slot stayed; it moves, so that session goes.
                     if (cause.Kept)
                     {
-                        await AbandonAsync(info.TargetName, Session(owner, slot), cancellationToken)
+                        await AbandonAsync((info.TargetName, info.HostId), Session(owner, slot), cancellationToken)
                             .ConfigureAwait(false);
                     }
 
@@ -698,7 +713,7 @@ public sealed partial class DevicePool
         catch (TakenDevice)
         {
             // Any other failure ends the run, and finish closes the session with the rest.
-            await AbandonAsync(info.TargetName, session, cancellationToken).ConfigureAwait(false);
+            await AbandonAsync((info.TargetName, info.HostId), session, cancellationToken).ConfigureAwait(false);
             throw;
         }
     }
@@ -796,14 +811,16 @@ public sealed partial class DevicePool
             .ToHashSet(StringComparer.Ordinal);
 
     /// <summary>Gives up a slot's device: closes the session warm opened on it, so its device is free for another session. Upstream's <c>PreparedRun.abandon</c>.</summary>
-    private async Task AbandonAsync(string targetName, string session, CancellationToken cancellationToken)
+    private async Task AbandonAsync(
+        (string Target, string? Host) key,
+        string session,
+        CancellationToken cancellationToken
+    )
     {
         List<WarmedSession> gone;
         lock (_warmed)
         {
-            gone = _warmed.TryGetValue(targetName, out var held)
-                ? [.. held.Where(warmed => warmed.Session == session)]
-                : [];
+            gone = _warmed.TryGetValue(key, out var held) ? [.. held.Where(warmed => warmed.Session == session)] : [];
             held?.RemoveAll(warmed => warmed.Session == session);
         }
 
@@ -844,7 +861,7 @@ public sealed partial class DevicePool
         var where = DeviceSelectionFor(_options.Platform, binding);
         var at = $"session {session} on {label}";
         var client = _createClient(session, binding);
-        Retain(info.TargetName, new WarmedSession(session, client));
+        Retain((info.TargetName, info.HostId), new WarmedSession(session, client));
         info.Log($"booting {label} ({slot + 1} of {slots})");
         var took = new List<string>();
         var booted = false;
@@ -987,13 +1004,13 @@ public sealed partial class DevicePool
     }
 
     /// <summary>Holds a warm-up client for finish, before its first command: a boot that fails still opened the session.</summary>
-    private void Retain(string targetName, WarmedSession warmed)
+    private void Retain((string Target, string? Host) key, WarmedSession warmed)
     {
         lock (_warmed)
         {
-            if (!_warmed.TryGetValue(targetName, out var clients))
+            if (!_warmed.TryGetValue(key, out var clients))
             {
-                _warmed[targetName] = clients = [];
+                _warmed[key] = clients = [];
             }
 
             clients.Add(warmed);

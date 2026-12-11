@@ -56,7 +56,7 @@ public sealed class ArtifactStorePutLinkTests : IDisposable
 
         // The file segment still goes to put, and the link never does.
         Assert.EndsWith(
-            "video/fake.webm",
+            "video/001.webm",
             Assert.Single(capture.Puts, artifact => artifact.Kind == ArtifactKind.Video).Path,
             StringComparison.Ordinal
         );
@@ -132,7 +132,6 @@ public sealed class ArtifactStorePutLinkTests : IDisposable
                 {
                     Name = "fake",
                     Version = "test",
-                    SpiVersion = EngineManifest.SpiVersion,
                     Platform = "fake",
                     Observe = (context, options) =>
                         Task.FromResult(
@@ -153,8 +152,8 @@ public sealed class ArtifactStorePutLinkTests : IDisposable
                         StartVideo = context => Task.CompletedTask,
                         StopVideo = context =>
                         {
-                            Directory.CreateDirectory(Path.Combine(_artifactsDir!, "video"));
-                            File.WriteAllText(Path.Combine(_artifactsDir!, "video", "fake.webm"), "fake-vid");
+                            Directory.CreateDirectory(Path.Combine(_artifactsDir!, "engine", "video"));
+                            File.WriteAllText(Path.Combine(_artifactsDir!, "engine", "video", "fake.webm"), "fake-vid");
                             IReadOnlyList<VideoSegment> segments =
                             [
                                 new VideoLink
@@ -163,7 +162,14 @@ public sealed class ArtifactStorePutLinkTests : IDisposable
                                     MediaType = "video/mp4",
                                     StartedAt = "2026-09-28T10:00:00.000Z",
                                 },
-                                new VideoFile { Path = "video/fake.webm", StartedAt = "2026-09-28T10:00:00.000Z" },
+                                new VideoFile
+                                {
+                                    Data = Blob.OpenAsBlob(
+                                        Path.Combine(_artifactsDir!, "engine", "video", "fake.webm"),
+                                        "video/webm"
+                                    ),
+                                    StartedAt = "2026-09-28T10:00:00.000Z",
+                                },
                             ];
                             return Task.FromResult(segments);
                         },

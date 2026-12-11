@@ -102,7 +102,6 @@ public sealed class CreateEngineSessionTests
         {
             Name = "toy",
             Version = "1.0.0",
-            SpiVersion = 1,
             Platform = "toy",
             Observe = (_, _) =>
                 Task.FromResult(Snapshot.Of([Snapshot.Node("n1", "Save"), Snapshot.Node("n2", "Cancel")])),

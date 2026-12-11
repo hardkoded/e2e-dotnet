@@ -45,7 +45,6 @@ public sealed class E2ESessionCleanupTests
                 {
                     Name = "document",
                     Version = "test",
-                    SpiVersion = EngineManifest.SpiVersion,
                     Platform = "document",
                     Observe = (context, options) =>
                         Task.FromResult(

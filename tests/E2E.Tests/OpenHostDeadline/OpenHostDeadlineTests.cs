@@ -346,7 +346,7 @@ public sealed class OpenHostDeadlineTests : IAsyncLifetime
         Assert.True(error is OperationCanceledException or E2EException { Code: "CANCELLED" }, error.ToString());
         Assert.Equal(E2E.Reports.StepStatus.Cancelled, session.Steps()[^1].Status);
         await session.CloseAsync();
-        Assert.True(File.Exists(Path.Combine(session.ArtifactsDir, "video", "fake.webm")));
+        Assert.True(File.Exists(Path.Combine(session.ArtifactsDir, "video", "001.webm")));
         var trace = await File.ReadAllTextAsync(session.TracePath);
         Assert.Contains("interrupted", trace);
         Assert.Contains("CANCELLED", trace);
@@ -384,7 +384,7 @@ public sealed class OpenHostDeadlineTests : IAsyncLifetime
         Assert.Equal("AUTOMATION_UNSUPPORTED", error.Code);
         Assert.Equal(E2E.Reports.StepStatus.Blocked, session.Steps()[^1].Status);
         await session.CloseAsync();
-        Assert.True(File.Exists(Path.Combine(session.ArtifactsDir, "video", "fake.webm")));
+        Assert.True(File.Exists(Path.Combine(session.ArtifactsDir, "video", "001.webm")));
         var trace = await File.ReadAllTextAsync(session.TracePath);
         Assert.Contains("AUTOMATION_UNSUPPORTED", trace);
         Assert.DoesNotContain("passed", trace.Split('\n')[0]);

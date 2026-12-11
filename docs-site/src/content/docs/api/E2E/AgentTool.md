@@ -53,13 +53,13 @@ the screen (a read-only tool only) and keep what it saw as a screenshot of the s
 | `executeAsync` | [Func&lt;JsonObject, AgentToolContext, CancellationToken, Task&lt;string&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.func-4) | Runs the tool with its input as the model wrote it and the context of the step, and answers what the model reads. |
 | `platforms` | [IReadOnlyList&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1) | The engine platforms the tool is offered on. Null means every platform. |
 
-<a id="E2E_AgentTool__ctor_System_String_System_Text_Json_Nodes_JsonObject_System_Boolean_System_Func_System_Text_Json_Nodes_JsonObject_E2E_AgentToolContext_System_Threading_CancellationToken_System_Threading_Tasks_Task_System_Text_Json_Nodes_JsonNode___System_Collections_Generic_IReadOnlyList_System_String__System_Func_System_Text_Json_Nodes_JsonObject_System_Text_Json_Nodes_JsonNode_E2E_AgentToolModelOutput__"></a>
+<a id="E2E_AgentTool__ctor_System_String_System_Text_Json_Nodes_JsonObject_System_Boolean_System_Func_System_Text_Json_Nodes_JsonObject_E2E_AgentToolContext_System_Threading_CancellationToken_System_Threading_Tasks_Task_System_Text_Json_Nodes_JsonNode___System_Collections_Generic_IReadOnlyList_System_String__System_Func_System_Text_Json_Nodes_JsonObject_System_Text_Json_Nodes_JsonNode_E2E_AgentToolModelOutput__System_Func_System_Text_Json_Nodes_JsonObject_System_Threading_CancellationToken_System_Threading_Tasks_Task_System_Boolean___"></a>
 
-### `AgentTool(string, JsonObject, bool, Func<JsonObject, AgentToolContext, CancellationToken, Task<JsonNode?>>, IReadOnlyList<string>?, Func<JsonObject, JsonNode?, AgentToolModelOutput>?)`
+### `AgentTool(string, JsonObject, bool, Func<JsonObject, AgentToolContext, CancellationToken, Task<JsonNode?>>, IReadOnlyList<string>?, Func<JsonObject, JsonNode?, AgentToolModelOutput>?, Func<JsonObject, CancellationToken, Task<bool>>?)`
 
 
 ```csharp
-public AgentTool(string description, JsonObject inputSchema, bool mutates, Func<JsonObject, AgentToolContext, CancellationToken, Task<JsonNode?>> executeAsync, IReadOnlyList<string>? platforms = null, Func<JsonObject, JsonNode?, AgentToolModelOutput>? toModelOutput = null)
+public AgentTool(string description, JsonObject inputSchema, bool mutates, Func<JsonObject, AgentToolContext, CancellationToken, Task<JsonNode?>> executeAsync, IReadOnlyList<string>? platforms = null, Func<JsonObject, JsonNode?, AgentToolModelOutput>? toModelOutput = null, Func<JsonObject, CancellationToken, Task<bool>>? needsApproval = null)
 ```
 
 
@@ -79,6 +79,7 @@ compared with the recorded one, and the step hands over to the agent when it dif
 | `executeAsync` | [Func&lt;JsonObject, AgentToolContext, CancellationToken, Task&lt;JsonNode&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.func-4) | Runs the tool with its input as the model wrote it and the context of the step, and answers its result. |
 | `platforms` | [IReadOnlyList&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1) | The engine platforms the tool is offered on. Null means every platform. |
 | `toModelOutput` | [Func&lt;JsonObject, JsonNode, AgentToolModelOutput&gt;](https://learn.microsoft.com/dotnet/api/system.func-3) | Renders the result for the model (text is redacted, numbers are not until the rendered text is) from the call's input and the result, upstream's `toModelOutput({ input, output })`. Null sends the result's JSON. |
+| `needsApproval` | [Func&lt;JsonObject, CancellationToken, Task&lt;bool&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.func-3) | Decides per call whether the tool asks for approval, upstream's `needsApproval`. A tool that sets it is never replayed from a cache: the recording ends there as a gap. |
 
 <a id="E2E_AgentTool__ctor_System_String_System_Text_Json_Nodes_JsonObject_System_Boolean_System_Func_System_Text_Json_Nodes_JsonObject_System_Threading_CancellationToken_System_Threading_Tasks_Task_System_String___System_Collections_Generic_IReadOnlyList_System_String__"></a>
 
@@ -156,6 +157,21 @@ public bool Mutates { get; }
 
 
 **Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
+
+<a id="E2E_AgentTool_NeedsApproval_"></a>
+<a id="E2E_AgentTool_NeedsApproval"></a>
+
+### NeedsApproval
+
+
+```csharp
+public Func<JsonObject, CancellationToken, Task<bool>>? NeedsApproval { get; }
+```
+
+
+Upstream's `needsApproval`: decides per call whether the tool asks for approval. Null means it never does.
+
+**Value:** [Func&lt;JsonObject, CancellationToken, Task&lt;bool&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.func-3)
 
 <a id="E2E_AgentTool_Platforms_"></a>
 <a id="E2E_AgentTool_Platforms"></a>

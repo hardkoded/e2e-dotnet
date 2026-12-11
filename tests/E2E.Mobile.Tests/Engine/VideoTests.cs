@@ -19,7 +19,7 @@ public sealed class VideoTests : IDisposable
 
     public void Dispose() => Directory.Delete(_artifactsDir, recursive: true);
 
-    private string VideoPath => Path.Combine(_artifactsDir, "video", "video.mp4");
+    private string VideoPath => Path.Combine(_artifactsDir, "engine", "video", "video.mp4");
 
     private static JsonObject Selection(string json) => (JsonObject)JsonNode.Parse(json)!;
 
@@ -98,7 +98,7 @@ public sealed class VideoTests : IDisposable
         var segments = await session.StopVideoAsync(CancellationToken.None);
         AssertStop(h, """{"platform":"ios"}""");
         var segment = Assert.IsType<VideoFile>(Assert.Single(segments));
-        Assert.Equal("video/video.mp4", segment.Path);
+        Assert.Equal("video/mp4", segment.Data.Type);
         Assert.True(
             DateTime.TryParse(segment.StartedAt, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out _)
         );
@@ -117,7 +117,7 @@ public sealed class VideoTests : IDisposable
         {
             await session.StartVideoAsync(CancellationToken.None);
             var segment = Assert.IsType<VideoFile>(Assert.Single(await session.StopVideoAsync(CancellationToken.None)));
-            Assert.Equal("video/video.mp4", segment.Path);
+            Assert.Equal("video/mp4", segment.Data.Type);
             Assert.True(
                 DateTime.TryParse(segment.StartedAt, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out _)
             );
@@ -176,7 +176,7 @@ public sealed class VideoTests : IDisposable
         var session = await OpenAttempt(h, _artifactsDir);
         await session.StartVideoAsync(CancellationToken.None);
         var segments = await session.StopVideoAsync(CancellationToken.None);
-        Assert.Equal("video/video.mp4", Assert.IsType<VideoFile>(Assert.Single(segments)).Path);
+        Assert.Equal("video/mp4", Assert.IsType<VideoFile>(Assert.Single(segments)).Data.Type);
         Assert.True(File.Exists(VideoPath));
         Assert.False(File.Exists(elsewhere));
         await session.DisposeAsync();
@@ -211,10 +211,11 @@ public sealed class VideoTests : IDisposable
 
         var second = session.StopVideoAsync(CancellationToken.None);
         var ending = session.DisposeAsync().AsTask();
+        Directory.CreateDirectory(Path.GetDirectoryName(VideoPath)!);
         File.WriteAllText(VideoPath, "mp4 bytes");
         finalizing.SetResult(new JsonObject { ["recording"] = "stopped", ["recordOnlySession"] = true });
         var segment = Assert.IsType<VideoFile>(Assert.Single(await second));
-        Assert.Equal("video/video.mp4", segment.Path);
+        Assert.Equal("video/mp4", segment.Data.Type);
         Assert.False(string.IsNullOrEmpty(segment.StartedAt));
         await ending;
         Assert.Equal(2, Records(h));

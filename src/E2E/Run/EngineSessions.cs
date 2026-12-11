@@ -423,6 +423,7 @@ internal sealed class EngineSessions
                     Engine = bound,
                     TargetName = TargetName,
                     Traced = plan.Traced,
+                    ArtifactsDir = artifactsDir,
                 }
             );
             if (restoring)

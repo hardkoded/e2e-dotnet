@@ -139,4 +139,44 @@ public sealed class ManifestTests
         );
         Assert.DoesNotContain("10.0.2.2", url.Message, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void Checks_app_linkBase_an_absolute_URL_or_a_bare_scheme_no_refused_scheme_query_fragment_or_padding_never_echoed()
+    {
+        static void Validate(string? linkBase) =>
+            MobileEngineAdapter.ValidateApp(
+                new EngineAppDeclaration { BundleId = "com.example.app", LinkBase = linkBase },
+                new EngineAppCheckInfo { TargetName = "ios" },
+                MobilePlatform.Ios
+            );
+
+        foreach (var good in new[] { "shopapp://", "shopapp://shop", "https://shop.example.com/app" })
+        {
+            Validate(good);
+        }
+
+        foreach (
+            var bad in new[]
+            {
+                "",
+                " ",
+                "not a url",
+                "file:///etc/",
+                "javascript:x",
+                "https://shop.example.com/?",
+                "shopapp://#",
+                " https://shop.example.com",
+            }
+        )
+        {
+            var error = Assert.Throws<ConfigurationException>(() => Validate(bad));
+            Assert.Equal("INVALID_CONFIG", error.Code);
+            Assert.Contains("app.linkBase", error.Message, StringComparison.Ordinal);
+        }
+
+        var secret = Assert.Throws<ConfigurationException>(() =>
+            Validate("https://shop.example.com/?token=secret-123")
+        );
+        Assert.DoesNotContain("secret-123", secret.Message, StringComparison.Ordinal);
+    }
 }

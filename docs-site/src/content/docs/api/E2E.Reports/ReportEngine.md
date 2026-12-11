@@ -44,19 +44,6 @@ public string Name { get; init; }
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
-<a id="E2E_Reports_ReportEngine_SpiVersion_"></a>
-<a id="E2E_Reports_ReportEngine_SpiVersion"></a>
-
-### SpiVersion
-
-
-```csharp
-public int SpiVersion { get; init; }
-```
-
-
-**Value:** [int](https://learn.microsoft.com/dotnet/api/system.int32)
-
 <a id="E2E_Reports_ReportEngine_Version_"></a>
 <a id="E2E_Reports_ReportEngine_Version"></a>
 
