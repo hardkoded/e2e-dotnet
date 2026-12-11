@@ -57,7 +57,8 @@ public abstract class MobileAppTest : E2ETest
     }
 
     /// <summary>The agent can open another app, swipe from point to point, and answer a system alert.</summary>
-    protected override IReadOnlyDictionary<string, AgentTool>? AgentTools => MobileTools.Create(_pending = NewEngine());
+    protected override IReadOnlyDictionary<string, AgentTool>? AgentTools =>
+        MobileTools.Create(_pending ??= NewEngine());
 
     private MobileEngineAdapter NewEngine() =>
         MobileAppHost.Engine ?? new MobileEngineAdapter(CreateMobileOptions(provider: null));
