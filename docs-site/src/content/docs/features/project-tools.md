@@ -101,13 +101,13 @@ same dictionary. A config file cannot declare one as code.
   the same way: `config.WithTarget(name, handle)` takes the engine handle's platform,
   and a tool's `platforms` may name it.
 - A tool can answer a structured value. The third `AgentTool` constructor
-  takes a delegate that returns a `JsonNode?`, and an optional `toModelOutput`
+  takes a delegate that returns a `JsonNode?`, an optional `needsApproval` (decides per call whether the tool asks for approval), and an optional `toModelOutput`
   that renders the call's input and the redacted result for the model. Without
   it the model reads the result's compact JSON, and a result over 16 KB is
   that JSON cut at 16 KB. `AgentToolModelOutput.Text`, `.Json` and `.Content`
   are the renderings; `IsError` on a text or JSON output counts as a failed
   call, and over MCP it is an error result (`isError`). A [cached run](#cached-runs)
-  does not replay a tool with a `toModelOutput`: the recording stops at its call.
+  does not replay a tool with a `toModelOutput` or a `needsApproval`: the recording stops at its call.
   e2e redacts a number in the result that matches a configured secret before the
   model reads it, but hands a `toModelOutput` the original numbers and redacts what it renders.
   Building a tool from an AI SDK tool (`defineTool`) has no counterpart.
@@ -178,7 +178,7 @@ To keep a read-only tool replayable:
   not part of a longer string like `order-<id>`. Output that holds a configured
   secret, or a value JSON can't hold, makes the call a gap.
 - **Avoid options and patterns that force a gap.** e2e records a call as a gap
-  and stops recording there for a tool with a `toModelOutput`, a call that ran
+  and stops recording there for a tool with a `needsApproval` or `toModelOutput`, a call that ran
   at the same time as an action or a mutating tool, or a tool a
   [custom executor](/features/custom-executors/) brings itself. A tool that
   keeps the recording moving must be one of the agent's configured tools or one
@@ -187,7 +187,7 @@ To keep a read-only tool replayable:
   the stored input against the tool's `InputSchema` and hands the tool that
   input unchanged. A schema that no longer accepts it ends the replay as stale
   and the step is recorded again (`REPLAY_STALE` under `cache.strict`). The port
-  has no `needsApproval`, and a JSON schema has no input transforms.
+  has no input transforms for a JSON schema.
 - **Return a stable id from `AttachScreenshotAsync`.** The artifact id a tool
   gets back changes on every run, so a replay stops at a tool that returns it.
   Return a stable value, such as `{ "saved": true }`, to keep the step

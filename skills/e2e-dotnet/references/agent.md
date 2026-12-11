@@ -134,7 +134,7 @@ reads `agent.act failed: <summary>` or `agent.act blocked: <summary>` and whose
   name, and a `null` entry offers nothing. A custom executor takes them only
   when it sets `IStepExecutor.Tools` (they arrive as `ExecutorStep.Tools`),
   else `UNSUPPORTED_CAPABILITY`. A cached run runs a read-only tool
-  (`mutates: false`, no `toModelOutput`) again and goes on only when it returns
+  (`mutates: false`, no `toModelOutput`, no `needsApproval`) again and goes on only when it returns
   what it did before; a mutating tool, or a tool an executor brings itself,
   ends the recording as a gap. An ACP agent's call is checked against the
   tool's `InputSchema` before the tool runs; a call that fails it answers
