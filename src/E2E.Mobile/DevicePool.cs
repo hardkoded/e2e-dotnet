@@ -901,15 +901,11 @@ public sealed partial class DevicePool
     /// <summary>A <see cref="TimedAsync{T}"/> for a step with no result.</summary>
     private static async Task TimedAsync(List<string> took, string name, Func<Task> step)
     {
-        await TimedAsync(
-                took,
-                name,
-                async () =>
-                {
-                    await step().ConfigureAwait(false);
-                    return true;
-                }
-            )
+        await TimedAsync(took, name, async () =>
+            {
+                await step().ConfigureAwait(false);
+                return true;
+            })
             .ConfigureAwait(false);
     }
 

@@ -100,7 +100,9 @@ public sealed class AutomationRunnerFailuresThroughTheEngineTests
         Assert.Equal("booting U-17P (1 of 1)", lines[2]);
         Assert.Matches(stepTimes, lines[3]);
 
-        h.Fake.Respond(DeviceMethods.CommandPrepare, _ => throw new InvalidOperationException("runner still installing"));
+        h.Fake.Respond(DeviceMethods.CommandPrepare, _ =>
+            throw new InvalidOperationException("runner still installing")
+        );
         await h.Engine.PrepareAsync(h.PrepareInfo(log: lines.Add), CancellationToken.None);
         Assert.Matches(@"automation runner not prepared.*runner still installing", lines[5]);
     }

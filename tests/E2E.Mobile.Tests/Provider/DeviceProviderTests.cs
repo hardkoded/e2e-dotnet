@@ -157,10 +157,7 @@ public sealed class DeviceProviderTests
             [new DeviceDaemon("https://0.example", "token-0"), new DeviceDaemon("https://1.example", "token-1")],
             h.Connections.Select(connection => connection?.Daemon)
         );
-        Assert.Equal(
-            ["devices.boot", "command.prepare", "devices.boot", "command.prepare"],
-            h.Fake.Methods()
-        );
+        Assert.Equal(["devices.boot", "command.prepare", "devices.boot", "command.prepare"], h.Fake.Methods());
         JsonAssert.Args("""{"action":"ios-runner","platform":"ios","device":"sim-0"}""", h.Fake.Calls[1].Args);
         var variable = Harness.PoolVariableIn(result.Env, "IOS");
         JsonAssert.Args(
@@ -720,11 +717,7 @@ public sealed class DeviceProviderTests
 
         await runner.Engine.FinishAsync(Harness.FinishInfo(), CancellationToken.None);
         Assert.Equal(
-            [
-                DeviceMethods.DevicesBoot,
-                DeviceMethods.CommandPrepare,
-                DeviceMethods.SessionsClose,
-            ],
+            [DeviceMethods.DevicesBoot, DeviceMethods.CommandPrepare, DeviceMethods.SessionsClose],
             runner.Fake.Methods()
         );
         Assert.Equal([0], cloud.Acquired.Select(request => request.Slot));

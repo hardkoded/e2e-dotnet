@@ -437,7 +437,6 @@ public sealed class LifecycleTests
         await h.Engine.PrepareAsync(h.PrepareInfo(1, log: lines.Add), CancellationToken.None);
         Assert.Matches(@"runner not prepared.*runner still building", lines[1]);
 
-
         h.Fake.Respond(DeviceMethods.CommandPrepare, _ =>
             throw new AgentDeviceError("RUNNER_BUSY", "the runner is still finishing a command")
         );

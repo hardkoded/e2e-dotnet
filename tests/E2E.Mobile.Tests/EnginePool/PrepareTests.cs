@@ -24,14 +24,7 @@ public sealed class PrepareTests
         Assert.Matches(@"^e2e-h[0-9a-f]{6}-p[1-9][0-9]*-boot-[0-9a-f]{8}$", h.Sessions[0]);
         Assert.Equal(Harness.SessionFor("ios", 0), h.Sessions[1]);
         Assert.Equal(
-            [
-                "devices.list",
-                "devices.list",
-                "devices.boot",
-                "sessions.close",
-                "devices.boot",
-                "command.prepare",
-            ],
+            ["devices.list", "devices.list", "devices.boot", "sessions.close", "devices.boot", "command.prepare"],
             h.Fake.Methods()
         );
         var boots = h.Fake.Calls.Where(call => call.Method == "devices.boot").ToList();
