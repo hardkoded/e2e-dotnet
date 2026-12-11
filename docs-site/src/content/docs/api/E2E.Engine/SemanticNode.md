@@ -58,7 +58,7 @@ answers.
 | `Selection` | [string](https://learn.microsoft.com/dotnet/api/system.string) | Text selected inside the node; absent when the selection is collapsed, and never reported for a secure field. |
 | `TestId` | [string](https://learn.microsoft.com/dotnet/api/system.string) | The node's test id, when the platform gives it one. The `testId` query resolves against this field. |
 | `InputPurpose` | [string](https://learn.microsoft.com/dotnet/api/system.string) | What a field takes: `username`, `password`, `one-time-code`, `generic-secret`, or `none`. |
-| `Level` | [int?](https://learn.microsoft.com/dotnet/api/system.int32) | Heading level of a heading node; absent elsewhere. |
+| `Level` | [int?](https://learn.microsoft.com/dotnet/api/system.int32) | Level of a heading node (`1` through `6` for a heading tag), or the one a list item, row, or tree item states; absent elsewhere. |
 | `Attributes` | [IReadOnlyDictionary&lt;string, string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlydictionary-2) | Platform attributes, what `getAttribute` reads. The `placeholder` query reads `placeholder` from here. |
 | `Rect` | [BoundingBox](/api/E2E.Engine/BoundingBox/) | The node's box in the top-level viewport's CSS pixels. |
 | `Origin` | `Point?` | The point an offset into the node is measured from, in `Rect`'s space, when it is not its top-left corner. |
@@ -154,7 +154,7 @@ public int? Level { get; init; }
 ```
 
 
-Heading level of a heading node; absent elsewhere.
+Level of a heading node (`1` through `6` for a heading tag), or the one a list item, row, or tree item states; absent elsewhere.
 
 **Value:** [int?](https://learn.microsoft.com/dotnet/api/system.int32)
 

@@ -117,12 +117,12 @@ public Action<SessionEvent>? OnEvent { get; init; }
 
 
 What happened outside operations, on the host or any session of it:
-- `SessionEvent.Notice`: progress such as provisioning, downloads, device leases.
-- `SessionEvent.Console`, `SessionEvent.PageError`, `SessionEvent.Network`, `SessionEvent.System`, `SessionEvent.Navigation`: what the app did on its own.
+
+&lt;ul&gt;&lt;li&gt;[SessionEvent.Notice](/api/E2E/SessionEvent.Notice/): progress such as provisioning, downloads, device leases.&lt;/li&gt;&lt;li&gt;[SessionEvent.Console](/api/E2E/SessionEvent.Console/), [SessionEvent.PageError](/api/E2E/SessionEvent.PageError/), [SessionEvent.Network](/api/E2E/SessionEvent.Network/), [SessionEvent.System](/api/E2E/SessionEvent.System/), [SessionEvent.Navigation](/api/E2E/SessionEvent.Navigation/): what the app did on its own.&lt;/li&gt;&lt;/ul&gt;
 
 Every event arrives with the host's secrets redacted, the `App.BasicAuth` password among them. What the listener throws is ignored. Upstream's `onEvent`, which replaces `onNotice`.
 
-**Value:** [Action](https://learn.microsoft.com/dotnet/api/system.action-1)&lt;SessionEvent&gt;
+**Value:** [Action&lt;SessionEvent&gt;](https://learn.microsoft.com/dotnet/api/system.action-1)
 
 <a id="E2E_LaunchOptions_Secrets_"></a>
 <a id="E2E_LaunchOptions_Secrets"></a>

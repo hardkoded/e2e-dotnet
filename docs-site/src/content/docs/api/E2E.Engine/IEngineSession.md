@@ -610,6 +610,28 @@ implement it. Upstream's `session.openLink`.
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
+<a id="E2E_Engine_IEngineSession_OpenScreenAsync_"></a>
+<a id="E2E_Engine_IEngineSession_OpenScreenAsync_E2E_Engine_OperationContext_System_Threading_CancellationToken_"></a>
+
+### OpenScreenAsync(OperationContext, CancellationToken)
+
+
+```csharp
+Task<EngineScreen> OpenScreenAsync(OperationContext context, CancellationToken cancellationToken)
+```
+
+
+Opens a blank screen, which becomes neither active nor first. Upstream's `screens.open`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `context` | [OperationContext](/api/E2E.Engine/OperationContext/) |  |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task&lt;EngineScreen&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+
 <a id="E2E_Engine_IEngineSession_PerformAsync_"></a>
 <a id="E2E_Engine_IEngineSession_PerformAsync_E2E_Engine_SemanticNode_E2E_Engine_LocatorAction_E2E_Engine_OperationContext_System_Threading_CancellationToken_"></a>
 

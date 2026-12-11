@@ -99,9 +99,27 @@ public IStepExecutor? Executor { get; }
 ```
 
 
-The executor `WithExecutor` gave, or null for the built-in agent. The config file cannot name one.
+The executor `WithExecutor` gave, else the preset [ExecutorPreset](#E2E_AgentConfig_ExecutorPreset) names, or null for the built-in agent.
+Throws `INVALID_CONFIG` for a preset that is unknown or whose package is not referenced.
 
 **Value:** [IStepExecutor](/api/E2E/IStepExecutor/)
+
+<a id="E2E_AgentConfig_ExecutorPreset_"></a>
+<a id="E2E_AgentConfig_ExecutorPreset"></a>
+
+### ExecutorPreset
+
+
+```csharp
+public string? ExecutorPreset { get; init; }
+```
+
+
+The coding agent the config file names as `executor`: `claude-code` or `codex` (upstream's `claudeCode()` and
+`codex()`, which `e2e init --gateway claude-code|codex` writes). .NET-only: a JSON file holds no code, so it names the preset
+and `E2E.Acp` builds it. Null for the built-in agent.
+
+**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
 <a id="E2E_AgentConfig_Judge_"></a>
 <a id="E2E_AgentConfig_Judge"></a>
