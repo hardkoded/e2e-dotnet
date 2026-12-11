@@ -663,12 +663,19 @@ internal sealed partial class ActionDispatcher : IExecutorActions
             "navigate",
             async token =>
             {
-                await _scope
-                    .Target.App.OpenAsync(
-                        Routes.Resolve(_scope.BaseUrl, url),
-                        _accounting.Operation(OperationContext.Agent, _scope.ActionTimeout, token)
-                    )
-                    .ConfigureAwait(false);
+                var operation = _accounting.Operation(OperationContext.Agent, _scope.ActionTimeout, token);
+                if (_scope.OpensLinks)
+                {
+                    // A device app has no URL: the engine joins a path to the target's `app.linkBase` and checks the scheme.
+                    await _scope.Target.App.OpenLinkAsync(url.Trim(), operation).ConfigureAwait(false);
+                }
+                else
+                {
+                    await _scope
+                        .Target.App.OpenAsync(Routes.Resolve(_scope.BaseUrl, url), operation)
+                        .ConfigureAwait(false);
+                }
+
                 await CommitAsync(
                         new RecordedAction { Kind = "navigate", Url = CacheRoute.AppNavigation(url, _scope.AppOrigin) }
                     )

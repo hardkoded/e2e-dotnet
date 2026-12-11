@@ -122,7 +122,7 @@ internal sealed record AcquireOptions
 }
 
 /// <summary>What names a slot's session: the target, and the <c>launch()</c> host holding it, if one does. Upstream's <c>SessionOwner</c> (<c>pool.ts</c>).</summary>
-public readonly record struct SessionOwner(string TargetName, string? HostId = null);
+public readonly record struct SessionOwner(string TargetName, string? HostId = null, string? RunId = null);
 
 /// <summary>The fields agent-device commands select a device by: the platform, then one of a name, a simulator UDID, or an Android serial.</summary>
 public sealed record DeviceSelection(
@@ -167,11 +167,19 @@ public sealed partial class DevicePool
 
     private readonly DeviceClientFactory _createClient;
 
+    /// <summary>The run id of a worker started without prepare: its own, so its sessions never read as another run's.</summary>
+    private readonly string _unpreparedRunId = Guid.NewGuid().ToString();
+
     internal DevicePool(MobileOptions options, DeviceClientFactory createClient)
     {
         _options = options;
         _createClient = createClient;
-        _inventory = DeviceInventoryFor(options.Platform, createClient, Session);
+        _inventory = DeviceInventoryFor(
+            options.Platform,
+            createClient,
+            options.Session ?? "e2e-inventory",
+            ReclaimDeadSessionsAsync
+        );
         _source = SourceFor(options, _inventory);
     }
 
@@ -194,14 +202,35 @@ public sealed partial class DevicePool
     internal IDeviceProvider? Recorder => _source is LeasedDevices leased ? leased.Recorder : null;
 
     /// <summary>
-    /// The agent-device session a worker slot drives its device under: the session option or <c>e2e-&lt;target&gt;</c>, then <c>-&lt;slot&gt;</c>. A
-    /// <c>launch()</c> host's id follows the target, since every unnamed host's target is named alike.
+    /// The agent-device session worker slot <paramref name="slot"/> of run <paramref name="runId"/> drives on target
+    /// <paramref name="targetName"/>: <c>&lt;prefix&gt;-h&lt;host&gt;-p&lt;pid&gt;-&lt;runId&gt;-t&lt;target hash&gt;-&lt;slot&gt;</c>, where
+    /// <c>&lt;prefix&gt;</c> is <c>session</c> or <c>e2e</c>. Every run and nested <c>launch()</c> has a run id of its own (even with the
+    /// <c>session</c> option set), two mobile targets of one run differ by the hash of their names, and the owner machine and pid let a
+    /// later run on that machine close sessions a killed process left behind. Upstream's <c>sessionFor</c>.
     /// </summary>
-    public string Session(SessionOwner owner, int slot)
+    public string SessionFor(string runId, int slot, string targetName) =>
+        $"{Prefix}-{SessionNames.Owner}{SessionNames.OwnedTail(runId, slot, targetName)}";
+
+    /// <summary>
+    /// The session of <paramref name="owner"/>'s worker slot: <see cref="SessionFor"/> under the owner's run id, or the pool's own when the
+    /// owner names none (a worker started without a run).
+    /// </summary>
+    public string Session(SessionOwner owner, int slot) =>
+        SessionFor(string.IsNullOrEmpty(owner.RunId) ? _unpreparedRunId : owner.RunId, slot, owner.TargetName);
+
+    /// <summary>
+    /// The session a context opened beside worker session <paramref name="session"/> drives: the worker's name with a <c>-ctx-&lt;id&gt;</c>
+    /// suffix, owned by this process, so a worker that dies while the run's process lives (<c>--watch</c>, <c>e2e mcp</c>) leaves a session
+    /// the next run reclaims. Upstream's <c>contextSessionFor</c>.
+    /// </summary>
+    internal string ContextSessionFor(string session)
     {
-        var host = owner.HostId is null ? "" : $"-{owner.HostId}";
-        return $"{_options.Session ?? $"e2e-{owner.TargetName}{host}"}-{slot}";
+        var owned = SessionNames.OwnedSession(session, Prefix);
+        var context = $"-ctx-{Guid.NewGuid().ToString("N")[..8]}";
+        return owned is null ? $"{session}{context}" : $"{Prefix}-{SessionNames.Owner}{owned.Tail}{context}";
     }
+
+    private string Prefix => _options.Session ?? "e2e";
 
     /// <summary>
     /// What a worker slot drives, for a worker's start: what this process's prepare bound for the target, else what
@@ -233,13 +262,25 @@ public sealed partial class DevicePool
     /// Upstream's <c>MobileWorkerData.reservedDevices</c>, which <c>placeAll</c> hands every worker; the port's workers read the run's
     /// bindings from its environment, so the list is read from the same place. Empty for a run that bound no local device.
     /// </summary>
-    internal IReadOnlyList<string> ReservedDevices(SessionOwner owner, IReadOnlyDictionary<string, string?> env) =>
-        [.. (BindingsOf(owner, env) ?? []).Select(DeviceBindings.DeviceKey).OfType<string>()];
+    internal IReadOnlyList<string> ReservedDevices(SessionOwner owner, IReadOnlyDictionary<string, string?> env)
+    {
+        // Only what a prepare bound: a worker started without one reserves nothing, and the source's fallback is no reservation.
+        IReadOnlyList<SlotBinding>? bindings;
+        lock (_bound)
+        {
+            bindings = _bound.GetValueOrDefault(owner.TargetName);
+        }
+
+        bindings ??= DeviceBindings.Decode(
+            env.GetValueOrDefault(DeviceBindings.Variable(owner.TargetName, owner.HostId))
+        );
+        return [.. (bindings ?? []).Select(DeviceBindings.DeviceKey).OfType<string>()];
+    }
 
     /// <summary>What this process's prepare bound for the target, else what prepare left in the environment, else the source's fallback.</summary>
     private IReadOnlyList<SlotBinding>? BindingsOf(SessionOwner owner, IReadOnlyDictionary<string, string?> env)
     {
-        var (targetName, hostId) = owner;
+        var (targetName, hostId, _) = owner;
         IReadOnlyList<SlotBinding>? bindings;
         lock (_bound)
         {
@@ -250,13 +291,6 @@ public sealed partial class DevicePool
             ?? DeviceBindings.Decode(env.GetValueOrDefault(DeviceBindings.Variable(targetName, hostId)))
             ?? RunSource(env).Fallback;
     }
-
-    /// <summary>
-    /// The session a context opened beside worker session <paramref name="session"/> drives: the worker's name with a
-    /// <c>-ctx-&lt;id&gt;</c> suffix. Upstream's <c>contextSessionFor</c>; the port names sessions after the target and the slot, not
-    /// after the owning process, so the name carries no owner.
-    /// </summary>
-    internal static string ContextSessionFor(string session) => $"{session}-ctx-{Guid.NewGuid().ToString("N")[..8]}";
 
     /// <summary>
     /// Another free local device to drive under <paramref name="session"/>: the first the pool may drive that is not in
@@ -418,20 +452,13 @@ public sealed partial class DevicePool
             cancellationToken
         );
         await Task.WhenAll(closing, _source.FinishAsync(info, cancellationToken)).ConfigureAwait(false);
-        if (info.HostId is null || _options.Session is not null || open.IsEmpty)
-        {
-            return;
-        }
 
-        var heldSessions = string.Join(
-            ", ",
-            open.OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => $"\"{pair.Key}\" ({pair.Value})")
-        );
-        throw new EngineException(
-            EngineErrorCodes.EngineFailure,
-            $"agent-device session {heldSessions} did not close, so its device stays held; close it with `npx agent-device close --session \"SESSION\"`, using the name above",
-            retryable: false
-        );
+        // A close that failed is logged, as upstream's `closeWarmed` does: every run names its sessions after its own run id, so none is
+        // left for a later run to resume.
+        foreach (var (_, reason) in open.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+        {
+            info.Log($"a warmed session did not close: {reason}");
+        }
     }
 
     private static async Task CloseTrackedAsync(
@@ -555,7 +582,7 @@ public sealed partial class DevicePool
 
         // Only a local pool has another device to move to; a provider's lease is the provider's to place.
         var local = source as ILocalSource;
-        var owner = new SessionOwner(info.TargetName, info.HostId);
+        var owner = new SessionOwner(info.TargetName, info.HostId, info.RunId);
         var own = Enumerable
             .Range(0, info.Slots)
             .Select(slot => Session(owner, slot))
@@ -650,14 +677,14 @@ public sealed partial class DevicePool
         {
             bindings[slot] = await IdentifyAsync(
                     binding,
-                    new SessionOwner(info.TargetName, info.HostId),
+                    new SessionOwner(info.TargetName, info.HostId, info.RunId),
                     info.Log,
                     cancellationToken
                 )
                 .ConfigureAwait(false);
         }
 
-        var session = Session(new SessionOwner(info.TargetName, info.HostId), slot);
+        var session = Session(new SessionOwner(info.TargetName, info.HostId, info.RunId), slot);
         try
         {
             await WarmAsync(slot, bindings.Count, bindings[slot], session, info, local, cancellationToken)
@@ -710,9 +737,7 @@ public sealed partial class DevicePool
         }
 
         // Owned by this process, so a run after one killed mid-boot reclaims the device it claimed.
-        var host = owner.HostId is null ? "" : $"-{owner.HostId}";
-        var session =
-            $"{_options.Session ?? $"e2e-{owner.TargetName}{host}"}-boot-{Guid.NewGuid().ToString("N").Substring(0, 8)}";
+        var session = $"{Prefix}-{SessionNames.Owner}-boot-{Guid.NewGuid().ToString("N")[..8]}";
         var client = _createClient(session, binding);
         var label = DeviceBindings.DeviceLabel(binding) ?? $"a {_options.Platform.WireName()} device";
         log($"booting {label} to learn its id");
@@ -1015,10 +1040,75 @@ public sealed partial class DevicePool
     internal static DeviceInventory DeviceInventoryFor(
         MobilePlatform platform,
         DeviceClientFactory createClient,
-        Func<SessionOwner, int, string> session
+        string session,
+        Func<IReadOnlyList<ListedDevice>, CancellationToken, Task<IReadOnlyList<ListedDevice>>> reclaim
     ) =>
-        (owner, cancellationToken) =>
-            ListDevicesAsync(createClient(session(owner, 0), null), platform, cancellationToken);
+        async (_, cancellationToken) =>
+            await reclaim(
+                    await ListDevicesAsync(createClient(session, null), platform, cancellationToken)
+                        .ConfigureAwait(false),
+                    cancellationToken
+                )
+                .ConfigureAwait(false);
+
+    /// <summary>
+    /// Closes orphaned sessions <see cref="SessionFor"/> named for a process of this machine that is gone, so their devices return to the
+    /// pool. Only on the daemon of this machine, and only a session this machine's host tag names: a runner elsewhere that shares this
+    /// daemon, or a leased or remote daemon, names a process this one cannot see. Upstream's <c>reclaimDeadSessions</c>.
+    /// </summary>
+    private async Task<IReadOnlyList<ListedDevice>> ReclaimDeadSessionsAsync(
+        IReadOnlyList<ListedDevice> devices,
+        CancellationToken cancellationToken
+    )
+    {
+        if (_source is not ILocalSource || !SessionNames.AmbientDaemonIsLocal())
+        {
+            return devices;
+        }
+
+        var stale = devices
+            .Select(device => device.ClaimedBy)
+            .OfType<string>()
+            .Where(claimed => SessionNames.IsDeadOwnedSession(claimed, Prefix))
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+        if (stale.Count == 0)
+        {
+            return devices;
+        }
+
+        var freed = new ConcurrentBag<string>();
+        await Task.WhenAll(
+                stale.Select(async session =>
+                {
+                    try
+                    {
+                        await _createClient(session, null)
+                            .CallAsync(DeviceMethods.SessionsClose, null, cancellationToken)
+                            .ConfigureAwait(false);
+                        freed.Add(session);
+                    }
+                    catch (Exception cause) when (cause is not OperationCanceledException)
+                    {
+                        // Leave as claimed if closing failed.
+                    }
+                })
+            )
+            .ConfigureAwait(false);
+        if (freed.IsEmpty)
+        {
+            return devices;
+        }
+
+        return
+        [
+            .. devices.Select(device =>
+                device.ClaimedBy is not null && freed.Contains(device.ClaimedBy)
+                    ? new ListedDevice(device.Id, device.Name, device.Booted)
+                    : device
+            ),
+        ];
+    }
 
     /// <summary>The devices of <paramref name="platform"/> agent-device's inventory lists through <paramref name="client"/>, in its order.</summary>
     internal static async Task<IReadOnlyList<ListedDevice>> ListDevicesAsync(
@@ -1153,7 +1243,7 @@ internal sealed class ConfiguredDevices : ILocalSource
 
     public Task<IReadOnlyList<SlotBinding>> BindAsync(MobilePrepareInfo info, CancellationToken cancellationToken) =>
         DevicePool.BindConfiguredDevicesAsync([.. _devices.Take(Math.Min(info.Slots, _devices.Count))], _platform, () =>
-            _inventory(new SessionOwner(info.TargetName, info.HostId), cancellationToken)
+            _inventory(new SessionOwner(info.TargetName, info.HostId, info.RunId), cancellationToken)
         );
 
     public async Task<IReadOnlyList<SlotBinding>> CandidatesAsync(
@@ -1186,11 +1276,11 @@ internal sealed class BootedDevices(
 
     public async Task<IReadOnlyList<SlotBinding>> BindAsync(MobilePrepareInfo info, CancellationToken cancellationToken)
     {
-        var booted = await BootedAsync(new SessionOwner(info.TargetName, info.HostId), cancellationToken)
+        var booted = await BootedAsync(new SessionOwner(info.TargetName, info.HostId, info.RunId), cancellationToken)
             .ConfigureAwait(false);
         var own = Enumerable
             .Range(0, info.Slots)
-            .Select(slot => session(new SessionOwner(info.TargetName, info.HostId), slot))
+            .Select(slot => session(new SessionOwner(info.TargetName, info.HostId, info.RunId), slot))
             .ToHashSet();
         var held = booted.Where(device => device.ClaimedBy is not null && !own.Contains(device.ClaimedBy)).ToList();
         var chosen = booted.Where(device => !held.Contains(device)).Take(info.Slots).ToList();

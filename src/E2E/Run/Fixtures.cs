@@ -60,7 +60,6 @@ public class App
     private readonly StepRecorder? _steps;
     private readonly bool _pinnedApp;
     private readonly string _target;
-    private readonly string? _linkBase;
 
     internal App(
         ITargetSession session,
@@ -68,11 +67,9 @@ public class App
         Func<CancellationToken> token,
         StepRecorder? steps,
         bool pinnedApp,
-        string target,
-        string? linkBase = null
+        string target
     )
     {
-        _linkBase = linkBase;
         _session = session;
         _pinnedApp = pinnedApp;
         _target = target;
@@ -90,7 +87,6 @@ public class App
         _steps = other._steps;
         _pinnedApp = other._pinnedApp;
         _target = other._target;
-        _linkBase = other._linkBase;
         PinnedScreen = other.PinnedScreen;
         OperationBudget = other.OperationBudget;
         LifecycleBudget = other.LifecycleBudget;
@@ -130,46 +126,21 @@ public class App
 
     /// <summary>
     /// <c>app.open()</c> on a target with no URL whose engine pins an app, a device: it launches the pinned app fresh, and is what a test
-    /// calls before it looks at the screen. A path opens as a link in the app when the target declares <c>app.linkBase</c>, and is <c>APP_URL_REQUIRED</c>
-    /// without it; a link then goes through the device fixture's <c>OpenLinkAsync</c>. A refused link scheme is <c>POLICY_DENIED</c>. Upstream's <c>launchPinnedApp</c> in <c>run/fixtures.ts</c>.
+    /// calls before it looks at the screen. The engine's navigate opens a path as a link in the app when the target declares <c>app.linkBase</c> (<c>APP_URL_REQUIRED</c>
+    /// without it) and a link on http(s) or the base's scheme; any other scheme is <c>POLICY_DENIED</c>. Upstream's <c>launchPinnedApp</c> in <c>run/fixtures.ts</c>.
     /// </summary>
     private Task LaunchPinnedAppAsync(string? url, CancellationToken cancellationToken)
     {
         return RunStepAsync("app.open", url ?? "", async () =>
         {
-            if (url is not null && _linkBase is not null)
-            {
-                var link = TargetApps.JoinLink(_linkBase, url);
-                if (TargetApps.RefusesLink(link))
-                {
-                    throw new ConfigurationException(
-                        "POLICY_DENIED",
-                        "app.open() refuses the link's scheme on target \"" + _target + "\""
-                    );
-                }
-
-                await _session
-                    .App.OpenLinkAsync(
-                        link,
-                        Lifecycle(OperationContext.Test) with
-                        {
-                            Signal = Token(cancellationToken),
-                        }
-                    )
-                    .ConfigureAwait(false);
-                return;
-            }
-
             if (url is not null)
             {
-                throw new ConfigurationException(
-                    "APP_URL_REQUIRED",
-                    "app.open(\""
-                        + url
-                        + "\") needs an app URL and target \""
-                        + _target
-                        + "\" has none: on a device app.open() launches the pinned app; declare app.linkBase to open a path as a link in it, or open one through device.openLink"
-                );
+                // The engine joins a path to the target's `app.linkBase` and checks the scheme: `APP_URL_REQUIRED` for a path with no base,
+                // `POLICY_DENIED` for a refused scheme.
+                await _session
+                    .App.OpenLinkAsync(url, Lifecycle(OperationContext.Test) with { Signal = Token(cancellationToken) })
+                    .ConfigureAwait(false);
+                return;
             }
 
             await _session

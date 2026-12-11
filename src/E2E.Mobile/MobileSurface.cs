@@ -169,6 +169,9 @@ internal sealed partial class MobileSurface
     internal BoundDevice BoundDevice =>
         _worker.Bound ?? throw DeviceSupport.InvalidState("the agent-device engine is not initialized");
 
+    /// <summary>The agent-device session this worker drives its device under.</summary>
+    internal string SessionName => _name;
+
     /// <summary>The session and device this worker drives, for the error messages whose recovery is per device.</summary>
     internal string Where => _where;
 
@@ -218,17 +221,19 @@ internal sealed partial class MobileSurface
         DeviceWorker worker;
         try
         {
-            var binding = runtime.Pool.Binding(
-                new SessionOwner(info.TargetName, info.HostId),
-                info.WorkerSlot,
-                info.Env
-            );
+            var binding = info.Another?.Binding
+                ?? runtime.Pool.Binding(
+                    new SessionOwner(info.TargetName, info.HostId, info.RunId),
+                    info.WorkerSlot,
+                    info.Env
+                );
             await SettleBeforeStartAsync(
                     runtime.InflightOf(info.TargetName, info.WorkerSlot, binding),
                     cancellationToken
                 )
                 .ConfigureAwait(false);
-            var session = runtime.Pool.Session(new SessionOwner(info.TargetName, info.HostId), info.WorkerSlot);
+            var session = info.Another?.Session
+                ?? runtime.Pool.Session(new SessionOwner(info.TargetName, info.HostId, info.RunId), info.WorkerSlot);
             var label = DeviceBindings.DeviceLabel(binding);
             var where = $"session {session}{(label is null ? "" : $" on {label}")}";
             worker = runtime.WorkerOf(info.TargetName, info.WorkerSlot, binding);
@@ -410,13 +415,14 @@ internal sealed partial class MobileSurface
     }
 
     /// <summary>
-    /// <c>App.OpenAsync(path)</c> on a target with <c>app.linkBase</c>: the link, joined and checked by the harness, opens in the pinned app as
-    /// <see cref="OpenLinkAsync(Uri, string?, CancellationToken)"/> would. Upstream's <c>session.openLink</c> in <c>mobile/src/engine.ts</c>.
+    /// <c>navigate</c> (<c>App.OpenAsync(path)</c>, the agent's <c>navigate</c> verb): the link as the test or the agent wrote it, joined to the
+    /// target's <c>app.linkBase</c> and checked by <see cref="DeviceLinks.NavigationLink"/>, opens in the pinned app as
+    /// <see cref="OpenLinkAsync(Uri, string?, CancellationToken)"/> would. Upstream's <c>navigate</c> in <c>mobile/src/handle.ts</c>.
     /// </summary>
     public async Task OpenLinkAsync(string url, OperationContext context, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
-        var target = DeviceLinks.LinkTarget(url);
+        var target = DeviceLinks.NavigationLink(url, _app.LinkBase);
         await OpenLinkAsync(
                 target,
                 null,

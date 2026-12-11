@@ -367,7 +367,6 @@ public sealed class E2EHost : IAsyncDisposable
             AllPermissions = _target.App.AllPermissions,
             BundleId = _target.App.BundleId,
             AppPath = _target.App.AppPath,
-            LinkBase = _target.App.LinkBase,
             LaunchArguments = _target.App.LaunchArguments,
             LaunchArgumentValues = LaunchArgumentRules.WithoutNulls(_target.App.LaunchArgumentValues),
             ProjectRoot = _config.ProjectRoot,

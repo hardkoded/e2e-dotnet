@@ -8,9 +8,9 @@ using System.Text.RegularExpressions;
 namespace E2E.Mobile;
 
 /// <summary>
-/// The links <c>device.OpenLinkAsync</c> takes: the scheme rule the runner applies to every navigation,
-/// the label a link enters the report under, and the guard that keeps a link out of
-/// <c>device.OpenAppAsync</c>.
+/// The links a device opens: the link <c>navigate</c> (<c>app.open(path)</c>, the agent's <c>navigate</c> verb) opens under
+/// <c>app.linkBase</c>, the scheme rule <c>device.OpenLinkAsync</c> applies, the label a link enters the report under, and the guard that
+/// keeps a link out of <c>device.OpenAppAsync</c>. Upstream's <c>links.ts</c>.
 /// <para>
 /// The runner's own rule first demands an app URL, which a device engine never declares, and admits
 /// http(s) alone, where a device link is any app's custom scheme. So the check here is a list of refused
@@ -51,6 +51,76 @@ public static partial class DeviceLinks
 
     /// <summary>Whether agent-device would open this string as a URL rather than resolve it as an app.</summary>
     public static bool IsLink(string value) => LinkShape().IsMatch(value.Trim());
+
+    private static readonly HashSet<string> WebSchemes = new(StringComparer.Ordinal) { "http:", "https:" };
+
+    /// <summary>
+    /// The link a path opens under a link base: an absolute link as given, else the path joined to the base with one slash, none after a
+    /// bare scheme (<c>shopapp://</c> and <c>/orders/42</c> join to <c>shopapp://orders/42</c>). Upstream's <c>joinLink</c>.
+    /// </summary>
+    public static string JoinLink(string linkBase, string link)
+    {
+        ArgumentNullException.ThrowIfNull(linkBase);
+        ArgumentNullException.ThrowIfNull(link);
+        if (SchemePrefix().IsMatch(link))
+        {
+            return link;
+        }
+
+        var tail = link.TrimStart('/');
+        return linkBase.EndsWith("://", StringComparison.Ordinal)
+            ? linkBase + tail
+            : linkBase.TrimEnd('/') + "/" + tail;
+    }
+
+    /// <summary>
+    /// The link <c>navigate</c> opens for <paramref name="input"/>, as <c>app.open(path)</c> or the agent wrote it. With a link base, a path
+    /// joins it, and a link may take http(s) or the base's own scheme; without one, a path is <c>APP_URL_REQUIRED</c> and a link may take
+    /// http(s) alone. A link with credentials is refused: they would reach the report and the cache. The agent names the link and a screen
+    /// can tell it to, so any other scheme (<c>tel:</c>, <c>sms:</c>, another app's) would let app content dial, text, or run something on
+    /// the device; a test opens one with <c>device.OpenLinkAsync</c>. Upstream's <c>navigationLink</c>.
+    /// </summary>
+    public static Uri NavigationLink(string input, string? linkBase)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        var trimmed = input.Trim();
+        if (linkBase is null && !SchemePrefix().IsMatch(trimmed))
+        {
+            throw new ConfigurationException(
+                "APP_URL_REQUIRED",
+                $"navigation to \"{trimmed}\" needs app.linkBase to join a path to; the target declares none"
+            );
+        }
+
+        // Never echoed: a link that failed to parse may carry a token anywhere.
+        var joined = linkBase is null ? trimmed : JoinLink(linkBase, trimmed);
+        if (!SchemePrefix().IsMatch(joined) || !Uri.TryCreate(joined, UriKind.Absolute, out var url))
+        {
+            throw new ConfigurationException("POLICY_DENIED", "navigate needs a well-formed link");
+        }
+
+        DenyForbiddenScheme(url.Scheme + ":");
+
+        // A path joined to a bare scheme reads its first segment as the authority, so `user:pass@host/path` would become userinfo.
+        if (url.UserInfo.Length > 0)
+        {
+            throw new ConfigurationException("POLICY_DENIED", "navigate refuses a link with credentials");
+        }
+
+        var own = linkBase is null ? null : new Uri(linkBase).Scheme + ":";
+        if (!WebSchemes.Contains(url.Scheme + ":") && url.Scheme + ":" != own)
+        {
+            var allowed = own is null
+                ? "http(s); declare app.linkBase to open a path or a link on its scheme"
+                : $"http(s) or the link base's {own}";
+            throw new ConfigurationException(
+                "POLICY_DENIED",
+                $"forbidden URL scheme: {url.Scheme}:; navigate takes {allowed}"
+            );
+        }
+
+        return url;
+    }
 
     /// <summary>
     /// Parses a link a test asked to open. A string that is not an absolute URL is
