@@ -341,11 +341,23 @@ internal sealed class MobileWorkerScope(MobileRuntime runtime, MobileWorkerScope
             budget.CancelAfter(context.CleanupTimeout);
             try
             {
-                await Task.WhenAll(pending).WaitAsync(budget.Token).ConfigureAwait(false);
+                // Each open reports its own failure to its caller; only whether it settled matters here.
+                await Task.WhenAll(
+                        pending.Select(open =>
+                            open.ContinueWith(
+                                static _ => { },
+                                CancellationToken.None,
+                                TaskContinuationOptions.ExecuteSynchronously,
+                                TaskScheduler.Default
+                            )
+                        )
+                    )
+                    .WaitAsync(budget.Token)
+                    .ConfigureAwait(false);
             }
-            catch (Exception)
+            catch (OperationCanceledException) when (!context.Signal.IsCancellationRequested)
             {
-                // Each open gives back what it took before it settles; one that does not is left to the budget.
+                _init?.Log("a context still opening did not stop within the dispose budget");
             }
 
             await runtime.DisposeEngineAsync(context, context.Signal).ConfigureAwait(false);
