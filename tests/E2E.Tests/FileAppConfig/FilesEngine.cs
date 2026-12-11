@@ -20,7 +20,6 @@ internal sealed class FilesEngine(
             {
                 Name = name,
                 Version = "1.0.0",
-                SpiVersion = EngineManifest.SpiVersion,
                 Platform = "web",
                 Observe = (context, options) =>
                     Task.FromResult(

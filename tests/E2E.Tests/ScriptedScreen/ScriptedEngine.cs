@@ -24,7 +24,6 @@ internal sealed class ScriptedEngine(ScriptedScene scene)
             {
                 Name = "scripted",
                 Version = "1",
-                SpiVersion = EngineManifest.SpiVersion,
                 Platform = "scripted",
                 Observe = (context, options) => Task.FromResult(EngineHandleWrap.SnapshotOf(scene.Observe())),
                 Locate = (expression, context) =>

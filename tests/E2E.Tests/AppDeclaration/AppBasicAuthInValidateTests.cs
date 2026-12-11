@@ -34,7 +34,6 @@ public sealed class AppBasicAuthInValidateTests
             {
                 Name = "recording",
                 Version = "1.0.0",
-                SpiVersion = EngineManifest.SpiVersion,
                 Platform = "fake",
                 Validate = (app, _) =>
                 {
@@ -73,7 +72,6 @@ public sealed class AppBasicAuthInValidateTests
             {
                 Name = "echoing",
                 Version = "1.0.0",
-                SpiVersion = EngineManifest.SpiVersion,
                 Platform = "fake",
                 Validate = (app, _) =>
                 {

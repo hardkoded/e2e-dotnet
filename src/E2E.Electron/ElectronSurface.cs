@@ -25,7 +25,7 @@ public sealed record FinishedDownload(string Path, string SuggestedFilename);
 
 /// <summary>
 /// The Electron surface: one app per attempt, launched by <c>app.open()</c> with an empty user-data directory of the attempt's own, its
-/// windows read through Chromium's accessibility tree over the DevTools protocol and driven with trusted input events. Everything here goes
+/// windows read by the in-page reader the web engines share, and driven over the DevTools protocol with trusted input events. Everything here goes
 /// through the engine contract and the DevTools protocol itself: the engine starts the binary and speaks the protocol with no library
 /// between. The state has three lifetimes, each in a type of its own: the worker's (options, executable), the attempt's (its user-data
 /// directory and artifacts), and the running app's (<see cref="AppProcess"/> and <see cref="Windows"/>). Port of upstream's

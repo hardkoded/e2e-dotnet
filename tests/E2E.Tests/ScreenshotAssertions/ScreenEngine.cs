@@ -30,7 +30,6 @@ internal sealed class ScreenEngine
             {
                 Name = "fake",
                 Version = "0",
-                SpiVersion = EngineManifest.SpiVersion,
                 Platform = "fake",
                 FullPageScreenshots = FullPage ? true : null,
                 Observe = async (context, options) =>

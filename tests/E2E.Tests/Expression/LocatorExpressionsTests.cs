@@ -2,7 +2,9 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using E2E.Engine;
 
 namespace E2E.Tests.Expression;
 
@@ -63,18 +65,125 @@ public sealed class LocatorExpressionsTests
     }
 
     [Fact]
-    public void Describes_a_scoped_selector_after_its_scope()
+    public void Describes_a_scoped_custom_node_after_its_scope()
     {
         var scope = _screen.GetByRole("row", "Ada").Query;
         Assert.Equal(
-            "getByRole(\"row\", \"Ada\") >> locator(\"td.price\")",
+            "getByRole(\"row\", \"Ada\") >> custom(\"css\", \"td.price\")",
             new LocatorExpression
             {
-                Kind = "selector",
-                Selector = "td.price",
+                Kind = "custom",
+                Type = "css",
+                CustomValue = "td.price",
                 Parent = scope,
             }.Describe()
         );
+    }
+
+    [Fact]
+    public void Describes_a_browser_engines_selector_and_frame_nodes_as_the_calls_that_made_them()
+    {
+        var scope = _screen.GetByRole("row", "Ada").Query;
+        Assert.Equal(
+            "getByRole(\"row\", \"Ada\") >> locator(\"#save\")",
+            WebLocators.SelectorNode("#save", scope).Describe()
+        );
+        var inner = _screen.GetByRole("button", "Pay").Query;
+        Assert.Equal(
+            "frameLocator(\"iframe#checkout\") >> getByRole(\"button\", \"Pay\")",
+            WebLocators.FrameNode("iframe#checkout", inner).Describe()
+        );
+        // A value of another shape stays a custom node.
+        Assert.Equal(
+            "custom(\"selector\", {\"css\":\"a\"})",
+            new LocatorExpression
+            {
+                Kind = "custom",
+                Type = "selector",
+                CustomValue = new CustomLocatorValue(new JsonObject { ["css"] = "a" }),
+            }.Describe()
+        );
+    }
+
+    [Fact]
+    public void Redacts_each_string_of_a_custom_value_before_json_escapes_it()
+    {
+        string[] secrets = ["pa\"ss\\word-1234", "line\nbreak-secret-5678", "tab\tsecret\u0001-9012"];
+        using var installed = ErrorRedaction.Install(text =>
+            secrets.Aggregate(text, (redacted, secret) =>
+                redacted.Replace(secret, "[REDACTED]", StringComparison.Ordinal)
+            )
+        );
+        var shown = new LocatorExpression
+        {
+            Kind = "custom",
+            Type = "selector",
+            CustomValue = new CustomLocatorValue(
+                new JsonObject
+                {
+                    ["css"] = secrets[0],
+                    ["nested"] = new JsonArray(secrets[1], new JsonObject { [secrets[2]] = 1 }),
+                }
+            ),
+        }.Describe();
+
+        Assert.Equal(
+            "custom(\"selector\", {\"css\":\"[REDACTED]\",\"nested\":[\"[REDACTED]\",{\"[REDACTED]\":1}]})",
+            shown
+        );
+        // A string value escapes too: `locator()` shows it redacted.
+        Assert.Equal(
+            "locator(\"#[REDACTED]\")",
+            new LocatorExpression
+            {
+                Kind = "custom",
+                Type = "selector",
+                CustomValue = "#" + secrets[0],
+            }.Describe()
+        );
+    }
+
+    /// <summary>
+    /// Partial: upstream's test also shows a cycle, a BigInt, and a <c>toJSON</c> that throws or returns a fresh object each time, none of
+    /// which a <see cref="JsonNode"/> can hold. The port keeps the depth part.
+    /// </summary>
+    [Fact]
+    public void Partial_Shows_a_custom_value_json_cannot_hold_without_throwing()
+    {
+        JsonNode deep = System.Text.Json.Nodes.JsonValue.Create("bottom");
+        for (var level = 0; level < 10_000; level++)
+        {
+            deep = new JsonArray(deep);
+        }
+
+        var shown = new LocatorExpression
+        {
+            Kind = "custom",
+            Type = "thing",
+            CustomValue = new CustomLocatorValue(deep),
+        }.Describe();
+
+        Assert.Contains("\"[Nested]\"", shown, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Redacts_a_custom_value_before_it_cuts_it_short_so_no_part_of_a_secret_shows()
+    {
+        var secret = "tok_" + new string('s', 40);
+        using var installed = ErrorRedaction.Install(text =>
+            text.Replace(secret, "[REDACTED:token]", StringComparison.Ordinal)
+        );
+        // The secret straddles the cut: cut first, its head would no longer match the redactor.
+        var value = new string('a', 180) + secret + new string('b', 100);
+        var shown = new LocatorExpression
+        {
+            Kind = "custom",
+            Type = "selector",
+            CustomValue = value,
+        }.Describe();
+
+        Assert.Contains("[REDACTED:token]", shown, StringComparison.Ordinal);
+        Assert.DoesNotContain("tok_", shown, StringComparison.Ordinal);
     }
 
     /// <summary>The port prints a role's name unprefixed and its states and level inside braces, so the expected strings use its own format.</summary>

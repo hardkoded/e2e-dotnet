@@ -118,9 +118,6 @@ public sealed record EngineSpec
     /// <summary>The engine's version, recorded in reports and used to key saved sessions.</summary>
     public string? Version { get; init; }
 
-    /// <summary>The engine contract version the engine was written against; this runner supports <see cref="EngineManifest.SpiVersion"/>.</summary>
-    public int? SpiVersion { get; init; }
-
     /// <summary>The platform label the engine drives, such as <c>web</c>, <c>ios</c>, or <c>android</c>. Required: a target's platform comes only from its engine.</summary>
     public string? Platform { get; init; }
 
@@ -286,8 +283,6 @@ public sealed class EngineHandle
 
     public string Version => Spec.Version!;
 
-    public int SpiVersion => Spec.SpiVersion!.Value;
-
     public string Platform => Spec.Platform!;
 
     public int? Workers => Spec.Workers;
@@ -385,9 +380,6 @@ public sealed class EngineHandle
 /// </summary>
 public static partial class EngineManifest
 {
-    /// <summary>The engine contract version this runner supports (upstream's <c>ENGINE_SPI_VERSION</c>).</summary>
-    public const int SpiVersion = 1;
-
     /// <summary>Fixture names an engine may not shadow: the universal fixtures.</summary>
     private static readonly HashSet<string> ReservedFixtures =
     [
@@ -429,14 +421,6 @@ public static partial class EngineManifest
             throw Invalid(
                 name,
                 "version must be a non-empty string; it is recorded in reports and keys saved sessions"
-            );
-        }
-
-        if (spec.SpiVersion != SpiVersion)
-        {
-            throw Invalid(
-                name,
-                $"declares spiVersion {spec.SpiVersion?.ToString() ?? "undefined"}; this runner supports {SpiVersion}"
             );
         }
 
@@ -721,4 +705,25 @@ public static partial class EngineManifest
 
     private static ConfigurationException Invalid(string name, string detail) =>
         new("INVALID_CONFIG", $"engine \"{name}\": {detail}");
+
+    /// <summary>The worker of an engine without <c>Start</c>: its handles declare nothing beside <c>Dispose</c>. Upstream's <c>startEmpty</c>.</summary>
+    public static EngineWorker StartEmpty() =>
+        new()
+        {
+            Open = _ => Task.FromResult(new EngineSessionHandle { Dispose = _ => Task.CompletedTask }),
+            Dispose = _ => Task.CompletedTask,
+        };
+
+    /// <summary>
+    /// Starts one worker of <paramref name="engine"/>: its <c>Start</c>, or the empty worker when it declares none.
+    /// </summary>
+    public static Task<EngineWorker> StartAsync<TWorkerData>(
+        Engine<TWorkerData> engine,
+        EngineStartOptions<TWorkerData> options
+    )
+    {
+        ArgumentNullException.ThrowIfNull(engine);
+        ArgumentNullException.ThrowIfNull(options);
+        return engine.Start is null ? Task.FromResult(StartEmpty()) : engine.Start(options);
+    }
 }

@@ -15,103 +15,22 @@ namespace E2E.Tests.ReportParts;
 /// </summary>
 public sealed class ReportPartsTests
 {
-    /// <summary>A handle declaring the <paramref name="capabilities"/> flags, for the provenance the runner grades against.</summary>
-    private static EngineHandle Fake(EngineCapabilities capabilities, string? name = null)
-    {
-        var has = capabilities.HasFlag(EngineCapabilities.Observation);
-        return EngineManifest.DefineEngine(
-            new EngineSpec
-            {
-                Name = name ?? "web",
-                Version = "1.2.3",
-                SpiVersion = EngineManifest.SpiVersion,
-                Platform = "web",
-                Observe = has
-                    ? (context, options) =>
-                        Task.FromResult(
-                            new EngineSnapshot(
-                                new SemanticNode(new NodeRef("root", ""), Role: "document"),
-                                new E2E.Reports.ViewportSize { Width = 0, Height = 0 }
-                            )
-                        )
-                    : null,
-                Perform = capabilities.HasFlag(EngineCapabilities.Actions)
-                    ? (nodeRef, action, context) => Task.CompletedTask
-                    : null,
-                Actions = capabilities.HasFlag(EngineCapabilities.Actions) ? ["tap"] : null,
-                TapModifiers = capabilities.HasFlag(EngineCapabilities.TapModifiers) ? true : null,
-                State = capabilities.HasFlag(EngineCapabilities.State)
-                    ? new EngineStateSpec
-                    {
-                        Capture = context => Task.FromResult(new EngineStorageData([])),
-                        Restore = (state, context) => Task.CompletedTask,
-                    }
-                    : null,
-                Artifacts =
-                    capabilities.HasFlag(EngineCapabilities.Screenshot)
-                    || capabilities.HasFlag(EngineCapabilities.Video)
-                        ? new EngineArtifactsSpec
-                        {
-                            Screenshot = (label, context, _) => Task.FromResult(""),
-                            StartVideo = capabilities.HasFlag(EngineCapabilities.Video)
-                                ? context => Task.CompletedTask
-                                : null,
-                            StopVideo = capabilities.HasFlag(EngineCapabilities.Video)
-                                ? context => Task.FromResult<IReadOnlyList<VideoSegment>>([])
-                                : null,
-                        }
-                        : null,
-            }
-        );
-    }
-
-    private static TargetProvenance Describe(EngineHandle engine) =>
-        BuildReport.DescribeTarget(engine.Name, engine.Version, EngineHandleCapabilities.Of(engine));
-
     [Fact]
-    public void Describes_a_target_without_an_engine_as_having_no_capabilities()
+    public void Describes_a_target_without_an_engine_as_none()
     {
-        var described = BuildReport.DescribeTarget(null);
-
-        Assert.Equal(new ReportEngine("none", "unversioned", 1), described.Engine);
-        Assert.Empty(described.Capabilities);
-        Assert.Empty(described.ArtifactCapabilities);
-        Assert.False(described.StateCapability);
+        Assert.Equal(new ReportEngine("none", "unversioned"), BuildReport.DescribeTarget(null));
     }
 
     [Fact]
     public void Names_the_engine_in_the_report_by_its_name_not_its_platform()
     {
-        var described = Describe(Fake(EngineCapabilities.Observation, name: "mobile"));
-
-        Assert.Equal(new ReportEngine("mobile", "1.2.3", 1), described.Engine);
+        Assert.Equal(new ReportEngine("mobile", "1.2.3"), BuildReport.DescribeTarget("mobile", "1.2.3"));
     }
 
     [Fact]
-    public void Reports_the_state_capability_of_an_engine_that_declares_it_and_does_not_list_it_as_a_capability()
+    public void Reports_a_blank_engine_version_as_unversioned()
     {
-        var described = Describe(Fake(EngineCapabilities.Observation | EngineCapabilities.State));
-
-        Assert.True(described.StateCapability);
-        Assert.Equal(["observation"], described.Capabilities);
-    }
-
-    [Fact]
-    public void Describes_an_engine_by_its_sorted_capabilities_and_what_it_can_capture()
-    {
-        var described = Describe(
-            Fake(
-                EngineCapabilities.Observation
-                    | EngineCapabilities.Actions
-                    | EngineCapabilities.Screenshot
-                    | EngineCapabilities.Video
-                    | EngineCapabilities.TapModifiers
-            )
-        );
-
-        Assert.Equal(new ReportEngine("web", "1.2.3", 1), described.Engine);
-        Assert.Equal(["actions", "observation", "screenshot", "tapModifiers", "video"], described.Capabilities);
-        Assert.Equal(["screenshot", "video"], described.ArtifactCapabilities);
+        Assert.Equal(new ReportEngine("web", "unversioned"), BuildReport.DescribeTarget("web", " "));
     }
 
     [Fact]

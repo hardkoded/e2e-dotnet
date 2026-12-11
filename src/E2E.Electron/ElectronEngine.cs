@@ -43,7 +43,6 @@ public static class ElectronEngine
             {
                 Name = Name,
                 Version = EngineVersion,
-                SpiVersion = EngineManifest.SpiVersion,
                 Platform = Platform,
                 Prepare = surface.PrepareAsync,
                 Doctor = surface.DoctorAsync,

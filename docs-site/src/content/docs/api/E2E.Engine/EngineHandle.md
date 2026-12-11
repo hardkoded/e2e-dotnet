@@ -442,19 +442,6 @@ A fresh handle with the same options, for a second isolated host; null when the 
 
 **Value:** [Func&lt;EngineHandle&gt;](https://learn.microsoft.com/dotnet/api/system.func-1)
 
-<a id="E2E_Engine_EngineHandle_SpiVersion_"></a>
-<a id="E2E_Engine_EngineHandle_SpiVersion"></a>
-
-### SpiVersion
-
-
-```csharp
-public int SpiVersion { get; }
-```
-
-
-**Value:** [int](https://learn.microsoft.com/dotnet/api/system.int32)
-
 <a id="E2E_Engine_EngineHandle_StartAttempt_"></a>
 <a id="E2E_Engine_EngineHandle_StartAttempt"></a>
 

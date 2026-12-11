@@ -160,6 +160,23 @@ public sealed record SemanticNode(
 );
 
 /// <summary>
+/// What an engine call carries about the call itself, as the contract-v2 handle takes it last (upstream's <c>EngineCall</c>,
+/// <c>engine/contract.ts</c>). Where upstream's call has <c>signal</c> and <c>timeoutMs</c>, this one has <see cref="Signal"/> and
+/// <see cref="Timeout"/>; the <see cref="Signal"/> also cancels when the budget runs out.
+/// </summary>
+/// <param name="Signal">Aborts with the caller, and when the call's budget runs out. Upstream's <c>signal</c>.</param>
+/// <param name="Timeout">The time the engine has for the call, at least 1 ms. Upstream's <c>timeoutMs</c>.</param>
+/// <param name="Origin">Who asked. Upstream's <c>origin</c>.</param>
+public sealed record EngineCall(CancellationToken Signal, TimeSpan Timeout, OperationOrigin Origin)
+{
+    /// <summary>
+    /// The screen the call reads or acts on: an id <see cref="EngineScreens.List"/> gave, or <see cref="OperationContext.FirstScreen"/>. Null goes to the
+    /// focused screen. Upstream's <c>screenId</c>.
+    /// </summary>
+    public string? ScreenId { get; init; }
+}
+
+/// <summary>
 /// Upstream's <c>EngineTabs</c> (<c>engine/index.ts</c>): the tabs a surface has open, as a snapshot reports them.
 /// </summary>
 /// <param name="Count">How many tabs are open: 2 or more.</param>

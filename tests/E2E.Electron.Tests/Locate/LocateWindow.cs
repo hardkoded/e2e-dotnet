@@ -49,7 +49,7 @@ public sealed class LocateWindow : IAsyncLifetime
     internal static LocatorExpression TestId(string value) =>
         LocatorExpression.For("testid", TextMatch.FromString(value), new TextMatchOptions(), "value");
 
-    internal static LocatorExpression Css(string selector) => new() { Kind = "selector", Selector = selector };
+    internal static LocatorExpression Css(string selector) => global::E2E.Electron.Locate.SelectorExpression(selector);
 
     /// <summary>Upstream's <c>locate</c>.</summary>
     internal async Task<IReadOnlyList<SemanticNode>> LocateAsync(LocatorExpression expression) =>

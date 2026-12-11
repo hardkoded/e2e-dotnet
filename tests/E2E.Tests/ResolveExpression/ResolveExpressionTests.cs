@@ -11,9 +11,7 @@ namespace E2E.Tests.ResolveExpression;
 /// The reference locator semantics. The screen is an iOS Settings page as the
 /// mobile engine projects one: an application node, a navigation bar with a
 /// button, a cell echoing its static text, a switch, two fields, a hidden button.
-/// Not ported: "refuses a role query whose value is not a string" (the port's role is a typed string), "hands a
-/// selector to the platform hook, and refuses one without it" (no selector queries), and "rejects frames, since a
-/// semantic tree has no nested documents" (no frame queries).
+/// Not ported: "refuses a role query whose value is not a string" (the port's role is a typed string).
 /// </summary>
 public sealed class ResolveExpressionTests
 {
@@ -513,8 +511,74 @@ public sealed class ResolveExpressionTests
         Assert.Empty(Found(labelled, named, options));
     }
 
+    /// <summary>A custom node of the <c>native</c> type, as an engine with its own selectors makes one.</summary>
+    private static LocatorExpression Native(string value) =>
+        new()
+        {
+            Kind = "custom",
+            Type = "native",
+            CustomValue = value,
+        };
+
     [Fact]
-    public void Hands_a_selector_inside_has_only_the_descendants_of_each_candidate()
+    public void Hands_a_custom_node_to_the_engine_hook_and_refuses_one_without_it()
+    {
+        IReadOnlyList<SemanticNode> ByTestId(
+            LocatorExpression expression,
+            IReadOnlyList<SemanticNode> candidates,
+            Func<LocatorExpression, IReadOnlyList<SemanticNode>> _
+        ) => [.. candidates.Where(candidate => $"id={candidate.TestId ?? ""}" == expression.CustomValue?.AsString())];
+
+        var options = new ResolveExpressionOptions { Custom = ByTestId };
+        Assert.Equal(
+            ["about"],
+            ExpressionResolution.ResolveExpression(Native("id=ABOUT"), Settings, options).Select(m => m.Ref.Id)
+        );
+        Assert.Empty(
+            ExpressionResolution.ResolveExpression(
+                new LocatorExpression
+                {
+                    Kind = "filter",
+                    Source = Screen.GetByRole("listitem").Query,
+                    Has = Native("id=BackButton"),
+                },
+                Settings,
+                options
+            )
+        );
+        var refused = Assert.Throws<EngineException>(() =>
+            ExpressionResolution.ResolveExpression(Native("id=ABOUT"), Settings)
+        );
+        Assert.Equal("UNSUPPORTED_CAPABILITY", refused.Code);
+        Assert.Contains("\"native\"", refused.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Lets_the_hook_resolve_the_source_a_custom_node_wraps_over_the_same_range()
+    {
+        var framed = new LocatorExpression
+        {
+            Kind = "custom",
+            Type = "frame",
+            CustomValue = "iframe",
+            Source = Screen.GetByRole("button").Query,
+        };
+        IReadOnlyList<SemanticNode> ViaSource(
+            LocatorExpression expression,
+            IReadOnlyList<SemanticNode> _,
+            Func<LocatorExpression, IReadOnlyList<SemanticNode>> resolve
+        ) => expression.Source is null ? [] : resolve(expression.Source);
+
+        Assert.Equal(
+            ["back"],
+            ExpressionResolution
+                .ResolveExpression(framed, Settings, new ResolveExpressionOptions { Custom = ViaSource })
+                .Select(m => m.Ref.Id)
+        );
+    }
+
+    [Fact]
+    public void Hands_a_custom_node_inside_has_only_the_descendants_of_each_candidate()
     {
         var seen = new List<string[]>();
         var items = new SemanticNode[]
@@ -530,7 +594,7 @@ public sealed class ResolveExpressionTests
         {
             Kind = "filter",
             Source = Screen.GetByRole("listitem").Query,
-            Has = new LocatorExpression { Kind = "selector", Selector = "*" },
+            Has = Native("*"),
         };
 
         var matches = ExpressionResolution.ResolveExpression(
@@ -538,7 +602,7 @@ public sealed class ResolveExpressionTests
             items,
             new ResolveExpressionOptions
             {
-                Selector = (_, candidates) =>
+                Custom = (_, candidates, _) =>
                 {
                     seen.Add([.. candidates.Select(candidate => candidate.Ref.Id)]);
                     return candidates;
@@ -553,10 +617,14 @@ public sealed class ResolveExpressionTests
     }
 
     [Fact]
-    public void Hands_a_scoped_selector_the_descendants_of_every_scope_match_in_one_call_and_refuses_before_resolving_the_scope_without_a_hook()
+    public void Hands_a_scoped_custom_node_the_descendants_of_every_scope_match_in_one_call_and_refuses_before_resolving_the_scope_without_a_hook()
     {
         var seen = new List<string[]>();
-        IReadOnlyList<SemanticNode> All(string _, IReadOnlyList<SemanticNode> candidates)
+        IReadOnlyList<SemanticNode> All(
+            LocatorExpression _,
+            IReadOnlyList<SemanticNode> candidates,
+            Func<LocatorExpression, IReadOnlyList<SemanticNode>> __
+        )
         {
             seen.Add([.. candidates.Select(candidate => candidate.Ref.Id)]);
             return candidates;
@@ -571,14 +639,8 @@ public sealed class ResolveExpressionTests
             Leaf("c"),
             Leaf("l3", "list", [Leaf("d")]),
         ];
-        static LocatorExpression Scoped(LocatorExpression scope) =>
-            new()
-            {
-                Kind = "selector",
-                Selector = "*",
-                Parent = scope,
-            };
-        var options = new ResolveExpressionOptions { Selector = All };
+        static LocatorExpression Scoped(LocatorExpression scope) => Native("*") with { Parent = scope };
+        var options = new ResolveExpressionOptions { Custom = All };
         var list = new LocatorExpression { Kind = "role", Role = "list" };
 
         // Nested scopes merge, so `b` is a candidate once; `c` and the scope matches themselves are none.
@@ -592,7 +654,7 @@ public sealed class ResolveExpressionTests
             ],
             seen
         );
-        // A scope that matches nothing still hands the hook its selector, so a malformed one fails.
+        // A scope that matches nothing still hands the hook its node, so a malformed one fails.
         Assert.Empty(
             ExpressionResolution.ResolveExpression(
                 Scoped(new LocatorExpression { Kind = "role", Role = "table" }),
@@ -601,16 +663,11 @@ public sealed class ResolveExpressionTests
             )
         );
         Assert.Empty(seen[^1]);
-        // A frame scope would throw FRAME_NOT_FOUND if it were resolved first.
-        var framed = new LocatorExpression
-        {
-            Kind = "frame",
-            Selector = "iframe",
-            Source = list,
-        };
+        // A role query with a pattern would throw ENGINE_FAILURE if the scope were resolved first.
+        var malformed = Screen.GetByRole("list", new Regex("list")).Query;
         Assert.Equal(
             "UNSUPPORTED_CAPABILITY",
-            Assert.Throws<EngineException>(() => ExpressionResolution.ResolveExpression(Scoped(framed), lists)).Code
+            Assert.Throws<EngineException>(() => ExpressionResolution.ResolveExpression(Scoped(malformed), lists)).Code
         );
     }
 

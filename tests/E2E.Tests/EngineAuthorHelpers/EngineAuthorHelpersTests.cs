@@ -43,13 +43,13 @@ public sealed class EngineAuthorHelpersTests
     public void Answers_a_selector_only_through_the_selector_it_is_given()
     {
         var tree = new[] { new SemanticNode(new NodeRef("a", ""), Role: "button", Name: "A") };
-        var selector = new LocatorExpression { Kind = "selector", Selector = ".primary" };
+        var selector = WebLocators.SelectorNode(".primary");
 
         Assert.Throws<EngineException>(() => ExpressionResolution.ResolveExpression(selector, tree));
         var answered = ExpressionResolution.ResolveExpression(
             selector,
             tree,
-            new ResolveExpressionOptions { Selector = (_, candidates) => candidates }
+            new ResolveExpressionOptions { Custom = (_, candidates, _) => candidates }
         );
         Assert.Equal(["a"], answered.Select(node => node.Ref.Id));
     }

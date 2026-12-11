@@ -559,6 +559,9 @@ internal sealed class AttemptArtifactsOptions
     /// <summary>Called when a screenshot artifact is registered on this sink, while its file is on disk. Upstream's <c>onScreenshot</c>.</summary>
     public Action<SessionScreenshot>? OnScreenshot { get; init; }
 
+    /// <summary>Called when a download artifact is registered on this sink, while its file is on disk. Upstream's <c>onDownload</c>.</summary>
+    public Action<SessionDownload>? OnDownload { get; init; }
+
     /// <summary>Host store every artifact is handed to once complete; null keeps files local only.</summary>
     public IArtifactStore? Store { get; init; }
 
@@ -708,7 +711,24 @@ internal sealed class AttemptArtifacts
                 options.OnScreenshot?.Invoke(new SessionScreenshot(absolute, canonical, stepId));
             }
 
-            owner.Track(owner.RunAsync(index, kind, absolute, reportPath, mediaType, stepId, startedAt, ledger));
+            if (kind == ArtifactKind.Download)
+            {
+                options.OnDownload?.Invoke(new SessionDownload(absolute, canonical, stepId));
+            }
+
+            owner.Track(
+                owner.RunAsync(
+                    index,
+                    kind,
+                    absolute,
+                    reportPath,
+                    mediaType,
+                    stepId,
+                    startedAt,
+                    ledger,
+                    registration?.Redaction
+                )
+            );
             return id;
         }
 
@@ -754,12 +774,20 @@ internal sealed class AttemptArtifacts
         string mediaType,
         string? stepId,
         DateTimeOffset? startedAt,
-        Redactor? ledger
+        Redactor? ledger,
+        ArtifactRedaction? producerRedaction
     )
     {
         var token = _options.CancellationToken;
-        var redaction = ArtifactPaths.RedactionByKind(kind);
-        if (ledger is not null && Secrecy.RedactsDownloads(ledger) && ArtifactPaths.IsTextLike(mediaType))
+        // A producer that scanned the download before writing it hands the sink the label its scan earned; the sink keeps it and
+        // does not read the file again (upstream's `registration.redaction`).
+        var redaction = producerRedaction ?? ArtifactPaths.RedactionByKind(kind);
+        if (
+            producerRedaction is null
+            && ledger is not null
+            && Secrecy.RedactsDownloads(ledger)
+            && ArtifactPaths.IsTextLike(mediaType)
+        )
         {
             redaction = ArtifactPaths.RedactDownload(absolute, ledger);
         }

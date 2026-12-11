@@ -23,6 +23,8 @@ The context of an engine with more than one screen: the web, Electron, and the d
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object) → [Context](/api/E2E/Context/)
 
+**Derived:** [WebContext](/api/E2E/WebContext/)
+
 [View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E/Run/Context.cs)
 
 ## Properties

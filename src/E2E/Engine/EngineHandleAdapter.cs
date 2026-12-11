@@ -147,7 +147,6 @@ public static class EngineHandleAdapter
         {
             Name = engine.Name,
             Version = engine.Version,
-            SpiVersion = EngineManifest.SpiVersion,
             Platform = engine.Platform,
             FullPageScreenshots = engine.FullPageScreenshots ? true : null,
             LaunchArgumentValues = engine.LaunchArgumentValues ? true : null,

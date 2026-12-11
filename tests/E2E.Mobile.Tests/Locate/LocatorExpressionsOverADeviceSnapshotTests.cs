@@ -460,13 +460,11 @@ public sealed class LocatorExpressionsOverADeviceSnapshotTests
     }
 
     [Fact]
-    public void Routes_agent_device_selectors_to_the_selector_matcher_and_rejects_frames()
+    public void Routes_agent_device_selectors_to_the_selector_matcher_and_rejects_other_custom_nodes()
     {
         static LocatorExpression Selector(string selector, LocatorExpression? scope = null) =>
-            new()
+            DeviceLocator.SelectorExpression(selector) with
             {
-                Kind = "selector",
-                Selector = selector,
                 Parent = scope,
             };
 
@@ -493,12 +491,13 @@ public sealed class LocatorExpressionsOverADeviceSnapshotTests
             Names(
                 new LocatorExpression
                 {
-                    Kind = "frame",
-                    Selector = "iframe",
+                    Kind = "custom",
+                    Type = "frame",
+                    CustomValue = "iframe",
                     Source = Role("button"),
                 }
             )
         );
-        Assert.Equal("FRAME_NOT_FOUND", frame.Code);
+        Assert.Equal("UNSUPPORTED_CAPABILITY", frame.Code);
     }
 }

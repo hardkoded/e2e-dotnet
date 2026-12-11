@@ -181,29 +181,25 @@ public sealed class E2ESession : IAsyncDisposable
     }
 
     /// <summary>
-    /// Keeps a download an engine reports (upstream's <c>routeDownloads</c> over the <c>download</c> engine event): copied to the next
-    /// <c>downloads/NNN.ext</c> of the attempt, then attached to the step that waited for it. None is kept before the attempt's scope exists.
+    /// Keeps a download an engine reports (upstream's <c>routeDownloads</c> over the <c>download</c> engine event): the step is
+    /// captured as the event fires, then the file is copied to the next <c>downloads/NNN.ext</c> of the attempt, scanned and
+    /// registered. None is kept before the attempt's scope exists, or holds no artifact sink yet. The scope and its sink are read
+    /// here rather than when the session launched, because both are born after the launch that hands the engine this callback
+    /// (.NET-only: upstream's <c>routeDownloads</c> runs once the session and its sink exist).
     /// </summary>
-    private static async Task KeepEngineDownloadAsync(AttemptScope? scope, string attemptDir, EngineDownload download)
+    private static Task KeepEngineDownloadAsync(AttemptScope? scope, EngineDownload download)
     {
-        if (scope is null)
+        if (scope?.Artifacts?.Sink is not { } sink)
         {
-            return;
+            return Task.CompletedTask;
         }
 
-        var relative = await AttemptDownloads
-            .KeepAsync(
-                attemptDir,
-                new BrowserDownload
-                {
-                    Path = download.Path,
-                    AbsolutePath = download.Path,
-                    SuggestedFilename = download.SuggestedFilename,
-                },
-                CancellationToken.None
-            )
-            .ConfigureAwait(false);
-        scope.AttachArtifact("download", relative);
+        return AttemptDownloads.RouteDownloadAsync(
+            sink,
+            scope.Steps.CaptureAttachment(),
+            () => scope.Redactor,
+            download
+        );
     }
 
     /// <summary>What the app logged this attempt, each line under the step it happened in.</summary>
@@ -535,8 +531,7 @@ public sealed class E2ESession : IAsyncDisposable
                                 AppLog = appLog.Push,
                                 Navigation = appLog.Navigated,
                                 Environment = environment.Push,
-                                Download = download =>
-                                    KeepEngineDownloadAsync(Volatile.Read(ref hearing[0]), attemptDir, download),
+                                Download = download => KeepEngineDownloadAsync(Volatile.Read(ref hearing[0]), download),
                                 Screen = screens.Push,
                                 Ledger = ledger,
                             },
@@ -603,6 +598,7 @@ public sealed class E2ESession : IAsyncDisposable
                 OnProgress = events is null ? options.OnProgress : events.Progress(options.OnProgress),
                 Mirror = options.Mirror,
                 OnScreenshot = options.OnScreenshot,
+                OnDownload = options.OnDownload,
                 ArtifactStore = options.ArtifactStore,
                 Target = target,
                 Screens = screens,
@@ -858,7 +854,6 @@ public sealed class E2ESession : IAsyncDisposable
             app.LifecycleBudget = browser.LifecycleBudget;
             browser.Failed = scope.Implicate;
             browser.Attach = scope.AttachArtifact;
-            browser.ArtifactsDir = attemptDir;
             browser.Context = fixtureContext;
             screen.Steps = scope.Steps;
             screen.Capabilities = options.EngineCapabilities;
@@ -2717,6 +2712,9 @@ public sealed class E2ESessionOptions
 
     /// <summary>Called when a screenshot artifact is registered in this session, while its file is on disk. Upstream's <c>onScreenshot</c> of <c>StandaloneSessionOptions</c>.</summary>
     internal Action<SessionScreenshot>? OnScreenshot { get; init; }
+
+    /// <summary>Called when a download artifact is registered in this session, while its file is on disk. Upstream's <c>onDownload</c> of <c>StandaloneSessionOptions</c>.</summary>
+    internal Action<SessionDownload>? OnDownload { get; init; }
 
     /// <summary>The video this session records, in place of what the target's mode says. Upstream's <c>video</c> of <c>StandaloneSessionOptions</c>.</summary>
     internal VideoRecording? VideoRecording { get; init; }

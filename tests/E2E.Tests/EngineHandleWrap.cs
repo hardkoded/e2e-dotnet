@@ -18,7 +18,6 @@ internal static class EngineHandleWrap
         {
             Name = inner.Name,
             Version = inner.Version,
-            SpiVersion = inner.SpiVersion,
             Platform = inner.Platform,
             Workers = inner.Workers,
             Observe = inner.Observe,

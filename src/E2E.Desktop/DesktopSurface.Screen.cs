@@ -517,14 +517,19 @@ internal sealed partial class DesktopSurface
                 }
 
                 break;
-            case "index" or "frame":
+            case "index":
                 QueryKinds(expression.Source!, kinds);
                 break;
             case "union":
                 QueryKinds(expression.Left!, kinds);
                 QueryKinds(expression.Right!, kinds);
                 break;
-            case "selector":
+            case "custom":
+                if (expression.Source is { } wrapped)
+                {
+                    QueryKinds(wrapped, kinds);
+                }
+
                 if (expression.Parent is { } selectorScope)
                 {
                     QueryKinds(selectorScope, kinds);

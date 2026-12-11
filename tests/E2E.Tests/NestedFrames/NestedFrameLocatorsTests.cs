@@ -140,12 +140,7 @@ public sealed class NestedFrameLocatorsTests
         await page.SetContentAsync($"<iframe srcdoc=\"{Attribute(outer)}\"></iframe>");
         await page.FrameLocator("iframe").FrameLocator("iframe").GetByRole(AriaRole.Button).WaitForAsync();
 
-        var inFrame = new LocatorExpression
-        {
-            Kind = "frame",
-            Selector = "iframe",
-            Source = new LocatorExpression { Kind = "role", Role = "button" },
-        };
+        var inFrame = WebLocators.FrameNode("iframe", new LocatorExpression { Kind = "role", Role = "button" });
         var nodes = await session.LocateAsync(inFrame, TimeSpan.FromSeconds(10), CancellationToken.None);
 
         Assert.Equal(["Hello iframe"], nodes.Select(node => node.Name));
@@ -170,12 +165,7 @@ public sealed class NestedFrameLocatorsTests
             CancellationToken.None
         );
         var inFrame = await session.LocateAsync(
-            new LocatorExpression
-            {
-                Kind = "frame",
-                Selector = "iframe",
-                Source = new LocatorExpression { Kind = "text", Value = "Greeting" },
-            },
+            WebLocators.FrameNode("iframe", new LocatorExpression { Kind = "text", Value = "Greeting" }),
             TimeSpan.FromSeconds(10),
             CancellationToken.None
         );
@@ -259,12 +249,7 @@ public sealed class NestedFrameLocatorsTests
     {
         for (var i = selectors.Count - 1; i >= 0; i--)
         {
-            source = new LocatorExpression
-            {
-                Kind = "frame",
-                Selector = selectors[i],
-                Source = source,
-            };
+            source = WebLocators.FrameNode(selectors[i], source);
         }
 
         return source;

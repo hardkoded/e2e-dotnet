@@ -23,7 +23,7 @@ internal static class FixtureArguments
             throw new InvalidOperationException($"{api} reads the attempt's screen: it has no harness here.");
         }
 
-        return context.Locator(new LocatorExpression { Kind = "selector", Selector = selector });
+        return context.Locator(Locate.SelectorExpression(selector));
     }
 
     /// <summary>Whether a value is a secret handle or holds one in a list or a dictionary, at any depth. Upstream's <c>holdsSecret</c>.</summary>

@@ -1,0 +1,342 @@
+// Copyright 2026 TesterArmy.
+// Modified by Dario Kondratiuk.
+// SPDX-License-Identifier: Apache-2.0
+
+using E2E.Reports;
+
+namespace E2E.Engine;
+
+/// <summary>Handed to every <c>dispose</c> of the contract (upstream's <c>EngineDisposeOptions</c>, <c>engine/index.ts</c>).</summary>
+public sealed record EngineDisposeOptions
+{
+    /// <summary>Aborts on cleanup timeout or a second Ctrl+C. Upstream's <c>signal</c>.</summary>
+    public CancellationToken Signal { get; init; }
+
+    /// <summary>
+    /// The cleanup budget left when the dispose starts: when <see cref="Signal"/> aborts at the latest, short of a second Ctrl+C. Core always
+    /// gives it; a caller with no budget of its own may leave it out. Upstream's <c>timeoutMs</c>.
+    /// </summary>
+    public TimeSpan? Timeout { get; init; }
+
+    /// <summary>
+    /// Given when a worker is recycled for a replacement that takes over the same worker data (a leased cloud device). While it is live, close
+    /// local connections and keep what the replacement resumes; missing or canceled, clean up for good. It cancels when the permission is revoked,
+    /// so watch it until the dispose settles. It never cancels the cleanup itself, which <see cref="Signal"/> bounds. Upstream's <c>reuseSignal</c>.
+    /// </summary>
+    public CancellationToken? ReuseSignal { get; init; }
+}
+
+/// <summary>What <see cref="EngineActions"/> says <see cref="EngineSessionHandle.Perform"/> honors (upstream's <c>EngineActions</c>).</summary>
+public sealed record EngineActions
+{
+    /// <summary>The action kinds <see cref="EngineSessionHandle.Perform"/> honors. Core offers the agent and <c>screen</c> exactly these.</summary>
+    public required IReadOnlyList<string> Kinds { get; init; }
+
+    /// <summary>The tap kinds (<c>tap</c>, <c>doubleTap</c>, <c>multiTap</c>, <c>secondaryTap</c>) honor modifiers.</summary>
+    public bool? Modifiers { get; init; }
+}
+
+/// <summary>What <see cref="EngineSessionHandle.PerformAt"/> honors (upstream's <c>EnginePointerActions</c>).</summary>
+public sealed record EnginePointerActions
+{
+    /// <summary>The pointer action kinds <see cref="EngineSessionHandle.PerformAt"/> honors.</summary>
+    public required IReadOnlyList<string> Kinds { get; init; }
+}
+
+/// <summary>Upstream's <c>EngineNavigateOptions</c>: the URL as the test or the agent wrote it.</summary>
+public sealed record EngineNavigateOptions(string Url);
+
+/// <summary>Upstream's <c>EngineTypeOptions</c>.</summary>
+public sealed record EngineTypeOptions(string Text)
+{
+    /// <summary>Clears the field first.</summary>
+    public bool Replace { get; init; }
+}
+
+/// <summary>Upstream's <c>EnginePressOptions</c>.</summary>
+public sealed record EnginePressOptions(string Key)
+{
+    /// <summary>Modifiers held for the key.</summary>
+    public IReadOnlyList<KeyModifier>? Modifiers { get; init; }
+}
+
+/// <summary>Upstream's <c>EngineScreenTarget</c>: names one screen.</summary>
+public sealed record EngineScreenTarget(string Id);
+
+/// <summary>Upstream's <c>EngineKeyboard</c>. Requires <see cref="EngineSessionHandle.Observe"/>: input to whatever holds focus.</summary>
+public sealed record EngineKeyboard
+{
+    /// <summary>Types into the focused field through the platform's keyboard path. <c>NOT_ACTIONABLE</c> when nothing that accepts text has focus. Required.</summary>
+    public Func<EngineTypeOptions, EngineCall, Task>? Type { get; init; }
+
+    /// <summary>Sends one key, with optional held modifiers, to whatever holds focus. Required.</summary>
+    public Func<EnginePressOptions, EngineCall, Task>? Press { get; init; }
+
+    /// <summary>Hides an on-screen keyboard. Platforms without one leave it out.</summary>
+    public Func<EngineCall, Task>? Dismiss { get; init; }
+}
+
+/// <summary>
+/// Upstream's <c>EngineScreens</c>. Requires <see cref="EngineSessionHandle.Observe"/>: the screens of a handle, each addressable. An engine that
+/// declares it honors <see cref="EngineCall.ScreenId"/> on every call that reads or acts on a screen.
+/// </summary>
+public sealed record EngineScreens
+{
+    /// <summary>The open screens, in the order they opened. Required.</summary>
+    public Func<EngineCall, Task<IReadOnlyList<EngineScreen>>>? List { get; init; }
+
+    /// <summary>Makes a screen the focused one and brings it to the front. Required. Upstream's <c>focus</c>.</summary>
+    public Func<EngineScreenTarget, EngineCall, Task>? Focus { get; init; }
+
+    /// <summary>Closes a screen; the engine focuses another when it was focused. Required.</summary>
+    public Func<EngineScreenTarget, EngineCall, Task>? Close { get; init; }
+
+    /// <summary>Opens a blank screen, neither focused nor first. Absent where only the app opens screens.</summary>
+    public Func<EngineCall, Task<EngineScreen>>? Open { get; init; }
+}
+
+/// <summary>
+/// Upstream's <c>EngineStorage</c>: persisted app or browser storage. It is a credential: the harness encrypts it at rest and never logs, reports, or
+/// sends it to a model. An engine must not persist, cache, or log it, or echo it in an error.
+/// </summary>
+public sealed record EngineStorage
+{
+    /// <summary>Reads the handle's persisted storage. Required.</summary>
+    public Func<EngineCall, Task<EngineStorageData>>? Get { get; init; }
+
+    /// <summary>Replaces the handle's whole persisted storage with what <see cref="Get"/> returned. Never a merge. Required.</summary>
+    public Func<EngineStorageData, EngineCall, Task>? Set { get; init; }
+}
+
+/// <summary>Upstream's <c>EngineArtifacts</c>: screenshots and videos.</summary>
+public sealed record EngineArtifacts
+{
+    /// <summary>A PNG screenshot with secure fields masked at the source. Required. The bytes stand for upstream's <c>Blob</c>.</summary>
+    public Func<EngineScreenshotOptions?, EngineCall, Task<byte[]>>? Screenshot { get; init; }
+
+    /// <summary>Starts recording the surface. Declared with <see cref="StopVideo"/>.</summary>
+    public Func<EngineCall, Task>? StartVideo { get; init; }
+
+    /// <summary>Stops recording and returns every segment written, in order. Declared with <see cref="StartVideo"/>.</summary>
+    public Func<EngineCall, Task<IReadOnlyList<VideoSegment>>>? StopVideo { get; init; }
+}
+
+/// <summary>
+/// One isolated handle <see cref="EngineWorker.Open"/> returns, and every operation on it (upstream's <c>EngineSessionHandle</c>,
+/// <c>engine/index.ts</c>). What it declares is what the target can do while it is open: a member it leaves out fails with
+/// <c>UNSUPPORTED_CAPABILITY</c> when a test reaches for it. Every operation takes its <see cref="EngineCall"/> last. .NET-only shape: an
+/// optional TypeScript method is a nullable delegate property, so a handle that declares half a capability is representable and
+/// <see cref="EngineResults.HandleShapeProblem"/> reports it.
+/// </summary>
+public sealed record EngineSessionHandle
+{
+    /// <summary>One fresh semantic snapshot of the surface.</summary>
+    public Func<ObserveOptions?, EngineCall, Task<EngineSnapshot>>? Observe { get; init; }
+
+    /// <summary>
+    /// Requires <see cref="Observe"/>. Resolves one expression to the nodes it currently matches, once, immediately: the harness owns polling,
+    /// strictness, and staleness.
+    /// </summary>
+    public Func<LocatorExpression, EngineCall, Task<IReadOnlyList<SemanticNode>>>? Locate { get; init; }
+
+    /// <summary>
+    /// Requires <see cref="Observe"/>. One action on a ref this engine minted, with the platform's actionability checks. Throw a retryable
+    /// <c>NODE_STALE</c> when the ref no longer binds and <c>ACTION_MAY_HAVE_COMMITTED</c> when input may have reached the app. Declared with <see cref="Actions"/>.
+    /// </summary>
+    public Func<NodeRef, LocatorAction, EngineCall, Task>? Perform { get; init; }
+
+    /// <summary>What <see cref="Perform"/> honors. Required with it.</summary>
+    public EngineActions? Actions { get; init; }
+
+    /// <summary>Requires <see cref="Observe"/>. One pointer action at a viewport point, with no node behind it. Declared with <see cref="PointerActions"/>.</summary>
+    public Func<Point, PointerAction, EngineCall, Task>? PerformAt { get; init; }
+
+    /// <summary>What <see cref="PerformAt"/> honors. Required with it.</summary>
+    public EnginePointerActions? PointerActions { get; init; }
+
+    /// <summary>Requires <see cref="Observe"/>. Reads only requested, allow-listed rendered properties of a node this engine minted, without changing app state.</summary>
+    public Func<
+        NodeRef,
+        IReadOnlyList<string>,
+        EngineCall,
+        Task<IReadOnlyDictionary<string, string>>
+    >? ReadStyle { get; init; }
+
+    /// <summary>Requires <see cref="Locate"/>. How much of a node <see cref="Locate"/> returned is inside the viewport, without scrolling.</summary>
+    public Func<NodeRef, EngineCall, Task<ViewportIntersection>>? MeasureViewportIntersection { get; init; }
+
+    /// <summary>
+    /// Facts about what the handle runs on, for the trace page: <c>{ browser: 'chromium 141' }</c>. Read once the handle opens and again as each
+    /// attempt settles; each read has 5 seconds.
+    /// </summary>
+    public Func<EngineCall, Task<IReadOnlyDictionary<string, string>>>? Info { get; init; }
+
+    /// <summary>Opens a URL as the test or the agent wrote it. A path with nothing to resolve against is <c>APP_URL_REQUIRED</c>, a refused scheme <c>POLICY_DENIED</c>.</summary>
+    public Func<EngineNavigateOptions, EngineCall, Task>? Navigate { get; init; }
+
+    /// <summary>Navigates back once in the surface's history.</summary>
+    public Func<EngineCall, Task>? Back { get; init; }
+
+    /// <summary>Sets the viewport in CSS pixels, for this screen and every one opened after it.</summary>
+    public Func<ViewportSize, EngineCall, Task>? Resize { get; init; }
+
+    /// <summary>Recreates the app's execution, keeping persisted storage.</summary>
+    public Func<EngineCall, Task>? Restart { get; init; }
+
+    /// <summary>Clears persisted storage and recreates the app's execution, as <see cref="Restart"/> does.</summary>
+    public Func<EngineCall, Task>? Reset { get; init; }
+
+    /// <summary>Waits for in-flight background handlers before the harness captures failure evidence and fixes the verdict.</summary>
+    public Func<EngineCall, Task>? Flush { get; init; }
+
+    /// <summary>Requires <see cref="Observe"/>. Input to whatever holds focus.</summary>
+    public EngineKeyboard? Keyboard { get; init; }
+
+    /// <summary>Requires <see cref="Observe"/>. The handle's tabs or windows, each addressable.</summary>
+    public EngineScreens? Screens { get; init; }
+
+    /// <summary>Reads and replaces persisted app or browser storage.</summary>
+    public EngineStorage? Storage { get; init; }
+
+    /// <summary>Screenshots and videos.</summary>
+    public EngineArtifacts? Artifacts { get; init; }
+
+    /// <summary>
+    /// Platform-specific test APIs (<c>Context</c>, <c>Metadata</c>, <c>Screen</c>, <c>Aliases</c>) and agent tools (<c>AgentTools</c>), built
+    /// over this handle for an attempt's fixtures. Core may call it more than once, within an attempt and across the attempts a reused handle
+    /// serves, so it keeps no state of its own: state that must outlive one call lives on the handle. The <see cref="EngineStepFactory"/> is bound
+    /// to that call's step recorder and budgets. The <see cref="Screen"/> is the focused screen, whichever it is when a call runs, as the
+    /// context's members act on: build a locator over it with <see cref="EngineExtend.CustomLocator"/>.
+    /// </summary>
+    public Func<EngineStepFactory, Screen, EngineExtension>? Extend { get; init; }
+
+    /// <summary>Releases what the handle holds. Required: a handle without it can never be closed. Upstream's <c>dispose</c>.</summary>
+    public Func<EngineDisposeOptions, Task>? Dispose { get; init; }
+}
+
+/// <summary>Handed to <see cref="EngineWorker.Open"/> (upstream's <c>EngineOpenOptions</c>).</summary>
+public sealed record EngineOpenOptions
+{
+    /// <summary>The id of the attempt the handle serves. Name what the handle leases or records outside the machine by it.</summary>
+    public string? AttemptId { get; init; }
+
+    /// <summary>Resolved HTTP Basic credentials for the app's origin, when the target's app declares <c>basicAuth</c>.</summary>
+    public EngineBasicAuth? BasicAuth { get; init; }
+
+    /// <summary>The handle keeps a trace: the engine may emit <c>snapshot</c> events.</summary>
+    public bool Traced { get; init; }
+
+    /// <summary>Aborts with the attempt, and when <see cref="EngineWorker.Open"/> exceeds the launch timeout. Upstream's <c>signal</c>.</summary>
+    public CancellationToken Signal { get; init; }
+}
+
+/// <summary>One worker or host scope, as <see cref="Engine{TWorkerData}.Start"/> returns it (upstream's <c>EngineWorker</c>).</summary>
+public sealed record EngineWorker
+{
+    /// <summary>
+    /// Opens one isolated client handle (a browser context, an app instance) with cookies, storage, and app data of its own, running beside any other
+    /// this worker has open. Core opens one per attempt and one per <c>context.create()</c>, and disposes each when its context ends. Throw
+    /// <c>UNSUPPORTED_CAPABILITY</c> when there is no room for another.
+    /// </summary>
+    public required Func<EngineOpenOptions, Task<EngineSessionHandle>> Open { get; init; }
+
+    /// <summary>Releases what the worker holds, when the worker or host ends.</summary>
+    public required Func<EngineDisposeOptions, Task> Dispose { get; init; }
+}
+
+/// <summary>Handed to <see cref="Engine{TWorkerData}.Prepare"/>, once per run and target in the orchestrator process (upstream's <c>EnginePrepareOptions</c>).</summary>
+public sealed record EnginePrepareOptions
+{
+    /// <summary>Opaque run id, for a cloud provider's build names and sweep ledgers.</summary>
+    public required string RunId { get; init; }
+
+    /// <summary>The target being prepared.</summary>
+    public required string TargetName { get; init; }
+
+    /// <summary>The app the target declares, as upstream's <c>EnginePrepareOptions.app</c>.</summary>
+    public EngineAppInfo? App { get; init; }
+
+    /// <summary>Directory relative paths in options resolve against.</summary>
+    public string? ProjectRoot { get; init; }
+
+    /// <summary>The run asked for a visible surface (<c>--headed</c>).</summary>
+    public bool Headed { get; init; }
+
+    /// <summary>The most workers the run starts for this target. Provision for at most these.</summary>
+    public required int MaxWorkers { get; init; }
+
+    /// <summary>Aborts on interrupt only: provisioning has no budget.</summary>
+    public CancellationToken Signal { get; init; }
+
+    /// <summary>One <c>notice</c>: a line of progress, streamed to the reporter.</summary>
+    public required Action<string> OnNotice { get; init; }
+}
+
+/// <summary>What <see cref="Engine{TWorkerData}.Prepare"/> provisioned (upstream's <c>EnginePrepareResult</c>).</summary>
+/// <typeparam name="TWorkerData">Upstream's <c>WorkerData</c>.</typeparam>
+public sealed record EnginePrepareResult<TWorkerData>
+{
+    /// <summary>
+    /// One entry per worker this engine can serve this run, at most <see cref="EnginePrepareOptions.MaxWorkers"/>: the device that worker drives,
+    /// the cloud browser it leased. Core hands worker <c>n</c> entry <c>n</c> as <see cref="EngineStartOptions{TWorkerData}.Worker"/>. Null when the
+    /// engine is unbounded and has nothing to hand over.
+    /// </summary>
+    public IReadOnlyList<TWorkerData>? Workers { get; init; }
+
+    /// <summary>Called after the last worker is gone, on every exit path.</summary>
+    public Func<EngineDisposeOptions, Task>? Dispose { get; init; }
+}
+
+/// <summary>Handed to <see cref="Engine{TWorkerData}.Start"/>, once per worker or host (upstream's <c>EngineStartOptions</c>).</summary>
+/// <typeparam name="TWorkerData">Upstream's <c>WorkerData</c>.</typeparam>
+public sealed record EngineStartOptions<TWorkerData>
+{
+    /// <summary>The app the target declares, as upstream's <c>EngineStartOptions.app</c>: what an engine shared by two targets reads its target's build from.</summary>
+    public EngineAppInfo? App { get; init; }
+
+    /// <summary>Directory relative paths in options resolve against.</summary>
+    public string? ProjectRoot { get; init; }
+
+    /// <summary>This worker's entry of <see cref="EnginePrepareResult{TWorkerData}.Workers"/>; a replacement worker gets the same one. Default when <c>Prepare</c> returned none.</summary>
+    public TWorkerData? Worker { get; init; }
+
+    /// <summary>The run asked for a visible surface (<c>--headed</c>).</summary>
+    public bool Headed { get; init; }
+
+    /// <summary>Aborts on interrupt and when the start exceeds the launch timeout.</summary>
+    public CancellationToken Signal { get; init; }
+
+    /// <summary>One <c>notice</c>: a line of progress, streamed to the reporter. Keep secrets out of it.</summary>
+    public required Action<string> OnNotice { get; init; }
+}
+
+/// <summary>
+/// The body of one target under contract v2 (upstream's <c>Engine</c>, <c>engine/index.ts</c>): static facts, run setup, and an optional
+/// <see cref="Start"/>. What a target can do is graded from the handle <see cref="EngineWorker.Open"/> returns. <c>Validate</c> and <c>Doctor</c>
+/// arrive with their own ports (#3281).
+/// </summary>
+/// <typeparam name="TWorkerData">Upstream's <c>WorkerData</c>.</typeparam>
+public sealed record Engine<TWorkerData>
+{
+    /// <summary>Engine name, for diagnostics.</summary>
+    public required string Name { get; init; }
+
+    /// <summary>Implementation version, recorded as provenance and part of the trace cache identity.</summary>
+    public required string Version { get; init; }
+
+    /// <summary>Platform label this engine drives (<c>web</c>, <c>ios</c>, <c>android</c>, or a label of the engine's own).</summary>
+    public required string Platform { get; init; }
+
+    /// <summary>
+    /// Gets ready before any worker starts: download a browser, build a device pool, lease cloud resources. Outside every budget and the run's clock.
+    /// A <c>Prepare</c> that throws part-way cleans up its own partial leases before it rethrows.
+    /// </summary>
+    public Func<EnginePrepareOptions, Task<EnginePrepareResult<TWorkerData>>>? Prepare { get; init; }
+
+    /// <summary>
+    /// Starts one worker or host scope. Core calls it once per worker (or <c>launch()</c> host, MCP session), opens isolated handles through
+    /// <see cref="EngineWorker.Open"/>, and calls <see cref="EngineWorker.Dispose"/> when the worker or host ends. Left out, every handle declares
+    /// nothing beside <c>Dispose</c>: an engine for tests that drive no UI (<see cref="EngineManifest.StartEmpty"/>).
+    /// </summary>
+    public Func<EngineStartOptions<TWorkerData>, Task<EngineWorker>>? Start { get; init; }
+}

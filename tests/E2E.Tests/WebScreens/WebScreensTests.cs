@@ -119,7 +119,7 @@ public sealed class WebScreensTests : IAsyncLifetime
         return Task.CompletedTask;
     }
 
-    private static LocatorExpression Selector(string selector) => new() { Kind = "selector", Selector = selector };
+    private static LocatorExpression Selector(string selector) => WebLocators.SelectorNode(selector);
 
     /// <summary>A call on the tab shown, or on the screen <paramref name="screen"/> names.</summary>
     private static OperationContext At(string? screen = null, TimeSpan? timeout = null) =>

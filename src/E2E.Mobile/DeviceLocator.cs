@@ -14,6 +14,18 @@ namespace E2E.Mobile;
 /// </summary>
 internal static partial class DeviceLocator
 {
+    /// <summary>The <c>custom</c> node type of an agent-device selector, what <c>device.locator()</c> makes.</summary>
+    internal const string SelectorType = "selector";
+
+    /// <summary>An agent-device selector as a locator expression node.</summary>
+    internal static LocatorExpression SelectorExpression(string selector) =>
+        new()
+        {
+            Kind = "custom",
+            Type = SelectorType,
+            CustomValue = selector,
+        };
+
     /// <summary>Resolves one expression to the nodes it currently matches; <paramref name="platform"/> is the one agent-device selectors match for.</summary>
     public static List<ProjectedNode> ResolveExpression(
         LocatorExpression expression,
@@ -34,10 +46,19 @@ internal static partial class DeviceLocator
                 return Filter(expression, index, platform);
             case "index":
                 return Pick(expression, index, platform);
-            case "selector":
+            case "custom":
             {
+                if (expression.Type != SelectorType || expression.CustomValue?.AsString() is not { } selector)
+                {
+                    throw new EngineException(
+                        "UNSUPPORTED_CAPABILITY",
+                        $"a device() target resolves no custom locator of type {System.Text.Json.JsonSerializer.Serialize(expression.Type)}",
+                        retryable: false
+                    );
+                }
+
                 // The selector parses even when the scope matches nothing.
-                var matcher = AgentDeviceSelector.Compile(expression.Selector!, platform);
+                var matcher = AgentDeviceSelector.Compile(selector, platform);
                 return
                 [
                     .. matcher(
@@ -47,12 +68,6 @@ internal static partial class DeviceLocator
                     ),
                 ];
             }
-            case "frame":
-                throw new EngineException(
-                    EngineErrorCodes.FrameNotFound,
-                    "a device surface has no nested documents to scope a query into",
-                    retryable: false
-                );
             default:
                 return Query(expression, index, platform);
         }

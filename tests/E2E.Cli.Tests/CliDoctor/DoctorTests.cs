@@ -28,7 +28,6 @@ public sealed class DoctorTests : IDisposable
             {
                 Name = "slow",
                 Version = "1.0.0",
-                SpiVersion = 1,
                 Platform = "web",
                 Observe = (_, _) =>
                     Task.FromResult(

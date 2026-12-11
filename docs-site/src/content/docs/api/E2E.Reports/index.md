@@ -108,7 +108,6 @@ Public types in the `E2E.Reports` namespace.
 | --- | --- |
 | [AppLogLevel](/api/E2E.Reports/AppLogLevel/) | How serious an app log line is. |
 | [AppLogSource](/api/E2E.Reports/AppLogSource/) | Where an app log line came from. |
-| [ArtifactCapability](/api/E2E.Reports/ArtifactCapability/) | What an engine can capture. |
 | [ArtifactKind](/api/E2E.Reports/ArtifactKind/) | What kind of file an artifact is. |
 | [ArtifactProducerKind](/api/E2E.Reports/ArtifactProducerKind/) | Whether a step or the attempt made an artifact. |
 | [ArtifactRedaction](/api/E2E.Reports/ArtifactRedaction/) | Whether every secret was proven out of an artifact. |

@@ -4,6 +4,7 @@
 
 using System.Globalization;
 using System.Runtime.CompilerServices;
+using System.Text.Json.Nodes;
 using E2E.Engine;
 using E2E.Internal;
 
@@ -130,7 +131,8 @@ public class Screen
     /// <summary>Whether this screen is a scope of part of the screen, such as a frame (upstream's <c>scoped</c>).</summary>
     internal bool IsScoped => _wrap is not null;
 
-    private LocatorExpression Scoped(LocatorExpression expression) => _wrap is null ? expression : _wrap(expression);
+    /// <summary>Passes a query expression through the screen's wrap, as each of its own queries is. Upstream's <c>build</c> of the screen's internals.</summary>
+    internal LocatorExpression Scoped(LocatorExpression expression) => _wrap is null ? expression : _wrap(expression);
 
     internal TimeSpan ActionTimeout => Engine.ActionTimeout;
 
@@ -2053,12 +2055,40 @@ public sealed class LocatorWaitForOptions
 }
 
 /// <summary>
+/// The payload of a <c>custom</c> locator node (upstream's <c>CustomLocatorExpression.value</c>, a <c>JsonValue</c>): JSON that core never reads.
+/// .NET-only wrapper: a <see cref="JsonNode"/> compares by reference, and a <see cref="LocatorExpression"/> compares by value, so this compares
+/// the JSON it holds.
+/// </summary>
+public sealed class CustomLocatorValue : IEquatable<CustomLocatorValue>
+{
+    public CustomLocatorValue(JsonNode? json)
+    {
+        Json = json;
+    }
+
+    /// <summary>The JSON, or null for JSON <c>null</c>.</summary>
+    public JsonNode? Json { get; }
+
+    public static implicit operator CustomLocatorValue(string value) => new(JsonValue.Create(value));
+
+    /// <summary>The value when it is a JSON string, else null.</summary>
+    public string? AsString() => Json is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
+
+    public bool Equals(CustomLocatorValue? other) => other is not null && JsonNode.DeepEquals(Json, other.Json);
+
+    public override bool Equals(object? obj) => obj is CustomLocatorValue other && Equals(other);
+
+    public override int GetHashCode() => Json?.ToJsonString().GetHashCode(StringComparison.Ordinal) ?? 0;
+}
+
+/// <summary>
 /// A locator expression. Query kinds (<c>role</c>, <c>text</c>, <c>label</c>,
 /// <c>testid</c>, <c>placeholder</c>, <c>displayValue</c>) search the
 /// descendants of <see cref="Parent"/> when it is set. <c>filter</c> and
 /// <c>index</c> narrow <see cref="Source"/>. <c>union</c> matches either
-/// <see cref="Left"/> or <see cref="Right"/>, each node once, in document order. <c>selector</c> is a CSS or XPath selector in the
-/// engine's own language, and <c>frame</c> scopes <see cref="Source"/> into the iframe <see cref="Selector"/> names.
+/// <see cref="Left"/> or <see cref="Right"/>, each node once, in document order. <c>custom</c> is the open node an engine defines for what
+/// the shared vocabulary has no word for: a platform selector, a query inside a nested document or a WebView. Core passes it to the
+/// engine untouched and walks its <see cref="Source"/> and <see cref="Parent"/> (upstream's <c>scope</c>) for descriptions and absence checks.
 /// </summary>
 public sealed record LocatorExpression
 {
@@ -2121,11 +2151,11 @@ public sealed record LocatorExpression
 
     public LocatorExpression? Right { get; init; }
 
-    /// <summary>
-    /// The expression of a <c>selector</c> query, in the engine's own selector language (a device engine's, or the web engine's CSS and
-    /// XPath), or the selector of the iframe a <c>frame</c> expression scopes <see cref="Source"/> into.
-    /// </summary>
-    public string? Selector { get; init; }
+    /// <summary>The engine's name for a <c>custom</c> node's kind, such as <c>selector</c> or <c>frame</c>. Upstream's <c>CustomLocatorExpression.type</c>.</summary>
+    public string? Type { get; init; }
+
+    /// <summary>A <c>custom</c> node's payload, as JSON. Core never reads it. Upstream's <c>CustomLocatorExpression.value</c>.</summary>
+    public CustomLocatorValue? CustomValue { get; init; }
 
     /// <summary>
     /// Asks an engine that resolves over its tree to match hidden nodes too, which a role query otherwise skips. .NET-only: upstream's
@@ -2197,10 +2227,8 @@ public sealed record LocatorExpression
                 return new ErrorDetails { Role = Role, Name = PatternText(Value) };
             case "testid":
                 return new ErrorDetails { TestId = Value?.Pattern is null ? Value?.Text : null };
-            case "frame":
-                return Source!.ExpressionHints();
-            case "selector":
-                return new ErrorDetails();
+            case "custom":
+                return Source is null ? new ErrorDetails() : Source.ExpressionHints();
             default:
                 return new ErrorDetails { Name = PatternText(Value) };
         }
@@ -2208,7 +2236,7 @@ public sealed record LocatorExpression
 
     /// <summary>
     /// The prefixes of a filtered locator's chain, innermost first: the base and every <c>filter</c> or <c>index</c> step applied over it
-    /// (upstream's <c>filterSpine</c>). Empty when the chain has no filter step, since a plain query, selector, or frame has no step a
+    /// (upstream's <c>filterSpine</c>). Empty when the chain has no filter step, since a plain query or a custom node has no step a
     /// candidate count can explain. A union at the base counts once like any other base; the walk stops there and never descends into its
     /// two sides.
     /// </summary>
@@ -2264,8 +2292,8 @@ public sealed record LocatorExpression
 
                 return Source!.Describe() + ".filter(" + string.Join(", ", parts) + ")";
             }
-            case "frame":
-                return "frameLocator(" + Quoted(Selector) + ") >> " + Source!.Describe();
+            case "custom":
+                return DescribeCustom();
             case "index":
                 return Source!.Describe()
                     + (
@@ -2292,21 +2320,85 @@ public sealed record LocatorExpression
             "testid" => "getByTestId(" + Value + exact + visible + ")",
             "placeholder" => "getByPlaceholder(" + Value + exact + visible + ")",
             "displayValue" => "getByDisplayValue(" + Value + exact + visible + ")",
-            "selector" => "locator(" + Quoted(Selector) + ")",
             _ => Kind,
         };
-        if (Kind == "selector")
-        {
-            return Parent is null ? core : Parent.Describe() + " >> " + core;
-        }
-
         return Parent is null ? core : Parent.Describe() + "." + core;
     }
 
-    private static string Quoted(string? selector) =>
-        "\""
-        + selector?.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal)
-        + "\"";
+    /// <summary>Characters of a custom node's JSON value a description shows.</summary>
+    private const int MaxCustomValueChars = 200;
+
+    private string DescribeCustom()
+    {
+        var scope = Parent is null ? "" : Parent.Describe() + " >> ";
+        var source = Source is null ? "" : Source.Describe();
+        // Each string redacted before JSON escapes it, then the whole, then cut: a secret cut first would no longer match, and its head would show.
+        var value = TextRules.Bound(ErrorRedaction.Redact(CustomValueJson(CustomValue?.Json)), MaxCustomValueChars);
+        var tail = source == "" ? "" : " >> " + source;
+        // The two a browser engine builds read as the calls that made them.
+        if (Type == "selector" && CustomValue?.AsString() is not null)
+        {
+            return scope + "locator(" + value + ")" + tail;
+        }
+
+        if (Type == "frame" && CustomValue?.AsString() is not null && source != "")
+        {
+            return scope + "frameLocator(" + value + ") >> " + source;
+        }
+
+        return scope + "custom(" + System.Text.Json.JsonSerializer.Serialize(Type) + ", " + value + ")" + tail;
+    }
+
+    /// <summary>How deep a custom value is shown before the rest reads as a marker. Upstream's <c>MAX_CUSTOM_VALUE_DEPTH</c>.</summary>
+    private const int MaxCustomValueDepth = 32;
+
+    /// <summary>A custom value as JSON for a diagnostic, which never throws: a value JSON cannot hold reads as a marker.</summary>
+    private static string CustomValueJson(JsonNode? value)
+    {
+        try
+        {
+            return RedactStrings(value, 0)?.ToJsonString() ?? "null";
+        }
+        catch (Exception ex)
+            when (ex
+                    is InvalidOperationException
+                        or ArgumentException
+                        or NotSupportedException
+                        or System.Text.Json.JsonException
+            )
+        {
+            return "\"[Unserializable]\"";
+        }
+    }
+
+    /// <summary>
+    /// A copy of <paramref name="value"/> with every string, keys included, passed through the diagnostic redactor. What is nested past
+    /// <see cref="MaxCustomValueDepth"/> becomes a marker. Upstream's <c>redactStrings</c>.
+    /// </summary>
+    private static JsonNode? RedactStrings(JsonNode? value, int depth)
+    {
+        switch (value)
+        {
+            case null:
+                return null;
+            case JsonValue scalar when scalar.TryGetValue<string>(out var text):
+                return JsonValue.Create(ErrorRedaction.Redact(text));
+            case JsonObject or JsonArray when depth >= MaxCustomValueDepth:
+                return JsonValue.Create("[Nested]");
+            case JsonObject obj:
+                var copy = new JsonObject();
+                foreach (var property in obj)
+                {
+                    copy[ErrorRedaction.Redact(property.Key)] = RedactStrings(property.Value, depth + 1);
+                }
+
+                return copy;
+            case JsonArray array:
+                return new JsonArray(array.Select(item => RedactStrings(item, depth + 1)).ToArray());
+            default:
+                return value.DeepClone();
+        }
+    }
 
     private string RoleOptions()
     {
@@ -2357,18 +2449,18 @@ internal static class LocatorResolver
     }
 
     /// <summary>
-    /// Resolves one expression over a bare tree, with <paramref name="selector"/> answering a <c>selector</c> query (upstream's
-    /// <c>resolveExpression</c> with <c>options.selector</c>). Without it a selector is <c>UNSUPPORTED_CAPABILITY</c>.
+    /// Resolves one expression over a bare tree, with <paramref name="custom"/> answering a <c>custom</c> node (upstream's
+    /// <c>resolveExpression</c> with <c>options.custom</c>). Without it a custom node is <c>UNSUPPORTED_CAPABILITY</c>.
     /// </summary>
     internal static IReadOnlyList<SemanticNode> ResolveExpression(
         LocatorExpression query,
         IReadOnlyList<SemanticNode> nodes,
-        Func<string, IReadOnlyList<SemanticNode>, IReadOnlyList<SemanticNode>>? selector,
+        CustomResolver? custom,
         bool textOnly = false,
         Func<SemanticNode, bool>? offTree = null
     )
     {
-        var tree = new TreeIndex(nodes, selector, textOnly, offTree);
+        var tree = new TreeIndex(nodes, custom, textOnly, offTree);
         return Resolve(query, tree.Whole, tree, query.IncludeHidden);
     }
 
@@ -2458,26 +2550,22 @@ internal static class LocatorResolver
                 return position >= 0 && position < source.Count ? [source[position]] : [];
             }
 
-            case "selector" when tree.Selector is { } selector:
+            case "custom" when tree.Custom is { } custom:
             {
-                // With a scope, the hook gets the descendants of the scope's matches in one call, even none, so it still parses the selector.
+                // With a scope, the hook gets the descendants of the scope's matches in one call, even none, so it still reads the node.
                 var ranges = query.Parent is null
                     ? [within]
                     : tree.DescendantSpans(Resolve(query.Parent, within, tree, includeHidden), within);
-                return selector(query.Selector!, ranges.SelectMany(tree.Candidates).ToList()).ToList();
+                return custom(query, ranges.SelectMany(tree.Candidates).ToList(), inner =>
+                        Resolve(inner, within, tree, includeHidden)
+                    )
+                    .ToList();
             }
 
-            case "selector":
+            case "custom":
                 throw new EngineException(
                     "UNSUPPORTED_CAPABILITY",
-                    $"selector {System.Text.Json.JsonSerializer.Serialize(query.Selector)} needs a platform selector language, and this surface has none",
-                    retryable: false
-                );
-
-            case "frame":
-                throw new EngineException(
-                    EngineErrorCodes.FrameNotFound,
-                    $"no nested document matches {System.Text.Json.JsonSerializer.Serialize(query.Selector)}: this surface has none to scope a query into",
+                    $"a custom locator of type {System.Text.Json.JsonSerializer.Serialize(query.Type)} needs the engine that made it, and this surface resolves none",
                     retryable: false
                 );
 
@@ -2703,12 +2791,12 @@ internal static class LocatorResolver
 
         public TreeIndex(
             IEnumerable<SemanticNode> roots,
-            Func<string, IReadOnlyList<SemanticNode>, IReadOnlyList<SemanticNode>>? selector = null,
+            CustomResolver? custom = null,
             bool textOnly = false,
             Func<SemanticNode, bool>? offTree = null
         )
         {
-            Selector = selector;
+            Custom = custom;
             TextOnly = textOnly;
             OffTree = offTree;
             foreach (var root in roots)
@@ -2726,8 +2814,8 @@ internal static class LocatorResolver
         /// <summary>Every node of the tree.</summary>
         public Span Whole => new(0, _all.Count, int.MaxValue);
 
-        /// <summary>Answers a <c>selector</c> query among the candidates, or null when the caller brought no selector language.</summary>
-        public Func<string, IReadOnlyList<SemanticNode>, IReadOnlyList<SemanticNode>>? Selector { get; }
+        /// <summary>Answers a <c>custom</c> node among the candidates, or null when the caller brought no engine of its own.</summary>
+        public CustomResolver? Custom { get; }
 
         /// <summary>The candidates of a span, in document order.</summary>
         public IEnumerable<SemanticNode> Candidates(Span span)
@@ -2743,7 +2831,7 @@ internal static class LocatorResolver
 
         /// <summary>
         /// The candidates in <paramref name="within"/> that are strict descendants of <paramref name="ancestor"/>. A node from outside the
-        /// tree (a selector hook may answer one) has none.
+        /// tree (a custom hook may answer one) has none.
         /// </summary>
         public Span DescendantSpan(SemanticNode ancestor, Span within)
         {

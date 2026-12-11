@@ -25,7 +25,6 @@ public sealed class TargetIdentityTests
             {
                 Name = name,
                 Version = "1.2.3",
-                SpiVersion = EngineManifest.SpiVersion,
                 Platform = platform,
                 Validate = (app, _) =>
                 {
@@ -120,7 +119,6 @@ public sealed class TargetIdentityTests
             {
                 Name = "toy",
                 Version = "1.0.0",
-                SpiVersion = EngineManifest.SpiVersion,
                 Platform = "fake",
                 Validate = (_, _) => new EngineValidateResult { AppIdentity = "" },
             }

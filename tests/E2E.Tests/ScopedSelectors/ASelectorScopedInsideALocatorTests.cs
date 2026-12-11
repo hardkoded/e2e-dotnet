@@ -78,23 +78,13 @@ public sealed class ASelectorScopedInsideALocatorTests : IAsyncLifetime
         LocatorExpression.ForRole(role, name is null ? null : Exact(name), new RoleOptions());
 
     private static LocatorExpression Css(string selector, LocatorExpression? scope = null) =>
-        new()
-        {
-            Kind = "selector",
-            Selector = selector,
-            Parent = scope,
-        };
+        WebLocators.SelectorNode(selector, scope);
 
     private static LocatorExpression Label(string value) =>
         LocatorExpression.For("label", Exact(value), new TextMatchOptions { Exact = true }, nameof(value));
 
     private static LocatorExpression Framed(string selector, LocatorExpression source) =>
-        new()
-        {
-            Kind = "frame",
-            Selector = selector,
-            Source = source,
-        };
+        WebLocators.FrameNode(selector, source);
 
     /// <summary>The test ids of what the engine locates for <paramref name="expression"/>.</summary>
     private async Task<string[]> LocatedAsync(LocatorExpression expression) =>

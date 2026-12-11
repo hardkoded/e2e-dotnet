@@ -20,6 +20,12 @@ internal sealed record ArtifactRegistration
 
     /// <summary>The step that produced it, when not the recorder's currently running own step.</summary>
     public string? StepId { get; init; }
+
+    /// <summary>
+    /// A download its producer scanned for secrets before writing it, and the label the scan earned. The sink keeps the label and does
+    /// not read the file again. Upstream's <c>redaction</c> of <c>ArtifactRegistration</c>.
+    /// </summary>
+    public ArtifactRedaction? Redaction { get; init; }
 }
 
 /// <summary>A provider-hosted recording (upstream's <c>ArtifactSink.link</c> argument).</summary>
