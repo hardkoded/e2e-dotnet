@@ -169,7 +169,8 @@ public sealed class CoreTests : IAsyncLifetime
         Assert.Equal(3, fake.Starts);
         Assert.Equal(3, fake.Disposes);
         Assert.Equal(2, fake.Stats().Inits);
-        Assert.Equal(2, fake.Stats().Disposes);
+        // What both hosts prepared is released once, by the last host to close.
+        Assert.Equal(1, fake.Stats().Disposes);
     }
 
     [Fact]

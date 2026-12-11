@@ -207,6 +207,7 @@ internal sealed class StandaloneHost
     private IReadOnlyDictionary<string, string?>? _workerEnv;
     private EngineSessions? _workerSessions;
     private bool _joined;
+    private readonly TaskCompletionSource _released = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private Task<StandaloneAttempt>? _opening;
     private StandaloneAttempt? _live;
     private bool _closed;
@@ -308,7 +309,7 @@ internal sealed class StandaloneHost
     {
         if (_options.Engine is { } shared)
         {
-            SharedEngines.Join(shared);
+            await SharedEngines.JoinAsync(shared).ConfigureAwait(false);
             _joined = true;
         }
 
@@ -593,7 +594,8 @@ internal sealed class StandaloneHost
     private async Task TearDownAsync()
     {
         // Counted off before the finish, so the last host of a shared engine instance is the one that shuts its worker down.
-        var shares = _joined && _options.Engine is { } sharedEngine && SharedEngines.Leave(sharedEngine);
+        var shares =
+            _joined && _options.Engine is { } sharedEngine && SharedEngines.Leave(sharedEngine, _released.Task);
         try
         {
             await _engines
@@ -619,6 +621,8 @@ internal sealed class StandaloneHost
         }
         finally
         {
+            // A host that joins the engine instance meanwhile was waiting for this shutdown.
+            _released.TrySetResult();
             AppDomain.CurrentDomain.ProcessExit -= _exit;
         }
     }

@@ -705,8 +705,18 @@ public static class Launch
                 {
                     // Before the engine prepares with it: a failure there can quote a key only this environment holds.
                     Secrecy.RegisterProviderKeys(options.Env);
+                    // One event at a time whichever path it came by (a notice of prepare, an app event of a session).
+                    var hearing = new Lock();
                     var onEvent = options.OnEvent is { } listener
-                        ? (Action<SessionEvent>)(heard => HeardEvents.Tell(listener, heard))
+                        ? (Action<SessionEvent>)(
+                            heard =>
+                            {
+                                lock (hearing)
+                                {
+                                    HeardEvents.Tell(listener, heard);
+                                }
+                            }
+                        )
                         : null;
                     var target = engine.Platform;
                     var app = options.App;

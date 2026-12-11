@@ -67,30 +67,73 @@ internal sealed record FinishScope
 internal static class SharedEngines
 {
     private static readonly Lock Gate = new();
-    private static readonly Dictionary<IEngine, int> Hosts = new(ReferenceEqualityComparer.Instance);
+    private static readonly Dictionary<IEngine, Shared> Hosts = new(ReferenceEqualityComparer.Instance);
 
-    /// <summary>Counts a live host on <paramref name="engine"/>.</summary>
-    public static void Join(IEngine engine)
+    private sealed class Shared
     {
-        lock (Gate)
+        public int Count { get; set; }
+
+        /// <summary>The shutdown of the worker the last host started and has not finished: a host that joins waits for it.</summary>
+        public Task? Closing { get; set; }
+    }
+
+    /// <summary>Counts a live host on <paramref name="engine"/>, once the shutdown the last host before it began has ended.</summary>
+    public static async Task JoinAsync(IEngine engine)
+    {
+        while (true)
         {
-            Hosts[engine] = Hosts.GetValueOrDefault(engine) + 1;
+            Task? closing;
+            lock (Gate)
+            {
+                var shared = Hosts.GetValueOrDefault(engine);
+                closing = shared?.Closing;
+                if (closing is null)
+                {
+                    shared ??= Hosts[engine] = new Shared();
+                    shared.Count++;
+                    return;
+                }
+            }
+
+            await closing.ConfigureAwait(false);
         }
     }
 
-    /// <summary>Counts a host off <paramref name="engine"/>; true when another live host still shares it.</summary>
-    public static bool Leave(IEngine engine)
+    /// <summary>
+    /// Counts a host off <paramref name="engine"/>. True when another live host still shares it. False for the last host, which then owes the
+    /// shutdown: it passes <paramref name="closed"/>, completed when the shutdown ends, and a host that joins meanwhile waits for it.
+    /// </summary>
+    public static bool Leave(IEngine engine, Task closed)
     {
         lock (Gate)
         {
-            var left = Hosts.GetValueOrDefault(engine) - 1;
-            if (left > 0)
+            var shared = Hosts.GetValueOrDefault(engine);
+            if (shared is null)
             {
-                Hosts[engine] = left;
+                return false;
+            }
+
+            if (--shared.Count > 0)
+            {
                 return true;
             }
 
-            Hosts.Remove(engine);
+            shared.Closing = closed;
+            _ = closed.ContinueWith(
+                _ =>
+                {
+                    lock (Gate)
+                    {
+                        if (Hosts.GetValueOrDefault(engine) is { Count: <= 0 } ended)
+                        {
+                            Hosts.Remove(engine);
+                        }
+                    }
+                },
+                CancellationToken.None,
+                TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default
+            );
             return false;
         }
     }
@@ -540,12 +583,16 @@ internal sealed class PreparedEngines
                 .ConfigureAwait(false);
         }
 
-        Func<EngineFinishInfo, CancellationToken, Task>? finish = engine switch
-        {
-            IPreparableEngine preparable => preparable.FinishAsync,
-            EngineHandle { Finish: { } hook } => (info, _) => hook(info),
-            _ => null,
-        };
+        // What the hosts that share an engine instance prepared is released by the last of them, whose finish sees every lease.
+        Func<EngineFinishInfo, CancellationToken, Task>? finish =
+            scope.SharesWorker && engine is IEngine
+                ? null
+                : engine switch
+                {
+                    IPreparableEngine preparable => preparable.FinishAsync,
+                    EngineHandle { Finish: { } hook } => (info, _) => hook(info),
+                    _ => null,
+                };
         if (finish is null)
         {
             return;

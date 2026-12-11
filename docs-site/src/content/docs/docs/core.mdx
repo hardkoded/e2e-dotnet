@@ -42,7 +42,7 @@ foreach (var sku in new[] { "A-1001", "B-2040" })
 
 | Rule | Behavior |
 | --- | --- |
-| Ownership | Pass a fresh engine instance to each `LaunchAsync` call; reusing one fails with `WORKER_PROTOCOL`. |
+| Ownership | Hosts may share one engine instance: each `LaunchAsync` call starts a worker of its own, and the last host to close shuts it down. Each host runs one session at a time. |
 | Sessions | One active session per host at a time. Close it before calling `NewSessionAsync()`, or launch another host for parallel work. |
 | Devices | Each `MobileEngine` host claims its own device session. See [Several hosts on devices](#several-hosts-on-devices). |
 | Timeouts | Actions, waits, and reads default to 30 seconds; `App.OpenAsync()` and `App.RestartAsync()` default to 120 seconds. Override with `LaunchOptions.Timeout` or `session.SetDefaultTimeout(timeout)`, for the operations that start from then on. |

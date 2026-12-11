@@ -181,6 +181,23 @@ public sealed class E2ESession : IAsyncDisposable
     }
 
     /// <summary>What the app logged this attempt, each line under the step it happened in.</summary>
+    // Before the session's scope exists, what the engine registered while it started (a basic-auth password) redacts too.
+    private static string RedactWithStartupLedger(List<(string Name, string Value)> ledger, string text)
+    {
+        // The engine adds to the list while it starts; a copy taken as it grows is taken again.
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                return Redactor.For([.. ledger]).Redact(OpenSession.Redact(text));
+            }
+            catch (InvalidOperationException) when (attempt < 5)
+            {
+                Thread.Yield();
+            }
+        }
+    }
+
     internal IReadOnlyList<AppLogRecord> AppLog => _scope.Steps.AppLog();
 
     /// <summary>What the engine said the attempt runs on, redacted and bounded; null when it said nothing.</summary>
@@ -407,6 +424,8 @@ public sealed class E2ESession : IAsyncDisposable
         );
         var environment = new EnvironmentFacts();
         var appLog = new AppLogRoute();
+        // The values the engine registers while it starts, before the attempt's scope exists to take them.
+        var ledger = new List<(string Name, string Value)>();
         // What a program hears of the app: redacted by the session's ledger once it exists, and by the process's before.
         var hearing = new AttemptScope?[1];
         if (options.OnEvent is { } hear)
@@ -429,8 +448,6 @@ public sealed class E2ESession : IAsyncDisposable
         var targetName = string.IsNullOrWhiteSpace(options.TargetName) ? options.EnginePlatform : options.TargetName;
         var events = SessionEvents.For(options, targetName);
 
-        // The values the engine registers while it starts, before the attempt's scope exists to take them.
-        var ledger = new List<(string Name, string Value)>();
         // The worker-scoped instance the caller holds (upstream's one EngineSessions per worker) is used when given, so the attempt's
         // launch, settle and close run on the worker's instance; otherwise a fresh one is built for the attempt.
         var engineSessions = workerEngineSessions
