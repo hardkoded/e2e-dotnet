@@ -730,4 +730,25 @@ public static partial class EngineManifest
 
     private static ConfigurationException Invalid(string name, string detail) =>
         new("INVALID_CONFIG", $"engine \"{name}\": {detail}");
+
+    /// <summary>The worker of an engine without <c>Start</c>: its handles declare nothing beside <c>Dispose</c>. Upstream's <c>startEmpty</c>.</summary>
+    public static EngineWorker StartEmpty() =>
+        new()
+        {
+            Open = _ => Task.FromResult(new EngineSessionHandle { Dispose = _ => Task.CompletedTask }),
+            Dispose = _ => Task.CompletedTask,
+        };
+
+    /// <summary>
+    /// Starts one worker of <paramref name="engine"/>: its <c>Start</c>, or the empty worker when it declares none.
+    /// </summary>
+    public static Task<EngineWorker> StartAsync<TWorkerData>(
+        Engine<TWorkerData> engine,
+        EngineStartOptions<TWorkerData> options
+    )
+    {
+        ArgumentNullException.ThrowIfNull(engine);
+        ArgumentNullException.ThrowIfNull(options);
+        return engine.Start is null ? Task.FromResult(StartEmpty()) : engine.Start(options);
+    }
 }

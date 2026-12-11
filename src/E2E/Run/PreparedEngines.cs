@@ -152,6 +152,103 @@ internal static class SharedEngines
 /// </summary>
 internal sealed class PreparedEngines
 {
+    /// <summary>What <see cref="PrepareWorkersAsync{TWorkerData}"/> provisioned: the entry of each worker, and what releases it.</summary>
+    /// <param name="Workers">The entry of each worker, at most the slots asked for; null when the engine hands over none (the worker count is the run's own).</param>
+    /// <param name="Dispose">Called after the last worker is gone, on every exit path; null when the engine declares none.</param>
+    public sealed record PreparedWorkers<TWorkerData>(
+        IReadOnlyList<TWorkerData>? Workers,
+        Func<EngineDisposeOptions, Task>? Dispose
+    );
+
+    /// <summary>
+    /// Runs one engine's <c>Prepare</c> for at most <c>MaxWorkers</c> workers, streaming its progress lines as notices, and returns the
+    /// entry of each worker it can serve, at most <c>MaxWorkers</c> of them. An engine without <c>Prepare</c>, or one that hands over no
+    /// entries, leaves the worker count to the run. A result with an empty list is <c>ENGINE_FAILURE</c>; more entries than slots are cut
+    /// to the first slots, with a notice. Anything the hook throws that is not an <see cref="E2EException"/> is a non-retryable
+    /// <c>ENGINE_FAILURE</c>. Upstream's <c>PreparedEngines.prepare</c> (<c>run/provision.ts</c>). The entries stay in-process here, so
+    /// upstream's JSON-safety check of an entry, which guards the crossing to a worker process, does not apply.
+    /// </summary>
+    public static async Task<PreparedWorkers<TWorkerData>> PrepareWorkersAsync<TWorkerData>(
+        Engine<TWorkerData> engine,
+        EnginePrepareOptions options
+    )
+    {
+        ArgumentNullException.ThrowIfNull(engine);
+        ArgumentNullException.ThrowIfNull(options);
+        if (engine.Prepare is null)
+        {
+            return new PreparedWorkers<TWorkerData>(null, null);
+        }
+
+        var label = $" while preparing engine {engine.Name} for target \"{options.TargetName}\"";
+        EnginePrepareResult<TWorkerData>? result;
+        try
+        {
+            result = await engine.Prepare(options).ConfigureAwait(false);
+        }
+        catch (Exception cause) when (cause is not OperationCanceledException and not E2EException)
+        {
+            throw new EngineException(EngineErrorCodes.EngineFailure, $"prepare failed{label}: {cause.Message}", cause);
+        }
+
+        if (result is null)
+        {
+            return new PreparedWorkers<TWorkerData>(null, null);
+        }
+
+        // The callback stays owned here until it is handed over: a result the run cannot use is released before the failure surfaces.
+        try
+        {
+            if (result.Workers is null)
+            {
+                return new PreparedWorkers<TWorkerData>(null, result.Dispose);
+            }
+
+            if (result.Workers.Count == 0)
+            {
+                throw new EngineException(
+                    EngineErrorCodes.EngineFailure,
+                    $"prepare() returned no worker entry: the run has nothing to start a worker with{label}"
+                );
+            }
+
+            var slots = Math.Max(1, options.MaxWorkers);
+            if (result.Workers.Count > slots)
+            {
+                var asked = $"{slots} worker{(slots == 1 ? "" : "s")}";
+                options.OnNotice(
+                    $"engine {engine.Name} prepared {result.Workers.Count} worker entries for at most {asked}; the run uses the first {slots}"
+                );
+            }
+
+            return new PreparedWorkers<TWorkerData>([.. result.Workers.Take(slots)], result.Dispose);
+        }
+        catch
+        {
+            if (result.Dispose is { } dispose)
+            {
+                using var cts = new CancellationTokenSource(EngineSessionFactory.LateHandleDisposeTimeout);
+                try
+                {
+                    await dispose(
+                            new EngineDisposeOptions
+                            {
+                                Signal = cts.Token,
+                                Timeout = EngineSessionFactory.LateHandleDisposeTimeout,
+                            }
+                        )
+                        .ConfigureAwait(false);
+                }
+                catch (Exception cleanup)
+                {
+                    System.Diagnostics.Debug.WriteLine($"releasing a refused prepare result failed: {cleanup.Message}");
+                }
+            }
+
+            throw;
+        }
+    }
+
     // The key is an IEngine or an EngineHandle: both are prepared and finished by identity.
     private readonly List<(object Engine, string TargetName)> _targets = [];
 
