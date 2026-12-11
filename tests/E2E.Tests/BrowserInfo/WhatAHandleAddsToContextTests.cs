@@ -16,7 +16,7 @@ namespace E2E.Tests.BrowserInfo;
 public sealed class WhatAHandleAddsToContextTests
 {
     [Fact]
-    public async Task Puts_the_browser_members_on_context_flat_names_the_browser_in_metadata_and_keeps_browser_as_the_deprecated_alias()
+    public async Task Partial_Puts_the_browser_members_on_context_flat_names_the_browser_in_metadata_and_keeps_browser_as_the_deprecated_alias()
     {
         using var site = await FixtureApp.StartAsync();
         await using var session = await E2ESession.StartAsync(
