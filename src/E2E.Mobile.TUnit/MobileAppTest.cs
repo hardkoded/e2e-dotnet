@@ -23,6 +23,7 @@ namespace E2E.Mobile.TUnit;
 public abstract class MobileAppTest : E2ETest
 {
     private MobileEngineAdapter? _engine;
+    private MobileEngineAdapter? _pending;
 
     /// <summary>The bundle id on iOS and the package on Android: <c>targets[0].app.bundleId</c>.</summary>
     protected virtual string AppId => MobileAppHost.AppId(Config);
@@ -49,14 +50,21 @@ public abstract class MobileAppTest : E2ETest
     /// <summary>The hosted device the run leased, or a <see cref="MobileEngineAdapter"/> for the local device.</summary>
     protected override IEngine CreateEngine()
     {
-        // TUnit runs the base class hooks before the derived ones, and the base hook creates the engine. So the shared engine is made here.
-        MobileAppHost.ShareEngine(CreateMobileOptions);
-        return _engine = MobileAppHost.Engine ?? new MobileEngineAdapter(CreateMobileOptions(provider: null));
+        // The tools of the session may already have built the adapter they bind to; the session runs that same one.
+        var engine = _pending ?? NewEngine();
+        _pending = null;
+        return _engine = engine;
     }
 
     /// <summary>The agent can open another app, swipe from point to point, and answer a system alert.</summary>
-    protected override IReadOnlyDictionary<string, AgentTool>? AgentTools =>
-        MobileTools.Create(_engine ?? throw new InvalidOperationException("The engine starts with the test session."));
+    protected override IReadOnlyDictionary<string, AgentTool>? AgentTools => MobileTools.Create(_pending = NewEngine());
+
+    private MobileEngineAdapter NewEngine()
+    {
+        // TUnit runs the base class hooks before the derived ones, and the base hook creates the engine. So the shared engine is made here.
+        MobileAppHost.ShareEngine(CreateMobileOptions);
+        return MobileAppHost.Engine ?? new MobileEngineAdapter(CreateMobileOptions(provider: null));
+    }
 
     /// <summary>A device is slower than a browser: each action waits for the screen to settle, and the model sees a new snapshot after it.</summary>
     protected override TimeSpan StepTimeout => TimeSpan.FromSeconds(90);
