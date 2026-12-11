@@ -730,4 +730,94 @@ public static partial class EngineManifest
 
     private static ConfigurationException Invalid(string name, string detail) =>
         new("INVALID_CONFIG", $"engine \"{name}\": {detail}");
+
+    /// <summary>The worker of an engine without <c>Start</c>: its handles declare nothing beside <c>Dispose</c>. Upstream's <c>startEmpty</c>.</summary>
+    public static EngineWorker StartEmpty() =>
+        new()
+        {
+            Open = _ => Task.FromResult(new EngineSessionHandle { Dispose = _ => Task.CompletedTask }),
+            Dispose = _ => Task.CompletedTask,
+        };
+
+    /// <summary>What <see cref="PrepareAsync{TWorkerData}"/> provisioned: the entry of each worker, and what releases it.</summary>
+    /// <param name="Workers">The entry of each worker, at most the slots asked for; null when the engine hands over none (the worker count is the run's own).</param>
+    /// <param name="Dispose">Called after the last worker is gone, on every exit path; null when the engine declares none.</param>
+    public sealed record PreparedWorkers<TWorkerData>(
+        IReadOnlyList<TWorkerData>? Workers,
+        Func<EngineDisposeOptions, Task>? Dispose
+    );
+
+    /// <summary>
+    /// Runs one engine's <c>Prepare</c> for at most <c>MaxWorkers</c> workers, streaming its progress lines as notices, and returns the
+    /// entry of each worker it can serve, at most <c>MaxWorkers</c> of them. An engine without <c>Prepare</c>, or one that hands over no
+    /// entries, leaves the worker count to the run. A result with an empty list is <c>ENGINE_FAILURE</c>; more entries than slots are cut
+    /// to the first slots, with a notice. Anything the hook throws that is not an <see cref="E2EException"/> is a non-retryable
+    /// <c>ENGINE_FAILURE</c>. Upstream's <c>PreparedEngines.prepare</c> (<c>run/provision.ts</c>). The entries stay in-process here, so
+    /// upstream's JSON-safety check of an entry, which guards the crossing to a worker process, does not apply.
+    /// </summary>
+    public static async Task<PreparedWorkers<TWorkerData>> PrepareAsync<TWorkerData>(
+        Engine<TWorkerData> engine,
+        EnginePrepareOptions options
+    )
+    {
+        ArgumentNullException.ThrowIfNull(engine);
+        ArgumentNullException.ThrowIfNull(options);
+        if (engine.Prepare is null)
+        {
+            return new PreparedWorkers<TWorkerData>(null, null);
+        }
+
+        var label = $" while preparing engine {engine.Name} for target \"{options.TargetName}\"";
+        EnginePrepareResult<TWorkerData>? result;
+        try
+        {
+            result = await engine.Prepare(options).ConfigureAwait(false);
+        }
+        catch (Exception cause) when (cause is not OperationCanceledException and not E2EException)
+        {
+            throw new EngineException(EngineErrorCodes.EngineFailure, $"prepare failed{label}: {cause.Message}", cause);
+        }
+
+        if (result is null)
+        {
+            return new PreparedWorkers<TWorkerData>(null, null);
+        }
+
+        if (result.Workers is null)
+        {
+            return new PreparedWorkers<TWorkerData>(null, result.Dispose);
+        }
+
+        if (result.Workers.Count == 0)
+        {
+            throw new EngineException(
+                EngineErrorCodes.EngineFailure,
+                $"prepare() returned no worker entry: the run has nothing to start a worker with{label}"
+            );
+        }
+
+        var slots = Math.Max(1, options.MaxWorkers);
+        if (result.Workers.Count > slots)
+        {
+            var asked = $"{slots} worker{(slots == 1 ? "" : "s")}";
+            options.OnNotice(
+                $"engine {engine.Name} prepared {result.Workers.Count} worker entries for at most {asked}; the run uses the first {slots}"
+            );
+        }
+
+        return new PreparedWorkers<TWorkerData>([.. result.Workers.Take(slots)], result.Dispose);
+    }
+
+    /// <summary>
+    /// Starts one worker of <paramref name="engine"/>: its <c>Start</c>, or the empty worker when it declares none.
+    /// </summary>
+    public static Task<EngineWorker> StartAsync<TWorkerData>(
+        Engine<TWorkerData> engine,
+        EngineStartOptions<TWorkerData> options
+    )
+    {
+        ArgumentNullException.ThrowIfNull(engine);
+        ArgumentNullException.ThrowIfNull(options);
+        return engine.Start is null ? Task.FromResult(StartEmpty()) : engine.Start(options);
+    }
 }

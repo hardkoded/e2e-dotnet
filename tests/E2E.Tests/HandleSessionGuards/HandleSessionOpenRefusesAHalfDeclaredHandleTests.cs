@@ -9,11 +9,12 @@ namespace E2E.Tests.HandleSessionGuards;
 
 /// <summary>
 /// Upstream: packages/e2e/tests/unit/handle-session-guards.test.ts, <c>describe('HandleSession.open refuses a half-declared handle')</c>. Partial: the
-/// port opens through <see cref="EngineWorkers.OpenAsync"/>, which holds the handle to the contract; the session adapter that reads
+/// port opens through <see cref="EngineSessionFactory.OpenHandleAsync"/>, which holds the handle to the contract; the session adapter that reads
 /// <c>session.actions</c>, <c>captureState</c> and <c>artifacts.startVideo</c> over it lands with #3282 and #3284. The <c>null</c>/<c>string</c> group
 /// cases (<c>a null keyboard</c>, <c>a null screens</c>, <c>a null storage</c>, <c>a null artifacts</c>, <c>a null actions beside perform</c>,
 /// <c>a string pointerActions</c>) cannot be written: a C# group is a typed record, so a wrong kind of value does not compile. The throwing getter case
-/// (<c>disposes a handle whose members throw when read</c>) cannot be written for the same reason: a record property has no getter an engine controls.
+/// (<c>disposes a handle whose members throw when read</c>) is written with an <c>Actions.Kinds</c> list whose <c>Count</c> throws, the member of a
+/// handle an engine controls here.
 /// </summary>
 public sealed class HandleSessionOpenRefusesAHalfDeclaredHandleTests
 {
@@ -140,8 +141,8 @@ public sealed class HandleSessionOpenRefusesAHalfDeclaredHandleTests
     private static async Task<EngineSessionHandle> OpenOverAsync(EngineSessionHandle members, List<string> disposed)
     {
         var engine = ToyEngine(members, disposed);
-        var worker = await EngineWorkers.StartAsync(engine, new EngineStartOptions<object?> { OnNotice = _ => { } });
-        return await EngineWorkers.OpenAsync(worker, engine.Name, new EngineOpenOptions());
+        var worker = await EngineManifest.StartAsync(engine, new EngineStartOptions<object?> { OnNotice = _ => { } });
+        return await EngineSessionFactory.OpenHandleAsync(worker, engine.Name, new EngineOpenOptions());
     }
 
     [Theory]
@@ -196,9 +197,37 @@ public sealed class HandleSessionOpenRefusesAHalfDeclaredHandleTests
     }
 
     [Fact]
+    public async Task Disposes_a_handle_whose_members_throw_when_read_and_refuses_it()
+    {
+        var disposed = new List<string>();
+        var members = new EngineSessionHandle
+        {
+            Perform = (_, _, _) => Task.CompletedTask,
+            Actions = new EngineActions { Kinds = new ThrowingList() },
+        };
+
+        var error = await Assert.ThrowsAsync<EngineException>(() => OpenOverAsync(members, disposed));
+
+        Assert.Equal("ENGINE_FAILURE", error.Code);
+        Assert.Equal("engine toy opened a handle that could not be read: getter exploded", error.Message);
+        Assert.Equal(["handle"], disposed);
+    }
+
+    private sealed class ThrowingList : IReadOnlyList<string>
+    {
+        public int Count => throw new OperationCanceledException("getter exploded");
+
+        public string this[int index] => throw new NotSupportedException();
+
+        public IEnumerator<string> GetEnumerator() => throw new NotSupportedException();
+
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
+    [Fact]
     public async Task A_handle_without_dispose_is_refused_and_an_engine_without_start_opens_a_declaration_free_handle()
     {
-        var empty = await EngineWorkers.StartAsync(
+        var empty = await EngineManifest.StartAsync(
             new Engine<object?>
             {
                 Name = "toy",
@@ -207,7 +236,7 @@ public sealed class HandleSessionOpenRefusesAHalfDeclaredHandleTests
             },
             new EngineStartOptions<object?> { OnNotice = _ => { } }
         );
-        var handle = await EngineWorkers.OpenAsync(empty, "toy", new EngineOpenOptions());
+        var handle = await EngineSessionFactory.OpenHandleAsync(empty, "toy", new EngineOpenOptions());
         Assert.Null(handle.Observe);
         Assert.Null(handle.Actions);
         Assert.NotNull(handle.Dispose);
@@ -218,7 +247,7 @@ public sealed class HandleSessionOpenRefusesAHalfDeclaredHandleTests
             Dispose = _ => Task.CompletedTask,
         };
         var error = await Assert.ThrowsAsync<EngineException>(() =>
-            EngineWorkers.OpenAsync(broken, "toy", new EngineOpenOptions())
+            EngineSessionFactory.OpenHandleAsync(broken, "toy", new EngineOpenOptions())
         );
         Assert.Equal("ENGINE_FAILURE", error.Code);
         Assert.Equal("engine toy opened a handle without dispose()", error.Message);

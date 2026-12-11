@@ -244,6 +244,9 @@ public sealed record EnginePrepareOptions
     /// <summary>The target being prepared.</summary>
     public required string TargetName { get; init; }
 
+    /// <summary>The app the target declares, as upstream's <c>EnginePrepareOptions.app</c>.</summary>
+    public EngineAppInfo? App { get; init; }
+
     /// <summary>Directory relative paths in options resolve against.</summary>
     public string? ProjectRoot { get; init; }
 
@@ -279,6 +282,9 @@ public sealed record EnginePrepareResult<TWorkerData>
 /// <typeparam name="TWorkerData">Upstream's <c>WorkerData</c>.</typeparam>
 public sealed record EngineStartOptions<TWorkerData>
 {
+    /// <summary>The app the target declares, as upstream's <c>EngineStartOptions.app</c>: what an engine shared by two targets reads its target's build from.</summary>
+    public EngineAppInfo? App { get; init; }
+
     /// <summary>Directory relative paths in options resolve against.</summary>
     public string? ProjectRoot { get; init; }
 
@@ -321,7 +327,7 @@ public sealed record Engine<TWorkerData>
     /// <summary>
     /// Starts one worker or host scope. Core calls it once per worker (or <c>launch()</c> host, MCP session), opens isolated handles through
     /// <see cref="EngineWorker.Open"/>, and calls <see cref="EngineWorker.Dispose"/> when the worker or host ends. Left out, every handle declares
-    /// nothing beside <c>Dispose</c>: an engine for tests that drive no UI (<see cref="EngineWorkers.StartEmpty"/>).
+    /// nothing beside <c>Dispose</c>: an engine for tests that drive no UI (<see cref="EngineManifest.StartEmpty"/>).
     /// </summary>
     public Func<EngineStartOptions<TWorkerData>, Task<EngineWorker>>? Start { get; init; }
 }

@@ -192,6 +192,86 @@ public static class EngineSessionFactory
         }
     }
 
+    /// <summary>How long a handle that opened after its session closed gets to dispose. Upstream's <c>LATE_HANDLE_DISPOSE_MS</c>.</summary>
+    public static readonly TimeSpan LateHandleDisposeTimeout = TimeSpan.FromSeconds(10);
+
+    /// <summary>
+    /// Opens one handle on <paramref name="worker"/> and holds it to the contract before anything keeps it. A throw that is not an
+    /// <see cref="E2EException"/> is a non-retryable <c>ENGINE_FAILURE</c>; a handle without <c>Dispose</c>, or one that declares half a capability
+    /// (<see cref="EngineResults.HandleShapeProblem"/>), is <c>ENGINE_FAILURE</c> too, and a handle with a dispose is disposed first. Upstream's
+    /// <c>HandleSession.open</c>.
+    /// </summary>
+    public static async Task<EngineSessionHandle> OpenHandleAsync(
+        EngineWorker worker,
+        string engineName,
+        EngineOpenOptions options
+    )
+    {
+        ArgumentNullException.ThrowIfNull(worker);
+        ArgumentNullException.ThrowIfNull(options);
+        EngineSessionHandle? opened;
+        try
+        {
+            opened = await worker.Open(options).ConfigureAwait(false);
+        }
+        catch (Exception cause) when (cause is not OperationCanceledException and not E2EException)
+        {
+            throw new EngineException(
+                EngineErrorCodes.EngineFailure,
+                $"opening a handle on engine {engineName} failed: {cause.Message}",
+                cause
+            );
+        }
+
+        if (opened?.Dispose is null)
+        {
+            throw new EngineException(
+                EngineErrorCodes.EngineFailure,
+                $"engine {engineName} opened a handle without dispose()"
+            );
+        }
+
+        string? problem;
+        try
+        {
+            problem = EngineResults.HandleShapeProblem(opened);
+        }
+        catch (Exception cause)
+        {
+            problem = $"could not be read: {cause.Message}";
+        }
+
+        if (problem is not null)
+        {
+            await DisposeLateAsync(opened).ConfigureAwait(false);
+            throw new EngineException(
+                EngineErrorCodes.EngineFailure,
+                $"engine {engineName} opened a handle that {problem}"
+            );
+        }
+
+        return opened;
+    }
+
+    /// <summary>
+    /// Disposes a handle no one else will, within <see cref="LateHandleDisposeTimeout"/>, ignoring its failure. Upstream's <c>disposeLate</c>.
+    /// </summary>
+    private static async Task DisposeLateAsync(EngineSessionHandle handle)
+    {
+        using var cts = new CancellationTokenSource(LateHandleDisposeTimeout);
+        try
+        {
+            await handle
+                .Dispose!(new EngineDisposeOptions { Signal = cts.Token, Timeout = LateHandleDisposeTimeout })
+                .ConfigureAwait(false);
+        }
+        catch (Exception cause)
+        {
+            // The open already failed; a dispose that fails too adds nothing to report.
+            System.Diagnostics.Debug.WriteLine($"late dispose of a refused handle failed: {cause.Message}");
+        }
+    }
+
     private sealed class EngineSession : ITargetSession
     {
         private readonly EngineHandle? _engine;
