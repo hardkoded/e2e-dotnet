@@ -392,10 +392,19 @@ internal sealed class DeviceActions : IDeviceActions
             );
         }
 
-        // A key reaches the field through the soft keyboard, which is up only while the field holds focus. Each command of the
-        // input is sent on its own, so no keystroke follows a focus tap that used the budget up.
+        // A key reaches the field through the soft keyboard, which is up only while the field holds focus. A tap does not focus a
+        // disabled field, so its key would go to the field that kept focus. An enabled read-only field is still tapped: on Android
+        // the tap may focus it. Each command of the input is sent on its own, so no keystroke follows a focus tap that used the
+        // budget up.
         if (field && !(entry.States.TryGetValue("focused", out var focused) && focused))
         {
+            if (entry.Node.States?.Disabled == true)
+            {
+                throw DeviceSupport.NotActionable(
+                    $"node {entry.Id} is {Keyboard.DescribeField(entry.Node)}, which a tap does not focus, so the key would not reach it; nothing was sent. Wait until it is enabled (expect(locator).toBeEnabled()) before pressing"
+                );
+            }
+
             await input.PressAsync(client, Args(settle, MobileSurface.ActionTarget(entry))).ConfigureAwait(false);
         }
 
