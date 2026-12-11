@@ -31,6 +31,7 @@ internal sealed class HostOutput
             catch (Exception cause) when (cause is IOException or UnauthorizedAccessException)
             {
                 // A directory that is gone, or that a process still holds, is no reason to fail a close.
+                return Task.CompletedTask;
             }
         }
 
