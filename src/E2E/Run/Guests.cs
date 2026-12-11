@@ -48,6 +48,12 @@ internal sealed class AttemptGuestSessions
     // The openings in flight: seats reserved and not taken yet, by what cancels each, with the call it is.
     private readonly Dictionary<CancellationTokenSource, string> _opening = [];
 
+    // The openings not settled yet, each with the call it is: a cancelled one is still closing what it had opened.
+    private readonly Dictionary<Task, string> _unsettled = [];
+
+    // What each host or session the attempt closes is, for the failure of a close that does not finish: by the object, as `Held.label` is upstream.
+    private readonly Dictionary<object, string> _labels = new(ReferenceEqualityComparer.Instance);
+
     // Each close this attempt asked for, by what it closes: asked again, it is the same wait, not a second budget.
     private readonly Dictionary<object, Task> _closing = new(ReferenceEqualityComparer.Instance);
     private readonly List<HeldVideo> _videos = [];
@@ -60,7 +66,10 @@ internal sealed class AttemptGuestSessions
 
     // Copies still being written; Settle waits for them, so none outlives it unregistered.
     private readonly HashSet<Task> _copying = [];
-    private readonly List<Exception> _failures = [];
+
+    // The failures cleanup found, each with the order its wait began in: waits of one budget end together, and the report names them in the order they began.
+    private readonly List<(long Order, Exception Error)> _failures = [];
+    private long _ticket;
 
     // Sessions named so far: launch-1, launch-2, in the order they joined.
     private int _named;
@@ -148,7 +157,22 @@ internal sealed class AttemptGuestSessions
         }
 
         CancelOpenings();
-        await Task.WhenAll(sessions.Select(CloseAsync)).ConfigureAwait(false);
+
+        // A cancelled opening closes what it had opened by itself: the attempt only waits for that, so none of it runs into the next test.
+        List<KeyValuePair<Task, string>> unsettled;
+        lock (_gate)
+        {
+            unsettled = [.. _unsettled];
+        }
+
+        await Task.WhenAll(
+                sessions
+                    .Select(CloseAsync)
+                    .Concat(
+                        unsettled.Select(pair => WaitOutAsync(pair.Key, pair.Value, Interlocked.Increment(ref _ticket)))
+                    )
+            )
+            .ConfigureAwait(false);
 
         // A host closes its open session first, so that session's video is handed over before the copies are waited for.
         List<IGuestHost> hosts;
@@ -225,7 +249,7 @@ internal sealed class AttemptGuestSessions
 
         lock (_gate)
         {
-            return [.. _failures];
+            return [.. _failures.OrderBy(failure => failure.Order).Select(failure => failure.Error)];
         }
     }
 
@@ -261,7 +285,39 @@ internal sealed class AttemptGuestSessions
         }
     }
 
-    private string Name() => $"launch-{Interlocked.Increment(ref _named).ToString(CultureInfo.InvariantCulture)}";
+    // The next `launch()` session's name, which its files are named after too.
+    private GuestName NextLaunch()
+    {
+        var actor = $"launch-{Interlocked.Increment(ref _named).ToString(CultureInfo.InvariantCulture)}";
+        return new GuestName(actor, actor);
+    }
+
+    // Waits for an opening the attempt cancelled within the cleanup budget; one still closing past it is the attempt's cleanup failure.
+    private async Task WaitOutAsync(Task opening, string call, long order)
+    {
+        try
+        {
+            await Time.WithTimeout(
+                    Wait(opening),
+                    _options.CleanupTimeout > TimeSpan.Zero ? _options.CleanupTimeout : Timeout.InfiniteTimeSpan,
+                    () =>
+                        new EngineException(
+                            "CLEANUP_TIMEOUT",
+                            $"{call} was cancelled when the test ended, and did not finish closing what it had opened"
+                        )
+                )
+                .ConfigureAwait(false);
+        }
+#pragma warning disable CA1031 // An opening that does not finish in time is the attempt's cleanup failure, not a throw.
+        catch (Exception cause)
+#pragma warning restore CA1031
+        {
+            lock (_gate)
+            {
+                _failures.Add((order, cause));
+            }
+        }
+    }
 
     // A seat whose opening is cancelled when the body ends or the attempt settles before it is taken.
     private Seat<TOpened, TTaken> SeatFor<TOpened, TTaken>(string call, Func<TOpened, TTaken> take)
@@ -279,21 +335,59 @@ internal sealed class AttemptGuestSessions
             }
         }
 
-        return new Seat<TOpened, TTaken>(opening.Token, opened =>
-        {
-            bool taking;
-            lock (_gate)
+        return new Seat<TOpened, TTaken>(
+            opening.Token,
+            opened =>
             {
-                _opening.Remove(opening);
-                taking = _taking && !opening.IsCancellationRequested;
-            }
+                bool taking;
+                lock (_gate)
+                {
+                    _opening.Remove(opening);
+                    taking = _taking && !opening.IsCancellationRequested;
+                }
 
-            return taking ? take(opened) : default;
-        });
+                return taking ? take(opened) : default;
+            },
+            () =>
+            {
+                lock (_gate)
+                {
+                    _opening.Remove(opening);
+                }
+            },
+            work =>
+            {
+                // Its rejection is the caller's to meet; here it only says the opening is over.
+                var settled = work.ContinueWith(
+                    static _ => { },
+                    CancellationToken.None,
+                    TaskContinuationOptions.ExecuteSynchronously,
+                    TaskScheduler.Default
+                );
+                lock (_gate)
+                {
+                    _unsettled[settled] = call;
+                }
+
+                _ = settled.ContinueWith(
+                    finished =>
+                    {
+                        lock (_gate)
+                        {
+                            _unsettled.Remove(finished);
+                        }
+                    },
+                    CancellationToken.None,
+                    TaskContinuationOptions.ExecuteSynchronously,
+                    TaskScheduler.Default
+                );
+            }
+        );
     }
 
-    private IGuestSteps MirrorOf(string actor, string root)
+    private IGuestSteps MirrorOf(GuestName name, string root)
     {
+        var (actor, key) = (name.Actor, name.Key);
         var mirror = GuestSteps.MirrorGuestSteps(_steps, actor, root);
         lock (_gate)
         {
@@ -302,8 +396,8 @@ internal sealed class AttemptGuestSessions
 
         return new Steps(
             mirror,
-            recording => HoldAsync(actor, recording),
-            capture => HoldScreenshotAsync(actor, mirror, capture)
+            recording => HoldAsync(actor, key, recording),
+            capture => HoldScreenshotAsync(actor, key, mirror, capture)
         );
     }
 
@@ -322,11 +416,11 @@ internal sealed class AttemptGuestSessions
             _closing[what] = done.Task;
         }
 
-        _ = CloseOnceAsync(what, done);
+        _ = CloseOnceAsync(what, done, Interlocked.Increment(ref _ticket));
         return done.Task;
     }
 
-    private async Task CloseOnceAsync(object what, TaskCompletionSource done)
+    private async Task CloseOnceAsync(object what, TaskCompletionSource done, long order)
     {
         try
         {
@@ -342,11 +436,7 @@ internal sealed class AttemptGuestSessions
             await Time.WithTimeout(
                     Wait(closing),
                     _options.CleanupTimeout > TimeSpan.Zero ? _options.CleanupTimeout : Timeout.InfiniteTimeSpan,
-                    () =>
-                        new EngineException(
-                            "CLEANUP_TIMEOUT",
-                            "a host or session the test opened with launch() did not close"
-                        )
+                    () => new EngineException("CLEANUP_TIMEOUT", $"{LabelOf(what)} did not close")
                 )
                 .ConfigureAwait(false);
         }
@@ -357,12 +447,24 @@ internal sealed class AttemptGuestSessions
             // A close that found several failures throws them as one AggregateException (HostLifecycle.ThrowClosingErrors): each is the attempt's own cleanup failure, with its own code.
             lock (_gate)
             {
-                _failures.AddRange(cause is AggregateException found ? found.Flatten().InnerExceptions : [cause]);
+                _failures.AddRange(
+                    (cause is AggregateException found ? found.Flatten().InnerExceptions : [cause]).Select(error =>
+                        (order, error)
+                    )
+                );
             }
         }
         finally
         {
             done.SetResult();
+        }
+    }
+
+    private string LabelOf(object what)
+    {
+        lock (_gate)
+        {
+            return _labels.TryGetValue(what, out var label) ? label : "a host or session the test opened";
         }
     }
 
@@ -373,7 +475,7 @@ internal sealed class AttemptGuestSessions
     }
 
     // Takes a video a session recorded. A file is copied under the attempt's artifacts first: its host deletes the original when it closes.
-    private Task HoldAsync(string actor, SessionVideo recording)
+    private Task HoldAsync(string actor, string key, SessionVideo recording)
     {
         if (_options.Keep is null || _sinkOf() is not { } sink)
         {
@@ -392,21 +494,24 @@ internal sealed class AttemptGuestSessions
 
             if (recording is SessionVideoLink link)
             {
-                _videos.Add(new HeldVideo(actor, null, link.Url, link.MediaType, link.StartedAt));
+                _videos.Add(new HeldVideo(actor, key, null, link.Url, link.MediaType, link.StartedAt));
                 return Task.CompletedTask;
             }
 
             var source = (SessionVideoFile)recording;
-            var earlier = _videos.Count(video => video.Actor == actor && video.File is not null);
+            // By key, not by actor: a context made again under a closed one's name has its own video, not a later part of that one's.
+            var earlier = _videos.Count(video => video.Key == key && video.File is not null);
+
+            // `~` is in no session's name, so a part's file is no other session's: one named `guest-part2` keeps `guest-part2.webm`.
             name =
                 _options.VideoPrefix
-                + actor
-                + (earlier == 0 ? "" : $"-part{(earlier + 1).ToString(CultureInfo.InvariantCulture)}")
+                + key
+                + (earlier == 0 ? "" : $"~part{(earlier + 1).ToString(CultureInfo.InvariantCulture)}")
                 + Path.GetExtension(source.Path);
             file = VideoDir + "/" + name;
 
             // Counted before the copy starts, so a second part of the same session takes the next name.
-            _videos.Add(new HeldVideo(actor, file, null, null, source.StartedAt));
+            _videos.Add(new HeldVideo(actor, key, file, null, null, source.StartedAt));
             copying = CopyAsync(sink.Dir, source.Path, name, file);
             _copying.Add(copying);
         }
@@ -455,7 +560,7 @@ internal sealed class AttemptGuestSessions
         {
             lock (_gate)
             {
-                _failures.Add(cause);
+                _failures.Add((Interlocked.Increment(ref _ticket), cause));
                 _videos.RemoveAll(video => video.File == file);
             }
         }
@@ -463,7 +568,7 @@ internal sealed class AttemptGuestSessions
 
     // Takes a screenshot a session captured. The file is copied under the attempt's artifacts first (its host removes the original on close unless
     // `artifactsDir` was set), then registered on the attempt's sink and attached to the mirrored step that captured it.
-    private Task HoldScreenshotAsync(string actor, GuestMirror mirror, SessionScreenshot capture)
+    private Task HoldScreenshotAsync(string actor, string key, GuestMirror mirror, SessionScreenshot capture)
     {
         if (_sinkOf() is not { } sink)
         {
@@ -479,7 +584,7 @@ internal sealed class AttemptGuestSessions
             }
 
             var step = mirror.Step(capture.StepId);
-            var file = ReserveScreenshotPath(sink.Dir, actor, capture);
+            var file = ReserveScreenshotPath(sink.Dir, key, capture);
             copying = CopyScreenshotAsync(_screenshotQueue, sink, step, file, capture, actor);
             _screenshotQueue = copying;
             _copying.Add(copying);
@@ -550,13 +655,13 @@ internal sealed class AttemptGuestSessions
         {
             lock (_gate)
             {
-                _failures.Add(cause);
+                _failures.Add((Interlocked.Increment(ref _ticket), cause));
             }
         }
     }
 
     // Reserves a report-relative path under `screenshots/` for one guest screenshot, deduplicating collisions. Called with the gate held.
-    private string ReserveScreenshotPath(string dir, string actor, SessionScreenshot capture)
+    private string ReserveScreenshotPath(string dir, string key, SessionScreenshot capture)
     {
         var rawBase = capture.RelativePath.Replace('\\', '/');
         rawBase = rawBase[(rawBase.LastIndexOf('/') + 1)..];
@@ -573,7 +678,7 @@ internal sealed class AttemptGuestSessions
         }
 
         var stem = safeBase.EndsWith(extension, StringComparison.Ordinal) ? safeBase[..^extension.Length] : safeBase;
-        var prefix = _options.VideoPrefix + actor + "-" + stem;
+        var prefix = _options.VideoPrefix + key + "-" + stem;
         var file = ScreenshotDir + "/" + prefix + extension;
         for (var n = 2; _screenshots.Contains(file) || File.Exists(Path.Combine(dir, file)); n++)
         {
@@ -587,18 +692,30 @@ internal sealed class AttemptGuestSessions
     // A video a session handed over: the attempt's own copy of a file, or a hosted link.
     private sealed record HeldVideo(
         string Actor,
+        string Key,
         string? File,
         string? Url,
         string? MediaType,
         DateTimeOffset? StartedAt
     );
 
-    private sealed class Seat<TOpened, TTaken>(CancellationToken signal, Func<TOpened, TTaken?> take)
-        : IGuestSeat<TOpened, TTaken>
+    // Who a session's steps and files are the attempt's under: what its steps and artifacts are told under, and what its files are named after.
+    private sealed record GuestName(string Actor, string Key);
+
+    private sealed class Seat<TOpened, TTaken>(
+        CancellationToken signal,
+        Func<TOpened, TTaken?> take,
+        Action release,
+        Action<Task> wait
+    ) : IGuestSeat<TOpened, TTaken>
     {
         public CancellationToken Signal { get; } = signal;
 
         public TTaken? Take(TOpened opened) => take(opened);
+
+        public void Release() => release();
+
+        public void Wait(Task opening) => wait(opening);
     }
 
     private sealed class Steps(
@@ -623,26 +740,33 @@ internal sealed class AttemptGuestSessions
                 lock (owner._gate)
                 {
                     owner._hosts.Add(host);
+                    owner._labels[host] = "the host the test opened with launch()";
                 }
 
                 return true;
             });
 
-        public IGuestSeat<IGuestSession, IGuestSteps> Session()
+        public IGuestSeat<IGuestSession, IGuestSteps> Session(MadeGuest? made = null)
         {
-            var actor = owner.Name();
-            return owner.SeatFor<IGuestSession, IGuestSteps>("host.NewSessionAsync()", session =>
-            {
-                lock (owner._gate)
+            var name = made is null ? owner.NextLaunch() : new GuestName(made.Name, made.Key);
+            return owner.SeatFor<IGuestSession, IGuestSteps>(
+                made is null ? "host.NewSessionAsync()" : "context.CreateAsync()",
+                session =>
                 {
-                    owner._sessions.Add(session);
-                }
+                    lock (owner._gate)
+                    {
+                        owner._sessions.Add(session);
+                        owner._labels[session] = made is null
+                            ? "the session the test opened with host.NewSessionAsync()"
+                            : $"the context \"{made.Name}\" the test made with context.CreateAsync()";
+                    }
 
-                return owner.MirrorOf(actor, session.Root);
-            });
+                    return owner.MirrorOf(name, session.Root);
+                }
+            );
         }
 
-        public IGuestSteps Visit(string root) => owner.MirrorOf(owner.Name(), root);
+        public IGuestSteps Visit(string root) => owner.MirrorOf(owner.NextLaunch(), root);
 
         public void GaveUp(Exception error) => AbandonedWork.MarkRejection(error);
     }

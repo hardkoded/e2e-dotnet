@@ -15,13 +15,15 @@ Namespace: [E2E](/api/E2E/)
 
 
 ```csharp
-public sealed class E2ESessionOptions
+public sealed record E2ESessionOptions : IEquatable<E2ESessionOptions>
 ```
 
 
 How to open one [E2ESession](/api/E2E/E2ESession/). Retries set [Attempt](#E2E_E2ESessionOptions_Attempt) above 1 so the cache records but does not replay, except under [CacheStrict](#E2E_E2ESessionOptions_CacheStrict), where every attempt replays.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
+
+**Implements:** [IEquatable&lt;E2ESessionOptions&gt;](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
 
 [View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E/Run/E2ESession.cs)
 
