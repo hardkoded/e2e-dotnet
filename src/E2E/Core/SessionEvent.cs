@@ -1,0 +1,99 @@
+// Copyright 2026 TesterArmy.
+// Modified by Dario Kondratiuk.
+// SPDX-License-Identifier: Apache-2.0
+
+namespace E2E;
+
+/// <summary>
+/// What happened outside operations, on a host or any session of it, as <see cref="LaunchOptions.OnEvent"/> hears it. Upstream's <c>SessionEvent</c>
+/// (<c>engine/session.ts</c>), the engine events other than a download or a snapshot: <see cref="Notice"/>, <see cref="Console"/>,
+/// <see cref="PageError"/>, <see cref="Network"/>, <see cref="System"/>, and <see cref="Navigation"/>.
+/// </summary>
+public abstract record SessionEvent
+{
+    private protected SessionEvent() { }
+
+    /// <summary>Progress such as provisioning, downloads, and device leases. Upstream's <c>{ type: 'notice', message }</c>.</summary>
+    /// <param name="Message">One line, with the host's secrets redacted.</param>
+    public sealed record Notice(string Message) : SessionEvent;
+
+    /// <summary>A line of the app's console. Upstream's <c>{ type: 'console', level, text }</c>.</summary>
+    /// <param name="Level">How bad the line was.</param>
+    /// <param name="Text">The line, with the host's secrets redacted.</param>
+    public sealed record Console(AppLogLevel Level, string Text) : SessionEvent;
+
+    /// <summary>An error nothing in the app caught. Upstream's <c>{ type: 'pageError', text }</c>.</summary>
+    /// <param name="Text">The error, with the host's secrets redacted.</param>
+    public sealed record PageError(string Text) : SessionEvent;
+
+    /// <summary>A request that failed, or was answered with an error status. Upstream's <c>{ type: 'network', method, url, status?, error? }</c>.</summary>
+    /// <param name="Method">The request's method; empty when the engine reported the line alone.</param>
+    /// <param name="Url">The request's URL, with the host's secrets redacted; empty when the engine reported the line alone, which <paramref name="Error"/> then holds.</param>
+    /// <param name="Status">The status the response carried; unset when none arrived.</param>
+    /// <param name="Error">Why a request with no response failed, with the host's secrets redacted.</param>
+    public sealed record Network(string Method, string Url, int? Status = null, string? Error = null) : SessionEvent;
+
+    /// <summary>The system the app runs on: a crash, an OS log. Upstream's <c>{ type: 'system', level, text }</c>.</summary>
+    /// <param name="Level">How bad the line was.</param>
+    /// <param name="Text">The line, with the host's secrets redacted.</param>
+    public sealed record System(AppLogLevel Level, string Text) : SessionEvent;
+
+    /// <summary>Where the app went on its own, as one line: <c>navigated to /login</c>. Upstream's <c>{ type: 'navigation', line }</c>.</summary>
+    /// <param name="Line">The line, with the host's secrets redacted.</param>
+    public sealed record Navigation(string Line) : SessionEvent;
+}
+
+/// <summary>What a program hears of the app: the session's app log and navigations as events, redacted. Upstream's <c>redactHeardEvent</c> (<c>engine/session-routes.ts</c>).</summary>
+internal static class HeardEvents
+{
+    /// <summary>The event the app's own <paramref name="appEvent"/> is, as a program hears it.</summary>
+    public static SessionEvent? Of(AppEvent appEvent) =>
+        appEvent switch
+        {
+            AppEvent.Navigation navigation => new SessionEvent.Navigation(navigation.Line),
+            AppEvent.Log { Entry: var entry } => entry.Source switch
+            {
+                AppLogSource.Console => new SessionEvent.Console(entry.Level, entry.Text),
+                AppLogSource.Error => new SessionEvent.PageError(entry.Text),
+                AppLogSource.System => new SessionEvent.System(entry.Level, entry.Text),
+                AppLogSource.Network => entry.Request is { } request
+                    ? new SessionEvent.Network(request.Method, request.Url, request.Status, request.Error)
+                    : new SessionEvent.Network("", "", Error: entry.Text),
+                _ => null,
+            },
+            _ => null,
+        };
+
+    /// <summary><paramref name="heard"/> with every string it carries run through <paramref name="redact"/>, so no secret the app printed reaches a listener.</summary>
+    public static SessionEvent Redacted(SessionEvent heard, Func<string, string> redact) =>
+        heard switch
+        {
+            SessionEvent.Notice notice => notice with { Message = redact(notice.Message) },
+            SessionEvent.Console console => console with { Text = redact(console.Text) },
+            SessionEvent.PageError pageError => pageError with { Text = redact(pageError.Text) },
+            SessionEvent.System system => system with { Text = redact(system.Text) },
+            SessionEvent.Network network => network with
+            {
+                Url = redact(network.Url),
+                Error = network.Error is null ? null : redact(network.Error),
+            },
+            SessionEvent.Navigation navigation => navigation with { Line = redact(navigation.Line) },
+            _ => heard,
+        };
+
+    /// <summary>Tells a program's listener one event; what it throws is the program's, so it never fails the session. Upstream's <c>tell</c>.</summary>
+    public static void Tell(Action<SessionEvent> listener, SessionEvent heard)
+    {
+        try
+        {
+            listener(heard);
+        }
+#pragma warning disable CA1031 // A listener that throws is ignored.
+        catch (Exception cause)
+#pragma warning restore CA1031
+        {
+            // Only the type is traced: the message may quote what the app printed.
+            System.Diagnostics.Trace.TraceWarning("e2e: the OnEvent listener threw " + cause.GetType().Name);
+        }
+    }
+}

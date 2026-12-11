@@ -42,12 +42,13 @@ foreach (var sku in new[] { "A-1001", "B-2040" })
 
 | Rule | Behavior |
 | --- | --- |
-| Ownership | Pass a fresh engine instance to each `LaunchAsync` call; reusing one fails with `WORKER_PROTOCOL`. |
+| Ownership | Hosts may share one engine instance: each `LaunchAsync` call starts a worker of its own, and the last host to close shuts it down. Each host runs one session at a time. |
 | Sessions | One active session per host at a time. Close it before calling `NewSessionAsync()`, or launch another host for parallel work. |
 | Devices | Each `MobileEngine` host claims its own device session. See [Several hosts on devices](#several-hosts-on-devices). |
 | Timeouts | Actions, waits, and reads default to 30 seconds; `App.OpenAsync()` and `App.RestartAsync()` default to 120 seconds. Override with `LaunchOptions.Timeout` or `session.SetDefaultTimeout(timeout)`, for the operations that start from then on. |
 | Cancellation | Pass a `CancellationToken` to `LaunchAsync` or `NewSessionAsync` to stop what is running. |
 | App links | On a device, `LaunchApp.LinkBase` (an absolute URL or a scheme such as `shopapp://`, with no query or fragment) makes `session.App.OpenAsync("/orders/42")` open `shopapp://orders/42` in the pinned app. An absolute link opens as given; a `file:`, `data:`, `javascript:`, `view-source:`, `blob:`, or `filesystem:` link is `POLICY_DENIED`. An engine with no link hook, such as `WebEngine`, refuses a link base with `INVALID_CONFIG`. |
+| Events | `LaunchOptions.OnEvent` hears progress as `SessionEvent.Notice`, and what the app does on its own as `Console`, `PageError`, `Network`, `System`, and `Navigation`, each with the host's secrets redacted. A listener that throws is ignored. Hosts may share one engine instance, each on a worker of its own. |
 | Window | `LaunchOptions.Headed` shows the browser window; the default is hidden. A device ignores it. |
 | Files | Screenshots and downloads go to a temp folder that's deleted when the host closes. Set `ArtifactsDir` to keep them; a relative path resolves from `Cwd`. A host's folders under it are named `core/host-<token>-<attempt id>`, so an engine platform that is a secret's value never reaches a path on disk. |
 | Closing | `CloseAsync` is idempotent and throws an `AggregateException` of the failures closing found. It cancels the calls still running: each fails with `CANCELLED`, and an action, a wait, or an `App` or agent call names itself in the message, such as `the session closed while app.open "/" was running`. A cut call is not a failure of the close. |

@@ -64,6 +64,28 @@ public sealed class DesktopTests : SurfaceTestBase
     }
 
     [Fact]
+    public async Task Attaches_to_a_running_copy_on_macOS_in_any_session_and_refuses_attach_on_Windows()
+    {
+        var (surface, _) = await Initialized(
+            NewFake(),
+            new LaunchOptions { Options = new DesktopOptions { Attach = true } }
+        );
+        Assert.NotNull(surface);
+        var thrown = await Assert.ThrowsAsync<ConfigurationException>(() =>
+            Initialized(
+                NewFake(),
+                new LaunchOptions
+                {
+                    Platform = "windows",
+                    Options = new DesktopOptions { Attach = true },
+                }
+            )
+        );
+        Assert.Equal("INVALID_CONFIG", thrown.Code);
+        Assert.Matches("attaches on macOS only", thrown.Message);
+    }
+
+    [Fact]
     public void Refuses_an_app_it_cannot_launch()
     {
         var engine = DesktopEngine.Create();
