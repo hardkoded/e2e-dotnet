@@ -393,6 +393,37 @@ public sealed class LifecycleTests
             lines[0]
         );
 
+        // A killed process's orphaned boot session is closed and its device reclaimed automatically.
+        var host = DevicePool.HostTag;
+        var deadBoot = Harness.Create();
+        var deadBootSession = $"e2e-h{host}-p2000000000-boot-0123abcd";
+        deadBoot.Fake.Respond(DeviceMethods.DevicesList, _ => new JsonArray(Claimed("F", deadBootSession, "/project")));
+        var reclaimed = await deadBoot.Engine.PrepareAsync(deadBoot.PrepareInfo(1, targetName: "ios"), CancellationToken.None);
+        Assert.Equal("""[{"deviceId":"F"}]""", reclaimed.Env[Harness.PoolVariableIn(reclaimed.Env, "IOS")]);
+        Assert.Contains(deadBootSession, deadBoot.Sessions);
+        Assert.Contains("sessions.close", deadBoot.Fake.Methods());
+
+        // Only a name in the whole generated shape is e2e's: a live owner, another machine's host tag, a loose shape, or a
+        // dead pid inside another prefix is left alone.
+        var elsewhere = host == "abcdef" ? "123456" : "abcdef";
+        foreach (
+            var (session, option) in new (string, string?)[]
+            {
+                ($"e2e-h{elsewhere}-p2000000000-boot-0123abcd", null),
+                ($"e2e-h{host}-p2000000000-boot-0123abcd-extra", null),
+                ($"e2e-p2000000000-boot-0123abcd", null),
+                ($"e2e-{DevicePool.Owner}-boot-0123abcd", null),
+                ($"team-h{host}-p2000000000-boot-0123abcd", "mine"),
+            }
+        )
+        {
+            var live = Harness.Create(options => option is null ? options : options with { Session = option });
+            live.Fake.Respond(DeviceMethods.DevicesList, _ => new JsonArray(Claimed("F", session, "/project"), new JsonObject { ["platform"] = "ios", ["id"] = "G", ["name"] = "G", ["booted"] = true }));
+            var prepared = await live.Engine.PrepareAsync(live.PrepareInfo(1, targetName: "ios"), CancellationToken.None);
+            Assert.Equal("""[{"deviceId":"G"}]""", prepared.Env[Harness.PoolVariableIn(prepared.Env, "IOS")]);
+            Assert.DoesNotContain(session, live.Sessions);
+        }
+
         var held = Harness.Create();
         held.Fake.Respond(DeviceMethods.DevicesList, _ => new JsonArray(Claimed("A", "t3-holder", "/elsewhere")));
         var failure = await Assert.ThrowsAsync<EngineException>(() =>

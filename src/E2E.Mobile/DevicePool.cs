@@ -3,8 +3,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Collections.Concurrent;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using E2E.Engine;
@@ -171,7 +174,13 @@ public sealed partial class DevicePool
     {
         _options = options;
         _createClient = createClient;
-        _inventory = DeviceInventoryFor(options.Platform, createClient, Session);
+        var listed = DeviceInventoryFor(options.Platform, createClient, Session);
+        _inventory = async (owner, cancellationToken) =>
+            await ReclaimDeadSessionsAsync(
+                    await listed(owner, cancellationToken).ConfigureAwait(false),
+                    cancellationToken
+                )
+                .ConfigureAwait(false);
         _source = SourceFor(options, _inventory);
     }
 
@@ -710,9 +719,7 @@ public sealed partial class DevicePool
         }
 
         // Owned by this process, so a run after one killed mid-boot reclaims the device it claimed.
-        var host = owner.HostId is null ? "" : $"-{owner.HostId}";
-        var session =
-            $"{_options.Session ?? $"e2e-{owner.TargetName}{host}"}-boot-{Guid.NewGuid().ToString("N").Substring(0, 8)}";
+        var session = $"{Prefix}-{Owner}-boot-{Guid.NewGuid().ToString("N").Substring(0, 8)}";
         var client = _createClient(session, binding);
         var label = DeviceBindings.DeviceLabel(binding) ?? $"a {_options.Platform.WireName()} device";
         log($"booting {label} to learn its id");
@@ -751,6 +758,130 @@ public sealed partial class DevicePool
             }
         }
     }
+
+    private string Prefix => _options.Session ?? "e2e";
+
+    /// <summary>
+    /// Closes orphaned sessions <see cref="IdentifyAsync"/> named for a process of this machine that is gone, so their devices
+    /// return to the pool. Only for a local source: a provider's leases name no process <see cref="Process.GetProcessById(int)"/>
+    /// can see here. The port's clients reach this machine's own daemon unless a connection names another, and the inventory
+    /// reads through none. Upstream's <c>reclaimDeadSessions</c>.
+    /// </summary>
+    private async Task<IReadOnlyList<ListedDevice>> ReclaimDeadSessionsAsync(
+        IReadOnlyList<ListedDevice> devices,
+        CancellationToken cancellationToken
+    )
+    {
+        if (_source is not ILocalSource)
+        {
+            return devices;
+        }
+
+        var stale = devices
+            .Select(device => device.ClaimedBy)
+            .OfType<string>()
+            .Where(IsDeadOwnedSession)
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+        if (stale.Count == 0)
+        {
+            return devices;
+        }
+
+        var freed = new ConcurrentDictionary<string, bool>(StringComparer.Ordinal);
+        await Task.WhenAll(
+                stale.Select(async session =>
+                {
+                    try
+                    {
+                        await _createClient(session, null)
+                            .CallAsync(DeviceMethods.SessionsClose, null, cancellationToken)
+                            .ConfigureAwait(false);
+                        freed[session] = true;
+                    }
+                    catch (Exception cause)
+                        when (cause is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+                    {
+                        // Leave as claimed if closing failed.
+                    }
+                })
+            )
+            .ConfigureAwait(false);
+        return freed.IsEmpty
+            ? devices
+            :
+            [
+                .. devices.Select(device =>
+                    device.ClaimedBy is not null && freed.ContainsKey(device.ClaimedBy)
+                        ? device with
+                        {
+                            ClaimedBy = null,
+                        }
+                        : device
+                ),
+            ];
+    }
+
+    /// <summary>True when <paramref name="session"/> is an e2e-owned session of this machine, under the prefix or the default one, whose owner process is gone. Upstream's <c>isDeadOwnedSession</c>.</summary>
+    private bool IsDeadOwnedSession(string session)
+    {
+        var owner = SessionOwnerOf(session, Prefix) ?? SessionOwnerOf(session, "e2e");
+        if (owner is not { } found || found.Host != HostTag || found.Pid == Environment.ProcessId)
+        {
+            return false;
+        }
+
+        // A pid beyond an int names no process.
+        if (found.Pid > int.MaxValue)
+        {
+            return true;
+        }
+
+        try
+        {
+            using var process = Process.GetProcessById((int)found.Pid);
+            return process.HasExited;
+        }
+        catch (ArgumentException)
+        {
+            return true;
+        }
+        catch (InvalidOperationException)
+        {
+            return true;
+        }
+        catch (Exception cause) when (cause is Win32Exception or NotSupportedException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>The owner of a session <see cref="IdentifyAsync"/> named under <paramref name="prefix"/>. Upstream's <c>sessionOwner</c>.</summary>
+    private static (string Host, long Pid)? SessionOwnerOf(string session, string prefix)
+    {
+        if (!session.StartsWith($"{prefix}-h", StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        var boot = BootTail().Match(session.Substring(prefix.Length));
+        return boot.Success && long.TryParse(boot.Groups[2].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var pid)
+            ? (boot.Groups[1].Value, pid)
+            : null;
+    }
+
+    /// <summary>This machine's tag in the sessions it names: a session on a daemon this machine hosts may belong to a runner elsewhere, whose pid says nothing here. Upstream's <c>HOST</c>.</summary>
+    internal static readonly string HostTag = Convert
+        .ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Environment.MachineName)))
+        .Substring(0, 6)
+        .ToLowerInvariant();
+
+    /// <summary><c>h&lt;host&gt;-p&lt;pid&gt;</c>: the machine and the process that own a session this process names. Upstream's <c>OWNER</c>.</summary>
+    internal static readonly string Owner = $"h{HostTag}-p{Environment.ProcessId}";
+
+    /// <summary><c>-h&lt;host&gt;-p&lt;pid&gt;-boot-&lt;id&gt;</c>: the session <see cref="IdentifyAsync"/> boots a device under to learn its id. Upstream's <c>BOOT_TAIL</c>.</summary>
+    [GeneratedRegex(@"\A-h([0-9a-f]{6})-p([1-9][0-9]*)-boot-[0-9a-f]{8}\z", RegexOptions.CultureInvariant)]
+    private static partial Regex BootTail();
 
     /// <summary>Whether a binding selects, by id, a device another session holds. Upstream's <c>isHeld</c>.</summary>
     private static bool IsHeld(SlotBinding binding, IReadOnlySet<string> held) =>
