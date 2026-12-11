@@ -221,7 +221,7 @@ public sealed partial class MobileEngineAdapter
     /// <summary>
     /// A device target launches an installed app or a build: one of the bundle id and the build path is required. A URL
     /// (a website in the device's browser) is not supported yet, and a link as the bundle id is a mistake: a test opens
-    /// one with <c>device.openLink</c>.
+    /// one with <c>context.openLink</c>.
     /// </summary>
     void IEngine.ValidateApp(EngineAppDeclaration app, EngineAppCheckInfo info) =>
         ValidateApp(app, info, Options.Platform);
@@ -278,7 +278,7 @@ public sealed partial class MobileEngineAdapter
         {
             throw new ConfigurationException(
                 "INVALID_CONFIG",
-                $"{where} app.bundleId names an app by bundle id, package, or display name, not a link; a test opens a deep link or web link with device.openLink"
+                $"{where} app.bundleId names an app by bundle id, package, or display name, not a link; a test opens a deep link or web link with context.openLink"
             );
         }
 

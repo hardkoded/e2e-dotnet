@@ -172,6 +172,6 @@ If several agents match at step 2, the run fails and names them. Set `AppName` o
 | `another DevFlow host holds the app's mutation lease` | The Inspector or another run drives the app. Close it, or wait for its lease to lapse. |
 | `UNSUPPORTED_CAPABILITY` | The step needs something the agent cannot do yet: a relaunch, launch arguments, a deep link, install, the home screen, an alert, permissions, or orientation. |
 
-This is a preview. It attaches to an app that is already running: start the app yourself, then run the tests. `device.installApp()`, a relaunch, deep links, the home screen, alerts, permissions, and orientation are not supported yet, and the agent exists only in Debug builds.
+This is a preview. It attaches to an app that is already running: start the app yourself, then run the tests. `context.installApp()`, a relaunch, deep links, the home screen, alerts, permissions, and orientation are not supported yet, and the agent exists only in Debug builds.
 
 See the [repository](https://github.com/hardkoded/e2e-dotnet) and its `COMPATIBILITY.md` for what differs from upstream.

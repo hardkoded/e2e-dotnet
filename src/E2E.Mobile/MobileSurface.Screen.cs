@@ -113,7 +113,7 @@ internal sealed partial class MobileSurface
     /// <summary>
     /// Runs a fixture command that changes the screen (a back, the home screen, a dismissed alert or keyboard, a
     /// rotation) and records it as an action, so a control that arrives with the change waits out the transition
-    /// budget before a test acts on it, as it does after a tap. Without this a <c>device.back()</c> followed by a tap
+    /// budget before a test acts on it, as it does after a tap. Without this a <c>context.back()</c> followed by a tap
     /// lands where the returning screen has not yet arrived.
     /// </summary>
     internal async Task<T> ScreenCommandAsync<T>(
@@ -902,7 +902,7 @@ internal sealed partial class MobileSurface
     /// answer fails, with the reason, instead of guessing. Changes nothing on the device. Upstream's <c>keyboardShown</c>.
     /// </summary>
     public Task<bool> KeyboardShownAsync(CancellationToken cancellationToken) =>
-        KeyboardShownAsync(cancellationToken, InputBudget("device.isKeyboardShown", cancellationToken));
+        KeyboardShownAsync(cancellationToken, InputBudget("context.isKeyboardShown", cancellationToken));
 
     internal async Task<bool> KeyboardShownAsync(CancellationToken cancellationToken, InputBudget input)
     {
@@ -956,11 +956,11 @@ internal sealed partial class MobileSurface
     /// Maestro's <c>hideKeyboard</c> does, in <see cref="DismissKeyboardByGestureAsync"/>.
     /// </summary>
     public Task DismissKeyboardAsync(CancellationToken cancellationToken) =>
-        DismissKeyboardAsync(cancellationToken, InputBudget("device.dismissKeyboard", cancellationToken));
+        DismissKeyboardAsync(cancellationToken, InputBudget("context.dismissKeyboard", cancellationToken));
 
     /// <summary>
     /// <see cref="DismissKeyboardAsync(CancellationToken)"/> under an input's budget: the
-    /// <c>device.dismissKeyboard</c> fixture gets one of its own. Upstream's <c>dismissKeyboard(signal, input?)</c>.
+    /// <c>context.dismissKeyboard</c> fixture gets one of its own. Upstream's <c>dismissKeyboard(signal, input?)</c>.
     /// </summary>
     internal async Task DismissKeyboardAsync(CancellationToken cancellationToken, InputBudget input)
     {

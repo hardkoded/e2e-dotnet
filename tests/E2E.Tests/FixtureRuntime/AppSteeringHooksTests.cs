@@ -69,7 +69,7 @@ public sealed class AppSteeringHooksTests
     [Fact]
     public async Task App_open_keeps_the_engines_own_reason_it_cannot_launch()
     {
-        const string Reason = "launching the app needs the build installed first with device.installApp()";
+        const string Reason = "launching the app needs the build installed first with context.installApp()";
         await using var session = await StartAsync(
             [],
             baseUrl: null,

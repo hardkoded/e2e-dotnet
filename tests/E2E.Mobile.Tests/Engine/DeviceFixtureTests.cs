@@ -27,7 +27,7 @@ public sealed class DeviceFixtureTests
             app => bundleId is null ? app : app with { BundleId = bundleId }
         );
 
-    // .NET-only: upstream's engine.test.ts has no `it` for device.locator. The attempt's context reaches the fixture through IEngineFixtureHost,
+    // .NET-only: upstream's engine.test.ts has no `it` for context.locator. The attempt's context reaches the fixture through IEngineFixtureHost,
     // which upstream has as EngineFixtureContext handed to the engine's fixture factory.
     [Fact]
     public async Task Mints_a_locator_from_an_agent_device_selector_on_the_attempts_screen()
@@ -229,7 +229,7 @@ public sealed class DeviceFixtureTests
             var refused = await Assert.ThrowsAsync<TestException>(() => device.InstallAppAsync(missing));
             Assert.Equal("INVALID_ARGUMENT", refused.Code);
             Assert.Equal(
-                $"device.installApp({JsonSerializer.Serialize(missing)}): no build at {Path.GetFullPath(missing, Harness.ProjectRoot)}; the path resolves against the project root",
+                $"context.installApp({JsonSerializer.Serialize(missing)}): no build at {Path.GetFullPath(missing, Harness.ProjectRoot)}; the path resolves against the project root",
                 refused.Message
             );
             var again = await Assert.ThrowsAsync<TestException>(() =>
@@ -388,7 +388,7 @@ public sealed class DeviceFixtureTests
         {
             var failure = await Assert.ThrowsAsync<TestException>(() => device.SetLocationAsync(coordinates));
             Assert.Equal("INVALID_ARGUMENT", failure.Code);
-            Assert.Equal($"device.setLocation: {message}", failure.Message);
+            Assert.Equal($"context.setLocation: {message}", failure.Message);
         }
 
         Assert.Equal([], h.Fake.Calls.Skip(before).ToList());
@@ -1115,7 +1115,7 @@ public sealed class DeviceFixtureTests
         );
         Assert.Equal("INVALID_ARGUMENT", apple.Code);
         Assert.Contains(
-            "device.openApp({ launchArguments }).AppleLocale is an iOS launch argument",
+            "context.openApp({ launchArguments }).AppleLocale is an iOS launch argument",
             apple.Message,
             StringComparison.Ordinal
         );
@@ -1134,7 +1134,7 @@ public sealed class DeviceFixtureTests
     }
 
     // Partial: upstream passes the name `notification` as a string key. DevicePermission is a closed enum, so the name is a cast number (`42`) here, which the
-    // refusal quotes in the same words: `device.openApp({ permissions }) has unknown key "42"`.
+    // refusal quotes in the same words: `context.openApp({ permissions }) has unknown key "42"`.
     [Fact]
     public async Task Partial_Refuses_an_openApp_permission_name_it_does_not_know_before_any_device_command()
     {
@@ -1156,7 +1156,7 @@ public sealed class DeviceFixtureTests
             )
         );
         Assert.Equal("INVALID_ARGUMENT", refused.Code);
-        Assert.Contains("device.openApp({ permissions }) has unknown key \"42\"", refused.Message);
+        Assert.Contains("context.openApp({ permissions }) has unknown key \"42\"", refused.Message);
         Assert.Equal(before, h.Fake.Calls.Count);
     }
 
@@ -1173,29 +1173,29 @@ public sealed class DeviceFixtureTests
         );
         Assert.Equal("INVALID_ARGUMENT", number.Code);
         Assert.Matches(
-            @"^device\.setPermission permission must be one of camera, .*, got type number\z",
+            @"^context\.setPermission permission must be one of camera, .*, got type number\z",
             number.Message
         );
         var cast = await Assert.ThrowsAsync<TestException>(() =>
             device.SetPermissionAsync(DevicePermission.Camera, (PermissionState)42)
         );
         Assert.Equal("INVALID_ARGUMENT", cast.Code);
-        Assert.Equal("device.setPermission.camera must be one of grant, deny, reset, got 42", cast.Message);
+        Assert.Equal("context.setPermission.camera must be one of grant, deny, reset, got 42", cast.Message);
         var typo = await Assert.ThrowsAsync<TestException>(() => device.SetPermissionAsync("camra", "grant"));
         Assert.Equal("INVALID_ARGUMENT", typo.Code);
-        Assert.Equal("device.setPermission has unknown key \"camra\"; did you mean \"camera\"?", typo.Message);
+        Assert.Equal("context.setPermission has unknown key \"camra\"; did you mean \"camera\"?", typo.Message);
         var allow = await Assert.ThrowsAsync<TestException>(() => device.SetPermissionAsync("camera", "allow"));
         Assert.Equal("INVALID_ARGUMENT", allow.Code);
-        Assert.Equal("device.setPermission.camera must be one of grant, deny, reset, got \"allow\"", allow.Message);
+        Assert.Equal("context.setPermission.camera must be one of grant, deny, reset, got \"allow\"", allow.Message);
         var undefinedState = await Assert.ThrowsAsync<TestException>(() => device.SetPermissionAsync("camera", null));
         Assert.Equal("INVALID_ARGUMENT", undefinedState.Code);
         Assert.Equal(
-            "device.setPermission.camera must be one of grant, deny, reset, got undefined",
+            "context.setPermission.camera must be one of grant, deny, reset, got undefined",
             undefinedState.Message
         );
         var undefinedName = await Assert.ThrowsAsync<TestException>(() => device.SetPermissionAsync(null, "grant"));
         Assert.Equal(
-            "device.setPermission permission must be one of camera, microphone, photos, contacts, notifications, calendar, location, reminders, motion, siri, media-library, got type undefined",
+            "context.setPermission permission must be one of camera, microphone, photos, contacts, notifications, calendar, location, reminders, motion, siri, media-library, got type undefined",
             undefinedName.Message
         );
         Assert.Equal(before, h.Fake.Calls.Count);

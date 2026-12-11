@@ -44,7 +44,7 @@ internal static partial class Locale
         var shown = locale is null ? "undefined" : JsonText.Quote(locale);
         throw new TestException(
             "INVALID_ARGUMENT",
-            $"device.setLocale: locale must be a BCP 47 tag of a language, an optional script, and an optional region, such as 'fr-FR' or 'zh-Hans-CN', got {shown}"
+            $"context.setLocale: locale must be a BCP 47 tag of a language, an optional script, and an optional region, such as 'fr-FR' or 'zh-Hans-CN', got {shown}"
         );
     }
 

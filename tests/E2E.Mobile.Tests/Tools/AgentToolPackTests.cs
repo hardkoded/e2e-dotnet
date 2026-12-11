@@ -192,7 +192,7 @@ public sealed class AgentToolPackTests
                 Run(tools, "open_app", $$"""{"app":"{{link}}"}""")
             );
             Assert.Equal("INVALID_ARGUMENT", failure.Code);
-            Assert.Contains("device.openLink", failure.Message, StringComparison.Ordinal);
+            Assert.Contains("context.openLink", failure.Message, StringComparison.Ordinal);
         }
 
         Assert.Equal(before, h.Fake.Calls.Count);

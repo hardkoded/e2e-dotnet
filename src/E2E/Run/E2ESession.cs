@@ -941,17 +941,33 @@ public sealed class E2ESession : IAsyncDisposable
                                     ScreenMembersOf
                                 )
                         )
-                        : new Context(
-                            E2E.Context.DefaultName,
-                            string.IsNullOrWhiteSpace(options.TargetName) ? options.EnginePlatform : options.TargetName,
-                            app,
-                            screen,
-                            () => agent,
-                            memberSpec?.Context is { } declaredPlain
-                                ? new EngineMembers("the context", declaredPlain, () =>
-                                    MembersContext(unpinnedScreen, null)
+                        : (
+                            memberSpec?.ContextFactory
+                            ?? (
+                                init => new Context(
+                                    init.Name,
+                                    init.Target,
+                                    init.App,
+                                    init.Screen,
+                                    init.AgentSource,
+                                    init.Members
                                 )
-                                : null
+                            )
+                        )(
+                            new ContextInit(
+                                E2E.Context.DefaultName,
+                                string.IsNullOrWhiteSpace(options.TargetName)
+                                    ? options.EnginePlatform
+                                    : options.TargetName,
+                                app,
+                                screen,
+                                () => agent,
+                                memberSpec?.Context is { } declaredPlain
+                                    ? new EngineMembers("the context", declaredPlain, () =>
+                                        MembersContext(unpinnedScreen, null)
+                                    )
+                                    : null
+                            )
                         )
                 ).WithPlatform(options.EnginePlatform),
                 Services = options.Services,

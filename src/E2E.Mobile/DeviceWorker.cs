@@ -28,7 +28,7 @@ internal sealed class DeviceWorker
     public MobileSurface.Recording? Recording { get; set; }
 
     /// <summary>
-    /// The device locale to put back when the attempt ends, from the first <c>device.setLocale</c> that changed it: what agent-device reported
+    /// The device locale to put back when the attempt ends, from the first <c>context.setLocale</c> that changed it: what agent-device reported
     /// the device held before, <c>null</c> for none. Kept until a restore succeeds, so a failed one is tried again before the next attempt
     /// starts (upstream's <c>localeToRestore</c>).
     /// </summary>

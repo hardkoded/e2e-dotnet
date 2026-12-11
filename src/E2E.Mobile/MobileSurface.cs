@@ -150,7 +150,7 @@ internal sealed partial class MobileSurface
     internal EngineFixtureContext FixtureContext =>
         _fixtureContext
         ?? throw DeviceSupport.InvalidState(
-            "device.locator needs the attempt's test session: start the engine through a test, not on its own"
+            "context.locator needs the attempt's test session: start the engine through a test, not on its own"
         );
 
     /// <summary>The attempt's fixture context, or null for a session no test harness started, whose fixture calls then run unrecorded.</summary>
@@ -393,7 +393,7 @@ internal sealed partial class MobileSurface
         _worker.Bound = new BoundDevice(_name, Text(booted?["id"]) ?? "", Text(booted?["device"]) ?? "");
 
         // Nothing is installed here: a device provider that installed the build from appPath says so on the binding,
-        // and otherwise the suite installs it where it wants to, with device.installApp().
+        // and otherwise the suite installs it where it wants to, with context.installApp().
     }
 
     public Task OpenAsync(string url, CancellationToken cancellationToken)
@@ -403,7 +403,7 @@ internal sealed partial class MobileSurface
         {
             return Task.FromException(
                 DeviceSupport.Unsupported(
-                    "a device app has no URL to open; app.open() launches the pinned app, and a deep link opens with device.openLink"
+                    "a device app has no URL to open; app.open() launches the pinned app, and a deep link opens with context.openLink"
                 )
             );
         }
@@ -504,7 +504,7 @@ internal sealed partial class MobileSurface
         ObserveAsync(null, timeout, cancellationToken);
 
     /// <summary>
-    /// Reads the screen size in the coordinate space of screen taps under one <c>device.viewport</c> budget shared by the snapshot and the
+    /// Reads the screen size in the coordinate space of screen taps under one <c>context.viewport</c> budget shared by the snapshot and the
     /// viewport probe (upstream's <c>AgentDeviceSurface.viewport</c>). It binds no generation, so refs of an earlier observation stay valid.
     /// </summary>
     public Task<ViewportSize> ViewportAsync(CancellationToken cancellationToken) =>
@@ -513,7 +513,7 @@ internal sealed partial class MobileSurface
     /// <summary><see cref="ViewportAsync(CancellationToken)"/> under the operation budget <paramref name="timeout"/> (upstream's <c>viewport(operation, budget)</c>).</summary>
     public async Task<ViewportSize> ViewportAsync(TimeSpan timeout, CancellationToken cancellationToken)
     {
-        var budget = InputBudget("device.viewport", timeout, cancellationToken);
+        var budget = InputBudget("context.viewport", timeout, cancellationToken);
         var raw = await SnapshotOrEmptyAsync(Options.Snapshot == SnapshotMode.Interactive, budget, cancellationToken)
             .ConfigureAwait(false);
         var projected = Project(raw);
@@ -570,9 +570,9 @@ internal sealed partial class MobileSurface
     public Task PressAsync(string key, CancellationToken cancellationToken) =>
         _runtime.Actions.PressAsync(this, key, cancellationToken);
 
-    /// <summary>One key to the focused field for <c>device.keyboard.press</c>: <see cref="PressAsync"/>, its budget named after the fixture call.</summary>
+    /// <summary>One key to the focused field for <c>context.keyboard.press</c>: <see cref="PressAsync"/>, its budget named after the fixture call.</summary>
     internal Task PressFocusedKeyAsync(string key, CancellationToken cancellationToken) =>
-        _runtime.Actions.PressAsync(this, key, "device.keyboard.press", cancellationToken);
+        _runtime.Actions.PressAsync(this, key, "context.keyboard.press", cancellationToken);
 
     public Task SwipeAsync(ScrollDirection direction, CancellationToken cancellationToken) =>
         SwipeAsync(direction, null, DefaultContext, cancellationToken);
@@ -1101,7 +1101,7 @@ internal sealed partial class MobileSurface
         );
 
     private const string UninstalledBuild =
-        "the build the target's `app.appPath` names installed first with `device.installApp()`";
+        "the build the target's `app.appPath` names installed first with `context.installApp()`";
 
     private static string? Text(JsonNode? node) =>
         node is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;

@@ -39,7 +39,7 @@ public sealed class ErrorTranslationTests
                     "appstate requires an active session or an explicit device selector (e.g. --platform ios).",
                     Details(("reason", "session_or_device_selector_required"), ("dispatched", "no"))
                 ),
-                "device.foregroundApp"
+                "context.foregroundApp"
             )
         );
         Assert.Equal("INVALID_STATE", closed.Code);
@@ -51,7 +51,7 @@ public sealed class ErrorTranslationTests
             Engine(
                 DeviceErrors.TranslateError(
                     new AgentDeviceError("INVALID_ARGS", "appstate requires an active session"),
-                    "device.foregroundApp"
+                    "context.foregroundApp"
                 )
             ).Code
         );
@@ -63,7 +63,7 @@ public sealed class ErrorTranslationTests
                         "SESSION_NOT_FOUND",
                         "iOS appstate requires an active session on the target device. Run open first."
                     ),
-                    "device.foregroundApp"
+                    "context.foregroundApp"
                 )
             ).Code
         );
@@ -84,7 +84,7 @@ public sealed class ErrorTranslationTests
                         "COMMAND_FAILED",
                         "Android shell clipboard write is not supported on this device."
                     ),
-                    "device.setClipboard"
+                    "context.setClipboard"
                 )
             ).Code
         );
@@ -97,7 +97,7 @@ public sealed class ErrorTranslationTests
                     "lock-screen has no runtime execution on the generic route",
                     Details(("reason", "generic-route-runtime-missing"))
                 ),
-                "device.lock"
+                "context.lock"
             )
         );
         Assert.Equal("UNSUPPORTED_CAPABILITY", noRuntime.Code);
@@ -305,8 +305,8 @@ public sealed class ErrorTranslationTests
             Details(("hint", "Check command arguments and run --help for usage examples."))
         );
         Assert.Equal(
-            "device.setPermission failed: permission setting requires an active app in session",
-            DeviceErrors.TranslateError(advised, "device.setPermission").Message
+            "context.setPermission failed: permission setting requires an active app in session",
+            DeviceErrors.TranslateError(advised, "context.setPermission").Message
         );
     }
 

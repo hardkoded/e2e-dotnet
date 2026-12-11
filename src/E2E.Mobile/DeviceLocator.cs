@@ -14,7 +14,7 @@ namespace E2E.Mobile;
 /// </summary>
 internal static partial class DeviceLocator
 {
-    /// <summary>The <c>custom</c> node type of an agent-device selector, what <c>device.locator()</c> makes.</summary>
+    /// <summary>The <c>custom</c> node type of an agent-device selector, what <c>context.locator()</c> makes.</summary>
     internal const string SelectorType = "selector";
 
     /// <summary>An agent-device selector as a locator expression node.</summary>
