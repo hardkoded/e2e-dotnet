@@ -52,12 +52,13 @@ public static partial class DeviceLinks
     /// <summary>Whether agent-device would open this string as a URL rather than resolve it as an app.</summary>
     public static bool IsLink(string value) => LinkShape().IsMatch(value.Trim());
 
+    private static readonly HashSet<string> WebSchemes = new(StringComparer.Ordinal) { "http:", "https:" };
+
     /// <summary>
-    /// <c>app.linkBase</c> as a target declares it: an absolute URL, or a bare custom scheme (<c>shopapp://</c>), with no query or fragment
-    /// for a path to land after. The message never echoes the value: it may carry a token. Upstream's <c>checkLinkBase</c> in
-    /// <c>mobile/src/links.ts</c>, run by the mobile engine's validate.
+    /// <c>app.linkBase</c> as a target declares it: an absolute URL, or a bare custom scheme (<c>shopapp://</c>), with no query or
+    /// fragment for a path to land after. The message never echoes the value: it may carry a token. Upstream's <c>checkLinkBase</c>.
     /// </summary>
-    public static string? CheckLinkBase(string? value)
+    internal static string? CheckLinkBase(string? value, string what = "app.linkBase")
     {
         if (value is null)
         {
@@ -66,23 +67,20 @@ public static partial class DeviceLinks
 
         if (string.IsNullOrWhiteSpace(value))
         {
-            throw new ConfigurationException("INVALID_CONFIG", "app.linkBase must be a non-empty string");
+            throw new ConfigurationException("INVALID_CONFIG", $"{what} must be a non-empty string");
         }
 
-        if (!Uri.TryCreate(value, UriKind.Absolute, out var url))
+        if (!TryParseBase(value.Trim(), out var scheme))
         {
             throw new ConfigurationException(
                 "INVALID_CONFIG",
-                "app.linkBase must be an absolute URL such as https://shop.example.com or a scheme such as shopapp://"
+                $"{what} must be an absolute URL such as https://shop.example.com or a scheme such as shopapp://"
             );
         }
 
-        if (E2E.Internal.Urls.IsRefusedLinkScheme(url.Scheme + ":"))
+        if (E2E.Internal.Urls.IsRefusedLinkScheme(scheme + ":"))
         {
-            throw new ConfigurationException(
-                "INVALID_CONFIG",
-                "app.linkBase names a refused scheme, " + url.Scheme + ":"
-            );
+            throw new ConfigurationException("INVALID_CONFIG", $"{what} names a refused scheme, {scheme}:");
         }
 
         // Checked on the raw string, which a path joins as written: the URL parser trims whitespace and drops an empty `?` or `#`.
@@ -90,19 +88,22 @@ public static partial class DeviceLinks
         {
             throw new ConfigurationException(
                 "INVALID_CONFIG",
-                "app.linkBase must have no query or fragment: a path joins its end"
+                $"{what} must have no query or fragment: a path joins its end"
             );
         }
 
-        if (!string.Equals(value.Trim(), value, StringComparison.Ordinal))
-        {
-            throw new ConfigurationException("INVALID_CONFIG", "app.linkBase must have no surrounding whitespace");
-        }
-
-        return value;
+        return string.Equals(value.Trim(), value, StringComparison.Ordinal)
+            ? value
+            : throw new ConfigurationException("INVALID_CONFIG", $"{what} must have no surrounding whitespace");
     }
 
-    private static readonly HashSet<string> WebSchemes = new(StringComparer.Ordinal) { "http:", "https:" };
+    private static bool TryParseBase(string value, out string scheme)
+    {
+        // `new URL('shopapp://')` parses where `Uri` wants a host: a custom scheme counts as written, a web one needs its host.
+        var match = SchemeSplit().Match(value);
+        scheme = match.Success ? match.Groups[1].Value.ToLowerInvariant() : "";
+        return match.Success && (!WebSchemes.Contains(scheme + ":") || Uri.TryCreate(value, UriKind.Absolute, out _));
+    }
 
     /// <summary>
     /// The link a path opens under a link base: an absolute link as given, else the path joined to the base with one slash, none after a

@@ -22,6 +22,9 @@ internal sealed class MobileWorkerScope(MobileRuntime runtime, MobileWorkerScope
     private EngineInitInfo? _init;
     private MobileSurface? _surface;
     private Task? _disposal;
+    private volatile bool _disposed;
+    private readonly CancellationTokenSource _closing = new();
+    private readonly HashSet<Task> _pending = [];
 
     /// <summary>What the worker's <c>init</c> named: its target, slot, and the environment <c>prepare</c> left. Upstream's worker data of <c>startWorker</c>.</summary>
     internal void Init(EngineInitInfo info)
@@ -46,17 +49,158 @@ internal sealed class MobileWorkerScope(MobileRuntime runtime, MobileWorkerScope
             );
         }
 
+        // Before the worker's device is taken or another acquired: a cancelled open leaves both free.
+        if (context.Signal.IsCancellationRequested)
+        {
+            throw new EngineException("CANCELLED", "opening the mobile handle was cancelled", retryable: false);
+        }
+
         _target = _init?.TargetName ?? runtime.Options.TargetName;
+        if (parent is null)
+        {
+            _slot = _init?.WorkerSlot ?? 0;
+            _surface = await StartSurfaceAsync(
+                    context,
+                    await UnpreparedAsync(context).ConfigureAwait(false),
+                    context.Signal
+                )
+                .ConfigureAwait(false);
+            return;
+        }
+
+        // Upstream's `open`: a context beside the worker's is stopped, and waited for, when the worker is disposed.
+        if (parent._disposed)
+        {
+            throw DisposedWorker();
+        }
+
+        using var opening = CancellationTokenSource.CreateLinkedTokenSource(context.Signal, parent._closing.Token);
+        var open = OpenAnotherAsync(context, opening.Token);
+        if (!parent.Track(open))
+        {
+            // Disposed between the check above and here: the open stops on the closing token, and nothing waits for it.
+            await open.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            throw DisposedWorker();
+        }
+
         try
         {
-            (SlotBinding Binding, string Session)? another = null;
-            if (parent is not null)
+            await open.ConfigureAwait(false);
+        }
+        catch (Exception) when (parent._disposed)
+        {
+            throw DisposedWorker();
+        }
+    }
+
+    /// <summary>
+    /// A worker without <c>prepare</c>'s data: the first free device the pool may drive, under the first slot's session of a run id of
+    /// its own. Null for a prepared worker, which drives the device <c>prepare</c> bound. Upstream's <c>startUnprepared</c>.
+    /// </summary>
+    private async Task<(SlotBinding Binding, string Session)?> UnpreparedAsync(EngineAttemptContext context)
+    {
+        var env = _init?.Env ?? new Dictionary<string, string?>();
+        var owner = new SessionOwner(_target, _init?.HostId, null);
+        if (runtime.Pool.IsPrepared(new SessionOwner(_target, _init?.HostId, _init?.RunId), env))
+        {
+            return null;
+        }
+
+        var session = runtime.Pool.Session(owner, 0);
+        var binding = await runtime
+            .Pool.AcquireAsync(
+                owner,
+                env,
+                session,
+                new HashSet<string>(StringComparer.Ordinal),
+                new AcquireOptions { Primary = true },
+                _init?.Log ?? (static _ => { }),
+                context.Signal
+            )
+            .ConfigureAwait(false);
+        return binding is null
+            ? throw new EngineException(
+                "ENGINE_FAILURE",
+                $"no free {runtime.Options.Platform.WireName()} device for this worker: every device the target may drive is held by another session, or a device provider leases only when the run prepares the target",
+                retryable: false
+            )
+            : (binding, session);
+    }
+
+    private bool Track(Task open)
+    {
+        lock (_pending)
+        {
+            if (_disposed)
             {
-                another = await parent.AcquireAnotherAsync(this, context.Signal).ConfigureAwait(false);
+                return false;
             }
 
-            _slot = another is null ? _init?.WorkerSlot ?? 0 : runtime.NextContextSlot();
-            _surface = await StartSurfaceAsync(context, another).ConfigureAwait(false);
+            _pending.Add(open);
+        }
+
+        _ = open.ContinueWith(
+            finished =>
+            {
+                lock (_pending)
+                {
+                    _pending.Remove(finished);
+                }
+            },
+            CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default
+        );
+        return true;
+    }
+
+    private static EngineException DisposedWorker() =>
+        new("INVALID_STATE", "this mobile worker was disposed while a context opened on it", retryable: false);
+
+    private async Task OpenAnotherAsync(EngineAttemptContext context, CancellationToken cancellationToken)
+    {
+        try
+        {
+            // A device another agent-device session claimed meanwhile refuses the boot: it is skipped and the next one tried,
+            // so each refusal takes a device out of the running and the loop ends. Upstream's `startOnFreeDevice`.
+            var refused = new HashSet<string>(StringComparer.Ordinal);
+            MobileSurface surface;
+            while (true)
+            {
+                var another = await parent!.AcquireAnotherAsync(this, refused, cancellationToken).ConfigureAwait(false);
+                _slot = runtime.NextContextSlot();
+                try
+                {
+                    surface = await StartSurfaceAsync(context, another, cancellationToken).ConfigureAwait(false);
+                    break;
+                }
+                catch (Exception cause)
+                    when (DeviceErrors.DeviceHolder(cause) is { } holder
+                        && DeviceBindings.DeviceKey(another.Binding) is { } device
+                        && refused.Add(device)
+                    )
+                {
+                    _init?.Log($"{device} is held by agent-device session \"{holder}\"; trying the next free device");
+                }
+            }
+
+            if (parent._disposed)
+            {
+                // A dispose that ran while this opened ends the device: nothing to hand out.
+                try
+                {
+                    await surface.DisposeAsync().ConfigureAwait(false);
+                }
+                finally
+                {
+                    // Whatever the surface's own disposal says, the open stopped because the worker did.
+#pragma warning disable CA2219
+                    throw DisposedWorker();
+#pragma warning restore CA2219
+                }
+            }
+
+            _surface = surface;
         }
         finally
         {
@@ -75,6 +219,7 @@ internal sealed class MobileWorkerScope(MobileRuntime runtime, MobileWorkerScope
     /// </summary>
     private async Task<(SlotBinding Binding, string Session)> AcquireAnotherAsync(
         MobileWorkerScope other,
+        IReadOnlySet<string> refused,
         CancellationToken cancellationToken
     )
     {
@@ -83,6 +228,7 @@ internal sealed class MobileWorkerScope(MobileRuntime runtime, MobileWorkerScope
         var owner = new SessionOwner(_target, _init?.HostId, _init?.RunId);
         var skip = runtime.DrivenDevices();
         skip.UnionWith(runtime.Pool.ReservedDevices(owner, env));
+        skip.UnionWith(refused);
         var session = runtime.Pool.ContextSessionFor(surface.SessionName);
         var binding = await runtime
             .Pool.AcquireAsync(
@@ -106,7 +252,8 @@ internal sealed class MobileWorkerScope(MobileRuntime runtime, MobileWorkerScope
 
     private async Task<MobileSurface> StartSurfaceAsync(
         EngineAttemptContext context,
-        (SlotBinding Binding, string Session)? another
+        (SlotBinding Binding, string Session)? another,
+        CancellationToken cancellationToken
     )
     {
         return await runtime
@@ -129,7 +276,7 @@ internal sealed class MobileWorkerScope(MobileRuntime runtime, MobileWorkerScope
                         : null,
                     Environment = context.Environment,
                 },
-                context.Signal
+                cancellationToken
             )
             .ConfigureAwait(false);
     }
@@ -177,6 +324,42 @@ internal sealed class MobileWorkerScope(MobileRuntime runtime, MobileWorkerScope
         _disposal = null;
         if (parent is null)
         {
+            lock (_pending)
+            {
+                _disposed = true;
+            }
+
+            await _closing.CancelAsync().ConfigureAwait(false);
+            Task[] pending;
+            lock (_pending)
+            {
+                pending = [.. _pending];
+            }
+
+            // An open under way is stopped and waited for, within the dispose's budget, so no boot outlives the worker.
+            using var budget = CancellationTokenSource.CreateLinkedTokenSource(context.Signal);
+            budget.CancelAfter(context.CleanupTimeout);
+            try
+            {
+                // Each open reports its own failure to its caller; only whether it settled matters here.
+                await Task.WhenAll(
+                        pending.Select(open =>
+                            open.ContinueWith(
+                                static _ => { },
+                                CancellationToken.None,
+                                TaskContinuationOptions.ExecuteSynchronously,
+                                TaskScheduler.Default
+                            )
+                        )
+                    )
+                    .WaitAsync(budget.Token)
+                    .ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (!context.Signal.IsCancellationRequested)
+            {
+                _init?.Log("a context still opening did not stop within the dispose budget");
+            }
+
             await runtime.DisposeEngineAsync(context, context.Signal).ConfigureAwait(false);
             return;
         }
