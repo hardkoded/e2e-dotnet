@@ -180,6 +180,32 @@ public sealed class E2ESession : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// Keeps a download an engine reports (upstream's <c>routeDownloads</c> over the <c>download</c> engine event): copied to the next
+    /// <c>downloads/NNN.ext</c> of the attempt, then attached to the step that waited for it. None is kept before the attempt's scope exists.
+    /// </summary>
+    private static async Task KeepEngineDownloadAsync(AttemptScope? scope, string attemptDir, EngineDownload download)
+    {
+        if (scope is null)
+        {
+            return;
+        }
+
+        var relative = await AttemptDownloads
+            .KeepAsync(
+                attemptDir,
+                new BrowserDownload
+                {
+                    Path = download.Path,
+                    AbsolutePath = download.Path,
+                    SuggestedFilename = download.SuggestedFilename,
+                },
+                CancellationToken.None
+            )
+            .ConfigureAwait(false);
+        scope.AttachArtifact("download", relative);
+    }
+
     /// <summary>What the app logged this attempt, each line under the step it happened in.</summary>
     // Before the session's scope exists, what the engine registered while it started (a basic-auth password) redacts too.
     private static string RedactWithStartupLedger(List<(string Name, string Value)> ledger, string text)
@@ -509,6 +535,8 @@ public sealed class E2ESession : IAsyncDisposable
                                 AppLog = appLog.Push,
                                 Navigation = appLog.Navigated,
                                 Environment = environment.Push,
+                                Download = download =>
+                                    KeepEngineDownloadAsync(Volatile.Read(ref hearing[0]), attemptDir, download),
                                 Screen = screens.Push,
                                 Ledger = ledger,
                             },

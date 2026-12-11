@@ -208,6 +208,7 @@ public sealed class ElectronEngineAdapter : IEngine<ElectronFixtures>, IDoctorEn
             AppLog = options.AppLog ?? (_ => { }),
             Navigation = options.Navigation ?? (_ => { }),
             Environment = options.Environment ?? (_ => { }),
+            Download = options.Download,
             Screen = options.Screen is { } sink ? snapshot => sink(ElectronSession.ToObservation(snapshot)) : null,
         };
     }

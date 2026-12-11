@@ -43,7 +43,21 @@ public sealed class EngineAttemptContext
 
     /// <summary>Takes the screen an action left; null when the attempt keeps no trace. Upstream's <c>screen</c>.</summary>
     public Action<EngineSnapshot>? Screen { get; init; }
+
+    /// <summary>
+    /// Takes a download the app finished, which the attempt keeps a copy of in its report. Upstream's <c>{ type: 'download' }</c> engine event.
+    /// .NET-only shape: a function the engine awaits, so the copy is made before the step that waited for the download returns.
+    /// </summary>
+    public Func<EngineDownload, Task>? Download { get; init; }
 }
+
+/// <summary>
+/// A download the engine reports to the attempt's report (upstream's <c>{ type: 'download', data, suggestedFilename }</c> event). .NET-only
+/// shape: <see cref="Path"/> names the engine's own copy, which stays readable until the engine's attempt ends, where upstream's <c>data</c> is a <c>Blob</c> over it.
+/// </summary>
+/// <param name="Path">The engine's own copy of the file, readable until the attempt ends however the test treats the app's file.</param>
+/// <param name="SuggestedFilename">The name the server or the link gave the download.</param>
+public sealed record EngineDownload(string Path, string SuggestedFilename);
 
 /// <summary>
 /// Upstream's <c>ObservationPixels</c>: an encoded image of the screen with every secure field covered, and its geometry. Named apart from

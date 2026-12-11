@@ -1,6 +1,6 @@
 ---
 title: "ElectronDownload"
-description: "A download the app finished, copied into the attempt's artifacts. The shape of upstream's waitForDownload result."
+description: "A download the app finished: the file the app saved itself, which the test reads. The result of WaitForDownloadAsync."
 editUrl: false
 prev: false
 next: false
@@ -19,7 +19,7 @@ public sealed record ElectronDownload : IEquatable<ElectronDownload>
 ```
 
 
-A download the app finished, copied into the attempt's artifacts. The shape of upstream's `waitForDownload` result.
+A download the app finished: the file the app saved itself, which the test reads. The result of `WaitForDownloadAsync`.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 
@@ -40,14 +40,14 @@ public ElectronDownload(string Path, string AbsolutePath, string SuggestedFilena
 ```
 
 
-A download the app finished, copied into the attempt's artifacts. The shape of upstream's `waitForDownload` result.
+A download the app finished: the file the app saved itself, which the test reads. The result of `WaitForDownloadAsync`.
 
 **Parameters**
 
 | Name | Type | Description |
 | --- | --- | --- |
-| `Path` | [string](https://learn.microsoft.com/dotnet/api/system.string) | The file's path, relative to the attempt's artifacts. |
-| `AbsolutePath` | [string](https://learn.microsoft.com/dotnet/api/system.string) | The file's absolute path. |
+| `Path` | [string](https://learn.microsoft.com/dotnet/api/system.string) | The app's own file, as an absolute path: the same as `AbsolutePath`. |
+| `AbsolutePath` | [string](https://learn.microsoft.com/dotnet/api/system.string) | Where the file is on this machine. |
 | `SuggestedFilename` | [string](https://learn.microsoft.com/dotnet/api/system.string) | The name the server or the link gave the download. |
 
 ## Properties
@@ -63,7 +63,7 @@ public string AbsolutePath { get; init; }
 ```
 
 
-The file's absolute path.
+Where the file is on this machine.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
@@ -78,7 +78,7 @@ public string Path { get; init; }
 ```
 
 
-The file's path, relative to the attempt's artifacts.
+The app's own file, as an absolute path: the same as `AbsolutePath`.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 

@@ -73,6 +73,22 @@ The attempt's id. Upstream's `attemptId`.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
+<a id="E2E_Engine_EngineAttemptContext_Download_"></a>
+<a id="E2E_Engine_EngineAttemptContext_Download"></a>
+
+### Download
+
+
+```csharp
+public Func<EngineDownload, Task>? Download { get; init; }
+```
+
+
+Takes a download the app finished, which the attempt keeps a copy of in its report. Upstream's `{ type: 'download' }` engine event.
+.NET-only shape: a function the engine awaits, so the copy is made before the step that waited for the download returns.
+
+**Value:** [Func&lt;EngineDownload, Task&gt;](https://learn.microsoft.com/dotnet/api/system.func-2)
+
 <a id="E2E_Engine_EngineAttemptContext_Environment_"></a>
 <a id="E2E_Engine_EngineAttemptContext_Environment"></a>
 

@@ -218,7 +218,7 @@ public Task<ElectronDownload> WaitForDownloadAsync(Func<Task> trigger, TimeSpan?
 
 
 Runs `trigger` and waits for the download it starts to finish, up to `timeout` or else the action
-timeout. The file is copied into the attempt's artifacts: [Path](/api/E2E.Electron/ElectronDownload/#E2E_Electron_ElectronDownload_Path) is relative to them. Upstream's `waitForDownload`.
+timeout. It returns the app's own file, which the test reads and may delete; the report keeps a copy of its own as a `download` artifact. Upstream's `waitForDownload`.
 
 **Parameters**
 

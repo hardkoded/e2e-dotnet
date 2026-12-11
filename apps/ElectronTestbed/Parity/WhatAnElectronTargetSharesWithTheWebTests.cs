@@ -99,7 +99,8 @@ public sealed class WhatAnElectronTargetSharesWithTheWebTests : TestbedTest
     {
         var file = await Electron.WaitForDownloadAsync(() => Screen.GetByRole("link", "Download note").TapAsync());
         Assert.Equal("note.txt", file.SuggestedFilename);
-        Assert.Matches(@"^downloads/\d+-note\.txt$", file.Path);
+        Assert.Equal(file.AbsolutePath, file.Path);
+        Assert.Matches(@"[\\/]note\.txt$", file.AbsolutePath);
         Assert.Equal("downloaded note", await File.ReadAllTextAsync(file.AbsolutePath));
         // A second leaves a loaded machine's main process time to answer the read before the trigger.
         var none = await RefusedAsync(() =>
