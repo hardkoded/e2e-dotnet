@@ -146,9 +146,10 @@ internal sealed class AppLogRoute
                 heard(appEvent);
             }
         }
-        catch (Exception)
+        catch (Exception cause)
         {
-            // Ignored.
+            // Ignored, as the program's: only the type is traced, since the message may quote what the app printed.
+            System.Diagnostics.Trace.TraceWarning("e2e: the OnEvent listener threw " + cause.GetType().Name);
         }
     }
 

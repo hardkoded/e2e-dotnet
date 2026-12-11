@@ -89,8 +89,11 @@ internal static class HeardEvents
             listener(heard);
         }
 #pragma warning disable CA1031 // A listener that throws is ignored.
-        catch (Exception)
+        catch (Exception cause)
 #pragma warning restore CA1031
-        { }
+        {
+            // Only the type is traced: the message may quote what the app printed.
+            System.Diagnostics.Trace.TraceWarning("e2e: the OnEvent listener threw " + cause.GetType().Name);
+        }
     }
 }
