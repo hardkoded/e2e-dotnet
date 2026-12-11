@@ -182,7 +182,9 @@ internal static class RunSelection
                         HostTestFilters.OnlyMarkers(type, method, typeof(OnlyAttribute), KeyOf(type, method.Name)),
                         Scope: TestTargetOptions.Of(type, method, around =>
                             around.IsDefined(typeof(SerialAttribute), true)
-                        )
+                        ),
+                        Saves: SessionAttributes.Saves(method),
+                        Session: SessionAttributes.Restore(type, method)
                     )
                 );
             }
