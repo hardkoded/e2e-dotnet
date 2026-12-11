@@ -13,7 +13,7 @@ namespace MobileBenchmark.E2ETests.DeviceFixture;
 /// <summary>
 /// Upstream's <c>test.describe('device fixture')</c> of <c>device-fixture.e2e.ts</c>: the <c>device</c> methods no scenario
 /// flow needs, each with something the app shows or the fixture reads back. The Control Inventory screen prints the color
-/// scheme and the orientation, the home list is where a relaunch lands, and <c>ForegroundAppAsync</c> says which app is in front.
+/// scheme, the orientation, and the user defaults it launched with, the home list is where a relaunch lands, and <c>ForegroundAppAsync</c> says which app is in front.
 /// </summary>
 public sealed class DeviceFixtureTests : BenchmarkTest
 {
@@ -161,6 +161,42 @@ public sealed class DeviceFixtureTests : BenchmarkTest
             .ToBeAsync(true);
         Assert.That((await Device.ForegroundAppAsync()).BundleId, Is.EqualTo(AppId));
         await Expect.That(Screen.GetByTestId("inventory-header")).ToBeHiddenAsync();
+    }
+
+    // A normal launch passes no arguments, so the line stays off the screen on both platforms (Android has no user
+    // defaults for the app to read).
+    [Test]
+    public async Task Control_Inventory_shows_no_launch_arguments_on_a_normal_launch()
+    {
+        await Expect.That(Screen.GetByTestId("inventory-header")).ToBeVisibleAsync();
+        await Expect.That(Screen.GetByTestId("launch-arguments")).ToBeHiddenAsync();
+    }
+
+    // Named launch arguments reach an iOS app as `-name value` user defaults, in the encoding the mobile reference's
+    // table documents: a string the plist parser would misread (one that reads as an array, such as `(draft)`, or a
+    // leading `-` that reads as the next flag) gets quotes, `true` becomes YES, and a list becomes a plist array, with
+    // quotes on an item that holds a space. Control Inventory prints the user defaults it reads.
+    [Test]
+    public async Task OpenApp_hands_named_launch_arguments_to_the_app_as_user_defaults()
+    {
+        Assume.That(Platform, Is.EqualTo(MobilePlatform.Ios), "named launch arguments are user defaults on iOS");
+        await OpenScenarioAsync("Control Inventory", () => Device.OpenAppAsync(
+                AppId,
+                new OpenAppOptions
+                {
+                    Relaunch = true,
+                    LaunchArgumentValues = new Dictionary<string, LaunchArgumentValue?>
+                    {
+                        ["e2eQuoted"] = "(draft)",
+                        ["e2eFlag"] = true,
+                        ["e2eCount"] = -1,
+                        ["e2eList"] = new[] { "fr", "a b" },
+                    },
+                }
+            ));
+        await Expect
+            .That(Screen.GetByTestId("launch-arguments"))
+            .ToHaveTextAsync("e2eQuoted=\"(draft)\" e2eFlag=\"YES\" e2eCount=\"-1\" e2eList=[\"fr\",\"a b\"]");
     }
 
     [Test]
