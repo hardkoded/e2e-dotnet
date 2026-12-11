@@ -140,11 +140,11 @@ Every row works today. For an API that is not here, check [What e2e doesn't have
 | `Filter(new() { HasText, HasNotText, Has, HasNot })`, `First`, `Last`, `Nth(i)`, `CountAsync()` | `Filter(hasText:, hasNotText:, has:, hasNot:)`, `First()`, `Last()`, `Nth(i)`, `CountAsync()` |
 | `Locator.Or(other)` | the same; a locator is strict, so add `First()` when both match |
 | `AllAsync()`, `AllTextContentsAsync()` | the same; `AllInnerTextsAsync()` is `AllTextContentsAsync()` |
-| `Page.Locator("css")`, `Page.Locator("xpath=...")` | `Browser.Locator("css")`: the string is a Playwright selector, so `xpath=` (or a leading `//`) and `>>` chains work too |
-| `Locator.Locator("css")` | `Browser.Locator("css", new BrowserLocatorOptions { Within = locator })`; a `GetBy*` query chains on the locator itself |
-| `Page.WaitForSelectorAsync(selector)` | `Browser.Locator(selector).WaitForAsync()`; a locator is strict |
-| `Page.ClickAsync(selector)`, `FillAsync(selector, value)`, `GetAttributeAsync(selector, name)`, and the other `Page` methods that take a selector | `Browser.Locator(selector).TapAsync()`, `.FillAsync(value)`, `.GetAttributeAsync(name)`. Playwright acts on the first match; a locator is strict, so add `First()` for the old behavior |
-| `Page.FrameLocator("#frame")` | `Browser.FrameLocator("#frame")`, then `Screen` queries inside it. A plain query never enters an iframe, as in Playwright |
+| `Page.Locator("css")`, `Page.Locator("xpath=...")` | `screen.Locator("css")`: the string is a Playwright selector, so `xpath=` (or a leading `//`) and `>>` chains work too |
+| `Locator.Locator("css")` | `screen.Locator("css", new BrowserLocatorOptions { Within = locator })`; a `GetBy*` query chains on the locator itself |
+| `Page.WaitForSelectorAsync(selector)` | `screen.Locator(selector).WaitForAsync()`; a locator is strict |
+| `Page.ClickAsync(selector)`, `FillAsync(selector, value)`, `GetAttributeAsync(selector, name)`, and the other `Page` methods that take a selector | `screen.Locator(selector).TapAsync()`, `.FillAsync(value)`, `.GetAttributeAsync(name)`. Playwright acts on the first match; a locator is strict, so add `First()` for the old behavior |
+| `Page.FrameLocator("#frame")` | `screen.FrameLocator("#frame")`, then `Screen` queries inside it. A plain query never enters an iframe, as in Playwright |
 
 ### Actions
 
@@ -318,7 +318,7 @@ Planned is on the roadmap. Not yet has no date. Not planned is left out on purpo
 
 | Playwright .NET | Use today |
 | --- | --- |
-| `Locator.And(other)` | One `Browser.Locator` selector, such as `"css:not(.x)"`, or a `Screen` query inside the scope |
+| `Locator.And(other)` | One `screen.Locator` selector, such as `"css:not(.x)"`, or a `Screen` query inside the scope |
 | `EvaluateAsync(fn)`, `EvaluateAllAsync(fn)` on a locator, `DispatchEventAsync()`, `BlurAsync()`, `SelectTextAsync()`, `ToHaveCSSAsync()`, `ToHaveIdAsync()`, `ToHaveJSPropertyAsync()`, `ToContainClassAsync()`, `ToHaveValuesAsync()` | `Browser.EvaluateAsync<T>(expression, selector)` with a CSS selector in the argument and a value assert; `Expect.That(Browser).ToHaveClassAsync(locator, cls)` |
 | `SelectOptionAsync(new[] { "a", "b" })`, `ClickAsync(new() { ClickCount })`, `HoverAsync(new() { Position })` | `Browser.EvaluateAsync` for a multi-select; `Browser.Mouse` with `BoundingBoxAsync()` |
 | `Expect(async () => { ... }).ToPassAsync()` with custom intervals | `PassOptions.Intervals`, a list of `TimeSpan` pauses whose last entry repeats. `PollOptions.Intervals` does the same for `Expect.Poll` |
@@ -358,8 +358,8 @@ Planned is on the roadmap. Not yet has no date. Not planned is left out on purpo
 | `Page.QuerySelectorAsync()`, `EvalOnSelectorAsync()`, `ElementHandle`, non-JSON `EvaluateAsync` values, `Locator.Page` | Locators, and `Browser.EvaluateAsync<T>` with JSON in and out, which the report records and redacts. Pass `Browser` to a page object. A raw `ILocator` passed to `Expect.That` does not compile: rewrite the query on `Screen` |
 | A dialog with no handler, dismissed silently | `Browser.OnDialogAsync(DialogHandler.Dismiss)`. An unhandled dialog fails the next step |
 | `Page.GotoAsync("data:...")`, `"file://..."` | `route.FulfillAsync(new RouteFulfillResponse { Body = html, ContentType = "text/html" })` on an app URL. Only `http` and `https` open |
-| `GetByRole(role, new() { IncludeHidden = true })` | `Browser.Locator("role=button[include-hidden=true]")`. A role query follows the accessibility tree |
-| `GetByTitle()` | `Browser.Locator("[title=\"Close\"]")`. A title is a DOM attribute, so it has no `Screen` query |
+| `GetByRole(role, new() { IncludeHidden = true })` | `screen.Locator("role=button[include-hidden=true]")`. A role query follows the accessibility tree |
+| `GetByTitle()` | `screen.Locator("[title=\"Close\"]")`. A title is a DOM attribute, so it has no `Screen` query |
 | `ClickAsync(new() { Force })`, `{ Trial }`, `NoWaitAfter` | `TapAsync(new TapOptions { Position })` skips the actionability checks; `ToBeVisibleAsync()` and `ToBeEnabledAsync()` for a trial |
 | `AriaSnapshotAsync()`, `ToMatchAriaSnapshotAsync()`, `ToMatchSnapshot` | a value assert on `await Screen.TreeAsync()`; a fixture file and a value assert |
 | `Keyboard.InsertTextAsync()`, `InputValueAsync()` and `IsCheckedAsync()` on a `<label>` | `FillAsync()`; the control itself, located with `GetByLabel` |

@@ -122,7 +122,7 @@ The usual cause and the fix of the codes a failing run most often shows. [Debugg
 
 | Code | Usual cause | Fix |
 | --- | --- | --- |
-| `LOCATOR_NOT_FOUND` | Wrong role or name, inexact text, element off screen, inside an iframe (a plain query never enters one), page not open, or a `WaitForAsync` state that never held | Read the accessible name on the screen at failure; `exact: false` or a `Regex`; `Browser.FrameLocator` for an iframe (one from another site is left out of the agent's tree: pixels too); `App.OpenAsync` first. A filtered locator's message counts the nodes each filter step left |
+| `LOCATOR_NOT_FOUND` | Wrong role or name, inexact text, element off screen, inside an iframe (a plain query never enters one), page not open, or a `WaitForAsync` state that never held | Read the accessible name on the screen at failure; `exact: false` or a `Regex`; `screen.FrameLocator` for an iframe (one from another site is left out of the agent's tree: pixels too); `App.OpenAsync` first. A filtered locator's message counts the nodes each filter step left |
 | `LOCATOR_AMBIGUOUS` | Two matches (hidden duplicate, repeated label) | A name, a container scope, `Filter(...)`, `First()`, or `Nth(i)`. In a filtered locator's message, change the step where the count jumps or drops to 0 |
 | `APP_NOT_OPEN` | A `Screen` call before `App.OpenAsync()` | Open the app first |
 | `ASSERTION_FAILED` | Wrong expectation, or the state settles later than 5 s; for `AssertAsync`, a false judgment | Compare with the actual text in the message; `timeout` on the matcher; rewrite the statement. Do not loosen it to pass |
