@@ -803,16 +803,17 @@ public sealed partial class DevicePool
                         when (cause is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
                     {
                         // Leave as claimed if closing failed.
+                        freed[session] = false;
                     }
                 })
             )
             .ConfigureAwait(false);
-        return freed.IsEmpty
+        return !freed.Values.Any(closed => closed)
             ? devices
             :
             [
                 .. devices.Select(device =>
-                    device.ClaimedBy is not null && freed.ContainsKey(device.ClaimedBy)
+                    device.ClaimedBy is not null && freed.GetValueOrDefault(device.ClaimedBy)
                         ? device with
                         {
                             ClaimedBy = null,
