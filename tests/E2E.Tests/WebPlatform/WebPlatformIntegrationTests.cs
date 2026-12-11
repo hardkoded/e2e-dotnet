@@ -658,11 +658,20 @@ public sealed class WebPlatformIntegrationTests
         ["a *css= capture is refused before the last selector part"] = async session =>
         {
             await session.App.OpenAsync();
-            await Expect.That(session.Browser.Locator("css=ul[data-testid=\"items\"] >> *css=li")).ToHaveCountAsync(3);
+            await Expect
+                .That(
+                    ((WindowScreen)session.Screen)
+                        .Members<WebScreenMembers>()
+                        .Locator("css=ul[data-testid=\"items\"] >> *css=li")
+                )
+                .ToHaveCountAsync(3);
             var capture = "no error";
             try
             {
-                await session.Browser.Locator("*css=ul[data-testid=\"items\"] >> li").CountAsync();
+                await ((WindowScreen)session.Screen)
+                    .Members<WebScreenMembers>()
+                    .Locator("*css=ul[data-testid=\"items\"] >> li")
+                    .CountAsync();
             }
             catch (Exception ex)
             {

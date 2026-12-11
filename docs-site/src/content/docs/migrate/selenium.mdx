@@ -80,9 +80,9 @@ For xUnit v3, use `E2E.XUnit.V3` and `[Fact]`. The body is the same. Locator act
 | --- | --- |
 | `driver.Navigate().GoToUrl(url)`, `Navigate().Back()`, `.Forward()`, `.Refresh()` | `App.OpenAsync(path)`, `App.BackAsync()`, `Browser.ForwardAsync()`, `Browser.ReloadAsync()` |
 | `driver.Url`, `driver.Title`, `Manage().Cookies.AddCookie`, `GetScreenshot()` | `Browser.UrlAsync()`, `Browser.TitleAsync()`, `Browser.SetCookiesAsync`, `App.ScreenshotAsync("label")` |
-| `By.Id("x")` | `Browser.Locator("#x")`, or `"[id=\"x\"]"` when the id has `:`, `.`, `$`, or a leading digit |
-| `By.Name`, `By.CssSelector`, `By.XPath` | `Browser.Locator("[name=\"x\"]")`, `Browser.Locator("css or xpath")` |
-| `element.FindElement(By.CssSelector)` | `Browser.Locator("b", new BrowserLocatorOptions { Within = a })`, where `a` is a locator |
+| `By.Id("x")` | `screen.Locator("#x")`, or `"[id=\"x\"]"` when the id has `:`, `.`, `$`, or a leading digit |
+| `By.Name`, `By.CssSelector`, `By.XPath` | `screen.Locator("[name=\"x\"]")`, `screen.Locator("css or xpath")` |
+| `element.FindElement(By.CssSelector)` | `screen.Locator("b", new BrowserLocatorOptions { Within = a })`, where `a` is a locator |
 | `By.LinkText`, `By.PartialLinkText` | `Screen.GetByRole("link", name)`, `exact: false` for part of the name |
 | `FindElements(...).Count`, `FindElements(...)[n]` | `await locator.CountAsync()`, `locator.Nth(n)` |
 | `.Click()`, `.Clear()`, `Actions.MoveToElement`, `Actions.DragAndDrop` | `.TapAsync()` (or `.ClickAsync()`), `.ClearAsync()`, `.HoverAsync()`, `.DragToAsync(target)` |
@@ -92,7 +92,7 @@ For xUnit v3, use `E2E.XUnit.V3` and `[Fact]`. The body is the same. Locator act
 | `.Text`, `.Displayed`, `.GetDomAttribute(name)` | `.TextContentAsync()`, `.IsVisibleAsync()`, `.GetAttributeAsync(name)` |
 | `.GetAttribute("value")`, `.GetAttribute("checked")` | `.InputValueAsync()`, `.IsCheckedAsync()`. e2e's `.GetAttributeAsync()` reads the DOM attribute, not the property |
 | `wait.Until(ElementIsVisible(...))`, `d => el.Text == "x"`, `UrlContains(...)` | `Expect.That(locator).ToBeVisibleAsync()`, `.ToHaveTextAsync("x")`, `Expect.That(Browser).ToHaveURLAsync(new Regex("..."))` |
-| `SwitchTo().Frame()`, `SwitchTo().Alert().Accept()` | `Browser.FrameLocator("#frame")`, `await Browser.OnDialogAsync(DialogHandler.Accept)` before the action |
+| `SwitchTo().Frame()`, `SwitchTo().Alert().Accept()` | `screen.FrameLocator("#frame")`, `await Browser.OnDialogAsync(DialogHandler.Accept)` before the action |
 | `GetCapabilities().GetBrowserName()`, `GetBrowserVersion()` | [`Browser.Name`](/reference/web/#name-version), which is `Chromium`, `Firefox`, or `Webkit` and never a brand, and `Browser.Version` |
 | `GetCapabilities().GetPlatformName()` | `RuntimeInformation.OSDescription` for a browser on the runner's machine; for a hosted one, `Browser.EvaluateAsync<string>("() => navigator.platform")` |
 | `SwitchTo().Window(handle)`, `WindowHandles`, `SwitchTo().NewWindow()` | `tab.ActivateAsync()`, `Browser.Tabs`, `Browser.NewTabAsync()`; `Browser.WaitForPopupAsync(() => trigger)` for a tab the app opens |
