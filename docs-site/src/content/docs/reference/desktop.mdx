@@ -198,6 +198,19 @@ await Desktop.Keyboard.TypeAsync("hello");
 | `ACTION_FAILED` | `PressAsync`: the app runs but has no window, or, without `PhysicalInput`, the active window is not the app's key window or (on macOS) the shortcut's menu item is disabled while the app is in the background. Nothing was sent. |
 | `ACTION_FAILED` | `TypeAsync`: no field has keyboard focus, the focused control takes no text, or the text holds a NUL character. Nothing was sent. |
 
+#### Clipboard
+
+On macOS, a session's Copy or Cut shortcut leaves your clipboard as it was once the session ends. Before `PressAsync` sends `ControlOrMeta+c` or `ControlOrMeta+x`, e2e saves everything on the clipboard. What the shortcut copies can be pasted inside the test or `e2e mcp` session, and when the session ends, e2e puts back what you had. Whether the shortcut copies is up to the app: see [Keyboard](#keyboard).
+
+- If you copy something while the session runs, your copy stays: e2e puts nothing back once something other than the session's shortcut wrote the clipboard last.
+- e2e waits up to a second after the shortcut for the app to copy, and takes the first copy in that second for the app's. A copy the app makes later stays on the clipboard, and a copy you make within that second is replaced at the end. A copy you make in the moment before the shortcut goes, while e2e checks the app, fails `PressAsync` with nothing sent.
+- Sessions in one process, like those of one `e2e mcp` server, share what was saved. It goes back when the last session that copied ends. They copy one at a time: a Copy or Cut waits until another session's has its app's copy.
+- When a session ends, e2e spends at most half its cleanup timeout waiting to restore the clipboard, so it still has time to quit the app it launched.
+- Only the shortcut is covered. A Copy menu item, a context menu, or a button in the app that copies still replaces your clipboard.
+- A clipboard manager can still record what the session copied. Putting your clipboard back is a new copy too, so a password manager that clears a copied password after a delay may leave it there.
+- If the worker is killed, nothing is put back.
+- e2e keeps what it saved in memory only, and never logs or reports it.
+
 #### `CloseAppAsync`
 
 Ends the app at once, with the processes it started, as the end of a test does. An app that the app opened through LaunchServices keeps running, and so does a process it started as another user, such as through `sudo`. When the engine cannot list the app's processes, `CloseAppAsync()` throws `ENGINE_FAILURE` before it ends any of them; call it again. The app's quit handlers do not run: it does not save state or ask about unsaved changes as it would on Quit. To test what the app does on Quit, trigger Quit from the app's own controls; the engine refuses `ControlOrMeta+q`. On a copy an `e2e mcp` session [attached](#attach) to, `CloseAppAsync()` throws `UNSUPPORTED_CAPABILITY` and the copy keeps running.

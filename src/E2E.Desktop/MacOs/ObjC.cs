@@ -61,6 +61,13 @@ internal static unsafe class ObjC
     public static nint Send(nint receiver, string selector, nint argument) =>
         Native.objc_msgSend(receiver, Selector(selector), argument);
 
+    /// <summary>
+    /// Sends a message with two object, pointer, or pointer-sized integer arguments, answering an object, a pointer, or a pointer-sized
+    /// integer (0 for nil).
+    /// </summary>
+    public static nint Send(nint receiver, string selector, nint first, nint second) =>
+        Native.objc_msgSend(receiver, Selector(selector), first, second);
+
     /// <summary>Sends a message with one <c>pid_t</c> argument, answering an object (0 for nil).</summary>
     public static nint SendPid(nint receiver, string selector, int pid) =>
         Native.objc_msgSend_Pid(receiver, Selector(selector), pid);

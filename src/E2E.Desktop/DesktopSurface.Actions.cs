@@ -955,7 +955,7 @@ internal sealed partial class DesktopSurface
     /// Sends one key combo to the launched process's window; with <paramref name="focusedRef"/>, only while that control still holds the app's
     /// focus, checked by the driver right before the key goes. Without <c>physicalInput</c> the key goes into the process's event queue, which hands it to
     /// its key window, so the driver sends it only while the window named is that one. With <c>physicalInput</c>, the driver brings the window forward and
-    /// presses the key on the real keyboard.
+    /// presses the key on the real keyboard. A Copy or Cut sent as a key first saves the user's clipboard, which <see cref="ReleaseClipboardAsync"/> puts back.
     /// </summary>
     private async Task SendKeyAsync(
         string combo,
@@ -969,6 +969,7 @@ internal sealed partial class DesktopSurface
         var physical = Options.PhysicalInput;
         // As for `TryRefAsync`: a key still unsent once the call is given up is never sent.
         var inputId = RequireDriver().InputId();
+        var holder = _clipboardHolder;
         try
         {
             await InputAsync(
@@ -981,6 +982,7 @@ internal sealed partial class DesktopSurface
                                 Combo = combo,
                                 Physical = physical,
                                 InputId = inputId,
+                                ClipboardHolder = holder,
                                 TimeoutMs = timeoutMs,
                                 FocusedRef = focusedRef,
                             }

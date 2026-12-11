@@ -110,6 +110,9 @@ internal sealed partial class DesktopSurface
     /// <summary>The worker's progress line, which tells an <c>e2e mcp</c> session it attached to the user's copy rather than launched one. Upstream's <c>log</c>.</summary>
     private Action<string> _log = static _ => { };
 
+    /// <summary>Names this engine to the driver's clipboard keeper: a Copy or Cut it presses saves the user's clipboard, and <see cref="ReleaseClipboardAsync"/> puts it back. Upstream's <c>clipboardHolder</c>.</summary>
+    private uint? _clipboardHolder;
+
     /// <summary><paramref name="loadDriver"/> is how the native driver is loaded; tests pass a scripted one. Upstream's <c>loadDriver</c> parameter.</summary>
     public DesktopSurface(ResolvedDesktopOptions options, string platform, Func<IDesktopDriver>? loadDriver = null)
     {
@@ -172,6 +175,7 @@ internal sealed partial class DesktopSurface
         Forget();
         _foreground = Options.PhysicalInput || info.Headed;
         var driver = _driver = _loadDriver();
+        _clipboardHolder = driver.InputId();
         _appEnv = LaunchOwnership.InheritedEnv(info.Env, Platform);
         // A worker that was killed left its launch record behind, and maybe the app it launched.
         await LaunchOwnership.SweepStateDirectoriesAsync(driver).ConfigureAwait(false);
@@ -240,6 +244,7 @@ internal sealed partial class DesktopSurface
     {
         _attempt = null;
         Forget();
+        await ReleaseClipboardAsync(signal, timeoutMs).ConfigureAwait(false);
         await _appProcess.QuitAsync(signal, timeoutMs).ConfigureAwait(false);
     }
 
@@ -249,6 +254,7 @@ internal sealed partial class DesktopSurface
         var quit = false;
         try
         {
+            await ReleaseClipboardAsync(signal, timeoutMs).ConfigureAwait(false);
             await _appProcess.QuitAsync(signal, timeoutMs).ConfigureAwait(false);
             quit = true;
         }
@@ -258,6 +264,47 @@ internal sealed partial class DesktopSurface
             _driver = null;
             _attempt = null;
             Forget();
+        }
+    }
+
+    /// <summary>
+    /// Puts back the clipboard the user had before this engine's first Copy or Cut, once no other session in the process still holds it, and
+    /// unless the user copied something since (the driver's <c>releaseClipboard</c>). It runs before the app quits: an app that quits hands the
+    /// pasteboard the data it promised, which would read as a newer copy. A failure is logged and never fails the cleanup; its message names no
+    /// clipboard content. It takes at most half the cleanup's time: the driver waits for another session's Copy or Cut to end first, and the
+    /// quit after it must keep time to stop the app. Upstream's <c>releaseClipboard</c>.
+    /// </summary>
+    private async Task ReleaseClipboardAsync(CancellationToken signal, int timeoutMs)
+    {
+        var driver = _driver;
+        if (driver is null || _clipboardHolder is not { } holder)
+        {
+            return;
+        }
+
+        try
+        {
+            await DesktopDriverCalls
+                .CallAsync(
+                    () => driver.ReleaseClipboardAsync(holder),
+                    new DriverCall
+                    {
+                        Label = "restore the clipboard",
+                        Input = false,
+                        Signal = signal,
+                        TimeoutMs = timeoutMs / 2,
+                    }
+                )
+                .ConfigureAwait(false);
+        }
+        catch (Exception cause) when (cause is not OperationCanceledException)
+        {
+            _log($"the clipboard from before the session's Copy or Cut could not be put back: {cause.Message}");
+        }
+        finally
+        {
+            // The next attempt holds under a new name: a release cut off here may still run, and must not end that one's hold.
+            _clipboardHolder = driver.InputId();
         }
     }
 

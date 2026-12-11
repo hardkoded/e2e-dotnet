@@ -241,10 +241,19 @@ public sealed record PressRequest
 
     public uint? InputId { get; init; }
 
+    /// <summary>
+    /// Names the session pressing, an id from <see cref="IDesktopDriver.InputId"/>: before a Copy or Cut the general pasteboard is saved, and
+    /// <see cref="IDesktopDriver.ReleaseClipboardAsync"/> with the same id puts it back.
+    /// </summary>
+    public uint? ClipboardHolder { get; init; }
+
     public int TimeoutMs { get; init; }
 
     public string? FocusedRef { get; init; }
 }
+
+/// <summary>What <see cref="IDesktopDriver.ReleaseClipboardAsync"/> answers: whether the clipboard went back. Never what it holds.</summary>
+public sealed record ReleasedClipboard(bool Restored);
 
 /// <summary>The options of <see cref="IDesktopDriver.ScreenshotAsync"/>.</summary>
 public sealed record ScreenshotRequest(string WindowId, string Path, int TimeoutMs);
@@ -314,6 +323,13 @@ public interface IDesktopDriver
     void CancelInput(uint inputId);
 
     Task<Envelope<Nothing>> PressAsync(PressRequest request);
+
+    /// <summary>
+    /// Ends the hold of <paramref name="holder"/> (a <see cref="PressRequest.ClipboardHolder"/>) on the clipboard. Once no session holds it, the
+    /// clipboard saved before the first Copy or Cut goes back, unless something other than a session's key wrote it since. Answers whether it went
+    /// back. Never reports what the clipboard holds.
+    /// </summary>
+    Task<Envelope<ReleasedClipboard>> ReleaseClipboardAsync(uint holder);
 
     /// <summary>Fails as <see cref="PressAsync"/> would for a combo this Mac's keyboard layout cannot type, and sends nothing.</summary>
     Task<Envelope<Nothing>> CheckComboAsync(string combo);
