@@ -7856,7 +7856,7 @@ internal static partial class WebErrors
             return own;
         }
 
-        var kind = action.GetType().Name.ToLowerInvariant();
+        var kind = EngineActionKinds.Of(action);
         if (InputCutOff(rawCause, kind) is { } cut)
         {
             return cut;
@@ -7907,9 +7907,11 @@ internal static partial class WebErrors
                 );
             }
 
+            // Rounded after redaction, and only on Playwright's own timeout: page text that merely reads like one keeps its digits.
+            var shown = rawCause is System.TimeoutException ? RoundTimeoutHeadline(text) : text;
             return new EngineException(
                 EngineErrorCodes.NotActionable,
-                kind + " did not become actionable in time: " + Summary(text),
+                kind + " did not become actionable in time: " + Summary(shown),
                 retryable: false,
                 cause
             );
@@ -7934,6 +7936,19 @@ internal static partial class WebErrors
                 cause
             )
             : null;
+    }
+
+    // A Playwright timeout's text with the fractional timeout in its headline rounded up to whole milliseconds (upstream's
+    // `roundTimeoutHeadline`).
+    private static string RoundTimeoutHeadline(string text)
+    {
+        return FractionalTimeoutPattern()
+            .Replace(text, match =>
+                match.Groups[1].Value
+                + Math.Ceiling(double.Parse(match.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture))
+                    .ToString(System.Globalization.CultureInfo.InvariantCulture)
+                + match.Groups[3].Value
+            );
     }
 
     // The headline and the last blocker the call log names; a log without a blocker is kept whole.
@@ -7962,6 +7977,14 @@ internal static partial class WebErrors
 
     [GeneratedRegex("Timeout .*exceeded", RegexOptions.IgnoreCase)]
     private static partial Regex TimeoutPattern();
+
+    // A fractional timeout in the headline Playwright writes for an API call, `<call>: Timeout <ms>ms exceeded`.
+    // `scrollIntoViewIfNeeded` on a locator resolves the element first and hands the element call the time left on a float clock, which
+    // its timeout error prints as is: `Timeout 1622.4099999999999ms`. Only the headline matches: the call log below it quotes page text
+    // and locators (upstream's `FRACTIONAL_TIMEOUT_PATTERN`). The call prefix is optional (.NET-only): Playwright for .NET writes its
+    // timeout headline bare, with no `<call>:` prefix.
+    [GeneratedRegex(@"^((?:[\w.]+: )?Timeout )(\d+\.\d+)(ms exceeded)")]
+    private static partial Regex FractionalTimeoutPattern();
 
     // Only whole "- " call log lines count, so a locator or element text quoting these words never does.
     [GeneratedRegex(
