@@ -596,6 +596,7 @@ internal sealed class StandaloneHost
         // Counted off before the finish, so the last host of a shared engine instance is the one that shuts its worker down.
         var shares =
             _joined && _options.Engine is { } sharedEngine && SharedEngines.Leave(sharedEngine, _released.Task);
+        var unclean = false;
         try
         {
             await _engines
@@ -607,7 +608,11 @@ internal sealed class StandaloneHost
                         Env = _env,
                         CleanupTimeout = _options.CleanupTimeout,
                         Notice = Notice,
-                        OnFailure = failure => Add([failure]),
+                        OnFailure = failure =>
+                        {
+                            unclean = true;
+                            Add([failure]);
+                        },
                         SharesWorker = shares,
                     }
                 )
@@ -617,12 +622,28 @@ internal sealed class StandaloneHost
         catch (Exception cause)
 #pragma warning restore CA1031
         {
+            unclean = true;
             Add([cause]);
         }
         finally
         {
-            // A host that joins the engine instance meanwhile was waiting for this shutdown.
-            _released.TrySetResult();
+            // A host that joins the engine instance meanwhile was waiting for this shutdown. One whose shutdown failed or timed out may still be
+            // running, so the host that waited is refused rather than started on a worker that may be disposed under it.
+            if (unclean)
+            {
+                _released.TrySetException(
+                    new EngineException(
+                        EngineErrorCodes.EngineFailure,
+                        "the engine instance's last shutdown did not finish cleanly, so a host cannot start on it yet; launch again"
+                    )
+                );
+                _ = _released.Task.Exception;
+            }
+            else
+            {
+                _released.TrySetResult();
+            }
+
             AppDomain.CurrentDomain.ProcessExit -= _exit;
         }
     }
