@@ -4,7 +4,7 @@
     <!-- LibraryImport P/Invoke in WindowsChild (the DevTools pipe on Windows). -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <AssemblyName>E2E.Electron</AssemblyName>
-    <Description>Electron engine for the community .NET port of the e2e agentic testing framework: an Electron app's windows, read through Chromium's accessibility tree over the DevTools protocol. Not an official TesterArmy product.</Description>
+    <Description>Electron engine for the community .NET port of the e2e agentic testing framework: an Electron app's windows, read by the in-page reader the web engines share and driven over the DevTools protocol. Not an official TesterArmy product.</Description>
     <PackageId>E2E.Electron</PackageId>
     <PackageTags>e2e;testing;agent;electron</PackageTags>
     <IsPackable>true</IsPackable>
