@@ -274,6 +274,7 @@ public sealed class EngineStartOptions
             Environment = Environment,
             AppLog = AppLog,
             Navigation = Navigation,
+            Download = Download,
         };
 
     public TimeSpan ActionTimeout { get; init; } = E2EDefaults.ActionTimeout;
@@ -316,6 +317,12 @@ public sealed class EngineStartOptions
     /// fails the action for it, and a sink that throws never fails the attempt.
     /// </summary>
     public Action<Observation>? Screen { get; init; }
+
+    /// <summary>
+    /// Takes a download the app finished, for the attempt's report. Upstream's <c>{ type: 'download' }</c> engine event. Null when the
+    /// attempt keeps no report; an engine then reports none.
+    /// </summary>
+    public Func<EngineDownload, Task>? Download { get; init; }
 
     /// <summary>
     /// Takes the facts the engine learns about what the attempt runs on, such as the browser and its user agent, for the attempt's
