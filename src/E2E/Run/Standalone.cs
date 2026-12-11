@@ -16,6 +16,12 @@ internal sealed record StandaloneHostOptions
     /// <summary>The target's engine when it is an engine handle (upstream's <c>target.engine</c>).</summary>
     public EngineHandle? EngineHandle { get; init; }
 
+    /// <summary>
+    /// Another worker whose engine this one opens its handles beside (upstream's <c>WorkerPolicy.borrows</c> of <c>run/standalone.ts</c>, as a context
+    /// <c>context.create()</c> makes): nothing is prepared, initialized, or finished for this host, and its close leaves the engine to its owner.
+    /// </summary>
+    public EngineSessions? Borrows { get; init; }
+
     public required string TargetName { get; init; }
 
     /// <summary>The budget of a handle's worker init. Upstream's <c>config.launchTimeout</c>.</summary>
@@ -229,6 +235,9 @@ internal sealed class StandaloneHost
 
     public string RunId => _runId;
 
+    /// <summary>The engine's worker this host opens its attempts on, for a host that borrows it (<see cref="StandaloneHostOptions.Borrows"/>); null for an engine with no handle.</summary>
+    internal EngineSessions? Worker => _workerSessions;
+
     /// <summary>
     /// Opens the attempt, one at a time. The slot is taken before any engine work runs. A launch that fails has ended what it opened, and the
     /// host stays usable for the next attempt, unless an attempt's cleanup failed: what it left may be unclean, so the host refuses another.
@@ -307,6 +316,13 @@ internal sealed class StandaloneHost
 
     internal async Task PrepareAsync()
     {
+        if (_options.Borrows is { } borrowed)
+        {
+            // The engine's worker is the borrowed one's to start and to finish: this host only opens a handle on it.
+            _workerSessions = borrowed;
+            return;
+        }
+
         if (_options.Engine is { } shared)
         {
             await SharedEngines.JoinAsync(shared).ConfigureAwait(false);
