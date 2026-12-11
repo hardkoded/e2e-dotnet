@@ -22,7 +22,6 @@ public sealed class TargetIdentityTests
             {
                 Name = name,
                 Version = "1.2.3",
-                SpiVersion = EngineManifest.SpiVersion,
                 Platform = platform,
             }
         );

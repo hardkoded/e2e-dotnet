@@ -108,7 +108,8 @@ public static void ValidateApp(EngineAppDeclaration app, EngineAppCheckInfo info
 
 
 A desktop target launches an app: `bundleId` names an installed one (a bundle id or an app name), or `appPath` names a built
-`.app` bundle. Upstream's `validateApp`.
+`.app` bundle or `.exe`. Either extension passes here, since a config loads on any OS; `init` refuses the other OS's.
+Upstream's `validateApp`.
 
 **Parameters**
 

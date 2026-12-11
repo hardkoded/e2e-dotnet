@@ -145,7 +145,6 @@ public sealed class DismissKeyboardTests
                 {
                     Name = "ios",
                     Version = "1",
-                    SpiVersion = EngineManifest.SpiVersion,
                     Platform = "ios",
                     Observe = (context, options) => Task.FromResult(EngineHandleWrap.SnapshotOf(Observed())),
                     Locate = (expression, context) =>

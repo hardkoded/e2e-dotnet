@@ -27,22 +27,6 @@ engine at config load, synchronously and loudly, and computes its capability set
 
 [View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E/obj/Release/net10.0/System.Text.RegularExpressions.Generator/System.Text.RegularExpressions.Generator.RegexGenerator/RegexGenerator.g.cs)
 
-## Fields
-
-<a id="E2E_Engine_EngineManifest_SpiVersion"></a>
-
-### SpiVersion
-
-
-```csharp
-public const int SpiVersion = 1
-```
-
-
-The engine contract version this runner supports (upstream's `ENGINE_SPI_VERSION`).
-
-**Value:** [int](https://learn.microsoft.com/dotnet/api/system.int32)
-
 ## Methods
 
 <a id="E2E_Engine_EngineManifest_DefineEngine_"></a>
@@ -87,3 +71,46 @@ True when `value` is an engine handle built by [DefineEngine(EngineSpec)](#E2E_E
 | `value` | [object](https://learn.microsoft.com/dotnet/api/system.object) |  |
 
 **Returns:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
+
+<a id="E2E_Engine_EngineManifest_StartAsync_"></a>
+<a id="E2E_Engine_EngineManifest_StartAsync__1_E2E_Engine_Engine___0__E2E_Engine_EngineStartOptions___0__"></a>
+
+### `StartAsync<TWorkerData>(Engine<TWorkerData>, EngineStartOptions<TWorkerData>)`
+
+
+```csharp
+public static Task<EngineWorker> StartAsync<TWorkerData>(Engine<TWorkerData> engine, EngineStartOptions<TWorkerData> options)
+```
+
+
+Starts one worker of `engine`: its `Start`, or the empty worker when it declares none.
+
+**Type parameters**
+
+| Name | Description |
+| --- | --- |
+| `TWorkerData` |  |
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `engine` | `Engine&lt;TWorkerData&gt;` |  |
+| `options` | `EngineStartOptions&lt;TWorkerData&gt;` |  |
+
+**Returns:** [Task&lt;EngineWorker&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+
+<a id="E2E_Engine_EngineManifest_StartEmpty_"></a>
+<a id="E2E_Engine_EngineManifest_StartEmpty"></a>
+
+### StartEmpty()
+
+
+```csharp
+public static EngineWorker StartEmpty()
+```
+
+
+The worker of an engine without `Start`: its handles declare nothing beside `Dispose`. Upstream's `startEmpty`.
+
+**Returns:** [EngineWorker](/api/E2E.Engine/EngineWorker/)

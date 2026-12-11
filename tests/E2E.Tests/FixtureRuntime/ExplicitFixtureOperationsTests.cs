@@ -213,7 +213,6 @@ public sealed class ExplicitFixtureOperationsTests
                 {
                     Name = "fake",
                     Version = "1",
-                    SpiVersion = EngineManifest.SpiVersion,
                     Platform = "fake",
                     Fixtures = new Dictionary<string, Delegate>
                     {

@@ -824,20 +824,7 @@ internal static partial class ReportWire
             ("platform", target.Platform),
             ("baseOrigin", target.BaseOrigin),
             ("environment", target.Environment),
-            (
-                "engine",
-                Compose(
-                    ("name", target.Provenance.Engine.Name),
-                    ("version", target.Provenance.Engine.Version),
-                    ("spiVersion", target.Provenance.Engine.SpiVersion)
-                )
-            ),
-            ("capabilities", Strings(target.Provenance.Capabilities.Distinct(StringComparer.Ordinal), int.MaxValue)),
-            (
-                "artifactCapabilities",
-                Strings(target.Provenance.ArtifactCapabilities.Distinct(StringComparer.Ordinal), int.MaxValue)
-            ),
-            ("stateCapability", target.Provenance.StateCapability)
+            ("engine", Compose(("name", target.Engine.Name), ("version", target.Engine.Version)))
         );
 
     internal static JsonObject Explore(ReportExplore explore) =>

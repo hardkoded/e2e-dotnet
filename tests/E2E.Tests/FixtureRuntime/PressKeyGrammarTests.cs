@@ -119,7 +119,6 @@ public sealed class PressKeyGrammarTests
                 {
                     Name = "fake",
                     Version = "1",
-                    SpiVersion = EngineManifest.SpiVersion,
                     Platform = "fake",
                     Observe = (context, options) =>
                         Task.FromResult(EngineHandleWrap.SnapshotOf(new Observation { Route = "/", Roots = [Field] })),

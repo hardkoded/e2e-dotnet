@@ -19,7 +19,6 @@ internal sealed class DoctorEngine(
             {
                 Name = name,
                 Version = "1.0.0",
-                SpiVersion = EngineManifest.SpiVersion,
                 Platform = "web",
                 Doctor = info => doctor(info, info.Signal),
             }

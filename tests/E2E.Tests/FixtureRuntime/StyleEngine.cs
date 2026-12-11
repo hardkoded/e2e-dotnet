@@ -23,7 +23,6 @@ internal sealed class StyleEngine
             {
                 Name = "style",
                 Version = "1",
-                SpiVersion = EngineManifest.SpiVersion,
                 Platform = "style",
                 Observe = (context, options) =>
                 {

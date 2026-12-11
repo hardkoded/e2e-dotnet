@@ -17,7 +17,6 @@ public sealed class HandleTests
         );
         Assert.Equal("mobile", handle.Name);
         Assert.Equal("ios", handle.Platform);
-        Assert.Equal(EngineManifest.SpiVersion, handle.SpiVersion);
         Assert.Equal(3, handle.Workers);
         Assert.True(handle.SelectsDevice);
         Assert.True(handle.GrantsAllPermissions);

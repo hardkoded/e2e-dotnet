@@ -165,7 +165,6 @@ internal sealed class FakeScreensEngine
         {
             Name = "fake",
             Version = "1.0.0",
-            SpiVersion = EngineManifest.SpiVersion,
             Platform = "fake",
             Observe = (operation, _) =>
             {

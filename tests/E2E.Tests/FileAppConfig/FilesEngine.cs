@@ -21,7 +21,6 @@ internal sealed class FilesEngine(
             {
                 Name = name,
                 Version = "1.0.0",
-                SpiVersion = EngineManifest.SpiVersion,
                 Platform = "web",
                 FileApps = fileApps ? true : null,
                 Observe = (context, options) =>

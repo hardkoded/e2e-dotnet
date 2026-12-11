@@ -68,7 +68,6 @@ public static partial class DesktopEngine
             {
                 Name = Name,
                 Version = EngineVersion,
-                SpiVersion = EngineManifest.SpiVersion,
                 Platform = platform,
                 // One worker per target: two would share one screen and one app.
                 Workers = 1,

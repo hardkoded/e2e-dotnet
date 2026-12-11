@@ -140,8 +140,7 @@ public sealed class Dashboard : E2ETest
   that class.
 - A restore leaves no page open: call `App.OpenAsync` first. A session holds
   what the browser keeps (cookies, local storage, IndexedDB), not server state.
-- An engine without a state capability (`stateCapability` false in
-  `report.json`) fails `SaveSessionAsync` and a restore with
+- An engine without a state capability fails `SaveSessionAsync` and a restore with
   `UNSUPPORTED_CAPABILITY`. `WebEngine` has it.
 - A session lasts one run. It is encrypted with a key held in memory and kept
   under `.e2e/sessions/<run id>`. Register `E2ERunFixture` as an assembly

@@ -64,7 +64,6 @@ public static class DocumentEngine
             {
                 Name = Name,
                 Version = EngineVersion,
-                SpiVersion = EngineManifest.SpiVersion,
                 Platform = Name,
                 StartAttempt = context =>
                 {

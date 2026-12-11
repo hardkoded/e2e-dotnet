@@ -31,6 +31,20 @@ non-retryable `ENGINE_FAILURE`. .NET-only holder name: C# has no free functions,
 
 ## Fields
 
+<a id="E2E_Engine_EngineSessionFactory_LateHandleDisposeTimeout"></a>
+
+### LateHandleDisposeTimeout
+
+
+```csharp
+public static readonly TimeSpan LateHandleDisposeTimeout
+```
+
+
+How long a handle that opened after its session closed gets to dispose. Upstream's `LATE_HANDLE_DISPOSE_MS`.
+
+**Value:** [TimeSpan](https://learn.microsoft.com/dotnet/api/system.timespan)
+
 <a id="E2E_Engine_EngineSessionFactory_MaxLocatedRefs"></a>
 
 ### MaxLocatedRefs
@@ -67,3 +81,29 @@ Builds one session over an engine. Revisions are minted per adapter, so refs can
 | `options` | [EngineSessionOptions](/api/E2E.Engine/EngineSessionOptions/) |  |
 
 **Returns:** [ITargetSession](/api/E2E.Engine/ITargetSession/)
+
+<a id="E2E_Engine_EngineSessionFactory_OpenHandleAsync_"></a>
+<a id="E2E_Engine_EngineSessionFactory_OpenHandleAsync_E2E_Engine_EngineWorker_System_String_E2E_Engine_EngineOpenOptions_"></a>
+
+### OpenHandleAsync(EngineWorker, string, EngineOpenOptions)
+
+
+```csharp
+public static Task<EngineSessionHandle> OpenHandleAsync(EngineWorker worker, string engineName, EngineOpenOptions options)
+```
+
+
+Opens one handle on `worker` and holds it to the contract before anything keeps it. A throw that is not an
+[E2EException](/api/E2E/E2EException/) is a non-retryable `ENGINE_FAILURE`; a handle without `Dispose`, or one that declares half a capability
+([HandleShapeProblem(EngineSessionHandle)](/api/E2E.Engine/EngineResults/#E2E_Engine_EngineResults_HandleShapeProblem_E2E_Engine_EngineSessionHandle_)), is `ENGINE_FAILURE` too, and a handle with a dispose is disposed first. Upstream's
+`HandleSession.open`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `worker` | [EngineWorker](/api/E2E.Engine/EngineWorker/) |  |
+| `engineName` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
+| `options` | [EngineOpenOptions](/api/E2E.Engine/EngineOpenOptions/) |  |
+
+**Returns:** [Task&lt;EngineSessionHandle&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)

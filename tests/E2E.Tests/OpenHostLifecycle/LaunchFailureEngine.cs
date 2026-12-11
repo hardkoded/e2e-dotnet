@@ -79,7 +79,6 @@ internal sealed class LaunchFailureEngine
             {
                 Name = "toy",
                 Version = "1.0.0",
-                SpiVersion = 1,
                 Platform = "toy",
                 Observe = (_, _) =>
                     Task.FromResult(new EngineSnapshot(RootNode, new ViewportSize { Width = 1280, Height = 720 })),

@@ -803,7 +803,6 @@ public sealed class ReportFileTests : IDisposable
                 {
                     Name = "document",
                     Version = "test",
-                    SpiVersion = EngineManifest.SpiVersion,
                     Platform = "document",
                     Observe = (context, options) =>
                         Task.FromResult(

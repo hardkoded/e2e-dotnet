@@ -118,7 +118,6 @@ internal sealed class FakeEngine
             {
                 Name = PlatformName,
                 Version = "1.0.0",
-                SpiVersion = EngineManifest.SpiVersion,
                 Platform = PlatformName,
                 Init = info =>
                 {

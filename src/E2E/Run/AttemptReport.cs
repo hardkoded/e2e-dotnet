@@ -224,7 +224,7 @@ internal static class AttemptReport
                             scope.TargetName,
                             0,
                             scope.EnginePlatform,
-                            BuildReport.DescribeTarget(scope.EngineName, scope.EngineVersion, scope.EngineCapabilities),
+                            BuildReport.DescribeTarget(scope.EngineName, scope.EngineVersion),
                             "test",
                             BuildReport.BaseOrigin(scope.BaseUrl)
                         ),
@@ -356,7 +356,7 @@ internal static class AttemptReport
                         scope.TargetName,
                         0,
                         scope.EnginePlatform,
-                        BuildReport.DescribeTarget(scope.EngineName, scope.EngineVersion, scope.EngineCapabilities),
+                        BuildReport.DescribeTarget(scope.EngineName, scope.EngineVersion),
                         "test",
                         BuildReport.BaseOrigin(scope.BaseUrl)
                     ),

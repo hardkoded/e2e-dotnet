@@ -21,7 +21,6 @@ internal sealed class ListedNodesOnlyEngine(string actionKind, SemanticNode[] ro
             {
                 Name = "fixture",
                 Version = "1",
-                SpiVersion = EngineManifest.SpiVersion,
                 Platform = "fixture",
                 Observe = (context, options) =>
                     Task.FromResult(

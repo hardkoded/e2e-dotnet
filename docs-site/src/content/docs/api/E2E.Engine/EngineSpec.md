@@ -491,21 +491,6 @@ Read in the process that holds the handle, never over the protocol. Upstream's `
 
 **Value:** [Func&lt;EngineHandle&gt;](https://learn.microsoft.com/dotnet/api/system.func-1)
 
-<a id="E2E_Engine_EngineSpec_SpiVersion_"></a>
-<a id="E2E_Engine_EngineSpec_SpiVersion"></a>
-
-### SpiVersion
-
-
-```csharp
-public int? SpiVersion { get; init; }
-```
-
-
-The engine contract version the engine was written against; this runner supports [SpiVersion](/api/E2E.Engine/EngineManifest/#E2E_Engine_EngineManifest_SpiVersion).
-
-**Value:** [int?](https://learn.microsoft.com/dotnet/api/system.int32)
-
 <a id="E2E_Engine_EngineSpec_StartAttempt_"></a>
 <a id="E2E_Engine_EngineSpec_StartAttempt"></a>
 

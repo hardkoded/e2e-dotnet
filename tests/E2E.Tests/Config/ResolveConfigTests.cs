@@ -257,7 +257,6 @@ public sealed class ResolveConfigTests
             {
                 Name = "fake-ios",
                 Version = "1.0.0",
-                SpiVersion = 1,
                 Platform = "ios",
             }
         );
@@ -1648,7 +1647,6 @@ public sealed class ResolveConfigTests
                 {
                     Name = "granting",
                     Version = "1.0.0",
-                    SpiVersion = EngineManifest.SpiVersion,
                     Platform = "ios",
                     GrantsAllPermissions = grants ? true : null,
                     Observe = (context, options) =>
@@ -1946,7 +1944,6 @@ public sealed class ResolveConfigTests
                 {
                     Name = "fake",
                     Version = "0",
-                    SpiVersion = EngineManifest.SpiVersion,
                     Platform = platform,
                     Secrets = secret is null ? null : [secret],
                 }
