@@ -437,6 +437,7 @@ public sealed class E2ESession : IAsyncDisposable
                         RunId = AttemptReport.RunId,
                         Permissions = options.Permissions,
                         AllPermissions = options.AllPermissions,
+                        BasicAuth = options.BasicAuth,
                         BundleId = options.BundleId,
                         AppPath = options.AppPath,
                         LaunchArguments = options.LaunchArguments,
@@ -724,6 +725,26 @@ public sealed class E2ESession : IAsyncDisposable
                     Signal = budget.Token,
                 }
             );
+            // What the engine adds to the context and to each screen (`Engine.members`), built over a context whose operations name the screen.
+            EngineFixtureContext MembersContext(Screen root, string? screenId) =>
+                new(root, () =>
+                    OperationContext.Test with
+                    {
+                        Timeout = options.ActionTimeout,
+                        Signal = budget.Token,
+                        Screen = screenId,
+                    }
+                );
+            var memberSpec = launched.Starter.Members;
+            EngineMembers? ScreenMembersOf(WindowScreen windowScreen, string id) =>
+                memberSpec?.Screen is { } declared
+                    ? new EngineMembers("each screen", declared, () => MembersContext(windowScreen, id))
+                    : null;
+            if (addressable && ScreenMembersOf((WindowScreen)screen, OperationContext.FirstScreen) is { } firstMembers)
+            {
+                ((WindowScreen)screen).EngineMembers = firstMembers;
+            }
+
             // The target's fixtures, served from its handle: the browser surface the Browser fixture runs over, and the fixture an engine builds from the
             // attempt's context (upstream's engine `fixtures` factories, run/fixtures.ts).
             IBrowserSession? browserSurface = null;
@@ -772,6 +793,7 @@ public sealed class E2ESession : IAsyncDisposable
             app.LifecycleBudget = browser.LifecycleBudget;
             browser.Failed = scope.Implicate;
             browser.Attach = scope.AttachArtifact;
+            browser.ArtifactsDir = attemptDir;
             browser.Context = fixtureContext;
             screen.Steps = scope.Steps;
             screen.Capabilities = options.EngineCapabilities;
@@ -828,14 +850,25 @@ public sealed class E2ESession : IAsyncDisposable
                         app,
                         (WindowScreen)screen,
                         locatorEngine,
-                        () => agent
+                        () => agent,
+                        memberSpec?.Context is { } declaredContext
+                            ? new EngineMembers("the context", declaredContext, () =>
+                                MembersContext(unpinnedScreen, null)
+                            )
+                            : null,
+                        ScreenMembersOf
                     )
                     : new Context(
                         E2E.Context.DefaultName,
                         string.IsNullOrWhiteSpace(options.TargetName) ? options.EnginePlatform : options.TargetName,
                         app,
                         screen,
-                        () => agent
+                        () => agent,
+                        memberSpec?.Context is { } declaredPlain
+                            ? new EngineMembers("the context", declaredPlain, () =>
+                                MembersContext(unpinnedScreen, null)
+                            )
+                            : null
                     ),
                 Services = options.Services,
                 CancellationToken = timeout.Token,
@@ -1018,8 +1051,8 @@ public sealed class E2ESession : IAsyncDisposable
     /// <summary>
     /// Captures the engine's state and stages it under <paramref name="name"/> with the secret values this session learned, to be saved
     /// when the setup test passes. Upstream's <c>session.save(name)</c> fixture. Fails with <c>SESSION_CONTRACT</c> outside a setup test,
-    /// for a name the setup did not declare, or for a name saved twice, and with <c>UNSUPPORTED_CAPABILITY</c> on an engine with no
-    /// state capability. Assert that the sign-in worked before you save: the state is saved as it is.
+    /// for a name the setup did not declare, or for a name saved twice, and with <c>UNSUPPORTED_CAPABILITY</c> on a handle with no
+    /// storage. Assert that the sign-in worked before you save: the state is saved as it is.
     /// </summary>
     internal async Task SaveSessionAsync(string name, CancellationToken cancellationToken = default)
     {
@@ -1033,7 +1066,7 @@ public sealed class E2ESession : IAsyncDisposable
         {
             throw new ConfigurationException(
                 "UNSUPPORTED_CAPABILITY",
-                $"target \"{_scope.TargetName}\" has no engine state capability for session.save()"
+                $"target \"{_scope.TargetName}\" has no engine storage capability for session.save()"
             );
         }
 
@@ -1063,7 +1096,7 @@ public sealed class E2ESession : IAsyncDisposable
 
     /// <summary>
     /// Captures the engine's state and the secret values this session learned, in memory. What an <c>@e2e-dev/core</c> session's
-    /// <c>saveState()</c> reads off the attempt. Fails with <c>UNSUPPORTED_CAPABILITY</c> on an engine with no state capability.
+    /// <c>saveState()</c> reads off the attempt. Fails with <c>UNSUPPORTED_CAPABILITY</c> on a handle with no storage capability.
     /// </summary>
     internal async Task<SavedSession> CaptureStateAsync(CancellationToken cancellationToken = default)
     {
@@ -1071,7 +1104,7 @@ public sealed class E2ESession : IAsyncDisposable
         {
             throw new ConfigurationException(
                 "UNSUPPORTED_CAPABILITY",
-                $"engine {_scope.EngineName} has no state capability, so a session on it cannot be saved"
+                $"engine {_scope.EngineName} has no storage capability, so a session on it cannot be saved"
             );
         }
 
@@ -2680,6 +2713,9 @@ public sealed class E2ESessionOptions
 
     /// <summary>The target's <c>app.permissions: 'all'</c>, handed to the engine as <see cref="EngineStartOptions.AllPermissions"/>.</summary>
     public bool AllPermissions { get; init; }
+
+    /// <summary>The target's <c>app.basicAuth</c>, handed to the engine as <see cref="EngineStartOptions.BasicAuth"/>.</summary>
+    public EngineBasicAuth? BasicAuth { get; init; }
 
     /// <summary>The target's <c>app.bundleId</c>, handed to the engine as <see cref="EngineStartOptions.BundleId"/>.</summary>
     public string? BundleId { get; init; }

@@ -52,7 +52,7 @@ public sealed class WebPlatformIntegrationTests
                     session.Browser.Locator("a[download]").TapAsync()
                 );
                 Assert.Equal("report.csv", download.SuggestedFilename);
-                Assert.StartsWith("downloads/", download.Path, StringComparison.Ordinal);
+                Assert.Equal(download.AbsolutePath, download.Path);
                 Assert.Equal("id,total\n1,42\n", await File.ReadAllTextAsync(download.AbsolutePath));
             })
         );

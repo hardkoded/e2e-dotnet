@@ -171,6 +171,6 @@ public sealed class RoleOptions : TextMatchOptions
     /// <summary>Requires the pressed state of a toggle button.</summary>
     public bool? Pressed { get; init; }
 
-    /// <summary>Requires a heading level, 1 through 6.</summary>
+    /// <summary>Requires a level, 1 through 6: a heading level, or the <c>aria-level</c> of a list item, row, or tree item.</summary>
     public int? Level { get; init; }
 }

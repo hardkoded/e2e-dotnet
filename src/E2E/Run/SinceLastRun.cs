@@ -481,7 +481,8 @@ internal static class SinceLastRunRecord
             var unreported = pair.Disposition == Disposition.Run && (unplaced || !reported.Contains(id));
             if (
                 unreported
-                || (pair.Options.Session is { } session && owedSessions.Contains($"{pair.Target.Name}\0{session}"))
+                || pair.Options.ConsumedSessions()
+                    .Any(session => owedSessions.Contains($"{pair.Target.Name}\0{session}"))
             )
             {
                 owed.Add(id);

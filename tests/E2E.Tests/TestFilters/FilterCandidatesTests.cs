@@ -73,16 +73,36 @@ public sealed class FilterCandidatesTests
             "tests/pages.e2e.ts",
             new Decl("member page") { Session = "member" },
             new Decl("admin page") { Session = "admin", Tags = ["slow"] },
-            new Decl("guest page")
+            new Decl("guest page"),
+            new Decl("two users") { Session = "member", ContextSessions = ["reviewer", "admin"] },
+            new Decl("second user only") { ContextSessions = ["reviewer"] }
+        );
+        var reviews = CollectionOf(
+            "tests/review.setup.e2e.ts",
+            new Decl("sign the reviewer in") { Sessions = ["reviewer"] }
         );
         var selection = Selector.Select(
-            Merge(setups, pages),
+            Merge(setups, reviews, pages),
             ConfigOf(targets: [Web("web", StateEngine)]),
             new SelectionFilters { ExcludeTags = ["slow"] }
         );
         Assert.Equal(
-            [("member page", (string?)"tests/auth.setup.e2e.ts"), ("guest page", null)],
-            Filters.FilterCandidates(selection).Select(candidate => (candidate.TitlePath[^1], candidate.SetupFile))
+            [
+                ("member page", (string?)"tests/auth.setup.e2e.ts", "tests/auth.setup.e2e.ts"),
+                ("guest page", null, null),
+                // Every session a test starts a context from counts, the one of `session` first, each file once.
+                ("two users", "tests/auth.setup.e2e.ts", "tests/auth.setup.e2e.ts,tests/review.setup.e2e.ts"),
+                ("second user only", null, "tests/review.setup.e2e.ts"),
+            ],
+            Filters
+                .FilterCandidates(selection)
+                .Select(candidate =>
+                    (
+                        candidate.TitlePath[^1],
+                        candidate.SetupFile,
+                        candidate.SetupFiles is null ? null : string.Join(",", candidate.SetupFiles)
+                    )
+                )
         );
     }
 }

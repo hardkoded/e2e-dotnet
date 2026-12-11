@@ -7,13 +7,13 @@ namespace E2E.TUnit.Tests.EngineContract;
 /// <summary>
 /// The saved-session <c>it</c>s of <c>describe('runner &lt;-&gt; engine contract')</c> in upstream's <c>engine-contract.test.ts</c>, run through
 /// TUnit with <c>[E2ESetup]</c> and <c>[E2ESession]</c>. The port has no collector, so a setup test runs whether or not a selected test needs its
-/// session, and the state capability is checked when a session is consumed, not before the run: both <c>it</c>s about that are partial. Each
+/// session, and a consumer whose setup failed to save fails when it is consumed instead of being skipped: both <c>it</c>s about that are partial. Each
 /// test runs its fixture in a test process of its own.
 /// </summary>
 public sealed class RunnerEngineContractTests
 {
     [Test]
-    public async Task Partial_A_session_consumed_on_a_target_without_a_state_capability_fails_before_its_setup_test_saves()
+    public async Task Partial_A_session_saved_on_a_handle_without_storage_fails_its_setup_test_and_the_test_that_consumes_it_is_skipped()
     {
         var (results, _) = await NestedSessionRun.RunAsync(typeof(NoStateCapabilityFixture));
 
@@ -22,15 +22,15 @@ public sealed class RunnerEngineContractTests
         await Assert.That(results["CaptureSession"].Result).IsEqualTo("Failed");
         await Assert
             .That(results["CaptureSession"].Message)
-            .Contains("has no engine state capability for session.save()");
+            .Contains("has no engine storage capability for session.save()");
         await Assert.That(results["Consumes_session"].Result).IsEqualTo("Failed");
         await Assert
             .That(results["Consumes_session"].Message)
-            .Contains("has no engine state capability for session restore");
+            .Contains("has no engine storage capability for session restore");
     }
 
     [Test]
-    public async Task Partial_Round_trips_captured_state_into_the_dependent_attempt_via_state_restore()
+    public async Task Partial_Round_trips_captured_storage_into_the_dependent_attempt_via_storage_set()
     {
         // Partial: the engine is the real web engine behind a recording wrapper, so the state is a real browser state ("playwright-storage-state")
         // and the check that the dependent sees the cookie replaces upstream's check of the fake state's data. The consumer makes the checks.

@@ -1,5 +1,5 @@
 {
-  "schemaVersion": "session-state-1",
+  "schemaVersion": "session-state-2",
   "engine": "web",
   "platform": "web",
   "appIdentity": "0000000000000000000000000000000000000000000000000000000000000000",
@@ -9,8 +9,6 @@
     "names": []
   },
   "state": {
-    "format": "playwright-storage-state",
-    "version": 1,
     "algorithm": "A256GCM",
     "iv": "AAAAAAAAAAAAAAAA",
     "tag": "AAAAAAAAAAAAAAAAAAAAAA==",

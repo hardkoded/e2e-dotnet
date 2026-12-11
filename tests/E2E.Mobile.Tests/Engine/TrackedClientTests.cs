@@ -18,7 +18,7 @@ public sealed class TrackedClientTests
     {
         var h = Harness.Create();
         var time = new FakeTimeProvider();
-        var inflight = h.Engine.InflightOf("ios-simulator", 0, null);
+        var inflight = h.Engine.Runtime.InflightOf("ios-simulator", 0, null);
         var client = new TrackedClient(h.Fake, inflight, time);
         var daemon = new TaskCompletionSource<JsonNode?>();
         var received = new TaskCompletionSource<CancellationToken>();
@@ -75,7 +75,7 @@ public sealed class TrackedClientTests
     {
         var h = Harness.Create();
         var time = new FakeTimeProvider();
-        var inflight = h.Engine.InflightOf("ios-simulator", 0, null);
+        var inflight = h.Engine.Runtime.InflightOf("ios-simulator", 0, null);
         var client = new TrackedClient(h.Fake, inflight, time);
         var daemon = new TaskCompletionSource<JsonNode?>();
         var received = new TaskCompletionSource();
@@ -118,7 +118,7 @@ public sealed class TrackedClientTests
     {
         var h = Harness.Create();
         var time = new FakeTimeProvider();
-        var inflight = h.Engine.InflightOf("ios-simulator", 0, null);
+        var inflight = h.Engine.Runtime.InflightOf("ios-simulator", 0, null);
         var client = new TrackedClient(h.Fake, inflight, time);
         var daemon = new TaskCompletionSource<JsonNode?>();
         h.Fake.RespondAsync(DeviceMethods.InteractionsHover, (_, _) => daemon.Task);

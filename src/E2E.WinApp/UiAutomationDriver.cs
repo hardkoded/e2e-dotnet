@@ -437,6 +437,16 @@ internal sealed partial class UiAutomationDriver : IWindowDriver
             cancellationToken
         );
 
+    public Task CloseWindowAsync(long windowHandle, CancellationToken cancellationToken) =>
+        Run(
+            () =>
+            {
+                PostMessage((IntPtr)windowHandle, WmClose, IntPtr.Zero, IntPtr.Zero);
+                return true;
+            },
+            cancellationToken
+        );
+
     /// <summary>Ends every process the driver started, each within the cleanup budget, then releases the library. One failure skips nothing.</summary>
     public async ValueTask DisposeAsync()
     {
@@ -965,12 +975,17 @@ internal sealed partial class UiAutomationDriver : IWindowDriver
         return wanted != 0 && wanted == actual;
     }
 
+    private const uint WmClose = 0x0010;
     private const int SwRestore = 9;
     private const int SwMinimize = 6;
     private const int SwMaximize = 3;
     private const uint SwpNoMove = 0x0002;
     private const uint SwpNoZOrder = 0x0004;
     private const uint SwpNoActivate = 0x0010;
+
+    [LibraryImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool PostMessage(IntPtr hwnd, uint message, IntPtr wParam, IntPtr lParam);
 
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]

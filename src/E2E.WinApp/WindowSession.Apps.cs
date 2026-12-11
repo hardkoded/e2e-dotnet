@@ -79,6 +79,7 @@ public sealed partial class WindowSession
         var app = _app;
         _app = null;
         _mainWindow = null;
+        ForgetScreens();
         ClearBindings();
         if (app is { Owned: true })
         {
@@ -128,6 +129,7 @@ public sealed partial class WindowSession
         {
             _app = null;
             _mainWindow = null;
+            ForgetScreens();
             await CommandAsync(
                     "close the running app",
                     (driver, token) => driver.CloseAsync(previous, E2EDefaults.CleanupTimeout, token),
@@ -187,6 +189,8 @@ public sealed partial class WindowSession
     {
         _app = app;
         _mainWindow = app.MainWindow;
+        ForgetScreens();
+        _first = app.MainWindow;
         ClearBindings();
     }
 

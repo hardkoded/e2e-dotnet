@@ -33,6 +33,18 @@ public class WindowScreen : Screen
         _id = OperationContext.FirstScreen;
     }
 
+    /// <summary>What the engine adds to this screen, set by the context that made it.</summary>
+    internal EngineMembers? EngineMembers { get; set; }
+
+    /// <summary>
+    /// What the engine adds to this screen (<see cref="EngineMembersSpec.Screen"/>), as <typeparamref name="T"/>, the type it declares: the web and Electron
+    /// engines' <c>url</c>, <c>locator</c>, and <c>evaluate</c> on this window. Every call names this screen, whichever one is active. Built on first read
+    /// and kept. Throws <c>UNSUPPORTED_CAPABILITY</c> when the engine adds none. Upstream's <c>addMembers</c> copies them onto the screen; a C# object takes
+    /// no members at run time.
+    /// </summary>
+    public T Members<T>()
+        where T : class => (EngineMembers ?? E2E.EngineMembers.None("each screen")).Get<T>("screen.Members");
+
     private ISessionWindows Windows =>
         Engine.Windows
         ?? throw new InvalidOperationException("a window screen needs an engine session that lists screens");

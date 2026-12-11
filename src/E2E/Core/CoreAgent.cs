@@ -243,7 +243,6 @@ public static class CoreAgents
                             scope.TargetName,
                             scope.EnginePlatform,
                             scope.EngineName,
-                            BuildReport.EngineSpiVersion,
                             scope.AppIdentity
                         )
                     );

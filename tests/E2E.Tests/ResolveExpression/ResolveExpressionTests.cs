@@ -419,6 +419,55 @@ public sealed class ResolveExpressionTests
         );
     }
 
+    // Upstream's ResolveExpressionOptions.offTree (tester-army/e2e#2719): a role query leaves out a node out of the
+    // accessibility tree though it renders; other kinds and a visible query keep it.
+    [Fact]
+    public void Leaves_out_an_off_tree_node_for_a_role_query_only()
+    {
+        SemanticNode[] nodes =
+        [
+            new SemanticNode(new NodeRef("shown", ""), Role: "button", Name: "Save", Text: "Save"),
+            new SemanticNode(new NodeRef("off", ""), Role: "button", Name: "Save", Text: "Save"),
+        ];
+        var options = new ResolveExpressionOptions { OffTree = node => node.Ref.Id == "off" };
+        var role = new LocatorExpression
+        {
+            Kind = "role",
+            Role = "button",
+            Value = "Save",
+        };
+
+        Assert.Equal(
+            ["shown"],
+            ExpressionResolution.ResolveExpression(role, nodes, options).Select(found => found.Ref.Id)
+        );
+        Assert.Equal(
+            ["shown", "off"],
+            ExpressionResolution
+                .ResolveExpression(new LocatorExpression { Kind = "text", Value = "Save" }, nodes, options)
+                .Select(found => found.Ref.Id)
+        );
+        Assert.Equal(
+            ["shown", "off"],
+            ExpressionResolution
+                .ResolveExpression(
+                    new LocatorExpression
+                    {
+                        Kind = "role",
+                        Role = "button",
+                        Visible = true,
+                    },
+                    nodes
+                )
+                .Select(found => found.Ref.Id)
+        );
+        // Without the option a role query reads the hidden state alone, as before.
+        Assert.Equal(
+            ["shown", "off"],
+            ExpressionResolution.ResolveExpression(role, nodes).Select(found => found.Ref.Id)
+        );
+    }
+
     [Fact]
     public void Answers_a_scoped_text_query_with_the_scope_itself_when_the_text_is_its_own_only_when_the_engine_asks()
     {

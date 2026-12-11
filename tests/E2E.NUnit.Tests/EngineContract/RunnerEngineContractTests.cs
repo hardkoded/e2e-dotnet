@@ -10,7 +10,7 @@ namespace E2E.NUnit.Tests.EngineContract;
 /// <summary>
 /// The saved-session <c>it</c>s of <c>describe('runner &lt;-&gt; engine contract')</c> in upstream's <c>engine-contract.test.ts</c>, run through
 /// NUnit with <c>[E2ESetup]</c> and <c>[E2ESession]</c>. The port has no collector, so a setup test runs whether or not a selected test needs its
-/// session, and the state capability is checked when a session is consumed, not before the run: both <c>it</c>s about that are partial.
+/// session, and a consumer whose setup failed to save fails when it is consumed instead of being skipped: both <c>it</c>s about that are partial. "hands init the harness-resolved facts and every attempt its own context" is partial too.
 /// </summary>
 public sealed class RunnerEngineContractTests
 {
@@ -18,7 +18,39 @@ public sealed class RunnerEngineContractTests
     public void RemoveSessions() => SessionRun.Cleanup();
 
     [Test]
-    public void Partial_A_session_consumed_on_a_target_without_a_state_capability_fails_before_its_setup_test_saves()
+    public void Partial_Hands_init_the_harness_resolved_facts_and_every_attempt_its_own_context()
+    {
+        // Partial: the fixture is NUnit's, so the check of the run report (the target's engine record and capabilities, the report's
+        // schema) is not made; what init is handed is checked as upstream checks it.
+        InitFactsFixture.Inits.Clear();
+        InitFactsFixture.Attempts.Clear();
+
+        var results = NestedSessionRun.Run(nameof(InitFactsFixture.Taps_a_node));
+
+        Assert.That(
+            results[nameof(InitFactsFixture.Taps_a_node)].ResultState.Status,
+            Is.EqualTo(TestStatus.Passed),
+            results[nameof(InitFactsFixture.Taps_a_node)].Message
+        );
+        var info = InitFactsFixture.Inits.Single();
+        Assert.That(info.App?.Site, Is.EqualTo(new Uri(E2E.Playground.Testbed.Url).Host));
+        Assert.That(
+            info.App?.Origin,
+            Is.EqualTo(new Uri(E2E.Playground.Testbed.Url).GetLeftPart(UriPartial.Authority))
+        );
+        Assert.That(info.Headed, Is.False);
+        // A test run is never a live session: an engine keeps what only e2e mcp may do from it.
+        Assert.That(info.LiveSession, Is.False);
+        Assert.That(info.RunId, Is.Not.Empty);
+        Assert.That(info.TargetName, Is.EqualTo("web"));
+        var attempt = InitFactsFixture.Attempts.Single();
+        Assert.That(attempt.ArtifactsDir, Is.Not.Empty);
+        Assert.That(attempt.AttemptId, Is.Not.Empty);
+        Assert.That(attempt.Cancelled, Is.False);
+    }
+
+    [Test]
+    public void Partial_A_session_saved_on_a_handle_without_storage_fails_its_setup_test_and_the_test_that_consumes_it_is_skipped()
     {
         SessionFixtureBase.Spy = new StateSpyEngine(new WebEngine(new WebEngineOptions()), state: false);
 
@@ -29,7 +61,7 @@ public sealed class RunnerEngineContractTests
         Assert.That(results["capture session"].ResultState.Status, Is.EqualTo(TestStatus.Failed));
         Assert.That(
             results["capture session"].Message,
-            Does.Contain("has no engine state capability for session.save()")
+            Does.Contain("has no engine storage capability for session.save()")
         );
         Assert.That(
             results[nameof(SessionContractFixture.Consumes_session)].ResultState.Status,
@@ -37,13 +69,13 @@ public sealed class RunnerEngineContractTests
         );
         Assert.That(
             results[nameof(SessionContractFixture.Consumes_session)].Message,
-            Does.Contain("has no engine state capability for session restore")
+            Does.Contain("has no engine storage capability for session restore")
         );
         Assert.That(SessionFixtureBase.Spy.Captured, Is.Empty);
     }
 
     [Test]
-    public void Partial_Round_trips_captured_state_into_the_dependent_attempt_via_state_restore()
+    public void Partial_Round_trips_captured_storage_into_the_dependent_attempt_via_storage_set()
     {
         // Partial: the engine is the real web engine behind a recording wrapper, so the state is a real browser state ("playwright-storage-state")
         // and the check that the dependent sees the cookie replaces upstream's check of the fake state's data.

@@ -19,7 +19,6 @@ public sealed record TraceKeyContext(
     string Project,
     string Platform,
     string EngineName,
-    int EngineSpiVersion,
     string AppIdentity,
     string AgentContextDigest
 );
@@ -399,7 +398,6 @@ internal static class Trace
         ("project", key => key.Project),
         ("platform", key => key.Platform),
         ("engineName", key => key.EngineName),
-        ("engineSpiVersion", key => key.EngineSpiVersion),
         ("appIdentity", key => key.AppIdentity),
         ("agentContextDigest", key => key.AgentContextDigest),
     ];
@@ -433,15 +431,12 @@ internal sealed class KeyContextConverter : JsonConverter<TraceKeyContext>
             || Text("engineName") is not { } engine
             || Text("appIdentity") is not { } app
             || Text("agentContextDigest") is not { } agentContext
-            || !root.TryGetProperty("engineSpiVersion", out var spi)
-            || spi.ValueKind != JsonValueKind.Number
-            || !spi.TryGetInt32(out var spiVersion)
         )
         {
             return null;
         }
 
-        return new TraceKeyContext(schema, policy, project, platform, engine, spiVersion, app, agentContext);
+        return new TraceKeyContext(schema, policy, project, platform, engine, app, agentContext);
     }
 
     public override void Write(Utf8JsonWriter writer, TraceKeyContext value, JsonSerializerOptions options)
@@ -452,7 +447,6 @@ internal sealed class KeyContextConverter : JsonConverter<TraceKeyContext>
         writer.WriteString("project", value.Project);
         writer.WriteString("platform", value.Platform);
         writer.WriteString("engineName", value.EngineName);
-        writer.WriteNumber("engineSpiVersion", value.EngineSpiVersion);
         writer.WriteString("appIdentity", value.AppIdentity);
         writer.WriteString("agentContextDigest", value.AgentContextDigest);
         writer.WriteEndObject();

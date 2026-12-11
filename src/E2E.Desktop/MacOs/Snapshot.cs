@@ -24,7 +24,8 @@ internal enum Placement
 
 /// <summary>
 /// One window's accessibility tree, read into the raw snapshot shape the node projection reads: a node per element, a ref for every
-/// control, and the tree cut where the depth limit, the node budget, or the deadline stops it. Rust's <c>snapshot.rs</c>.
+/// control, and the tree cut where the depth limit, the node budget, or the deadline stops it. The items of a long list that are out of view are
+/// read last (<c>Deferred</c>). Rust's <c>snapshot.rs</c>.
 /// </summary>
 internal static partial class Snapshot
 {
@@ -65,7 +66,14 @@ internal static partial class Snapshot
     ];
 
     /// <summary>What a snapshot is asked for.</summary>
-    public sealed record Request(int Pid, uint Window, int MaxDepth, bool Interactive, Instant Deadline);
+    public sealed record Request(
+        int Pid,
+        uint Window,
+        int MaxDepth,
+        bool Interactive,
+        bool OffscreenItems,
+        Instant Deadline
+    );
 
     /// <summary>What a node's attributes say, read in one request.</summary>
     private sealed record Read
@@ -459,6 +467,7 @@ internal static partial class Snapshot
             SnapshotId = Refs.SnapshotId(),
             MaxDepth = Math.Max(request.MaxDepth, 1),
             Interactive = request.Interactive,
+            OffscreenItems = request.OffscreenItems,
             Deadline = request.Deadline,
             Focused = focused,
             FocusUnknown = focusUnknown,
@@ -485,6 +494,10 @@ internal static partial class Snapshot
         }
 
         var tree = walk.Node(window, 1, true, windowBounds);
+        if (tree is not null)
+        {
+            walk.Fill();
+        }
 
         // Accessibility permission taken away during the walk answers every read with an error the walk takes for an element's own
         // answer, and leaves it out: the tree would read as complete, and empty where it was not read.
@@ -514,7 +527,7 @@ internal static partial class Snapshot
         };
     }
 
-    private sealed class Walk
+    private sealed partial class Walk
     {
         public required int Pid { get; init; }
 
@@ -525,6 +538,12 @@ internal static partial class Snapshot
         public required int MaxDepth { get; init; }
 
         public required bool Interactive { get; init; }
+
+        /// <summary>
+        /// Read the items of a long list that are out of view, after the rest of the window, while the node budget and the deadline allow;
+        /// without it they are left out (<c>Elided</c>).
+        /// </summary>
+        public required bool OffscreenItems { get; init; }
 
         public required Instant Deadline { get; init; }
 
@@ -986,6 +1005,8 @@ internal static partial class Snapshot
             var subtreeTruncated = false;
             int? childrenCount = null;
             var children = new List<RawNode>();
+            List<int> early = [];
+            List<(int Index, Element Element)> pending = [];
             var inner = InnerClip(role, read.Bounds, clip);
             var contentFrom = _content.Count;
             if (role == "scrollbar")
@@ -1028,8 +1049,16 @@ internal static partial class Snapshot
                     subtreeTruncated = true;
                 }
 
-                foreach (var child in listed)
+                var outOfView = OutOfView(role, listed, inner);
+                for (var index = 0; index < listed.Count; index++)
                 {
+                    var child = listed[index];
+                    if (index < outOfView.Count && outOfView[index])
+                    {
+                        pending.Add((index, child));
+                        continue;
+                    }
+
                     if (Expired)
                     {
                         Complete = false;
@@ -1048,6 +1077,7 @@ internal static partial class Snapshot
                     if (Node(child, level + 1, false, inner) is { } node)
                     {
                         children.Add(node);
+                        early.Add(index);
                     }
                 }
 
@@ -1072,6 +1102,7 @@ internal static partial class Snapshot
                 && !root
                 && refId is null
                 && children.Count == 0
+                && pending.Count == 0
                 && !subtreeTruncated
                 && childrenCount is null
                 && !states.Contains("secure")
@@ -1080,7 +1111,7 @@ internal static partial class Snapshot
                 return null;
             }
 
-            return new RawNode
+            var raw = new RawNode
             {
                 RefId = refId,
                 Role = role,
@@ -1097,8 +1128,16 @@ internal static partial class Snapshot
                 Bounds = read.Bounds,
                 SubtreeTruncated = subtreeTruncated ? true : null,
                 ChildrenCount = childrenCount,
-                Children = children.Count == 0 ? null : children,
+                Elided = pending.Count == 0 ? null : pending.Count,
+                // The list a deferred read fills in place.
+                Children = children.Count == 0 && pending.Count == 0 ? null : children,
             };
+            if (pending.Count > 0)
+            {
+                Defer(raw, children, level + 1, inner, early, pending);
+            }
+
+            return raw;
         }
     }
 }

@@ -18,6 +18,12 @@ public abstract class TestbedTest : ElectronTest
         Environment.SetEnvironmentVariable("E2E_USER_ADA_PASSWORD", "hunter2");
     }
 
+    /// <summary>
+    /// The test's context: the app with every window it has open as a screen, which <c>Screen</c> stays off but the first. Upstream's <c>context</c>
+    /// fixture, a <c>WindowContext</c> on the Electron engine.
+    /// </summary>
+    protected WindowContext ScreenContext => (WindowContext)Context.Context!;
+
     /// <summary>Hides the windows as upstream's <c>electron({ env })</c> does.</summary>
     protected override ElectronOptions CreateElectronOptions() =>
         new()

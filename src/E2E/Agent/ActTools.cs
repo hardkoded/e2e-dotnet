@@ -977,15 +977,18 @@ internal sealed partial class ActTools(
         // redacted here (upstream's redactToolResult with numbers).
         var redacted = ToolOutput.RedactToolResult(result, _scope.Redactor.Redact, numbers: !tool.HasModelOutput);
         var failed = false;
+        ExecutorPixels? image = null;
         string output;
         if (redacted is JsonValue value && value.TryGetValue<string>(out var text))
         {
             var bound = ToolOutput.BoundToolOutput(text).Text;
-            (output, failed) = tool.HasModelOutput ? Rendered(tool, input, JsonValue.Create(bound)) : (bound, false);
+            (output, failed, image) = tool.HasModelOutput
+                ? Rendered(tool, input, JsonValue.Create(bound))
+                : (bound, false, null);
         }
         else if (tool.HasModelOutput)
         {
-            (output, failed) = Rendered(tool, input, redacted);
+            (output, failed, image) = Rendered(tool, input, redacted);
         }
         else
         {
@@ -1002,14 +1005,37 @@ internal sealed partial class ActTools(
             };
         }
 
-        return tool.Mutates ? await DescribeOutcomeAsync(output, token).ConfigureAwait(false) : ToolOutcome.Ok(output);
+        if (tool.Mutates)
+        {
+            var described = await DescribeOutcomeAsync(output, token).ConfigureAwait(false);
+            return described.Pixels is null && image is not null
+                ? new ToolOutcome
+                {
+                    Content = described.Content,
+                    Succeeded = described.Succeeded,
+                    ErrorText = described.ErrorText,
+                    Pixels = image,
+                }
+                : described;
+        }
+
+        return new ToolOutcome
+        {
+            Content = output,
+            Succeeded = true,
+            Pixels = image,
+        };
     }
 
-    // The tool's own rendering of its result.
-    private (string Text, bool Failed) Rendered(AgentTool tool, JsonObject input, JsonNode? result)
+    // The tool's own rendering of its result, with the first image of a content output.
+    private (string Text, bool Failed, ExecutorPixels? Image) Rendered(
+        AgentTool tool,
+        JsonObject input,
+        JsonNode? result
+    )
     {
         var rendered = tool.ToModelOutput(input, result);
-        return (rendered.ToText(), rendered.Failed);
+        return (rendered.ToText(), rendered.Failed, rendered.FirstImage());
     }
 
     private async Task<ToolOutcome> ScrollAsync(

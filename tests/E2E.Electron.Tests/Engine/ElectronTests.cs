@@ -76,6 +76,10 @@ public sealed class ElectronTests
             );
 
         Refused(new EngineAppDeclaration { AppPath = ".", Url = "http://localhost:3000" }, "loads its own pages");
+        Refused(
+            new EngineAppDeclaration { AppPath = ".", BasicAuth = new EngineBasicAuth("user", "synthetic") },
+            "app.basicAuth"
+        );
         Refused(new EngineAppDeclaration { BundleId = "com.example.app" }, "app.bundleId");
         Refused(
             new EngineAppDeclaration

@@ -358,6 +358,7 @@ public static class Explore
                     .Where(pair => !string.Equals(pair.Key, "default", StringComparison.Ordinal))
                     .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal),
                 BaseUrl = target.App.Url,
+                BasicAuth = target.App.BasicAuth,
                 Permissions = target.App.Permissions,
                 AllPermissions = target.App.AllPermissions,
                 ProjectRoot = projectRoot,

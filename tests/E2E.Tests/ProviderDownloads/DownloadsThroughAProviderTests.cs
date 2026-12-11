@@ -143,6 +143,7 @@ public sealed class DownloadsThroughAProviderTests : IAsyncLifetime
         )
         {
             Attach = (_, relative) => attached.Add(relative),
+            ArtifactsDir = artifactsDir,
         };
 
         var triggers = 0;
@@ -166,12 +167,11 @@ public sealed class DownloadsThroughAProviderTests : IAsyncLifetime
             var file = files[index];
             Assert.Equal($"report-{index}.txt", file.SuggestedFilename);
             Assert.True(Path.IsPathRooted(file.AbsolutePath));
-            Assert.Equal(Path.GetFullPath(Path.Combine(artifactsDir, file.Path)), file.AbsolutePath);
+            Assert.Equal(file.Path, file.AbsolutePath);
             Assert.Equal($"report body {index}", await File.ReadAllTextAsync(file.AbsolutePath));
-            Assert.Matches($@"^downloads/\d{{3}}-report-\d\.txt$", file.Path);
         }
 
-        Assert.Equal(files.Select(file => file.Path), attached);
+        Assert.Equal(files.Select((_, index) => $"downloads/{index + 1:D3}.txt"), attached);
         Assert.Equal(count, reads.Count);
         Assert.All(reads, read => Assert.Equal("lease-1", read.Lease));
         Assert.All(reads, read =>
@@ -255,6 +255,7 @@ public sealed class DownloadsThroughAProviderTests : IAsyncLifetime
         )
         {
             Attach = (_, relative) => attached.Add(relative),
+            ArtifactsDir = artifactsDir,
         };
 
         Task Trigger() => page.Locator("#download").ClickAsync();

@@ -39,6 +39,9 @@ internal sealed record FakeEngineBehavior
     /// <summary>Declares the artifacts capability (screenshot only).</summary>
     public bool Artifacts { get; init; }
 
+    /// <summary>Adds <c>Ping</c> to the context and <c>WhoAmI</c> to each screen (upstream's <c>members</c> of <c>context-fixture.test.ts</c>).</summary>
+    public bool Members { get; init; }
+
     /// <summary>Contributes a <c>gadget</c> fixture, whose locators name no screen.</summary>
     public bool Fixtures { get; init; }
 
@@ -81,6 +84,9 @@ internal sealed class FakeScreensEngine
 
     /// <summary>The engine's tabs or windows, to open one as the app would; only with <see cref="FakeEngineBehavior.Screens"/>.</summary>
     public FakeScreens? Windows { get; }
+
+    /// <summary>What <see cref="FakeContextMembers"/> and <see cref="FakeScreenMembers"/> recorded (upstream's <c>extensionCalls</c>).</summary>
+    public List<string> ExtensionCalls { get; } = [];
 
     /// <summary>The attempt's context the contributed fixture was given.</summary>
     public EngineFixtureContext? FixtureContext { get; private set; }
@@ -276,6 +282,24 @@ internal sealed class FakeScreensEngine
             spec = spec with { Screens = Windows.Hooks };
         }
 
+        if (_behavior.Members)
+        {
+            spec = spec with
+            {
+                Members = new EngineMembersSpec
+                {
+                    Context = new Func<EngineFixtureContext, FakeContextMembers>(context => new FakeContextMembers(
+                        context,
+                        ExtensionCalls
+                    )),
+                    Screen = new Func<EngineFixtureContext, FakeScreenMembers>(context => new FakeScreenMembers(
+                        context,
+                        ExtensionCalls
+                    )),
+                },
+            };
+        }
+
         if (_behavior.Fixtures)
         {
             spec = spec with
@@ -300,4 +324,25 @@ internal sealed class FakeGadget(EngineFixtureContext context)
 {
     /// <summary>A screen of the attempt that names no screen.</summary>
     public Screen Frame() => context.Root;
+}
+
+/// <summary>The members of the fake engine's context: <c>context.ping</c>, a recorded step.</summary>
+internal sealed class FakeContextMembers(EngineFixtureContext context, List<string> calls)
+{
+    public Task<string> PingAsync() => context.RunOperationAsync(StepKind.Resource, "context.ping", "", () =>
+        {
+            calls.Add("ping");
+            return Task.FromResult("pong");
+        });
+}
+
+/// <summary>The members of each screen of the fake engine: <c>screen.whoami</c> says which screen its call names.</summary>
+internal sealed class FakeScreenMembers(EngineFixtureContext context, List<string> calls)
+{
+    public Task<string?> WhoAmIAsync() => context.RunOperationAsync(StepKind.Resource, "screen.whoami", "", () =>
+        {
+            var screen = context.Operation().Screen;
+            calls.Add($"whoami:{screen}");
+            return Task.FromResult(screen);
+        });
 }

@@ -15,8 +15,6 @@
     "names": ["password", "password"]
   },
   "state": {
-    "format": "playwright-state",
-    "version": 1,
     "algorithm": "none",
     "iv": "",
     "tag": "",

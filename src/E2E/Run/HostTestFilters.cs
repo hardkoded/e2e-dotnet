@@ -403,6 +403,11 @@ internal static class HostTestFilters
             config.Secrets,
             config.Credentials
         );
+        ResolvedConfig.CheckBasicAuthSecrets(
+            [.. config.Targets.Select(ResolvedConfig.ResolveTarget)],
+            config.Secrets,
+            config.Credentials
+        );
         return new()
         {
             ProjectRoot = config.ProjectRoot,

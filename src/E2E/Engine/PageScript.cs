@@ -257,6 +257,8 @@ internal static class PageScript
           const tally = (el, visible, parentHidden) => {
             // A datalist is display: none, so upstream's tree drops it with its options; Chrome has no node for them either.
             if (!el || skip.has(el.tagName) || el.tagName === "DATALIST" || ariaHidden(el) || isInert(el)) return 0;
+            const slotPath = slotPathOf(el);
+            if (slotPath.dropped || slotPath.ariaHidden) return 0;
             const place = modal === undefined ? "inside" : modal.placeOf(el);
             if (place === "outside") return 0;
             if (el.tagName === "IFRAME" && (ariaHidden(el) || hidden(el))) return 0;
@@ -277,18 +279,18 @@ internal static class PageScript
                   if (offered >= maxSelectOptions) break;
                   if (!isOfferedOption(option)) continue;
                   offered += 1;
-                  for (const child of option.children) n += tally(child, visible, isHidden);
+                  for (const child of childrenOf(option)) n += tally(child, visible, isHidden);
                   const optionShadow = shadowOf(option);
-                  if (optionShadow) for (const child of optionShadow.children) n += tally(child, visible, isHidden);
+                  if (optionShadow) for (const child of childrenOf(optionShadow)) n += tally(child, visible, isHidden);
                 }
                 return n + offered;
               }
             }
             // The element keeps its box, and nothing under it renders (skipsContents), so nothing under it is counted.
             if (skipsContents(el, style)) return n;
-            for (const child of el.children) n += tally(child, visible, childrenHidden);
+            for (const child of childrenOf(el)) n += tally(child, visible, childrenHidden);
             const shadow = shadowOf(el);
-            if (shadow) for (const child of shadow.children) n += tally(child, visible, childrenHidden);
+            if (shadow) for (const child of childrenOf(shadow)) n += tally(child, visible, childrenHidden);
             return n;
           };
           // A node under an ancestor that hides its subtree is hidden too.
@@ -296,6 +298,9 @@ internal static class PageScript
           const walk = (el, into, parentHidden, offered) => {
             // aria-hidden removes the node and everything under it from the tree, as upstream's walk does.
             if (!el || skip.has(el.tagName) || el.tagName === "DATALIST" || ariaHidden(el) || isInert(el) || full) return;
+            // A control a slot draws under an element that drops or hides its subtree is off the tree with it.
+            const slotPath = slotPathOf(el);
+            if (slotPath.dropped || slotPath.ariaHidden) return;
             // Outside an open modal dialog everything is inert; the dialog's ancestors are walked to reach it and list nothing.
             const place = modal === undefined ? "inside" : modal.placeOf(el);
             if (place === "outside") return;
@@ -372,9 +377,9 @@ internal static class PageScript
           const walkChildren = (el, into, parentHidden) => {
             // The element keeps its box, and nothing under it renders (skipsContents), so the walk stops at it.
             if (skipsContents(el, styleOf(el))) return;
-            for (const child of el.children) walk(child, into, parentHidden);
+            for (const child of childrenOf(el)) walk(child, into, parentHidden);
             const shadow = shadowOf(el);
-            if (shadow) for (const child of shadow.children) walk(child, into, parentHidden);
+            if (shadow) for (const child of childrenOf(shadow)) walk(child, into, parentHidden);
           };
           // innerText applies CSS text-transform, but locators match the DOM
           // text, as Playwright's do. The walk runs with text-transform
@@ -771,66 +776,11 @@ internal static class PageScript
         }
         """;
 
-    // Context init script that keeps closed shadow roots reachable for
-    // Collect. attachShadow is the one way a script makes such a root;
-    // declarative closed roots are parsed, not attached, and stay out of reach.
-    // The record is a WeakMap from host to root with one own property beside the
-    // map: count, the number of closed roots the document has attached. It lets
-    // the mask engine answer for a document without closed roots without walking it.
-    public const string RecordClosedShadowRoots = """
-        (() => {
-          const key = Symbol.for("e2e.closedShadowRoots");
-          if (Object.prototype.hasOwnProperty.call(globalThis, key)) return;
-          const roots = new WeakMap();
-          Object.defineProperty(roots, "count", { value: 0, enumerable: false, configurable: false, writable: true });
-          Object.defineProperty(globalThis, key, { value: roots, enumerable: false, configurable: false, writable: false });
-          const attachShadow = Element.prototype.attachShadow;
-          Element.prototype.attachShadow = function (init) {
-            const root = attachShadow.call(this, init);
-            if (root.mode === "closed") {
-              roots.set(this, root);
-              roots.count += 1;
-            }
-            return root;
-          };
-        })();
-        """;
+    // The reader's document scripts live in DocumentScripts (upstream's dom/document-scripts.ts), so every engine registers the
+    // same ones; these names stay for the callers that register them one by one.
+    public const string RecordClosedShadowRoots = DocumentScripts.ClosedShadowRootsInitScript;
 
-    // Upstream's MODAL_ORDER_INIT_SCRIPT (modal-dialogs.ts): numbers each opening of a dialog showModal() has shown, in a WeakMap under
-    // Symbol.for("e2e.modalDialogOrder"), so the highest number among the open modal dialogs is the one on top. A dialog a show-modal
-    // command reopens is numbered from its beforetoggle; a browser that fires none is numbered by the call. A call on a dialog already
-    // open records nothing.
-    public const string ModalOrderInitScript = """
-        (() => {
-          const key = Symbol.for("e2e.modalDialogOrder");
-          if (Object.prototype.hasOwnProperty.call(globalThis, key)) return;
-          if (typeof HTMLDialogElement === "undefined" || typeof HTMLDialogElement.prototype.showModal !== "function") return;
-          const order = new WeakMap();
-          const watched = new WeakSet();
-          let opened = 0;
-          Object.defineProperty(globalThis, key, { value: order, enumerable: false, configurable: false, writable: false });
-          const listen = EventTarget.prototype.addEventListener;
-          const number = (dialog) => {
-            opened += 1;
-            order.set(dialog, opened);
-          };
-          const showModal = HTMLDialogElement.prototype.showModal;
-          HTMLDialogElement.prototype.showModal = function () {
-            const dialog = this;
-            if (!watched.has(dialog)) {
-              watched.add(dialog);
-              listen.call(dialog, "beforetoggle", (event) => {
-                if (event.newState === "open") number(dialog);
-              });
-            }
-            const opens = !dialog.open;
-            const before = order.get(dialog);
-            const result = showModal.call(dialog);
-            if (opens && order.get(dialog) === before) number(dialog);
-            return result;
-          };
-        })();
-        """;
+    public const string ModalOrderInitScript = DocumentScripts.ModalOrderInitScript;
 
     // Playwright selector engine name; e2e-closed=<css> matches inside recorded closed shadow roots.
     public const string ClosedShadowSelectorEngine = "e2e-closed";

@@ -7,6 +7,7 @@ Windows desktop apps run on `WinAppEngine` (project `E2E.WinApp`). The engine dr
 - The fixture
 - A test
 - Window controls
+- Screens
 - The agent's tools
 - `e2e explore` and `e2e mcp`
 - Requirements
@@ -121,6 +122,10 @@ The session also offers `HoverAsync`, `LongPressAsync`, `DragToAsync`, `Secondar
 | `MaximizeAsync()`, `RestoreAsync()`, `MinimizeAsync()` | The window state. Keys and clicks need the window restored. |
 | `AlertAsync(AlertAction.Accept \| Dismiss)` | Answers the open dialog, as the last observation saw it: accept presses its primary button (a `ContentDialog`'s `PrimaryButton`, else a button named OK, Yes, Confirm, Accept, Save, or Continue), dismiss presses its close or secondary button, else sends Escape. A dialog's listed buttons can be tapped by id too, and that tap replays from the trace cache. |
 
+## Screens
+
+Every visible top-level window of the app is a screen of the test context: `context.Screens()` lists them (the first window first, the rest in the order they opened; the id is the window handle), and a screen can be activated or closed. A call that names a screen reads and acts in that window alone, with no popup window merged in, and does not make it active; keys go to that window. A call that names none keeps the merged view: the active window, then the popups of the app. Activating a screen reads and acts in it from then on, until it closes. A screen that closed fails the call with `NOT_ACTIONABLE`, never another window in its place. The app opens its own windows, so there is no `Open`.
+
 A test closes the app and opens it again, and the app starts from its home list. This is an excerpt of `DeviceFixtureTests.cs`.
 
 ```csharp
@@ -165,7 +170,7 @@ On another host a `windows` target is `INVALID_CONFIG` before any session opens.
 
 - `App.BackAsync` is `UNSUPPORTED_CAPABILITY`: a desktop app has no history the engine can see. Tap the app's own back button.
 - `App.ClearStateAsync` relaunches the app and removes nothing.
-- No video: `video` on a `windows` target is `UNSUPPORTED_ARTIFACT`.
+- No video: `video` on a `windows` target fails the attempt with `UNSUPPORTED_CAPABILITY`.
 - No tap modifiers: a pattern invoke holds no keys.
 - A screenshot is the main window only. A flyout, menu, or combo box list that WinUI opens in its own popup window is in the observation, not in the image. Secure fields in the main window are covered; a secure field without a box withholds the image.
 - `Selected` is read for radio buttons, tabs, list items, data items, and tree items (their selection item pattern) and for nothing else; a radio button that is selected is also checked.

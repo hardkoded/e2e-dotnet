@@ -227,7 +227,7 @@ await Screen.GetByRole("textbox", "Verification code").FillAsync(code);
 
 `Context.ScreensAsync` lists the open tabs, the first one first, and `Context.NewScreenAsync` opens a blank one in the background. A tab that closes stays closed: a call that names it fails with `ACTION_FAILED` (`the screen has closed; context.screens() lists the open ones`) and never reads another tab. Once the first tab closes, `Screen` stays closed until no tab is open and a navigation opens the next one. A tab the app opens never becomes the first.
 
-A popup's screen has `TitleAsync`, `IsActiveAsync`, `IsClosedAsync`, `ActivateAsync`, `CloseAsync`, and `Keyboard`. Its `url`, `goto`, `evaluate`, and `locator` members wait for the typed engine members ([#3200](https://github.com/hardkoded/e2e-dotnet/issues/3200)).
+A popup's screen has `TitleAsync`, `IsActiveAsync`, `IsClosedAsync`, `ActivateAsync`, `CloseAsync`, and `Keyboard`. Its `url`, `goto`, `evaluate`, and `locator` members wait for the web engine's typed members ([#3249](https://github.com/hardkoded/e2e-dotnet/issues/3249)); `Members<T>()` reads what an engine declares.
 
 The `Browser` page methods, `Expect.That(Browser)`, and the agent act on the active tab instead. A tab the app opens stays in the background, and the active tab stays where it was. `Browser.WaitForPopupAsync` makes the tab its trigger opens active, and `Screen` still reads the first tab. When the active tab closes, the tab that opened it is active again, or the open tab that was active most recently when the opener is gone too. A viewport a test asked for (`Browser.SetViewportAsync`) reaches a background tab when a call first names it.
 
@@ -254,7 +254,7 @@ The agent sees tabs too. The result of the action that opened a tab says `The ap
 
 ## Downloading files
 
-`Browser.WaitForDownloadAsync(trigger, timeout?)` runs the trigger and returns the file it starts as `{ Path, AbsolutePath, SuggestedFilename }`. Each file is a `download` artifact of the step. Read it through `AbsolutePath`, which also works with a hosted browser whose provider serves `Downloads`.
+`Browser.WaitForDownloadAsync(trigger, timeout?)` runs the trigger and returns the file it starts as `{ Path, AbsolutePath, SuggestedFilename }`. `Path` is the saved file's absolute path, the same as `AbsolutePath`: the file is yours, with the bytes the app served, and it is deleted when the test's context closes. The report keeps a redacted copy as a `download` artifact of the step, saved as `downloads/NNN.ext`, numbered past the highest already there; only common extensions (`.csv`, `.pdf`, `.json`, and so on) are kept, and any other download is saved with none. Reading the file also works with a hosted browser whose provider serves `Downloads`.
 
 When one trigger starts several files, `Browser.WaitForDownloadsAsync(trigger, count, timeout?)` calls the trigger once and returns `count` files in start order, each its own artifact, under the same timeout:
 

@@ -28,7 +28,7 @@ public sealed record SessionStateKeyOptions
 
 /// <summary>
 /// What a session's <c>SaveStateAsync</c> captures (the engine's cookies, storage, or app data), held in memory. Upstream's <c>SessionState</c>
-/// (<c>core/state.ts</c>). It leaves the process only encrypted, under a key the caller holds, as a <c>session-state-1</c> document; there is no
+/// (<c>core/state.ts</c>). It leaves the process only encrypted, under a key the caller holds, as a <c>session-state-2</c> document; there is no
 /// plaintext export. Pass it to <see cref="Host.NewSessionAsync"/> to start a session from it, on a host of the same engine, platform, and app.
 /// </summary>
 public sealed class SessionState
@@ -39,11 +39,14 @@ public sealed class SessionState
 
     private const int TagBytes = 16;
 
-    private const string SchemaVersion = "session-state-1";
+    private const string SchemaVersion = "session-state-2";
+
+    // The base64 of 64 MiB, the most ciphertext schema/session-state-v2.schema.json admits: 48 MiB of state, base64 in the payload.
+    private const int CiphertextMaxChars = 89_478_488;
 
     private static readonly TimeSpan PatternTimeout = TimeSpan.FromSeconds(1);
 
-    // A 12-byte IV and a 16-byte tag in base64, as schema/session-state-v1.schema.json pins them.
+    // A 12-byte IV and a 16-byte tag in base64, as schema/session-state-v2.schema.json pins them.
     private static readonly Regex IvPattern = new(
         @"^[A-Za-z0-9+/]{16}\z",
         RegexOptions.CultureInvariant,
@@ -55,6 +58,32 @@ public sealed class SessionState
         RegexOptions.CultureInvariant,
         PatternTimeout
     );
+
+    private static readonly Regex AppIdentityPattern = new(
+        @"^[a-f0-9]{64}\z",
+        RegexOptions.CultureInvariant,
+        PatternTimeout
+    );
+
+    private static readonly Regex TimestampPattern = new(
+        @"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z\z",
+        RegexOptions.CultureInvariant,
+        PatternTimeout
+    );
+
+    private static readonly HashSet<string> DocumentKeys =
+    [
+        "schemaVersion",
+        "engine",
+        "platform",
+        "appIdentity",
+        "createdAt",
+        "expiresAt",
+        "secrecy",
+        "state",
+    ];
+
+    private static readonly HashSet<string> StateKeys = ["algorithm", "iv", "tag", "ciphertext"];
 
     private readonly StateIdentity _identity;
 
@@ -79,8 +108,9 @@ public sealed class SessionState
     internal SavedSession Saved => _saved;
 
     /// <summary>
-    /// Decrypts a document <see cref="ExportAsync"/> wrote. A document that is not <c>session-state-1</c>, or that fails authentication under
-    /// the key (a wrong key, an edited byte), is <c>SESSION_INVALID</c>; an expired one is <c>SESSION_EXPIRED</c>.
+    /// Decrypts a document <see cref="ExportAsync"/> wrote. A document that is not <c>session-state-2</c> (a <c>session-state-1</c> one an
+    /// earlier version wrote included), or that fails authentication under the key (a wrong key, an edited byte), is <c>SESSION_INVALID</c>;
+    /// an authentic one that expired is <c>SESSION_EXPIRED</c>. Authentication comes first, so an edited <c>expiresAt</c> reads as the edit it is.
     /// </summary>
     public static Task<SessionState> ImportAsync(byte[] data, SessionStateKeyOptions options)
     {
@@ -96,7 +126,7 @@ public sealed class SessionState
     }
 
     /// <summary>
-    /// Encrypts the state with the key (AES-256-GCM, 32 bytes) into a <c>session-state-1</c> document, as UTF-8 bytes. The document names the
+    /// Encrypts the state with the key (AES-256-GCM, 32 bytes) into a <c>session-state-2</c> document, as UTF-8 bytes. The document names the
     /// engine, the platform, a digest of the app, and the names of the secrets in the clear, authenticated; everything the state holds,
     /// secret values included, is in the ciphertext.
     /// </summary>
@@ -172,11 +202,6 @@ public sealed class SessionState
 
         var document = ParseDocument(Encoding.UTF8.GetString(data));
         var expiresAt = document["expiresAt"]?.GetValue<string>();
-        if (IsExpired(expiresAt))
-        {
-            throw new ConfigurationException("SESSION_EXPIRED", "the session state is expired");
-        }
-
         var state = document["state"]!.AsObject();
         var tag = Convert.FromBase64String(state["tag"]!.GetValue<string>());
         var ciphertext = Convert.FromBase64String(state["ciphertext"]!.GetValue<string>());
@@ -199,22 +224,19 @@ public sealed class SessionState
             );
         }
 
-        var (data2, secrets) = ParsePayload(Encoding.UTF8.GetString(plaintext));
+        var (format, version, data2, secrets) = ParsePayload(Encoding.UTF8.GetString(plaintext));
+        if (IsExpired(expiresAt))
+        {
+            throw new ConfigurationException("SESSION_EXPIRED", "the session state is expired");
+        }
+
         return new SessionState(
             new StateIdentity(
                 document["engine"]!.GetValue<string>(),
                 document["platform"]!.GetValue<string>(),
                 document["appIdentity"]!.GetValue<string>()
             ),
-            new SavedSession(
-                new EngineState(
-                    state["format"]!.GetValue<string>(),
-                    state["version"]!.GetValue<int>(),
-                    data2,
-                    expiresAt
-                ),
-                secrets
-            )
+            new SavedSession(new EngineState(format, version, data2, expiresAt), secrets)
         );
     }
 
@@ -246,16 +268,14 @@ public sealed class SessionState
                     .Select(name => (JsonNode)name),
             ]),
         };
-        unsealed["state"] = new JsonObject
+        unsealed["state"] = new JsonObject { ["algorithm"] = "A256GCM", ["iv"] = Convert.ToBase64String(iv) };
+
+        // The engine's state format and version ride inside the ciphertext, not in the document: the engine contract of this port still
+        // names them (EngineState), and session-state-2 does not (tester-army/e2e#2830).
+        var payload = new JsonObject
         {
             ["format"] = _saved.State.Format,
             ["version"] = _saved.State.Version,
-            ["algorithm"] = "A256GCM",
-            ["iv"] = Convert.ToBase64String(iv),
-        };
-
-        var payload = new JsonObject
-        {
             ["data"] = _saved.State.Data?.DeepClone(),
             ["secrets"] = new JsonArray([
                 .. _saved.Secrets.Select(secret => (JsonNode)new JsonArray(secret.Name, secret.Value)),
@@ -272,8 +292,20 @@ public sealed class SessionState
         var state = unsealed["state"]!.AsObject();
         state["tag"] = Convert.ToBase64String(tag);
         state["ciphertext"] = Convert.ToBase64String(ciphertext);
+        // Written only when ImportAsync reads it back: the schema caps the ciphertext, the state and its base64 inside it.
+        if (state["ciphertext"]!.GetValue<string>().Length > CiphertextMaxChars)
+        {
+            throw new ConfigurationException(
+                "SESSION_INVALID",
+                $"the session state is {Mebibytes(state["ciphertext"]!.GetValue<string>().Length * 0.75)} MiB encrypted, past the {Mebibytes(CiphertextMaxChars * 0.75)} MiB a session-state-2 document holds; save less state, such as fewer or smaller cookies and storage entries"
+            );
+        }
+
         return Encoding.UTF8.GetBytes(unsealed.ToJsonString() + "\n");
     }
+
+    private static string Mebibytes(double bytes) =>
+        (bytes / 1024 / 1024).ToString("F1", CultureInfo.InvariantCulture).Replace(".0", "", StringComparison.Ordinal);
 
     private static bool IsExpired(string? expiresAt) =>
         expiresAt is not null
@@ -293,7 +325,7 @@ public sealed class SessionState
         return [.. key];
     }
 
-    // Parses a document's clear part; anything ExportAsync would not have written is SESSION_INVALID.
+    // Parses a document's clear part against schema/session-state-v2.schema.json; anything ExportAsync would not have written is SESSION_INVALID.
     private static JsonObject ParseDocument(string text)
     {
         JsonNode? parsed;
@@ -306,52 +338,53 @@ public sealed class SessionState
             throw new ConfigurationException("SESSION_INVALID", "the session state is not valid JSON", cause);
         }
 
+        if (parsed is JsonObject { } earlier && IsText(earlier["schemaVersion"], "session-state-1"))
+        {
+            throw new ConfigurationException(
+                "SESSION_INVALID",
+                "the session state is a session-state-1 document, which an E2E release before engine contract 2 exported; this release reads only session-state-2. Save the state again with SaveStateAsync() and export it"
+            );
+        }
+
         if (
             parsed is JsonObject document
-            && document["schemaVersion"] is JsonValue schema
-            && schema.TryGetValue<string>(out var version)
-            && version == SchemaVersion
-            && IsString(document["engine"])
-            && IsString(document["platform"])
+            && OnlyKeys(document, DocumentKeys)
+            && IsText(document["schemaVersion"], SchemaVersion)
+            && IsBoundedString(document["engine"], 1, 256)
+            && IsBoundedString(document["platform"], 1, 128)
             && IsString(document["appIdentity"])
-            && IsString(document["createdAt"])
-            && (
-                document["expiresAt"] is null
-                || (
-                    IsString(document["expiresAt"])
-                    && DateTimeOffset.TryParse(
-                        document["expiresAt"]!.GetValue<string>(),
-                        CultureInfo.InvariantCulture,
-                        DateTimeStyles.RoundtripKind,
-                        out _
-                    )
-                )
-            )
-            && document["secrecy"] is JsonObject { } secrecy
+            && AppIdentityPattern.IsMatch(document["appIdentity"]!.GetValue<string>())
+            && IsTimestamp(document["createdAt"])
+            && (!document.ContainsKey("expiresAt") || IsTimestamp(document["expiresAt"]))
+            && document["secrecy"] is JsonObject secrecy
+            && OnlyKeys(secrecy, ["names"])
             && secrecy["names"] is JsonArray names
-            && names.All(IsString)
+            && names.All(name => IsBoundedString(name, 1, int.MaxValue))
+            && names.Select(name => name!.GetValue<string>()).Distinct(StringComparer.Ordinal).Count() == names.Count
             && document["state"] is JsonObject state
-            && IsString(state["format"])
-            && IsInteger(state["version"])
-            && state["algorithm"] is JsonValue algorithm
-            && algorithm.TryGetValue<string>(out var name)
-            && name == "A256GCM"
+            && OnlyKeys(state, StateKeys)
+            && IsText(state["algorithm"], "A256GCM")
             && IsString(state["iv"])
             && IvPattern.IsMatch(state["iv"]!.GetValue<string>())
             && IsString(state["tag"])
             && TagPattern.IsMatch(state["tag"]!.GetValue<string>())
-            && IsString(state["ciphertext"])
+            && IsBoundedString(state["ciphertext"], 4, CiphertextMaxChars)
             && IsBase64(state["ciphertext"]!.GetValue<string>())
         )
         {
             return document;
         }
 
-        throw new ConfigurationException("SESSION_INVALID", "the session state is not a session-state-1 document");
+        throw new ConfigurationException("SESSION_INVALID", "the session state is not a session-state-2 document");
     }
 
     // Parses an authenticated payload; one ExportAsync did not write is SESSION_INVALID.
-    private static (JsonNode? Data, IReadOnlyList<(string Name, string Value)> Secrets) ParsePayload(string text)
+    private static (
+        string Format,
+        int Version,
+        JsonNode? Data,
+        IReadOnlyList<(string Name, string Value)> Secrets
+    ) ParsePayload(string text)
     {
         JsonNode? parsed;
         try
@@ -365,12 +398,16 @@ public sealed class SessionState
 
         if (
             parsed is JsonObject payload
+            && IsString(payload["format"])
+            && IsInteger(payload["version"])
             && payload.ContainsKey("data")
             && payload["secrets"] is JsonArray secrets
             && secrets.All(entry => entry is JsonArray { Count: 2 } pair && IsString(pair[0]) && IsString(pair[1]))
         )
         {
             return (
+                payload["format"]!.GetValue<string>(),
+                payload["version"]!.GetValue<int>(),
                 payload["data"]?.DeepClone(),
                 [.. secrets.Select(entry => (entry![0]!.GetValue<string>(), entry[1]!.GetValue<string>()))]
             );
@@ -379,9 +416,46 @@ public sealed class SessionState
         throw new ConfigurationException("SESSION_INVALID", "the session state has an unexpected payload");
     }
 
+    private static bool OnlyKeys(JsonObject value, IReadOnlyCollection<string> allowed) =>
+        value.All(entry => allowed.Contains(entry.Key));
+
+    private static bool IsText(JsonNode? node, string expected) =>
+        node is JsonValue value && value.TryGetValue<string>(out var text) && text == expected;
+
+    private static bool IsBoundedString(JsonNode? node, int min, int max) =>
+        node is JsonValue value && value.TryGetValue<string>(out var text) && text.Length >= min && text.Length <= max;
+
+    private static bool IsTimestamp(JsonNode? node) =>
+        node is JsonValue value
+        && value.TryGetValue<string>(out var text)
+        && TimestampPattern.IsMatch(text)
+        && DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out _);
+
     private static bool IsString(JsonNode? node) => node is JsonValue value && value.TryGetValue<string>(out _);
 
     private static bool IsInteger(JsonNode? node) => node is JsonValue value && value.TryGetValue<int>(out _);
 
-    private static bool IsBase64(string text) => Convert.TryFromBase64String(text, new byte[text.Length], out _);
+    // Strict base64 with padding: no whitespace, a multiple of four, padding only at the end.
+    private static bool IsBase64(string text)
+    {
+        if (text.Length % 4 != 0)
+        {
+            return false;
+        }
+
+        var pad =
+            text.EndsWith("==", StringComparison.Ordinal) ? 2
+            : text.EndsWith('=') ? 1
+            : 0;
+        for (var index = 0; index < text.Length - pad; index++)
+        {
+            var c = text[index];
+            if (!(char.IsAsciiLetterOrDigit(c) || c is '+' or '/'))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
 }

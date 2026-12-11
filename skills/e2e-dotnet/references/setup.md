@@ -174,8 +174,8 @@ framework owns both).
   `retain-on-failure` and `off`). `E2E_TRACE` and `E2E_VIDEO` win over the
   target's key, which wins over the config root's. A video keeps whatever the
   screen shows, secrets included, so keep it `off` unless you need it. A
-  `video` mode on a target is required of its engine (`UNSUPPORTED_ARTIFACT`
-  when it cannot record); one at the root or in `E2E_VIDEO` skips an engine
+  `video` mode on a target is required of its engine (`UNSUPPORTED_CAPABILITY`
+  when the opened session cannot record); one at the root or in `E2E_VIDEO` skips an engine
   that cannot. The port writes no trace page yet.
 - `output` (default `.e2e`) must be a directory inside the project, not the
   project root, and apart from the cache directory.
@@ -390,12 +390,11 @@ empties it. The `Electron` fixture holds `UserDataDir`, `LaunchAsync`,
 `WaitForWindowAsync`, `WindowAsync`, `WaitForDownloadAsync`, `OnDialogAsync`,
 `Locator`, `Keyboard`, `Mouse`, and `WaitForUrlAsync`;
 `Electron.Expect` has `ToHaveUrlAsync`, `ToHaveTitleAsync`, and
-`ToHaveClassAsync`. With `ElectronTest`, `Screen`, `Expect`, and the agent act on the active window,
-and the agent sees windows as tabs. The engine also names each window as a screen
+`ToHaveClassAsync`. With `ElectronTest`, `Screen` and `App` stay on the first window, and the agent sees windows as tabs. The engine also names each window as a screen
 (`first` for the one that loaded) in a call that reads or acts on it without
-making it active; on a session started from `ElectronEngine.Create()`, `Screen`
+making it active; `Screen`
 stays on the first window while the `Electron` fixture and the agent follow the
-active one; a screen per window in a test (`Context`) comes with #3200. `FullPage` screenshots work, as on the web.
+active one; a screen per window in a test is `((WindowContext)Context.Context!).ScreensAsync()`, and `screen.Members<ElectronScreenMembers>()` reads its `UrlAsync`, `Locator`, and `EvaluateAsync`. `FullPage` screenshots work, as on the web.
 
 Full reference: docs/get-started/electron.mdx and docs/reference/electron.mdx.
 

@@ -135,7 +135,7 @@ internal sealed partial class MobileSurface
     internal void MarkAction(ProjectedSnapshot? before)
     {
         _screenBeforeAction = before;
-        _lastActionAt = _engine.Clock.GetUtcNow();
+        _lastActionAt = _runtime.Clock.GetUtcNow();
     }
 
     /// <summary>
@@ -204,7 +204,7 @@ internal sealed partial class MobileSurface
     /// </summary>
     private async Task<RawSnapshot?> LocateSnapshotAsync(InputBudget budget, CancellationToken cancellationToken)
     {
-        var started = _engine.Clock.GetUtcNow();
+        var started = _runtime.Clock.GetUtcNow();
         try
         {
             return await SnapshotOrEmptyAsync(false, budget, cancellationToken).ConfigureAwait(false);
@@ -212,7 +212,7 @@ internal sealed partial class MobileSurface
         catch (EngineException cause)
             when (!cancellationToken.IsCancellationRequested
                 && (DeviceErrors.IsUnreadableCapture(cause) || (_launching && DeviceErrors.IsAppNotRunning(cause)))
-                && budget.Remaining >= _engine.Clock.GetUtcNow() - started
+                && budget.Remaining >= _runtime.Clock.GetUtcNow() - started
             )
         {
             return null;
@@ -516,7 +516,7 @@ internal sealed partial class MobileSurface
     {
         if (context.Origin == OperationOrigin.Test)
         {
-            _skippedStabilizationAt = _engine.Clock.GetUtcNow();
+            _skippedStabilizationAt = _runtime.Clock.GetUtcNow();
         }
     }
 
@@ -539,7 +539,7 @@ internal sealed partial class MobileSurface
         }
 
         var deadline = _skippedStabilizationAt + GestureSteady;
-        if (_engine.Clock.GetUtcNow() >= deadline)
+        if (_runtime.Clock.GetUtcNow() >= deadline)
         {
             return entry;
         }
@@ -550,7 +550,7 @@ internal sealed partial class MobileSurface
             var next = await RelocatedAsync(current, input, cancellationToken, forInput).ConfigureAwait(false);
             var steady = SameBounds(current.Node.Rect, next.Node.Rect);
             current = next;
-            if (steady || _engine.Clock.GetUtcNow() >= deadline)
+            if (steady || _runtime.Clock.GetUtcNow() >= deadline)
             {
                 break;
             }
@@ -566,7 +566,7 @@ internal sealed partial class MobileSurface
 
             try
             {
-                await _engine.Delay(GestureSteadyPoll, cancellationToken).ConfigureAwait(false);
+                await _runtime.Delay(GestureSteadyPoll, cancellationToken).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
@@ -598,7 +598,7 @@ internal sealed partial class MobileSurface
         CancellationToken cancellationToken
     )
     {
-        var since = _engine.Clock.GetUtcNow() - _lastActionAt;
+        var since = _runtime.Clock.GetUtcNow() - _lastActionAt;
         var remaining = TimeSpan.FromMilliseconds(Options.TransitionMilliseconds) - since;
         if (remaining <= TimeSpan.Zero)
         {
@@ -632,7 +632,7 @@ internal sealed partial class MobileSurface
             throw DeviceSupport.Cancelled("transition wait cancelled");
         }
 
-        var since = _engine.Clock.GetUtcNow() - _lastActionAt;
+        var since = _runtime.Clock.GetUtcNow() - _lastActionAt;
         var remaining = TimeSpan.FromMilliseconds(Options.TransitionMilliseconds) - since;
         if (remaining <= TimeSpan.Zero)
         {
@@ -644,7 +644,7 @@ internal sealed partial class MobileSurface
         {
             try
             {
-                await _engine
+                await _runtime
                     .Delay(available < remaining ? available : remaining, cancellationToken)
                     .ConfigureAwait(false);
             }
@@ -791,7 +791,7 @@ internal sealed partial class MobileSurface
                     input
                 ),
                 Signature(first),
-                _engine.Clock
+                _runtime.Clock
             )
             .ConfigureAwait(false);
     }
@@ -933,12 +933,12 @@ internal sealed partial class MobileSurface
                     return reading.Value;
                 }
 
-                await _engine.Delay(wait, cancellationToken).ConfigureAwait(false);
+                await _runtime.Delay(wait, cancellationToken).ConfigureAwait(false);
             }
 
-            var startedAt = _engine.Clock.GetTimestamp();
+            var startedAt = _runtime.Clock.GetTimestamp();
             var raw = await SnapshotAsync(false, input, cancellationToken).ConfigureAwait(false);
-            captured = _engine.Clock.GetElapsedTime(startedAt);
+            captured = _runtime.Clock.GetElapsedTime(startedAt);
             reading = (raw, Keyboard.KeyboardShownIn(raw, IsTruncated(raw)));
             if (reading.Value.Answer.Unknown is not { Settling: true })
             {

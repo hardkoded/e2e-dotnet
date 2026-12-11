@@ -118,7 +118,7 @@ public sealed record SemanticNodeStates(
 /// <param name="Selection">Text selected inside the node; absent when the selection is collapsed, and never reported for a secure field.</param>
 /// <param name="TestId">The node's test id, when the platform gives it one. The <c>testId</c> query resolves against this field.</param>
 /// <param name="InputPurpose">What a field takes: <c>username</c>, <c>password</c>, <c>one-time-code</c>, <c>generic-secret</c>, or <c>none</c>.</param>
-/// <param name="Level">Heading level of a heading node; absent elsewhere.</param>
+/// <param name="Level">Level of a heading node (<c>1</c> through <c>6</c> for a heading tag), or the one a list item, row, or tree item states; absent elsewhere.</param>
 /// <param name="Attributes">Platform attributes, what <c>getAttribute</c> reads. The <c>placeholder</c> query reads <c>placeholder</c> from here.</param>
 /// <param name="Rect">The node's box in the top-level viewport's CSS pixels.</param>
 /// <param name="Origin">The point an offset into the node is measured from, in <c>Rect</c>'s space, when it is not its top-left corner.</param>

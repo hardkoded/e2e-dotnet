@@ -101,6 +101,9 @@ public sealed class WinAppEngineAdapter : IEngine
         }
     }
 
+    /// <summary>Every top-level window of the app is a screen: listed, activated, and closed through the session, never opened (only the app opens a window).</summary>
+    bool IEngine.AddressesScreens => true;
+
     public string Platform => "windows";
 
     public string Version => EngineVersion;

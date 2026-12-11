@@ -49,6 +49,9 @@ public sealed record NodeBinding
     /// <summary>Read with <c>-i</c>, whose ids and look-alike counts a check of the same control must read the same way to compare.</summary>
     public bool Interactive { get; init; }
 
+    /// <summary>Read with the out-of-view items of long lists listed (a locator's read), which a check of the same control must read the same way to compare.</summary>
+    public bool OffscreenItems { get; init; }
+
     /// <summary>
     /// Hidden only because a scroll area holds it out of view, which a scroll into view can undo; one in a minimized window, under a hidden
     /// ancestor, or with no size stays hidden whatever scrolls.
@@ -81,6 +84,9 @@ public sealed record ProjectedScreen
 
     public bool Truncated { get; init; }
 
+    /// <summary>A long list in the window lists only some of its items: the rest lie out of view, so the read still holds everything the window shows.</summary>
+    public bool Elided { get; init; }
+
     /// <summary>
     /// The read was cut short by its deadline, a stall, or the node budget (<c>complete: false</c>, <c>truncated</c>), which the next read may not be; a
     /// tree cut only at its depth limit is cut the same way every time.
@@ -111,6 +117,9 @@ public sealed record ProjectionOptions
 
     /// <summary>Marks the bindings of a read the driver pruned, whose tree, and so whose ids and look-alike counts, differ from a whole read's.</summary>
     public bool Interactive { get; init; }
+
+    /// <summary>Marks the bindings of a read that listed the items of long lists out of view, which an observation leaves out.</summary>
+    public bool OffscreenItems { get; init; }
 
     /// <summary>Hears each identity a look-alike sibling made shared, for a caller that must retire it.</summary>
     public Action<string>? OnLookAlike { get; init; }
@@ -249,7 +258,8 @@ public static partial class DesktopNodes
         node.Bounds is { } box
         && (box.Width <= 0 || box.Height <= 0)
         && (node.Children ?? []).Count == 0
-        && (node.ChildrenCount ?? 0) == 0;
+        && (node.ChildrenCount ?? 0) == 0
+        && (node.Elided ?? 0) == 0;
 
     /// <summary>Whether a node, and so everything inside it, is off screen by its own account, whatever its ancestors are. Upstream's <c>concealed</c>.</summary>
     private static bool Concealed(RawNode node) =>
@@ -544,6 +554,7 @@ public static partial class DesktopNodes
                 Stable = stable,
                 Likeness = likeness,
                 Interactive = options.Interactive,
+                OffscreenItems = options.OffscreenItems,
                 ScrolledOut = scrolledOut,
                 TestId = testId,
             };
@@ -674,7 +685,8 @@ public static partial class DesktopNodes
                 secure ? "password" : null,
                 node.Role == "heading" ? HeadingLevel(node) : null,
                 attributes,
-                rect
+                rect,
+                ChildrenOutOfView: node.Elided is > 0 ? node.Elided : null
             );
         }
 
@@ -690,6 +702,7 @@ public static partial class DesktopNodes
             ViewportHeight = window.Height,
             SecureRects = unmaskable ? null : secureRects,
             Truncated = raw.Complete == false || raw.Truncated == true || HasTruncatedSubtree(raw.Tree),
+            Elided = HasElided(raw.Tree),
             CutShort = raw.Complete == false || raw.Truncated == true,
             TimedOut = raw.TimedOut == true,
             RootUnread = raw.RootUnread == true,
@@ -717,12 +730,22 @@ public static partial class DesktopNodes
             : null;
     }
 
-    /// <summary>Whether the read listed only some of a node's children: the driver flags the node, or counts more children than it listed at the depth limit.</summary>
-    private static bool ChildrenCut(RawNode node) =>
+    /// <summary>
+    /// Whether the read listed only some of a node's children: it cut them off, or left out items of a long list that are out of view. Either way,
+    /// one that looks unique may have a twin the read did not list.
+    /// </summary>
+    private static bool ChildrenCut(RawNode node) => CutOff(node) || (node.Elided ?? 0) > 0;
+
+    /// <summary>Whether the read cut a node's children off: the driver flags the node, or counts more children than it listed at the depth limit.</summary>
+    private static bool CutOff(RawNode node) =>
         node.SubtreeTruncated == true || (node.ChildrenCount is { } count && count > (node.Children?.Count ?? 0));
 
+    /// <summary>Whether the read cut off part of the tree, which can hold what the window shows. Items left out of view are not a cut.</summary>
     private static bool HasTruncatedSubtree(RawNode node) =>
-        ChildrenCut(node) || (node.Children ?? []).Any(HasTruncatedSubtree);
+        CutOff(node) || (node.Children ?? []).Any(HasTruncatedSubtree);
+
+    /// <summary>Whether the read left out items of a long list out of view anywhere in the tree.</summary>
+    private static bool HasElided(RawNode node) => (node.Elided ?? 0) > 0 || (node.Children ?? []).Any(HasElided);
 
     [GeneratedRegex(@"\blevel (\d)\b", RegexOptions.IgnoreCase, matchTimeoutMilliseconds: 1000)]
     private static partial Regex HeadingLevelPattern();

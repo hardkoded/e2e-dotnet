@@ -365,6 +365,7 @@ public sealed class E2EHost : IAsyncDisposable
             BaseUrl = _target.App.Url,
             Permissions = _target.App.Permissions,
             AllPermissions = _target.App.AllPermissions,
+            BasicAuth = _target.App.BasicAuth,
             BundleId = _target.App.BundleId,
             AppPath = _target.App.AppPath,
             LinkBase = _target.App.LinkBase,

@@ -168,6 +168,7 @@ public sealed class MacOsDriver : IDesktopDriver
                     WindowId(request.WindowId),
                     Math.Max(request.MaxDepth, 0),
                     request.Interactive,
+                    request.OffscreenItems,
                     deadline
                 )
             )

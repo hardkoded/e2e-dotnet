@@ -26,6 +26,6 @@ public sealed class DownloadsTests : E2ETest
         await App.OpenAsync("/downloads");
         var download = await Browser.WaitForDownloadAsync(() => Screen.GetByRole("link", "Download report").TapAsync());
         Assert.That(download.SuggestedFilename, Is.EqualTo("report.csv"));
-        Assert.That(download.Path, Does.Contain("downloads/"));
+        Assert.That(download.Path, Is.EqualTo(download.AbsolutePath));
     }
 }
