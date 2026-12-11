@@ -45,7 +45,7 @@ public sealed class WindowActions : IWindowActions
     private static readonly TimeSpan EnabledPoll = TimeSpan.FromMilliseconds(50);
 
     /// <summary>How long an action waits for a disabled control when the operation names no timeout.</summary>
-    private static readonly TimeSpan DefaultEnabledWait = TimeSpan.FromSeconds(5);
+    internal static readonly TimeSpan DefaultEnabledWait = TimeSpan.FromSeconds(5);
 
     public Task PerformAsync(
         WindowSession session,
@@ -187,14 +187,20 @@ public sealed class WindowActions : IWindowActions
         return null;
     }
 
-    public async Task PressAsync(WindowSession session, string key, CancellationToken cancellationToken)
+    public async Task PressAsync(
+        WindowSession session,
+        string key,
+        CancellationToken cancellationToken,
+        TimeSpan? timeout = null
+    )
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(key);
         var keys = WindowKeys.ToWinApp(key);
         // A key with no node goes to the active window, so a dialog the test activated takes an Escape its parent could not.
         var window = await session.ActiveWindowAsync(cancellationToken).ConfigureAwait(false);
-        await WaitTakesInputAsync(session, window, DefaultEnabledWait, cancellationToken).ConfigureAwait(false);
+        await WaitTakesInputAsync(session, window, timeout ?? DefaultEnabledWait, cancellationToken)
+            .ConfigureAwait(false);
         await session
             .CommandAsync(
                 $"press {key}",

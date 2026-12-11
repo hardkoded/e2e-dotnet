@@ -301,11 +301,36 @@ public sealed class PerformTests
             IsEnabled = false,
         };
         var error = await Assert.ThrowsAsync<EngineException>(() =>
-            session.PressAsync("Escape", CancellationToken.None)
+            session.PressAsync("Escape", null, CancellationToken.None, TimeSpan.Zero)
         );
         Assert.Equal(EngineErrorCodes.NotActionable, error.Code);
         Assert.Contains("a dialog keeps the window disabled past the timeout", error.Message, StringComparison.Ordinal);
         Assert.DoesNotContain(harness.Driver.Calls, call => call.StartsWith("sendKeys", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task The_session_press_is_sent_once_the_window_takes_input_again()
+    {
+        var (harness, session, _) = await OpenAsync();
+        await using var _ = harness;
+        var disabled = new RawElement
+        {
+            Handle = "w-main",
+            Type = "Window",
+            IsEnabled = false,
+        };
+        harness.Driver.Trees[FakeWindowDriver.MainHandle] = disabled;
+        var polls = 0;
+        harness.Driver.OnInspect = _ =>
+        {
+            if (++polls == 3)
+            {
+                harness.Driver.Trees[FakeWindowDriver.MainHandle] = RawElements.Settings();
+            }
+        };
+        await session.PressAsync("Escape", null, CancellationToken.None, TimeSpan.FromSeconds(10));
+        Assert.Equal(3, polls);
+        Assert.Contains($"sendKeys {FakeWindowDriver.MainHandle} esc", harness.Driver.Calls);
     }
 
     [Fact]
