@@ -22,7 +22,7 @@ internal sealed class MobileWorkerScope(MobileRuntime runtime, MobileWorkerScope
     private EngineInitInfo? _init;
     private MobileSurface? _surface;
     private Task? _disposal;
-    private bool _disposed;
+    private volatile bool _disposed;
     private readonly CancellationTokenSource _closing = new();
     private readonly HashSet<Task> _pending = [];
 
@@ -76,7 +76,13 @@ internal sealed class MobileWorkerScope(MobileRuntime runtime, MobileWorkerScope
 
         using var opening = CancellationTokenSource.CreateLinkedTokenSource(context.Signal, parent._closing.Token);
         var open = OpenAnotherAsync(context, opening.Token);
-        parent.Track(open);
+        if (!parent.Track(open))
+        {
+            // Disposed between the check above and here: the open stops on the closing token, and nothing waits for it.
+            await open.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            throw DisposedWorker();
+        }
+
         try
         {
             await open.ConfigureAwait(false);
@@ -121,10 +127,15 @@ internal sealed class MobileWorkerScope(MobileRuntime runtime, MobileWorkerScope
             : (binding, session);
     }
 
-    private void Track(Task open)
+    private bool Track(Task open)
     {
         lock (_pending)
         {
+            if (_disposed)
+            {
+                return false;
+            }
+
             _pending.Add(open);
         }
 
@@ -140,6 +151,7 @@ internal sealed class MobileWorkerScope(MobileRuntime runtime, MobileWorkerScope
             TaskContinuationOptions.ExecuteSynchronously,
             TaskScheduler.Default
         );
+        return true;
     }
 
     private static EngineException DisposedWorker() =>
@@ -175,8 +187,17 @@ internal sealed class MobileWorkerScope(MobileRuntime runtime, MobileWorkerScope
             if (parent._disposed)
             {
                 // A dispose that ran while this opened ends the device: nothing to hand out.
-                await surface.DisposeAsync().ConfigureAwait(false);
-                throw DisposedWorker();
+                try
+                {
+                    await surface.DisposeAsync().ConfigureAwait(false);
+                }
+                finally
+                {
+                    // Whatever the surface's own disposal says, the open stopped because the worker did.
+#pragma warning disable CA2219
+                    throw DisposedWorker();
+#pragma warning restore CA2219
+                }
             }
 
             _surface = surface;
@@ -303,7 +324,11 @@ internal sealed class MobileWorkerScope(MobileRuntime runtime, MobileWorkerScope
         _disposal = null;
         if (parent is null)
         {
-            _disposed = true;
+            lock (_pending)
+            {
+                _disposed = true;
+            }
+
             await _closing.CancelAsync().ConfigureAwait(false);
             Task[] pending;
             lock (_pending)
