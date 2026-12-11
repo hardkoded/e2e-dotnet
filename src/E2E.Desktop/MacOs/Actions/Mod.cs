@@ -275,7 +275,7 @@ internal static partial class Actions
     /// Performs an AX action. Once the action is sent, an error answer cannot show that nothing happened, so the element is read again
     /// to tell (<see cref="Answered"/>).
     /// </summary>
-    private static void Perform(Element element, string action, string what)
+    internal static void Perform(Element element, string action, string what)
     {
         Go(what);
         element.SetTimeout(BlockingActionSeconds);

@@ -61,6 +61,21 @@ Keyboard input to the active window.
 
 **Value:** [ElectronKeyboard](/api/E2E.Electron/ElectronKeyboard/)
 
+<a id="E2E_Electron_Electron_Menu_"></a>
+<a id="E2E_Electron_Electron_Menu"></a>
+
+### Menu
+
+
+```csharp
+public ElectronMenu Menu { get; }
+```
+
+
+The app's menu bar, on macOS.
+
+**Value:** [ElectronMenu](/api/E2E.Electron/ElectronMenu/)
+
 <a id="E2E_Electron_Electron_Mouse_"></a>
 <a id="E2E_Electron_Electron_Mouse"></a>
 

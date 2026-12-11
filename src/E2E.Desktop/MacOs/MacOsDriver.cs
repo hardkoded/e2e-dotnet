@@ -310,6 +310,31 @@ public sealed class MacOsDriver : IDesktopDriver
     }
 
     /// <inheritdoc />
+    public Task<Envelope<IReadOnlyList<RawMenuItem>>> MenuBarAsync(int pid, int timeoutMs)
+    {
+        var deadline = Deadline(timeoutMs);
+        return Blocking<IReadOnlyList<RawMenuItem>>(() => MacOs.Menu.Read(pid, deadline));
+    }
+
+    /// <inheritdoc />
+    public Task<Envelope<IReadOnlyList<RawMenuLevelItem>>> MenuLevelAsync(MenuLevelRequest request)
+    {
+        var deadline = Deadline(request.TimeoutMs);
+        return Blocking<IReadOnlyList<RawMenuLevelItem>>(() => MacOs.Menu.Level(request.Pid, request.Path, deadline));
+    }
+
+    /// <inheritdoc />
+    public Task<Envelope<Nothing>> MenuClickAsync(MenuClickRequest request)
+    {
+        var deadline = Deadline(request.TimeoutMs);
+        return Blocking(() =>
+        {
+            MacOs.Menu.Click(request.Pid, request.Path, request.Titles, request.InputId, deadline);
+            return Nothing.Value;
+        });
+    }
+
+    /// <inheritdoc />
     public Task<Envelope<ScreenshotResult>> ScreenshotAsync(ScreenshotRequest request)
     {
         var deadline = Deadline(request.TimeoutMs);

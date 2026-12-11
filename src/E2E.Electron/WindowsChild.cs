@@ -43,8 +43,11 @@ internal sealed partial class WindowsChild : IElectronChild
     private readonly RegisteredWaitHandle _exitWait;
     private int _disposed;
 
+    private readonly int _pid;
+
     private WindowsChild(
         SafeProcessHandle process,
+        int pid,
         SafeFileHandle job,
         FileStream commands,
         FileStream answers,
@@ -52,6 +55,7 @@ internal sealed partial class WindowsChild : IElectronChild
         Action onExited
     )
     {
+        _pid = pid;
         _process = process;
         _job = job;
         _commands = commands;
@@ -83,6 +87,8 @@ internal sealed partial class WindowsChild : IElectronChild
             : null;
 
     public bool HasExited => ExitCode is not null;
+
+    public int? Pid => _pid;
 
     /// <summary>Starts <paramref name="executable"/> with the DevTools pipe; <paramref name="onExited"/> runs when it ends.</summary>
     public static WindowsChild Start(
@@ -164,7 +170,7 @@ internal sealed partial class WindowsChild : IElectronChild
             var commands = new FileStream(commandsWrite, FileAccess.Write, 4096, false);
             var answers = new FileStream(answersRead, FileAccess.Read, 4096, false);
             var stderr = new StreamReader(new FileStream(stderrRead, FileAccess.Read, 4096, false), Encoding.UTF8);
-            return new WindowsChild(process.Handle, job, commands, answers, stderr, onExited);
+            return new WindowsChild(process.Handle, process.Pid, job, commands, answers, stderr, onExited);
         }
         catch
         {

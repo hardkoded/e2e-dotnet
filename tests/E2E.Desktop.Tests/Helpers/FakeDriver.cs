@@ -330,6 +330,20 @@ internal sealed class FakeDriver : IDesktopDriver
     public Task<Envelope<ScreenshotResult>> ScreenshotAsync(ScreenshotRequest request) =>
         AnswerAsync<ScreenshotResult>("screenshot", [request], Answer.Of(new { scale_factor = 1 }));
 
+    // The desktop engine never reads the menu bar (`@e2e-dev/electron` does): a call fails the test, as upstream's fake rejects.
+    public Task<Envelope<IReadOnlyList<RawMenuItem>>> MenuBarAsync(int pid, int timeoutMs) =>
+        Task.FromException<Envelope<IReadOnlyList<RawMenuItem>>>(
+            new InvalidOperationException("the desktop engine read the menu bar")
+        );
+
+    public Task<Envelope<IReadOnlyList<RawMenuLevelItem>>> MenuLevelAsync(MenuLevelRequest request) =>
+        Task.FromException<Envelope<IReadOnlyList<RawMenuLevelItem>>>(
+            new InvalidOperationException("the desktop engine read a menu")
+        );
+
+    public Task<Envelope<Nothing>> MenuClickAsync(MenuClickRequest request) =>
+        Task.FromException<Envelope<Nothing>>(new InvalidOperationException("the desktop engine pressed a menu item"));
+
     private async Task<Envelope<T>> AnswerAsync<T>(string method, object?[] args, Scripted fallback)
     {
         var index = Of(method).Count;

@@ -388,7 +388,7 @@ attempt's own; `App.RestartAsync()` keeps the data, `App.ClearStateAsync()`
 empties it. The `Electron` fixture holds `UserDataDir`, `LaunchAsync`,
 `EvaluateAsync` (main-process JavaScript), `Windows()`, `ActiveWindow()`,
 `WaitForWindowAsync`, `WindowAsync`, `WaitForDownloadAsync`, `OnDialogAsync`,
-`Locator`, `Keyboard`, `Mouse`, and `WaitForUrlAsync`;
+`Locator`, `Keyboard`, `Menu`, `Mouse`, and `WaitForUrlAsync`;
 `Electron.Expect` has `ToHaveUrlAsync`, `ToHaveTitleAsync`, and
 `ToHaveClassAsync`. With `ElectronTest`, `Screen` and `App` stay on the first window, and the agent sees windows as tabs. The engine also names each window as a screen
 (`first` for the one that loaded) in a call that reads or acts on it without

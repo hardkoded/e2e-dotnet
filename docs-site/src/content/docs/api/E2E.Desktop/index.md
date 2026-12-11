@@ -37,6 +37,8 @@ Public types in the `E2E.Desktop` namespace.
 | [Launched](/api/E2E.Desktop/Launched/) | The process a launch started. Port of upstream's Launched. |
 | [LaunchRequest](/api/E2E.Desktop/LaunchRequest/) | The options of LaunchAsync(LaunchRequest). |
 | [MacOsDriver](/api/E2E.Desktop/MacOsDriver/) | The macOS accessibility driver of the desktop engine: accessibility, input, launch, and capture, called in process through P/Invoke into the system frameworks. Port of the e2e-desktop-napi crate (lib.rs), which upstream loads into Node through NAPI-RS. Every call that talks to another process runs on a pool thread, in an autorelease pool, and answers an Envelope&lt;T&gt; ({ ok, data } or { ok, error }), never an exception, so the engine maps each failure onto its error contract. Constructing it on any other operating system throws PlatformNotSupportedException. |
+| [MenuClickRequest](/api/E2E.Desktop/MenuClickRequest/) | The options of MenuClickAsync(MenuClickRequest). |
+| [MenuLevelRequest](/api/E2E.Desktop/MenuLevelRequest/) | The options of MenuLevelAsync(MenuLevelRequest). |
 | [NativeId](/api/E2E.Desktop/NativeId/) | A native name and value pair a node carries, upstream's native_id. |
 | [NodeBinding](/api/E2E.Desktop/NodeBinding/) | What an action needs to know about a node, kept beside the node the harness sees. Upstream's NodeBinding. |
 | [Nothing](/api/E2E.Desktop/Nothing/) | An empty answer, upstream's Record<string, never>. |
@@ -45,6 +47,8 @@ Public types in the `E2E.Desktop` namespace.
 | [PressRequest](/api/E2E.Desktop/PressRequest/) | The options of PressAsync(PressRequest). |
 | [ProjectedScreen](/api/E2E.Desktop/ProjectedScreen/) | A snapshot as the engine keeps it: the tree the harness sees, and a binding for every node in it. Upstream's ProjectedScreen. |
 | [ProjectionOptions](/api/E2E.Desktop/ProjectionOptions/) | What ProjectSnapshot takes beside the snapshot. Upstream's options bag of projectSnapshot. |
+| [RawMenuItem](/api/E2E.Desktop/RawMenuItem/) | One item of an app's menu bar, as MenuBarAsync answers. Port of upstream's RawMenuItem in driver.ts. |
+| [RawMenuLevelItem](/api/E2E.Desktop/RawMenuLevelItem/) | One item of one menu, as MenuLevelAsync(MenuLevelRequest) answers: what a path is matched against, with no shortcut and no submenu read. Port of upstream's RawMenuLevelItem. |
 | [RawNode](/api/E2E.Desktop/RawNode/) | One node of a driver snapshot. Port of upstream's RawNode. |
 | [RawSnapshot](/api/E2E.Desktop/RawSnapshot/) | The data of a driver snapshot. Port of upstream's RawSnapshot. |
 | [RawWindow](/api/E2E.Desktop/RawWindow/) | One window of a process, as listWindows answers. Port of upstream's RawWindow. |

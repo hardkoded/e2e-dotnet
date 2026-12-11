@@ -525,6 +525,49 @@ internal sealed partial class AppProcess
         return title is JsonElement { ValueKind: JsonValueKind.String } text ? text.GetString() ?? "" : "";
     }
 
+    /// <summary>The id of the running app's main process, which owns its menu bar and its OS windows. Upstream's <c>pid</c>.</summary>
+    public int Pid()
+    {
+        var pid = App?.Process.Pid;
+        if (pid is null)
+        {
+            throw NotRunning();
+        }
+
+        return pid.Value;
+    }
+
+    /// <summary>
+    /// The OS window id of the <c>BrowserWindow</c> that shows a page, as the native driver names windows (the window server's id
+    /// on macOS), read in the main process; null for a page in no window of its own. Upstream's <c>osWindowId</c>.
+    /// </summary>
+    public async Task<string?> OsWindowIdAsync(PageTarget page)
+    {
+        ArgumentNullException.ThrowIfNull(page);
+        var app = App ?? throw NotRunning();
+        var main = await MainOfAsync(app).ConfigureAwait(false);
+        var source = await main.EvaluateAsync(MediaSourceId, page.TargetId).ConfigureAwait(false);
+        return source is JsonElement { ValueKind: JsonValueKind.String } text ? OsWindowIdOf(text.GetString()) : null;
+    }
+
+    /// <summary>The window id a media source id names (<c>window:&lt;id&gt;:&lt;index&gt;</c>), or null when it names none. Upstream's <c>/^window:(\\d+):/</c>.</summary>
+    private static string? OsWindowIdOf(string? source)
+    {
+        if (source is null || !source.StartsWith("window:", StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        var rest = source[7..];
+        var colon = rest.IndexOf(':');
+        if (colon <= 0 || !rest[..colon].All(char.IsAsciiDigit))
+        {
+            return null;
+        }
+
+        return rest[..colon];
+    }
+
     /// <summary>Closes one window, past any <c>beforeunload</c> guard, and resolves once it is gone. Upstream's <c>closeWindow</c>.</summary>
     public async Task CloseWindowAsync(PageTarget page)
     {
