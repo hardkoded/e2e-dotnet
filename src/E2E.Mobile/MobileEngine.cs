@@ -22,7 +22,7 @@ public static class MobileEngine
     /// <summary>The engine's name, <c>mobile</c>.</summary>
     public const string Name = "mobile";
 
-    /// <summary>The name of the fixture the engine contributes, <see cref="Device"/>.</summary>
+    /// <summary>The name of the deprecated fixture the engine contributes, <see cref="Device"/>: the same members as <see cref="MobileContext"/>.</summary>
     public const string FixtureName = "device";
 
     /// <summary>The version of the engine, as upstream's <c>@e2e-dev/mobile</c> numbers the surface this one follows.</summary>
@@ -48,6 +48,12 @@ public static class MobileEngine
         ArgumentNullException.ThrowIfNull(runtime);
         var scope = new MobileWorkerScope(runtime, parent);
         MobileSurface Surface() => scope.Require();
+        Device DeviceOf(EngineFixtureContext context)
+        {
+            var surface = Surface();
+            surface.SetFixtureContext(context);
+            return surface.Device;
+        }
         return EngineManifest.DefineEngine(
             new EngineSpec
             {
@@ -66,7 +72,7 @@ public static class MobileEngine
                 Isolation = EngineIsolation.Worker,
                 // A context beside the test's drives another free device of the target's pool, under a session named after this worker's.
                 Sibling = () => BuildEngine(runtime, scope),
-                ValidateApp = (app, info) => MobileEngineAdapter.ValidateApp(app, info, runtime.Options.Platform),
+                Validate = (app, info) => MobileEngineAdapter.Validate(app, info, runtime.Options.Platform),
                 Prepare = async info =>
                     (EnginePrepareResult?)await runtime.PrepareEngineAsync(info, info.Signal).ConfigureAwait(false),
                 Finish = info => runtime.FinishEngineAsync(info, info.Signal),
@@ -132,14 +138,15 @@ public static class MobileEngine
                     StartVideo = operation => Surface().StartVideoAsync(operation.Signal),
                     StopVideo = operation => Surface().StopVideoAsync(operation.Signal),
                 },
+                // The device's members sit flat on the context (`MobileContext`), and `device` is their deprecated alias: one object.
+                Members = new EngineMembersSpec
+                {
+                    Context = new Func<EngineFixtureContext, Device>(DeviceOf),
+                    ContextFactory = MobileContext.Create,
+                },
                 Fixtures = new Dictionary<string, Delegate>
                 {
-                    [FixtureName] = new Func<EngineFixtureContext, Device>(context =>
-                    {
-                        var surface = Surface();
-                        surface.SetFixtureContext(context);
-                        return surface.Device;
-                    }),
+                    [FixtureName] = new Func<EngineFixtureContext, Device>(DeviceOf),
                 },
             }
         );

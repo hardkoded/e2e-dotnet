@@ -73,7 +73,7 @@ public static partial class DesktopEngine
                 Workers = 1,
                 // The desktop engine reads the object form of `app.launchArguments`, spelling it as Apple user defaults.
                 LaunchArgumentValues = true,
-                ValidateApp = ValidateApp,
+                Validate = Validate,
                 Prepare = info =>
                 {
                     ArgumentNullException.ThrowIfNull(info);
@@ -190,34 +190,33 @@ public static partial class DesktopEngine
     /// <summary>
     /// A desktop target launches an app: <c>bundleId</c> names an installed one (a bundle id or an app name), or <c>appPath</c> names a built
     /// <c>.app</c> bundle or <c>.exe</c>. Either extension passes here, since a config loads on any OS; <c>init</c> refuses the other OS's.
-    /// Upstream's <c>validateApp</c>.
+    /// Upstream's <c>validate</c>.
     /// </summary>
-    public static void ValidateApp(EngineAppDeclaration app, EngineAppCheckInfo info)
+    public static EngineValidateResult? Validate(EngineAppDeclaration app, EngineValidateOptions options)
     {
         ArgumentNullException.ThrowIfNull(app);
-        ArgumentNullException.ThrowIfNull(info);
-        var where = $"target \"{info.TargetName}\"";
+        ArgumentNullException.ThrowIfNull(options);
+        if (options.FileApp)
+        {
+            throw new ConfigurationException(
+                "INVALID_CONFIG",
+                "app.url names a file, but a desktop() target drives an installed app; name it with app.bundleId or app.appPath"
+            );
+        }
+
         if (app.Url is not null)
         {
             throw new ConfigurationException(
                 "INVALID_CONFIG",
-                $"{where} declares app.url, but a desktop() target drives an installed app; name it with app.bundleId or app.appPath"
+                "app.url is declared, but a desktop() target drives an installed app; name it with app.bundleId or app.appPath"
             );
         }
 
-        if (app.BundleId is null && app.AppPath is null)
+        if (app.LinkBase is not null)
         {
             throw new ConfigurationException(
                 "INVALID_CONFIG",
-                $"{where} needs app.bundleId or app.appPath: desktop() launches an installed app, such as app: {{ bundleId: 'com.example.app' }} or app: {{ appPath: 'build/Example.app' }}"
-            );
-        }
-
-        if (app.AppPath is not null && !AppPathKind().IsMatch(app.AppPath))
-        {
-            throw new ConfigurationException(
-                "INVALID_CONFIG",
-                $"{where} app.appPath must name a macOS .app bundle or a Windows .exe, got {System.Text.Json.JsonSerializer.Serialize(app.AppPath)}"
+                "app.linkBase is declared, but a desktop() target opens no links; app.open() launches the app"
             );
         }
 
@@ -225,9 +224,42 @@ public static partial class DesktopEngine
         {
             throw new ConfigurationException(
                 "INVALID_CONFIG",
-                $"{where} declares app.permissions, which a desktop() target cannot set"
+                "app.permissions is declared, which a desktop() target cannot set"
             );
         }
+
+        if (app.BundleId is not null && app.BundleId.Length == 0)
+        {
+            throw new ConfigurationException("INVALID_CONFIG", "app.bundleId must be a non-empty string");
+        }
+
+        if (app.BundleId is null && app.AppPath is null)
+        {
+            throw new ConfigurationException(
+                "INVALID_CONFIG",
+                "a desktop() target needs app.bundleId or app.appPath: it launches an installed app, such as app: { bundleId: 'com.example.app' } or app: { appPath: 'build/Example.app' }"
+            );
+        }
+
+        if (app.AppPath is not null && !AppPathKind().IsMatch(app.AppPath))
+        {
+            throw new ConfigurationException(
+                "INVALID_CONFIG",
+                $"app.appPath must name a macOS .app bundle or a Windows .exe, got {System.Text.Json.JsonSerializer.Serialize(app.AppPath)}"
+            );
+        }
+
+        if (app.BundleId is not null)
+        {
+            return new EngineValidateResult { AppIdentity = app.BundleId };
+        }
+
+        // The declared build path, relative and with `/`, names the same app on every machine and OS: `./build/App.app/` is `build/App.app`.
+        var identity = TargetApps.NormalizeAppPath(app.AppPath!);
+        return new EngineValidateResult
+        {
+            AppIdentity = identity.Length > 1 && identity[^1] == '/' ? identity[..^1] : identity,
+        };
     }
 
     /// <summary>

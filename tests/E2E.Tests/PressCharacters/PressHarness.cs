@@ -76,8 +76,16 @@ internal sealed class PressHarness : IAsyncDisposable
         }
     }
 
-    public Task OpenPageAsync() =>
-        _session.OpenAsync($"data:text/html;charset=utf-8,{Uri.EscapeDataString(Page)}", None);
+    public async Task OpenPageAsync()
+    {
+        // The inline page is test setup (upstream's testbed serves it over http; the engine's navigate refuses data:): blank through
+        // the session, then the page itself on the live page, as the shadow-focus harness drives its page.
+        await _session.OpenAsync("about:blank", None);
+        await WebEngine
+            .SurfaceOf(_session)!
+            .Page()
+            .GotoAsync($"data:text/html;charset=utf-8,{Uri.EscapeDataString(Page)}");
+    }
 
     public async Task PressAsync(LocatorExpression expression, string key) =>
         await _session.PerformAsync(await OneAsync(expression), new LocatorAction.Press(key), None);

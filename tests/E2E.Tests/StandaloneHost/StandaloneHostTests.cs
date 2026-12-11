@@ -158,6 +158,43 @@ public sealed class StandaloneHostTests : IDisposable
     }
 
     [Fact]
+    public async Task Opens_an_attempt_on_a_worker_it_borrows_and_leaves_the_engine_to_its_owner()
+    {
+        var toy = new ToyEngine();
+        var owner = await Standalone.OpenWorkerAsync(
+            new StandaloneHostOptions
+            {
+                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(toy),
+                TargetName = "kiosk",
+                ProjectRoot = _report.Output,
+            }
+        );
+        var borrower = await Standalone.OpenWorkerAsync(
+            new StandaloneHostOptions
+            {
+                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(toy),
+                TargetName = "kiosk",
+                ProjectRoot = _report.Output,
+                Borrows = owner,
+            }
+        );
+        var beside = await borrower.OpenAttemptAsync(Options(toy));
+        var own = await owner.OpenAttemptAsync(Options(toy));
+        beside.Session.Complete();
+        Assert.Empty(await beside.CloseAsync());
+        Assert.Empty(await borrower.CloseAsync());
+
+        // The borrower prepared and finished nothing: the owner's engine is still up for the owner's attempt.
+        Assert.Single(toy.Lifecycle, "prepare");
+        Assert.DoesNotContain("finish", toy.Lifecycle);
+        own.Session.Complete();
+        Assert.Empty(await own.CloseAsync());
+        Assert.Empty(await owner.CloseAsync());
+        Assert.Single(toy.Lifecycle, "prepare");
+        Assert.Single(toy.Lifecycle, "finish");
+    }
+
+    [Fact]
     public async Task Refuses_a_second_attempt_while_one_is_live_and_opens_the_next_once_it_closed()
     {
         var toy = new ToyEngine();

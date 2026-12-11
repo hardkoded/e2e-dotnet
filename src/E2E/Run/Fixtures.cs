@@ -111,7 +111,8 @@ public class App
     public string? BaseUrl => _baseUrl is null ? null : Urls.BaseUrlOf(_baseUrl);
 
     /// <summary>
-    /// Opens a path or URL, resolved against the base URL. No URL opens the base URL itself.
+    /// Opens a path or URL as written: the engine's navigate resolves it against the app it drives and enforces its scheme policy.
+    /// No URL opens the base URL itself.
     /// Throws <c>APP_URL_REQUIRED</c> for a relative URL when the test declares no base URL, and <c>POLICY_DENIED</c>
     /// for a malformed URL or a scheme other than <c>http:</c> or <c>https:</c> (the exact <c>about:blank</c> is admitted). Throws
     /// <c>APP_UNREACHABLE</c>, naming the URL, when the network refused the navigation because nothing answers there (a refused connection, a
@@ -125,9 +126,7 @@ public class App
             return LaunchPinnedAppAsync(url, cancellationToken);
         }
 
-        return RunStepAsync("app.open", url ?? "/", () =>
-            OpenAtAsync(Routes.Resolve(_baseUrl, url), Token(cancellationToken))
-        );
+        return RunStepAsync("app.open", url ?? "/", () => OpenAtAsync(url ?? _baseUrl ?? "", Token(cancellationToken)));
     }
 
     /// <summary>
@@ -368,7 +367,7 @@ public class App
         await hook(Lifecycle(OperationContext.Test), cancellationToken).ConfigureAwait(false);
         if (!string.IsNullOrWhiteSpace(_baseUrl))
         {
-            await OpenAtAsync(Routes.Resolve(_baseUrl, null), cancellationToken).ConfigureAwait(false);
+            await OpenAtAsync(_baseUrl!, cancellationToken).ConfigureAwait(false);
         }
     }
 
@@ -401,21 +400,37 @@ public class App
             : null;
     }
 
-    /// <summary>Opens one resolved URL; a refused connection is reported as the app being down (upstream's <c>openAt</c>).</summary>
-    private async Task OpenAtAsync(string resolved, CancellationToken cancellationToken)
+    /// <summary>
+    /// Opens <paramref name="url"/> as written through the engine's navigate, which resolves it and enforces its scheme policy; a refused
+    /// connection is reported as the app being down, at the URL resolved against the app's for display (upstream's <c>openAt</c>).
+    /// </summary>
+    private async Task OpenAtAsync(string url, CancellationToken cancellationToken)
     {
         try
         {
             await _session
-                .App.OpenAsync(resolved, Lifecycle(OperationContext.Test) with { Signal = cancellationToken })
+                .App.OpenAsync(url, Lifecycle(OperationContext.Test) with { Signal = cancellationToken })
                 .ConfigureAwait(false);
         }
         catch (Exception cause)
             when (cause is not (OperationCanceledException or (E2EException and not EngineException))
-                && UnreachableApp(cause, resolved) is { } unreachable
+                && UnreachableApp(cause, ShownUrl(url)) is { } unreachable
             )
         {
             throw unreachable;
+        }
+    }
+
+    /// <summary><paramref name="url"/> resolved against the app's base for display, or as written when it cannot be.</summary>
+    private string ShownUrl(string url)
+    {
+        try
+        {
+            return Routes.Resolve(_baseUrl, url);
+        }
+        catch (TestException)
+        {
+            return url;
         }
     }
 

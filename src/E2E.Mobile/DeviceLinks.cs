@@ -216,7 +216,7 @@ public static partial class DeviceLinks
         DenyForbiddenScheme(link.Groups[1].Value.ToLowerInvariant() + ":");
         throw new TestException(
             "INVALID_ARGUMENT",
-            "openApp opens an app by bundle id, package, or display name; open a deep link or web link with device.openLink"
+            "openApp opens an app by bundle id, package, or display name; open a deep link or web link with context.openLink"
         );
     }
 

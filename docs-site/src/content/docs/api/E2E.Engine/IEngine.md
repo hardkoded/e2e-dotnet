@@ -108,26 +108,6 @@ What this engine adds to the `context` ([Context](/api/E2E.Engine/EngineMembersS
 
 **Value:** [Func&lt;IEngineSession, EngineFixtureContext, object&gt;](https://learn.microsoft.com/dotnet/api/system.func-3)
 
-<a id="E2E_Engine_IEngine_FileApps_"></a>
-<a id="E2E_Engine_IEngine_FileApps"></a>
-
-### FileApps
-
-
-```csharp
-bool FileApps { get; }
-```
-
-
-The engine opens an app whose `url` is a `file:` URL, reading the file from the disk of the machine the harness runs on.
-The harness checks every file navigation against that disk, so an engine whose surface may read another one must not declare this, or
-must refuse such a target in `ValidateApp` ([FileApp](/api/E2E.Engine/EngineAppCheckInfo/#E2E_Engine_EngineAppCheckInfo_FileApp)). Without it the harness refuses a
-file `app.url` at config load. The harness checks only [Location](/api/E2E.Engine/Observation/#E2E_Engine_Observation_Location), so `ObserveAsync` must report the
-location of the top-level document it read, and leave out a child document unless both the document read and the browser's URL for it
-after the read are the app's. A URL taken before the read decides nothing. Upstream's `Engine.fileApps`.
-
-**Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
-
 <a id="E2E_Engine_IEngine_FixtureName_"></a>
 <a id="E2E_Engine_IEngine_FixtureName"></a>
 
@@ -327,24 +307,30 @@ Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken ca
 
 **Returns:** [Task&lt;IEngineSession&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
 
-<a id="E2E_Engine_IEngine_ValidateApp_"></a>
-<a id="E2E_Engine_IEngine_ValidateApp_E2E_Engine_EngineAppDeclaration_E2E_Engine_EngineAppCheckInfo_"></a>
+<a id="E2E_Engine_IEngine_Validate_"></a>
+<a id="E2E_Engine_IEngine_Validate_E2E_Engine_EngineAppDeclaration_E2E_Engine_EngineValidateOptions_"></a>
 
-### ValidateApp(EngineAppDeclaration, EngineAppCheckInfo)
+### Validate(EngineAppDeclaration, EngineValidateOptions)
 
 
 ```csharp
-void ValidateApp(EngineAppDeclaration app, EngineAppCheckInfo info)
+EngineValidateResult? Validate(EngineAppDeclaration app, EngineValidateOptions options)
 ```
 
 
 Checks the app a target declares against what this engine can drive, at config load, synchronously: throw `INVALID_CONFIG`
-naming [TargetName](/api/E2E.Engine/EngineAppCheckInfo/#E2E_Engine_EngineAppCheckInfo_TargetName) for a field the platform needs and the target left out (a URL, a bundle id) or one
-it cannot drive. The harness has already checked every field's shape. Upstream's optional `validateApp`; the default checks nothing.
+for a field the platform needs and the target left out (a URL, a bundle id) or one it cannot drive; the harness prefixes the target's
+name. Core checks `url`, `basicAuth`, `identity`, and `environment` and passes every other field through as written (`linkBase`
+among them), so this is the only check they get. `basicAuth.password` arrives as a placeholder: the password itself reaches the
+engine's start. May return a stable, non-secret `AppIdentity` ([EngineValidateResult](/api/E2E.Engine/EngineValidateResult/)) (a bundle
+id, a resolved build path) that binds saved sessions when the app has no `url`, and names the pinned app `app.open()` launches.
+Upstream's optional `validate`; the default checks nothing and returns null, as upstream's `void`.
 
 **Parameters**
 
 | Name | Type | Description |
 | --- | --- | --- |
 | `app` | [EngineAppDeclaration](/api/E2E.Engine/EngineAppDeclaration/) |  |
-| `info` | [EngineAppCheckInfo](/api/E2E.Engine/EngineAppCheckInfo/) |  |
+| `options` | [EngineValidateOptions](/api/E2E.Engine/EngineValidateOptions/) |  |
+
+**Returns:** [EngineValidateResult?](/api/E2E.Engine/EngineValidateResult/)

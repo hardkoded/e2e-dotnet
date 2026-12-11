@@ -148,12 +148,11 @@ public static class EngineHandleAdapter
             Name = engine.Name,
             Version = engine.Version,
             Platform = engine.Platform,
-            FileApps = engine.FileApps ? true : null,
             FullPageScreenshots = engine.FullPageScreenshots ? true : null,
             LaunchArgumentValues = engine.LaunchArgumentValues ? true : null,
             GrantsAllPermissions = engine.GrantsAllPermissions ? true : null,
             Secrets = engine.Secrets.Count == 0 ? null : engine.Secrets,
-            ValidateApp = engine.ValidateApp,
+            Validate = engine.Validate,
             Fixtures = engine.FixtureName is { } fixture
                 ? new Dictionary<string, Delegate> { [fixture] = holder.FixtureFactory() }
                 : null,
@@ -200,7 +199,9 @@ public static class EngineHandleAdapter
                 }
                 : null,
             Members =
-                engine.ScreenMembers is not null || engine.ContextMembers is not null
+                engine.ScreenMembers is not null
+                || engine.ContextMembers is not null
+                || engine.ContextFactory is not null
                     ? new EngineMembersSpec
                     {
                         Context = engine.ContextMembers is { } contextMembers
@@ -208,6 +209,7 @@ public static class EngineHandleAdapter
                                 contextMembers(EngineSession.Unwrap(holder.Require()), context)
                             )
                             : null,
+                        ContextFactory = engine.ContextFactory,
                         Screen = engine.ScreenMembers is { } screenMembers
                             ? new Func<EngineFixtureContext, object>(context =>
                                 screenMembers(EngineSession.Unwrap(holder.Require()), context)

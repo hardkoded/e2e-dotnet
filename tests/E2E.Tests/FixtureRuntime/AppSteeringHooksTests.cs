@@ -20,7 +20,7 @@ public sealed class AppSteeringHooksTests
     }
 
     [Fact]
-    public async Task BaseUrl_has_no_trailing_slash_so_a_template_joins_a_path_onto_it_app_open_still_resolves_against_the_base_path()
+    public async Task BaseUrl_has_no_trailing_slash_so_a_template_joins_a_path_onto_it_app_open_hands_the_raw_path_to_the_engine()
     {
         await using (var origin = await StartAsync([], "http://127.0.0.1:4599"))
         {
@@ -34,7 +34,8 @@ public sealed class AppSteeringHooksTests
         Assert.Equal("http://127.0.0.1:4599/app/api/hooks", $"{nested.App.BaseUrl}/api/hooks");
         await nested.App.OpenAsync();
         await nested.App.OpenAsync("settings");
-        Assert.Equal(["open http://127.0.0.1:4599/app/", "open http://127.0.0.1:4599/app/settings"], calls);
+        // The engine resolves the raw path against the app it drives; core hands it over as written.
+        Assert.Equal(["open http://127.0.0.1:4599/app/", "open settings"], calls);
         nested.Complete();
 
         await using var none = await StartAsync([], baseUrl: null);
@@ -69,7 +70,7 @@ public sealed class AppSteeringHooksTests
     [Fact]
     public async Task App_open_keeps_the_engines_own_reason_it_cannot_launch()
     {
-        const string Reason = "launching the app needs the build installed first with device.installApp()";
+        const string Reason = "launching the app needs the build installed first with context.installApp()";
         await using var session = await StartAsync(
             [],
             baseUrl: null,

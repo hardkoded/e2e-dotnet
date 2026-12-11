@@ -81,7 +81,7 @@ public static class DeviceBindings
 
     /// <summary>
     /// The app a slot's <c>app.open()</c> launches: the target's bundle id, else the app
-    /// the build <c>appPath</c> installed once the suite's <c>device.installApp()</c> (or a device provider) has.
+    /// the build <c>appPath</c> installed once the suite's <c>context.installApp()</c> (or a device provider) has.
     /// </summary>
     public static string? PinnedApp(MobileApp app, string? installedApp) => app.BundleId ?? installedApp;
 

@@ -148,7 +148,7 @@ public EngineBasicAuth? BasicAuth { get; init; }
 The target's `app.basicAuth`: the credentials an engine answers a challenge from the app's origin with. The harness hands
 them to the start alone, resolved: a [Secret](/api/E2E/Secret/) password is replaced by its plaintext before the engine sees it, and
 the password is registered for redaction under its secret's name (a plain password as `<target>.basicAuth.password`).
-[EngineAppInfo](/api/E2E.Engine/EngineAppInfo/) and the declaration `ValidateApp` reads never carry it. Upstream's
+[EngineAppInfo](/api/E2E.Engine/EngineAppInfo/) and the declaration `Validate` reads never carry it. Upstream's
 `EngineOpenOptions.basicAuth`.
 
 **Value:** [EngineBasicAuth](/api/E2E.Engine/EngineBasicAuth/)

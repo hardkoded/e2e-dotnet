@@ -35,7 +35,11 @@ public sealed class AppBasicAuthInValidateTests
                 Name = "recording",
                 Version = "1.0.0",
                 Platform = "fake",
-                ValidateApp = (app, _) => seen.Add(app),
+                Validate = (app, _) =>
+                {
+                    seen.Add(app);
+                    return null;
+                },
             }
         );
         var target = Target();
@@ -69,7 +73,7 @@ public sealed class AppBasicAuthInValidateTests
                 Name = "echoing",
                 Version = "1.0.0",
                 Platform = "fake",
-                ValidateApp = (app, _) =>
+                Validate = (app, _) =>
                 {
                     throw new Exception("cannot drive " + JsonSerializer.Serialize(app));
                 },

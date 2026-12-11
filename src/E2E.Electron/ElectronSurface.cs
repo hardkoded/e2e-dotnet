@@ -307,18 +307,17 @@ internal sealed partial class ElectronSurface
                     .ConfigureAwait(false);
                 // A quit that took the rest of the time leaves the app's data as it was.
                 budget.Check();
-                if (_userDataDir is not null)
+                // A disposed handle already deleted it: emptying it again would bring it back.
+                var userDataDir = CheckOpen();
+                await RemoveDirectoryAsync(userDataDir).ConfigureAwait(false);
+                // As private as the temporary directory was made: the app's data is no other local user's to list.
+                Directory.CreateDirectory(userDataDir);
+                if (!OperatingSystem.IsWindows())
                 {
-                    await RemoveDirectoryAsync(_userDataDir).ConfigureAwait(false);
-                    // As private as the temporary directory was made: the app's data is no other local user's to list.
-                    Directory.CreateDirectory(_userDataDir);
-                    if (!OperatingSystem.IsWindows())
-                    {
-                        File.SetUnixFileMode(
-                            _userDataDir,
-                            UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute
-                        );
-                    }
+                    File.SetUnixFileMode(
+                        userDataDir,
+                        UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute
+                    );
                 }
 
                 await LaunchAsync(operation, budget).ConfigureAwait(false);
@@ -1479,6 +1478,9 @@ internal sealed partial class ElectronSurface
             .ConfigureAwait(false);
         return DateTimeOffset.UtcNow - started;
     }
+
+    /// <summary>The attempt's app data directory, which an ended attempt (a disposed handle) no longer has. Upstream's <c>checkOpen</c>.</summary>
+    private string CheckOpen() => _userDataDir ?? throw ElectronErrors.InvalidState("the context has closed");
 
     private async Task LaunchAsync(OperationContext operation, Budget budget)
     {

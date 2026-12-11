@@ -183,52 +183,19 @@ public class Session : IAsyncDisposable
     private async Task CloseOnceAsync()
     {
         // The closers run in order, before the attempt ends: an agent settles its replay cache here.
-        var errors = new List<Exception>();
-        foreach (var closer in Internals.Closers)
-        {
-            try
-            {
-                await closer().ConfigureAwait(false);
-            }
-            catch (Exception cause)
-            {
-                // Whatever a closer throws, a cancellation included, is reported after the attempt is closed.
-                errors.Add(cause);
-            }
-        }
-
+        List<Exception> errors;
         try
         {
-            errors.AddRange(await _attempt.CloseAsync().ConfigureAwait(false));
-            try
-            {
-                await _guest.SettleScreenshotsAsync().ConfigureAwait(false);
-            }
-            catch (Exception cause)
-            {
-                errors.Add(cause);
-            }
-
-            try
-            {
-                await _guest.VideosAsync(_attempt.Videos()).ConfigureAwait(false);
-            }
-            catch (Exception cause)
-            {
-                errors.Add(cause);
-            }
-        }
-        catch (Exception cause) when (errors.Count > 0)
-        {
-            // What the closers found is reported with the failure of the attempt's own close.
-            errors.Add(cause);
+            errors = await HostLifecycle
+                .CloseGuestSessionAsync(_attempt, _guest, Internals.Closers)
+                .ConfigureAwait(false);
         }
         finally
         {
             _onClosed();
         }
 
-        Launch.ThrowClosingErrors(errors, "closing the session");
+        HostLifecycle.ThrowClosingErrors(errors, "closing the session");
     }
 }
 
@@ -262,8 +229,7 @@ public sealed class Host : IAsyncDisposable
     private readonly IEngine _engine;
     private readonly string _target;
     private readonly string _projectRoot;
-    private readonly string _output;
-    private readonly bool _ownsArtifacts;
+    private readonly HostOutput _output;
     private readonly IReadOnlyDictionary<string, string> _secrets;
     private readonly StateIdentity _identity;
     private readonly TimeSpan? _timeout;
@@ -292,8 +258,7 @@ public sealed class Host : IAsyncDisposable
         IEngine engine,
         string target,
         string projectRoot,
-        string output,
-        bool ownsArtifacts,
+        HostOutput output,
         IReadOnlyDictionary<string, string> secrets,
         StateIdentity identity,
         TimeSpan? timeout,
@@ -320,7 +285,6 @@ public sealed class Host : IAsyncDisposable
         _target = target;
         _projectRoot = projectRoot;
         _output = output;
-        _ownsArtifacts = ownsArtifacts;
         _secrets = secrets;
         _identity = identity;
         _timeout = timeout;
@@ -466,32 +430,42 @@ public sealed class Host : IAsyncDisposable
 
     private async Task CloseOnceAsync()
     {
-        var errors = new List<Exception>();
         Session? open;
         lock (_gate)
         {
             open = _open;
         }
 
+        List<Exception> errors;
         try
         {
-            if (open is not null)
-            {
-                await open.CloseAsync().ConfigureAwait(false);
-            }
-        }
-        catch (AggregateException cause)
-        {
-            errors.AddRange(cause.InnerExceptions);
-        }
-        catch (Exception cause)
-        {
-            errors.Add(cause);
-        }
+            errors = await HostLifecycle
+                .CloseHostAsync(
+                    async () =>
+                    {
+                        var found = new List<Exception>();
+                        try
+                        {
+                            if (open is not null)
+                            {
+                                await open.CloseAsync().ConfigureAwait(false);
+                            }
+                        }
+                        catch (AggregateException cause)
+                        {
+                            found.AddRange(cause.InnerExceptions);
+                        }
+                        catch (Exception cause)
+                        {
+                            found.Add(cause);
+                        }
 
-        try
-        {
-            errors.AddRange(await _host.CloseAsync().ConfigureAwait(false));
+                        return found;
+                    },
+                    _host,
+                    _output
+                )
+                .ConfigureAwait(false);
         }
         finally
         {
@@ -503,19 +477,7 @@ public sealed class Host : IAsyncDisposable
             }
         }
 
-        if (_ownsArtifacts)
-        {
-            try
-            {
-                Directory.Delete(_output, recursive: true);
-            }
-            catch (Exception cause) when (cause is IOException or UnauthorizedAccessException)
-            {
-                // A directory that is gone, or that a process still holds, is no reason to fail the close.
-            }
-        }
-
-        Launch.ThrowClosingErrors(errors, "closing the host");
+        HostLifecycle.ThrowClosingErrors(errors, "closing the host");
     }
 
     private E2ESessionOptions SessionOptions(SavedSession? restored, FailureWatch failures, ISessionGuest guest) =>
@@ -524,7 +486,7 @@ public sealed class Host : IAsyncDisposable
             Engine = _engine,
             TargetName = _target,
             ProjectRoot = _projectRoot,
-            ResultsDirectory = _output,
+            ResultsDirectory = _output.Dir,
             AppIdentity = _identity.AppIdentity,
             BaseUrl = _app?.Url,
             BasicAuth = _app?.BasicAuth,
@@ -690,131 +652,136 @@ public static class Launch
         }
 
         var secrets = CheckSecrets(options.Secrets);
-        var ownsArtifacts = options.ArtifactsDir is null;
         var projectRoot = Path.GetFullPath(options.Cwd ?? Directory.GetCurrentDirectory());
-        var output = options.ArtifactsDir is null
-            ? Directory.CreateTempSubdirectory("e2e-core-").FullName
-            : Path.GetFullPath(options.ArtifactsDir, projectRoot);
+        var given = options.ArtifactsDir is null ? null : Path.GetFullPath(options.ArtifactsDir, projectRoot);
         Host? host = null;
         Action withdrawSecrets = static () => { };
         try
         {
-            host = await OpeningRedaction
-                .RedactOpening(async () =>
+            var (launched, _) = await HostLifecycle
+                .OpenWithOutputAsync(given, "e2e-core-", async output =>
                 {
-                    // Before the engine prepares with it: a failure there can quote a key only this environment holds.
-                    Secrecy.RegisterProviderKeys(options.Env);
-                    // One event at a time whichever path it came by (a notice of prepare, an app event of a session).
-                    var hearing = new Lock();
-                    var onEvent = options.OnEvent is { } listener
-                        ? (Action<SessionEvent>)(
-                            heard =>
-                            {
-                                lock (hearing)
+                    host = await OpeningRedaction
+                        .RedactOpening(async () =>
+                        {
+                            // Before the engine prepares with it: a failure there can quote a key only this environment holds.
+                            Secrecy.RegisterProviderKeys(options.Env);
+                            // One event at a time whichever path it came by (a notice of prepare, an app event of a session).
+                            var hearing = new Lock();
+                            var onEvent = options.OnEvent is { } listener
+                                ? (Action<SessionEvent>)(
+                                    heard =>
+                                    {
+                                        lock (hearing)
+                                        {
+                                            HeardEvents.Tell(listener, heard);
+                                        }
+                                    }
+                                )
+                                : null;
+                            var target = engine.Platform;
+                            var app = options.App;
+                            TargetApps.CheckLaunchArgumentsFor(
+                                new AppConfig
                                 {
-                                    HeardEvents.Tell(listener, heard);
-                                }
-                            }
-                        )
-                        : null;
-                    var target = engine.Platform;
-                    var app = options.App;
-                    TargetApps.CheckLinkBase(app?.LinkBase, engine, "target \"" + target + "\" app");
-                    TargetApps.CheckLaunchArgumentsFor(
-                        new AppConfig
-                        {
-                            LaunchArguments = app?.LaunchArguments,
-                            LaunchArgumentValues = app?.LaunchArgumentValues,
-                        },
-                        engine,
-                        "target \"" + target + "\" app"
-                    );
-                    TargetApps.CheckAllPermissions(
-                        app?.AllPermissions ?? false,
-                        engine,
-                        "target \"" + target + "\" app"
-                    );
-                    var resolved = TargetApps.ResolveTargetApp(
-                        target,
-                        new AppConfig
-                        {
-                            Url = app?.Url,
-                            BasicAuth = app?.BasicAuth,
-                            BundleId = app?.BundleId,
-                            AppPath = app?.AppPath,
-                            LinkBase = app?.LinkBase,
-                            Identity = app?.Identity,
-                            LaunchArguments = app?.LaunchArguments,
-                            LaunchArgumentValues = app?.LaunchArgumentValues,
-                            Permissions = app?.Permissions,
-                            AllPermissions = app?.AllPermissions ?? false,
-                        },
-                        projectRoot
-                    );
-                    var identity = new StateIdentity(
-                        engine.Name,
-                        target,
-                        Sessions.TargetIdentity(target, target, engine, resolved).AppIdentity,
-                        resolved.Identity
-                    );
-                    withdrawSecrets = Secrecy.ShareStaticSecrets(
-                        secrets.Select(pair => E2E.Secret.Create(pair.Key, pair.Value))
-                    );
-                    // Hosts name their targets alike, so the engine gets a token per host to keep what it holds apart: a device session.
-                    // Random, so hosts in other processes or copies of this library differ too.
-                    var hostId = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(12));
-                    var worker = await Standalone
-                        .OpenWorkerAsync(
-                            new StandaloneHostOptions
+                                    LaunchArguments = app?.LaunchArguments,
+                                    LaunchArgumentValues = app?.LaunchArgumentValues,
+                                },
+                                engine,
+                                "target \"" + target + "\" app"
+                            );
+                            TargetApps.CheckAllPermissions(
+                                app?.AllPermissions ?? false,
+                                engine,
+                                "target \"" + target + "\" app"
+                            );
+                            var declaredApp = new AppConfig
                             {
-                                Engine = engine,
-                                TargetName = target,
-                                HostId = hostId,
-                                ProjectRoot = projectRoot,
-                                Env = options.Env,
-                                CancellationToken = Time.Link(cancellationToken, seat?.Signal ?? default),
-                                Headed = options.Headed,
-                                Notice = onEvent is null
-                                    ? null
-                                    : (_, message) => onEvent(new SessionEvent.Notice(OpenSession.Redact(message))),
-                            }
-                        )
+                                Url = app?.Url,
+                                BasicAuth = app?.BasicAuth,
+                                BundleId = app?.BundleId,
+                                AppPath = app?.AppPath,
+                                LinkBase = app?.LinkBase,
+                                Identity = app?.Identity,
+                                LaunchArguments = app?.LaunchArguments,
+                                LaunchArgumentValues = app?.LaunchArgumentValues,
+                                Permissions = app?.Permissions,
+                                AllPermissions = app?.AllPermissions ?? false,
+                            };
+                            var appIdentity = TargetApps.Validate(target, engine, declaredApp);
+                            var resolved = TargetApps.ResolveTargetApp(
+                                target,
+                                declaredApp,
+                                projectRoot,
+                                appIdentity: appIdentity
+                            );
+                            var identity = new StateIdentity(
+                                engine.Name,
+                                target,
+                                Sessions.TargetIdentity(target, target, engine, resolved).AppIdentity,
+                                resolved.Identity
+                            );
+                            withdrawSecrets = Secrecy.ShareStaticSecrets(
+                                secrets.Select(pair => E2E.Secret.Create(pair.Key, pair.Value))
+                            );
+                            // Hosts name their targets alike, so the engine gets a token per host to keep what it holds apart: a device session.
+                            // Random, so hosts in other processes or copies of this library differ too.
+                            var hostId = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(12));
+                            var worker = await Standalone
+                                .OpenWorkerAsync(
+                                    new StandaloneHostOptions
+                                    {
+                                        Engine = engine,
+                                        TargetName = target,
+                                        HostId = hostId,
+                                        ProjectRoot = projectRoot,
+                                        Env = options.Env,
+                                        CancellationToken = Time.Link(cancellationToken, seat?.Signal ?? default),
+                                        Headed = options.Headed,
+                                        Notice = onEvent is null
+                                            ? null
+                                            : (_, message) =>
+                                                onEvent(new SessionEvent.Notice(OpenSession.Redact(message))),
+                                    }
+                                )
+                                .ConfigureAwait(false);
+                            return new Host(
+                                worker,
+                                engine,
+                                target,
+                                projectRoot,
+                                output,
+                                secrets,
+                                identity,
+                                options.Timeout,
+                                app,
+                                options.Headed,
+                                withdrawSecrets,
+                                hostId,
+                                newSession,
+                                onEvent
+                            );
+                        })
                         .ConfigureAwait(false);
-                    return new Host(
-                        worker,
-                        engine,
-                        target,
-                        projectRoot,
-                        output,
-                        ownsArtifacts,
-                        secrets,
-                        identity,
-                        options.Timeout,
-                        app,
-                        options.Headed,
-                        withdrawSecrets,
-                        hostId,
-                        newSession,
-                        onEvent
-                    );
+                    // A host a test launched is the test's to end: the attempt closes it if the test does not.
+                    if (seat is not null && !host.TakeBy(seat))
+                    {
+                        await host.CloseAsync().ConfigureAwait(false);
+                        var gaveUp = new EngineException(
+                            EngineErrorCodes.Cancelled,
+                            "the test that launched the host ended before it was open"
+                        )
+                        {
+                            Mapped = true,
+                        };
+                        owner?.GaveUp(gaveUp);
+                        throw gaveUp;
+                    }
+
+                    return host;
                 })
                 .ConfigureAwait(false);
-            // A host a test launched is the test's to end: the attempt closes it if the test does not.
-            if (seat is not null && !host.TakeBy(seat))
-            {
-                await host.CloseAsync().ConfigureAwait(false);
-                var gaveUp = new EngineException(
-                    EngineErrorCodes.Cancelled,
-                    "the test that launched the host ended before it was open"
-                )
-                {
-                    Mapped = true,
-                };
-                owner?.GaveUp(gaveUp);
-                throw gaveUp;
-            }
-
-            return host;
+            return launched;
         }
         catch (Exception opening) when (host is null)
         {
@@ -824,34 +791,8 @@ public static class Launch
                 owner?.GaveUp(opening);
             }
 
-            if (ownsArtifacts)
-            {
-                try
-                {
-                    Directory.Delete(output, recursive: true);
-                }
-                catch (Exception cause) when (cause is IOException or UnauthorizedAccessException)
-                {
-                    // Nothing was written there; a directory that stays is the system's to clean.
-                }
-            }
-
             throw;
         }
-    }
-
-    /// <summary>Throws what closing found, as one <see cref="AggregateException"/>; nothing when it found nothing.</summary>
-    internal static void ThrowClosingErrors(IReadOnlyList<Exception> errors, string what)
-    {
-        if (errors.Count == 0)
-        {
-            return;
-        }
-
-        throw new AggregateException(
-            $"{what} failed: {string.Join("; ", errors.Select(error => error.Message))}",
-            errors
-        );
     }
 
     private static Dictionary<string, string> CheckSecrets(IReadOnlyDictionary<string, string>? secrets)

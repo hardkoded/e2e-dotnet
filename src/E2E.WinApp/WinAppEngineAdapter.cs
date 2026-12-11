@@ -125,11 +125,19 @@ public sealed class WinAppEngineAdapter : IEngine
     /// A Windows target launches an executable or attaches to a running app: one of the build path and the app name is required.
     /// A URL is a website, which a desktop app engine cannot open.
     /// </summary>
-    void IEngine.ValidateApp(EngineAppDeclaration app, EngineAppCheckInfo info)
+    EngineValidateResult? IEngine.Validate(EngineAppDeclaration app, EngineValidateOptions options)
     {
         ArgumentNullException.ThrowIfNull(app);
-        ArgumentNullException.ThrowIfNull(info);
-        ValidateApp(
+        ArgumentNullException.ThrowIfNull(options);
+        if (app.LinkBase is not null)
+        {
+            throw new ConfigurationException(
+                "INVALID_CONFIG",
+                "app.linkBase is declared, but a windows target opens no links; app.open() launches the app"
+            );
+        }
+
+        return Validate(
             new WinAppApp
             {
                 BundleId = app.BundleId,
@@ -137,37 +145,68 @@ public sealed class WinAppEngineAdapter : IEngine
                 LaunchArguments = app.LaunchArguments,
             },
             app.Url,
-            info.TargetName
+            options.FileApp
         );
     }
 
-    /// <summary>The desktop-app checks of <see cref="IEngine.ValidateApp"/>, over the target's app and URL.</summary>
-    internal static void ValidateApp(WinAppApp app, string? url, string targetName)
+    /// <summary>
+    /// The desktop-app checks of <see cref="IEngine.Validate"/>, over the target's app and URL: the bundle id, else the build path with
+    /// <c>/</c> separators and no trailing <c>/</c>, as upstream's desktop validate names a Windows build.
+    /// </summary>
+    internal static EngineValidateResult? Validate(WinAppApp app, string? url, bool fileApp)
     {
         ArgumentNullException.ThrowIfNull(app);
-        var where = $"target \"{targetName}\"";
+        if (fileApp)
+        {
+            throw new ConfigurationException(
+                "INVALID_CONFIG",
+                "app.url names a file, but a windows target drives a desktop app, not a website; name the app with app.appPath (an executable) or app.bundleId (a running app's process name)"
+            );
+        }
+
         if (url is not null)
         {
             throw new ConfigurationException(
                 "INVALID_CONFIG",
-                $"{where} declares app.url, but a windows target drives a desktop app, not a website; name the app with app.appPath (an executable) or app.bundleId (a running app's process name)"
+                "app.url is declared, but a windows target drives a desktop app, not a website; name the app with app.appPath (an executable) or app.bundleId (a running app's process name)"
             );
+        }
+
+        if (app.BundleId is not null && app.BundleId.Length == 0)
+        {
+            throw new ConfigurationException("INVALID_CONFIG", "app.bundleId must be a non-empty string");
+        }
+
+        if (app.AppPath is not null && app.AppPath.Length == 0)
+        {
+            throw new ConfigurationException("INVALID_CONFIG", "app.appPath must be a non-empty string");
         }
 
         if (app.BundleId is null && app.AppPath is null)
         {
             throw new ConfigurationException(
                 "INVALID_CONFIG",
-                $"{where} needs app.appPath or app.bundleId: a windows target launches an executable, targets: [{{ \"platform\": \"windows\", \"app\": {{ \"appPath\": \"bin/MyApp.exe\" }} }}]"
+                "a windows target needs app.appPath or app.bundleId: it launches an executable, such as app: { appPath: 'bin/MyApp.exe' }"
             );
         }
+
+        if (app.BundleId is not null)
+        {
+            return new EngineValidateResult { AppIdentity = app.BundleId };
+        }
+
+        var identity = TargetApps.NormalizeAppPath(app.AppPath!);
+        return new EngineValidateResult
+        {
+            AppIdentity = identity.Length > 1 && identity[^1] == '/' ? identity[..^1] : identity,
+        };
     }
 
     /// <summary>Starts one attempt: a session over a fresh driver. The app is launched by <c>app.open()</c>, as on a device.</summary>
     public async Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(options);
-        ValidateApp(Options.App, options.BaseUrl, Options.TargetName);
+        Validate(Options.App, options.BaseUrl, options.BaseUrl is { } baseUrl && E2E.Internal.Urls.NamesFile(baseUrl));
         return await WindowSession.StartAsync(this, _createDriver, options, cancellationToken).ConfigureAwait(false);
     }
 

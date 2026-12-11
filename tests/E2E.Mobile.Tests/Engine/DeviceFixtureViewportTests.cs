@@ -140,7 +140,7 @@ public sealed class DeviceFixtureViewportTests
             (await Assert.ThrowsAsync<TestException>(() => first)).InnerException
         );
         Assert.Equal("OPERATION_TIMEOUT", timedOut.Code);
-        Assert.Contains("device.viewport", timedOut.Message);
+        Assert.Contains("context.viewport", timedOut.Message);
         h.Clock.Spend(TimeSpan.FromMilliseconds(20));
 
         timeout = TimeSpan.FromMilliseconds(200);

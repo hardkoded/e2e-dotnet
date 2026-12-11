@@ -74,7 +74,7 @@ public sealed class CheckLaunchOptionsTests : IDisposable
     [Fact]
     public void Refuses_owned_switches_with_one_dash_surrounding_whitespace_any_letter_case_or_other_inspector_flags()
     {
-        var info = new EngineAppCheckInfo { TargetName = "desktop" };
+        var info = new EngineValidateOptions();
         string[] flags =
         [
             "-user-data-dir=/tmp/x",
@@ -97,7 +97,7 @@ public sealed class CheckLaunchOptionsTests : IDisposable
         foreach (var flag in flags)
         {
             var declared = Assert.Throws<ConfigurationException>(() =>
-                engine.ValidateApp!(new EngineAppDeclaration { AppPath = ".", LaunchArguments = [flag] }, info)
+                engine.Validate!(new EngineAppDeclaration { AppPath = ".", LaunchArguments = [flag] }, info)
             );
             Assert.Equal("INVALID_CONFIG", declared.Code);
             var configured = Assert.Throws<ConfigurationException>(() =>

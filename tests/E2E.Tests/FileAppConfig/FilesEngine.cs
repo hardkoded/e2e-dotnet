@@ -7,11 +7,10 @@ using E2E.Reports;
 
 namespace E2E.Tests.FileAppConfig;
 
-/// <summary>Upstream's <c>defineEngine({ name, version, spiVersion, fileApps, observe, validateApp })</c> of file-app-config.test.ts: an engine that may declare it opens a file app.</summary>
+/// <summary>Upstream's <c>defineEngine({ name, version, spiVersion, start, validate })</c> of file-app-config.test.ts: an engine whose <c>validate</c> accepts any app, a file one included, unless it says otherwise.</summary>
 internal sealed class FilesEngine(
     string name,
-    bool fileApps,
-    Action<EngineAppDeclaration, EngineAppCheckInfo>? validateApp = null
+    Func<EngineAppDeclaration, EngineValidateOptions, EngineValidateResult?>? validate = null
 )
 {
     /// <summary>The handle of this engine.</summary>
@@ -22,7 +21,6 @@ internal sealed class FilesEngine(
                 Name = name,
                 Version = "1.0.0",
                 Platform = "web",
-                FileApps = fileApps ? true : null,
                 Observe = (context, options) =>
                     Task.FromResult(
                         new EngineSnapshot(
@@ -30,7 +28,7 @@ internal sealed class FilesEngine(
                             new ViewportSize { Width = 0, Height = 0 }
                         )
                     ),
-                ValidateApp = validateApp is null ? null : (app, info) => validateApp(app, info),
+                Validate = validate,
             }
         );
 }

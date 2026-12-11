@@ -41,6 +41,6 @@ public sealed class DesktopTargetEngineTests
             DesktopTargetEngine.Create(Target("macos", new AppConfig()))
         );
         Assert.Equal("INVALID_CONFIG", error.Code);
-        Assert.Contains("target \"mac\" needs app.bundleId or app.appPath", error.Message);
+        Assert.Contains("target \"mac\": a desktop() target needs app.bundleId or app.appPath", error.Message);
     }
 }

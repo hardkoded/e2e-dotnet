@@ -77,6 +77,7 @@ public sealed class WhatAnAttemptOffersTheHostsAndSessionsATestOpensTests : IDis
     {
         public int Closed;
         public int Abandoned;
+        public Exception? CloseFailure { get; init; }
 
         public string Root => GuestRoot;
 
@@ -91,7 +92,7 @@ public sealed class WhatAnAttemptOffersTheHostsAndSessionsATestOpensTests : IDis
         public Task CloseAsync()
         {
             Interlocked.Increment(ref Closed);
-            return Task.CompletedTask;
+            return CloseFailure is null ? Task.CompletedTask : Task.FromException(CloseFailure);
         }
 
         private static string GuestRoot => Path.GetFullPath("/projects/shop");
@@ -101,11 +102,12 @@ public sealed class WhatAnAttemptOffersTheHostsAndSessionsATestOpensTests : IDis
     {
         public int Closed;
         public int Released;
+        public Exception? CloseFailure { get; init; }
 
         public Task CloseAsync()
         {
             Interlocked.Increment(ref Closed);
-            return Task.CompletedTask;
+            return CloseFailure is null ? Task.CompletedTask : Task.FromException(CloseFailure);
         }
 
         public void Release() => Interlocked.Increment(ref Released);
@@ -132,6 +134,29 @@ public sealed class WhatAnAttemptOffersTheHostsAndSessionsATestOpensTests : IDis
         // The host's secrets stay shared until the attempt's artifacts have settled.
         guests.Release();
         Assert.Equal(1, host.Released);
+    }
+
+    [Fact]
+    public async Task Keeps_each_failure_a_close_found_with_its_own_code_when_the_close_throws_them_as_one_AggregateError()
+    {
+        var (_, guests) = Attempt();
+        var stuck = new EngineException("CLEANUP_TIMEOUT", "the browser did not close");
+        var lost = new TestException("ACTION_FAILED", "the video was not written");
+        guests
+            .Offer.Session()
+            .Take(new FakeSession { CloseFailure = new AggregateException("closing the session failed", stuck, lost) });
+        guests.Offer.Host().Take(new FakeHost { CloseFailure = new InvalidOperationException("the engine crashed") });
+
+        var errors = await guests.SettleAsync(AttemptStatus.Passed);
+
+        Assert.Equal(
+            [
+                ("CLEANUP_TIMEOUT", "the browser did not close"),
+                ("ACTION_FAILED", "the video was not written"),
+                ("ERROR", "the engine crashed"),
+            ],
+            errors.Select(error => (error is E2EException coded ? coded.Code : "ERROR", error.Message))
+        );
     }
 
     [Fact]

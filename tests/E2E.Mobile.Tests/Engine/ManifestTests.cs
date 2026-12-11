@@ -57,7 +57,7 @@ public sealed class ManifestTests
     [Fact]
     public void Refuses_an_iOS_launch_argument_in_an_object_on_an_Android_target_and_passes_a_list_through()
     {
-        var info = new EngineAppCheckInfo { TargetName = "pixel" };
+        var info = new EngineValidateOptions();
         var android = (IEngine)Harness.Create(options => options with { Platform = MobilePlatform.Android }).Engine;
         var ios = (IEngine)Harness.Create().Engine;
         static EngineAppDeclaration App(params (string Name, LaunchArgumentValue Value)[] values) =>
@@ -67,60 +67,83 @@ public sealed class ManifestTests
                 LaunchArgumentValues = values.ToDictionary(pair => pair.Name, pair => pair.Value),
             };
 
-        var apple = Assert.Throws<ConfigurationException>(() =>
-            android.ValidateApp(App(("AppleLocale", "fr_FR")), info)
-        );
+        var apple = Assert.Throws<ConfigurationException>(() => android.Validate(App(("AppleLocale", "fr_FR")), info));
         Assert.Equal("INVALID_CONFIG", apple.Code);
         Assert.Equal(
-            "target \"pixel\" app.launchArguments.AppleLocale is an iOS launch argument, and Android reads none of Apple's; set the device's language before the run, or language and locale on a hosted device provider",
+            "app.launchArguments.AppleLocale is an iOS launch argument, and Android reads none of Apple's; set the device's language before the run, or language and locale on a hosted device provider",
             apple.Message
         );
         Assert.Equal(
             "INVALID_CONFIG",
             Assert
-                .Throws<ConfigurationException>(() =>
-                    android.ValidateApp(App(("AppleLanguages", new[] { "fr" })), info)
-                )
+                .Throws<ConfigurationException>(() => android.Validate(App(("AppleLanguages", new[] { "fr" })), info))
                 .Code
         );
-        android.ValidateApp(App(("e2e", true), ("locale", "fr_FR")), info);
-        android.ValidateApp(
+        android.Validate(App(("e2e", true), ("locale", "fr_FR")), info);
+        android.Validate(
             new EngineAppDeclaration { BundleId = "com.example.app", LaunchArguments = ["-AppleLocale", "fr_FR"] },
             info
         );
-        ios.ValidateApp(
-            App(("AppleLocale", "fr_FR"), ("AppleLanguages", new[] { "fr" })),
-            new EngineAppCheckInfo { TargetName = "ios" }
-        );
+        ios.Validate(App(("AppleLocale", "fr_FR"), ("AppleLanguages", new[] { "fr" })), new EngineValidateOptions());
     }
 
     [Fact]
-    public void Requires_a_bundle_id_or_a_build_on_the_target_and_refuses_a_URL_for_now()
+    public void Requires_a_bundle_id_or_a_build_on_the_target_returns_its_identity_and_refuses_a_URL_or_a_local_file()
     {
-        const string target = "ios";
-        MobileEngineAdapter.ValidateApp(
+        var bundle = MobileEngineAdapter.Validate(
             new MobileApp { BundleId = "com.example.app" },
             null,
-            target,
+            false,
             MobilePlatform.Ios
         );
-        MobileEngineAdapter.ValidateApp(
+        Assert.Equal("com.example.app", bundle?.AppIdentity);
+        var build = MobileEngineAdapter.Validate(
             new MobileApp { AppPath = "./build/App.app" },
             null,
-            target,
+            false,
             MobilePlatform.Ios
         );
+        Assert.Equal("build/App.app", build?.AppIdentity);
+        // `/`-separated on every OS, so the cache key and saved sessions travel between machines.
+        var nested = MobileEngineAdapter.Validate(
+            new MobileApp
+            {
+                AppPath =
+                    $"build{Path.DirectorySeparatorChar}ios{Path.DirectorySeparatorChar}..{Path.DirectorySeparatorChar}App.app",
+            },
+            null,
+            false,
+            MobilePlatform.Ios
+        );
+        Assert.Equal("build/App.app", nested?.AppIdentity);
+        var both = MobileEngineAdapter.Validate(
+            new MobileApp { BundleId = "com.example.app", AppPath = "./build/App.app" },
+            null,
+            false,
+            MobilePlatform.Ios
+        );
+        Assert.Equal("com.example.app", both?.AppIdentity);
         var missing = Assert.Throws<ConfigurationException>(() =>
-            MobileEngineAdapter.ValidateApp(new MobileApp(), null, target, MobilePlatform.Ios)
+            MobileEngineAdapter.Validate(new MobileApp(), null, false, MobilePlatform.Ios)
         );
         Assert.Equal("INVALID_CONFIG", missing.Code);
-        Assert.Contains("target \"ios\" needs app.bundleId or app.appPath", missing.Message, StringComparison.Ordinal);
+        Assert.Contains("mobile() needs app.bundleId or app.appPath", missing.Message, StringComparison.Ordinal);
+
+        var file = Assert.Throws<ConfigurationException>(() =>
+            MobileEngineAdapter.Validate(
+                new MobileApp { BundleId = "com.example.app" },
+                "file:///tmp/index.html",
+                true,
+                MobilePlatform.Ios
+            )
+        );
+        Assert.Contains("names a file on this machine", file.Message, StringComparison.Ordinal);
 
         var url = Assert.Throws<ConfigurationException>(() =>
-            MobileEngineAdapter.ValidateApp(
+            MobileEngineAdapter.Validate(
                 new MobileApp { BundleId = "com.example.app" },
                 "http://127.0.0.1:3000",
-                target,
+                false,
                 MobilePlatform.Ios
             )
         );
@@ -130,7 +153,7 @@ public sealed class ManifestTests
             url.Message
         );
         var android = Assert.Throws<ConfigurationException>(() =>
-            MobileEngineAdapter.ValidateApp(new MobileApp(), "http://127.0.0.1:3000", target, MobilePlatform.Android)
+            MobileEngineAdapter.Validate(new MobileApp(), "http://127.0.0.1:3000", false, MobilePlatform.Android)
         );
         Assert.Contains(
             "127.0.0.1 on an Android emulator is the emulator itself (this machine is 10.0.2.2)",
@@ -143,16 +166,15 @@ public sealed class ManifestTests
     [Fact]
     public void Checks_app_linkBase_an_absolute_URL_or_a_bare_scheme_no_refused_scheme_query_fragment_or_padding_never_echoed()
     {
-        static void Validate(string? linkBase) =>
-            MobileEngineAdapter.ValidateApp(
-                new EngineAppDeclaration { BundleId = "com.example.app", LinkBase = linkBase },
-                new EngineAppCheckInfo { TargetName = "ios" },
-                MobilePlatform.Ios
-            );
-
         foreach (var good in new[] { "shopapp://", "shopapp://shop", "https://shop.example.com/app" })
         {
-            Validate(good);
+            var result = MobileEngineAdapter.Validate(
+                new MobileApp { BundleId = "com.example.app", LinkBase = good },
+                null,
+                false,
+                MobilePlatform.Ios
+            );
+            Assert.Equal("com.example.app", result?.AppIdentity);
         }
 
         foreach (
@@ -169,13 +191,25 @@ public sealed class ManifestTests
             }
         )
         {
-            var error = Assert.Throws<ConfigurationException>(() => Validate(bad));
+            var error = Assert.Throws<ConfigurationException>(() =>
+                MobileEngineAdapter.Validate(
+                    new MobileApp { BundleId = "com.example.app", LinkBase = bad },
+                    null,
+                    false,
+                    MobilePlatform.Ios
+                )
+            );
             Assert.Equal("INVALID_CONFIG", error.Code);
             Assert.Contains("app.linkBase", error.Message, StringComparison.Ordinal);
         }
 
         var secret = Assert.Throws<ConfigurationException>(() =>
-            Validate("https://shop.example.com/?token=secret-123")
+            MobileEngineAdapter.Validate(
+                new MobileApp { BundleId = "com.example.app", LinkBase = "https://shop.example.com/?token=secret-123" },
+                null,
+                false,
+                MobilePlatform.Ios
+            )
         );
         Assert.DoesNotContain("secret-123", secret.Message, StringComparison.Ordinal);
     }

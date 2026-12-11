@@ -236,7 +236,7 @@ internal static class Keyboard
     private const string CannotTell = "cannot tell whether the keyboard is shown:";
 
     /// <summary>
-    /// Whether a capture shows the soft keyboard: the one rule behind <c>device.isKeyboardShown()</c>, the dismissing drag,
+    /// Whether a capture shows the soft keyboard: the one rule behind <c>context.isKeyboardShown()</c>, the dismissing drag,
     /// and the keyboard state an action's target is bound with. An observation's <c>keyboardVisible</c> reports only what
     /// agent-device measured, not this answer. A visibility agent-device reported answers (a probe, or a rejected docked
     /// frame that still says), then a measured or derived frame (<c>true</c>) or a proven <c>absent</c> (<c>false</c>). A
@@ -324,7 +324,7 @@ internal static class Keyboard
 }
 
 /// <summary>
-/// Why a capture cannot say whether the keyboard is shown, as the error <c>device.isKeyboardShown()</c> fails with.
+/// Why a capture cannot say whether the keyboard is shown, as the error <c>context.isKeyboardShown()</c> fails with.
 /// <paramref name="Settling"/> is set when the keyboard is moving, so a later capture can answer. Upstream's <c>KeyboardUnknown</c>.
 /// </summary>
 internal sealed record KeyboardUnknown(string Code, string Message, bool Settling = false);

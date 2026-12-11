@@ -171,16 +171,9 @@ public sealed class ScriptedEngineActionsAndAppHooksTests
         await session.App.RestartAsync();
         await session.App.ClearStateAsync();
         await Expect.That(session.Screen.GetByRole("button", "Submit")).ToBeVisibleAsync();
+        // app.open hands the path to the engine as written; the reopen after restart/clearState opens the base URL itself.
         Assert.Equal(
-            [
-                "open " + BaseUrl + "/",
-                "open " + BaseUrl + "/settings",
-                "back",
-                "restart",
-                "open " + BaseUrl + "/",
-                "reset",
-                "open " + BaseUrl + "/",
-            ],
+            ["open /", "open /settings", "back", "restart", "open " + BaseUrl + "/", "reset", "open " + BaseUrl + "/"],
             engine.SessionCalls
         );
         session.Complete();

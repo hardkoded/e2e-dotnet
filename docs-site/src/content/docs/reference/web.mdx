@@ -62,10 +62,11 @@ public async Task Copies_the_invite_link()
 
 #### `Locator`
 
-`Browser.Locator(css)` creates a web-only locator from a Playwright selector.
+`screen.Locator(css)` creates a web-only locator from a Playwright selector. `Locator` and `FrameLocator` are members of each web screen, the test's `Screen` and every tab's: read them with `Members<WebScreenMembers>()`. Upstream moved them from the browser to the screen, so `Browser.Locator` and `Browser.FrameLocator` stay as deprecated aliases, and the step is named `screen.locator` or `screen.frameLocator`. The examples below use `screen` for that:
 
 ```csharp
-var conditions = Browser.Locator(
+var screen = ((WindowScreen)Screen).Members<WebScreenMembers>();
+var conditions = screen.Locator(
     "[data-testid=\"row\"] >> nth=2 >> [data-testid=\"conditions\"] > div"
 );
 ```
@@ -79,11 +80,11 @@ Pass `BrowserLocatorOptions.Within` to run the selector inside another locator, 
 
 ```csharp
 var row = Screen.GetByRole("row", new Regex("Ada Lovelace"));
-await Expect.That(Browser.Locator("td.price", new BrowserLocatorOptions { Within = row })).ToHaveTextAsync("$12");
+await Expect.That(screen.Locator("td.price", new BrowserLocatorOptions { Within = row })).ToHaveTextAsync("$12");
 ```
 
 - The selector runs from each element `Within` matches. The locator matches every element it reaches from any of them, each one time, in Playwright's order: the matches under the first `Within` match, then the new ones under the next. With nested `Within` matches that is not always document order.
-- A position in the selector applies to those combined matches, not to each `Within` match: `Browser.Locator(".price >> nth=0", new BrowserLocatorOptions { Within = rows })` is the first price of all rows, one element, as in Playwright.
+- A position in the selector applies to those combined matches, not to each `Within` match: `screen.Locator(".price >> nth=0", new BrowserLocatorOptions { Within = rows })` is the first price of all rows, one element, as in Playwright.
 - A leading `//`, `:scope`, and `xpath=..` start at that element, as in Playwright.
 - `Within` is any locator from `Screen` or `Browser`, filtered or not. One from `FrameLocator` keeps its frame, so the result is inside that frame.
 - Under a `Within` inside a closed shadow root, a `:scope` combinator (`:scope > li`) on the root's direct child matches nothing. Use `li` or `xpath=./li` there.
@@ -98,16 +99,16 @@ Upstream's refusals of a second argument that is not an options object, and of a
 
 #### `FrameLocator`
 
-`Browser.FrameLocator(css)` scopes queries to a frame, and a plain `Screen` query never enters one:
+`screen.FrameLocator(css)` scopes queries to a frame, and a plain `Screen` query never enters one:
 
 ```csharp
-var payment = Browser.FrameLocator("#payment-frame");
+var payment = screen.FrameLocator("#payment-frame");
 await payment.GetByLabel("Card number").FillAsync("4242424242424242");
 ```
 
-Inside a frame, `Locator(css)` takes a CSS or XPath selector and no options, and `FrameLocator(css)` enters a nested frame. To scope a selector inside a locator in the frame, pass that locator to `Browser.Locator` as `Within`.
+Inside a frame, `Locator(css)` takes a CSS or XPath selector and no options, and `FrameLocator(css)` enters a nested frame. To scope a selector inside a locator in the frame, pass that locator to `screen.Locator` as `Within`.
 
-The agent's observation shows a frame from another site, such as a hosted card field, as an `iframe` node with none of its content. A frame is from another site when its document is not on the app's site (the registrable domain of the app's URL). Frames inside the app's own site, and `about:blank` and `srcdoc` documents, are read as part of the page. The agent reaches an off-site frame's content through script steps with `Browser.FrameLocator`, or through pixels: judge its content with `Vision = VisionMode.On`. A frame from another site does not count toward the observation's node budget, and its absence is not truncation. An `Agent.ActAsync` whose only change is in that frame records no replay, so it runs live on every run.
+The agent's observation shows a frame from another site, such as a hosted card field, as an `iframe` node with none of its content. A frame is from another site when its document is not on the app's site (the registrable domain of the app's URL). Frames inside the app's own site, and `about:blank` and `srcdoc` documents, are read as part of the page. The agent reaches an off-site frame's content through script steps with `screen.FrameLocator`, or through pixels: judge its content with `Vision = VisionMode.On`. A frame from another site does not count toward the observation's node budget, and its absence is not truncation. An `Agent.ActAsync` whose only change is in that frame records no replay, so it runs live on every run.
 
 #### `Clock`
 

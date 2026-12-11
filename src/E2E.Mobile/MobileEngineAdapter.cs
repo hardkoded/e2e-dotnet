@@ -126,6 +126,23 @@ public sealed partial class MobileEngineAdapter
     /// <inheritdoc/>
     public bool CanDismissKeyboard => true;
 
+    /// <inheritdoc/>
+    public Func<IEngineSession, EngineFixtureContext, object>? ContextMembers =>
+        (session, context) =>
+        {
+            var device =
+                session as DeviceSession
+                ?? throw new EngineException(
+                    "WORKER_PROTOCOL",
+                    "a mobile engine builds its context members from the device session it started"
+                );
+            ((IEngineFixtureHost)device).CreateFixtures(context);
+            return device.Device;
+        };
+
+    /// <inheritdoc/>
+    public Func<ContextInit, Context>? ContextFactory => MobileContext.Create;
+
     /// <summary>The version of the engine, as upstream's <c>@e2e-dev/mobile</c> numbers the surface this one follows.</summary>
     public const string EngineVersion = "0.11.0";
 
@@ -221,17 +238,21 @@ public sealed partial class MobileEngineAdapter
     /// <summary>
     /// A device target launches an installed app or a build: one of the bundle id and the build path is required. A URL
     /// (a website in the device's browser) is not supported yet, and a link as the bundle id is a mistake: a test opens
-    /// one with <c>device.openLink</c>.
+    /// one with <c>context.openLink</c>.
     /// </summary>
-    void IEngine.ValidateApp(EngineAppDeclaration app, EngineAppCheckInfo info) =>
-        ValidateApp(app, info, Options.Platform);
+    EngineValidateResult? IEngine.Validate(EngineAppDeclaration app, EngineValidateOptions options) =>
+        Validate(app, options, Options.Platform);
 
-    /// <summary>The device-app checks of <see cref="IEngine.ValidateApp"/>, over the declaration the harness checked and this platform: the handle's <c>validateApp</c> hook.</summary>
-    internal static void ValidateApp(EngineAppDeclaration app, EngineAppCheckInfo info, MobilePlatform platform)
+    /// <summary>The device-app checks of <see cref="IEngine.Validate"/>, over the declaration the harness checked and this platform: the handle's <c>validate</c> hook.</summary>
+    internal static EngineValidateResult? Validate(
+        EngineAppDeclaration app,
+        EngineValidateOptions options,
+        MobilePlatform platform
+    )
     {
         ArgumentNullException.ThrowIfNull(app);
-        ArgumentNullException.ThrowIfNull(info);
-        ValidateApp(
+        ArgumentNullException.ThrowIfNull(options);
+        return Validate(
             new MobileApp
             {
                 BundleId = app.BundleId,
@@ -246,7 +267,7 @@ public sealed partial class MobileEngineAdapter
                 LinkBase = app.LinkBase,
             },
             app.Url,
-            info.TargetName,
+            options.FileApp,
             platform
         );
     }
@@ -254,16 +275,36 @@ public sealed partial class MobileEngineAdapter
     /// <summary>The device engine grants <c>app.permissions: 'all'</c> as one agent-device <c>all</c> grant.</summary>
     public bool GrantsAllPermissions => true;
 
-    /// <summary>The device-app checks of <see cref="IEngine.ValidateApp"/>, over the target's app and URL.</summary>
-    internal static void ValidateApp(MobileApp app, string? url, string targetName, MobilePlatform platform)
+    /// <summary>
+    /// The device-app checks of <see cref="IEngine.Validate"/>, over the target's app and URL: the bundle id, else the build path with
+    /// <c>/</c> separators on every OS, is the identity a saved session binds to. Upstream's <c>validateApp</c> in <c>mobile/src/app.ts</c>.
+    /// </summary>
+    internal static EngineValidateResult? Validate(MobileApp app, string? url, bool fileApp, MobilePlatform platform)
     {
         ArgumentNullException.ThrowIfNull(app);
-        var where = $"target \"{targetName}\"";
+        if (app.BundleId is not null && string.IsNullOrWhiteSpace(app.BundleId))
+        {
+            throw new ConfigurationException("INVALID_CONFIG", "app.bundleId must be a non-empty string");
+        }
+
+        if (app.AppPath is not null && string.IsNullOrWhiteSpace(app.AppPath))
+        {
+            throw new ConfigurationException("INVALID_CONFIG", "app.appPath must be a non-empty string");
+        }
+
+        if (fileApp)
+        {
+            throw new ConfigurationException(
+                "INVALID_CONFIG",
+                "app.url names a file on this machine, and a mobile() target drives an installed app, not a local file; test the app with app.bundleId or app.appPath"
+            );
+        }
+
         if (url is not null)
         {
             throw new ConfigurationException(
                 "INVALID_CONFIG",
-                $"{where} declares app.url, but a mobile() target cannot open a website in the device's browser yet; test the installed app with app.bundleId or app.appPath. When it lands, note that {LoopbackNotes[platform]}"
+                $"app.url is declared, but a mobile() target cannot open a website in the device's browser yet; test the installed app with app.bundleId or app.appPath. When it lands, note that {LoopbackNotes[platform]}"
             );
         }
 
@@ -271,7 +312,7 @@ public sealed partial class MobileEngineAdapter
         {
             throw new ConfigurationException(
                 "INVALID_CONFIG",
-                $"{where} needs app.bundleId or app.appPath: a mobile() target launches an installed app, targets: [{{ engine: mobile({{ platform }}), app: {{ bundleId: 'com.example.app' }} }}]"
+                "mobile() needs app.bundleId or app.appPath: it launches an installed app, such as app: { bundleId: 'com.example.app' }"
             );
         }
 
@@ -279,20 +320,22 @@ public sealed partial class MobileEngineAdapter
         {
             throw new ConfigurationException(
                 "INVALID_CONFIG",
-                $"{where} app.bundleId names an app by bundle id, package, or display name, not a link; a test opens a deep link or web link with device.openLink"
+                "app.bundleId names an app by bundle id, package, or display name, not a link; a test opens a deep link or web link with context.openLink"
             );
         }
 
-        DeviceLinks.CheckLinkBase(app.LinkBase, $"{where} app.linkBase");
+        DeviceLinks.CheckLinkBase(app.LinkBase);
         DeviceLaunchArguments.AssertLaunchArgumentsFor(
             platform,
-            $"{where} app.launchArguments",
+            "app.launchArguments",
             LaunchArgumentRules.CheckLaunchArguments(
-                $"{where} app.launchArguments",
+                "app.launchArguments",
                 app.LaunchArguments,
                 app.LaunchArgumentValues
             )
         );
+        // The declared build path, relative and with `/`, names the same app on every machine and OS.
+        return new EngineValidateResult { AppIdentity = app.BundleId ?? TargetApps.NormalizeAppPath(app.AppPath!) };
     }
 
     /// <summary>
@@ -341,7 +384,12 @@ public sealed partial class MobileEngineAdapter
     public async Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(options);
-        ValidateApp(Options.App, options.BaseUrl, Options.TargetName, Options.Platform);
+        Validate(
+            Options.App,
+            options.BaseUrl,
+            options.BaseUrl is { } baseUrl && E2E.Internal.Urls.NamesFile(baseUrl),
+            Options.Platform
+        );
         return await StartAsync(
                 new MobileStartInfo
                 {

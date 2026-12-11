@@ -124,13 +124,17 @@ internal static partial class Format
         return clean.Replace('\t', ' ');
     }
 
-    /// <summary>vitest's duration format: whole milliseconds up to a second, two decimals above.</summary>
+    /// <summary>
+    /// vitest's duration format: whole milliseconds under a second, two decimals from a second up.
+    /// Rounds before choosing the unit, so 999.6 ms is <c>1.00s</c> and never <c>1000ms</c>.
+    /// </summary>
     public static string FormatTime(TimeSpan duration)
     {
         var ms = duration.TotalMilliseconds;
-        return ms > 1_000
-            ? (ms / 1_000).ToString("F2", CultureInfo.InvariantCulture) + "s"
-            : Math.Round(ms, MidpointRounding.AwayFromZero).ToString("F0", CultureInfo.InvariantCulture) + "ms";
+        var rounded = Math.Round(ms, MidpointRounding.AwayFromZero);
+        return rounded < 1_000
+            ? rounded.ToString("F0", CultureInfo.InvariantCulture) + "ms"
+            : (ms / 1_000).ToString("F2", CultureInfo.InvariantCulture) + "s";
     }
 
     /// <summary>Wall-clock <c>HH:MM:SS</c> for the summary's <c>Start at</c> row.</summary>

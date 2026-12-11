@@ -19,6 +19,12 @@ public partial class ControlInventory : ContentPage
     public ControlInventory()
     {
         InitializeComponent();
+        if (LaunchArgumentsReader.Read() is { } launchArguments)
+        {
+            LaunchArguments.Text = launchArguments;
+            LaunchArguments.IsVisible = true;
+        }
+
         Loaded += (_, _) => Subscribe();
         Unloaded += (_, _) => Unsubscribe();
     }

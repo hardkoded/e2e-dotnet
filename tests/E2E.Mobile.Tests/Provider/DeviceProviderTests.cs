@@ -235,7 +235,7 @@ public sealed class DeviceProviderTests
         var session = await worker.Boot("ios", 0, Harness.WorkerEnv(result));
         Assert.Equal(["devices.boot"], worker.Fake.Methods());
 
-        // The suite's device.installApp() installs the build on the leased device.
+        // The suite's context.installApp() installs the build on the leased device.
         await session.Surface.InstallAppAsync(cancellationToken: CancellationToken.None);
         var install = worker.Fake.LastArgs("apps.install");
         Assert.NotNull(install);

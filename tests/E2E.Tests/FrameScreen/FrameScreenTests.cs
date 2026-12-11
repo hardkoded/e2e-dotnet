@@ -7,7 +7,7 @@ using E2E.Engine;
 namespace E2E.Tests.FrameScreen;
 
 /// <summary>
-/// Upstream's <c>describe('frame screen')</c> of <c>packages/web/tests/unit/frame-screen.test.ts</c>: <c>browser.frameLocator</c> returns a
+/// Upstream's <c>describe('frame screen')</c> of <c>packages/web/tests/unit/frame-screen.test.ts</c>: <c>screen.frameLocator</c> returns a
 /// frame-scoped screen that keeps the web-only escape hatches, <c>locator</c> and <c>frameLocator</c>. Both compose the same <c>frame</c>
 /// expression every query in that scope compiles through.
 /// </summary>
@@ -18,7 +18,7 @@ public sealed class FrameScreenTests
     public async Task FrameLocator_nests_outermost_first()
     {
         await using var host = await HostAsync();
-        var inner = host.Browser.FrameLocator("#outer").FrameLocator("#inner");
+        var inner = host.Members.FrameLocator("#outer").FrameLocator("#inner");
 
         Assert.Equal(
             WebLocators.FrameNode("#outer", WebLocators.FrameNode("#inner", WebLocators.SelectorNode("#drag1"))),
@@ -37,11 +37,16 @@ public sealed class FrameScreenTests
     public async Task Rejects_an_empty_selector_at_every_level()
     {
         await using var host = await HostAsync();
-        var frame = host.Browser.FrameLocator("#result");
+        var frame = host.Members.FrameLocator("#result");
 
         Assert.Contains(
-            "context.frameLocator() requires a nonempty selector",
-            Assert.Throws<TestException>(() => host.Browser.FrameLocator("")).Message,
+            "screen.frameLocator() requires a nonempty selector",
+            Assert.Throws<TestException>(() => host.Members.FrameLocator("")).Message,
+            StringComparison.Ordinal
+        );
+        Assert.Contains(
+            "screen.locator() requires a nonempty selector",
+            Assert.Throws<TestException>(() => host.Members.Locator("")).Message,
             StringComparison.Ordinal
         );
         Assert.StartsWith(
@@ -60,27 +65,27 @@ public sealed class FrameScreenTests
     // rather than drop a within` pass a value the port's types cannot take (an unknown option key, a locator as the options, a second
     // argument to a frame's Locator), so the compiler refuses them.
     [Fact]
-    public async Task Scopes_browser_locator_within_another_locator_keeping_that_locators_frame()
+    public async Task Scopes_screen_locator_within_another_locator_keeping_that_locators_frame()
     {
         await using var host = await HostAsync();
-        var row = host.Browser.FrameLocator("#grid").GetByRole("row");
+        var row = host.Members.FrameLocator("#grid").GetByRole("row");
 
         Assert.Equal(
             WebLocators.SelectorNode(
                 "td.price",
                 WebLocators.FrameNode("#grid", new LocatorExpression { Kind = "role", Role = "row" })
             ),
-            host.Browser.Locator("td.price", new BrowserLocatorOptions { Within = row }).Query
+            host.Members.Locator("td.price", new BrowserLocatorOptions { Within = row }).Query
         );
         Assert.Equal(
             WebLocators.SelectorNode("td"),
-            host.Browser.Locator("td", new BrowserLocatorOptions { Within = null }).Query
+            host.Members.Locator("td", new BrowserLocatorOptions { Within = null }).Query
         );
     }
 
-    private sealed class Host(IEngineSession session, Browser browser) : IAsyncDisposable
+    private sealed class Host(IEngineSession session, WebScreenMembers members) : IAsyncDisposable
     {
-        public Browser Browser { get; } = browser;
+        public WebScreenMembers Members { get; } = members;
 
         public ValueTask DisposeAsync() => session.DisposeAsync();
     }
@@ -98,21 +103,8 @@ public sealed class FrameScreenTests
                 TimeSpan.FromSeconds(1),
                 TimeSpan.FromSeconds(1)
             );
-            var browser = new Browser(
-                E2E.Engine.EngineSession.Unwrap(session) as IBrowserSession,
-                "web",
-                null,
-                Directory.GetCurrentDirectory(),
-                TimeSpan.FromSeconds(1),
-                TimeSpan.FromSeconds(1),
-                () => CancellationToken.None,
-                () => { },
-                new SoftFailures()
-            )
-            {
-                Context = new EngineFixtureContext(screen),
-            };
-            return new Host(session, browser);
+            var members = new WebScreenMembers(WebEngine.PageMembersOf(session)!, new EngineFixtureContext(screen));
+            return new Host(session, members);
         }
         catch
         {

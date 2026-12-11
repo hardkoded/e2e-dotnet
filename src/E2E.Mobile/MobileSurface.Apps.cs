@@ -95,7 +95,7 @@ internal sealed partial class MobileSurface
             // Before any device command, so one unknown name leaves the permissions of the others unchanged (upstream's `assertPermissions`).
             foreach (var (permission, state) in given)
             {
-                AssertPermission("device.openApp({ permissions })", permission, state);
+                AssertPermission("context.openApp({ permissions })", permission, state);
             }
         }
 
@@ -180,7 +180,7 @@ internal sealed partial class MobileSurface
     }
 
     /// <summary>
-    /// One permission change for <c>device.setPermission</c>: on the pinned app, else on the app agent-device's session is on.
+    /// One permission change for <c>context.setPermission</c>: on the pinned app, else on the app agent-device's session is on.
     /// The name and state are checked before any device command (upstream's <c>assertPermission</c>), a state the enum does
     /// not define refused.
     /// </summary>
@@ -196,16 +196,16 @@ internal sealed partial class MobileSurface
         {
             throw new TestException(
                 "INVALID_ARGUMENT",
-                $"device.setPermission permission must be one of {PermissionNames()}, got type number"
+                $"context.setPermission permission must be one of {PermissionNames()}, got type number"
             );
         }
 
-        AssertPermission("device.setPermission", permission, state);
+        AssertPermission("context.setPermission", permission, state);
         await SetPermissionAsync(permission, state, PinnedApp, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
-    /// One permission change for <c>device.setPermission</c> by name and state, the string form of
+    /// One permission change for <c>context.setPermission</c> by name and state, the string form of
     /// <see cref="SetPermissionAsync(DevicePermission, PermissionState, CancellationToken)"/>. A name or state agent-device does not
     /// set is refused before any device command: a misspelled name with the name it means, a missing state as <c>undefined</c>.
     /// </summary>
@@ -221,7 +221,7 @@ internal sealed partial class MobileSurface
             // Upstream's `undefined` name: no string at all, so the type is named, as it is for a cast number.
             throw new TestException(
                 "INVALID_ARGUMENT",
-                $"device.setPermission permission must be one of {PermissionNames()}, got type undefined"
+                $"context.setPermission permission must be one of {PermissionNames()}, got type undefined"
             );
         }
 
@@ -231,7 +231,7 @@ internal sealed partial class MobileSurface
             var hint = Suggestions.DidYouMean(permission, PermissionWireNames);
             throw new TestException(
                 "INVALID_ARGUMENT",
-                $"device.setPermission has unknown key \"{permission}\""
+                $"context.setPermission has unknown key \"{permission}\""
                     + (hint.Length == 0 ? "; expected one of " + PermissionNames() : hint)
             );
         }
@@ -243,7 +243,7 @@ internal sealed partial class MobileSurface
         {
             throw new TestException(
                 "INVALID_ARGUMENT",
-                $"device.setPermission.{permission} must be one of {string.Join(", ", stateNames)}, got {(state is null ? "undefined" : $"\"{state}\"")}"
+                $"context.setPermission.{permission} must be one of {string.Join(", ", stateNames)}, got {(state is null ? "undefined" : $"\"{state}\"")}"
             );
         }
 
@@ -355,7 +355,7 @@ internal sealed partial class MobileSurface
             ? Selection.ToArgs(("app", JsonValue.Create(url.AbsoluteUri)))
             : Selection.ToArgs(("app", JsonValue.Create(target)), ("url", JsonValue.Create(url.AbsoluteUri)));
         var result = await CommandAsync(
-                "device.openLink",
+                "context.openLink",
                 (client, token) =>
                     SendInputAsync(input, () => client.CallAsync(DeviceMethods.AppsOpen, args, token), token),
                 cancellationToken
@@ -374,7 +374,7 @@ internal sealed partial class MobileSurface
     {
         var app = _appIdentity ?? PinnedApp;
         await CommandAsync(
-                "device.closeApp",
+                "context.closeApp",
                 DeviceMethods.AppsClose,
                 Selection.ToArgs(("app", app is null ? null : JsonValue.Create(app))),
                 cancellationToken
@@ -416,7 +416,7 @@ internal sealed partial class MobileSurface
         {
             throw new TestException(
                 "INVALID_ARGUMENT",
-                $"device.installApp({JsonSerializer.Serialize(appPath)}): no build at {resolved}; the path resolves against the project root"
+                $"context.installApp({JsonSerializer.Serialize(appPath)}): no build at {resolved}; the path resolves against the project root"
             );
         }
 
@@ -546,7 +546,7 @@ internal sealed partial class MobileSurface
     /// </summary>
     public Task FoldAsync(FoldPose pose, CancellationToken cancellationToken = default) =>
         ScreenCommandAsync(
-            "device.fold",
+            "context.fold",
             (client, token) =>
                 client.CallAsync(
                     DeviceMethods.CommandFold,
@@ -565,7 +565,7 @@ internal sealed partial class MobileSurface
     {
         var tag = E2E.Mobile.Locale.RequireLocale(locale);
         await ScreenCommandAsync(
-                "device.setLocale",
+                "context.setLocale",
                 (client, token) =>
                 {
                     var change = ChangeLocaleAsync(client, tag, token);
@@ -611,7 +611,7 @@ internal sealed partial class MobileSurface
     }
 
     /// <summary>
-    /// Puts back the locale the device held before the first <c>device.setLocale</c> since the last restore; <c>reset</c> when agent-device
+    /// Puts back the locale the device held before the first <c>context.setLocale</c> since the last restore; <c>reset</c> when agent-device
     /// reported none. A change still pending settles first, so it cannot land after the restore, and its locale is the one kept. Upstream's
     /// surface <c>restoreLocale</c>.
     /// </summary>
@@ -694,13 +694,13 @@ internal sealed partial class MobileSurface
         {
             return Task.FromException(
                 DeviceSupport.Unsupported(
-                    "device.clearKeychain resets an iOS simulator keychain; Android has none to reset"
+                    "context.clearKeychain resets an iOS simulator keychain; Android has none to reset"
                 )
             );
         }
 
         return CommandAsync(
-            "device.clearKeychain",
+            "context.clearKeychain",
             DeviceMethods.SettingsUpdate,
             Selection.ToArgs(("setting", JsonValue.Create("reset-keychain")), ("state", JsonValue.Create("clear"))),
             cancellationToken

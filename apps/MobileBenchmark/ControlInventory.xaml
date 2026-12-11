@@ -11,6 +11,8 @@
       <!-- What the device tells the app: the system color scheme and the window's orientation. -->
       <Label x:Name="ColorScheme" AutomationId="color-scheme" Text="scheme: light" />
       <Label x:Name="Orientation" AutomationId="orientation" Text="orientation: portrait" />
+      <!-- The named launch arguments the app's user defaults hold (iOS only); shown only when one is set. -->
+      <Label x:Name="LaunchArguments" AutomationId="launch-arguments" IsVisible="False" />
 
       <!-- The section tabs. This port has the Fields, Gestures and Device sections. -->
       <HorizontalStackLayout Spacing="8">

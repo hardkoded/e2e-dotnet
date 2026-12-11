@@ -913,22 +913,22 @@ public sealed class LifecycleTests
         )
         {
             var error = Assert.Throws<ConfigurationException>(() =>
-                MobileEngineAdapter.ValidateApp(new MobileApp { BundleId = link }, null, "ios", MobilePlatform.Ios)
+                MobileEngineAdapter.Validate(new MobileApp { BundleId = link }, null, false, MobilePlatform.Ios)
             );
             Assert.Equal("INVALID_CONFIG", error.Code);
-            Assert.Contains("device.openLink", error.Message, StringComparison.Ordinal);
+            Assert.Contains("context.openLink", error.Message, StringComparison.Ordinal);
         }
 
         var secret = Assert.Throws<ConfigurationException>(() =>
-            MobileEngineAdapter.ValidateApp(
+            MobileEngineAdapter.Validate(
                 new MobileApp { BundleId = "https://example.com/verify?token=s3cret" },
                 null,
-                "ios",
+                false,
                 MobilePlatform.Ios
             )
         );
         Assert.DoesNotContain("s3cret", secret.Message, StringComparison.Ordinal);
-        MobileEngineAdapter.ValidateApp(new MobileApp { BundleId = "Notes: Pro" }, null, "ios", MobilePlatform.Ios);
+        MobileEngineAdapter.Validate(new MobileApp { BundleId = "Notes: Pro" }, null, false, MobilePlatform.Ios);
     }
 
     [Fact]
@@ -1009,7 +1009,7 @@ public sealed class LifecycleTests
         Assert.Null(session.PinnedApp);
         var refused = await Assert.ThrowsAsync<EngineException>(() => session.RestartAsync(CancellationToken.None));
         Assert.Equal("UNSUPPORTED_CAPABILITY", refused.Code);
-        Assert.Contains("device.installApp()", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("context.installApp()", refused.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("apps.open", h.Fake.Methods());
     }
 
@@ -1131,7 +1131,7 @@ public sealed class LifecycleTests
             unnamedSession.RestartAsync(CancellationToken.None)
         );
         Assert.Equal("UNSUPPORTED_CAPABILITY", refused.Code);
-        Assert.Contains("device.installApp()", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("context.installApp()", refused.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("apps.open", unnamed.Fake.Methods());
 
         // An `app` passed in is what the build opens by, reported or not.

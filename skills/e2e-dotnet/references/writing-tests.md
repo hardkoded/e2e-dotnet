@@ -397,10 +397,11 @@ Full reference: docs/api/E2E/E2EFixture.md, docs/api/E2E/App.md.
   `LOCATOR_NOT_FOUND`. Any number is fine for `ToHaveCountAsync`, a negated matcher such as
   `.Not.ToBeInViewportAsync()` (zero matches pass),, list-form
   text matchers, `CountAsync`, `AllAsync`, and `AllTextContentsAsync`.
-- `Browser.Locator(css)` and `Browser.FrameLocator(css)` (see the browser
-  fixture) reach a control a role, label, or text query cannot name, and an
+- `screen.Locator(css)` and `screen.FrameLocator(css)`, where `screen` is
+  `((WindowScreen)Screen).Members<WebScreenMembers>()` (on every tab's screen
+  too; `Browser.Locator` is a deprecated alias), reach a control a role, label, or text query cannot name, and an
   iframe. Use a selector only when those can't find the element. A plain
-  query never enters an iframe. `Browser.Locator(css, new BrowserLocatorOptions { Within = row })`
+  query never enters an iframe. `screen.Locator(css, new BrowserLocatorOptions { Within = row })`
   runs the selector inside another locator (Playwright's `row.locator(css)`);
   a position in the selector applies to the matches of every `Within` match
   together. `FrameScreen.Locator` takes no options.
@@ -582,7 +583,7 @@ it on the serial class, or one around it).
 - One test class per feature, one behavior per test, arrange, act, assert
   ("Structure"). Name a repeated locator or value once; act on the second
   item shown in a list mutation, never the first.
-- Prefer role, label, and text names over `Browser.Locator` or
+- Prefer role, label, and text names over `screen.Locator` or
   `GetByTestId`, which is the last resort.
 - Prefer `Expect.That` with a locator when the check is exact. It needs no
   model and does not flake.

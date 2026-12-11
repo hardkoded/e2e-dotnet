@@ -18,6 +18,20 @@ public class Context
     private readonly Func<Agent> _agent;
     private readonly EngineMembers? _members;
 
+    /// <summary>
+    /// Makes the context an engine's <see cref="EngineMembersSpec.ContextFactory"/> builds, over what the harness made for the attempt. .NET-only:
+    /// upstream's engine adds its members to the core context with <c>extend</c>, which a C# object cannot take at run time.
+    /// </summary>
+    protected Context(ContextInit init)
+        : this(
+            (init ?? throw new ArgumentNullException(nameof(init))).Name,
+            init.Target,
+            init.App,
+            init.Screen,
+            init.AgentSource,
+            init.Members
+        ) { }
+
     internal Context(
         string name,
         string target,
@@ -78,6 +92,39 @@ public class Context
 
     /// <summary>The name of a test's own context, which no context <c>context.create()</c> makes may take. Upstream's <c>DEFAULT_CONTEXT</c>.</summary>
     internal const string DefaultName = "default";
+}
+
+/// <summary>
+/// What the harness made for one context, handed to an engine's <see cref="EngineMembersSpec.ContextFactory"/> to build the context a test reads. .NET-only:
+/// upstream's engine adds members to the core context with <c>extend</c>.
+/// </summary>
+public sealed class ContextInit
+{
+    internal ContextInit(string name, string target, App app, Screen screen, Func<Agent> agent, EngineMembers? members)
+    {
+        Name = name;
+        Target = target;
+        App = app;
+        Screen = screen;
+        AgentSource = agent;
+        Members = members;
+    }
+
+    /// <summary>The context's name, <c>default</c> for the test's own.</summary>
+    public string Name { get; }
+
+    /// <summary>The name of the config target the context runs on.</summary>
+    public string Target { get; }
+
+    /// <summary>The context's app.</summary>
+    public App App { get; }
+
+    /// <summary>The context's screen.</summary>
+    public Screen Screen { get; }
+
+    internal Func<Agent> AgentSource { get; }
+
+    internal EngineMembers? Members { get; }
 }
 
 /// <summary>Picks screens by what a user sees of them. Upstream's <c>ScreenMatcher</c>.</summary>
