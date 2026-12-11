@@ -408,6 +408,7 @@ public static class EngineSessionFactory
                     catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                     {
                         // Removing is best effort; the write failure is what the caller needs.
+                        System.Diagnostics.Debug.WriteLine(ex.Message);
                     }
                 }
 

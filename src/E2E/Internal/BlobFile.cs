@@ -51,6 +51,7 @@ internal static class BlobFile
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 // The write failure is what the caller needs; a file that cannot be removed is left.
+                System.Diagnostics.Debug.WriteLine(ex.Message);
             }
 
             throw;

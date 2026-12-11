@@ -45,6 +45,7 @@ public sealed partial class WebEngine
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 // A directory that cannot be removed is left; the attempt's own files are what the report names.
+                System.Diagnostics.Debug.WriteLine(ex.Message);
             }
         }
 
