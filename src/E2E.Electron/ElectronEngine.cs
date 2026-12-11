@@ -114,9 +114,15 @@ public static class ElectronEngine
 
     /// <summary>
     /// An Electron target names the app the Electron binary runs, <c>app.appPath</c> (its directory or main script), unless
-    /// <paramref name="executablePath"/> names a packaged app that knows its own. It has no URL: the app loads its own pages. Upstream's <c>validateApp</c>.
+    /// <paramref name="executablePath"/> names a packaged app that knows its own. It has no URL: the app loads its own pages. The identity
+    /// is the declared <c>appPath</c>, relative and with <c>/</c> separators; a packaged app gets none, so declare <c>app.identity</c> to tell
+    /// two packaged apps of one target apart. Upstream's <c>validate</c>.
     /// </summary>
-    public static void ValidateApp(EngineAppDeclaration app, EngineAppCheckInfo info, string? executablePath)
+    public static EngineValidateResult? ValidateApp(
+        EngineAppDeclaration app,
+        EngineAppCheckInfo info,
+        string? executablePath
+    )
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(info);
@@ -161,6 +167,14 @@ public static class ElectronEngine
             throw new ConfigurationException("INVALID_CONFIG", $"{where} app.launchArguments {owned}");
         }
 
+        if (app.AppPath is not null && string.IsNullOrWhiteSpace(app.AppPath))
+        {
+            throw new ConfigurationException(
+                "INVALID_CONFIG",
+                $"{where} app.appPath must be a path, the app's directory or main script"
+            );
+        }
+
         if (app.AppPath is null && executablePath is null)
         {
             throw new ConfigurationException(
@@ -168,5 +182,11 @@ public static class ElectronEngine
                 $"{where} needs app.appPath, the Electron app's directory or main script, such as app: {{ appPath: '.' }}; or name a packaged app with electron({{ executablePath }})"
             );
         }
+
+        // The declared path, relative and with `/`, names the same app on every machine and OS. A packaged app's executablePath is this
+        // machine's install location, so it names none.
+        return app.AppPath is null
+            ? null
+            : new EngineValidateResult { AppIdentity = TargetApps.NormalizeAppPath(app.AppPath) };
     }
 }

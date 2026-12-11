@@ -98,23 +98,65 @@ public sealed class ManifestTests
     public void Requires_a_bundle_id_or_a_build_on_the_target_and_refuses_a_URL_for_now()
     {
         const string target = "ios";
-        MobileEngineAdapter.ValidateApp(
-            new MobileApp { BundleId = "com.example.app" },
-            null,
-            target,
-            MobilePlatform.Ios
+        Assert.Equal(
+            "com.example.app",
+            MobileEngineAdapter
+                .ValidateApp(new MobileApp { BundleId = "com.example.app" }, null, target, MobilePlatform.Ios)
+                ?.AppIdentity
         );
-        MobileEngineAdapter.ValidateApp(
-            new MobileApp { AppPath = "./build/App.app" },
-            null,
-            target,
-            MobilePlatform.Ios
+        Assert.Equal(
+            "build/App.app",
+            MobileEngineAdapter
+                .ValidateApp(new MobileApp { AppPath = "./build/App.app" }, null, target, MobilePlatform.Ios)
+                ?.AppIdentity
+        );
+        // `/`-separated on every OS, so the cache key and saved sessions travel between machines.
+        var sep = Path.DirectorySeparatorChar;
+        Assert.Equal(
+            "build/App.app",
+            MobileEngineAdapter
+                .ValidateApp(
+                    new MobileApp { AppPath = $"build{sep}ios{sep}..{sep}App.app" },
+                    null,
+                    target,
+                    MobilePlatform.Ios
+                )
+                ?.AppIdentity
+        );
+        Assert.Equal(
+            "com.example.app",
+            MobileEngineAdapter
+                .ValidateApp(
+                    new MobileApp { BundleId = "com.example.app", AppPath = "./build/App.app" },
+                    null,
+                    target,
+                    MobilePlatform.Ios
+                )
+                ?.AppIdentity
         );
         var missing = Assert.Throws<ConfigurationException>(() =>
             MobileEngineAdapter.ValidateApp(new MobileApp(), null, target, MobilePlatform.Ios)
         );
         Assert.Equal("INVALID_CONFIG", missing.Code);
         Assert.Contains("target \"ios\" needs app.bundleId or app.appPath", missing.Message, StringComparison.Ordinal);
+        Assert.Contains(
+            "app.bundleId must be a non-empty string",
+            Assert
+                .Throws<ConfigurationException>(() =>
+                    MobileEngineAdapter.ValidateApp(new MobileApp { BundleId = "  " }, null, target, MobilePlatform.Ios)
+                )
+                .Message,
+            StringComparison.Ordinal
+        );
+        Assert.Contains(
+            "app.appPath must be a non-empty string",
+            Assert
+                .Throws<ConfigurationException>(() =>
+                    MobileEngineAdapter.ValidateApp(new MobileApp { AppPath = "" }, null, target, MobilePlatform.Ios)
+                )
+                .Message,
+            StringComparison.Ordinal
+        );
 
         var url = Assert.Throws<ConfigurationException>(() =>
             MobileEngineAdapter.ValidateApp(

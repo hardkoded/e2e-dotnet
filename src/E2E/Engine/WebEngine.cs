@@ -473,7 +473,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
     /// grants, and only grants. A provider or a CDP attach speaks CDP, so it takes Chromium's names. Upstream's <c>validateApp</c> in
     /// <c>web/src/engine.ts</c>.
     /// </summary>
-    void IEngine.ValidateApp(EngineAppDeclaration app, EngineAppCheckInfo info)
+    EngineValidateResult? IEngine.ValidateApp(EngineAppDeclaration app, EngineAppCheckInfo info)
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(info);
@@ -533,6 +533,9 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         {
             WebPermissions.ValidatePermissions(targetName, PermissionBrowser(_options.Connect), permissions);
         }
+
+        // A web target's URL is its identity; the validate names no pinned app.
+        return null;
     }
 
     /// <summary>The web engine grants <c>app.permissions: 'all'</c>: each permission its browser takes (<see cref="WebPermissions.GrantedPermissions"/>).</summary>

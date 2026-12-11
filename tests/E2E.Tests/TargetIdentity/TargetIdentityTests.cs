@@ -15,7 +15,10 @@ public sealed class TargetIdentityTests
 {
     private static readonly string Root = Path.Combine(Path.GetTempPath(), "e2e-target-identity");
 
-    /// <summary>An engine standing in for web() or mobile(): only its name, version, and platform reach the identity.</summary>
+    /// <summary>
+    /// An engine standing in for web() or mobile(): its name, version, and platform reach the identity, and the app its validate pins,
+    /// which for a device is the bundle id, else the build path, as mobile()'s is.
+    /// </summary>
     private static EngineHandle IdentityEngine(string name, string platform) =>
         EngineManifest.DefineEngine(
             new EngineSpec
@@ -24,6 +27,11 @@ public sealed class TargetIdentityTests
                 Version = "1.2.3",
                 SpiVersion = EngineManifest.SpiVersion,
                 Platform = platform,
+                ValidateApp = (app, _) =>
+                {
+                    var pinned = app.BundleId ?? app.AppPath;
+                    return pinned is null ? null : new EngineValidateResult { AppIdentity = pinned };
+                },
             }
         );
 
@@ -95,14 +103,11 @@ public sealed class TargetIdentityTests
         var target = E2EConfig
             .Parse($$"""{ "targets": [{ "name": "{{name}}", "platform": "{{platform}}", "app": {{app}} }] }""", Root)
             .Target;
-        var resolved = TargetApps.ResolveTargetApp(target.Name, target.App, Root, port: 45678);
+        var engine = IdentityEngine(engineName, platform);
+        var pinned = TargetApps.CheckTargetApp(target, engine);
+        var resolved = TargetApps.ResolveTargetApp(target.Name, target.App, Root, port: 45678, pinned);
 
-        var identity = Sessions.TargetIdentity(
-            target.Name,
-            target.Platform,
-            IdentityEngine(engineName, platform),
-            resolved
-        );
+        var identity = Sessions.TargetIdentity(target.Name, target.Platform, engine, resolved);
 
         Assert.Equal(new SessionIdentity(name, engineName, "1.2.3", 1, platform, appIdentity), identity);
     }

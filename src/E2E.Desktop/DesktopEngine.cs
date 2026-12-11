@@ -193,7 +193,7 @@ public static partial class DesktopEngine
     /// <c>.app</c> bundle or <c>.exe</c>. Either extension passes here, since a config loads on any OS; <c>init</c> refuses the other OS's.
     /// Upstream's <c>validateApp</c>.
     /// </summary>
-    public static void ValidateApp(EngineAppDeclaration app, EngineAppCheckInfo info)
+    public static EngineValidateResult? ValidateApp(EngineAppDeclaration app, EngineAppCheckInfo info)
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(info);
@@ -214,6 +214,11 @@ public static partial class DesktopEngine
             );
         }
 
+        if (app.BundleId is not null && app.BundleId.Length == 0)
+        {
+            throw new ConfigurationException("INVALID_CONFIG", $"{where} app.bundleId must be a non-empty string");
+        }
+
         if (app.AppPath is not null && !AppPathKind().IsMatch(app.AppPath))
         {
             throw new ConfigurationException(
@@ -229,6 +234,18 @@ public static partial class DesktopEngine
                 $"{where} declares app.permissions, which a desktop() target cannot set"
             );
         }
+
+        if (app.BundleId is not null)
+        {
+            return new EngineValidateResult { AppIdentity = app.BundleId };
+        }
+
+        // The declared build path, relative and with `/`, names the same app on every machine and OS: `./build/App.app/` is `build/App.app`.
+        var identity = TargetApps.NormalizeAppPath(app.AppPath!);
+        return new EngineValidateResult
+        {
+            AppIdentity = identity.Length > 1 && identity[^1] == '/' ? identity[..^1] : identity,
+        };
     }
 
     /// <summary>

@@ -571,7 +571,11 @@ public sealed class DefineEngineTests
         var bound = new List<string>();
         var spec = Toy() with
         {
-            ValidateApp = (_, _) => bound.Add("validateApp"),
+            ValidateApp = (_, _) =>
+            {
+                bound.Add("validateApp");
+                return null;
+            },
             Prepare = _ =>
             {
                 bound.Add("prepare");

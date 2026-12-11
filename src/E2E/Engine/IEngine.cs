@@ -466,9 +466,11 @@ public interface IEngine
     /// <summary>
     /// Checks the app a target declares against what this engine can drive, at config load, synchronously: throw <c>INVALID_CONFIG</c>
     /// naming <see cref="EngineAppCheckInfo.TargetName"/> for a field the platform needs and the target left out (a URL, a bundle id) or one
-    /// it cannot drive. The harness has already checked every field's shape. Upstream's optional <c>validateApp</c>; the default checks nothing.
+    /// it cannot drive. The harness has already checked every field's shape. May return the stable, non-secret identity of the app this
+    /// engine pins (a bundle id, a resolved build path), which binds saved sessions when the app has no URL and names the pinned app a
+    /// session launches; null returns none, as upstream's <c>void</c>. Upstream's optional <c>validate</c>; the default checks nothing.
     /// </summary>
-    void ValidateApp(EngineAppDeclaration app, EngineAppCheckInfo info) { }
+    EngineValidateResult? ValidateApp(EngineAppDeclaration app, EngineAppCheckInfo info) => null;
 
     /// <summary>
     /// The engine grants <c>app.permissions: 'all'</c>, which reaches it as <see cref="EngineStartOptions.AllPermissions"/>. Without it the harness
@@ -1183,6 +1185,16 @@ public sealed record EngineAppDeclaration : EngineAppInfo
     /// at <c>validate</c>.
     /// </summary>
     public EngineBasicAuth? BasicAuth { get; init; }
+}
+
+/// <summary>What <see cref="IEngine.ValidateApp"/> may return (upstream's <c>EngineValidateResult</c>): returning null is upstream's <c>void</c>.</summary>
+public sealed record EngineValidateResult
+{
+    /// <summary>
+    /// Stable, non-secret identity of the app (a bundle id, a resolved build path) that binds saved sessions when the app has no
+    /// <c>url</c>, and names the pinned app a session launches. The harness refuses an empty one at config load.
+    /// </summary>
+    public string? AppIdentity { get; init; }
 }
 
 /// <summary>Handed to <see cref="IEngine.ValidateApp"/> beside the declaration (upstream's <c>EngineAppCheckInfo</c>).</summary>

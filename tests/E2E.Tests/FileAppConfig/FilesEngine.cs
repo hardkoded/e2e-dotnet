@@ -31,7 +31,13 @@ internal sealed class FilesEngine(
                             new ViewportSize { Width = 0, Height = 0 }
                         )
                     ),
-                ValidateApp = validateApp is null ? null : (app, info) => validateApp(app, info),
+                ValidateApp = validateApp is null
+                    ? null
+                    : (app, info) =>
+                    {
+                        validateApp(app, info);
+                        return null;
+                    },
             }
         );
 }

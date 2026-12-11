@@ -86,10 +86,10 @@ public sealed class DesktopTests : SurfaceTestBase
     }
 
     [Fact]
-    public void Refuses_an_app_it_cannot_launch()
+    public void Refuses_an_app_it_cannot_launch_and_names_the_app_it_binds_saved_sessions_to()
     {
         var engine = DesktopEngine.Create();
-        Action Check(EngineAppDeclaration app) =>
+        Func<EngineValidateResult?> Check(EngineAppDeclaration app) =>
             () => engine.ValidateApp!(app, new EngineAppCheckInfo { TargetName = "mac" });
         Assert.Equal(
             "INVALID_CONFIG",
@@ -115,14 +115,42 @@ public sealed class DesktopTests : SurfaceTestBase
                 )
                 .Code
         );
-        Check(new EngineAppDeclaration { BundleId = "com.example.app" })();
+        Assert.Equal(
+            "com.example.app",
+            Check(new EngineAppDeclaration { BundleId = "com.example.app" })()?.AppIdentity
+        );
+        Assert.Contains(
+            "app.bundleId must be a non-empty string",
+            Assert.Throws<ConfigurationException>(Check(new EngineAppDeclaration { BundleId = "" })).Message,
+            StringComparison.Ordinal
+        );
         Assert.Equal(
             "INVALID_CONFIG",
             Assert.Throws<ConfigurationException>(Check(new EngineAppDeclaration { AppPath = "build/App.zip" })).Code
         );
-        Check(new EngineAppDeclaration { AppPath = "build/App.app" })();
+        Assert.Equal("build/App.app", Check(new EngineAppDeclaration { AppPath = "build/App.app" })()?.AppIdentity);
         // A config loads on any OS, so a Windows build passes here too; start refuses the other OS's.
-        Check(new EngineAppDeclaration { AppPath = "build/App.exe" })();
+        Assert.Equal("build/App.exe", Check(new EngineAppDeclaration { AppPath = "build/App.exe" })()?.AppIdentity);
+        // One build by one identity, however its relative path is spelled; a bundle id names the app before any path does.
+        foreach (
+            var spelled in new[]
+            {
+                "build/App.app",
+                "./build/App.app",
+                "build/App.app/",
+                "build//App.app",
+                "./build/./App.app/",
+            }
+        )
+        {
+            Assert.Equal("build/App.app", Check(new EngineAppDeclaration { AppPath = spelled })()?.AppIdentity);
+        }
+
+        Assert.Equal("build/App.exe", Check(new EngineAppDeclaration { AppPath = @".\build\App.exe" })()?.AppIdentity);
+        Assert.Equal(
+            "com.example.app",
+            Check(new EngineAppDeclaration { BundleId = "com.example.app", AppPath = "./build/App.app" })()?.AppIdentity
+        );
     }
 
     [Theory]

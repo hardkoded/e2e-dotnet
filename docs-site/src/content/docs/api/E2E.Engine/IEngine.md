@@ -334,13 +334,15 @@ Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken ca
 
 
 ```csharp
-void ValidateApp(EngineAppDeclaration app, EngineAppCheckInfo info)
+EngineValidateResult? ValidateApp(EngineAppDeclaration app, EngineAppCheckInfo info)
 ```
 
 
 Checks the app a target declares against what this engine can drive, at config load, synchronously: throw `INVALID_CONFIG`
 naming [TargetName](/api/E2E.Engine/EngineAppCheckInfo/#E2E_Engine_EngineAppCheckInfo_TargetName) for a field the platform needs and the target left out (a URL, a bundle id) or one
-it cannot drive. The harness has already checked every field's shape. Upstream's optional `validateApp`; the default checks nothing.
+it cannot drive. The harness has already checked every field's shape. May return the stable, non-secret identity of the app this
+engine pins (a bundle id, a resolved build path), which binds saved sessions when the app has no URL and names the pinned app a
+session launches; null returns none, as upstream's `void`. Upstream's optional `validate`; the default checks nothing.
 
 **Parameters**
 
@@ -348,3 +350,5 @@ it cannot drive. The harness has already checked every field's shape. Upstream's
 | --- | --- | --- |
 | `app` | [EngineAppDeclaration](/api/E2E.Engine/EngineAppDeclaration/) |  |
 | `info` | [EngineAppCheckInfo](/api/E2E.Engine/EngineAppCheckInfo/) |  |
+
+**Returns:** [EngineValidateResult?](/api/E2E.Engine/EngineValidateResult/)

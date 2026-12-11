@@ -203,7 +203,7 @@ For platform operations the action set lacks, ship tools the way `MobileTools` a
 
 ## Check the target's app
 
-`ValidateApp` runs once per target at config load, before any session starts. Refuse a field the platform needs and the target left out, or one it cannot drive, with `INVALID_CONFIG` naming `EngineAppCheckInfo.TargetName`. See [ValidateApp](/reference/engine/#validateapp).
+`ValidateApp` runs at config load, before any session starts (and again where a session's identity is settled). Refuse a field the platform needs and the target left out, or one it cannot drive, with `INVALID_CONFIG` naming `EngineAppCheckInfo.TargetName`. Return an `EngineValidateResult` with `AppIdentity` to name the app this engine pins (a bundle id, a resolved build path, with `/` separators on every OS): it binds saved sessions when the app has no URL, ahead of nothing but the declared `app.identity` and the URL, and an empty one is refused. See [ValidateApp](/reference/engine/#validateapp).
 
 ## Verify it
 

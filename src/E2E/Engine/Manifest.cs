@@ -229,8 +229,8 @@ public sealed record EngineSpec
     /// <summary>The secrets the engine's options hold, as handles; each name is kept once.</summary>
     public IReadOnlyList<Secret>? Secrets { get; init; }
 
-    /// <summary>Checks the app a target declares against what the engine can drive, at config load.</summary>
-    public Action<EngineAppDeclaration, EngineAppCheckInfo>? ValidateApp { get; init; }
+    /// <summary>Checks the app a target declares against what the engine can drive, at config load, and may name the pinned app's identity.</summary>
+    public Func<EngineAppDeclaration, EngineAppCheckInfo, EngineValidateResult?>? ValidateApp { get; init; }
 
     /// <summary>Prepares the engine for a run. Returns what prepare learned that the run must honour, or null when it bound nothing.</summary>
     public Func<EnginePrepareInfo, Task<EnginePrepareResult?>>? Prepare { get; init; }
@@ -368,7 +368,7 @@ public sealed class EngineHandle
 
     public IReadOnlyDictionary<string, Delegate>? Fixtures => Spec.Fixtures;
 
-    public Action<EngineAppDeclaration, EngineAppCheckInfo>? ValidateApp => Spec.ValidateApp;
+    public Func<EngineAppDeclaration, EngineAppCheckInfo, EngineValidateResult?>? ValidateApp => Spec.ValidateApp;
 
     public Func<EnginePrepareInfo, Task<EnginePrepareResult?>>? Prepare => Spec.Prepare;
 

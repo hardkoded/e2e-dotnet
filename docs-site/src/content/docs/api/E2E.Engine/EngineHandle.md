@@ -518,11 +518,11 @@ Whether the tap actions take modifier keys; null when the spec does not declare 
 
 
 ```csharp
-public Action<EngineAppDeclaration, EngineAppCheckInfo>? ValidateApp { get; }
+public Func<EngineAppDeclaration, EngineAppCheckInfo, EngineValidateResult?>? ValidateApp { get; }
 ```
 
 
-**Value:** [Action&lt;EngineAppDeclaration, EngineAppCheckInfo&gt;](https://learn.microsoft.com/dotnet/api/system.action-2)
+**Value:** [Func&lt;EngineAppDeclaration, EngineAppCheckInfo, EngineValidateResult?&gt;](https://learn.microsoft.com/dotnet/api/system.func-3)
 
 <a id="E2E_Engine_EngineHandle_Version_"></a>
 <a id="E2E_Engine_EngineHandle_Version"></a>

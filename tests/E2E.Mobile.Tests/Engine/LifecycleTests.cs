@@ -942,7 +942,12 @@ public sealed class LifecycleTests
             )
         );
         Assert.DoesNotContain("s3cret", secret.Message, StringComparison.Ordinal);
-        MobileEngineAdapter.ValidateApp(new MobileApp { BundleId = "Notes: Pro" }, null, "ios", MobilePlatform.Ios);
+        Assert.Equal(
+            "Notes: Pro",
+            MobileEngineAdapter
+                .ValidateApp(new MobileApp { BundleId = "Notes: Pro" }, null, "ios", MobilePlatform.Ios)
+                ?.AppIdentity
+        );
     }
 
     [Fact]

@@ -125,11 +125,11 @@ public sealed class WinAppEngineAdapter : IEngine
     /// A Windows target launches an executable or attaches to a running app: one of the build path and the app name is required.
     /// A URL is a website, which a desktop app engine cannot open.
     /// </summary>
-    void IEngine.ValidateApp(EngineAppDeclaration app, EngineAppCheckInfo info)
+    EngineValidateResult? IEngine.ValidateApp(EngineAppDeclaration app, EngineAppCheckInfo info)
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(info);
-        ValidateApp(
+        return ValidateApp(
             new WinAppApp
             {
                 BundleId = app.BundleId,
@@ -141,8 +141,8 @@ public sealed class WinAppEngineAdapter : IEngine
         );
     }
 
-    /// <summary>The desktop-app checks of <see cref="IEngine.ValidateApp"/>, over the target's app and URL.</summary>
-    internal static void ValidateApp(WinAppApp app, string? url, string targetName)
+    /// <summary>The desktop-app checks of <see cref="IEngine.ValidateApp"/>, over the target's app and URL: the bundle id, else the build path with <c>/</c> separators and no trailing <c>/</c>, as upstream's desktop validate names a Windows build.</summary>
+    internal static EngineValidateResult? ValidateApp(WinAppApp app, string? url, string targetName)
     {
         ArgumentNullException.ThrowIfNull(app);
         var where = $"target \"{targetName}\"";
@@ -161,6 +161,27 @@ public sealed class WinAppEngineAdapter : IEngine
                 $"{where} needs app.appPath or app.bundleId: a windows target launches an executable, targets: [{{ \"platform\": \"windows\", \"app\": {{ \"appPath\": \"bin/MyApp.exe\" }} }}]"
             );
         }
+
+        if (app.BundleId is not null && app.BundleId.Length == 0)
+        {
+            throw new ConfigurationException("INVALID_CONFIG", $"{where} app.bundleId must be a non-empty string");
+        }
+
+        if (app.AppPath is not null && app.AppPath.Length == 0)
+        {
+            throw new ConfigurationException("INVALID_CONFIG", $"{where} app.appPath must be a non-empty string");
+        }
+
+        if (app.BundleId is not null)
+        {
+            return new EngineValidateResult { AppIdentity = app.BundleId };
+        }
+
+        var identity = TargetApps.NormalizeAppPath(app.AppPath!);
+        return new EngineValidateResult
+        {
+            AppIdentity = identity.Length > 1 && identity[^1] == '/' ? identity[..^1] : identity,
+        };
     }
 
     /// <summary>Starts one attempt: a session over a fresh driver. The app is launched by <c>app.open()</c>, as on a device.</summary>

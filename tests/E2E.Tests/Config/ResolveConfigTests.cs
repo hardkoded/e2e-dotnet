@@ -1377,7 +1377,7 @@ public sealed class ResolveConfigTests
     }
 
     [Fact]
-    public void Keys_identity_on_the_declared_identity_else_the_URL_origin_and_path_else_the_bundle_id_or_build_else_nothing()
+    public void Keys_identity_on_the_declared_identity_else_the_URL_origin_and_path_else_the_validates_identity_else_nothing()
     {
         Assert.Equal(
             "checkout-app",
@@ -1385,11 +1385,32 @@ public sealed class ResolveConfigTests
         );
         Assert.Equal("https://app.test/shop/", Resolved("""{ "url": "https://app.test/shop/" }""").Identity);
         Assert.Equal("com.example.app", Resolved("""{ "identity": "com.example.app" }""").Identity);
+        // Resolved without an engine's validate there is no pinned identity to fall back to, however the app is named.
+        Assert.Null(ResolvedOn("ios", """{ "bundleId": "dev.shop.app", "appPath": "./build/Shop.app" }""").Identity);
+        Assert.Null(ResolvedOn("android", """{ "appPath": "./build/shop.apk" }""").Identity);
+        // The identity the validate returned is what a pinned app keys on, after the declared identity and the URL.
         Assert.Equal(
             "dev.shop.app",
-            ResolvedOn("ios", """{ "bundleId": "dev.shop.app", "appPath": "./build/Shop.app" }""").Identity
+            TargetApps
+                .ResolveTargetApp(
+                    "ios",
+                    AppOn("ios", """{ "bundleId": "dev.shop.app", "appPath": "./build/Shop.app" }""").Target.App,
+                    Root,
+                    appIdentity: "dev.shop.app"
+                )
+                .Identity
         );
-        Assert.Equal("./build/shop.apk", ResolvedOn("android", """{ "appPath": "./build/shop.apk" }""").Identity);
+        Assert.Equal(
+            "build/shop.apk",
+            TargetApps
+                .ResolveTargetApp(
+                    "android",
+                    AppOn("android", """{ "appPath": "./build/shop.apk" }""").Target.App,
+                    Root,
+                    appIdentity: "build/shop.apk"
+                )
+                .Identity
+        );
         Assert.Null(Resolved("{}").Identity);
         var error = Assert.Throws<ConfigurationException>(() =>
             App("""{ "url": "https://app.test", "identity": "  " }""")
@@ -1658,7 +1679,11 @@ public sealed class ResolveConfigTests
                                 new E2E.Reports.ViewportSize { Width = 0, Height = 0 }
                             )
                         ),
-                    ValidateApp = (app, info) => Declared.Add(app),
+                    ValidateApp = (app, info) =>
+                    {
+                        Declared.Add(app);
+                        return null;
+                    },
                 }
             );
     }

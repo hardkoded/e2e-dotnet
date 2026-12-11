@@ -223,15 +223,19 @@ public sealed partial class MobileEngineAdapter
     /// (a website in the device's browser) is not supported yet, and a link as the bundle id is a mistake: a test opens
     /// one with <c>device.openLink</c>.
     /// </summary>
-    void IEngine.ValidateApp(EngineAppDeclaration app, EngineAppCheckInfo info) =>
+    EngineValidateResult? IEngine.ValidateApp(EngineAppDeclaration app, EngineAppCheckInfo info) =>
         ValidateApp(app, info, Options.Platform);
 
-    /// <summary>The device-app checks of <see cref="IEngine.ValidateApp"/>, over the declaration the harness checked and this platform: the handle's <c>validateApp</c> hook.</summary>
-    internal static void ValidateApp(EngineAppDeclaration app, EngineAppCheckInfo info, MobilePlatform platform)
+    /// <summary>The device-app checks of <see cref="IEngine.ValidateApp"/>, over the declaration the harness checked and this platform: the handle's <c>validate</c> hook.</summary>
+    internal static EngineValidateResult? ValidateApp(
+        EngineAppDeclaration app,
+        EngineAppCheckInfo info,
+        MobilePlatform platform
+    )
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(info);
-        ValidateApp(
+        return ValidateApp(
             new MobileApp
             {
                 BundleId = app.BundleId,
@@ -253,8 +257,13 @@ public sealed partial class MobileEngineAdapter
     /// <summary>The device engine grants <c>app.permissions: 'all'</c> as one agent-device <c>all</c> grant.</summary>
     public bool GrantsAllPermissions => true;
 
-    /// <summary>The device-app checks of <see cref="IEngine.ValidateApp"/>, over the target's app and URL.</summary>
-    internal static void ValidateApp(MobileApp app, string? url, string targetName, MobilePlatform platform)
+    /// <summary>The device-app checks of <see cref="IEngine.ValidateApp"/>, over the target's app and URL: the bundle id, else the build path with <c>/</c> separators on every OS, is the identity a saved session binds to.</summary>
+    internal static EngineValidateResult? ValidateApp(
+        MobileApp app,
+        string? url,
+        string targetName,
+        MobilePlatform platform
+    )
     {
         ArgumentNullException.ThrowIfNull(app);
         var where = $"target \"{targetName}\"";
@@ -274,6 +283,16 @@ public sealed partial class MobileEngineAdapter
             );
         }
 
+        if (app.BundleId is not null && string.IsNullOrWhiteSpace(app.BundleId))
+        {
+            throw new ConfigurationException("INVALID_CONFIG", $"{where} app.bundleId must be a non-empty string");
+        }
+
+        if (app.AppPath is not null && string.IsNullOrWhiteSpace(app.AppPath))
+        {
+            throw new ConfigurationException("INVALID_CONFIG", $"{where} app.appPath must be a non-empty string");
+        }
+
         if (app.BundleId is not null && DeviceLinks.IsLink(app.BundleId))
         {
             throw new ConfigurationException(
@@ -291,6 +310,9 @@ public sealed partial class MobileEngineAdapter
                 app.LaunchArgumentValues
             )
         );
+
+        // The declared build path, relative and with `/`, names the same app on every machine and OS.
+        return new EngineValidateResult { AppIdentity = app.BundleId ?? TargetApps.NormalizeAppPath(app.AppPath!) };
     }
 
     /// <summary>

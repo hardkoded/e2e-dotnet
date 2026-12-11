@@ -403,7 +403,11 @@ public abstract class E2EFixture
                 Identity = declared.App.Identity,
                 Environment = declared.App.Environment,
             };
-        var resolvedApp = TargetApps.ResolveTargetApp(TargetName, declaredApp, ProjectRoot);
+        // The engine's own checks over the declared app, for the identity sessions key on: the checks beyond its own ran at config load.
+        var appIdentity = handle is null
+            ? TargetApps.ValidateApp(declared.Name, engine!, declared.App)
+            : TargetApps.ValidateApp(declared.Name, handle, declared.App);
+        var resolvedApp = TargetApps.ResolveTargetApp(TargetName, declaredApp, ProjectRoot, appIdentity: appIdentity);
         var sessionIdentity = handle is null
             ? Sessions.TargetIdentity(TargetName, declared.Platform, engine!, resolvedApp)
             : Sessions.TargetIdentity(TargetName, declared.Platform, handle, resolvedApp);

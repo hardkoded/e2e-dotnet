@@ -25,6 +25,29 @@ public sealed class AppBasicAuthInValidateTests
             App = new AppConfig { Url = "https://app.example.com", BasicAuth = new EngineBasicAuth("ada", Password) },
         };
 
+    /// <summary>.NET-only: upstream's core <c>validateApp</c> refusal, with no upstream <c>it</c> of its own.</summary>
+    [Fact]
+    public void Refuses_an_empty_appIdentity_returned_from_validate()
+    {
+        var engine = EngineManifest.DefineEngine(
+            new EngineSpec
+            {
+                Name = "empty-identity",
+                Version = "1.0.0",
+                SpiVersion = EngineManifest.SpiVersion,
+                Platform = "fake",
+                ValidateApp = (_, _) => new EngineValidateResult { AppIdentity = "" },
+            }
+        );
+        var error = Assert.Throws<ConfigurationException>(() => TargetApps.CheckTargetApp(Target(), engine));
+        Assert.Equal("INVALID_CONFIG", error.Code);
+        Assert.Contains(
+            "engine \"empty-identity\" validate returned an appIdentity that is not a non-empty string",
+            error.Message,
+            StringComparison.Ordinal
+        );
+    }
+
     [Fact]
     public void Hands_validate_a_placeholder_password_and_keeps_the_real_one_on_the_resolved_declaration()
     {
@@ -36,7 +59,11 @@ public sealed class AppBasicAuthInValidateTests
                 Version = "1.0.0",
                 SpiVersion = EngineManifest.SpiVersion,
                 Platform = "fake",
-                ValidateApp = (app, _) => seen.Add(app),
+                ValidateApp = (app, _) =>
+                {
+                    seen.Add(app);
+                    return null;
+                },
             }
         );
         var target = Target();

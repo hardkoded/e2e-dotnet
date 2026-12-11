@@ -22,7 +22,11 @@ public sealed class AppBasicAuthTests
                 Version = "1.0.0",
                 SpiVersion = EngineManifest.SpiVersion,
                 Platform = "fake",
-                ValidateApp = (app, _) => seen.Add(app),
+                ValidateApp = (app, _) =>
+                {
+                    seen.Add(app);
+                    return null;
+                },
             }
         );
 
