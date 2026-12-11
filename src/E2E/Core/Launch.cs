@@ -76,11 +76,18 @@ public sealed record LaunchOptions
     /// <summary>The directory upload paths and relative files resolve against, <see cref="ArtifactsDir"/> included; default the current directory.</summary>
     public string? Cwd { get; init; }
 
-    /// <summary>The environment the engine reads; default the process environment.</summary>
+    /// <summary>The environment the config and its secrets resolve against; default the process environment. An engine reads the process environment itself.</summary>
     public IReadOnlyDictionary<string, string?>? Env { get; init; }
 
-    /// <summary>Progress outside operations: provisioning, downloads, device leases. Must not throw.</summary>
-    public Action<string>? OnNotice { get; init; }
+    /// <summary>
+    /// What happened outside operations, on the host or any session of it:
+    /// <list type="bullet">
+    /// <item><description><see cref="SessionEvent.Notice"/>: progress such as provisioning, downloads, device leases.</description></item>
+    /// <item><description><see cref="SessionEvent.Console"/>, <see cref="SessionEvent.PageError"/>, <see cref="SessionEvent.Network"/>, <see cref="SessionEvent.System"/>, <see cref="SessionEvent.Navigation"/>: what the app did on its own.</description></item>
+    /// </list>
+    /// Every event arrives with the host's secrets redacted, the <c>App.BasicAuth</c> password among them. What the listener throws is ignored. Upstream's <c>onEvent</c>, which replaces <c>onNotice</c>.
+    /// </summary>
+    public Action<SessionEvent>? OnEvent { get; init; }
 }
 
 /// <summary>What <see cref="Host.NewSessionAsync"/> is given. Upstream's <c>NewSessionOptions</c> (<c>core/launch.ts</c>).</summary>
@@ -272,6 +279,7 @@ public sealed class Host : IAsyncDisposable
         Session
     > _newSession;
     private readonly Action _withdrawSecrets;
+    private readonly Action<SessionEvent>? _onEvent;
 
     /// <summary>Whether the test that launched the host has taken charge of its end: it then withdraws the host's secrets at its own end, not at the host's.</summary>
     private bool _owned;
@@ -293,9 +301,11 @@ public sealed class Host : IAsyncDisposable
         bool headed,
         Action withdrawSecrets,
         string hostId,
-        Func<StandaloneAttempt, StateIdentity, SessionInternals, Action, ISessionGuest, Session>? newSession = null
+        Func<StandaloneAttempt, StateIdentity, SessionInternals, Action, ISessionGuest, Session>? newSession = null,
+        Action<SessionEvent>? onEvent = null
     )
     {
+        _onEvent = onEvent;
         _hostId = hostId;
         _withdrawSecrets = withdrawSecrets;
         _newSession = newSession
@@ -485,7 +495,6 @@ public sealed class Host : IAsyncDisposable
         }
         finally
         {
-            Launch.Unclaim(_engine);
             // The host's values are shared with the sessions beside it for as long as it is open. A test that launched the host keeps them
             // shared until the test ends: it may close the host early and go on reading screens that show them.
             if (!_owned)
@@ -538,6 +547,7 @@ public sealed class Host : IAsyncDisposable
             AssertionTimeout = _timeout ?? E2EDefaults.AssertionTimeout,
             Headed = _headed,
             HostId = _hostId,
+            OnEvent = _onEvent,
             // Named after the token, never the target, whose name is the platform an engine reports, and a platform can be a secret's value.
             ArtifactSegments = attemptId =>
                 ["core", .. ArtifactPaths.AttemptSegments(null, $"host-{_hostId}-{attemptId}", 0)],
@@ -620,13 +630,9 @@ public static class Launch
     /// <summary>The finished steps a session keeps, what its agent reads as the steps before its own; a bot's session runs for days. Upstream's <c>RETAINED_STEPS</c>.</summary>
     internal const int RetainedSteps = 500;
 
-    private static readonly Lock Gate = new();
-
-    private static readonly HashSet<IEngine> Owners = new(ReferenceEqualityComparer.Instance);
-
     /// <summary>
     /// Launches <paramref name="engine"/>: prepares it (a first-run browser download, a device lease), initializes one worker, and returns the host that
-    /// opens sessions on it. Each launch needs its own engine instance.
+    /// opens sessions on it. Hosts may share one engine instance: each starts a worker of its own.
     /// </summary>
     public static Task<Host> LaunchAsync(
         IEngine engine,
@@ -699,94 +705,89 @@ public static class Launch
                 {
                     // Before the engine prepares with it: a failure there can quote a key only this environment holds.
                     Secrecy.RegisterProviderKeys(options.Env);
-                    Claim(engine);
-                    try
-                    {
-                        var target = engine.Platform;
-                        var app = options.App;
-                        TargetApps.CheckLinkBase(app?.LinkBase, engine, "target \"" + target + "\" app");
-                        TargetApps.CheckLaunchArgumentsFor(
-                            new AppConfig
+                    var onEvent = options.OnEvent is { } listener
+                        ? (Action<SessionEvent>)(heard => HeardEvents.Tell(listener, heard))
+                        : null;
+                    var target = engine.Platform;
+                    var app = options.App;
+                    TargetApps.CheckLinkBase(app?.LinkBase, engine, "target \"" + target + "\" app");
+                    TargetApps.CheckLaunchArgumentsFor(
+                        new AppConfig
+                        {
+                            LaunchArguments = app?.LaunchArguments,
+                            LaunchArgumentValues = app?.LaunchArgumentValues,
+                        },
+                        engine,
+                        "target \"" + target + "\" app"
+                    );
+                    TargetApps.CheckAllPermissions(
+                        app?.AllPermissions ?? false,
+                        engine,
+                        "target \"" + target + "\" app"
+                    );
+                    var resolved = TargetApps.ResolveTargetApp(
+                        target,
+                        new AppConfig
+                        {
+                            Url = app?.Url,
+                            BasicAuth = app?.BasicAuth,
+                            BundleId = app?.BundleId,
+                            AppPath = app?.AppPath,
+                            LinkBase = app?.LinkBase,
+                            Identity = app?.Identity,
+                            LaunchArguments = app?.LaunchArguments,
+                            LaunchArgumentValues = app?.LaunchArgumentValues,
+                            Permissions = app?.Permissions,
+                            AllPermissions = app?.AllPermissions ?? false,
+                        },
+                        projectRoot
+                    );
+                    var identity = new StateIdentity(
+                        engine.Name,
+                        target,
+                        Sessions.TargetIdentity(target, target, engine, resolved).AppIdentity,
+                        resolved.Identity
+                    );
+                    withdrawSecrets = Secrecy.ShareStaticSecrets(
+                        secrets.Select(pair => E2E.Secret.Create(pair.Key, pair.Value))
+                    );
+                    // Hosts name their targets alike, so the engine gets a token per host to keep what it holds apart: a device session.
+                    // Random, so hosts in other processes or copies of this library differ too.
+                    var hostId = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(12));
+                    var worker = await Standalone
+                        .OpenWorkerAsync(
+                            new StandaloneHostOptions
                             {
-                                LaunchArguments = app?.LaunchArguments,
-                                LaunchArgumentValues = app?.LaunchArgumentValues,
-                            },
-                            engine,
-                            "target \"" + target + "\" app"
-                        );
-                        TargetApps.CheckAllPermissions(
-                            app?.AllPermissions ?? false,
-                            engine,
-                            "target \"" + target + "\" app"
-                        );
-                        var resolved = TargetApps.ResolveTargetApp(
-                            target,
-                            new AppConfig
-                            {
-                                Url = app?.Url,
-                                BasicAuth = app?.BasicAuth,
-                                BundleId = app?.BundleId,
-                                AppPath = app?.AppPath,
-                                LinkBase = app?.LinkBase,
-                                Identity = app?.Identity,
-                                LaunchArguments = app?.LaunchArguments,
-                                LaunchArgumentValues = app?.LaunchArgumentValues,
-                                Permissions = app?.Permissions,
-                                AllPermissions = app?.AllPermissions ?? false,
-                            },
-                            projectRoot
-                        );
-                        var identity = new StateIdentity(
-                            engine.Name,
-                            target,
-                            Sessions.TargetIdentity(target, target, engine, resolved).AppIdentity,
-                            resolved.Identity
-                        );
-                        withdrawSecrets = Secrecy.ShareStaticSecrets(
-                            secrets.Select(pair => E2E.Secret.Create(pair.Key, pair.Value))
-                        );
-                        // Hosts name their targets alike, so the engine gets a token per host to keep what it holds apart: a device session.
-                        // Random, so hosts in other processes or copies of this library differ too.
-                        var hostId = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(12));
-                        var worker = await Standalone
-                            .OpenWorkerAsync(
-                                new StandaloneHostOptions
-                                {
-                                    Engine = engine,
-                                    TargetName = target,
-                                    HostId = hostId,
-                                    ProjectRoot = projectRoot,
-                                    Env = options.Env,
-                                    CancellationToken = Time.Link(cancellationToken, seat?.Signal ?? default),
-                                    Headed = options.Headed,
-                                    Notice = options.OnNotice is { } notice
-                                        ? (_, message) => OpenSession.Notify(notice, message)
-                                        : null,
-                                }
-                            )
-                            .ConfigureAwait(false);
-                        return new Host(
-                            worker,
-                            engine,
-                            target,
-                            projectRoot,
-                            output,
-                            ownsArtifacts,
-                            secrets,
-                            identity,
-                            options.Timeout,
-                            app,
-                            options.Headed,
-                            withdrawSecrets,
-                            hostId,
-                            newSession
-                        );
-                    }
-                    catch
-                    {
-                        Unclaim(engine);
-                        throw;
-                    }
+                                Engine = engine,
+                                TargetName = target,
+                                HostId = hostId,
+                                ProjectRoot = projectRoot,
+                                Env = options.Env,
+                                CancellationToken = Time.Link(cancellationToken, seat?.Signal ?? default),
+                                Headed = options.Headed,
+                                Notice = onEvent is null
+                                    ? null
+                                    : (_, message) => onEvent(new SessionEvent.Notice(OpenSession.Redact(message))),
+                            }
+                        )
+                        .ConfigureAwait(false);
+                    return new Host(
+                        worker,
+                        engine,
+                        target,
+                        projectRoot,
+                        output,
+                        ownsArtifacts,
+                        secrets,
+                        identity,
+                        options.Timeout,
+                        app,
+                        options.Headed,
+                        withdrawSecrets,
+                        hostId,
+                        newSession,
+                        onEvent
+                    );
                 })
                 .ConfigureAwait(false);
             // A host a test launched is the test's to end: the attempt closes it if the test does not.
@@ -830,14 +831,6 @@ public static class Launch
         }
     }
 
-    internal static void Unclaim(IEngine engine)
-    {
-        lock (Gate)
-        {
-            Owners.Remove(engine);
-        }
-    }
-
     /// <summary>Throws what closing found, as one <see cref="AggregateException"/>; nothing when it found nothing.</summary>
     internal static void ThrowClosingErrors(IReadOnlyList<Exception> errors, string what)
     {
@@ -850,18 +843,6 @@ public static class Launch
             $"{what} failed: {string.Join("; ", errors.Select(error => error.Message))}",
             errors
         );
-    }
-
-    // No host may drive an engine instance another host owns.
-    private static void Claim(IEngine engine)
-    {
-        lock (Gate)
-        {
-            if (!Owners.Add(engine))
-            {
-                throw new EngineException("WORKER_PROTOCOL", "the engine instance already belongs to an e2e host");
-            }
-        }
     }
 
     private static Dictionary<string, string> CheckSecrets(IReadOnlyDictionary<string, string>? secrets)

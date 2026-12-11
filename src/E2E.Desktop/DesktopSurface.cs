@@ -154,15 +154,6 @@ internal sealed partial class DesktopSurface
     public async Task InitAsync(DesktopInitInfo info)
     {
         ArgumentNullException.ThrowIfNull(info);
-        // Before anything is touched: a test must start from a copy the engine launched, never from the user's own.
-        if (Options.Attach && !info.LiveSession)
-        {
-            throw new ConfigurationException(
-                "INVALID_CONFIG",
-                $"desktop({{ attach: true }}) on target \"{info.TargetName}\" attaches to a copy of the app the user already runs, which only an e2e mcp session may do; a test run launches its own copy and quits it at the end. Remove attach from the config"
-            );
-        }
-
         // The Windows driver cannot yet tell a copy the user started from one another run launched, so it never attaches.
         if (Options.Attach && Platform != DesktopOptionsResolver.Platform)
         {

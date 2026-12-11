@@ -146,12 +146,104 @@ public sealed class CoreTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Refuses_a_second_host_on_the_engine_instance_another_host_owns()
+    public async Task Lets_two_live_hosts_share_one_engine_instance_each_on_a_worker_scope_of_its_own()
     {
         var fake = new CoreFakeEngine();
-        await HostOf(fake);
+        var first = await HostOf(fake);
+        var second = await HostOf(fake);
+        var one = await first.NewSessionAsync();
+        var two = await second.NewSessionAsync();
+        await one.CloseAsync();
+        await two.CloseAsync();
+        await first.CloseAsync();
 
-        Assert.Equal("WORKER_PROTOCOL", (await Assert.ThrowsAsync<EngineException>(() => HostOf(fake))).Code);
+        // The engine's worker is shut down by the last host that shares it, not by the first.
+        Assert.Equal(0, fake.WorkerDisposes);
+
+        // The second host still opens a session once the first closed.
+        var again = await second.NewSessionAsync();
+        await again.CloseAsync();
+        await second.CloseAsync();
+
+        Assert.Equal(1, fake.WorkerDisposes);
+        Assert.Equal(3, fake.Starts);
+        Assert.Equal(3, fake.Disposes);
+        Assert.Equal(2, fake.Stats().Inits);
+        Assert.Equal(2, fake.Stats().Disposes);
+    }
+
+    [Fact]
+    public async Task Partial_Hands_onEvent_the_engines_notices_redacted_the_apps_events_and_ignores_what_it_throws()
+    {
+        var fake = new CoreFakeEngine { OnPrepare = info => info.Log("booting with launch-notice-token-1") };
+        var heard = new List<SessionEvent>();
+        var opened = await HostOf(
+            fake,
+            new LaunchOptions
+            {
+                App = FakeApp,
+                Secrets = new Dictionary<string, string> { ["NOTICE_TOKEN"] = "launch-notice-token-1" },
+                OnEvent = heard.Add,
+            }
+        );
+        var session = await opened.NewSessionAsync();
+        fake.Emit(0, new AppLogEntry(AppLogSource.Console, AppLogLevel.Error, "boom"));
+        await session.CloseAsync();
+
+        Assert.Equal(
+            ["booting with <secret:NOTICE_TOKEN>"],
+            heard.OfType<SessionEvent.Notice>().Select(notice => notice.Message)
+        );
+        Assert.Contains(new SessionEvent.Console(AppLogLevel.Error, "boom"), heard);
+        Assert.DoesNotContain(
+            "launch-notice-token-1",
+            string.Join("\n", heard.Select(heard => heard.ToString())),
+            StringComparison.Ordinal
+        );
+    }
+
+    [Fact]
+    public async Task Partial_Hands_onEvent_the_apps_events_with_every_secret_redacted_and_ignores_a_listener_that_throws()
+    {
+        var fake = new CoreFakeEngine();
+        var heard = new List<SessionEvent>();
+        var opened = await HostOf(
+            fake,
+            new LaunchOptions
+            {
+                App = FakeApp,
+                Secrets = new Dictionary<string, string> { ["API_TOKEN"] = "launch-event-token-1" },
+                OnEvent = heardEvent =>
+                {
+                    heard.Add(heardEvent);
+                    throw new InvalidOperationException("the listener broke");
+                },
+            }
+        );
+        var session = await opened.NewSessionAsync();
+        fake.Emit(0, new AppLogEntry(AppLogSource.Console, AppLogLevel.Error, "token launch-event-token-1"));
+        fake.Emit(
+            0,
+            new AppLogEntry(
+                AppLogSource.Network,
+                AppLogLevel.Error,
+                "GET https://app.test/?t=launch-event-token-1 500",
+                new AppLogRequest("GET", "https://app.test/?t=launch-event-token-1", 500)
+            )
+        );
+        fake.Navigate(0, "navigated to /?t=launch-event-token-1");
+        await session.CloseAsync();
+
+        Assert.Equal(
+            [typeof(SessionEvent.Console), typeof(SessionEvent.Network), typeof(SessionEvent.Navigation)],
+            heard.Select(heardEvent => heardEvent.GetType())
+        );
+        Assert.Contains(new SessionEvent.Network("GET", "https://app.test/?t=<secret:API_TOKEN>", 500), heard);
+        Assert.DoesNotContain(
+            "launch-event-token-1",
+            string.Join("\n", heard.Select(heardEvent => heardEvent.ToString())),
+            StringComparison.Ordinal
+        );
     }
 
     [Fact]

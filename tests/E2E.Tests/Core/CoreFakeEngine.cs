@@ -13,7 +13,7 @@ namespace E2E.Tests.Core;
 /// the <c>restoredStates</c>, <c>inits</c>, <c>attemptsStarted</c> and <c>disposes</c> counts the core tests read, and the <c>device</c> and <c>links</c> options:
 /// a device engine pins an app and relaunches it, and one with links opens them, as <c>session.openLink</c> does.
 /// </summary>
-internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEngine
+internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEngine, IDisposableEngine
 {
     private readonly List<EngineState> _restored = [];
     private readonly List<(SemanticNode Node, LocatorAction Action)> _performed = [];
@@ -127,9 +127,21 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
     public Task<EnginePrepareResult> PrepareAsync(EnginePrepareInfo info, CancellationToken cancellationToken)
     {
         SawHost(info.HostId);
+        OnPrepare?.Invoke(info);
         Event("init");
         Interlocked.Increment(ref _inits);
         return Task.FromResult(new EnginePrepareResult());
+    }
+
+    private int _workerDisposes;
+
+    /// <summary>How many times a host shut the engine's worker down. Upstream's <c>disposes</c> of a worker scope.</summary>
+    public int WorkerDisposes => Volatile.Read(ref _workerDisposes);
+
+    public Task DisposeAsync(EngineDisposeContext context, CancellationToken cancellationToken)
+    {
+        Interlocked.Increment(ref _workerDisposes);
+        return Task.CompletedTask;
     }
 
     public Task FinishAsync(EngineFinishInfo info, CancellationToken cancellationToken)
@@ -240,6 +252,11 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
         }
 
         SawHost(options.HostId);
+        lock (_startOptions)
+        {
+            _startOptions.Add(options);
+        }
+
         if (OnStartAttempt is { } onStart)
         {
             await onStart().ConfigureAwait(false);
@@ -251,6 +268,29 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
         }
 
         return new Session(this, options.ArtifactsDir) { Index = index };
+    }
+
+    private readonly List<EngineStartOptions> _startOptions = [];
+
+    /// <summary>Runs when the engine prepares, with what its prepare was given: where a test tells a notice through <see cref="EnginePrepareInfo.Log"/>, as upstream's <c>onStart(options)</c> does with <c>options.onEvent</c>.</summary>
+    public Action<EnginePrepareInfo>? OnPrepare { get; init; }
+
+    /// <summary>Reports one line of what the app did, to the session started <paramref name="index"/>th. Upstream's <c>fake.emit(index, event)</c> for <c>console</c>, <c>pageError</c>, <c>network</c>, <c>system</c>.</summary>
+    public void Emit(int index, AppLogEntry entry)
+    {
+        lock (_startOptions)
+        {
+            _startOptions[index].AppLog!(entry);
+        }
+    }
+
+    /// <summary>Reports where the app went, to the session started <paramref name="index"/>th. Upstream's <c>fake.emit(index, { type: 'navigation', line })</c>.</summary>
+    public void Navigate(int index, string line)
+    {
+        lock (_startOptions)
+        {
+            _startOptions[index].Navigation!(line);
+        }
     }
 
     private void Record(string method, OperationContext context, TimeSpan? timeout = null, string? url = null)

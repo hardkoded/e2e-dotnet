@@ -52,6 +52,48 @@ internal sealed record FinishScope
 
     /// <summary>Takes every failure; none skips another target's release.</summary>
     public required Action<Exception> OnFailure { get; init; }
+
+    /// <summary>
+    /// Whether another live host shares the engine instance, so the worker shutdown (<see cref="IDisposableEngine"/>) is left to the last of them. .NET-only:
+    /// upstream's workers are scopes of their own, while an <see cref="IEngine"/> holds its worker's browser or process in the instance.
+    /// </summary>
+    public bool SharesWorker { get; init; }
+}
+
+/// <summary>
+/// The hosts that drive one <see cref="IEngine"/> instance at once (<c>launch</c> hosts may share an instance). .NET-only: an engine instance holds
+/// the one worker it started, so the hosts that share it shut it down together, when the last of them closes.
+/// </summary>
+internal static class SharedEngines
+{
+    private static readonly Lock Gate = new();
+    private static readonly Dictionary<IEngine, int> Hosts = new(ReferenceEqualityComparer.Instance);
+
+    /// <summary>Counts a live host on <paramref name="engine"/>.</summary>
+    public static void Join(IEngine engine)
+    {
+        lock (Gate)
+        {
+            Hosts[engine] = Hosts.GetValueOrDefault(engine) + 1;
+        }
+    }
+
+    /// <summary>Counts a host off <paramref name="engine"/>; true when another live host still shares it.</summary>
+    public static bool Leave(IEngine engine)
+    {
+        lock (Gate)
+        {
+            var left = Hosts.GetValueOrDefault(engine) - 1;
+            if (left > 0)
+            {
+                Hosts[engine] = left;
+                return true;
+            }
+
+            Hosts.Remove(engine);
+            return false;
+        }
+    }
 }
 
 /// <summary>
@@ -492,7 +534,7 @@ internal sealed class PreparedEngines
                 ).DisposeAsync(onFailure: scope.OnFailure).ConfigureAwait(false);
             }
         }
-        else if (engine is IDisposableEngine disposableEngine)
+        else if (engine is IDisposableEngine disposableEngine && !scope.SharesWorker)
         {
             await DisposeOneAsync(disposableEngine.DisposeAsync, platform, targetName, scope, disposeBudget)
                 .ConfigureAwait(false);

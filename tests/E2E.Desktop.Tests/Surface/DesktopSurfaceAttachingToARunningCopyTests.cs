@@ -10,24 +10,7 @@ namespace E2E.Desktop.Tests.Surface;
 /// <summary>Ported from <c>describe('DesktopSurface: attaching to a running copy')</c> in upstream's <c>packages/desktop/tests/unit/surface.test.ts</c>.</summary>
 public sealed class DesktopSurfaceAttachingToARunningCopyTests : SurfaceTestBase
 {
-    private static LaunchOptions Attach =>
-        new()
-        {
-            Options = new DesktopOptions { Attach = true },
-            LiveSession = true,
-        };
-
-    [Fact]
-    public async Task Refuses_desktop_attach_outside_an_e2e_mcp_session_before_it_touches_anything()
-    {
-        var fake = NewFake();
-        var thrown = await Assert.ThrowsAsync<ConfigurationException>(() =>
-            Initialized(fake, new LaunchOptions { Options = new DesktopOptions { Attach = true } })
-        );
-        Assert.Equal("INVALID_CONFIG", thrown.Code);
-        Assert.Matches("only an e2e mcp session may do; a test run launches its own copy", thrown.Message);
-        Assert.Empty(fake.Calls);
-    }
+    private static LaunchOptions Attach => new() { Options = new DesktopOptions { Attach = true } };
 
     [Fact]
     public async Task Attaches_to_the_copy_the_user_runs_drives_it_and_leaves_it_running_when_the_session_ends()

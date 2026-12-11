@@ -407,6 +407,25 @@ public sealed class E2ESession : IAsyncDisposable
         );
         var environment = new EnvironmentFacts();
         var appLog = new AppLogRoute();
+        // What a program hears of the app: redacted by the session's ledger once it exists, and by the process's before.
+        AttemptScope? hearing = null;
+        if (options.OnEvent is { } hear)
+        {
+            appLog.Heard = appEvent =>
+            {
+                if (HeardEvents.Of(appEvent) is { } heard)
+                {
+                    hear(
+                        HeardEvents.Redacted(heard, text =>
+                            hearing is null
+                                ? OpenSession.Redact(text)
+                                : hearing.Redactor.Redact(OpenSession.Redact(text))
+                        )
+                    );
+                }
+            };
+        }
+
         var targetName = string.IsNullOrWhiteSpace(options.TargetName) ? options.EnginePlatform : options.TargetName;
         var events = SessionEvents.For(options, targetName);
 
@@ -605,6 +624,7 @@ public sealed class E2ESession : IAsyncDisposable
                 TestFailed = () => softFailures.Any || testFailed(),
             };
             created = scope;
+            hearing = scope;
             if (options.Shared is { } shared)
             {
                 scope.Steps.Prior = [.. shared.PriorSteps];
@@ -2615,6 +2635,12 @@ public sealed class E2ESessionOptions
 
     /// <summary>Takes a progress line an engine hook logs while the session opens. Upstream's <c>events.onNotice</c>.</summary>
     internal Action<string>? OnNotice { get; init; }
+
+    /// <summary>
+    /// A program's own ear on the session (<c>launch({ onEvent })</c>): what the app did on its own, besides the session's own routes, redacted with
+    /// the session's secrets. What it throws is ignored. Upstream's <c>onEvent</c> of <c>HandleSessionOptions</c>.
+    /// </summary>
+    internal Action<SessionEvent>? OnEvent { get; init; }
 
     /// <summary>Takes each progress of the session's steps with the record it is of, for a session whose steps a test's recorder mirrors (<see cref="GuestSteps"/>). Upstream's <c>mirror</c> of <c>StandaloneSessionOptions</c>.</summary>
     internal Action<StepProgress, StepRecord>? Mirror { get; init; }

@@ -206,6 +206,7 @@ internal sealed class StandaloneHost
     private readonly object _gate = new();
     private IReadOnlyDictionary<string, string?>? _workerEnv;
     private EngineSessions? _workerSessions;
+    private bool _joined;
     private Task<StandaloneAttempt>? _opening;
     private StandaloneAttempt? _live;
     private bool _closed;
@@ -305,6 +306,12 @@ internal sealed class StandaloneHost
 
     internal async Task PrepareAsync()
     {
+        if (_options.Engine is { } shared)
+        {
+            SharedEngines.Join(shared);
+            _joined = true;
+        }
+
         // A prepare that outlives the process holds a hosted resource nothing else will give back.
         if (
             _options.Engine is IPreparableEngine or IDisposableEngine
@@ -585,6 +592,8 @@ internal sealed class StandaloneHost
     /// <summary>Releases what prepare acquired, once, whichever of the host's close and the end of the process gets there first.</summary>
     private async Task TearDownAsync()
     {
+        // Counted off before the finish, so the last host of a shared engine instance is the one that shuts its worker down.
+        var shares = _joined && _options.Engine is { } sharedEngine && SharedEngines.Leave(sharedEngine);
         try
         {
             await _engines
@@ -597,6 +606,7 @@ internal sealed class StandaloneHost
                         CleanupTimeout = _options.CleanupTimeout,
                         Notice = Notice,
                         OnFailure = failure => Add([failure]),
+                        SharesWorker = shares,
                     }
                 )
                 .ConfigureAwait(false);
