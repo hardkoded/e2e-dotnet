@@ -37,8 +37,8 @@ internal static class Config
     /// The config of a session opened with <c>engine</c>: one target on that engine, with the app the call names and every other setting at its
     /// default; the project root is <paramref name="cwd"/> (upstream's <c>loadEngineConfig</c>). Refused where a config file exists, since that
     /// file is what a session on the project loads. The port has no package loader, so the package names a built-in platform: <c>@e2e-dev/web</c>,
-    /// <c>@e2e-dev/mobile</c> or <c>@e2e-dev/desktop</c> with <c>options.platform</c> (a macOS desktop engine also takes <c>options.attach</c> and
-    /// <c>options.physicalInput</c>; <see cref="DesktopOptionsOf"/> reads them).
+    /// <c>@e2e-dev/mobile</c> or <c>@e2e-dev/desktop</c> with <c>options.platform</c> (a macOS desktop engine also takes <c>options.attach</c>, and
+    /// both desktop platforms take <c>options.physicalInput</c>; <see cref="DesktopOptionsOf"/> and <see cref="WindowsPhysicalInputOf"/> read them).
     /// </summary>
     public static E2EConfig LoadEngineConfig(string cwd, string? configPath, EngineSession session)
     {
@@ -206,7 +206,7 @@ internal static class Config
     /// The macOS desktop engine's own options an <c>open_session {engine}</c> names (upstream's <c>desktop({ attach, physicalInput })</c>):
     /// <c>attach</c> drives the copy of the app the user already runs, and <c>physicalInput</c> drives it with the real pointer and keyboard.
     /// Null when the engine names neither <c>true</c>, so a session on any other engine (or with both <c>false</c>) builds its engine the usual
-    /// way. Only a macOS desktop engine takes them; <see cref="PlatformOf"/> refuses a true <c>physicalInput</c> elsewhere.
+    /// way. Only a desktop engine takes them; a Windows one's <c>physicalInput</c> is read by <see cref="WindowsPhysicalInputOf"/> instead, which the session checks first.
     /// </summary>
     internal static E2E.Desktop.DesktopOptions? DesktopOptionsOf(EngineRef engine)
     {
@@ -231,11 +231,26 @@ internal static class Config
         return new E2E.Desktop.DesktopOptions { Attach = attach, PhysicalInput = physicalInput };
     }
 
+    /// <summary>
+    /// Whether an engine names the Windows desktop engine with <c>options.physicalInput: true</c> (upstream's <c>desktop({ physicalInput: true })</c>
+    /// on Windows): the session then builds the Windows app engine with <see cref="E2E.WinApp.WinAppOptions.PhysicalInput"/>. False for any other engine.
+    /// </summary>
+    internal static bool WindowsPhysicalInputOf(EngineRef engine)
+    {
+        ArgumentNullException.ThrowIfNull(engine);
+        return engine.Package is "@e2e-dev/desktop"
+            && engine.Options is { ValueKind: JsonValueKind.Object } options
+            && options.TryGetProperty("platform", out var platform)
+            && platform.ValueKind == JsonValueKind.String
+            && platform.GetString() == "windows"
+            && options.TryGetProperty("physicalInput", out var physical)
+            && physical.ValueKind == JsonValueKind.True;
+    }
+
     private static string PlatformOf(EngineRef engine)
     {
         var options = engine.Options is { ValueKind: JsonValueKind.Object } given ? given : (JsonElement?)null;
         string? platform = null;
-        var physicalInput = false;
         if (options is { } bag)
         {
             foreach (var property in bag.EnumerateObject())
@@ -256,9 +271,6 @@ internal static class Config
                         );
                     }
 
-                    physicalInput =
-                        physicalInput
-                        || (property.Name == "physicalInput" && property.Value.ValueKind == JsonValueKind.True);
                     continue;
                 }
 
@@ -268,7 +280,7 @@ internal static class Config
                         "INVALID_ARGUMENT",
                         "open_session: engine option \""
                             + property.Name
-                            + "\" is not supported; the port takes only options.platform, options.device, and options.browser, and a macOS desktop engine also takes options.attach and options.physicalInput"
+                            + "\" is not supported; the port takes only options.platform, options.device, and options.browser, and a desktop engine also takes options.physicalInput (and on macOS options.attach)"
                     );
                 }
 
@@ -304,14 +316,6 @@ internal static class Config
                     + "\" is not one of the port's engines: @e2e-dev/web, @e2e-dev/mobile, @e2e-dev/desktop"
             ),
         };
-        if (physicalInput && resolved != "macos")
-        {
-            throw new ConfigurationException(
-                "INVALID_ARGUMENT",
-                "open_session: engine option \"physicalInput\" is only for a macOS desktop engine (options.platform \"macos\"); the Windows app engine takes no such option"
-            );
-        }
-
         return resolved;
     }
 }

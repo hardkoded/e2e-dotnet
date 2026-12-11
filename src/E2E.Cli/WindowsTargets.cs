@@ -18,7 +18,16 @@ internal static class WindowsTargets
     public static WinAppEngineAdapter Create(TargetConfig target) =>
         Create(target, Environment.GetEnvironmentVariable, OperatingSystem.IsWindows());
 
-    internal static WinAppEngineAdapter Create(TargetConfig target, Func<string, string?> environment, bool isWindows)
+    /// <summary>Builds the engine of <paramref name="target"/> with <see cref="WinAppOptions.PhysicalInput"/>, as <c>desktop({ physicalInput: true })</c> of an <c>e2e mcp</c> session asks.</summary>
+    public static WinAppEngineAdapter Create(TargetConfig target, bool physicalInput) =>
+        Create(target, Environment.GetEnvironmentVariable, OperatingSystem.IsWindows(), physicalInput);
+
+    internal static WinAppEngineAdapter Create(
+        TargetConfig target,
+        Func<string, string?> environment,
+        bool isWindows,
+        bool physicalInput = false
+    )
     {
         ArgumentNullException.ThrowIfNull(target);
         if (!isWindows)
@@ -29,6 +38,6 @@ internal static class WindowsTargets
             );
         }
 
-        return WinAppTargetEngine.Create(target, environment);
+        return WinAppTargetEngine.Create(target, environment, physicalInput);
     }
 }

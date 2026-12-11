@@ -37,8 +37,8 @@ internal sealed class TestWindow : IAsyncDisposable
     /// <summary>The window's page target.</summary>
     public PageTarget Page { get; }
 
-    /// <summary>Starts the app and waits for its window. Upstream's <c>openTestWindow</c>.</summary>
-    public static async Task<TestWindow> OpenTestWindowAsync()
+    /// <summary>Starts the app and waits for its window; <paramref name="switches"/> are Chromium switches for this launch, beside the engine's own. Upstream's <c>openTestWindow</c>.</summary>
+    public static async Task<TestWindow> OpenTestWindowAsync(IReadOnlyList<string>? switches = null)
     {
         var directory = Path.Combine(Path.GetTempPath(), "e2e-electron-test-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
@@ -50,7 +50,7 @@ internal sealed class TestWindow : IAsyncDisposable
         var app = new ElectronProcess(
             new LaunchCommand(
                 ElectronBinary.Binary(),
-                [$"--user-data-dir={Path.Combine(directory, "data")}", directory],
+                [$"--user-data-dir={Path.Combine(directory, "data")}", .. switches ?? [], directory],
                 directory,
                 ElectronBinary.LaunchEnvironment()
             )

@@ -1,0 +1,12 @@
+{
+  "targets": [
+    {
+      "name": "windows",
+      "platform": "windows",
+      "app": { "appPath": "../DesktopTestbed/build/SignInForm.exe", "bundleId": "SignInForm" }
+    }
+  ],
+  "actionTimeout": 15000,
+  "assertionTimeout": 10000,
+  "cache": { "dir": ".e2e/cache" }
+}

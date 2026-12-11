@@ -11,6 +11,9 @@ namespace E2E.WinApp.Tests.Engine;
 /// <summary>.NET-only: upstream has no Windows engine. Each contract action as the driver calls it makes.</summary>
 public sealed class PerformTests
 {
+    /// <summary>The options of an engine that uses the real pointer and keyboard.</summary>
+    private static readonly WinAppOptions Physical = Harness.Options() with { PhysicalInput = true };
+
     private static async Task<(Harness Harness, WindowSession Session, Observation Observation)> OpenAsync(
         WinAppOptions? options = null,
         RawElement? tree = null
@@ -41,7 +44,7 @@ public sealed class PerformTests
     [Fact]
     public async Task A_tap_on_anything_else_is_a_click_on_its_middle_in_the_foreground_window_then_a_settle()
     {
-        var (harness, session, observation) = await OpenAsync();
+        var (harness, session, observation) = await OpenAsync(Physical);
         await using var _ = harness;
         await session.PerformAsync(
             Harness.ByName(observation, "Settings are saved on exit"),
@@ -55,7 +58,7 @@ public sealed class PerformTests
     [Fact]
     public async Task A_double_tap_is_a_double_click()
     {
-        var (harness, session, observation) = await OpenAsync();
+        var (harness, session, observation) = await OpenAsync(Physical);
         await using var _ = harness;
         await session.PerformAsync(
             Harness.ByTestId(observation, "save-button"),
@@ -68,7 +71,7 @@ public sealed class PerformTests
     [Fact]
     public async Task A_tap_on_a_hidden_node_is_not_actionable()
     {
-        var (harness, session, observation) = await OpenAsync();
+        var (harness, session, observation) = await OpenAsync(Physical);
         await using var _ = harness;
         var error = await Assert.ThrowsAsync<EngineException>(() =>
             session.PerformAsync(
@@ -106,7 +109,7 @@ public sealed class PerformTests
     [Fact]
     public async Task A_tap_on_a_node_that_is_enabled_by_now_is_performed()
     {
-        var (harness, session, observation) = await OpenAsync();
+        var (harness, session, observation) = await OpenAsync(Physical);
         await using var _ = harness;
         var disabled = Harness.Walk(observation.Roots).First(node => node.States?.Disabled == true);
         harness.Driver.Trees[FakeWindowDriver.MainHandle] = RawElements.Settings(enableFooter: true);
@@ -125,7 +128,12 @@ public sealed class PerformTests
     [Fact]
     public async Task Settle_can_be_switched_off()
     {
-        var (harness, session, observation) = await OpenAsync(Harness.Options(settle: false));
+        var (harness, session, observation) = await OpenAsync(
+            Harness.Options(settle: false) with
+            {
+                PhysicalInput = true,
+            }
+        );
         await using var _ = harness;
         await session.PerformAsync(
             Harness.ByName(observation, "Settings are saved on exit"),
@@ -163,9 +171,8 @@ public sealed class PerformTests
             [
                 "setValue edit-name Grace",
                 "focus edit-name",
-                $"foreground {FakeWindowDriver.MainHandle}",
-                $"sendKeys {FakeWindowDriver.MainHandle} ctrl+a",
-                $"sendKeys {FakeWindowDriver.MainHandle} verbatim:Grace",
+                "selectAll edit-name",
+                $"postKeys {FakeWindowDriver.MainHandle} verbatim:Grace",
             ],
             harness.Driver.Calls
         );
@@ -190,7 +197,7 @@ public sealed class PerformTests
             new LocatorAction.Clear(),
             CancellationToken.None
         );
-        Assert.Contains($"sendKeys {FakeWindowDriver.MainHandle} delete", harness.Driver.Calls);
+        Assert.Contains($"postKeys {FakeWindowDriver.MainHandle} delete", harness.Driver.Calls);
     }
 
     [Fact]
@@ -218,7 +225,7 @@ public sealed class PerformTests
     [Fact]
     public async Task A_press_focuses_the_node_and_sends_the_key_in_the_library_grammar()
     {
-        var (harness, session, observation) = await OpenAsync();
+        var (harness, session, observation) = await OpenAsync(Harness.Options() with { PhysicalInput = true });
         await using var _ = harness;
         await session.PerformAsync(
             Harness.ByTestId(observation, "name-input"),
@@ -246,14 +253,7 @@ public sealed class PerformTests
             new LocatorAction.Press("é"),
             CancellationToken.None
         );
-        Assert.Equal(
-            [
-                "focus edit-name",
-                $"foreground {FakeWindowDriver.MainHandle}",
-                $"sendKeys {FakeWindowDriver.MainHandle} verbatim:é",
-            ],
-            harness.Driver.Calls
-        );
+        Assert.Equal(["focus edit-name", $"postKeys {FakeWindowDriver.MainHandle} verbatim:é"], harness.Driver.Calls);
     }
 
     [Fact]
@@ -282,8 +282,7 @@ public sealed class PerformTests
             [
                 $"windows {session.App!.ProcessId}",
                 $"inspect {FakeWindowDriver.MainHandle}",
-                $"foreground {FakeWindowDriver.MainHandle}",
-                $"sendKeys {FakeWindowDriver.MainHandle} esc",
+                $"postKeys {FakeWindowDriver.MainHandle} esc",
             ],
             harness.Driver.Calls
         );
@@ -305,7 +304,7 @@ public sealed class PerformTests
         );
         Assert.Equal(EngineErrorCodes.NotActionable, error.Code);
         Assert.Contains("a dialog keeps the window disabled past the timeout", error.Message, StringComparison.Ordinal);
-        Assert.DoesNotContain(harness.Driver.Calls, call => call.StartsWith("sendKeys", StringComparison.Ordinal));
+        Assert.DoesNotContain(harness.Driver.Calls, call => call.Contains("Keys", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -330,7 +329,7 @@ public sealed class PerformTests
         };
         await session.PressAsync("Escape", null, CancellationToken.None, TimeSpan.FromSeconds(10));
         Assert.Equal(3, polls);
-        Assert.Contains($"sendKeys {FakeWindowDriver.MainHandle} esc", harness.Driver.Calls);
+        Assert.Contains($"postKeys {FakeWindowDriver.MainHandle} esc", harness.Driver.Calls);
     }
 
     [Fact]
@@ -439,7 +438,7 @@ public sealed class PerformTests
     [Fact]
     public async Task A_swipe_on_a_scrollable_node_scrolls_it_and_on_another_node_is_refused()
     {
-        var (harness, session, observation) = await OpenAsync();
+        var (harness, session, observation) = await OpenAsync(Physical);
         await using var _ = harness;
         await session.PerformAsync(
             Harness.ByTestId(observation, "benchmark-list"),
@@ -502,7 +501,7 @@ public sealed class PerformTests
     [Fact]
     public async Task The_screen_root_takes_a_swipe_only()
     {
-        var (harness, session, observation) = await OpenAsync();
+        var (harness, session, observation) = await OpenAsync(Physical);
         await using var _ = harness;
         var root = observation.Roots[0];
         var error = await Assert.ThrowsAsync<EngineException>(() =>
@@ -550,7 +549,10 @@ public sealed class PerformTests
     [Fact]
     public async Task The_viewport_swipe_turns_the_wheel_when_nothing_scrolls_by_pattern()
     {
-        var (harness, session, _) = await OpenAsync(tree: RawElements.Window("Plain", RawElements.Button("b", "Go")));
+        var (harness, session, _) = await OpenAsync(
+            Physical,
+            tree: RawElements.Window("Plain", RawElements.Button("b", "Go"))
+        );
         await using var __ = harness;
         await session.SwipeAsync(ScrollDirection.Down, CancellationToken.None);
         Assert.Equal(
@@ -565,7 +567,7 @@ public sealed class PerformTests
     [Fact]
     public async Task Hover_long_press_and_drag_are_pointer_moves_on_node_middles()
     {
-        var (harness, session, observation) = await OpenAsync();
+        var (harness, session, observation) = await OpenAsync(Physical);
         await using var _ = harness;
         var save = Harness.ByTestId(observation, "save-button");
         var list = Harness.ByTestId(observation, "benchmark-list");
@@ -591,7 +593,7 @@ public sealed class PerformTests
     [Fact]
     public async Task Performs_the_locator_hover_long_press_drag_and_secondary_tap_actions_on_node_middles()
     {
-        var (harness, session, observation) = await OpenAsync();
+        var (harness, session, observation) = await OpenAsync(Physical);
         await using var _ = harness;
         var save = Harness.ByTestId(observation, "save-button");
         var list = Harness.ByTestId(observation, "benchmark-list");
@@ -619,15 +621,15 @@ public sealed class PerformTests
     {
         var (harness, session, _) = await OpenAsync();
         await using var __ = harness;
+        harness.Driver.Focused = "edit-name";
         await session.TypeTextAsync("hi");
         await session.TypeTextAsync("yo", replace: true);
         Assert.Equal(
             [
-                $"foreground {FakeWindowDriver.MainHandle}",
-                $"sendKeys {FakeWindowDriver.MainHandle} verbatim:hi",
-                $"foreground {FakeWindowDriver.MainHandle}",
-                $"sendKeys {FakeWindowDriver.MainHandle} ctrl+a",
-                $"sendKeys {FakeWindowDriver.MainHandle} verbatim:yo",
+                $"postKeys {FakeWindowDriver.MainHandle} verbatim:hi",
+                $"focused {FakeWindowDriver.MainHandle}",
+                "selectAll edit-name",
+                $"postKeys {FakeWindowDriver.MainHandle} verbatim:yo",
             ],
             harness.Driver.Calls
         );
@@ -666,5 +668,187 @@ public sealed class PerformTests
         );
         Assert.Equal(EngineErrorCodes.Cancelled, error.Code);
         Assert.Empty(harness.Driver.Calls);
+    }
+
+    [Fact]
+    public async Task With_physical_input_a_fill_the_pattern_refuses_goes_through_the_real_keyboard()
+    {
+        var (harness, session, observation) = await OpenAsync(Physical);
+        await using var _ = harness;
+        harness.Driver.RejectsValue.Add("edit-name");
+        await session.PerformAsync(
+            Harness.ByTestId(observation, "name-input"),
+            new LocatorAction.Fill("Grace"),
+            CancellationToken.None
+        );
+        Assert.Equal(
+            [
+                "setValue edit-name Grace",
+                "focus edit-name",
+                $"foreground {FakeWindowDriver.MainHandle}",
+                $"sendKeys {FakeWindowDriver.MainHandle} ctrl+a",
+                $"sendKeys {FakeWindowDriver.MainHandle} verbatim:Grace",
+            ],
+            harness.Driver.Calls
+        );
+    }
+
+    [Fact]
+    public async Task With_physical_input_typing_brings_the_window_forward_and_replaces_through_the_real_keyboard()
+    {
+        var (harness, session, _) = await OpenAsync(Physical);
+        await using var __ = harness;
+        await session.TypeTextAsync("hi");
+        await session.TypeTextAsync("yo", replace: true);
+        await session.PressAsync("Escape", CancellationToken.None);
+        Assert.Equal(
+            [
+                $"foreground {FakeWindowDriver.MainHandle}",
+                $"sendKeys {FakeWindowDriver.MainHandle} verbatim:hi",
+                $"foreground {FakeWindowDriver.MainHandle}",
+                $"sendKeys {FakeWindowDriver.MainHandle} ctrl+a",
+                $"sendKeys {FakeWindowDriver.MainHandle} verbatim:yo",
+                $"windows {session.App!.ProcessId}",
+                $"inspect {FakeWindowDriver.MainHandle}",
+                $"foreground {FakeWindowDriver.MainHandle}",
+                $"sendKeys {FakeWindowDriver.MainHandle} esc",
+            ],
+            harness.Driver.Calls
+        );
+    }
+
+    [Fact]
+    public async Task Typing_with_replace_refuses_when_no_field_holds_the_focus_and_sends_nothing()
+    {
+        var (harness, session, _) = await OpenAsync();
+        await using var __ = harness;
+        var error = await Assert.ThrowsAsync<EngineException>(() => session.TypeTextAsync("yo", replace: true));
+        Assert.Equal(EngineErrorCodes.NotActionable, error.Code);
+        Assert.Contains(
+            "Select All sent to an app in the background selects nothing",
+            error.Message,
+            StringComparison.Ordinal
+        );
+        Assert.DoesNotContain(harness.Driver.Calls, call => call.StartsWith("postKeys", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_posted_capital_letter_with_Shift_goes_as_the_capital_itself()
+    {
+        var (harness, session, observation) = await OpenAsync();
+        await using var _ = harness;
+        await session.PerformAsync(
+            Harness.ByTestId(observation, "name-input"),
+            new LocatorAction.Press("Shift+A"),
+            CancellationToken.None
+        );
+        Assert.Equal(["focus edit-name", $"postKeys {FakeWindowDriver.MainHandle} verbatim:A"], harness.Driver.Calls);
+    }
+
+    [Fact]
+    public async Task Without_physical_input_the_pointer_actions_are_not_declared_and_are_refused_before_anything_is_sent()
+    {
+        var (harness, session, observation) = await OpenAsync();
+        await using var _ = harness;
+        Assert.Equal(WindowActions.NodeActionKinds, session.ActionKinds);
+        Assert.DoesNotContain("doubleTap", session.ActionKinds);
+        Assert.DoesNotContain("hover", session.ActionKinds);
+        var save = Harness.ByTestId(observation, "save-button");
+        var list = Harness.ByTestId(observation, "benchmark-list");
+        LocatorAction[] pointer =
+        [
+            new LocatorAction.DoubleTap(),
+            new LocatorAction.Hover(),
+            new LocatorAction.LongPress(),
+            new LocatorAction.DragTo(list.Ref),
+        ];
+        foreach (var action in pointer)
+        {
+            var error = await Assert.ThrowsAsync<EngineException>(() =>
+                session.PerformAsync(save, action, CancellationToken.None)
+            );
+            Assert.Equal(EngineErrorCodes.UnsupportedCapability, error.Code);
+            Assert.Contains("needs the real pointer", error.Message, StringComparison.Ordinal);
+        }
+
+        await Assert.ThrowsAsync<EngineException>(() => session.HoverAsync(save));
+        await Assert.ThrowsAsync<EngineException>(() => session.LongPressAsync(save));
+        await Assert.ThrowsAsync<EngineException>(() => session.DragToAsync(save, list));
+        Assert.DoesNotContain(harness.Driver.Calls, call =>
+            call.StartsWith("foreground", StringComparison.Ordinal)
+            || call.StartsWith("click", StringComparison.Ordinal)
+            || call.StartsWith("hover", StringComparison.Ordinal)
+            || call.StartsWith("drag", StringComparison.Ordinal)
+        );
+    }
+
+    [Fact]
+    public async Task With_physical_input_the_pointer_actions_are_declared()
+    {
+        var (harness, session, _) = await OpenAsync(Physical);
+        await using var __ = harness;
+        Assert.Equal(WindowActions.PhysicalNodeActionKinds, session.ActionKinds);
+        Assert.Contains("doubleTap", session.ActionKinds);
+        Assert.Contains("hover", session.ActionKinds);
+    }
+
+    [Fact]
+    public async Task Without_physical_input_a_tap_on_a_text_field_focuses_it_and_on_a_control_without_a_pattern_refuses()
+    {
+        var (harness, session, observation) = await OpenAsync();
+        await using var _ = harness;
+        await session.PerformAsync(
+            Harness.ByTestId(observation, "name-input"),
+            new LocatorAction.Tap(),
+            CancellationToken.None
+        );
+        Assert.Equal(["focus edit-name"], harness.Driver.Calls);
+        harness.Driver.Calls.Clear();
+        var error = await Assert.ThrowsAsync<EngineException>(() =>
+            session.PerformAsync(
+                Harness.ByName(observation, "Settings are saved on exit"),
+                new LocatorAction.Tap(),
+                CancellationToken.None
+            )
+        );
+        Assert.Equal(EngineErrorCodes.UnsupportedCapability, error.Code);
+        Assert.Contains("needs the real pointer", error.Message, StringComparison.Ordinal);
+        Assert.Empty(harness.Driver.Calls);
+    }
+
+    [Fact]
+    public async Task Without_physical_input_a_secondary_tap_asks_the_control_for_its_context_menu()
+    {
+        var (harness, session, observation) = await OpenAsync();
+        await using var _ = harness;
+        var save = Harness.ByTestId(observation, "save-button");
+        await session.PerformAsync(save, new LocatorAction.SecondaryTap(), CancellationToken.None);
+        await session.SecondaryTapAsync(save);
+        Assert.Equal(["rightClick btn-save", "rightClick btn-save"], harness.Driver.Calls);
+    }
+
+    [Fact]
+    public async Task Without_physical_input_a_swipe_scrolls_by_pattern_and_the_viewport_without_a_scrollable_node_refuses()
+    {
+        var (harness, session, observation) = await OpenAsync();
+        await using var _ = harness;
+        await session.PerformAsync(
+            Harness.ByTestId(observation, "benchmark-list"),
+            new LocatorAction.Swipe(ScrollDirection.Down),
+            CancellationToken.None
+        );
+        await session.SwipeAsync(ScrollDirection.Down, CancellationToken.None);
+        Assert.Equal(["scroll list-items Down", "scroll list-items Down"], harness.Driver.Calls);
+
+        var (plain, plainSession, _) = await OpenAsync(
+            tree: RawElements.Window("Plain", RawElements.Button("b", "Go"))
+        );
+        await using var __ = plain;
+        var error = await Assert.ThrowsAsync<EngineException>(() =>
+            plainSession.SwipeAsync(ScrollDirection.Down, CancellationToken.None)
+        );
+        Assert.Equal(EngineErrorCodes.NotActionable, error.Code);
+        Assert.Contains("needs the real pointer", error.Message, StringComparison.Ordinal);
+        Assert.Empty(plain.Driver.Calls);
     }
 }

@@ -4,6 +4,7 @@
 
 using System.Text.Json;
 using E2E.Engine;
+using ElectronLocate = E2E.Electron.Locate;
 
 namespace E2E.Electron.Tests.IntegrationLaunch;
 
@@ -17,18 +18,16 @@ internal static class DomReads
     public static string LoadingPage(string page) =>
         $"app.whenReady().then(() => new BrowserWindow({{ show: false }}).loadURL('data:text/html,' + {JsonSerializer.Serialize(Uri.EscapeDataString(page))}));";
 
-    /// <summary>The nodes of a window's read, projected as a locator reads them, in document order. Upstream's <c>walk</c> over <c>projectRead(..., 'node', ...)</c>.</summary>
+    /// <summary>The nodes of a window's read of every element, as a locator reads them, in document order. Upstream's <c>walk</c> over <c>readWindow(..., 'all', ...)</c>.</summary>
     public static async Task<List<SemanticNode>> NodesAsync(AppWindow window)
     {
         var nodes = new List<SemanticNode>();
         Walk(
-            Locate
-                .ProjectRead(
-                    await Locate.ReadWindowAsync(new DevTools(), window).ConfigureAwait(false),
-                    ProjectionMode.Node,
-                    new ProjectionContext("data-testid", [window])
-                )
-                .Root,
+            (
+                await ElectronLocate
+                    .ReadWindowAsync(new DevTools(), window, ReadMode.All, new ReadContext("data-testid", [window]))
+                    .ConfigureAwait(false)
+            ).Root,
             nodes
         );
         return nodes;

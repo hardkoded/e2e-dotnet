@@ -496,15 +496,19 @@ public static class NodeOps
         """;
 
     /// <summary>
-    /// Upstream's <c>queryAll</c>: the elements a CSS selector matches in the document and in each open shadow root, one root at a time as
-    /// <c>querySelectorAll</c> does. It never enters a frame.
+    /// Upstream's <c>queryAll</c>: the elements a CSS selector matches in the document and in each shadow root, open or recorded by the reader's
+    /// script as closed, in no order across roots: the caller orders them by the tree it read. It never enters a frame.
     /// </summary>
     public const string QueryAll = """
         function queryAll(selector) {
+          const closed = globalThis[Symbol.for('e2e.closedShadowRoots')];
           const found = [];
           const visit = (root) => {
             found.push(...root.querySelectorAll(selector));
-            for (const element of root.querySelectorAll('*')) if (element.shadowRoot !== null) visit(element.shadowRoot);
+            for (const element of root.querySelectorAll('*')) {
+              const shadow = element.shadowRoot ?? closed?.get(element) ?? null;
+              if (shadow !== null) visit(shadow);
+            }
           };
           visit(document);
           return found;

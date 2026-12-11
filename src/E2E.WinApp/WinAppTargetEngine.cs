@@ -19,7 +19,11 @@ public static class WinAppTargetEngine
     /// <exception cref="ConfigurationException"><c>INVALID_CONFIG</c>: the platform is not <c>windows</c>, or the app is missing.</exception>
     public static WinAppEngineAdapter Create(TargetConfig target) => Create(target, Environment.GetEnvironmentVariable);
 
-    internal static WinAppEngineAdapter Create(TargetConfig target, Func<string, string?> environment)
+    internal static WinAppEngineAdapter Create(
+        TargetConfig target,
+        Func<string, string?> environment,
+        bool physicalInput = false
+    )
     {
         ArgumentNullException.ThrowIfNull(target);
         ArgumentNullException.ThrowIfNull(environment);
@@ -42,6 +46,13 @@ public static class WinAppTargetEngine
             target.App.Url,
             target.App.Url is { } url && E2E.Internal.Urls.NamesFile(url)
         );
-        return new WinAppEngineAdapter(new WinAppOptions { TargetName = target.Name, App = app });
+        return new WinAppEngineAdapter(
+            new WinAppOptions
+            {
+                TargetName = target.Name,
+                App = app,
+                PhysicalInput = physicalInput,
+            }
+        );
     }
 }

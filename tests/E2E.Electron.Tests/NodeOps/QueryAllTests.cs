@@ -36,7 +36,7 @@ public sealed class QueryAllTests(NodeOpsWindow fixture) : IClassFixture<NodeOps
         var texts = await Window.InPageAsync<string[]>(
             $"() => {{ {Ops.QueryAll} return queryAll('.hit').map((found) => found.textContent); }}"
         );
-        Assert.Equal(["1", "2", "3"], texts!);
+        Assert.Equal(["1", "2", "3"], texts!.Order(StringComparer.Ordinal).ToArray());
         // A selector that crosses a root matches nothing: each root is matched on its own.
         var crossing = await Window.InPageAsync<int>(
             $"() => {{ {Ops.QueryAll} return queryAll('#host .hit').length; }}"

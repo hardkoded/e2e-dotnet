@@ -157,7 +157,7 @@ internal sealed class SessionHost : IDisposable
             "path": { "type": "string", "minLength": 1, "description": "The page of the app URL to open instead of its root: \"/settings/members\"" },
             "test": { "type": "string", "minLength": 1, "description": "The full name of one test (Namespace.Class.Method) of the config's testAssembly to run first; the session stops on the screen where it passed or failed" },
             "engine": {
-              "description": "Only where the project has no config file: the engine to open on. A package name calls its default export with no options: \"@e2e-dev/web\". An object passes options: {package: \"@e2e-dev/mobile\", options: {platform: \"ios\"}}. The port runs @e2e-dev/web, @e2e-dev/mobile (options.platform ios or android), and @e2e-dev/desktop (options.platform windows or macos; a macOS desktop engine also takes options.attach and options.physicalInput). Excludes target, config, and test",
+              "description": "Only where the project has no config file: the engine to open on. A package name calls its default export with no options: \"@e2e-dev/web\". An object passes options: {package: \"@e2e-dev/mobile\", options: {platform: \"ios\"}}. The port runs @e2e-dev/web, @e2e-dev/mobile (options.platform ios or android), and @e2e-dev/desktop (options.platform windows or macos; a desktop engine also takes options.physicalInput, and a macOS one options.attach). Excludes target, config, and test",
               "oneOf": [
                 { "type": "string", "minLength": 1 },
                 {
@@ -620,6 +620,8 @@ internal sealed class SessionHost : IDisposable
                         ? _options.CreateDeviceEngine(target, device)
                     : source.Engine is { } hosted && Config.BrowserProviderOf(hosted.Engine) is { } browser
                         ? _options.CreateBrowserEngine(target, browser, !headed)
+                    : source.Engine is { } windows && Config.WindowsPhysicalInputOf(windows.Engine)
+                        ? WindowsTargets.Create(target, physicalInput: true)
                     : source.Engine is { } desktop && Config.DesktopOptionsOf(desktop.Engine) is { } desktopOptions
                         ? MacosTargets.Create(target, desktopOptions)
                     : _options.CreateEngine(target, headed);

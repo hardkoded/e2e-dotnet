@@ -4,6 +4,7 @@
 
 using E2E.Electron.Tests.Support;
 using E2E.Engine;
+using ElectronLocate = E2E.Electron.Locate;
 
 namespace E2E.Electron.Tests.IntegrationLaunch;
 
@@ -22,7 +23,6 @@ public sealed class ADisplayContentsWrapperTests : IAsyncLifetime
     [Fact]
     public async Task Holds_the_controls_in_it_for_a_query_scoped_to_it()
     {
-        // With no id or other attribute of note, Chromium's tree leaves the wrapper out.
         var page =
             "<body><span style=\"display:contents\"><button>Inside</button></span><button>Outside</button></body>";
         var launched = _apps.AppWith(Reading.HiddenWindow(page));
@@ -33,12 +33,7 @@ public sealed class ADisplayContentsWrapperTests : IAsyncLifetime
         {
             Parent = new LocatorExpression { Kind = "selector", Selector = "span[style=\"display:contents\"]" },
         };
-        var found = await Locate.LocateInAsync(
-            devtools,
-            await Locate.ReadWindowAsync(devtools, window),
-            expression,
-            Reading.Projection(window)
-        );
+        var found = (await ElectronLocate.LocateInAsync(devtools, window, expression, Reading.Context(window))).Nodes;
         Assert.Equal(["Inside"], found.Select(node => node.Name));
     }
 
@@ -52,13 +47,9 @@ public sealed class ADisplayContentsWrapperTests : IAsyncLifetime
         var window = launched.Windows.Require();
         var nodes = Reading
             .Walk(
-                Locate
-                    .ProjectRead(
-                        await Locate.ReadWindowAsync(new DevTools(), window),
-                        ProjectionMode.Node,
-                        Reading.Projection(window)
-                    )
-                    .Root
+                (
+                    await ElectronLocate.ReadWindowAsync(new DevTools(), window, ReadMode.All, Reading.Context(window))
+                ).Root
             )
             .ToList();
         Assert.Equal(["Inside", "Outside"], nodes.Where(node => node.Role == "button").Select(node => node.Name));
@@ -75,13 +66,9 @@ public sealed class ADisplayContentsWrapperTests : IAsyncLifetime
         var window = launched.Windows.Require();
         var nodes = Reading
             .Walk(
-                Locate
-                    .ProjectRead(
-                        await Locate.ReadWindowAsync(new DevTools(), window),
-                        ProjectionMode.Node,
-                        Reading.Projection(window)
-                    )
-                    .Root
+                (
+                    await ElectronLocate.ReadWindowAsync(new DevTools(), window, ReadMode.All, Reading.Context(window))
+                ).Root
             )
             .ToList();
         var wrapper = nodes.FirstOrDefault(node => node.TestId == "wrapper");

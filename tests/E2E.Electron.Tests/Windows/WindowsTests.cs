@@ -220,10 +220,10 @@ public sealed class WindowsTests
         var first = Open(windows);
         var second = Open(windows);
         var shown = windows.Current()!;
-        Assert.Equal((shown, 42), windows.Bind(new NodeRef(WindowRegistry.NodeId(shown, 0, 42), "")));
+        Assert.Equal((shown, "e42"), windows.Bind(new NodeRef(WindowRegistry.NodeId(shown, 0, "e42"), "")));
         Assert.Matches(
             "not shown now",
-            Assert.ThrowsAny<Exception>(() => windows.Bind(new NodeRef($"{second.Serial}.0.42", ""))).Message
+            Assert.ThrowsAny<Exception>(() => windows.Bind(new NodeRef($"{second.Serial}.0.e42", ""))).Message
         );
         Assert.Matches(
             "not a node of this app",
@@ -240,8 +240,8 @@ public sealed class WindowsTests
         var second = Open(windows);
         var open = windows.Open();
         var (shown, background) = (open[0], open[1]);
-        var inBackground = new NodeRef(WindowRegistry.NodeId(background, 0, 42), "");
-        Assert.Equal((background, 42), windows.Bind(inBackground, WindowRegistry.ScreenId(background)));
+        var inBackground = new NodeRef(WindowRegistry.NodeId(background, 0, "e42"), "");
+        Assert.Equal((background, "e42"), windows.Bind(inBackground, WindowRegistry.ScreenId(background)));
         Assert.Equal(shown, windows.Current());
         var stale = Assert.ThrowsAny<EngineException>(() => windows.Bind(inBackground, WindowRegistry.ScreenId(shown)));
         Assert.Equal(EngineErrorCodes.NodeStale, stale.Code);
@@ -250,14 +250,14 @@ public sealed class WindowsTests
             "another window than the one the call names",
             Assert.ThrowsAny<Exception>(() => windows.Bind(inBackground, OperationContext.FirstScreen)).Message
         );
-        var inShown = new NodeRef(WindowRegistry.NodeId(shown, 0, 7), "");
+        var inShown = new NodeRef(WindowRegistry.NodeId(shown, 0, "e7"), "");
         Assert.Matches(
             "another window than the one the call names",
             Assert.ThrowsAny<Exception>(() => windows.Bind(inShown, WindowRegistry.ScreenId(background))).Message
         );
         // The first window stays the one FIRST_SCREEN binds in once another is shown.
         windows.Show(1);
-        Assert.Equal((shown, 7), windows.Bind(inShown, OperationContext.FirstScreen));
+        Assert.Equal((shown, "e7"), windows.Bind(inShown, OperationContext.FirstScreen));
         second.Page.Close();
         Assert.Equal(
             "ACTION_FAILED",
@@ -355,13 +355,16 @@ public sealed class WindowsTests
         var windows = new WindowRegistry();
         var (page, _) = Open(windows);
         var shown = windows.Current()!;
-        var before = WindowRegistry.NodeId(shown, page.Page.Generation, 7);
+        var before = WindowRegistry.NodeId(shown, page.Page.Generation, "e7");
         page.Page.DocumentChanged();
         Assert.Matches(
             "a document the window no longer shows",
             Assert.ThrowsAny<Exception>(() => windows.Bind(new NodeRef(before, ""))).Message
         );
-        Assert.Equal((shown, 7), windows.Bind(new NodeRef(WindowRegistry.NodeId(shown, page.Page.Generation, 7), "")));
+        Assert.Equal(
+            (shown, "e7"),
+            windows.Bind(new NodeRef(WindowRegistry.NodeId(shown, page.Page.Generation, "e7"), ""))
+        );
     }
 
     [Fact]
