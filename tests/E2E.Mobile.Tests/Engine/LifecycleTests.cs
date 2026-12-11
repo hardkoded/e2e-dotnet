@@ -365,7 +365,7 @@ public sealed class LifecycleTests
 
         // Without a pinned app there is nothing to open, so it boots and starts the runner only. So does a build
         // `appPath` nobody has installed and no bundle id, since the engine installs nothing on its own and the
-        // suite's `device.installApp()` comes later. A pinned app whose build is not on yet is not opened either,
+        // suite's `context.installApp()` comes later. A pinned app whose build is not on yet is not opened either,
         // and the log says why.
         var bare = Harness.Create(options => options with { Device = "iPhone 16e" }, pinned: false);
         bare.Fake.Respond(DeviceMethods.DevicesList, _ => Inventory(("ios", "U-16E", "iPhone 16e", true)));
@@ -387,7 +387,7 @@ public sealed class LifecycleTests
         pinnedBuild.Fake.Respond(DeviceMethods.DevicesList, _ => Inventory(("ios", "U-16E", "iPhone 16e", true)));
         await pinnedBuild.Engine.PrepareAsync(pinnedBuild.PrepareInfo(1, log: pinnedLines.Add), CancellationToken.None);
         Assert.Equal(["devices.list", "devices.list", "devices.boot", "command.prepare"], pinnedBuild.Fake.Methods());
-        Assert.Matches(@"Settings awaits the suite's device.installApp\(\)", pinnedLines[1]);
+        Assert.Matches(@"Settings awaits the suite's context.installApp\(\)", pinnedLines[1]);
         Assert.Matches(@"^U-16E: boot \d+\.\ds, iOS runner \d+\.\ds$", pinnedLines[2]);
 
         var single = Harness.Create(options => options with { Device = "iPhone 16e", Session = "qa" });
@@ -941,7 +941,7 @@ public sealed class LifecycleTests
                 MobileEngineAdapter.Validate(new MobileApp { BundleId = link }, null, false, MobilePlatform.Ios)
             );
             Assert.Equal("INVALID_CONFIG", error.Code);
-            Assert.Contains("device.openLink", error.Message, StringComparison.Ordinal);
+            Assert.Contains("context.openLink", error.Message, StringComparison.Ordinal);
         }
 
         var secret = Assert.Throws<ConfigurationException>(() =>
@@ -1034,7 +1034,7 @@ public sealed class LifecycleTests
         Assert.Null(session.PinnedApp);
         var refused = await Assert.ThrowsAsync<EngineException>(() => session.RestartAsync(CancellationToken.None));
         Assert.Equal("UNSUPPORTED_CAPABILITY", refused.Code);
-        Assert.Contains("device.installApp()", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("context.installApp()", refused.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("apps.open", h.Fake.Methods());
     }
 
@@ -1156,7 +1156,7 @@ public sealed class LifecycleTests
             unnamedSession.RestartAsync(CancellationToken.None)
         );
         Assert.Equal("UNSUPPORTED_CAPABILITY", refused.Code);
-        Assert.Contains("device.installApp()", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("context.installApp()", refused.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("apps.open", unnamed.Fake.Methods());
 
         // An `app` passed in is what the build opens by, reported or not.

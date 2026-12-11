@@ -121,7 +121,7 @@ internal static class Remote
 
         throw new TestException(
             "INVALID_ARGUMENT",
-            $"device.pressRemote({(int)key}): not a remote key; press one of {string.Join(", ", RemoteKeys.Select(WireName))}"
+            $"context.pressRemote({(int)key}): not a remote key; press one of {string.Join(", ", RemoteKeys.Select(WireName))}"
         );
     }
 }

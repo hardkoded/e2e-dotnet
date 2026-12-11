@@ -892,7 +892,7 @@ public sealed partial class DevicePool
             // A build the suite installs itself is not on the device yet, so there is nothing to open: the first attempt installs it.
             if (info.App.AppPath is not null && binding.InstalledApp is null)
             {
-                info.Log($"{label}: {app} awaits the suite's device.installApp()");
+                info.Log($"{label}: {app} awaits the suite's context.installApp()");
                 return;
             }
 

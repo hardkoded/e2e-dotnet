@@ -86,7 +86,7 @@ public sealed record MobileApp
     /// <summary>The bundle id, package, or display name <c>app.open()</c> launches.</summary>
     public string? BundleId { get; init; }
 
-    /// <summary>The build the suite installs with <c>device.installApp()</c>, relative to the project root.</summary>
+    /// <summary>The build the suite installs with <c>context.installApp()</c>, relative to the project root.</summary>
     public string? AppPath { get; init; }
 
     /// <summary>Arguments every fresh launch of the app takes: process arguments on iOS, <c>am start</c> arguments on Android.</summary>

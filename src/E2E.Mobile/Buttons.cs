@@ -69,7 +69,7 @@ internal static class Buttons
 
         throw new TestException(
             "INVALID_ARGUMENT",
-            $"device.pressButton({(int)button}): not a hardware button; press one of {string.Join(", ", HardwareButtons.Select(WireName))}"
+            $"context.pressButton({(int)button}): not a hardware button; press one of {string.Join(", ", HardwareButtons.Select(WireName))}"
         );
     }
 }

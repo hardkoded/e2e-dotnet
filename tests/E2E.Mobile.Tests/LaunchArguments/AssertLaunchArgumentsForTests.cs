@@ -90,7 +90,7 @@ public sealed class AssertLaunchArgumentsForTests
         var error = Assert.Throws<TestException>(() =>
             DeviceLaunchArguments.AssertLaunchArgumentsFor(
                 MobilePlatform.Android,
-                "device.openApp({ launchArguments })",
+                "context.openApp({ launchArguments })",
                 Declared.Object(("AppleLocale", "fr_FR")),
                 "INVALID_ARGUMENT"
             )

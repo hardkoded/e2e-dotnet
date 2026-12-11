@@ -126,6 +126,23 @@ public sealed partial class MobileEngineAdapter
     /// <inheritdoc/>
     public bool CanDismissKeyboard => true;
 
+    /// <inheritdoc/>
+    public Func<IEngineSession, EngineFixtureContext, object>? ContextMembers =>
+        (session, context) =>
+        {
+            var device =
+                session as DeviceSession
+                ?? throw new EngineException(
+                    "WORKER_PROTOCOL",
+                    "a mobile engine builds its context members from the device session it started"
+                );
+            ((IEngineFixtureHost)device).CreateFixtures(context);
+            return device.Device;
+        };
+
+    /// <inheritdoc/>
+    public Func<ContextInit, Context>? ContextFactory => MobileContext.Create;
+
     /// <summary>The version of the engine, as upstream's <c>@e2e-dev/mobile</c> numbers the surface this one follows.</summary>
     public const string EngineVersion = "0.11.0";
 
@@ -221,7 +238,7 @@ public sealed partial class MobileEngineAdapter
     /// <summary>
     /// A device target launches an installed app or a build: one of the bundle id and the build path is required. A URL
     /// (a website in the device's browser) is not supported yet, and a link as the bundle id is a mistake: a test opens
-    /// one with <c>device.openLink</c>.
+    /// one with <c>context.openLink</c>.
     /// </summary>
     EngineValidateResult? IEngine.Validate(EngineAppDeclaration app, EngineValidateOptions options) =>
         Validate(app, options, Options.Platform);
@@ -303,7 +320,7 @@ public sealed partial class MobileEngineAdapter
         {
             throw new ConfigurationException(
                 "INVALID_CONFIG",
-                "app.bundleId names an app by bundle id, package, or display name, not a link; a test opens a deep link or web link with device.openLink"
+                "app.bundleId names an app by bundle id, package, or display name, not a link; a test opens a deep link or web link with context.openLink"
             );
         }
 

@@ -199,7 +199,9 @@ public static class EngineHandleAdapter
                 }
                 : null,
             Members =
-                engine.ScreenMembers is not null || engine.ContextMembers is not null
+                engine.ScreenMembers is not null
+                || engine.ContextMembers is not null
+                || engine.ContextFactory is not null
                     ? new EngineMembersSpec
                     {
                         Context = engine.ContextMembers is { } contextMembers
@@ -207,6 +209,7 @@ public static class EngineHandleAdapter
                                 contextMembers(EngineSession.Unwrap(holder.Require()), context)
                             )
                             : null,
+                        ContextFactory = engine.ContextFactory,
                         Screen = engine.ScreenMembers is { } screenMembers
                             ? new Func<EngineFixtureContext, object>(context =>
                                 screenMembers(EngineSession.Unwrap(holder.Require()), context)

@@ -83,6 +83,13 @@ public sealed record EngineMembersSpec
     /// <summary>Declares what the engine adds to the core <c>context</c>.</summary>
     public Delegate? Context { get; init; }
 
+    /// <summary>
+    /// Builds the <c>context</c> a test reads, over what the harness made for it, for an engine whose context has a type of its own (a mobile
+    /// engine's <c>MobileContext</c>). .NET-only: the core cannot construct a type of the engine's assembly, and upstream's <c>extend</c> adds the
+    /// members to the core context instead. The context it returns reads the engine's members through <see cref="E2E.Context.Members{T}"/>.
+    /// </summary>
+    public Func<ContextInit, Context>? ContextFactory { get; init; }
+
     /// <summary>Declares what the engine adds to each <c>screen</c>; runs once per screen. Requires <see cref="EngineSpec.Screens"/>.</summary>
     public Delegate? Screen { get; init; }
 }

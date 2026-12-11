@@ -36,7 +36,7 @@ public static class DeviceLaunchArguments
     private const double Int32Max = int.MaxValue;
 
     /// <summary>
-    /// The launch arguments of one <c>device.openApp</c>: checked as declared, and against the platform. A test's own launch fails with
+    /// The launch arguments of one <c>context.openApp</c>: checked as declared, and against the platform. A test's own launch fails with
     /// <c>INVALID_ARGUMENT</c>. Upstream's <c>launchArgumentsForOpen</c>.
     /// </summary>
     public static ResolvedLaunchArguments? LaunchArgumentsForOpen(
@@ -45,7 +45,7 @@ public static class DeviceLaunchArguments
         IReadOnlyDictionary<string, LaunchArgumentValue?>? values
     )
     {
-        const string label = "device.openApp({ launchArguments })";
+        const string label = "context.openApp({ launchArguments })";
         var launchArguments = LaunchArgumentRules.CheckLaunchArguments(label, list, values, "INVALID_ARGUMENT");
         AssertLaunchArgumentsFor(platform, label, launchArguments, "INVALID_ARGUMENT");
         return launchArguments;
