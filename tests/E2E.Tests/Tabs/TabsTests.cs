@@ -6,6 +6,7 @@ using System.Diagnostics;
 using System.Net;
 using System.Text;
 using E2E.Engine;
+using E2E.Tests.Video;
 
 namespace E2E.Tests.Tabs;
 
@@ -535,7 +536,7 @@ public sealed class TabsTests : IAsyncLifetime
                 var files = segments
                     .Select(segment =>
                         segment is VideoFile file
-                            ? file.Path
+                            ? file.Relative()
                             : throw new InvalidOperationException("the screencast writes files")
                     )
                     .ToList();
@@ -543,7 +544,7 @@ public sealed class TabsTests : IAsyncLifetime
                 Assert.Equal("video/video-part3.webm", files[^1]);
                 foreach (var file in files)
                 {
-                    var absolute = Path.Combine(_artifactsDir, file);
+                    var absolute = Path.Combine(_artifactsDir, "engine", file);
                     Assert.True(File.Exists(absolute), file);
                     Assert.True(new FileInfo(absolute).Length > 0, file);
                 }

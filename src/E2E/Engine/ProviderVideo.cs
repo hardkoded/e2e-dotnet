@@ -127,7 +127,7 @@ internal sealed class ProviderVideo(Func<CancellationToken, Task<LeaseRecording?
             started.Recording,
             new ProviderRecordingTarget
             {
-                ArtifactsDir = artifactsDir,
+                Dir = Path.Combine(artifactsDir, "video"),
                 Provider = started.Provider,
                 LeaseId = started.LeaseId,
             },

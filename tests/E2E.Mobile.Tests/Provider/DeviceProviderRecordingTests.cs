@@ -27,7 +27,7 @@ public sealed class DeviceProviderRecordingTests : IDisposable
 
     private Dictionary<string, string?> _workerEnv = [];
 
-    private string VideoDir => Path.Combine(_artifactsDir, "video");
+    private string VideoDir => Path.Combine(_artifactsDir, "engine", "video");
 
     private string VideoPath => Path.Combine(VideoDir, "video.mp4");
 
@@ -212,10 +212,9 @@ public sealed class DeviceProviderRecordingTests : IDisposable
         Assert.False(string.IsNullOrEmpty(context.AttemptId));
         Assert.Equal("t", context.Env["DEVICE_SERVICE_TOKEN"]);
         var segments = await session.StopVideoAsync(CancellationToken.None);
-        Assert.Equal<VideoSegment>(
-            [new VideoFile { Path = "video/replay.mp4", StartedAt = "2026-09-28T10:00:00.000Z" }],
-            segments
-        );
+        var replayed = Assert.IsType<VideoFile>(Assert.Single(segments));
+        Assert.Equal("video/mp4", replayed.Data.Type);
+        Assert.Equal("2026-09-28T10:00:00.000Z", replayed.StartedAt);
         Assert.Equal([VideoDir], cloud.Stopped.Select(stop => stop.Dir));
         Assert.True(File.Exists(Path.Combine(VideoDir, "replay.mp4")));
         await session.DisposeAsync();
@@ -439,7 +438,7 @@ public sealed class DeviceProviderRecordingTests : IDisposable
         await next.StartVideoAsync(CancellationToken.None);
         Assert.Equal(["record", "stopped", "record"], events);
         await next.StopVideoAsync(CancellationToken.None);
-        Assert.Equal(Path.Combine(nextDir, "video"), cloud.Stopped[^1].Dir);
+        Assert.Equal(Path.Combine(nextDir, "engine", "video"), cloud.Stopped[^1].Dir);
         Assert.Equal(0, Records(worker));
     }
 

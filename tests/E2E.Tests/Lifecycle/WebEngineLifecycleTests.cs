@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.Json.Nodes;
 using E2E.Engine;
 using E2E.Internal;
+using E2E.Tests.Video;
 using Microsoft.Playwright;
 
 namespace E2E.Tests.Lifecycle;
@@ -303,7 +304,7 @@ public sealed class WebEngineLifecycleTests
         var segments = VideoFiles(await session.StopVideoAsync(CancellationToken.None));
         Assert.Equal(
             ["video/video.webm", "video/video-part2.webm", "video/video-part3.webm"],
-            segments.Select(segment => segment.Path)
+            segments.Select(segment => segment.Relative())
         );
         var viewer = WebEngine.SurfaceOf(session)!.Page();
         foreach (var segment in segments)
@@ -331,16 +332,13 @@ public sealed class WebEngineLifecycleTests
             segments.AddRange(VideoFiles(await session.StopVideoAsync(CancellationToken.None)));
         }
 
-        Assert.Equal(["video/video.webm", "video/video-part2.webm"], segments.Select(segment => segment.Path));
+        Assert.Equal(["video/video.webm", "video/video-part2.webm"], segments.Select(segment => segment.Relative()));
         foreach (var segment in segments)
         {
-            var frame = await LastFrameAsync(
-                viewer,
-                await File.ReadAllBytesAsync(Path.Combine(dir.Path, segment.Path))
-            );
-            Assert.True(frame.Width == viewport.Width && frame.Height == viewport.Height, segment.Path);
-            Assert.True(frame.Padded < 0.01, segment.Path + " padded");
-            Assert.True(frame.Inked > 0.0005, segment.Path + " inked");
+            var frame = await LastFrameAsync(viewer, await File.ReadAllBytesAsync(segment.Absolute()));
+            Assert.True(frame.Width == viewport.Width && frame.Height == viewport.Height, segment.Relative());
+            Assert.True(frame.Padded < 0.01, segment.Relative() + " padded");
+            Assert.True(frame.Inked > 0.0005, segment.Relative() + " inked");
         }
     }
 
@@ -379,8 +377,8 @@ public sealed class WebEngineLifecycleTests
         Assert.Equal("about:blank", WebEngine.SurfaceOf(session)!.Page().Url);
         await session.OpenAsync(site.Url, CancellationToken.None);
         var segments = VideoFiles(await session.StopVideoAsync(CancellationToken.None));
-        Assert.Equal(["video/video.webm"], segments.Select(segment => segment.Path));
-        Assert.True(new FileInfo(Path.Combine(dir.Path, "video/video.webm")).Length > 0);
+        Assert.Equal(["video/video.webm"], segments.Select(segment => segment.Relative()));
+        Assert.True(new FileInfo(Path.Combine(dir.Path, "engine", "video", "video.webm")).Length > 0);
     }
 
     [Fact]
@@ -451,8 +449,8 @@ public sealed class WebEngineLifecycleTests
         int height
     )
     {
-        var absolute = Path.Combine(dir, segment.Path);
-        Assert.True(File.Exists(absolute), segment.Path);
+        var absolute = segment.Absolute();
+        Assert.True(File.Exists(absolute), segment.Relative());
         Assert.True(new FileInfo(absolute).Length > 0);
         var bytes = await File.ReadAllBytesAsync(absolute);
         // Every WebM file opens with the EBML magic.
@@ -468,9 +466,9 @@ public sealed class WebEngineLifecycleTests
         // Every segment shows the page at the attempt's viewport size: no grey padding from a screencast another client sized smaller,
         // and some ink, so the page painted into it.
         var frame = await LastFrameAsync(viewer, bytes);
-        Assert.True(frame.Width == width && frame.Height == height, segment.Path);
-        Assert.True(frame.Padded < 0.01, segment.Path + " padded");
-        Assert.True(frame.Inked > 0.0005, segment.Path + " inked");
+        Assert.True(frame.Width == width && frame.Height == height, segment.Relative());
+        Assert.True(frame.Padded < 0.01, segment.Relative() + " padded");
+        Assert.True(frame.Inked > 0.0005, segment.Relative() + " inked");
     }
 
     private sealed record Frame(int Width, int Height, double Padded, double Inked);

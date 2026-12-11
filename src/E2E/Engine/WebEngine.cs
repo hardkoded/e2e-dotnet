@@ -5228,6 +5228,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
 
                         _lifetime.Dispose();
                         DeleteDownloads();
+                        DeleteVideoScratch();
 
                         // A leased browser is released after its connection closes, whether or not the close succeeded.
                         if (_lease is not null)

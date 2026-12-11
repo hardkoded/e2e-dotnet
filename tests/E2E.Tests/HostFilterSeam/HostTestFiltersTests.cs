@@ -312,6 +312,70 @@ public sealed class HostTestFiltersTests : IDisposable
     private static DiscoveredTest Found(string ns, string type, string method = "Runs") =>
         new($"{ns}.{type}.{method}", ns, type, method, []);
 
+    // .NET-only: the host seam over `collectSessionProducers` and `applySessionSelection`; upstream's scheduler and registry tests need a collector and a scheduler the port does not have.
+    [Fact]
+    public async Task Leaves_out_a_setup_test_no_selected_test_consumes_and_keeps_the_one_a_consumer_needs()
+    {
+        var (_, config) = Repo();
+        var notices = new List<string>();
+        DiscoveredTest[] discovered =
+        [
+            Found("App.Tests.Auth", "AuthTests", "Login") with
+            {
+                Saves = ["user"],
+            },
+            Found("App.Tests.Auth", "AuthTests", "Admin") with
+            {
+                Saves = ["admin"],
+            },
+            Found("App.Tests.Cart", "CartTests", "Adds_an_item") with
+            {
+                Session = "user",
+            },
+            Found("App.Tests.Cart", "CartTests", "Views_an_order") with
+            {
+                Scope = new TestTargetOptions(Sessions: ["user"]),
+            },
+        ];
+
+        var selection = await E2E.HostTestFilters.ExcludeAsync(
+            config,
+            [],
+            null,
+            discovered,
+            notices.Add,
+            CancellationToken.None
+        );
+
+        Assert.Equal(["App.Tests.Auth.AuthTests.Admin"], [.. selection.Excluded.Keys]);
+    }
+
+    // .NET-only: see above.
+    [Fact]
+    public async Task Refuses_a_test_that_consumes_a_session_no_setup_test_produces()
+    {
+        var (_, config) = Repo();
+        DiscoveredTest[] discovered =
+        [
+            Found("App.Tests.Auth", "AuthTests", "Login") with
+            {
+                Saves = ["user"],
+            },
+            Found("App.Tests.Cart", "CartTests", "Adds_an_item") with
+            {
+                Session = "usr",
+            },
+        ];
+
+        var error = await Assert.ThrowsAsync<ConfigurationException>(() =>
+            E2E.HostTestFilters.ExcludeAsync(config, [], null, discovered, _ => { }, CancellationToken.None)
+        );
+
+        Assert.Equal("COLLECTION_ERROR", error.Code);
+        Assert.Contains("consumes session \"usr\" but no setup test produces it", error.Message);
+        Assert.Contains("did you mean", error.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
     // .NET-only: upstream has no `it` for focusedTests narrowing.
     [Fact]
     public void A_nested_only_narrows_a_focused_fixture_to_the_innermost_marker()

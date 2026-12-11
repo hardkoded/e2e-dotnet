@@ -59,8 +59,11 @@ public abstract class ProviderRecording
 /// <summary>Where the attempt's recording lands and who made it, for <see cref="ProviderRecordings.StopProviderRecordingAsync"/>.</summary>
 public sealed record ProviderRecordingTarget
 {
-    /// <summary>Absolute attempt artifact directory; a file recording goes into its <c>video</c> directory.</summary>
-    public required string ArtifactsDir { get; init; }
+    /// <summary>
+    /// Absolute directory, the engine's own, that the provider's recording is saved into. The session streams the file from there into
+    /// the attempt's folder; the engine keeps it until the handle is disposed.
+    /// </summary>
+    public required string Dir { get; init; }
 
     /// <summary>The provider as error messages name it: <c>browser provider "kernel"</c>.</summary>
     public required string Provider { get; init; }
@@ -70,7 +73,7 @@ public sealed record ProviderRecordingTarget
 }
 
 /// <summary>
-/// One recorded video of an attempt: a file the engine wrote into the attempt artifact directory
+/// One recorded video: the recording itself, which the session writes into the attempt's folder
 /// (<see cref="VideoFile"/>), or a recording a hosted service keeps and links to (<see cref="VideoLink"/>).
 /// </summary>
 public abstract record VideoSegment
@@ -79,11 +82,15 @@ public abstract record VideoSegment
     public required string StartedAt { get; init; }
 }
 
-/// <summary>A video file in the attempt artifact directory.</summary>
+/// <summary>A recorded video the session keeps.</summary>
 public sealed record VideoFile : VideoSegment
 {
-    /// <summary>Path relative to the attempt artifact directory. A path that is absolute or leads out of it fails the stop with <c>ENGINE_FAILURE</c>.</summary>
-    public required string Path { get; init; }
+    /// <summary>
+    /// The video, typed <c>video/webm</c> or <c>video/mp4</c>, which names the file's extension. A file on disk is handed over with
+    /// <see cref="Blob.OpenAsBlob"/>, which the session streams to the attempt's folder without reading it into memory; keep such a
+    /// file until the handle is disposed.
+    /// </summary>
+    public required Blob Data { get; init; }
 }
 
 /// <summary>A recording a hosted service keeps, by URL: the report links to it and the runner never downloads it.</summary>
@@ -122,7 +129,7 @@ public static class ProviderRecordings
     {
         ArgumentNullException.ThrowIfNull(recording);
         ArgumentNullException.ThrowIfNull(target);
-        var dir = Path.Combine(target.ArtifactsDir, "video");
+        var dir = target.Dir;
         var what = $"{target.Provider} recording lease {target.LeaseId}";
         try
         {
@@ -161,7 +168,14 @@ public static class ProviderRecordings
         );
         if (IsWrittenFile(result, dir))
         {
-            return new VideoFile { Path = "video/" + result!.File, StartedAt = startedAt };
+            var type = string.Equals(Path.GetExtension(result!.File), ".mp4", StringComparison.OrdinalIgnoreCase)
+                ? "video/mp4"
+                : "video/webm";
+            return new VideoFile
+            {
+                Data = Blob.OpenAsBlob(Path.Combine(dir, result.File!), type),
+                StartedAt = startedAt,
+            };
         }
 
         if (IsLink(result))

@@ -116,7 +116,9 @@ internal sealed class Recorder
                 }
             }
 
-            return File.Exists(_absolute) ? [new VideoFile { Path = _relative, StartedAt = startedAt }] : [];
+            return File.Exists(_absolute)
+                ? [new VideoFile { Data = Blob.OpenAsBlob(_absolute, "video/webm"), StartedAt = startedAt }]
+                : [];
         });
 
     /// <summary>

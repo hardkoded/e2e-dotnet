@@ -228,7 +228,7 @@ public sealed class SessionRecorderTests : IDisposable
                     throw new InvalidOperationException("device lost the recording");
                 }
 
-                IReadOnlyList<VideoSegment> segments =
+                IReadOnlyList<SessionVideoSegment> segments =
                 [
                     .. _written.Select(
                         (relative, index) =>
@@ -236,8 +236,8 @@ public sealed class SessionRecorderTests : IDisposable
                             var file = Path.Combine(_attemptDir, relative);
                             Directory.CreateDirectory(Path.GetDirectoryName(file)!);
                             File.WriteAllText(file, $"{_calls.Count}:{index}");
-                            return (VideoSegment)
-                                new VideoFile
+                            return (SessionVideoSegment)
+                                new SessionVideoSegmentFile
                                 {
                                     Path = relative,
                                     StartedAt = DateTimeOffset.UtcNow.AddSeconds(-2).ToString("O"),

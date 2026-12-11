@@ -245,7 +245,7 @@ public sealed class E2ESession : IAsyncDisposable
     /// The video segments this attempt kept, set once the session is disposed: files in the attempt's <c>video</c>
     /// directory, or links to recordings a hosted service keeps. The port has no report to register them in.
     /// </summary>
-    internal IReadOnlyList<VideoSegment> Videos { get; private set; } = [];
+    internal IReadOnlyList<SessionVideoSegment> Videos { get; private set; } = [];
 
     /// <summary>The videos the attempt recorded as its owner hands them on: a file still on disk by its absolute path, and a link a hosted service keeps. Upstream's <c>StandaloneAttempt.videos</c>.</summary>
     internal IReadOnlyList<SessionVideo> SessionVideos() =>
@@ -262,9 +262,9 @@ public sealed class E2ESession : IAsyncDisposable
                     : (DateTimeOffset?)null;
                 return segment switch
                 {
-                    VideoFile file => (SessionVideo)
+                    SessionVideoSegmentFile file => (SessionVideo)
                         new SessionVideoFile(Path.Combine(ArtifactsDir, file.Path), startedAt),
-                    VideoLink link => new SessionVideoLink(
+                    SessionVideoSegmentLink link => new SessionVideoLink(
                         link.Url,
                         link.MediaType,
                         startedAt ?? DateTimeOffset.UtcNow
