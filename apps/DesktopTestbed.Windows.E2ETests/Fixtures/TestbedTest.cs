@@ -23,6 +23,12 @@ public abstract class TestbedTest : WinAppTest
         Environment.SetEnvironmentVariable("E2E_USER_ADA_PASSWORD", "hunter2");
     }
 
+    /// <summary>
+    /// The test's context: the app with every window it has open as a screen, which <c>Screen</c> stays off but the first. Upstream's <c>context</c>
+    /// fixture, a <c>WindowContext</c>.
+    /// </summary>
+    protected WindowContext ScreenContext => (WindowContext)Context.Context!;
+
     /// <summary>Runs a step that must fail and returns what it threw, as upstream's <c>.then(() =&gt; undefined, (cause) =&gt; cause)</c> does.</summary>
     protected static async Task<Exception> RefusedAsync(Func<Task> step)
     {
