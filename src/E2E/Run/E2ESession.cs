@@ -793,6 +793,7 @@ public sealed class E2ESession : IAsyncDisposable
             app.LifecycleBudget = browser.LifecycleBudget;
             browser.Failed = scope.Implicate;
             browser.Attach = scope.AttachArtifact;
+            browser.ArtifactsDir = attemptDir;
             browser.Context = fixtureContext;
             screen.Steps = scope.Steps;
             screen.Capabilities = options.EngineCapabilities;

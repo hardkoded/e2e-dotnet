@@ -1,6 +1,6 @@
 ---
 title: "BrowserDownload"
-description: "A download the browser saved as an artifact of the attempt (upstream's waitForDownload result, { path, absolutePath, suggestedFilename })."
+description: "A download the browser saved: the test's own file, kept until the test's context closes (upstream's waitForDownload result, { path, absolutePath, suggestedFilename }). The report keeps a redacted copy as a download artifact."
 editUrl: false
 prev: false
 next: false
@@ -19,8 +19,8 @@ public sealed record BrowserDownload : IEquatable<BrowserDownload>
 ```
 
 
-A download the browser saved as an artifact of the attempt (upstream's `waitForDownload` result,
-`{ path, absolutePath, suggestedFilename }`).
+A download the browser saved: the test's own file, kept until the test's context closes (upstream's `waitForDownload` result,
+`{ path, absolutePath, suggestedFilename }`). The report keeps a redacted copy as a `download` artifact.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 
@@ -56,7 +56,7 @@ public required string Path { get; init; }
 ```
 
 
-Relative to the attempt's artifact directory, with `/` separators: `downloads/001-report.csv`.
+The saved file's absolute path, the same as [AbsolutePath](E2E.Engine/BrowserDownload.md#E2E_Engine_BrowserDownload_AbsolutePath_).
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 

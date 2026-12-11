@@ -10,6 +10,13 @@ public sealed class DoctorV1SchemaTests
     private static readonly JsonSchemaCheck Validate = JsonSchemaCheck.FromFile("doctor-v1.schema.json");
 
     [Fact]
+    public void Names_itself_by_its_file() =>
+        Assert.Equal(
+            "https://e2e.dev/schema/doctor-v1.schema.json",
+            (string?)ReportSchema.ReadJson("doctor-v1.schema.json")["$id"]
+        );
+
+    [Fact]
     public void Accepts_the_valid_fixture() =>
         Assert.True(Validate.IsValid(ReportSchema.ReadJson("fixtures", "doctor-v1.valid.json")));
 

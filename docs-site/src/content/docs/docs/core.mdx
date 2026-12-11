@@ -181,7 +181,7 @@ byte[] bytes = await state.ExportAsync(key); // write these to disk
 var restored = await SessionState.ImportAsync(bytes, key);
 ```
 
-The document is `session-state-1` ([schema](https://github.com/hardkoded/e2e-dotnet/blob/main/schema/session-state-v1.schema.json)): the engine, the platform, a digest of the app, and the names of the secrets are in the clear and authenticated, and everything else is in the ciphertext.
+The document is `session-state-2` ([schema](https://github.com/hardkoded/e2e-dotnet/blob/main/schema/session-state-v2.schema.json)): the engine, the platform, a digest of the app, and the names of the secrets are in the clear and authenticated, and everything else is in the ciphertext. A `session-state-1` document an earlier release wrote is `SESSION_INVALID`: save the state again and export it. The document's authentication is checked before its expiry, so an edited `expiresAt` is `SESSION_INVALID`, not `SESSION_EXPIRED`.
 
 Saved state only restores on a host using the same engine, platform, and app (set matching `LaunchApp.Identity` values if addresses like `localhost` and `127.0.0.1` differ). A mismatched host fails with `SESSION_MISMATCH`, a wrong key or tampered bytes with `SESSION_INVALID`, and an expired state with `SESSION_EXPIRED`.
 
@@ -247,7 +247,7 @@ Every failure is an `E2EException` with a `Code`. A step that fails in a session
 | `CANCELLED` | A token aborted the operation, or the session is closed (a call still running when it closes fails with `the session closed while <call> was running`): an action, a read, or an app call on a closed session fails with the message `the session is closed`. |
 | `WORKER_PROTOCOL` | A second session on a host, a second host on one engine instance, or a closed host. |
 | `SESSION_MISMATCH` | A state restored on another engine, platform, or app. |
-| `SESSION_INVALID` | A state document that is not `session-state-1`, or that failed authentication. |
+| `SESSION_INVALID` | A state document that is not `session-state-2`, or that failed authentication. |
 | `SESSION_EXPIRED` | A state past its expiry. |
 | `SECRET_UNAVAILABLE` | `Host.Secret` named a secret that was not passed. |
 

@@ -16,8 +16,6 @@
     "names": ["password"]
   },
   "state": {
-    "format": "playwright-storage-state",
-    "version": 1,
     "algorithm": "A256GCM",
     "iv": "AAAAAAAAAAAAAAAA",
     "tag": "AAAAAAAAAAAAAAAAAAAAAA==",

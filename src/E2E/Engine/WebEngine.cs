@@ -1859,6 +1859,8 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         private readonly ErrorLatch _latch = new();
         private readonly DialogRouter _dialogs;
         private int _artifactCounter;
+        private readonly object _downloadGate = new();
+        private string? _downloadScratch;
 
         /// <summary>The attempt's artifact directory (<see cref="EngineStartOptions.ArtifactsDir"/>); null when the session started without one.</summary>
         public string? ArtifactsDir { get; init; }
@@ -4030,6 +4032,61 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             return (relative, absolute);
         }
 
+        private static bool TryDeleteDirectory(string directory)
+        {
+            try
+            {
+                Directory.Delete(directory, recursive: true);
+                return true;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return false;
+            }
+        }
+
+        /// <summary>Deletes the files the test's downloads were saved to; the report keeps its own copies.</summary>
+        private void DeleteDownloads()
+        {
+            string? scratch;
+            lock (_downloadGate)
+            {
+                scratch = _downloadScratch;
+                _downloadScratch = null;
+            }
+
+            if (scratch is null)
+            {
+                return;
+            }
+
+            // A file the test still holds open stays for the system's temp cleanup.
+            _ = TryDeleteDirectory(scratch);
+        }
+
+        /// <summary>
+        /// Reserves the file a download is saved to: the test's own, under a folder of this session that is deleted when the context closes.
+        /// The page chose the suggested name, so it is sanitized to a plain filename.
+        /// </summary>
+        private string DownloadFile(string suggested)
+        {
+            string directory;
+            lock (_downloadGate)
+            {
+                _downloadScratch ??= Directory.CreateTempSubdirectory("e2e-downloads-").FullName;
+                directory = Path.Combine(
+                    _downloadScratch,
+                    Interlocked
+                        .Increment(ref _artifactCounter)
+                        .ToString("D3", System.Globalization.CultureInfo.InvariantCulture)
+                );
+            }
+
+            Directory.CreateDirectory(directory);
+            var name = WebSupport.SanitizeFilename(suggested);
+            return Path.Combine(directory, name.Trim('.').Length == 0 ? "download" : name);
+        }
+
         public async Task<BrowserDownload> WaitForDownloadAsync(
             Func<Task> trigger,
             TimeSpan timeout,
@@ -4156,7 +4213,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 foreach (var download in snapshot)
                 {
                     var suggested = download.SuggestedFilename;
-                    var (relative, absolute) = ArtifactPath("downloads", suggested, "");
+                    var absolute = DownloadFile(suggested);
                     var save = remote is null
                         ? Downloads.SaveLocallyAsync(download, absolute, _lease?.UnservedDownloads())
                         : Downloads.SaveFromBrowserAsync(download, remote, absolute, scope.Token);
@@ -4167,7 +4224,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     files.Add(
                         new BrowserDownload
                         {
-                            Path = relative,
+                            Path = absolute,
                             AbsolutePath = absolute,
                             SuggestedFilename = suggested,
                         }
@@ -5072,6 +5129,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                         }
 
                         _lifetime.Dispose();
+                        DeleteDownloads();
 
                         // A leased browser is released after its connection closes, whether or not the close succeeded.
                         if (_lease is not null)

@@ -20,7 +20,7 @@ public sealed class SessionState
 
 
 What a session's `SaveStateAsync` captures (the engine's cookies, storage, or app data), held in memory. Upstream's `SessionState`
-(`core/state.ts`). It leaves the process only encrypted, under a key the caller holds, as a `session-state-1` document; there is no
+(`core/state.ts`). It leaves the process only encrypted, under a key the caller holds, as a `session-state-2` document; there is no
 plaintext export. Pass it to `NewSessionAsync` to start a session from it, on a host of the same engine, platform, and app.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
@@ -72,7 +72,7 @@ public Task<byte[]> ExportAsync(SessionStateKeyOptions options)
 ```
 
 
-Encrypts the state with the key (AES-256-GCM, 32 bytes) into a `session-state-1` document, as UTF-8 bytes. The document names the
+Encrypts the state with the key (AES-256-GCM, 32 bytes) into a `session-state-2` document, as UTF-8 bytes. The document names the
 engine, the platform, a digest of the app, and the names of the secrets in the clear, authenticated; everything the state holds,
 secret values included, is in the ciphertext.
 
@@ -95,8 +95,9 @@ public static Task<SessionState> ImportAsync(byte[] data, SessionStateKeyOptions
 ```
 
 
-Decrypts a document [ExportAsync(SessionStateKeyOptions)](#E2E_SessionState_ExportAsync_E2E_SessionStateKeyOptions_) wrote. A document that is not `session-state-1`, or that fails authentication under
-the key (a wrong key, an edited byte), is `SESSION_INVALID`; an expired one is `SESSION_EXPIRED`.
+Decrypts a document [ExportAsync(SessionStateKeyOptions)](#E2E_SessionState_ExportAsync_E2E_SessionStateKeyOptions_) wrote. A document that is not `session-state-2` (a `session-state-1` one an
+earlier version wrote included), or that fails authentication under the key (a wrong key, an edited byte), is `SESSION_INVALID`;
+an authentic one that expired is `SESSION_EXPIRED`. Authentication comes first, so an edited `expiresAt` reads as the edit it is.
 
 **Parameters**
 

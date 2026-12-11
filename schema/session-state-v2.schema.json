@@ -1,13 +1,13 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://e2e.dev/schema/session-state-v1.schema.json",
-  "title": "e2e session-state-1",
-  "description": "What an @e2e-dev/core SessionState's export() writes: the engine, platform, and app it restores on, in the clear and authenticated, and the captured state with the secret values the session had learned, AES-256-GCM encrypted under a key the caller holds.",
+  "$id": "https://e2e.dev/schema/session-state-v2.schema.json",
+  "title": "e2e session-state-2",
+  "description": "What an @e2e-dev/core SessionState's export() writes: the engine, platform, and app it restores on, in the clear and authenticated, and the captured state with the secret values the session had learned, AES-256-GCM encrypted under a key the caller holds. Replaces session-state-1, whose state also named the engine's state format and version.",
   "type": "object",
   "additionalProperties": false,
   "required": ["schemaVersion", "engine", "platform", "appIdentity", "createdAt", "secrecy", "state"],
   "properties": {
-    "schemaVersion": { "const": "session-state-1" },
+    "schemaVersion": { "const": "session-state-2" },
     "engine": { "type": "string", "minLength": 1, "maxLength": 256 },
     "platform": { "type": "string", "minLength": 1, "maxLength": 128 },
     "appIdentity": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
@@ -28,10 +28,8 @@
     "state": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["format", "version", "algorithm", "iv", "tag", "ciphertext"],
+      "required": ["algorithm", "iv", "tag", "ciphertext"],
       "properties": {
-        "format": { "type": "string", "minLength": 1, "maxLength": 128 },
-        "version": { "type": "integer", "minimum": 1 },
         "algorithm": { "const": "A256GCM" },
         "iv": { "type": "string", "pattern": "^[A-Za-z0-9+/]{16}$" },
         "tag": { "type": "string", "pattern": "^[A-Za-z0-9+/]{22}==$" },

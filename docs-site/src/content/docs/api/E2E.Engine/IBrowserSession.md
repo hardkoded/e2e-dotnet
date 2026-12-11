@@ -778,8 +778,8 @@ Task<BrowserDownload> WaitForDownloadAsync(Func<Task> trigger, TimeSpan timeout,
 ```
 
 
-Runs `trigger` and waits up to `timeout` for the download it starts, saved under the attempt's
-`downloads` artifact folder. A trigger that throws fails the call with its own error. A session that does not override it
+Runs `trigger` and waits up to `timeout` for the download it starts, saved as a file of the test's own,
+kept until the session closes. A trigger that throws fails the call with its own error. A session that does not override it
 fails with `UNSUPPORTED_CAPABILITY`.
 
 **Parameters**
@@ -804,7 +804,7 @@ Task<IReadOnlyList<BrowserDownload>> WaitForDownloadsAsync(Func<Task> trigger, i
 
 
 Runs `trigger` once and waits up to `timeout` for the first `count` downloads it
-starts, saved under the attempt's `downloads` artifact folder in start order. One budget bounds the start, completion and
+starts, saved as files of the test's own, kept until the session closes, in start order. One budget bounds the start, completion and
 save of every file. A trigger that throws fails the call with its own error. A session that does not override it fails with
 `UNSUPPORTED_CAPABILITY`.
 
