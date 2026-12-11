@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using E2E.Internal;
 using E2E.Reports;
 
 namespace E2E.Engine;
@@ -17,6 +18,9 @@ public sealed record EngineSessionOptions
 
     /// <summary>Whether the attempt keeps a trace; without one, no screen is taken for it.</summary>
     public bool Traced { get; init; }
+
+    /// <summary>Absolute directory of the attempt's artifacts: the videos an engine hands over as data are written under it.</summary>
+    public string? ArtifactsDir { get; init; }
 }
 
 /// <summary>
@@ -276,6 +280,8 @@ public static class EngineSessionFactory
     {
         private readonly EngineHandle? _engine;
         private readonly string _targetName;
+        private readonly string? _artifactsDir;
+        private int _videos;
         private readonly TimeProvider _clock;
 
         // What the session remembers of one screen. Each screen an operation names has its own, and so do the calls that name none: a ref never crosses screens.
@@ -309,6 +315,7 @@ public static class EngineSessionFactory
         {
             _engine = options.Engine;
             _targetName = options.TargetName;
+            _artifactsDir = options.ArtifactsDir;
             _clock = clock;
             Verbs = DeclaredVerbs(_engine);
             Actions = new HashSet<string>(_engine?.Actions ?? [], StringComparer.Ordinal);
@@ -411,6 +418,87 @@ public static class EngineSessionFactory
             {
                 throw Normalize(cause, what);
             }
+        }
+
+        /// <summary>
+        /// Writes the videos an engine handed over as data into the attempt's <c>video</c> directory, numbered across the attempt, and
+        /// returns every segment by its path or link (upstream's <c>stopVideo</c> of <c>createHandleSession</c>). A write that fails removes the
+        /// files this stop wrote.
+        /// </summary>
+        private async Task<IReadOnlyList<SessionVideoSegment>> WriteVideosAsync(
+            IReadOnlyList<VideoSegment> segments,
+            OperationContext operation
+        )
+        {
+            var written = new List<SessionVideoSegment>();
+            try
+            {
+                foreach (var segment in segments)
+                {
+                    if (segment is VideoLink link)
+                    {
+                        written.Add(
+                            new SessionVideoSegmentLink
+                            {
+                                Url = link.Url,
+                                MediaType = link.MediaType,
+                                StartedAt = link.StartedAt,
+                            }
+                        );
+                        continue;
+                    }
+
+                    var file = (VideoFile)segment;
+                    if (file.Data is null)
+                    {
+                        throw new EngineException(
+                            EngineErrorCodes.EngineFailure,
+                            $"engine {_engine?.Name} answered stopVideo with a segment whose data is not a Blob",
+                            retryable: false
+                        );
+                    }
+
+                    var directory = _artifactsDir
+                        ?? throw new EngineException(
+                            EngineErrorCodes.EngineFailure,
+                            "the session has no artifact directory to write the video into",
+                            retryable: false
+                        );
+                    var number = Interlocked.Increment(ref _videos);
+                    var relative =
+                        "video/"
+                        + number.ToString("D3", System.Globalization.CultureInfo.InvariantCulture)
+                        + (BlobFile.BaseMediaType(file.Data) == "video/mp4" ? ".mp4" : ".webm");
+                    Directory.CreateDirectory(Path.Combine(directory, "video"));
+                    await BlobFile
+                        .WriteBlobAsync(
+                            Path.Combine(directory, relative),
+                            file.Data,
+                            cancellationToken: operation.Signal
+                        )
+                        .ConfigureAwait(false);
+                    written.Add(new SessionVideoSegmentFile { Path = relative, StartedAt = file.StartedAt });
+                }
+            }
+            catch
+            {
+                foreach (var entry in written.OfType<SessionVideoSegmentFile>())
+                {
+                    try
+                    {
+                        File.Delete(Path.Combine(_artifactsDir!, entry.Path));
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                        // Removing is best effort; the write failure is what the caller needs.
+                        System.Diagnostics.Debug.WriteLine(ex.Message);
+                    }
+                }
+
+                throw;
+            }
+
+            return written;
         }
 
         /// <summary>A full-page capture reaches only an engine that declared it, so one that predates the option never returns the viewport in its place. Upstream's <c>requireFullPage</c>.</summary>
@@ -1028,9 +1116,14 @@ public static class EngineSessionFactory
                     ? operation => session.Call("video recording", () => start(operation))
                     : null;
 
-            public Func<OperationContext, Task<IReadOnlyList<VideoSegment>>>? StopVideo =>
+            public Func<OperationContext, Task<IReadOnlyList<SessionVideoSegment>>>? StopVideo =>
                 session._engine?.Artifacts?.StopVideo is { } stop
-                    ? operation => session.Call("video recording", () => stop(operation))
+                    ? operation =>
+                        session.Call("video recording", async () =>
+                            await session
+                                .WriteVideosAsync(await stop(operation).ConfigureAwait(false), operation)
+                                .ConfigureAwait(false)
+                        )
                     : null;
         }
     }

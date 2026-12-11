@@ -1184,6 +1184,12 @@ public sealed record EngineAppDeclaration : EngineAppInfo
     /// at <c>validate</c>.
     /// </summary>
     public EngineBasicAuth? BasicAuth { get; init; }
+
+    /// <summary>
+    /// The target's <c>app.linkBase</c> as declared, which a device engine checks in <see cref="IEngine.ValidateApp"/>. Upstream reads it
+    /// from the declared app's <c>linkBase</c>.
+    /// </summary>
+    public string? LinkBase { get; init; }
 }
 
 /// <summary>Handed to <see cref="IEngine.ValidateApp"/> beside the declaration (upstream's <c>EngineAppCheckInfo</c>).</summary>

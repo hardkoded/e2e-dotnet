@@ -172,8 +172,35 @@ public interface ISessionArtifacts
     /// <summary>Starts video recording; null without the video hooks.</summary>
     Func<OperationContext, Task>? StartVideo { get; }
 
-    /// <summary>Stops video recording and returns the segments written, in order; null without the video hooks.</summary>
-    Func<OperationContext, Task<IReadOnlyList<VideoSegment>>>? StopVideo { get; }
+    /// <summary>
+    /// Stops video recording and returns the segments, in order; null without the video hooks. A recording the engine handed over as data is
+    /// written to the attempt's <c>video</c> directory as <c>video/001.webm</c>, <c>video/002.webm</c>, and so on (<c>.mp4</c> when the blob's media type is <c>video/mp4</c>), and comes back by its path.
+    /// </summary>
+    Func<OperationContext, Task<IReadOnlyList<SessionVideoSegment>>>? StopVideo { get; }
+}
+
+/// <summary>A video segment as the session hands it on (upstream's <c>SessionVideoSegment</c>): a file under the attempt's artifact directory, by relative path, or a link.</summary>
+public abstract record SessionVideoSegment
+{
+    /// <summary>When the segment started recording, as an ISO timestamp.</summary>
+    public required string StartedAt { get; init; }
+}
+
+/// <summary>A video file under the attempt's artifact directory.</summary>
+public sealed record SessionVideoSegmentFile : SessionVideoSegment
+{
+    /// <summary>Path relative to the attempt artifact directory.</summary>
+    public required string Path { get; init; }
+}
+
+/// <summary>A recording a hosted service keeps, by URL: the report links to it and the runner never downloads it.</summary>
+public sealed record SessionVideoSegmentLink : SessionVideoSegment
+{
+    /// <summary><c>http(s)</c> URL of the recording.</summary>
+    public required string Url { get; init; }
+
+    /// <summary>Media type of what the URL serves: <c>video/mp4</c>, or <c>text/html</c> for a player page.</summary>
+    public required string MediaType { get; init; }
 }
 
 /// <summary>What the app did on its own, as the session passes it on: a log line, or where it went.</summary>

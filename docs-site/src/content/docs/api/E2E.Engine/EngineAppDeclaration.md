@@ -49,6 +49,22 @@ at `validate`.
 
 **Value:** [EngineBasicAuth](/api/E2E.Engine/EngineBasicAuth/)
 
+<a id="E2E_Engine_EngineAppDeclaration_LinkBase_"></a>
+<a id="E2E_Engine_EngineAppDeclaration_LinkBase"></a>
+
+### LinkBase
+
+
+```csharp
+public string? LinkBase { get; init; }
+```
+
+
+The target's `app.linkBase` as declared, which a device engine checks in `ValidateApp`. Upstream reads it
+from the declared app's `linkBase`.
+
+**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
+
 <a id="E2E_Engine_EngineAppDeclaration_Url_"></a>
 <a id="E2E_Engine_EngineAppDeclaration_Url"></a>
 

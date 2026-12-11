@@ -38,8 +38,8 @@ public sealed class VideoArtifactsTests : IDisposable
     {
         var fake = new FakeVideoEngine();
         var kept = await RunAsync(fake, "taps a node", Run(RecordingMode.On), passes: true);
-        var video = Assert.IsType<VideoFile>(Assert.Single(kept));
-        Assert.Matches(@"^video/fake\.webm$", video.Path);
+        var video = Assert.IsType<SessionVideoSegmentFile>(Assert.Single(kept));
+        Assert.Matches(@"^video/001\.webm$", video.Path);
         Assert.True(DateTimeOffset.TryParse(video.StartedAt, System.Globalization.CultureInfo.InvariantCulture, out _));
         var file = Path.Combine(_results, AttemptReport.ResultSegmentOf(null, "taps a node"), "attempt-1", video.Path);
         Assert.Equal(8, new FileInfo(file).Length);
@@ -78,11 +78,11 @@ public sealed class VideoArtifactsTests : IDisposable
         Assert.Empty(
             Directory.GetFiles(
                 Path.Combine(_results, AttemptReport.ResultSegmentOf(null, "taps a node")),
-                "fake.webm",
+                "001.webm",
                 SearchOption.AllDirectories
             )
         );
-        var kept = Assert.IsType<VideoFile>(
+        var kept = Assert.IsType<SessionVideoSegmentFile>(
             Assert.Single(await RunAsync(fake, "fails on purpose", retain, passes: false))
         );
         Assert.True(
@@ -107,8 +107,10 @@ public sealed class VideoArtifactsTests : IDisposable
         Assert.Equal("ENGINE_FAILURE", failure.Code);
         Assert.Contains("\"file:///tmp/r.mp4\"", failure.Message, StringComparison.Ordinal);
         Assert.Equal(
-            ["https://recordings.example/r.mp4", "video/fake.webm"],
-            session.Videos.Select(segment => segment is VideoFile file ? file.Path : ((VideoLink)segment).Url)
+            ["https://recordings.example/r.mp4", "video/001.webm"],
+            session.Videos.Select(segment =>
+                segment is SessionVideoSegmentFile file ? file.Path : ((SessionVideoSegmentLink)segment).Url
+            )
         );
 
         var attempt = Assert.Single(Assert.Single(session.Report()!.Run.Results).Attempts);
@@ -204,7 +206,7 @@ public sealed class VideoArtifactsTests : IDisposable
             }
         );
 
-    private async Task<IReadOnlyList<VideoSegment>> RunAsync(
+    private async Task<IReadOnlyList<SessionVideoSegment>> RunAsync(
         FakeVideoEngine fake,
         string title,
         ResolvedRecording video,
@@ -277,8 +279,8 @@ public sealed class VideoArtifactsTests : IDisposable
                         );
                     }
 
-                    Directory.CreateDirectory(Path.Combine(ArtifactsDir, "video"));
-                    File.WriteAllText(Path.Combine(ArtifactsDir, "video", "fake.webm"), "fake-vid");
+                    Directory.CreateDirectory(Path.Combine(ArtifactsDir, "engine", "video"));
+                    File.WriteAllText(Path.Combine(ArtifactsDir, "engine", "video", "fake.webm"), "fake-vid");
                     IReadOnlyList<VideoSegment> segments =
                     [
                         .. Links.Select(url =>
@@ -290,7 +292,14 @@ public sealed class VideoArtifactsTests : IDisposable
                                     StartedAt = "2026-09-28T10:00:00.000Z",
                                 }
                         ),
-                        new VideoFile { Path = "video/fake.webm", StartedAt = "2026-09-28T10:00:00.000Z" },
+                        new VideoFile
+                        {
+                            Data = Blob.OpenAsBlob(
+                                Path.Combine(ArtifactsDir, "engine", "video", "fake.webm"),
+                                "video/webm"
+                            ),
+                            StartedAt = "2026-09-28T10:00:00.000Z",
+                        },
                     ];
                     return Task.FromResult(segments);
                 case nameof(IAsyncDisposable.DisposeAsync):

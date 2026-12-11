@@ -215,7 +215,9 @@ internal sealed class VideoRecorder(string artifactsDir, WebScreencastOptions? o
 
         if (File.Exists(segment.Absolute))
         {
-            _finished.Add(new VideoFile { Path = segment.Relative, StartedAt = segment.StartedAt });
+            _finished.Add(
+                new VideoFile { Data = Blob.OpenAsBlob(segment.Absolute, "video/webm"), StartedAt = segment.StartedAt }
+            );
         }
     }
 

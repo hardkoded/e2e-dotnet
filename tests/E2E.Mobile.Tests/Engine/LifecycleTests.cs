@@ -4,6 +4,7 @@
 
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using E2E.Engine;
 
 namespace E2E.Mobile.Tests.Engine;
@@ -38,8 +39,17 @@ public sealed class LifecycleTests
             ("ios", "U-AIR", "iPhone Air", true)
         );
 
-    private static async Task<EngineHandle> StartedWorker(Harness harness, EngineHandle? parent = null)
+    private static async Task<EngineHandle> StartedWorker(
+        Harness harness,
+        EngineHandle? parent = null,
+        bool prepared = false
+    )
     {
+        if (prepared)
+        {
+            await harness.Engine.PrepareAsync(harness.PrepareInfo(1), CancellationToken.None);
+        }
+
         var handle = parent is null ? MobileEngine.BuildEngine(harness.Engine.Runtime) : parent.Sibling!();
         await handle.Init!(
             new EngineInitInfo
@@ -55,11 +65,12 @@ public sealed class LifecycleTests
         return handle;
     }
 
-    private static Task StartAttempt(EngineHandle handle, string id = "a1") =>
+    private static Task StartAttempt(EngineHandle handle, string id = "a1", CancellationToken signal = default) =>
         handle.StartAttempt!(
             new EngineAttemptContext
             {
                 AttemptId = id,
+                Signal = signal,
                 ArtifactsDir = Path.Combine(Harness.ProjectRoot, "artifacts"),
                 ResolveSecret = (_, _) => throw new InvalidOperationException("no secrets"),
                 AppLog = _ => { },
@@ -102,7 +113,7 @@ public sealed class LifecycleTests
         h.Fake.Respond(DeviceMethods.DevicesList, _ =>
             Inventory(("ios", "U-17", "iPhone 17", true), ("ios", "U-17P", "iPhone 17 Pro", true))
         );
-        var root = await StartedWorker(h);
+        var root = await StartedWorker(h, prepared: true);
         await StartAttempt(root);
         var second = await StartedWorker(h, root);
         await StartAttempt(second, "a2");
@@ -188,7 +199,7 @@ public sealed class LifecycleTests
         var h = Harness.Create(options => options with { Session = "qa" });
         h.Fake.Respond(DeviceMethods.DevicesList, _ => Inventory(("ios", "A", "A", true)));
         h.Fake.Respond(DeviceMethods.DevicesBoot, _ => new JsonObject { ["id"] = "A", ["device"] = "A" });
-        var root = await StartedWorker(h);
+        var root = await StartedWorker(h, prepared: true);
         await StartAttempt(root);
 
         // A is still the device under the worker's session: no second context on it, under any session name.
@@ -1228,5 +1239,248 @@ public sealed class LifecycleTests
         await exhausted.CancelAsync();
         await session.Surface.CloseAsync(TimeSpan.Zero, exhausted.Token);
         Assert.Contains("sessions.close", h.Fake.Methods());
+    }
+
+    [Fact]
+    public async Task Refuses_an_open_whose_signal_already_aborted_taking_neither_the_workers_device_nor_another_one()
+    {
+        var h = Harness.Create(options => options with { Devices = ["iPhone 17", "iPhone 17 Pro"] });
+        h.Fake.Respond(DeviceMethods.DevicesList, _ =>
+            Inventory(("ios", "U-17", "iPhone 17", true), ("ios", "U-17P", "iPhone 17 Pro", true))
+        );
+        var root = await StartedWorker(h);
+        var calls = h.Fake.Calls.Count;
+        var refused = await Assert.ThrowsAsync<EngineException>(() => StartAttempt(root, signal: new(true)));
+        Assert.Equal("CANCELLED", refused.Code);
+        Assert.False(refused.Retryable);
+        Assert.Empty(h.Fake.Calls.Skip(calls));
+
+        // The worker's own device is still free for the next open, and a second context beside it.
+        await StartAttempt(root);
+        var cancelled = await Assert.ThrowsAsync<EngineException>(async () =>
+            await StartAttempt(await StartedWorker(h, root), "a2", new(true))
+        );
+        Assert.Equal("CANCELLED", cancelled.Code);
+        var second = await StartedWorker(h, root);
+        await StartAttempt(second, "a3");
+        Assert.Matches("-ctx-[0-9a-f]{8}$", h.Sessions[^1]);
+        await EndAttempt(second);
+        await EndAttempt(root);
+    }
+
+    [Fact]
+    public async Task Boots_each_shut_down_simulator_of_the_pool_once_to_learn_its_id_when_two_contexts_open_at_once()
+    {
+        var h = Harness.Create(options => options with { Devices = ThreePhones });
+        h.Fake.Respond(DeviceMethods.DevicesList, _ =>
+            Inventory(
+                ("ios", "U-17", "iPhone 17", true),
+                ("ios", "U-17P", "iPhone 17 Pro", false),
+                ("ios", "U-AIR", "iPhone Air", false)
+            )
+        );
+        var root = await StartedWorker(h);
+        await StartAttempt(root);
+        var calls = h.Fake.Calls.Count;
+        var sessions = h.Sessions.Count;
+        var second = await StartedWorker(h, root);
+        var third = await StartedWorker(h, root);
+        await Task.WhenAll(StartAttempt(second, "a2"), StartAttempt(third, "a3"));
+
+        // A name is reserved before its boot, so the second open moves on to the next one instead of booting the same simulator.
+        Assert.Equal(2, h.Sessions.Skip(sessions).Count(session => Regex.IsMatch(session, "-boot-[0-9a-f]{8}$")));
+        var booted = h
+            .Fake.Calls.Skip(calls)
+            .Where(call => call.Method == "devices.boot")
+            .Select(call => call.Args?["device"]?.GetValue<string>())
+            .Order(StringComparer.Ordinal)
+            .ToList();
+        Assert.Equal(["iPhone 17 Pro", "iPhone 17 Pro", "iPhone Air", "iPhone Air"], booted);
+        await EndAttempt(second);
+        await EndAttempt(third);
+        await EndAttempt(root);
+    }
+
+    [Theory]
+    [InlineData(1, true, "the boot that learns its id")]
+    [InlineData(2, true, "the new surface's boot")]
+    [InlineData(2, false, "the new surface's boot, which never answers")]
+    public async Task Stops_a_second_context_opening_when_the_worker_is_disposed_during_what(
+        int hung,
+        bool answers,
+        string what
+    )
+    {
+        Assert.NotEmpty(what);
+        var h = Harness.Create(options => options with { Devices = ["iPhone 17", "iPhone 17 Pro"] });
+        h.Fake.Respond(DeviceMethods.DevicesList, _ =>
+            Inventory(("ios", "U-17", "iPhone 17", true), ("ios", "U-17P", "iPhone 17 Pro", false))
+        );
+        var root = await StartedWorker(h);
+        await StartAttempt(root);
+        var boots = 0;
+        var reached = new TaskCompletionSource();
+        var finish = new TaskCompletionSource<JsonNode?>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        // The first boot of iPhone 17 Pro learns its id inside the pool's acquire; the second is the new surface's start.
+        h.Fake.RespondAsync(DeviceMethods.DevicesBoot, (args, _) =>
+        {
+            if (args?["device"]?.GetValue<string>() != "iPhone 17 Pro" || Interlocked.Increment(ref boots) != hung)
+            {
+                return Task.FromResult<JsonNode?>(new JsonObject());
+            }
+
+            reached.TrySetResult();
+            return finish.Task;
+        });
+        var second = await StartedWorker(h, root);
+        var opening = StartAttempt(second, "a2");
+        await reached.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await root.Dispose!(
+            new EngineDisposeContext { CleanupTimeout = TimeSpan.FromSeconds(5), Signal = CancellationToken.None }
+        );
+        if (answers)
+        {
+            finish.TrySetResult(new JsonObject());
+        }
+
+        var stopped = await Assert.ThrowsAsync<EngineException>(() => opening);
+        Assert.Equal("INVALID_STATE", stopped.Code);
+        Assert.Equal("this mobile worker was disposed while a context opened on it", stopped.Message);
+        var late = await Assert.ThrowsAsync<EngineException>(async () =>
+            await StartAttempt(await StartedWorker(h, root), "a3")
+        );
+        Assert.Equal("INVALID_STATE", late.Code);
+    }
+
+    [Fact]
+    public async Task Binds_a_worker_to_the_device_E2E_DEVICE_names_and_a_second_context_to_another_free_one()
+    {
+        var h = Harness.Create(options => options with { Device = null, Devices = null });
+        h.Fake.Respond(DeviceMethods.DevicesList, _ => Inventory(("ios", "A", "A", true), ("ios", "B", "B", true)));
+        h.Fake.Respond(DeviceMethods.DevicesBoot, args => new JsonObject
+        {
+            ["id"] = args?["udid"]?.GetValue<string>() ?? args?["device"]?.GetValue<string>() ?? "A",
+        });
+        var root = MobileEngine.BuildEngine(h.Engine.Runtime);
+        await root.Init!(
+            new EngineInitInfo
+            {
+                RunId = "run-1",
+                TargetName = "ios",
+                WorkerSlot = 0,
+                Env = new Dictionary<string, string?> { [DevicePool.DeviceVariable] = "A" },
+                ProjectRoot = h.Root,
+                Log = _ => { },
+            }
+        );
+        await StartAttempt(root);
+        JsonAssert.Args(
+            """{"platform":"ios","udid":"A"}""",
+            h.Fake.Calls.First(call => call.Method == "devices.boot").Args
+        );
+
+        // The variable names the run's device, which the worker holds: a second context takes from the configured pool.
+        var second = root.Sibling!();
+        await second.Init!(
+            new EngineInitInfo
+            {
+                RunId = "run-1",
+                TargetName = "ios",
+                WorkerSlot = 0,
+                Env = new Dictionary<string, string?> { [DevicePool.DeviceVariable] = "A" },
+                ProjectRoot = h.Root,
+                Log = _ => { },
+            }
+        );
+        await StartAttempt(second, "a2");
+        Assert.Equal("B", h.Fake.Calls.Last(call => call.Method == "devices.boot").Args?["udid"]?.GetValue<string>());
+        await EndAttempt(second);
+        await EndAttempt(root);
+    }
+
+    [Fact]
+    public async Task Starts_a_worker_without_prepare_on_the_first_device_no_other_session_holds_under_a_run_id_of_its_own()
+    {
+        static JsonObject Booted(string id, string name, string? claimedBy = null)
+        {
+            var device = new JsonObject
+            {
+                ["platform"] = "ios",
+                ["id"] = id,
+                ["name"] = name,
+                ["booted"] = true,
+            };
+            if (claimedBy is not null)
+            {
+                device["claimedBy"] = new JsonObject { ["session"] = claimedBy };
+            }
+
+            return device;
+        }
+
+        // A nested launch() or another run holds iPhone 17 under a session of its own.
+        var h = Harness.Create(options => options with { Devices = ["iPhone 17", "iPhone 17 Pro"] });
+        h.Fake.Respond(DeviceMethods.DevicesList, _ => new JsonArray(
+            Booted("U-17", "iPhone 17", "e2e-other-0"),
+            Booted("U-17P", "iPhone 17 Pro")
+        ));
+        var worker = MobileEngine.BuildEngine(h.Engine.Runtime);
+        await worker.Init!(
+            new EngineInitInfo
+            {
+                RunId = "",
+                TargetName = "ios",
+                WorkerSlot = 0,
+                Env = new Dictionary<string, string?>(),
+                ProjectRoot = h.Root,
+                Log = _ => { },
+            }
+        );
+        await StartAttempt(worker);
+        Assert.Matches($"^e2e-{SessionNames.Owner}-[0-9a-f_]{{36}}-t[0-9a-f]{{8}}-0$", h.Sessions[^1]);
+        JsonAssert.Args("""{"platform":"ios","udid":"U-17P"}""", h.Fake.LastArgs("devices.boot"));
+        await EndAttempt(worker);
+
+        var held = Harness.Create(options => options with { Devices = ["iPhone 17", "iPhone 17 Pro"] });
+        held.Fake.Respond(DeviceMethods.DevicesList, _ => new JsonArray(
+            Booted("U-17", "iPhone 17", "e2e-other-0"),
+            Booted("U-17P", "iPhone 17 Pro", "e2e-other-1")
+        ));
+        var none = MobileEngine.BuildEngine(held.Engine.Runtime);
+        await none.Init!(
+            new EngineInitInfo
+            {
+                RunId = "",
+                TargetName = "ios",
+                WorkerSlot = 0,
+                Env = new Dictionary<string, string?>(),
+                ProjectRoot = held.Root,
+                Log = _ => { },
+            }
+        );
+        var failed = await Assert.ThrowsAsync<EngineException>(() => StartAttempt(none));
+        Assert.Equal("ENGINE_FAILURE", failed.Code);
+        Assert.Contains("no free ios device for this worker", failed.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Fails_context_device_members_kept_past_their_handle_with_INVALID_STATE_instead_of_driving_the_next_handle()
+    {
+        var h = Harness.Create();
+        var first = await h.Boot();
+        var device = first.Device;
+        await device.HomeAsync();
+        await first.Surface.CloseAsync(TimeSpan.FromSeconds(5), CancellationToken.None);
+        var next = await h.Boot();
+        var homes = h.Fake.Methods().Count(method => method == "command.home");
+        var stale = await Assert.ThrowsAsync<EngineException>(() => device.HomeAsync());
+        Assert.Equal("INVALID_STATE", stale.Code);
+        Assert.Equal("INVALID_STATE", Assert.Throws<EngineException>(() => device.UnstableRaw).Code);
+        Assert.Equal(homes, h.Fake.Methods().Count(method => method == "command.home"));
+
+        // The live handle's own device still drives it.
+        await next.Device.HomeAsync();
+        Assert.Equal(homes + 1, h.Fake.Methods().Count(method => method == "command.home"));
     }
 }

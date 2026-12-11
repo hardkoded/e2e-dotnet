@@ -38,7 +38,7 @@ internal interface IRecordingControls
 /// </summary>
 internal sealed partial class SessionRecorder(
     Func<CancellationToken, Task> startVideo,
-    Func<CancellationToken, Task<IReadOnlyList<VideoSegment>>> stopVideo,
+    Func<CancellationToken, Task<IReadOnlyList<SessionVideoSegment>>> stopVideo,
     string attemptDir,
     string outDir,
     TimeSpan timeout,
@@ -109,7 +109,7 @@ internal sealed partial class SessionRecorder(
                 // change on a retry, so it ends the recording and the next one can start.
                 try
                 {
-                    foreach (var segment in active.Segments.OfType<VideoFile>())
+                    foreach (var segment in active.Segments.OfType<SessionVideoSegmentFile>())
                     {
                         ArtifactPaths.ArtifactFile(attemptDir, segment.Path);
                     }
@@ -205,9 +205,9 @@ internal sealed partial class SessionRecorder(
     /// Moves one segment to <c>&lt;outDir&gt;/&lt;index&gt;[-&lt;name&gt;][-part&lt;n&gt;]&lt;ext&gt;</c>, unless an earlier try did, and returns where it
     /// landed; a provider's link stays where the provider keeps it.
     /// </summary>
-    private string Keep(ActiveRecording recording, VideoSegment segment, int position)
+    private string Keep(ActiveRecording recording, SessionVideoSegment segment, int position)
     {
-        if (segment is VideoLink link)
+        if (segment is SessionVideoSegmentLink link)
         {
             return ProviderRecordings.HostedVideoUrl(link.Url)
                 ?? throw new EngineException(
@@ -218,7 +218,7 @@ internal sealed partial class SessionRecorder(
                 );
         }
 
-        var file = (VideoFile)segment;
+        var file = (SessionVideoSegmentFile)segment;
         var stem = string.Join(
             '-',
             new[]
@@ -244,7 +244,7 @@ internal sealed partial class SessionRecorder(
     /// <summary>A recording the engine is capturing. <see cref="Segments"/> is set once the engine stopped it: what it wrote, still to be moved.</summary>
     private sealed record ActiveRecording(int Index, string? Name, DateTimeOffset StartedAt)
     {
-        public IReadOnlyList<VideoSegment>? Segments { get; set; }
+        public IReadOnlyList<SessionVideoSegment>? Segments { get; set; }
 
         public DateTimeOffset StoppedAt { get; set; }
     }

@@ -5,6 +5,7 @@
 using E2E.Engine;
 using E2E.Tests.AttemptSession;
 using E2E.Tests.BrowserProvider;
+using E2E.Tests.Video;
 using Microsoft.Playwright;
 
 namespace E2E.Tests.ProviderVideo;
@@ -47,7 +48,7 @@ public sealed class ProviderVideoTests : IDisposable
         Assert.Equal(
             ["video/second.mp4"],
             (await video.StopAsync(CancellationToken.None)).Select(segment =>
-                segment is VideoFile file ? file.Path : ((VideoLink)segment).Url
+                segment is VideoFile file ? file.Relative() : ((VideoLink)segment).Url
             )
         );
     }
