@@ -282,7 +282,7 @@ public sealed partial class DevicePool
     {
         lock (_bound)
         {
-            if (_bound.ContainsKey(owner.TargetName))
+            if (_bound.ContainsKey((owner.TargetName, owner.HostId)))
             {
                 return true;
             }
