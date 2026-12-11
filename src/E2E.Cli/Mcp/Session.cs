@@ -544,9 +544,14 @@ internal sealed class SessionHost : IDisposable
                             + " ran with an E2E session (a test whose set-up failed before the session started has none); use the full name, Namespace.Class.Method"
                     );
                 elapsed = started.Elapsed;
-                if (ran.Session is { } ranSession && (ran.Engine is not null || handle is not null))
+                if (
+                    ran.Session is { } ranSession
+                    && (ran.Engine is not null || ran.Handle is not null || handle is not null)
+                )
                 {
                     engine = ran.Engine;
+                    // The session the test handed over runs the handle its fixture built, in place of the target's own when it has one.
+                    handle = ran.Handle ?? handle;
                     apps = testHold;
                     var liveRun = ran.Run;
                     var unload = loadedTests;

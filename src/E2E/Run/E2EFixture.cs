@@ -27,6 +27,7 @@ public abstract class E2EFixture
 
     private E2ESession? _session;
     private IEngine? _engine;
+    private EngineHandle? _engineHandle;
 
     protected App App => Session.App;
 
@@ -392,6 +393,7 @@ public abstract class E2EFixture
         }
 
         _engine = engine;
+        _engineHandle = handle;
         var declaredApp = string.Equals(configuredUrl, declared.App.Url, StringComparison.Ordinal)
             ? declared.App
             : new AppConfig
@@ -715,6 +717,13 @@ public abstract class E2EFixture
 
     /// <summary>The engine of the running session, for an adapter that offers the session to <see cref="SessionHandover"/>.</summary>
     internal IEngine? EngineInUse => _engine;
+
+    /// <summary>
+    /// The handle of the running session when the fixture built one instead of an <see cref="IEngine"/> (see <see cref="CreateEngineHandle"/>),
+    /// for an adapter that offers the session to <see cref="SessionHandover"/>. .NET-only seam, as <see cref="EngineInUse"/>: upstream's test
+    /// runs on the host's engine, so a fixture there hands over no engine.
+    /// </summary>
+    internal EngineHandle? EngineHandleInUse => _engineHandle;
 
     /// <summary>Hands the running session to the adapter to complete and dispose, or null when setup never started one.</summary>
     protected E2ESession? TakeSession()

@@ -5,6 +5,8 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using E2E.Cli.Mcp;
+using E2E.Engine;
+using E2E.NUnit.Tests.EngineContract;
 
 namespace E2E.NUnit.Tests.McpTestRun;
 
@@ -12,7 +14,11 @@ namespace E2E.NUnit.Tests.McpTestRun;
 /// <c>describe('open_session {test}')</c> &gt; <c>describe('over e2e mcp')</c> of <c>tests/integration/mcp-test-run.test.ts</c> (tester-army/e2e#1315).
 /// "opens a failing test with its code, line, code frame, and nearest nodes, on the screen it failed on" runs through <see cref="SessionHost"/> and checks the opening text, the code frame, the nearest nodes, and the session going on from the failure. The other ported <c>it</c>s are <c>Partial_</c>: seven run <see cref="NUnitSessionTestRunner"/>, the seam <c>e2e mcp</c> uses, and the eighth loads the assembly through <c>SessionTests.Load</c>; none runs the MCP server
 /// (the server path was checked by hand; <c>McpSessionTest/SessionTestsTests</c> covers the loading and the refusals, and
-/// <c>McpTestOutcome/TestOutcomeTests</c> the opening text). The first opens through <see cref="SessionHost"/> in process and checks the opening text, the session line, the <c>Screen:</c> line, and an <c>observe</c> of the screen (#2363); it leaves out <c>afterEach</c> at <c>close_session</c> (hooks run before the
+/// <c>McpTestOutcome/TestOutcomeTests</c> the opening text). "tells the engine a session that runs a test first is a test run, not a live session"
+/// is <c>Partial_</c> too: it opens through <see cref="SessionHost"/> in process on <see cref="InitFactsFixture"/>, whose handle records what its
+/// <c>init</c> was handed through <see cref="AppContext"/> data (the test assembly loads again in a load context of its own on the open), and checks
+/// the port's opening text rather than upstream's <c>passed</c> wording; what it hands over is the fixture's own engine handle, where upstream's test
+/// runs on the host's fake engine. The first opens through <see cref="SessionHost"/> in process and checks the opening text, the session line, the <c>Screen:</c> line, and an <c>observe</c> of the screen (#2363); it leaves out <c>afterEach</c> at <c>close_session</c> (hooks run before the
 /// hand-over) and upstream's <c>passed</c> wording (the port says <c>ended without failing</c>). The third
 /// has no <c>file:line</c>, no target, no serial group, no several agents, and refuses a saved session before the run, where upstream also refuses the
 /// setup test. The fourth ("compares a screenshot against the baseline an earlier session wrote") runs a fixture twice through the runner and
@@ -159,6 +165,49 @@ public sealed class OpenSessionTestOverE2eMcpTests
 
     private static string SourceDirectory([System.Runtime.CompilerServices.CallerFilePath] string path = "") =>
         Path.GetDirectoryName(path)!;
+
+    [Test]
+    [NonParallelizable]
+    public async Task Partial_Tells_the_engine_a_session_that_runs_a_test_first_is_a_test_run_not_a_live_session()
+    {
+        var dir = Directory.CreateTempSubdirectory("e2e-test-run-is-a-test-run-").FullName;
+        // The fixture runs in the load context the host loaded the assembly into, so it reaches this driver through AppContext data.
+        var inits = new List<EngineInitInfo>();
+        AppContext.SetData(InitFactsFixture.InitsKey, inits);
+        var sessions = SessionsSideBySideTests.Host(dir);
+        try
+        {
+            var name = typeof(InitFactsFixture).FullName + "." + nameof(InitFactsFixture.Taps_a_node);
+            var opened = await sessions.OpenAsync(new E2E.Cli.Mcp.OpenSessionOptions { Test = name });
+            Assert.That(opened, Does.StartWith("Test \"" + name + "\" ended without failing after "));
+            await sessions.CloseAllAsync("done");
+
+            List<EngineInitInfo> seen;
+            lock (inits)
+            {
+                seen = [.. inits];
+            }
+
+            Assert.That(seen, Has.Count.EqualTo(1));
+            // The test must not reach what only a live session may, such as an app the user already runs: upstream's
+            // `fake.inits[0].liveSession` is undefined here, and the port's bool reads false for a test run.
+            Assert.That(seen[0].LiveSession, Is.False);
+        }
+        finally
+        {
+            // One throw must not skip the next disposal.
+            try
+            {
+                await sessions.CloseAllAsync("done");
+            }
+            finally
+            {
+                sessions.Dispose();
+                AppContext.SetData(InitFactsFixture.InitsKey, null);
+                Directory.Delete(dir, recursive: true);
+            }
+        }
+    }
 
     [Test]
     public void Partial_Refuses_a_name_that_selects_no_test_several_or_one_a_session_cannot_run_alone_before_anything_boots()
