@@ -343,9 +343,12 @@ internal sealed class MadeContexts : IContextMaker
                 await Close().ConfigureAwait(false);
             }
 #pragma warning disable CA1031 // The opening's own failure is the one the caller meets, not the close after it.
-            catch (Exception)
+            catch (Exception closeFailure)
 #pragma warning restore CA1031
-            { }
+            {
+                // Read, so it never faults unobserved; the guest's own cleanup reports it.
+                _ = closeFailure.Message;
+            }
 
             throw;
         }
