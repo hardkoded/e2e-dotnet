@@ -279,9 +279,33 @@ public sealed class PerformTests
         await using var __ = harness;
         await session.PressAsync("Escape", CancellationToken.None);
         Assert.Equal(
-            [$"foreground {FakeWindowDriver.MainHandle}", $"sendKeys {FakeWindowDriver.MainHandle} esc"],
+            [
+                $"windows {session.App!.ProcessId}",
+                $"inspect {FakeWindowDriver.MainHandle}",
+                $"foreground {FakeWindowDriver.MainHandle}",
+                $"sendKeys {FakeWindowDriver.MainHandle} esc",
+            ],
             harness.Driver.Calls
         );
+    }
+
+    [Fact]
+    public async Task The_session_press_waits_for_the_window_to_take_input_then_refuses()
+    {
+        var (harness, session, _) = await OpenAsync();
+        await using var _ = harness;
+        harness.Driver.Trees[FakeWindowDriver.MainHandle] = new RawElement
+        {
+            Handle = "w-main",
+            Type = "Window",
+            IsEnabled = false,
+        };
+        var error = await Assert.ThrowsAsync<EngineException>(() =>
+            session.PressAsync("Escape", CancellationToken.None)
+        );
+        Assert.Equal(EngineErrorCodes.NotActionable, error.Code);
+        Assert.Contains("a dialog keeps the window disabled past the timeout", error.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(harness.Driver.Calls, call => call.StartsWith("sendKeys", StringComparison.Ordinal));
     }
 
     [Fact]

@@ -196,6 +196,9 @@ public sealed partial class WindowSession : IEngineSession
 
         var keys = WindowKeys.ToWinApp(key);
         var window = await KeyWindowAsync(screen, cancellationToken).ConfigureAwait(false);
+        await WindowActions
+            .WaitTakesInputAsync(this, window, TimeSpan.FromSeconds(5), cancellationToken)
+            .ConfigureAwait(false);
         await CommandAsync(
                 $"press {key}",
                 async (driver, token) =>
