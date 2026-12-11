@@ -28,6 +28,6 @@ public sealed class FrameGotoTests : PlaywrightTest
                 new GotoOptions { Timeout = TimeSpan.FromSeconds(5), WaitUntil = GotoWaitUntil.NetworkIdle }
             )
         );
-        Contain("timed out in browser.goto", error?.Message ?? "no error");
+        Contain("timed out in context.goto", error?.Message ?? "no error");
     }
 }
