@@ -469,12 +469,13 @@ await Device.Keyboard.PressAsync("Enter");
 
 - `TypeAsync(text)` types plain text into the focused field through the device's text input, never a `Secret`.
 - `PressAsync(key)` presses one key: `Enter` presses the soft keyboard's return key, `Backspace` deletes the character before the cursor, and `Space` or one character is typed.
-- `Locator.PressAsync` takes the same keys on a listed field. It taps the field first when the field has no focus, for any field `FillAsync` types into except a picker `combobox`. It refuses `Backspace` on a control that is not an enabled, editable `textbox`, `searchbox`, or `combobox`, since the delete would land in whichever field kept focus. That includes an unclassified iOS element (role `other`, as Compose Multiplatform and Flutter fields read), which may be a container of text, not a field: use `FillAsync` or `ClearAsync` on it.
+- `Locator.PressAsync` takes the same keys on a listed field. It taps the field first when the field has no focus, for any field `FillAsync` types into except a picker `combobox`. A tap gives such a field no focus when it is disabled, so `PressAsync` with a character, `Space`, or `Enter` on one that has none fails with `ACTION_FAILED` and sends nothing: the key would land in whichever field kept focus. For the same reason it refuses `Backspace` on a control that is not an enabled, editable `textbox`, `searchbox`, or `combobox`, since the delete would land in whichever field kept focus. That includes an unclassified iOS element (role `other`, as Compose Multiplatform and Flutter fields read), which may be a container of text, not a field: use `FillAsync` or `ClearAsync` on it.
 - `TypeAsync`, `PressAsync`, and `DismissKeyboardAsync` change the screen, so they count as actions for the transition budget the way a tap does.
 
 | Throws | When |
 | --- | --- |
 | `INVALID_ARGUMENT` | `PressAsync` gets a string outside the key grammar. |
+| `ACTION_FAILED` | `Locator.PressAsync` with a character, `Space`, or `Enter` targets a disabled field it would tap first (any field `FillAsync` types into except a picker `combobox`) that has no focus. Nothing is tapped or sent. `Backspace` there stays `UNSUPPORTED_CAPABILITY`. |
 | `UNSUPPORTED_CAPABILITY` | `PressAsync` gets a modifier or a named key other than `Enter`, `Space`, and `Backspace`, such as `Tab`, `Escape`, or an arrow. Or `PressAsync` gets `Backspace` on an Android device a cloud provider leases through agent-device (BrowserStack, TestMu AI, Revyl), where agent-device sends no delete key. Nothing is sent. On a Revyl iOS device, `TypeAsync`, and `PressAsync` with a character, `Space`, or `Backspace`, fail too, because Revyl enters text only at a point; `Locator.PressAsync` has then already tapped the field to focus it. |
 
 ## Press a hardware button

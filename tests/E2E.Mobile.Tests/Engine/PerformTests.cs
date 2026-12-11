@@ -257,6 +257,113 @@ public sealed class PerformTests
     }
 
     [Theory]
+    [InlineData("iOS", "TextField", null)]
+    [InlineData("Android", "android.widget.EditText", null)]
+    [InlineData("unclassified iOS", "Other", "Grace")]
+    public async Task Refuses_a_character_Space_and_Enter_on_a_disabled_field_without_focus_so_none_reaches_the_field_that_kept_focus(
+        string platform,
+        string type,
+        string? value
+    )
+    {
+        Assert.NotNull(platform);
+        var (h, session) = await Opened(
+            N("e1", index: 0, depth: 0, type: "Application"),
+            N(
+                "e2",
+                index: 1,
+                parentIndex: 0,
+                depth: 1,
+                type: "TextField",
+                label: "Search",
+                value: "abc",
+                focused: true
+            ),
+            N("e3", index: 2, parentIndex: 0, depth: 1, type: type, label: "Code", value: value ?? "42", enabled: false)
+        );
+        var code = await Observed(session, "Code");
+        var before = h.Fake.Calls.Count;
+        foreach (var key in new[] { "a", "Enter", "Space" })
+        {
+            var failure = await Assert.ThrowsAsync<EngineException>(() =>
+                session.PerformAsync(code, new LocatorAction.Press(key), CancellationToken.None)
+            );
+            Assert.Equal("NOT_ACTIONABLE", failure.Code);
+            Assert.Contains(", which a tap does not focus", failure.Message, StringComparison.Ordinal);
+        }
+
+        Assert.Empty(MethodsSince(h, before));
+    }
+
+    [Fact]
+    public async Task Sends_Enter_on_a_disabled_button_to_the_focused_field_as_before_since_it_is_no_field()
+    {
+        var (h, session) = await Opened(
+            N("e1", index: 0, depth: 0, type: "Application"),
+            N(
+                "e2",
+                index: 1,
+                parentIndex: 0,
+                depth: 1,
+                type: "TextField",
+                label: "Search",
+                value: "abc",
+                focused: true
+            ),
+            N("e3", index: 2, parentIndex: 0, depth: 1, type: "Button", label: "Done", enabled: false)
+        );
+        var done = await Observed(session, "Done");
+        var before = h.Fake.Calls.Count;
+        await session.PerformAsync(done, new LocatorAction.Press("Enter"), CancellationToken.None);
+        Assert.Equal(["command.keyboard"], MethodsSince(h, before));
+    }
+
+    [Fact]
+    public async Task Taps_a_read_only_Android_field_before_Enter_since_the_tap_may_focus_it()
+    {
+        var (h, session) = await Opened(
+            N("e1", index: 0, depth: 0, type: "Application"),
+            N(
+                "e2",
+                index: 1,
+                parentIndex: 0,
+                depth: 1,
+                type: "android.widget.EditText",
+                label: "Code",
+                value: "42",
+                editable: false
+            )
+        );
+        var code = await Observed(session, "Code");
+        var before = h.Fake.Calls.Count;
+        await session.PerformAsync(code, new LocatorAction.Press("Enter"), CancellationToken.None);
+        Assert.Equal(["interactions.press", "command.keyboard"], MethodsSince(h, before));
+    }
+
+    [Fact]
+    public async Task Sends_Enter_to_a_disabled_field_that_already_holds_focus_as_before()
+    {
+        var (h, session) = await Opened(
+            N("e1", index: 0, depth: 0, type: "Application"),
+            N(
+                "e2",
+                index: 1,
+                parentIndex: 0,
+                depth: 1,
+                type: "TextField",
+                label: "Code",
+                value: "42",
+                enabled: false,
+                focused: true
+            )
+        );
+        var code = await Observed(session, "Code");
+        var before = h.Fake.Calls.Count;
+        await session.PerformAsync(code, new LocatorAction.Press("Enter"), CancellationToken.None);
+        Assert.Equal(["command.keyboard"], MethodsSince(h, before));
+    }
+
+    [Theory]
     [InlineData("a searchbox", "searchbox")]
     [InlineData("an editable combobox", "android.widget.Spinner")]
     public async Task Taps_a_searchbox_or_an_editable_combobox_before_Backspace_as_it_does_a_textbox(
