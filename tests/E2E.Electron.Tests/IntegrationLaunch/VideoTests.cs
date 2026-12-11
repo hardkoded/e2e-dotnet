@@ -112,7 +112,7 @@ public sealed class VideoTests : IAsyncLifetime
         await Delay(400);
         var segments = await recorder.StopAsync();
         var segment = Assert.Single(segments);
-        Assert.Equal("video/video.webm", segment.Path);
+        Assert.Equal("video/webm", segment.Data.Type);
         Assert.False(string.IsNullOrEmpty(segment.StartedAt));
         var frames = FrameColours(ffmpeg, Path.Combine(directory, "video", "video.webm"));
         Assert.True(frames.Count > 20);
@@ -220,7 +220,7 @@ public sealed class VideoTests : IAsyncLifetime
         await Delay(200);
         var started = Stopwatch.StartNew();
         var segment = Assert.Single(await recorder.StopAsync());
-        Assert.Equal("video/blocked.webm", segment.Path);
+        Assert.Equal("video/webm", segment.Data.Type);
         Assert.False(string.IsNullOrEmpty(segment.StartedAt));
         Assert.True(started.Elapsed < TimeSpan.FromMilliseconds(8000));
     }

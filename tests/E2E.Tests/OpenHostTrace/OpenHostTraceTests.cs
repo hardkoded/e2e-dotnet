@@ -84,7 +84,7 @@ public sealed partial class OpenHostTraceTests : IDisposable
         var trace = await File.ReadAllTextAsync(tracePath);
         if (failed)
         {
-            var kept = Assert.IsType<VideoFile>(Assert.Single(session.Videos));
+            var kept = Assert.IsType<SessionVideoSegmentFile>(Assert.Single(session.Videos));
             var video = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(tracePath)!, kept.Path));
             Assert.True(new FileInfo(video).Length > 0);
             var links = Link().Matches(trace).Select(match => Uri.UnescapeDataString(match.Groups[1].Value));

@@ -5,6 +5,7 @@
 using System.Collections.Concurrent;
 using E2E.Engine;
 using E2E.Tests.AttemptSession;
+using E2E.Tests.Video;
 using Microsoft.Playwright;
 
 namespace E2E.Tests.Video;
@@ -66,7 +67,7 @@ public sealed class VideoRecorderTests : IDisposable
         Assert.Equal([Path.Combine(_dir, "video", "video-part2.webm")], second.Started);
         Assert.Equal([Viewport, (390, 600)], [.. first.Sizes, .. second.Sizes]);
         var segments = await video.StopAsync();
-        Assert.Equal(["video/video.webm", "video/video-part2.webm"], segments.Select(segment => segment.Path));
+        Assert.Equal(["video/video.webm", "video/video-part2.webm"], segments.Select(segment => segment.Relative()));
         foreach (var segment in segments)
         {
             Assert.True(
@@ -98,7 +99,7 @@ public sealed class VideoRecorderTests : IDisposable
         var video = Recorder();
         var flaky = new ScriptedPage(stopError: new InvalidOperationException("screencast.stop: protocol error"));
         await video.ArmAsync(flaky.Page);
-        Assert.Equal(["video/video.webm"], (await video.StopAsync()).Select(segment => segment.Path));
+        Assert.Equal(["video/video.webm"], (await video.StopAsync()).Select(segment => segment.Relative()));
     }
 
     [Fact]
@@ -107,14 +108,14 @@ public sealed class VideoRecorderTests : IDisposable
         var video = Recorder();
         var page = new ScriptedPage();
         await video.ArmAsync(page.Page);
-        Assert.Equal(["video/video.webm"], (await video.StopAsync()).Select(segment => segment.Path));
+        Assert.Equal(["video/video.webm"], (await video.StopAsync()).Select(segment => segment.Relative()));
 
         // Disarmed between recordings: a page opened now starts nothing.
         var other = new ScriptedPage();
         await video.PageOpenedAsync(other.Page);
         Assert.Empty(other.Started);
         await video.ArmAsync(page.Page);
-        Assert.Equal(["video/video-part2.webm"], (await video.StopAsync()).Select(segment => segment.Path));
+        Assert.Equal(["video/video-part2.webm"], (await video.StopAsync()).Select(segment => segment.Relative()));
         Assert.Equal(
             [Path.Combine(_dir, "video", "video.webm"), Path.Combine(_dir, "video", "video-part2.webm")],
             page.Started
@@ -157,7 +158,7 @@ public sealed class VideoRecorderTests : IDisposable
         Assert.Contains("video/video-part2.webm", caught.Message, StringComparison.Ordinal);
 
         // A host that retries the stop gets what did finalize, so nothing on disk goes unreported.
-        Assert.Equal(["video/video.webm"], (await video.StopAsync()).Select(segment => segment.Path));
+        Assert.Equal(["video/video.webm"], (await video.StopAsync()).Select(segment => segment.Relative()));
     }
 
     [Fact]

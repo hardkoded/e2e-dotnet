@@ -460,8 +460,8 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
                 return Task.FromResult<IReadOnlyList<VideoSegment>>([]);
             }
 
-            Directory.CreateDirectory(Path.Combine(artifactsDir, "video"));
-            File.WriteAllBytes(Path.Combine(artifactsDir, "video", "fake.webm"), [0x1A, 0x45, 0xDF, 0xA3]);
+            Directory.CreateDirectory(Path.Combine(artifactsDir, "engine", "video"));
+            File.WriteAllBytes(Path.Combine(artifactsDir, "engine", "video", "fake.webm"), [0x1A, 0x45, 0xDF, 0xA3]);
             _videoStartedAt = null;
             return Task.FromResult<IReadOnlyList<VideoSegment>>([
                 .. owner.VideoLinks.Select(url =>
@@ -473,7 +473,11 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
                             StartedAt = startedAt,
                         }
                 ),
-                new VideoFile { Path = "video/fake.webm", StartedAt = startedAt },
+                new VideoFile
+                {
+                    Data = Blob.OpenAsBlob(Path.Combine(artifactsDir, "engine", "video", "fake.webm"), "video/webm"),
+                    StartedAt = startedAt,
+                },
             ]);
         }
 

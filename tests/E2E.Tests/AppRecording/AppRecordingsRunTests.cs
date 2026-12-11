@@ -142,7 +142,7 @@ public sealed class AppRecordingsRunTests : IDisposable
         );
 
         var video = Assert.Single(videos);
-        Assert.EndsWith("video/video.webm", video.Path, StringComparison.Ordinal);
+        Assert.EndsWith("video/001.webm", video.Path, StringComparison.Ordinal);
         Assert.Null(video.Step);
     }
 }

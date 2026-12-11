@@ -46,9 +46,11 @@ public sealed class RecordingTests : IAsyncLifetime
         await session.StartVideoAsync(None);
         Assert.Equal([("lease-0", "a1", "run-1", "web")], cloud.Recorded);
         var segments = await session.StopVideoAsync(None);
-        Assert.Equal([new VideoFile { Path = "video/replay.mp4", StartedAt = "2026-09-28T10:00:00.000Z" }], segments);
-        Assert.Equal("mp4", await File.ReadAllTextAsync(Path.Combine(artifactsDir, "video", "replay.mp4"), None));
-        Assert.False(File.Exists(Path.Combine(artifactsDir, "video", "video.webm")));
+        var replayed = Assert.IsType<VideoFile>(Assert.Single(segments));
+        Assert.Equal("2026-09-28T10:00:00.000Z", replayed.StartedAt);
+        Assert.Equal("video/mp4", replayed.Data.Type);
+        Assert.Equal("mp4", System.Text.Encoding.UTF8.GetString(await replayed.Data.ToArrayAsync(None)));
+        Assert.False(File.Exists(Path.Combine(artifactsDir, "engine", "video", "video.webm")));
         await session.DisposeAsync();
         Assert.Equal(["lease-0"], cloud.Stopped);
     }
@@ -76,7 +78,7 @@ public sealed class RecordingTests : IAsyncLifetime
             ],
             await session.StopVideoAsync(None)
         );
-        Assert.False(File.Exists(Path.Combine(artifactsDir, "video", "video.webm")));
+        Assert.False(File.Exists(Path.Combine(artifactsDir, "engine", "video", "video.webm")));
         await session.DisposeAsync();
     }
 
@@ -86,11 +88,10 @@ public sealed class RecordingTests : IAsyncLifetime
         var (session, artifactsDir) = await RecordingWorker(new ToyCloud());
         await session.StartVideoAsync(None);
         var segments = await session.StopVideoAsync(None);
-        Assert.Equal(
-            ["video/video.webm"],
-            segments.Select(segment => segment is VideoFile file ? file.Path : ((VideoLink)segment).Url)
-        );
-        Assert.True(File.Exists(Path.Combine(artifactsDir, "video", "video.webm")));
+        var recorded = Assert.IsType<VideoFile>(Assert.Single(segments));
+        Assert.Equal("video/webm", recorded.Data.Type);
+        Assert.Equal(Path.Combine(artifactsDir, "engine", "video", "video.webm"), recorded.Data.SourceFile);
+        Assert.True(File.Exists(Path.Combine(artifactsDir, "engine", "video", "video.webm")));
         await session.DisposeAsync();
     }
 
