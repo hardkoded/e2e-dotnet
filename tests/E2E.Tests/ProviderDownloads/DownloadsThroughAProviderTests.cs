@@ -103,12 +103,19 @@ public sealed class DownloadsThroughAProviderTests : IAsyncLifetime
         _worker = new WebEngine(new WebEngineOptions { Browser = cloud });
         var prepared = await _worker.PrepareAsync(ToyRunner.PrepareInfo(1), None);
         _worker.Init(ToyRunner.InitInfo(0, ToyRunner.Widen(prepared.Env)));
+        var reported = new List<(string SuggestedFilename, string Text)>();
         _session = await _worker.StartAsync(
             new EngineStartOptions
             {
                 AttemptId = "a1",
                 ArtifactsDir = artifactsDir,
                 ActionTimeout = TimeSpan.FromSeconds(15),
+                // The engine's `download` events, as the harness's `events` of upstream's test collect them: each carries the
+                // saved file's bytes (its path here, read while it is on disk), and the test keeps the file itself.
+                Download = async download =>
+                {
+                    reported.Add((download.SuggestedFilename, await File.ReadAllTextAsync(download.Path)));
+                },
             },
             None
         );
@@ -129,7 +136,6 @@ public sealed class DownloadsThroughAProviderTests : IAsyncLifetime
             """,
             count
         );
-        var attached = new List<string>();
         var browser = new Browser(
             E2E.Engine.EngineSession.Unwrap(_session) as IBrowserSession,
             "web",
@@ -140,11 +146,7 @@ public sealed class DownloadsThroughAProviderTests : IAsyncLifetime
             () => None,
             static () => { },
             new SoftFailures()
-        )
-        {
-            Attach = (_, relative) => attached.Add(relative),
-            ArtifactsDir = artifactsDir,
-        };
+        );
 
         var triggers = 0;
         async Task Trigger()
@@ -171,7 +173,15 @@ public sealed class DownloadsThroughAProviderTests : IAsyncLifetime
             Assert.Equal($"report body {index}", await File.ReadAllTextAsync(file.AbsolutePath));
         }
 
-        Assert.Equal(files.Select((_, index) => $"downloads/{index + 1:D3}.txt"), attached);
+        // Each event carries the saved file's bytes; the test keeps the file itself.
+        Assert.Equal(
+            files.Select(file => file.SuggestedFilename),
+            reported.Select(reportedDownload => reportedDownload.SuggestedFilename)
+        );
+        for (var index = 0; index < reported.Count; index++)
+        {
+            Assert.Equal($"report body {index}", reported[index].Text);
+        }
         Assert.Equal(count, reads.Count);
         Assert.All(reads, read => Assert.Equal("lease-1", read.Lease));
         Assert.All(reads, read =>
@@ -218,12 +228,18 @@ public sealed class DownloadsThroughAProviderTests : IAsyncLifetime
         _worker = new WebEngine(new WebEngineOptions { Browser = cloud });
         var prepared = await _worker.PrepareAsync(ToyRunner.PrepareInfo(1), None);
         _worker.Init(ToyRunner.InitInfo(0, ToyRunner.Widen(prepared.Env)));
+        var reported = new List<EngineDownload>();
         _session = await _worker.StartAsync(
             new EngineStartOptions
             {
                 AttemptId = "a1",
                 ArtifactsDir = artifactsDir,
                 ActionTimeout = TimeSpan.FromSeconds(15),
+                Download = download =>
+                {
+                    reported.Add(download);
+                    return Task.CompletedTask;
+                },
             },
             None
         );
@@ -241,7 +257,6 @@ public sealed class DownloadsThroughAProviderTests : IAsyncLifetime
             }
             """
         );
-        var attached = new List<string>();
         var browser = new Browser(
             E2E.Engine.EngineSession.Unwrap(_session) as IBrowserSession,
             "web",
@@ -252,11 +267,7 @@ public sealed class DownloadsThroughAProviderTests : IAsyncLifetime
             () => None,
             static () => { },
             new SoftFailures()
-        )
-        {
-            Attach = (_, relative) => attached.Add(relative),
-            ArtifactsDir = artifactsDir,
-        };
+        );
 
         Task Trigger() => page.Locator("#download").ClickAsync();
         Task work =
@@ -271,6 +282,6 @@ public sealed class DownloadsThroughAProviderTests : IAsyncLifetime
         Assert.Equal("ACTION_FAILED", failure.Code);
         Assert.Contains("did not finish", failure.Message, StringComparison.Ordinal);
         Assert.True(readSignal!.Value.IsCancellationRequested);
-        Assert.Empty(attached);
+        Assert.Empty(reported);
     }
 }

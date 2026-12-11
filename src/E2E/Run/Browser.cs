@@ -186,46 +186,6 @@ public sealed class Browser
     /// <summary>Keeps a file the fixture wrote as an artifact of the running step (upstream's <c>attachArtifact</c>). Nothing outside a session keeps it.</summary>
     internal Action<string, string> Attach { get; set; } = static (_, _) => { };
 
-    /// <summary>The attempt's artifact directory, where a download's copy for the report is kept; null outside a session.</summary>
-    internal string? ArtifactsDir { get; set; }
-
-    /// <summary>Keeps a copy of a saved download in the report: under <c>downloads/NNN.ext</c> of the attempt, as an artifact of this step.</summary>
-    private async Task KeepDownloadAsync(
-        BrowserDownload download,
-        TimeSpan budget,
-        long startedAt,
-        CancellationToken cancellationToken
-    )
-    {
-        if (ArtifactsDir is not { } directory)
-        {
-            return;
-        }
-
-        // One deadline bounds the engine's wait and every copy for the report.
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        if (budget > TimeSpan.Zero && budget != Timeout.InfiniteTimeSpan)
-        {
-            var left = budget - TimeProvider.System.GetElapsedTime(startedAt);
-            deadline.CancelAfter(left > TimeSpan.Zero ? left : TimeSpan.Zero);
-        }
-
-        try
-        {
-            Attach(
-                "download",
-                await AttemptDownloads.KeepAsync(directory, download, deadline.Token).ConfigureAwait(false)
-            );
-        }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
-        {
-            throw new TestException(
-                "ACTION_FAILED",
-                $"the download was saved but its copy for the report did not finish within {(long)budget.TotalMilliseconds}ms"
-            );
-        }
-    }
-
     /// <summary>
     /// Navigates to <paramref name="url"/>, resolved against the base URL like <c>App.OpenAsync</c>,
     /// and waits for <see cref="GotoOptions.WaitUntil"/> within <see cref="GotoOptions.Timeout"/>.
@@ -781,8 +741,8 @@ public sealed class Browser
 
     /// <summary>
     /// Runs <paramref name="trigger"/> and waits for the download it starts, within <paramref name="timeout"/> (the action timeout by
-    /// default; zero waits for the test timeout). The returned file is the test's own (<see cref="BrowserDownload.Path"/> is its absolute path) and is deleted when the test's context closes; the report keeps a copy as a <c>downloads/NNN.ext</c> artifact of this step. The copy of a text download
-    /// (<c>text/*</c> or <c>application/json</c>) is rewritten in place through the session's secrets when it holds any, and the report
+    /// default; zero waits for the test timeout). The returned file is the test's own (<see cref="BrowserDownload.Path"/> is its absolute path) and is deleted when the test's context closes; the engine reports the finished download to the attempt, which keeps its own copy as a <c>downloads/NNN.ext</c> artifact of this step. The copy of a text download
+    /// (<c>text/*</c> or <c>application/json</c>) is scanned against the session's secrets before it is written when the session holds any, and the report
     /// labels it <c>complete</c>; any other download stays as the app served it, <c>incomplete</c>. A trigger that
     /// throws fails the call with its own error, and one that starts no download fails with <c>ACTION_FAILED</c>, naming the wait and
     /// how long the trigger took.
@@ -799,11 +759,9 @@ public sealed class Browser
             {
                 var session = Require("waitForDownload");
                 var budget = StepBudget(timeout, "browser.waitForDownload");
-                var startedAt = TimeProvider.System.GetTimestamp();
                 download = await AppNotOpen
                     .GuardAsync(() => session.WaitForDownloadAsync(trigger, budget, Token(cancellationToken)))
                     .ConfigureAwait(false);
-                await KeepDownloadAsync(download, budget, startedAt, Token(cancellationToken)).ConfigureAwait(false);
             })
             .ConfigureAwait(false);
         return download!;
@@ -812,7 +770,7 @@ public sealed class Browser
     /// <summary>
     /// Runs <paramref name="trigger"/> once and waits for the first <paramref name="count"/> downloads it starts, within
     /// <paramref name="timeout"/> (the action timeout by default; zero waits for the test timeout), and returns them in start order. Each returned file is the test's own, deleted when the test's context closes; the report keeps a copy of each as its own
-    /// <c>downloads/NNN.ext</c> artifact of this step, and the copy of a text download is rewritten through the session's secrets
+    /// <c>downloads/NNN.ext</c> artifact of this step, and the copy of a text download is scanned against the session's secrets
     /// as <c>WaitForDownloadAsync</c> does. One timeout bounds the start, completion and
     /// save of every file. When fewer start in time the call fails with <c>ACTION_FAILED</c> naming both counts; extra downloads are
     /// ignored. A <paramref name="count"/> below one fails with <c>INVALID_ARGUMENT</c> before the trigger runs. A trigger that throws
@@ -839,15 +797,9 @@ public sealed class Browser
                 }
 
                 var budget = StepBudget(timeout, "browser.waitForDownloads");
-                var startedAt = TimeProvider.System.GetTimestamp();
                 downloads = await AppNotOpen
                     .GuardAsync(() => session.WaitForDownloadsAsync(trigger, count, budget, Token(cancellationToken)))
                     .ConfigureAwait(false);
-                foreach (var download in downloads)
-                {
-                    await KeepDownloadAsync(download, budget, startedAt, Token(cancellationToken))
-                        .ConfigureAwait(false);
-                }
             })
             .ConfigureAwait(false);
         return downloads;

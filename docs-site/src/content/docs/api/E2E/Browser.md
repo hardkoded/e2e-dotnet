@@ -863,8 +863,8 @@ public Task<BrowserDownload> WaitForDownloadAsync(Func<Task> trigger, TimeSpan? 
 
 
 Runs `trigger` and waits for the download it starts, within `timeout` (the action timeout by
-default; zero waits for the test timeout). The returned file is the test's own ([Path](/api/E2E.Engine/BrowserDownload/#E2E_Engine_BrowserDownload_Path) is its absolute path) and is deleted when the test's context closes; the report keeps a copy as a `downloads/NNN.ext` artifact of this step. The copy of a text download
-(`text/*` or `application/json`) is rewritten in place through the session's secrets when it holds any, and the report
+default; zero waits for the test timeout). The returned file is the test's own ([Path](/api/E2E.Engine/BrowserDownload/#E2E_Engine_BrowserDownload_Path) is its absolute path) and is deleted when the test's context closes; the engine reports the finished download to the attempt, which keeps its own copy as a `downloads/NNN.ext` artifact of this step. The copy of a text download
+(`text/*` or `application/json`) is scanned against the session's secrets before it is written when the session holds any, and the report
 labels it `complete`; any other download stays as the app served it, `incomplete`. A trigger that
 throws fails the call with its own error, and one that starts no download fails with `ACTION_FAILED`, naming the wait and
 how long the trigger took.
@@ -892,7 +892,7 @@ public Task<IReadOnlyList<BrowserDownload>> WaitForDownloadsAsync(Func<Task> tri
 
 Runs `trigger` once and waits for the first `count` downloads it starts, within
 `timeout` (the action timeout by default; zero waits for the test timeout), and returns them in start order. Each returned file is the test's own, deleted when the test's context closes; the report keeps a copy of each as its own
-`downloads/NNN.ext` artifact of this step, and the copy of a text download is rewritten through the session's secrets
+`downloads/NNN.ext` artifact of this step, and the copy of a text download is scanned against the session's secrets
 as `WaitForDownloadAsync` does. One timeout bounds the start, completion and
 save of every file. When fewer start in time the call fails with `ACTION_FAILED` naming both counts; extra downloads are
 ignored. A `count` below one fails with `INVALID_ARGUMENT` before the trigger runs. A trigger that throws
