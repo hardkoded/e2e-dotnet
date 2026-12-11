@@ -796,14 +796,16 @@ public sealed partial class DevicePool
             .ToHashSet(StringComparer.Ordinal);
 
     /// <summary>Gives up a slot's device: closes the session warm opened on it, so its device is free for another session. Upstream's <c>PreparedRun.abandon</c>.</summary>
-    private async Task AbandonAsync((string Target, string? Host) key, string session, CancellationToken cancellationToken)
+    private async Task AbandonAsync(
+        (string Target, string? Host) key,
+        string session,
+        CancellationToken cancellationToken
+    )
     {
         List<WarmedSession> gone;
         lock (_warmed)
         {
-            gone = _warmed.TryGetValue(key, out var held)
-                ? [.. held.Where(warmed => warmed.Session == session)]
-                : [];
+            gone = _warmed.TryGetValue(key, out var held) ? [.. held.Where(warmed => warmed.Session == session)] : [];
             held?.RemoveAll(warmed => warmed.Session == session);
         }
 

@@ -201,21 +201,18 @@ public sealed class DeviceProviderTests
     public async Task Releases_each_prepared_runs_own_leases_when_two_hosts_share_one_engine_and_target_name()
     {
         var next = -1;
-        var provider = new ScriptedProvider(
-            "toy-cloud",
-            request =>
-            {
-                var id = $"lease-{Interlocked.Increment(ref next)}";
-                return Task.FromResult(
-                    new DeviceLease
-                    {
-                        Id = id,
-                        Daemon = new DeviceDaemon($"https://{id}.example"),
-                        Device = id,
-                    }
-                );
-            }
-        );
+        var provider = new ScriptedProvider("toy-cloud", request =>
+        {
+            var id = $"lease-{Interlocked.Increment(ref next)}";
+            return Task.FromResult(
+                new DeviceLease
+                {
+                    Id = id,
+                    Daemon = new DeviceDaemon($"https://{id}.example"),
+                    Device = id,
+                }
+            );
+        });
         var h = Over(provider);
         var first = await h.Engine.PrepareAsync(h.PrepareInfo(1, hostId: "host-a"), CancellationToken.None);
         var second = await h.Engine.PrepareAsync(h.PrepareInfo(1, hostId: "host-b"), CancellationToken.None);
