@@ -2,6 +2,9 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using E2E.Engine;
+using ElectronLocate = E2E.Electron.Locate;
+
 namespace E2E.Electron.Tests.IntegrationLaunch;
 
 /// <summary>Upstream's <c>describe('a modal dialog')</c> of <c>tests/integration/launch.test.ts</c>.</summary>
@@ -14,27 +17,36 @@ public sealed class AModalDialogTests : IAsyncDisposable
     public ValueTask DisposeAsync() => _apps.DisposeAsync();
 
     [Fact]
-    public async Task Leaves_the_page_behind_it_to_a_text_query_with_no_role_as_inert_content_is()
+    public async Task Leaves_the_page_behind_it_out_of_an_observation_and_to_a_locator_as_the_web_does()
     {
-        // The field's wrapper is one Chromium's tree leaves out; the script's source is text only the DOM holds.
         const string page =
             """<body><button>Behind modal</button><dialog id="modal"><p>In modal</p><div class="field"><input aria-label="Name"><span style="display:none">Required</span></div><button>Submit</button></dialog><script>document.getElementById('modal').showModal(); // only-in-script</script></body>""";
         var launched = _apps.AppWith(DomReads.LoadingPage(page));
         await launched.LaunchAsync();
-        var nodes = await DomReads.NodesAsync(launched.Windows.Require());
-        Assert.Equal(
-            new string?[] { "generic" },
-            nodes.Where(node => node.Text == "Behind modal").Select(node => node.Role).ToArray()
-        );
+        var window = launched.Windows.Require();
+        async Task<List<SemanticNode>> ListedAsync(ReadMode mode) =>
+            [
+                .. Reading.Walk(
+                    (await ElectronLocate.ReadWindowAsync(new DevTools(), window, mode, Reading.Context(window))).Root
+                ),
+            ];
+        var observed = await ListedAsync(ReadMode.Tree);
         Assert.Equal(
             new string?[] { "Submit" },
-            nodes.Where(node => node.Role == "button").Select(node => node.Name).ToArray()
+            observed.Where(node => node.Role == "button").Select(node => node.Name).ToArray()
         );
-        Assert.Contains(nodes, node => node.Role == "dialog");
-        // The dialog's content and the elements that hold the dialog are in the tree, so none of them reads the DOM's
-        // text: not the hidden message in the dialog, nor the script.
-        Assert.DoesNotContain(nodes, node => node.Text?.Contains("Required", StringComparison.Ordinal) == true);
-        Assert.DoesNotContain(nodes, node => node.Text?.Contains("only-in-script", StringComparison.Ordinal) == true);
+        Assert.Contains(observed, node => node.Role == "dialog");
+        Assert.DoesNotContain(observed, node =>
+            node.Text?.Contains("Behind modal", StringComparison.Ordinal) == true
+            || node.Text?.Contains("Required", StringComparison.Ordinal) == true
+        );
+        // A locator reads every element, the blocked ones too; the click on one is what the dialog refuses.
+        var located = await ListedAsync(ReadMode.All);
+        Assert.Equal(
+            new string?[] { "Behind modal", "Submit" },
+            located.Where(node => node.Role == "button").Select(node => node.Name).ToArray()
+        );
+        Assert.DoesNotContain(located, node => node.Text?.Contains("only-in-script", StringComparison.Ordinal) == true);
     }
 
     [Theory]

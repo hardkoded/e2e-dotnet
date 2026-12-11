@@ -1045,7 +1045,7 @@ internal static class ReadSemantics
               text: secure ? "" : clip(isHidden || el.tagName === "TEXTAREA" ? el.textContent : el.innerText, textLimit),
               domText: secure ? "" : domTextOf(el, textLimit ?? domTextBound),
               labels: labelsOf(el),
-              value: secure ? null : el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement ? String(el.value ?? "") : editorValue,
+              value: secure ? null : el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement || (textLimit === null && el instanceof HTMLOptionElement) ? String(el.value ?? "") : editorValue,
               selection: el === focused && !secure ? selectedTextOf(el)?.slice(0, textLimit ?? Infinity) ?? null : null,
               testId: el.getAttribute(testIdAttribute),
               placeholder: el.getAttribute("placeholder"),
@@ -1219,6 +1219,22 @@ internal static class ReadSemantics
               const fields = fieldsOf(el, roleOf(el), { isHidden: hiddenOf(el), focused, testIdAttribute, textLimit: null });
               const href = el.getAttribute("href");
               if (href !== null) fields.attributes.href = href;
+              // A locator read keeps every attribute, the test id's too, as upstream's all projection does.
+              if (el.hasAttribute(testIdAttribute)) fields.attributes[testIdAttribute] = el.getAttribute(testIdAttribute);
+              // A range widget's value as a locator read reports it: an ARIA value, else a native progress or meter's own.
+              if (fields.value == null && ["progressbar", "scrollbar", "slider", "spinbutton", "meter"].includes(fields.role)
+                && !["input", "textarea", "select", "option"].includes(el.localName)) {
+                const filled = (name) => {
+                  const text = el.getAttribute(name);
+                  return text === null || text.trim() === "" ? null : text;
+                };
+                let range = filled("aria-valuetext") ?? filled("aria-valuenow");
+                if (range === null && isHtml(el) && (el.localName === "meter" || el.localName === "progress") && el.hasAttribute("value")) {
+                  const read = Object.getOwnPropertyDescriptor(el.localName === "progress" ? HTMLProgressElement.prototype : HTMLMeterElement.prototype, "value")?.get;
+                  range = read === undefined ? null : String(read.call(el));
+                }
+                fields.value = range;
+              }
               return fields;
             };
             // Every element, hidden ones too: a locator finds a hidden element (and `toBeHidden` asks about it); a role query
@@ -1241,6 +1257,11 @@ internal static class ReadSemantics
                 index = include(el, parent, fieldsFor(el));
                 const node = nodes[index];
                 if (ariaHiddenNow) node.ariaHidden = true;
+                // A checkbox or radio with no size is no box on screen, as upstream's isHidden reads it: hidden, unless a label draws it (below).
+                if (!node.hidden && style.display !== "contents" && el instanceof HTMLInputElement && (el.type === "checkbox" || el.type === "radio")) {
+                  const box = el.getBoundingClientRect();
+                  if (!(box.width > 0 && box.height > 0)) node.hidden = true;
+                }
                 // The observation lists such an input as shown, and a role query has to find what the model was shown. It lists
                 // none the tree walk drops whole (display: none, aria-hidden, inert), so those stay hidden here.
                 if (node.hidden && !dropped && isDrawnByLabel(el, style)) node.hidden = false;
@@ -1279,6 +1300,8 @@ internal static class ReadSemantics
               textLimit: mode.textLimit ?? treeTextLimit,
             });
             if (rootIsDocument) rootFields.name = element.ownerDocument.title || null;
+            // Every node of the walk reads its own line only; the document element, with no text of its own, has none.
+            if (rootFields.text != null && directTextOf(element) === "") rootFields.text = "";
             if (mode.nameLimit != null && rootFields.name != null) rootFields.name = cut(rootFields.name, mode.nameLimit);
             if (mode.textLimit != null && rootFields.text != null) rootFields.text = cut(rootFields.text, mode.textLimit);
             rootFields.empty = null;

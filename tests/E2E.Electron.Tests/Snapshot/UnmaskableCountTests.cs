@@ -2,11 +2,9 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
-using static E2E.Electron.Tests.Tree.TreeTestHelpers;
+namespace E2E.Electron.Tests.Snapshot;
 
-namespace E2E.Electron.Tests.Tree;
-
-/// <summary>Ported from <c>describe('unmaskableCount')</c> in upstream's <c>packages/electron/tests/unit/tree.test.ts</c>.</summary>
+/// <summary>Ported from <c>describe('unmaskableCount')</c> in upstream's <c>packages/electron/tests/unit/snapshot.test.ts</c>.</summary>
 public sealed class UnmaskableCountTests
 {
     // strings: 0 '#document', 1 'BODY', 2 'DIV', 3 'INPUT', 4 'type', 5 'password', 6 'closed', 7 'open', 8 'IFRAME', 9 'text'
@@ -67,7 +65,6 @@ public sealed class UnmaskableCountTests
             Layout = new SnapshotLayout
             {
                 NodeIndex = rendered == false ? [0, 1, 2] : [.. names.Select((_, at) => at)],
-                Bounds = [],
             },
         };
     }
@@ -96,29 +93,4 @@ public sealed class UnmaskableCountTests
         );
         Assert.Equal(0, new DomSnapshot(DocumentWith(3, [4, 9], shadow: 6), Strings).UnmaskableCount());
     }
-
-    [Fact]
-    public void Names_a_control_by_its_text_not_its_icon_fonts_glyph_and_keeps_a_name_of_glyphs_alone()
-    {
-        List<AXNode> Renamed(string from, string to) =>
-            [
-                .. Captured.Ax.Select(node =>
-                    Fields.StringOf(node.Name) == from && Fields.StringOf(node.Role) == "button"
-                        ? node with
-                        {
-                            Name = new AXValue(to),
-                        }
-                        : node
-                ),
-            ];
-        foreach (var mode in new[] { ProjectionMode.Tree, ProjectionMode.Node })
-        {
-            Assert.Contains("Sign in", ButtonNames(Project(mode, ax: Renamed("Sign in", " Sign in")).Root));
-            Assert.Contains("Save all", ButtonNames(Project(mode, ax: Renamed("Sign in", "Save  all")).Root));
-            Assert.Contains("", ButtonNames(Project(mode, ax: Renamed("Sign in", "")).Root));
-        }
-    }
-
-    private static List<string?> ButtonNames(E2E.Engine.SemanticNode root) =>
-        [.. All(root).Where(node => node.Role == "button").Select(node => node.Name)];
 }

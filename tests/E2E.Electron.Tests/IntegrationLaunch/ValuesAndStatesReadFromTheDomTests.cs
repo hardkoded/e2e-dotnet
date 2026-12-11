@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using E2E.Engine;
+using ElectronLocate = E2E.Electron.Locate;
 
 namespace E2E.Electron.Tests.IntegrationLaunch;
 
@@ -14,6 +15,37 @@ public sealed class ValuesAndStatesReadFromTheDomTests : IAsyncDisposable
     private readonly LaunchApp _apps = new();
 
     public ValueTask DisposeAsync() => _apps.DisposeAsync();
+
+    // A window the app opens while it starts can be running before the engine is attached, and is not held: one opened later is.
+    [Fact]
+    public async Task Reads_a_closed_shadow_root_a_new_windows_first_document_attached_before_any_of_its_other_scripts_ran()
+    {
+        const string page =
+            """<head><script>document.documentElement.appendChild(document.createElement('div')).attachShadow({ mode: 'closed' }).innerHTML = '<button>Early</button>';</script></head><body><button>Late</button></body>""";
+        var launched = _apps.AppWith(
+            "app.whenReady().then(() => new BrowserWindow({ show: false }).loadURL('data:text/html,<title>First</title>'));"
+        );
+        await launched.LaunchAsync();
+        var first = launched.Windows.Require();
+        // DataUrl answers a quoted literal for an app's source; evaluate takes the address itself.
+        var url = "data:text/html," + Uri.EscapeDataString(page);
+        await launched.App.EvaluateAsync(
+            "({ BrowserWindow }, url) => { void new BrowserWindow({ show: false }).loadURL(url); void new BrowserWindow({ show: false }).loadURL(url); }",
+            url
+        );
+        await Reading.PollAsync(() => Task.FromResult(launched.Windows.Open().Count), 3);
+        foreach (var window in launched.Windows.Open().Where(opened => opened != first))
+        {
+            var read = await ElectronLocate.ReadWindowAsync(
+                new DevTools(),
+                window,
+                ReadMode.Tree,
+                Reading.Context(window)
+            );
+            var names = Reading.Walk(read.Root).Where(node => node.Role == "button").Select(node => node.Name ?? "");
+            Assert.Equal(["Early", "Late"], names.Order(StringComparer.Ordinal).ToArray());
+        }
+    }
 
     [Fact]
     public async Task Reads_an_editing_hosts_text_an_options_value_and_a_hidden_switchs_checked_state()
@@ -118,6 +150,6 @@ public sealed class ValuesAndStatesReadFromTheDomTests : IAsyncDisposable
         var nodes = await DomReads.NodesAsync(window);
         var nested = nodes.Find(node => node.TestId == "nested");
         Assert.NotNull(nested);
-        Assert.False(nested.States?.Disabled);
+        Assert.Null(nested.States?.Disabled);
     }
 }

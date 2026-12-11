@@ -4,6 +4,7 @@
 
 using E2E.Electron.Tests.Support;
 using E2E.Engine;
+using ElectronLocate = E2E.Electron.Locate;
 
 namespace E2E.Electron.Tests.IntegrationLaunch;
 
@@ -35,8 +36,9 @@ public sealed class NodeBoxesTests : IAsyncLifetime
                 null
             )
         );
-        var read = await Locate.ReadWindowAsync(new DevTools(), window);
-        var root = Locate.ProjectRead(read, ProjectionMode.Tree, Reading.Projection(window)).Root;
+        var root = (
+            await ElectronLocate.ReadWindowAsync(new DevTools(), window, ReadMode.Tree, Reading.Context(window))
+        ).Root;
         var far = Reading.Walk(root).FirstOrDefault(node => node.Role == "button");
         Assert.True(Math.Abs((far?.Rect?.Y ?? double.NaN) - drawn) < 1);
     }

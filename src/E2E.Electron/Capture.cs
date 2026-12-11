@@ -37,21 +37,22 @@ internal static partial class Capture
     /// </summary>
     public static async Task<EngineSnapshot> WithPixelsAsync(
         DevTools devtools,
-        RawRead raw,
+        WindowRead raw,
         EngineSnapshot snapshot,
         bool fullPage = false
     )
     {
         // The pixels are of the document the snapshot describes, or the observation is taken again.
         var capture = await Locate
-            .InDocumentAsync(raw.Window, raw.Generation, () =>
-                MaskedCaptureAsync(
-                    devtools,
-                    raw.Window,
-                    raw.Dom.UnmaskableCount(),
-                    Scale.Css,
-                    fullPage ? new EngineScreenshotOptions() : null
-                )
+            .InDocumentAsync(raw.Window, raw.Generation, async () =>
+                await MaskedCaptureAsync(
+                        devtools,
+                        raw.Window,
+                        await UnmaskableAsync(devtools, raw.Window).ConfigureAwait(false),
+                        Scale.Css,
+                        fullPage ? new EngineScreenshotOptions() : null
+                    )
+                    .ConfigureAwait(false)
             )
             .ConfigureAwait(false);
         if (capture.Withheld is not null)
@@ -186,7 +187,7 @@ internal static partial class Capture
     /// <c>unmaskable</c>.
     /// </summary>
     private static async Task<int?> UnmaskableAsync(DevTools devtools, AppWindow window) =>
-        (await devtools.SnapshotAsync(window.Page).ConfigureAwait(false))?.Dom.UnmaskableCount();
+        (await devtools.SnapshotAsync(window.Page).ConfigureAwait(false))?.UnmaskableCount();
 
     private static string OutOfReach(int count)
     {
