@@ -42,6 +42,9 @@ public sealed class PreparedEnginesPrepareTests
 
         Assert.Equal(3, prepared.Workers!.Count);
         Assert.Same(workers[0], prepared.Workers[0]);
+        var first = Assert.IsType<Dictionary<string, object?>>(prepared.Workers[0]);
+        Assert.Equal("A", first["device"]);
+        Assert.Equal(4723, first["port"]);
         Assert.Null(prepared.Workers[1]);
         Assert.Equal("B", prepared.Workers[2]);
     }
