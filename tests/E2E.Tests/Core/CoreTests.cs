@@ -375,7 +375,7 @@ public sealed class CoreTests : IAsyncLifetime
         var key = new SessionStateKeyOptions { Key = [.. Enumerable.Repeat((byte)7, 32)] };
         var bytes = await state.ExportAsync(key);
         var document = JsonNode.Parse(Encoding.UTF8.GetString(bytes))!;
-        Assert.Equal("session-state-1", (string?)document["schemaVersion"]);
+        Assert.Equal("session-state-2", (string?)document["schemaVersion"]);
         Assert.DoesNotContain("\"ok\"", Encoding.UTF8.GetString(bytes), StringComparison.Ordinal);
         await Assert.ThrowsAsync<ConfigurationException>(() =>
             SessionState.ImportAsync(bytes, new SessionStateKeyOptions { Key = new byte[32] })
