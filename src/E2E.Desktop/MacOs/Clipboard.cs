@@ -79,9 +79,11 @@ internal sealed class Keeper
         {
             // The pasteboard changed since the last save or write a session made: the user copied something, and that is what goes
             // back. Sessions that held the old items hold the new ones.
+            // Saved before the holder is added: a save that throws leaves the sessions that held the old items as they were.
+            var contents = board.Save();
             var holders = _kept?.Holders ?? [];
             added = holders.Add(holder);
-            _kept = new Kept(board.Save(), now, false, holders);
+            _kept = new Kept(contents, now, false, holders);
         }
 
         return new Hold(now, added);
@@ -184,6 +186,7 @@ internal static class Clipboard
 
     private static readonly TimeSpan s_poll = TimeSpan.FromMilliseconds(10);
 
+    /// <summary>Guards <see cref="s_keeper"/>: upstream's <c>KEEPER</c> is a <c>Mutex&lt;Keeper&gt;</c>, and C# keeps the lock beside the keeper.</summary>
     private static readonly object s_keeperLock = new();
 
     private static readonly Keeper s_keeper = new();
@@ -415,6 +418,7 @@ internal static class Clipboard
             return !any || (ObjC.Send(_board, "writeObjects:", written) & 0xFF) != 0;
         }
 
+        /// <summary>An <c>NSData</c> of <paramref name="bytes"/>: upstream's <c>NSData::with_bytes</c>, which C# writes out for an empty array and a pinned pointer.</summary>
         private static nint Data(byte[] bytes)
         {
             if (bytes.Length == 0)

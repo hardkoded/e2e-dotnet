@@ -243,7 +243,8 @@ public sealed record PressRequest
 
     /// <summary>
     /// Names the session pressing, an id from <see cref="IDesktopDriver.InputId"/>: before a Copy or Cut the general pasteboard is saved, and
-    /// <see cref="IDesktopDriver.ReleaseClipboardAsync"/> with the same id puts it back.
+    /// <see cref="IDesktopDriver.ReleaseClipboardAsync"/> with the same id ends the session's hold, which puts it back when no other session
+    /// holds it and nothing but a session's key wrote it since.
     /// </summary>
     public uint? ClipboardHolder { get; init; }
 
