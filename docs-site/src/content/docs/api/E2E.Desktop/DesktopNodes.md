@@ -73,3 +73,27 @@ accessibility still reads its controls, but nothing of it is on screen. Upstream
 | `options` | [ProjectionOptions](/api/E2E.Desktop/ProjectionOptions/) |  |
 
 **Returns:** [ProjectedScreen](/api/E2E.Desktop/ProjectedScreen/)
+
+<a id="E2E_Desktop_DesktopNodes_WithStatusItems_"></a>
+<a id="E2E_Desktop_DesktopNodes_WithStatusItems_E2E_Desktop_ProjectedScreen_E2E_Desktop_ProjectedScreen_"></a>
+
+### WithStatusItems(ProjectedScreen, ProjectedScreen)
+
+
+```csharp
+public static ProjectedScreen WithStatusItems(ProjectedScreen screen, ProjectedScreen items)
+```
+
+
+A window's screen with the app's status items beside it: their `menubar` is the last child of the window, and their nodes keep
+bindings with no window. A read of either cut short cuts the screen short, and a list either left out items of makes the screen one
+that did. Upstream's `withStatusItems`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `screen` | [ProjectedScreen](/api/E2E.Desktop/ProjectedScreen/) |  |
+| `items` | [ProjectedScreen](/api/E2E.Desktop/ProjectedScreen/) |  |
+
+**Returns:** [ProjectedScreen](/api/E2E.Desktop/ProjectedScreen/)

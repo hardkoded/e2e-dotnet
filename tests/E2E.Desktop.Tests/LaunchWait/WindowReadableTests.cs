@@ -98,6 +98,105 @@ public sealed class WindowReadableTests
     }
 
     [Fact]
+    public async Task Opens_an_app_with_no_Dock_icon_on_its_status_items_though_it_lists_no_window()
+    {
+        var (app, starts) = FakeApp([new(130, StatusItems())], inDock: false);
+        Assert.Null(await WaitFor(app));
+        Assert.Single(starts);
+    }
+
+    [Fact]
+    public async Task Waits_for_the_window_of_an_app_with_a_Dock_icon_whose_status_item_shows_first()
+    {
+        var (app, starts) = FakeApp([new(130, StatusItems()), new(130, StatusItems()), new(130, Readable())]);
+        Assert.Null(await WaitFor(app));
+        Assert.Equal(3, starts.Count);
+    }
+
+    [Fact]
+    public async Task Says_an_app_with_a_Dock_icon_that_shows_only_a_status_item_opens_on_a_window()
+    {
+        var (app, _) = FakeApp([new(130, StatusItems())], foreground: true);
+        AssertEngine(
+            await WaitFor(app),
+            "ENGINE_FAILURE",
+            "SpikeForm launched and shows a status item in the menu bar, but opened no window within 10 s. An app with a Dock icon is open once its window can be read; one with none (LSUIElement, or the accessory activation policy) is open on its status item alone"
+        );
+    }
+
+    [Fact]
+    public async Task Keeps_the_hint_to_bring_the_app_forward_for_one_in_the_background_that_shows_only_a_status_item()
+    {
+        var (app, _) = FakeApp([new(130, StatusItems())]);
+        var error = Assert.IsType<EngineException>(await WaitFor(app));
+        Assert.Equal("ENGINE_FAILURE", error.Code);
+        Assert.Matches(
+            @"shows a status item in the menu bar, but opened no window.*run with --headed for them, or set desktop\(\{ physicalInput: true \}\)\z",
+            error.Message
+        );
+    }
+
+    [Fact]
+    public async Task Says_an_app_with_no_Dock_icon_showed_neither_a_window_nor_a_status_item()
+    {
+        var (app, _) = FakeApp([new(130, ListedNone())], inDock: false);
+        AssertEngine(
+            await WaitFor(app),
+            "ENGINE_FAILURE",
+            "SpikeForm launched, but showed no window and no status item in the menu bar within 10 s"
+        );
+    }
+
+    [Fact]
+    public async Task Says_an_app_that_lists_no_window_did_not_answer_for_its_status_items_never_that_a_window_cannot_be_read()
+    {
+        var (app, _) = FakeApp([new(130, StatusItemsUnread())], inDock: false);
+        AssertEngine(
+            await WaitFor(app),
+            "ENGINE_FAILURE",
+            "SpikeForm launched and listed no window, and did not answer for its status items in the menu bar within 10 s"
+        );
+    }
+
+    [Fact]
+    public async Task Waits_past_status_items_read_only_in_part_which_may_leave_out_every_one()
+    {
+        var partial = StatusItems();
+        var (app, starts) = FakeApp(
+            [
+                new(
+                    130,
+                    new WindowsRead(
+                        partial.Windows,
+                        partial.Candidates,
+                        partial.Failures,
+                        partial.Screen! with
+                        {
+                            CutShort = true,
+                            Truncated = true,
+                        }
+                    )
+                ),
+                new(130, StatusItems()),
+            ],
+            inDock: false
+        );
+        Assert.Null(await WaitFor(app));
+        Assert.Equal(2, starts.Count);
+    }
+
+    [Fact]
+    public async Task Says_the_app_showed_no_status_item_once_a_whole_read_finds_none_after_one_that_went_unanswered()
+    {
+        var (app, _) = FakeApp([new(130, StatusItemsUnread()), new(130, ListedNone())], inDock: false);
+        AssertEngine(
+            await WaitFor(app),
+            "ENGINE_FAILURE",
+            "SpikeForm launched, but showed no window and no status item in the menu bar within 10 s"
+        );
+    }
+
+    [Fact]
     public async Task Still_says_a_background_app_opened_no_window_when_its_reads_list_none()
     {
         var (app, _) = FakeApp([new(130, ListedNone())]);
@@ -214,6 +313,14 @@ public sealed class WindowReadableTests
     }
 
     [Fact]
+    public async Task Opens_an_attached_copy_with_a_Dock_icon_that_shows_only_its_status_items_at_once_as_one_with_no_window()
+    {
+        var (app, starts) = FakeApp([new(50, StatusItems())], attached: true);
+        Assert.Null(await WaitFor(app));
+        Assert.Single(starts);
+    }
+
+    [Fact]
     public async Task Fails_an_attached_copy_whose_window_stays_unreadable_as_a_launch_does_naming_it_as_running()
     {
         var (app, starts) = FakeApp([new(50, Unreadable())], attached: true);
@@ -260,7 +367,27 @@ public sealed class WindowReadableTests
             ViewportWidth = 800,
             ViewportHeight = 600,
             SecureRects = [],
+            WindowId = "w-mine",
         };
+
+    /// <summary>A read that listed no window and read the app's status items in the menu bar, which are in none.</summary>
+    private static WindowsRead StatusItems() =>
+        new(
+            [],
+            0,
+            [],
+            Screen() with
+            {
+                WindowId = null,
+                Root = new SemanticNode(new NodeRef("root", ""), Role: "application"),
+                ViewportWidth = 0,
+                ViewportHeight = 0,
+            }
+        );
+
+    /// <summary>The error of a read that found no window and whose status items the app did not answer for.</summary>
+    private static EngineException StatusItemsUnread() =>
+        new("NODE_STALE", "status items: the app did not answer in time", retryable: true, Wait.StatusItemsUnread);
 
     /// <summary>A read that listed one window accessibility cannot read.</summary>
     private static WindowsRead Unreadable() =>
@@ -286,11 +413,13 @@ public sealed class WindowReadableTests
     /// <summary>A launched app on scripted reads, recording the budget of each read the wait starts.</summary>
     private static (FakeLaunchedApp App, List<ReadStart> Starts) FakeApp(
         IReadOnlyList<ScriptedRead> reads,
+        bool foreground = false,
         bool attached = false,
-        bool exited = false
+        bool exited = false,
+        bool inDock = true
     )
     {
-        var app = new FakeLaunchedApp(reads, attached, exited);
+        var app = new FakeLaunchedApp(reads, foreground, attached, exited, inDock);
         return (app, app.Starts);
     }
 
@@ -323,7 +452,13 @@ public sealed class WindowReadableTests
     /// <summary>The budget and start of one read the wait made, from the wait's first read.</summary>
     private sealed record ReadStart(int BudgetMs, int OffsetMs);
 
-    private sealed class FakeLaunchedApp(IReadOnlyList<ScriptedRead> reads, bool attached, bool exited) : ILaunchedApp
+    private sealed class FakeLaunchedApp(
+        IReadOnlyList<ScriptedRead> reads,
+        bool foreground,
+        bool attached,
+        bool exited,
+        bool inDock
+    ) : ILaunchedApp
     {
         private DateTimeOffset? _firstAt;
         private int _index;
@@ -334,7 +469,7 @@ public sealed class WindowReadableTests
 
         public string App => "SpikeForm";
 
-        public bool Foreground => false;
+        public bool Foreground => foreground;
 
         public bool Attached => attached;
 
@@ -391,6 +526,8 @@ public sealed class WindowReadableTests
                 retryable: true
             );
         }
+
+        public bool InDock() => inDock;
 
         public Task<bool> ExitedAsync() => Task.FromResult(exited);
 

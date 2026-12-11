@@ -403,6 +403,22 @@ internal static class Launch
         return full.Length > 1 ? full.TrimEnd('/') : full;
     }
 
+    /// <summary>
+    /// Whether the app shows in the Dock; null when no app runs as <paramref name="pid"/>. One that does not is an accessory, such as a
+    /// menu bar app, which may run with no window at all. Upstream's <c>in_dock</c>.
+    /// </summary>
+    public static bool? InDock(int pid)
+    {
+        var app = ObjC.SendPid(ObjC.Class("NSRunningApplication"), "runningApplicationWithProcessIdentifier:", pid);
+        if (app == 0)
+        {
+            return null;
+        }
+
+        // NSApplicationActivationPolicyRegular
+        return ObjC.Send(app, "activationPolicy") == 0;
+    }
+
     private static Launched LaunchedApp(int pid, string bundle, string bundleId, IReadOnlyList<int> before)
     {
         var app = ObjC.SendPid(ObjC.Class("NSRunningApplication"), "runningApplicationWithProcessIdentifier:", pid);

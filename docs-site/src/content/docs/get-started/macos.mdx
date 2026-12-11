@@ -107,6 +107,19 @@ A screen has everything `Screen` has, and `TitleAsync()`, `IsClosedAsync()`, `Ac
 
 The `Desktop` fixture and the agent act on one active window instead: the one a test made active with `ActivateAsync()` (or `Desktop.WaitForWindowAsync()`), else the app's focused window. See [Windows and the active window](/reference/desktop/#windows-and-the-active-window).
 
+## Test a menu bar app
+
+On macOS, `Screen` reads the app's status items, the ones it puts at the right of the menu bar, along with the active window. Each one is a `menuitem` under a `menubar`. Tap it to open its menu, and tap it again to close the menu.
+
+```csharp
+await App.OpenAsync();
+await Screen.GetByRole("menuitem", new() { Name = "Focus" }).TapAsync();
+await Screen.GetByRole("menuitem", new() { Name = "Start focus" }).TapAsync();
+await Expect.That(Screen.GetByRole("menuitem", new() { Name = "Focus 25:00" })).ToBeVisibleAsync();
+```
+
+An app with no Dock icon opens on its status items alone, with no window. See [Status items](/reference/desktop/#status-items) for how an item is named and what doesn't work without a window.
+
 ## What differs from the web
 
 | Area | On a macOS target |
@@ -117,7 +130,7 @@ The `Desktop` fixture and the agent act on one active window instead: the one a 
 | Select | `SelectOptionAsync` matches by option label, not index. A table row's label is all the text it shows, cell by cell, as its accessible name is; a label that two rows show is refused. On a pop-up button it checks that the button shows the chosen option. On a tab view the options are its tabs only, not the controls or text on the open tab's page. A disabled option waits within the action's timeout for the app to enable it, then fails with `ACTION_FAILED` naming the option, and the menu closes; of two options with one title, the select chooses an enabled one from the menu, and a pop-up that already shows the title is left as it is, since a closed pop-up shows no item to tell them apart. For editable combo boxes, use `FillAsync()` instead; a combo box that takes no typed value is refused, so tap it and then the option. |
 | Windows | `Screen` reads the app's [first window](#work-with-several-windows) for the whole test. The window the agent and `Desktop` act on is the one a test made active, otherwise the focused window, otherwise the app's main window, otherwise the first visible window. The Siri dialog macOS 27 can put over an app is read only when a test makes it active. A window with a sheet open counts as focused. Sheets and open context or pop-up menus are included, so `GetByRole("menuitem", ...)` finds a menu's items; window chrome (Close/Minimize/Zoom) is excluded. Minimized windows and rows scrolled out of their list read as hidden, so `GetByRole` skips them. `GetByText` and `GetByTestId` still match hidden nodes. Each finds the node that carries the text or the identifier, so `GetByText("Item 40")` finds a row's label, not the row. A tap, secondary tap, `CheckAsync`, or `UncheckAsync` on a hidden node scrolls it into view first, or is refused, and a failure after that scroll fails with `ACTION_FAILED` as an action that may have taken effect, never retried, since the list moved. Windows on another macOS Space stay readable. |
 | Reading | Only an app with no open windows reads as empty. Before `App.OpenAsync()`, or after `Desktop.CloseAppAsync()`, a locator fails at once with `APP_NOT_OPEN`, so a negative assertion can't pass on an app that is not running. A read that finds the screen locked fails at once. If the window tree is deeper than `MaxDepth`, or the window holds more than the 8,000 elements a read takes, locators keep retrying until timeout instead of returning false negatives, and screenshots of that window are refused. `App.OpenAsync()` fails on a locked screen. |
-| Menu bar | The app's menu bar isn't readable yet; trigger menu items with a key shortcut (`Desktop.Keyboard.PressAsync`). |
+| Menu bar | The app's own menus (File, Edit) aren't readable yet; trigger their items with a key shortcut (`Desktop.Keyboard.PressAsync`). Its [status items](#test-a-menu-bar-app) are. |
 | Web content | Browser windows, Electron apps, and web views aren't supported. Use `WebEngine` for web apps and [`ElectronEngine`](/get-started/electron/) for Electron apps. |
 | Workers | Limited to one worker per desktop target. If you run two desktop targets with `PhysicalInput`, set one worker so they don't fight over the cursor and keyboard. |
 | Scrolling | Edge scrolling isn't supported and fails with `UNSUPPORTED_CAPABILITY`. Use `ScrollUntilVisibleAsync` instead. |

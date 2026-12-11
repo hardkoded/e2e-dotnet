@@ -13,6 +13,9 @@ internal sealed partial class DesktopSurface
     /// <summary>How many node bindings stay usable; the oldest go first.</summary>
     private const int MaxBindings = 4096;
 
+    /// <summary>The scope of the node identities of the app's status items, which are in no window; a window's is its id, a number. Upstream's <c>STATUS_ITEMS</c>.</summary>
+    private const string StatusItemsScope = "status-items";
+
     /// <summary>Codes a read fails with while the app has no window to read: not launched yet, still opening, or just closed.</summary>
     private static readonly HashSet<string> NoWindowCodes = ["APP_NOT_FOUND", "WINDOW_NOT_FOUND"];
 
@@ -20,15 +23,24 @@ internal sealed partial class DesktopSurface
     private const int ReadAnswerMarginMs = 200;
 
     /// <summary>
-    /// Projects a snapshot of one window, its node identities scoped to that window. An identity of that window a complete snapshot no longer has
-    /// is retired: a control that went, or now has a look-alike sibling, never passes its id on to another. A snapshot cut short retires only the
-    /// identities it saw a look-alike take. A snapshot that left out items of a long list out of view retires as a complete one does: it cannot tell
-    /// an item that went from one out of view, and an item's id kept for a later read could pass on to a new item named the same. Another window's identities stay, so its controls keep their ids when it is read again.
+    /// Projects a snapshot, its node identities scoped to <paramref name="scope"/>: the window read, or the status items. An identity of that
+    /// scope a complete snapshot no longer has is retired: a control that went, or now has a look-alike sibling, never passes its id on to
+    /// another. A snapshot cut short retires only the identities it saw a look-alike take. Another scope's identities stay, so its controls
+    /// keep their ids when it is read again. A snapshot that left out items of a long list out of view retires as a complete one does: it cannot
+    /// tell an item that went from one out of view, and an item's id kept for a later read could pass on to a new item named the same.
+    /// Upstream's <c>project</c>.
     /// </summary>
-    private ProjectedScreen ProjectWindow(RawSnapshot raw, bool minimized, bool interactive, bool offscreenItems)
+    private ProjectedScreen Project(
+        RawSnapshot raw,
+        string scope,
+        bool interactive,
+        bool offscreenItems,
+        bool minimized = false,
+        Rect? origin = null
+    )
     {
         // An interactive read prunes the tree, a whole one does not: each keeps its own identities, so one never retires the other's ids.
-        var scope = $"{raw.Window?.Id ?? ""}|{(interactive ? "i" : "w")}|";
+        scope = $"{scope}|{(interactive ? "i" : "w")}|";
         var used = new HashSet<string>(StringComparer.Ordinal);
         var shared = new HashSet<string>(StringComparer.Ordinal);
         var screen = DesktopNodes.ProjectSnapshot(
@@ -49,6 +61,7 @@ internal sealed partial class DesktopSurface
                 Minimized = minimized,
                 Interactive = interactive,
                 OffscreenItems = offscreenItems,
+                Origin = origin,
                 OnLookAlike = identity => shared.Add($"{scope}{identity}"),
                 PriorIdOf = identity => _ids.GetValueOrDefault($"{scope}{identity}"),
             }
@@ -159,7 +172,8 @@ internal sealed partial class DesktopSurface
         var open = new HashSet<string>(windows.Select(window => window.Id), StringComparer.Ordinal);
         foreach (var identity in _ids.Keys.ToList())
         {
-            if (!open.Contains(identity[..Math.Max(identity.IndexOf('|', StringComparison.Ordinal), 0)]))
+            var scope = identity[..Math.Max(identity.IndexOf('|', StringComparison.Ordinal), 0)];
+            if (scope != StatusItemsScope && !open.Contains(scope))
             {
                 _ids.Remove(identity);
             }
@@ -169,15 +183,20 @@ internal sealed partial class DesktopSurface
         var candidates = target is null ? ByPreference(windows) : [.. windows.Where(window => window.Id == target)];
         var read = new WindowsRead(windows, candidates.Count, []) { Where = where };
         var failures = new List<DriverFailure>();
-        var pid = _appProcess.Pid;
+        if (_appProcess.Pid is not { } pid)
+        {
+            return read with { Failures = failures };
+        }
+
+        var interactive = Options.InteractiveOnly && !forMask && !whole;
+        ProjectedScreen? screen = null;
         foreach (var window in candidates)
         {
-            if (pid is null || window.Accessible == false)
+            if (window.Accessible == false)
             {
                 continue;
             }
 
-            var interactive = Options.InteractiveOnly && !forMask && !whole;
             // A mask needs only what is drawn, and an item out of view is not.
             var offscreen = (offscreenItems ?? whole) && !forMask;
             try
@@ -185,14 +204,7 @@ internal sealed partial class DesktopSurface
                 var raw = await ReadAsync(
                         (driver, timeoutMs) =>
                             driver.SnapshotAsync(
-                                new SnapshotRequest(
-                                    pid.Value,
-                                    window.Id,
-                                    Options.MaxDepth,
-                                    interactive,
-                                    offscreen,
-                                    timeoutMs
-                                )
+                                new SnapshotRequest(pid, window.Id, Options.MaxDepth, interactive, offscreen, timeoutMs)
                             ),
                         new DriverCall
                         {
@@ -203,25 +215,28 @@ internal sealed partial class DesktopSurface
                         }
                     )
                     .ConfigureAwait(false);
-                if (!forMask)
+                if (forMask)
                 {
-                    var projected = ProjectWindow(raw, window.Minimized == true, interactive, offscreen);
-                    var sheet = SheetKey(window);
+                    var scratch = 0;
                     return read with
                     {
                         Failures = failures,
-                        Screen = sheet is null ? projected : projected with { Sheet = sheet },
+                        Screen = DesktopNodes.ProjectSnapshot(raw, _ =>
+                            "mask" + (++scratch).ToString(System.Globalization.CultureInfo.InvariantCulture)
+                        ),
                     };
                 }
 
-                var scratch = 0;
-                return read with
-                {
-                    Failures = failures,
-                    Screen = DesktopNodes.ProjectSnapshot(raw, _ =>
-                        "mask" + (++scratch).ToString(System.Globalization.CultureInfo.InvariantCulture)
-                    ),
-                };
+                var projected = Project(
+                    raw,
+                    raw.Window?.Id ?? window.Id,
+                    interactive,
+                    offscreen,
+                    minimized: window.Minimized == true
+                );
+                var sheet = SheetKey(window);
+                screen = sheet is null ? projected : projected with { Sheet = sheet };
+                break;
             }
             catch (DriverFailure cause) when (NoWindowCodes.Contains(cause.Code))
             {
@@ -234,11 +249,76 @@ internal sealed partial class DesktopSurface
             }
         }
 
+        // The status items belong to the screen in use, not to one window asked for by its id, and not to a window's pixels. With no window of
+        // the app's own to read they are the screen, but under a system dialog only for an app with no Dock icon: one with a Dock icon has a
+        // window coming, and its status items alone must not pass for its screen.
+        var alone =
+            screen is null && candidates.Count == 0 && (!windows.Any(window => window.System == true) || !InDock());
+        if (windowId is null && !forMask && (screen is not null || alone))
+        {
+            var reading = new DriverCall
+            {
+                Label = "status items",
+                Input = false,
+                Signal = operation.Signal,
+                TimeoutMs = operation.TimeoutMs,
+            };
+            RawSnapshot? raw;
+            try
+            {
+                raw = await ReadAsync(
+                        (driver, timeoutMs) =>
+                            driver.StatusItemsAsync(
+                                new StatusItemsRequest(
+                                    pid,
+                                    Options.MaxDepth,
+                                    interactive,
+                                    offscreenItems ?? whole,
+                                    timeoutMs
+                                )
+                            ),
+                        reading
+                    )
+                    .ConfigureAwait(false);
+            }
+            catch (Exception cause) when (cause is not OperationCanceledException)
+            {
+                var error = DesktopDriverCalls.Translate(cause, reading.Label, false);
+                throw screen is null && error is EngineException { Code: "NODE_STALE" }
+                    ? new EngineException("NODE_STALE", error.Message, retryable: true, LaunchWait.StatusItemsUnread)
+                    : error;
+            }
+
+            // An app that shows none any more has none of their identities left to keep.
+            if (raw is null)
+            {
+                foreach (var identity in _ids.Keys.ToList())
+                {
+                    if (identity.StartsWith($"{StatusItemsScope}|", StringComparison.Ordinal))
+                    {
+                        _ids.Remove(identity);
+                    }
+                }
+            }
+
+            var items = raw is null
+                ? null
+                : Project(raw, StatusItemsScope, interactive, offscreenItems ?? whole, origin: screen?.Window);
+            screen = screen is null || items is null ? (screen ?? items) : DesktopNodes.WithStatusItems(screen, items);
+        }
+
         return read with
         {
             Failures = failures,
+            Screen = screen,
         };
     }
+
+    /// <summary>
+    /// Whether the launched app shows in the Dock. One that does not, such as a menu bar app, may never open a window: its status items alone
+    /// are its screen. Upstream's <c>inDock</c>.
+    /// </summary>
+    private bool InDock() => _appProcess.Pid is not { } pid || RequireDriver().InDock(pid) != false;
 
     /// <summary>Throws <see cref="DesktopWindows.LockedScreen"/> while the screen is locked. Upstream's <c>unlessLocked</c>.</summary>
     private void UnlessLocked()
@@ -560,9 +640,13 @@ internal sealed partial class DesktopSurface
             throw new EngineException("NODE_STALE", $"node {id} is not on the screen", retryable: true);
         }
 
+        // A status item's node is in no window: it is on every screen, the first one too while the app has no window.
         if (
-            where is CallWindow.PendingFirstWindow
-            || (where is CallWindow.NamedWindow named && binding.WindowId != named.Id)
+            binding.WindowId is not null
+            && (
+                where is CallWindow.PendingFirstWindow
+                || (where is CallWindow.NamedWindow named && binding.WindowId != named.Id)
+            )
         )
         {
             throw new EngineException(
@@ -573,7 +657,13 @@ internal sealed partial class DesktopSurface
         }
 
         // A node read before a test made another window active is not on the screen in use: the harness locates it again there.
-        if (where is CallWindow.ActiveWindow && _chosenWindow is not null && binding.WindowId != _chosenWindow)
+        // A status item's node is in no window, and on the screen whichever window is active.
+        if (
+            where is CallWindow.ActiveWindow
+            && _chosenWindow is not null
+            && binding.WindowId is not null
+            && binding.WindowId != _chosenWindow
+        )
         {
             throw new EngineException(
                 "NODE_STALE",

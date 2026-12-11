@@ -174,7 +174,9 @@ internal sealed partial class DesktopSurface
                 // A key the engine cannot press is refused before focus moves, and so is one this Mac's keyboard layout cannot type (a digit shortcut on AZERTY).
                 var combo = DesktopKeys.ToCombo(press.Key, Platform);
                 var window = binding.WindowId
-                    ?? throw NotActionable($"node {binding.Id} was read in no window to press a key into");
+                    ?? throw NotActionable(
+                        $"node {binding.Id} belongs to a status item, in no window, and a key goes through a window; fill() sets a field's text there"
+                    );
                 try
                 {
                     await ReadAsync(
@@ -735,6 +737,13 @@ internal sealed partial class DesktopSurface
             );
         }
 
+        if (focused.WindowId is null)
+        {
+            throw NotActionable(
+                "the field that has keyboard focus belongs to a status item, in no window, and typing goes through a window; fill() sets its text"
+            );
+        }
+
         // Keystrokes, so the app's key handlers run; with `physicalInput` they go through the real keyboard.
         Task Type() =>
             TryRefAsync("type", focused, operation, new ActExtras { Value = text, Physical = Options.PhysicalInput });
@@ -742,17 +751,7 @@ internal sealed partial class DesktopSurface
         {
             // Cleared as on a keyboard, select all and then delete: the app's key handlers see the delete, and a field that takes keys but refuses
             // an accessibility write is cleared too.
-            var window = focused.WindowId
-                ?? (
-                    where is CallWindow.NamedWindow named
-                        ? named.Id
-                        : (await OwnWindowAsync(operation).ConfigureAwait(false))?.Id
-                );
-            if (window is null)
-            {
-                throw InvalidState("the app is not running; open it with app.open()");
-            }
-
+            var window = focused.WindowId;
             await SelectAllAsync(focused, window, operation).ConfigureAwait(false);
             // The app may move focus on select all: the delete goes only to the field that still holds it.
             await AfterChangeAsync("delete the selection", async () =>
@@ -1079,7 +1078,9 @@ internal sealed partial class DesktopSurface
     {
         if (observed.WindowId is null)
         {
-            throw NotActionable("the observed surface has no window to capture");
+            throw NotActionable(
+                $"{_appProcess.AppName ?? "the app"} has no window to capture: a screenshot is of a window, and its status items are in none"
+            );
         }
 
         ConfigurationException Unmaskable(string reason) =>
@@ -1087,7 +1088,7 @@ internal sealed partial class DesktopSurface
         // The secure fields come from a whole read of the window, never an interactive one, which can leave a secure node out.
         var screen = Options.InteractiveOnly
             ? await CaptureAsync(operation, observed.WindowId, forMask: true).ConfigureAwait(false)
-            : observed;
+            : observed.WindowRead ?? observed;
         if (screen?.WindowId is not { } windowId)
         {
             throw new EngineException(

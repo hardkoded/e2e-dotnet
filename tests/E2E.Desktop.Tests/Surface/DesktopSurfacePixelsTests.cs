@@ -34,6 +34,32 @@ public sealed class DesktopSurfacePixelsTests : SurfaceTestBase
         };
 
     [Fact]
+    public async Task Captures_a_window_read_whole_though_the_read_of_the_status_items_beside_it_was_cut_short()
+    {
+        var shot = Plain();
+        var items = new JsonObject
+        {
+            ["snapshot_id"] = "s",
+            ["complete"] = false,
+            ["tree"] = new JsonObject
+            {
+                ["role"] = "application",
+                ["children"] = new JsonArray(new JsonObject { ["role"] = "menubar" }),
+            },
+        };
+        var (surface, _, _) = await Launched(
+            new Scenario
+            {
+                ["snapshot"] = [shot],
+                ["screenshot"] = [CaptureOf(shot)],
+                ["statusItems"] = [Ok(items)],
+            }
+        );
+        StartAttempt(surface);
+        Assert.Equal("screenshots/001-shot.png", await surface.ScreenshotAsync("shot", Operation()));
+    }
+
+    [Fact]
     public async Task Captures_the_window_with_every_secure_field_painted_over_into_the_attempts_screenshots()
     {
         var shot = Form();

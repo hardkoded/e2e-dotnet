@@ -165,7 +165,24 @@ public sealed class MacOsDriver : IDesktopDriver
             Snapshot.Take(
                 new Snapshot.Request(
                     request.Pid,
-                    WindowId(request.WindowId),
+                    Math.Max(request.MaxDepth, 0),
+                    request.Interactive,
+                    request.OffscreenItems,
+                    deadline
+                ),
+                WindowId(request.WindowId)
+            )
+        );
+    }
+
+    /// <inheritdoc />
+    public Task<Envelope<RawSnapshot?>> StatusItemsAsync(StatusItemsRequest request)
+    {
+        var deadline = Deadline(request.TimeoutMs);
+        return Blocking<RawSnapshot?>(() =>
+            StatusItems.Take(
+                new Snapshot.Request(
+                    request.Pid,
                     Math.Max(request.MaxDepth, 0),
                     request.Interactive,
                     request.OffscreenItems,
@@ -174,6 +191,9 @@ public sealed class MacOsDriver : IDesktopDriver
             )
         );
     }
+
+    /// <inheritdoc />
+    public bool? InDock(int pid) => ObjC.InAutoreleasePool(() => MacOs.Launch.InDock(pid));
 
     /// <inheritdoc />
     public Task<Envelope<Nothing>> ActAsync(ActRequest request)

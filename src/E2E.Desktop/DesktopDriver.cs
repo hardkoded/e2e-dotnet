@@ -200,6 +200,13 @@ public sealed record SnapshotRequest(
     int TimeoutMs
 );
 
+/// <summary>
+/// The options of <see cref="IDesktopDriver.StatusItemsAsync"/>. <c>OffscreenItems</c> reads the items of a long list in an open menu or popover
+/// that are out of view too, as <see cref="SnapshotRequest"/> does for a window; without it they are left out and counted (<c>Elided</c>).
+/// Upstream's <c>StatusItemsOptions</c>.
+/// </summary>
+public sealed record StatusItemsRequest(int Pid, int MaxDepth, bool Interactive, bool OffscreenItems, int TimeoutMs);
+
 /// <summary>The options of <see cref="IDesktopDriver.ActAsync"/>.</summary>
 public sealed record ActRequest
 {
@@ -285,6 +292,18 @@ public interface IDesktopDriver
     Task<Envelope<IReadOnlyList<RawWindow>>> ListWindowsAsync(int pid);
 
     Task<Envelope<RawSnapshot>> SnapshotAsync(SnapshotRequest request);
+
+    /// <summary>
+    /// The app's status items in the menu bar, as a snapshot of their own: an <c>application</c> holding a <c>menubar</c> of one node per
+    /// item, with its open menu or the popover it shows. Null when the app shows none. Upstream's <c>statusItems</c>.
+    /// </summary>
+    Task<Envelope<RawSnapshot?>> StatusItemsAsync(StatusItemsRequest request);
+
+    /// <summary>
+    /// Whether the app shows in the Dock; null when no app runs as <paramref name="pid"/>. An app that does not, such as a menu bar app, may
+    /// run with no window at all. Upstream's <c>inDock</c>.
+    /// </summary>
+    bool? InDock(int pid);
 
     Task<Envelope<Nothing>> ActAsync(ActRequest request);
 

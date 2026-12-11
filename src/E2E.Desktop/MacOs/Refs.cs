@@ -8,7 +8,28 @@ using System.Text;
 namespace E2E.Desktop.MacOs;
 
 /// <summary>One element a ref names, and where it was read.</summary>
-internal sealed record Entry(Element Element, int Pid, uint Window);
+internal sealed record Entry(Element Element, int Pid, Home Home);
+
+/// <summary>
+/// Where an element was read: in a window, or among the app's status items in the menu bar, with their menus and popovers, which are
+/// in no window. Upstream's <c>Home</c>.
+/// </summary>
+internal readonly record struct Home
+{
+    private Home(uint? window) => Window = window;
+
+    /// <summary>The window an element was read in; null for a status item and what it shows.</summary>
+    public uint? Window { get; }
+
+    /// <summary>The app's status items in the menu bar, with their menus and popovers: in no window.</summary>
+    public static Home StatusItems => default;
+
+    /// <summary>Whether this is <see cref="StatusItems"/>.</summary>
+    public bool IsStatusItems => Window is null;
+
+    /// <summary>A window's elements. Upstream's <c>Home::Window</c>.</summary>
+    public static Home InWindow(uint window) => new(window);
+}
 
 /// <summary>
 /// The elements snapshots handed out refs for, held in this process: an action names a ref, and acts on that very element. An

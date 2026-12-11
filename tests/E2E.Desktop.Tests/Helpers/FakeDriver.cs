@@ -212,6 +212,11 @@ internal sealed class FakeDriver : IDesktopDriver
         return Locked;
     }
 
+    /// <summary>What <c>inDock</c> answers: false for an app that runs as an accessory, such as a menu bar app. Upstream's <c>dock</c>.</summary>
+    public bool? Dock { get; set; } = true;
+
+    public bool? InDock(int pid) => Dock;
+
     public long? ProcessStarted(int pid)
     {
         if (StartsUnreadable || !LaunchOwnership.Alive(pid))
@@ -271,6 +276,10 @@ internal sealed class FakeDriver : IDesktopDriver
 
     public Task<Envelope<RawSnapshot>> SnapshotAsync(SnapshotRequest request) =>
         AnswerAsync<RawSnapshot>("snapshot", [request], SnapshotAnswer("macos/appkit-form"));
+
+    /// <summary>An app with no status items, unless the scenario scripts some. Upstream's <c>statusItems</c>.</summary>
+    public Task<Envelope<RawSnapshot?>> StatusItemsAsync(StatusItemsRequest request) =>
+        AnswerAsync<RawSnapshot?>("statusItems", [request], Answer.Of(null));
 
     public Task<Envelope<Nothing>> ActAsync(ActRequest request) =>
         AnswerAsync<Nothing>("act", [request], Answer.Of(null));
