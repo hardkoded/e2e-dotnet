@@ -113,6 +113,30 @@ Whether the screen has closed.
 
 **Returns:** [Task&lt;bool&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
 
+<a id="E2E_WindowScreen_Members_"></a>
+<a id="E2E_WindowScreen_Members__1"></a>
+
+### `Members<T>()`
+
+
+```csharp
+public T Members<T>() where T : class
+```
+
+
+What the engine adds to this screen ([Screen](/api/E2E.Engine/EngineMembersSpec/#E2E_Engine_EngineMembersSpec_Screen)), as `T`, the type it declares: the web and Electron
+engines' `url`, `locator`, and `evaluate` on this window. Every call names this screen, whichever one is active. Built on first read
+and kept. Throws `UNSUPPORTED_CAPABILITY` when the engine adds none. Upstream's `addMembers` copies them onto the screen; a C# object takes
+no members at run time.
+
+**Type parameters**
+
+| Name | Description |
+| --- | --- |
+| `T` |  |
+
+**Returns:** `T`
+
 <a id="E2E_WindowScreen_TitleAsync_"></a>
 <a id="E2E_WindowScreen_TitleAsync_System_Threading_CancellationToken_"></a>
 

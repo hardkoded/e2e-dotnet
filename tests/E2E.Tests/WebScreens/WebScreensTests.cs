@@ -12,8 +12,7 @@ namespace E2E.Tests.WebScreens;
 /// Upstream's <c>describe('screens')</c> (<c>packages/web/tests/integration/screens.test.ts</c>; the directory is <c>WebScreens</c>, since the other engines have a <c>screens.test.ts</c> too, and <c>Screens</c> is a namespace of the library): screens in a real browser. Every tab is
 /// addressable on its own. A call that names a tab (<see cref="OperationContext.Screen"/>) reads and acts on it in the background, the first
 /// tab stays <see cref="OperationContext.FirstScreen"/> whichever tab is shown, and each tab keeps its own node references. Driven through the
-/// engine methods the harness calls; the <c>url</c>, <c>goto</c>, and <c>evaluate</c> a screen's members make are the engine's page members
-/// (<see cref="IPageMembers"/>), which reach a typed screen with #3200.
+/// engine methods the harness calls; a screen's members (<see cref="WebScreenMembers"/>) are built over the tab a call names.
 /// </summary>
 [Collection(BrowserCollection.Name)]
 public sealed class WebScreensTests : IAsyncLifetime
@@ -134,6 +133,7 @@ public sealed class WebScreensTests : IAsyncLifetime
     private sealed record Opened(
         IEngineSession Handle,
         Browser Browser,
+        Func<string, WebScreenMembers> MembersOf,
         IPageMembers Members,
         List<Observation> Traced,
         List<string> Went
@@ -244,7 +244,25 @@ public sealed class WebScreensTests : IAsyncLifetime
             () => { },
             new SoftFailures()
         );
-        var opened = new Opened(session, browser, WebEngine.PageMembersOf(session)!, traced, went);
+        // A screen's members over the tab a call names, as the harness builds them from the attempt's context.
+        WebScreenMembers MembersOf(string id)
+        {
+            var screen = new Screen(
+                _ => Task.FromResult(new Observation { Route = "/", Roots = [] }),
+                (_, _, _) => Task.CompletedTask,
+                () => CancellationToken.None,
+                () => { },
+                TimeSpan.FromSeconds(1),
+                TimeSpan.FromSeconds(1)
+            );
+            return (WebScreenMembers)
+                ((IEngine)new WebEngine(headless: true)).ScreenMembers!(
+                    session,
+                    new EngineFixtureContext(screen, () => At(id, TimeSpan.FromSeconds(30)))
+                );
+        }
+
+        var opened = new Opened(session, browser, MembersOf, WebEngine.PageMembersOf(session)!, traced, went);
         await opened.OpenAsync(_url + "/opener", FirstScreen);
         await body(opened);
     }
@@ -718,43 +736,32 @@ public sealed class WebScreensTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Partial_each_screen_has_url_goto_and_evaluate_on_its_own_tab_in_the_background()
+    public async Task Each_screen_has_url_goto_evaluate_and_locator_on_its_own_tab_in_the_background()
     {
-        // The `locator` of the screen's members needs the typed members of #3200, which the harness does not read yet.
         await WithHandleAsync(async opened =>
         {
             var popup = await opened.OpenPopupAsync();
-            Assert.Equal(_url + "/popup", await opened.UrlAsync(popup.Id));
-            Assert.Equal("Popup", (await opened.EvaluateAsync(popup.Id, "document.title")).GetString());
+            var screen = opened.MembersOf(popup.Id);
+            Assert.Equal(_url + "/popup", await screen.UrlAsync());
+            Assert.Equal("Popup", await screen.EvaluateAsync<string>("document.title"));
+            Assert.Equal("Popup!", await screen.EvaluateAsync<string>("(suffix) => document.title + suffix", "!"));
+            Assert.Equal(Count, screen.Locator("#count").Query);
             Assert.Equal(
-                "Popup!",
-                (
-                    await opened.Members.EvaluateAsync(
-                        "(suffix) => document.title + suffix",
-                        "!",
-                        true,
-                        At(popup.Id),
-                        None
-                    )
-                )!.Value.GetString()
+                ["Popup"],
+                (await opened.LocateAsync(screen.Locator("h1").Query, popup.Id)).Select(node => node.Name)
             );
-            Assert.Equal(["Popup"], (await opened.LocateAsync(Selector("h1"), popup.Id)).Select(node => node.Name));
+            var empty = Assert.Throws<TestException>(() => screen.Locator(""));
+            Assert.Matches(@"screen\.locator\(\) requires a nonempty selector", empty.Message);
 
-            await opened.Members.GotoAsync(
-                _url + "/other",
-                GotoWaitUntil.DomContentLoaded,
-                TimeSpan.FromSeconds(30),
-                At(popup.Id),
-                None
-            );
-            Assert.Equal(_url + "/other", await opened.UrlAsync(popup.Id));
-            Assert.Equal(_url + "/opener", await opened.UrlAsync(FirstScreen));
+            await screen.GotoAsync("/other", new GotoOptions { WaitUntil = GotoWaitUntil.DomContentLoaded });
+            Assert.Equal(_url + "/other", await screen.UrlAsync());
+            Assert.Equal(_url + "/opener", await opened.MembersOf(FirstScreen).UrlAsync());
             Assert.Equal(_url + "/opener", await opened.Browser.UrlAsync());
             Assert.Equal(new[] { true, false }, Focused(await opened.ListAsync()));
 
             // The first screen's members stay on the first tab once the popup is the focused one.
             await opened.FocusAsync(popup.Id);
-            Assert.Equal("Opener", (await opened.EvaluateAsync(FirstScreen, "document.title")).GetString());
+            Assert.Equal("Opener", await opened.MembersOf(FirstScreen).EvaluateAsync<string>("document.title"));
             Assert.Equal("Other", await opened.Browser.EvaluateAsync<string>("() => document.title"));
         });
     }

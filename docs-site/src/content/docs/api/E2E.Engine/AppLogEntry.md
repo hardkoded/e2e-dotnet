@@ -31,13 +31,13 @@ One line of what the app did on its own, as an engine reports it to [AppLog](/ap
 ## Constructors
 
 <a id="E2E_Engine_AppLogEntry__ctor_"></a>
-<a id="E2E_Engine_AppLogEntry__ctor_E2E_AppLogSource_E2E_AppLogLevel_System_String_"></a>
+<a id="E2E_Engine_AppLogEntry__ctor_E2E_AppLogSource_E2E_AppLogLevel_System_String_E2E_Engine_AppLogRequest_"></a>
 
-### AppLogEntry(AppLogSource, AppLogLevel, string)
+### AppLogEntry(AppLogSource, AppLogLevel, string, AppLogRequest?)
 
 
 ```csharp
-public AppLogEntry(AppLogSource Source, AppLogLevel Level, string Text)
+public AppLogEntry(AppLogSource Source, AppLogLevel Level, string Text, AppLogRequest? Request = null)
 ```
 
 
@@ -51,6 +51,7 @@ One line of what the app did on its own, as an engine reports it to [AppLog](/ap
 | `Source` | [AppLogSource](/api/E2E/AppLogSource/) | Where the line came from. |
 | `Level` | [AppLogLevel](/api/E2E/AppLogLevel/) | How bad it was. |
 | `Text` | [string](https://learn.microsoft.com/dotnet/api/system.string) | The line. A blank one is dropped. |
+| `Request` | [AppLogRequest](/api/E2E.Engine/AppLogRequest/) | The request a [Network](/api/E2E/AppLogSource/#E2E_AppLogSource_Network) line is about, when the engine knows it; `launch`'s `OnEvent` hears it as a [SessionEvent.Network](/api/E2E/SessionEvent.Network/). |
 
 ## Properties
 
@@ -68,6 +69,21 @@ public AppLogLevel Level { get; init; }
 How bad it was.
 
 **Value:** [AppLogLevel](/api/E2E/AppLogLevel/)
+
+<a id="E2E_Engine_AppLogEntry_Request_"></a>
+<a id="E2E_Engine_AppLogEntry_Request"></a>
+
+### Request
+
+
+```csharp
+public AppLogRequest? Request { get; init; }
+```
+
+
+The request a [Network](/api/E2E/AppLogSource/#E2E_AppLogSource_Network) line is about, when the engine knows it; `launch`'s `OnEvent` hears it as a [SessionEvent.Network](/api/E2E/SessionEvent.Network/).
+
+**Value:** [AppLogRequest](/api/E2E.Engine/AppLogRequest/)
 
 <a id="E2E_Engine_AppLogEntry_Source_"></a>
 <a id="E2E_Engine_AppLogEntry_Source"></a>

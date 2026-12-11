@@ -487,7 +487,8 @@ There is no `test.setup` or saved `session` in a test body. Sign in inside each
 test, or in the framework's per-test setup (NUnit `[SetUp]`, xUnit v3
 `InitializeAsync`), with `Screen` actions or `Agent.ActAsync`; both fill a
 `Secret`. To save a sign-in once and restore it, see `[E2ESetup]` and
-`[E2ESession]` in the framework topics.
+`[E2ESession]` in the framework topics. `[E2ESessions("a", "b")]` on a test or class lists the
+saved sessions it starts more contexts from, so their setup tests run first too.
 
 More: docs/reference/test-behavior.mdx, "Sign-in details".
 
@@ -526,6 +527,11 @@ await Expect.That(Screen.GetByRole("status")).ToHaveTextAsync("Paid"); // still 
   one where the engine can (`CanOpenScreens`).
 - A screen adds `TitleAsync()`, `IsClosedAsync()`, `IsActiveAsync()`,
   `ActivateAsync()`, and `CloseAsync()` to everything `Screen` has.
+- On the web, `screen.Members<WebScreenMembers>()` adds `UrlAsync()`,
+  `GotoAsync(url)`, `EvaluateAsync<T>(expression, arg)`, `Locator(selector,
+  new BrowserLocatorOptions { Within = ... })`, and `FrameLocator(selector)`,
+  all on that screen's own tab whichever tab is active;
+  `context.Members<PageMembers>()` has the first three, on the tab shown.
 - `Screen.Keyboard.TypeAsync(text)` and `Screen.Keyboard.PressAsync(key)` send
   keys to whatever has focus on that screen, on every engine. `DismissAsync()`
   hides the on-screen keyboard where the engine has one (`CanDismiss`).

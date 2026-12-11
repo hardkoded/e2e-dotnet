@@ -105,7 +105,7 @@ public ElectronWindow ActiveWindow()
 ```
 
 
-The active window, the one `screen`, `expect`, and the agent act on. Throws `INVALID_STATE` when the app has no open window. Upstream's `activeWindow()`.
+The active window, the one the `electron` fixture, `expect`, and the agent act on. Throws `INVALID_STATE` when the app has no open window. Upstream's `activeWindow()`.
 
 **Returns:** [ElectronWindow](/api/E2E.Electron/ElectronWindow/)
 
@@ -171,7 +171,7 @@ public Locator Locator(string selector)
 ```
 
 
-A locator for a CSS selector in the window `screen` reads, for an element no role, label, text, or test id names. It matches in the
+A locator for a CSS selector in the active window, for an element no role, label, text, or test id names. It matches in the
 window's document and in each open shadow root, one root at a time, and never enters a frame. Upstream's `locator`.
 
 **Parameters**

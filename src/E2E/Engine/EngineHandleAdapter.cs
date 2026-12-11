@@ -200,14 +200,22 @@ public static class EngineHandleAdapter
                     Open = engine.OpensScreens ? op => holder.Require().OpenScreenAsync(op, op.Signal) : null,
                 }
                 : null,
-            Members = engine.ScreenMembers is { } screenMembers
-                ? new EngineMembersSpec
-                {
-                    Screen = new Func<EngineFixtureContext, object>(context =>
-                        screenMembers(EngineSession.Unwrap(holder.Require()), context)
-                    ),
-                }
-                : null,
+            Members =
+                engine.ScreenMembers is not null || engine.ContextMembers is not null
+                    ? new EngineMembersSpec
+                    {
+                        Context = engine.ContextMembers is { } contextMembers
+                            ? new Func<EngineFixtureContext, object>(context =>
+                                contextMembers(EngineSession.Unwrap(holder.Require()), context)
+                            )
+                            : null,
+                        Screen = engine.ScreenMembers is { } screenMembers
+                            ? new Func<EngineFixtureContext, object>(context =>
+                                screenMembers(EngineSession.Unwrap(holder.Require()), context)
+                            )
+                            : null,
+                    }
+                    : null,
             Session = new EngineSessionSpec
             {
                 // A pinned-app engine opens no URL: its restart launches the app (upstream's launchesPinnedApp reads restart-without-open).

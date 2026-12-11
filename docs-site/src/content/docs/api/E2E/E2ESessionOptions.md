@@ -266,6 +266,21 @@ public string? BaseUrl { get; init; }
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
+<a id="E2E_E2ESessionOptions_BasicAuth_"></a>
+<a id="E2E_E2ESessionOptions_BasicAuth"></a>
+
+### BasicAuth
+
+
+```csharp
+public EngineBasicAuth? BasicAuth { get; init; }
+```
+
+
+The target's `app.basicAuth`, handed to the engine as [BasicAuth](/api/E2E.Engine/EngineStartOptions/#E2E_Engine_EngineStartOptions_BasicAuth).
+
+**Value:** [EngineBasicAuth](/api/E2E.Engine/EngineBasicAuth/)
+
 <a id="E2E_E2ESessionOptions_BundleId_"></a>
 <a id="E2E_E2ESessionOptions_BundleId"></a>
 
@@ -477,21 +492,6 @@ public TimeSpan LaunchTimeout { get; init; }
 How long the engine may take to start. Upstream `launchTimeout`.
 
 **Value:** [TimeSpan](https://learn.microsoft.com/dotnet/api/system.timespan)
-
-<a id="E2E_E2ESessionOptions_LinkBase_"></a>
-<a id="E2E_E2ESessionOptions_LinkBase"></a>
-
-### LinkBase
-
-
-```csharp
-public string? LinkBase { get; init; }
-```
-
-
-The target's `app.linkBase`, which `App.OpenAsync(path)` joins a path to on a device. It applies only to a pinned app with no [BaseUrl](#E2E_E2ESessionOptions_BaseUrl); with a base URL a path resolves against that URL.
-
-**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
 <a id="E2E_E2ESessionOptions_MaxContextBytes_"></a>
 <a id="E2E_E2ESessionOptions_MaxContextBytes"></a>

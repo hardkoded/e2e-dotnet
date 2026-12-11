@@ -34,6 +34,8 @@ internal sealed partial class UiAutomationDriver : IWindowDriver
     private static readonly TimeSpan ForegroundPoll = TimeSpan.FromMilliseconds(25);
 
     /// <summary>Window classes that are never part of the app's UI: the drop shadow Windows paints under a menu or list.</summary>
+    private const uint GwOwner = 4;
+
     private static readonly string[] IgnoredWindowClasses = ["SysShadow"];
 
     private readonly ServiceProvider _services;
@@ -493,7 +495,9 @@ internal sealed partial class UiAutomationDriver : IWindowDriver
                 continue;
             }
 
-            windows.Add(new WindowInfo((long)hwnd, pid, title ?? "", bounds, ScaleOf(hwnd)));
+            windows.Add(
+                new WindowInfo((long)hwnd, pid, title ?? "", bounds, ScaleOf(hwnd), (long)GetWindow(hwnd, GwOwner))
+            );
         }
 
         return
@@ -930,6 +934,9 @@ internal sealed partial class UiAutomationDriver : IWindowDriver
 
     [LibraryImport("user32.dll")]
     private static partial IntPtr GetForegroundWindow();
+
+    [LibraryImport("user32.dll")]
+    private static partial IntPtr GetWindow(IntPtr hwnd, uint command);
 
     [LibraryImport("user32.dll")]
     private static partial uint GetWindowThreadProcessId(IntPtr hwnd, out uint processId);

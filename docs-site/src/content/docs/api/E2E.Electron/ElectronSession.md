@@ -113,6 +113,29 @@ Location of the current screen: its path, query and fragment, without the origin
 
 ## Methods
 
+<a id="E2E_Electron_ElectronSession_ActivateScreenAsync_"></a>
+<a id="E2E_Electron_ElectronSession_ActivateScreenAsync_System_String_E2E_Engine_OperationContext_System_Threading_CancellationToken_"></a>
+
+### ActivateScreenAsync(string, OperationContext, CancellationToken)
+
+
+```csharp
+public Task ActivateScreenAsync(string id, OperationContext context, CancellationToken cancellationToken)
+```
+
+
+Makes a screen the active one ([Activate](/api/E2E.Engine/EngineScreensSpec/#E2E_Engine_EngineScreensSpec_Activate)); see `ScreensAsync`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `id` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
+| `context` | [OperationContext](/api/E2E.Engine/OperationContext/) |  |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
 <a id="E2E_Electron_ElectronSession_BackAsync_"></a>
 <a id="E2E_Electron_ElectronSession_BackAsync_E2E_Engine_OperationContext_System_Threading_CancellationToken_"></a>
 
@@ -195,6 +218,29 @@ Discards cookies, storage, and history, and opens a blank document.
 
 | Name | Type | Description |
 | --- | --- | --- |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
+<a id="E2E_Electron_ElectronSession_CloseScreenAsync_"></a>
+<a id="E2E_Electron_ElectronSession_CloseScreenAsync_System_String_E2E_Engine_OperationContext_System_Threading_CancellationToken_"></a>
+
+### CloseScreenAsync(string, OperationContext, CancellationToken)
+
+
+```csharp
+public Task CloseScreenAsync(string id, OperationContext context, CancellationToken cancellationToken)
+```
+
+
+Closes a screen ([Close](/api/E2E.Engine/EngineScreensSpec/#E2E_Engine_EngineScreensSpec_Close)); see `ScreensAsync`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `id` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
+| `context` | [OperationContext](/api/E2E.Engine/OperationContext/) |  |
 | `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
@@ -678,6 +724,29 @@ Closes the current document and opens a blank one, keeping cookies and storage.
 | `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
+<a id="E2E_Electron_ElectronSession_ScreensAsync_"></a>
+<a id="E2E_Electron_ElectronSession_ScreensAsync_E2E_Engine_OperationContext_System_Threading_CancellationToken_"></a>
+
+### ScreensAsync(OperationContext, CancellationToken)
+
+
+```csharp
+public Task<IReadOnlyList<EngineScreen>> ScreensAsync(OperationContext context, CancellationToken cancellationToken)
+```
+
+
+The open screens of the session, the first one at the front ([List](/api/E2E.Engine/EngineScreensSpec/#E2E_Engine_EngineScreensSpec_List)). Only an engine whose
+[AddressesScreens](/api/E2E.Engine/IEngine/#E2E_Engine_IEngine_AddressesScreens) is true implements it; the default refuses with `UNSUPPORTED_CAPABILITY` (.NET-only).
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `context` | [OperationContext](/api/E2E.Engine/OperationContext/) |  |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task&lt;IReadOnlyList&lt;EngineScreen&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
 
 <a id="E2E_Electron_ElectronSession_ScreenshotArtifactAsync_"></a>
 <a id="E2E_Electron_ElectronSession_ScreenshotArtifactAsync_System_String_E2E_Engine_EngineScreenshotOptions_E2E_Engine_OperationContext_System_Threading_CancellationToken_"></a>

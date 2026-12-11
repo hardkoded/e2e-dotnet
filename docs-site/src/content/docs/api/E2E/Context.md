@@ -105,3 +105,28 @@ public string Target { get; }
 The name of the config target the context runs on.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
+
+## Methods
+
+<a id="E2E_Context_Members_"></a>
+<a id="E2E_Context_Members__1"></a>
+
+### `Members<T>()`
+
+
+```csharp
+public T Members<T>() where T : class
+```
+
+
+What the engine adds to the `context` ([Context](/api/E2E.Engine/EngineMembersSpec/#E2E_Engine_EngineMembersSpec_Context)), as `T`, the type it declares: the web
+engine's `goto` and `url` of the tab shown, an app's own `newPage`. Built on first read and kept. Throws `UNSUPPORTED_CAPABILITY`
+when the engine adds none. Upstream's `addMembers` copies them onto the context; a C# object takes no members at run time.
+
+**Type parameters**
+
+| Name | Description |
+| --- | --- |
+| `T` |  |
+
+**Returns:** `T`

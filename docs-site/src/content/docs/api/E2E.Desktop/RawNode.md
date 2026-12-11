@@ -103,6 +103,7 @@ public string? Description { get; init; }
 
 
 ```csharp
+[JsonInclude]
 public int? Elided { get; }
 ```
 

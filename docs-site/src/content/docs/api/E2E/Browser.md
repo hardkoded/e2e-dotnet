@@ -863,7 +863,7 @@ public Task<BrowserDownload> WaitForDownloadAsync(Func<Task> trigger, TimeSpan? 
 
 
 Runs `trigger` and waits for the download it starts, within `timeout` (the action timeout by
-default; zero waits for the test timeout). The returned file is the test's own ([BrowserDownload.Path](E2E.Engine/BrowserDownload.md#E2E_Engine_BrowserDownload_Path_) is its absolute path) and is deleted when the test's context closes; the report keeps a copy as a `downloads/NNN.ext` artifact of this step. The copy of a text download
+default; zero waits for the test timeout). The returned file is the test's own ([Path](/api/E2E.Engine/BrowserDownload/#E2E_Engine_BrowserDownload_Path) is its absolute path) and is deleted when the test's context closes; the report keeps a copy as a `downloads/NNN.ext` artifact of this step. The copy of a text download
 (`text/*` or `application/json`) is rewritten in place through the session's secrets when it holds any, and the report
 labels it `complete`; any other download stays as the app served it, `incomplete`. A trigger that
 throws fails the call with its own error, and one that starts no download fails with `ACTION_FAILED`, naming the wait and
