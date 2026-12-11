@@ -898,10 +898,7 @@ public sealed partial class DevicePool
         }
     }
 
-    /// <summary>
-    /// Runs one warm-up step and appends <c>&lt;name&gt; &lt;seconds&gt;s</c> to <paramref name="took"/>, also when the
-    /// step throws, so the line warm logs for the slot says where a slow or failed prepare spent its time.
-    /// </summary>
+    /// <summary>A <see cref="TimedAsync{T}"/> for a step with no result.</summary>
     private static async Task TimedAsync(List<string> took, string name, Func<Task> step)
     {
         await TimedAsync(
@@ -916,6 +913,10 @@ public sealed partial class DevicePool
             .ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// Runs one warm-up step and appends <c>&lt;name&gt; &lt;seconds&gt;s</c> to <paramref name="took"/>, also when the
+    /// step throws, so the line warm logs for the slot says where a slow or failed prepare spent its time.
+    /// </summary>
     private static async Task<T> TimedAsync<T>(List<string> took, string name, Func<Task<T>> step)
     {
         var start = Stopwatch.GetTimestamp();
