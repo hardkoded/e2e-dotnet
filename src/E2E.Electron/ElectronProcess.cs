@@ -175,7 +175,7 @@ public sealed partial class ElectronProcess
     /// <summary>The switches the engine starts every app with, before the caller's own. Upstream's <c>engineArguments</c>.</summary>
     private static List<string> EngineArguments(IReadOnlyList<string> args, string platform) =>
         [
-            // The main process's inspector, on a port of its own choosing, for electron.evaluate.
+            // The main process's inspector, on a port of its own choosing, for context.evaluate.
             "--inspect=0",
             // The windows' DevTools protocol on a pipe: no port, so no other process can connect.
             "--remote-debugging-pipe",

@@ -51,7 +51,7 @@ public interface IElectronExpectation
     Task ToHaveClassAsync(Locator target, TextMatch expected, ElectronExpectOptions? options = null);
 }
 
-/// <summary>What <c>electron.launch</c> adds to the target's own launch arguments and the engine's <c>env</c>. Upstream's <c>ElectronLaunchOptions</c>.</summary>
+/// <summary>What <c>context.launch</c> adds to the target's own launch arguments and the engine's <c>env</c>. Upstream's <c>ElectronLaunchOptions</c>.</summary>
 public sealed record ElectronLaunchOptions
 {
     /// <summary>Arguments after the target's <c>app.launchArguments</c>: the app's own switches and Chromium's.</summary>

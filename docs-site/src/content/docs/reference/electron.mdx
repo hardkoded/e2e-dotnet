@@ -186,6 +186,9 @@ Neither layer can set `ELECTRON_RUN_AS_NODE` or `NODE_OPTIONS`.
 
 ### The `Electron` fixture
 
+An Electron target's `Context` is an `ElectronContext` (`E2E.Electron`, upstream's `ElectronContext`): the `Electron` fixture's members are flat on it (`context.LaunchAsync`, `context.EvaluateAsync`, `context.Keyboard`, `context.Mouse`, `context.WaitForDownloadAsync`, `context.OnDialogAsync`, `context.WaitForUrlAsync`, `context.Expect`, `context.UserDataDir`), each a `context.<method>` step. The window calls and `Locator` stay on the deprecated `Electron` alias only: `ScreensAsync` and `WaitForScreenAsync` replace the windows, and `screen.Members<ElectronScreenMembers>().Locator` queries one window. `context.Metadata` is `ElectronMetadata`: `Version` (the Electron version) and `Chromium`, which the app's last launch reported, else the installed binary's version (`Chromium` is `null` before the first launch). `Electron` is the deprecated alias of the same members.
+
+
 `Electron` is what a test asks of the app itself, not of a control in a window.
 
 ```csharp
@@ -390,7 +393,7 @@ Assert.That(file.SuggestedFilename, Is.EqualTo("report.csv"));
 | Throws | When |
 | --- | --- |
 | `INVALID_ARGUMENT` | `trigger` is null. |
-| `ACTION_FAILED` | No download finished in time. The message is `no download finished within <n>ms; the trigger resolved after <m>ms`, `electron.waitForDownload exceeded its timeout of <n>ms while its trigger ran`, or `no download finished within <n>ms: the app's main process did not answer` while it is too busy to. |
+| `ACTION_FAILED` | No download finished in time. The message is `no download finished within <n>ms; the trigger resolved after <m>ms`, `context.waitForDownload exceeded its timeout of <n>ms while its trigger ran`, or `no download finished within <n>ms: the app's main process did not answer` while it is too busy to. |
 | `ENGINE_FAILURE` | The download ended without completing, such as one the app cancelled. |
 | `UNSUPPORTED_CAPABILITY` | The main process opened no inspector, as a packaged app built with the `EnableNodeCliInspectArguments` fuse off does: the engine reads the app's downloads there. |
 

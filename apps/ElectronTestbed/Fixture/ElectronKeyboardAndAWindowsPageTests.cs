@@ -7,7 +7,7 @@ using ElectronTestbed.E2ETests.Fixtures;
 
 namespace ElectronTestbed.E2ETests.Fixture;
 
-/// <summary>Upstream's <c>describe('electron.keyboard and a window\'s page')</c> of <c>apps/electron-testbed/tests/fixture.e2e.ts</c>.</summary>
+/// <summary>Upstream's <c>describe('context.keyboard and a window\'s page')</c> of <c>apps/electron-testbed/tests/fixture.e2e.ts</c>.</summary>
 [Trait("TestCategory", "RealModel")]
 [Trait("TestCategory", "Electron")]
 public sealed class ElectronKeyboardAndAWindowsPageTests : TestbedTest

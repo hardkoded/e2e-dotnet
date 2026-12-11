@@ -55,10 +55,11 @@ internal sealed partial class ElectronSurface
     private EngineAppInfo _appInfo = new();
     private IReadOnlyDictionary<string, string?> _runEnv = new Dictionary<string, string?>();
     private string? _executable;
+    private string? _installed;
     private EngineAttemptContext? _attempt;
     private string? _userDataDir;
 
-    /// <summary>What <c>electron.launch()</c> added to this attempt's launches.</summary>
+    /// <summary>What <c>context.launch()</c> added to this attempt's launches.</summary>
     private LaunchExtra _launchExtra = s_noExtra;
 
     private int _artifactCounter;
@@ -180,6 +181,7 @@ internal sealed partial class ElectronSurface
         _appInfo = info.App ?? new EngineAppInfo();
         _runEnv = info.Env;
         _executable = ElectronExecutable.ResolveExecutable(_projectRoot, _options.ExecutablePath, info.Env);
+        _installed = ElectronExecutable.InstalledVersion(_projectRoot, _options.ExecutablePath, info.Env);
         // Checked once here, so a wrong path is one error rather than every test's launch failing.
         var problem = _appInfo.AppPath is null
             ? null
@@ -193,6 +195,15 @@ internal sealed partial class ElectronSurface
         ElectronOptionsResolver.CheckCwd("electron({ cwd })", _projectRoot, _options.Cwd, false);
         return Task.CompletedTask;
     }
+
+    /// <summary>Facts about what the handle runs on: the versions of its last launch, else the installed binary's. Upstream's <c>info()</c>.</summary>
+    internal IReadOnlyDictionary<string, string> Info() =>
+        _app.Versions
+        ?? (
+            _installed is null
+                ? new Dictionary<string, string>()
+                : new Dictionary<string, string> { ["electron"] = _installed }
+        );
 
     /// <summary>Starts an attempt: its own user-data directory, where the app's data lives. Upstream's <c>startAttempt</c>.</summary>
     public Task StartAttemptAsync(EngineAttemptContext context)
@@ -331,11 +342,11 @@ internal sealed partial class ElectronSurface
         _userDataDir
         ?? throw ElectronErrors.InvalidState("electron.userDataDir is read inside a test: no attempt is running");
 
-    /// <summary><c>electron.launch()</c>: a fresh launch as <c>app.open()</c> does, with <paramref name="extra"/> added to this and every later launch of the attempt. Upstream's <c>launchWith</c>.</summary>
+    /// <summary><c>context.launch()</c>: a fresh launch as <c>app.open()</c> does, with <paramref name="extra"/> added to this and every later launch of the attempt. Upstream's <c>launchWith</c>.</summary>
     public async Task LaunchWithAsync(LaunchExtra extra, OperationContext operation)
     {
         FailOnDialog();
-        var budget = new Budget(operation, "electron.launch");
+        var budget = new Budget(operation, "context.launch");
         await _app.SerializedAsync(async () =>
             {
                 budget.Check();
@@ -619,7 +630,7 @@ internal sealed partial class ElectronSurface
     // --- the fixture's keyboard and mouse ---
 
     /// <summary>
-    /// <c>electron.keyboard.*</c> and <c>electron.mouse.*</c>: input to the window the operation goes to, the shown one for the fixture, wherever its
+    /// <c>context.keyboard.*</c> and <c>context.mouse.*</c>: input to the window the operation goes to, the shown one for the fixture, wherever its
     /// focus and pointer are, taking its turn after the gestures before it as every action does. Upstream's <c>input</c>.
     /// </summary>
     public async Task InputAsync(string label, Func<AppWindow, Budget, Task> send, OperationContext operation)
@@ -947,7 +958,7 @@ internal sealed partial class ElectronSurface
             .ConfigureAwait(false);
     }
 
-    /// <summary><c>electron.onDialog()</c>: answers the app's dialogs from now on, until what it returns is called. Upstream's <c>onDialog</c>.</summary>
+    /// <summary><c>context.onDialog()</c>: answers the app's dialogs from now on, until what it returns is called. Upstream's <c>onDialog</c>.</summary>
     public Action OnDialog(DialogHandler handler) => _dialogs.Add(handler);
 
     /// <summary>Runs a function in the app's main process. <paramref name="function"/> is the source of a function expression taking the <c>electron</c> module and <paramref name="arg"/>. Upstream's <c>evaluate</c>.</summary>
@@ -960,7 +971,7 @@ internal sealed partial class ElectronSurface
         // A cancelled step never awaits it.
         Absorb(run);
         // Not input: a timeout is the function's, and nothing the engine sent may have committed.
-        return await Budgets.WithBudgetAsync(operation, "electron.evaluate", _ => run).ConfigureAwait(false);
+        return await Budgets.WithBudgetAsync(operation, "context.evaluate", _ => run).ConfigureAwait(false);
     }
 
     // --- reads of one node ---
@@ -1105,7 +1116,7 @@ internal sealed partial class ElectronSurface
         EngineException ReadTimedOut() =>
             new(
                 EngineErrorCodes.OperationTimeout,
-                "electron.waitForDownload: the app's main process did not answer",
+                "context.waitForDownload: the app's main process did not answer",
                 retryable: false
             );
 
@@ -1119,7 +1130,7 @@ internal sealed partial class ElectronSurface
                         ReadTimedOut
                     ),
                 operation.Signal,
-                "electron.waitForDownload"
+                "context.waitForDownload"
             );
 
         // Any other read that timed out had time to answer in: the main process did not.
@@ -1142,7 +1153,7 @@ internal sealed partial class ElectronSurface
         {
             throw new EngineException(
                 EngineErrorCodes.Cancelled,
-                "electron.waitForDownload cancelled",
+                "context.waitForDownload cancelled",
                 retryable: false
             );
         }
@@ -1152,7 +1163,7 @@ internal sealed partial class ElectronSurface
             throw Unanswered();
         }
 
-        var triggerTime = await RunTriggerAsync(trigger, deadline, "electron.waitForDownload", operation)
+        var triggerTime = await RunTriggerAsync(trigger, deadline, "context.waitForDownload", operation)
             .ConfigureAwait(false);
         TestException TimedOut() =>
             new(
@@ -1234,7 +1245,7 @@ internal sealed partial class ElectronSurface
         {
             throw new EngineException(
                 EngineErrorCodes.Cancelled,
-                "electron.waitForDownload cancelled",
+                "context.waitForDownload cancelled",
                 retryable: false
             );
         }
@@ -1345,7 +1356,7 @@ internal sealed partial class ElectronSurface
 
     private static Exception Crashed() =>
         ElectronErrors.InvalidState(
-            "the window's renderer crashed: reload it from the main process with electron.evaluate, or restart the app"
+            "the window's renderer crashed: reload it from the main process with context.evaluate, or restart the app"
         );
 
     private static EngineDoctorStatus DoctorStatus(string status) =>

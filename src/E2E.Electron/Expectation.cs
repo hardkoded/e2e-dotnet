@@ -9,7 +9,7 @@ using E2E.Internal;
 namespace E2E.Electron;
 
 /// <summary>
-/// <c>expect(electron)</c> and <c>electron.waitForURL</c>: conditions of the active window polled against the assertion timeout, as
+/// <c>expect(electron)</c> and <c>context.waitForURL</c>: conditions of the active window polled against the assertion timeout, as
 /// <c>expect(browser)</c> polls a tab's on the web. Each failure reports the last read. Port of upstream's <c>expectation.ts</c>
 /// (<c>WindowConditions</c>). .NET-only: the fixture context's assertion timeout, signal, and operations are passed as
 /// <paramref name="assertionTimeout"/>, <paramref name="signal"/>, and <paramref name="operation"/>, since the port's
@@ -32,9 +32,9 @@ internal sealed partial class WindowConditions(
     /// <summary>How often a read of one window checks that the window is still the active one.</summary>
     private static readonly TimeSpan s_activeCheck = TimeSpan.FromMilliseconds(50);
 
-    /// <summary><c>electron.waitForURL()</c>: the poll <c>expect(electron).toHaveURL</c> runs. Upstream's <c>waitForURL</c>.</summary>
+    /// <summary><c>context.waitForURL()</c>: the poll <c>expect(electron).toHaveURL</c> runs. Upstream's <c>waitForURL</c>.</summary>
     public Task WaitForUrlAsync(TextMatch expected, TimeSpan? timeout) =>
-        UrlAsync(new PollCall("electron.waitForURL", "electron.waitForURL", false), expected, null, timeout);
+        UrlAsync(new PollCall("context.waitForURL", "context.waitForURL", false), expected, null, timeout);
 
     /// <summary>The <c>expect(electron)</c> matchers, or their negations. Upstream's <c>expectation</c>.</summary>
     public IElectronExpectation Expectation(bool negated = false) => new Matchers(this, negated);

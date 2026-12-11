@@ -8,7 +8,7 @@ using static E2E.Electron.Tests.IntegrationLaunch.LaunchTestHelpers;
 
 namespace E2E.Electron.Tests.IntegrationLaunch;
 
-/// <summary>Ported from <c>describe('electron.waitForDownload')</c> in upstream's <c>packages/electron/tests/integration/launch.test.ts</c>.</summary>
+/// <summary>Ported from <c>describe('context.waitForDownload')</c> in upstream's <c>packages/electron/tests/integration/launch.test.ts</c>.</summary>
 [Trait("TestCategory", "RealModel")]
 [Trait("TestCategory", "Electron")]
 public sealed class ElectronWaitForDownloadTests : IAsyncDisposable
@@ -76,7 +76,7 @@ public sealed class ElectronWaitForDownloadTests : IAsyncDisposable
         var started = DateTime.UtcNow;
         var failure = await FailureOfAsync(() => surface.WaitForDownloadAsync(() => Task.CompletedTask, operation));
         Assert.Equal("CANCELLED", Assert.IsAssignableFrom<E2EException>(failure).Code);
-        Assert.Equal("electron.waitForDownload cancelled", failure!.Message);
+        Assert.Equal("context.waitForDownload cancelled", failure!.Message);
         Assert.True(DateTime.UtcNow - started < TimeSpan.FromMilliseconds(500));
     }
 
@@ -99,7 +99,7 @@ public sealed class ElectronWaitForDownloadTests : IAsyncDisposable
             )
         );
         Assert.Equal("CANCELLED", Assert.IsAssignableFrom<E2EException>(failure).Code);
-        Assert.Equal("electron.waitForDownload cancelled", failure!.Message);
+        Assert.Equal("context.waitForDownload cancelled", failure!.Message);
         Assert.False(triggered);
     }
 }

@@ -115,4 +115,24 @@ public sealed class ElectronTests
             "--user-data-dir"
         );
     }
+
+    [Fact]
+    public async Task Partial_adds_the_app_members_to_context_flat_its_versions_to_metadata_and_keeps_electron_as_the_deprecated_alias()
+    {
+        var engine = new ElectronEngineAdapter();
+        var session = await engine.StartAsync(
+            new EngineStartOptions { ProjectRoot = Directory.GetCurrentDirectory() },
+            CancellationToken.None
+        );
+        await using var _ = session;
+        var members = ((IEngine)engine).ContextMembers!;
+        var electron = Assert.IsType<Electron>(members(session, new EngineFixtureContext(null!)));
+        // The deprecated alias is the same object as the members.
+        Assert.Same(electron, ((ElectronSession)session).Electron);
+        Assert.NotNull(((IEngine)engine).ContextFactory);
+        // Before the app first launched, only an installed binary's version is known, and the Chromium version is not.
+        var metadata = new ElectronMetadata(electron.Surface.Info);
+        Assert.Null(metadata.Chromium);
+        Assert.Equal(["Chromium", "Version"], typeof(ElectronMetadata).GetProperties().Select(p => p.Name).Order());
+    }
 }

@@ -50,7 +50,7 @@ public sealed record ResolvedElectronOptions(
     int SettleMs
 );
 
-/// <summary>What <c>electron.launch()</c> was given, checked. Upstream's return shape of <c>checkLaunchOptions</c>.</summary>
+/// <summary>What <c>context.launch()</c> was given, checked. Upstream's return shape of <c>checkLaunchOptions</c>.</summary>
 public sealed record CheckedLaunchOptions(
     IReadOnlyList<string> Args,
     IReadOnlyDictionary<string, string> Env,
@@ -151,7 +151,7 @@ public static partial class ElectronOptionsResolver
     }
 
     /// <summary>
-    /// What <c>electron.launch()</c> was given, checked: the arguments, variables, and directory one test adds to its launches. Upstream's
+    /// What <c>context.launch()</c> was given, checked: the arguments, variables, and directory one test adds to its launches. Upstream's
     /// <c>checkLaunchOptions</c>; the unknown-key and wrong-type checks of its untyped bag are the C# type's.
     /// </summary>
     public static CheckedLaunchOptions CheckLaunchOptions(
@@ -165,12 +165,12 @@ public static partial class ElectronOptionsResolver
         var owned = args.Select(argument => OwnedArgument(argument)).FirstOrDefault(reason => reason is not null);
         if (owned is not null)
         {
-            throw Refusal(true, $"electron.launch({{ launchArguments }}) {owned}");
+            throw Refusal(true, $"context.launch({{ launchArguments }}) {owned}");
         }
 
-        CheckEnv("electron.launch({ env })", env, true);
-        CheckCwdShape("electron.launch({ cwd })", cwd, true);
-        CheckCwd("electron.launch({ cwd })", projectRoot, cwd, true);
+        CheckEnv("context.launch({ env })", env, true);
+        CheckCwdShape("context.launch({ cwd })", cwd, true);
+        CheckCwd("context.launch({ cwd })", projectRoot, cwd, true);
         return new CheckedLaunchOptions(
             [.. args],
             new Dictionary<string, string>(env ?? new Dictionary<string, string>()),

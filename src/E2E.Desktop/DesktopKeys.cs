@@ -161,7 +161,7 @@ public static partial class DesktopKeys
         {
             throw new EngineException(
                 "UNSUPPORTED_CAPABILITY",
-                $"the desktop engine refuses to press \"{key}\", a shortcut that quits, logs out, force-quits, locks the session, or switches away from the app; end the app with desktop.closeApp()",
+                $"the desktop engine refuses to press \"{key}\", a shortcut that quits, logs out, force-quits, locks the session, or switches away from the app; end the app with context.closeApp()",
                 retryable: false
             );
         }
