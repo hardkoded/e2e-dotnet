@@ -165,9 +165,9 @@ public enum OperationOrigin { Test, Agent }
 
 `EngineSpec.ViewportIntersection` measures how much of a node `Locate` returned is inside the viewport, as a `ViewportIntersection(Intersects, Ratio)`, after clipping by the viewport and by every ancestor that clips its content. It needs `Locate` (`viewportIntersection without locate` is `INVALID_CONFIG`) and adds `viewport-intersection` to `Capabilities`. `ToBeInViewportAsync` calls it. Throw `NODE_STALE` if the node no longer binds, and `UNSUPPORTED_CAPABILITY` for a node whose geometry the platform does not report. Leave `Ratio` null when the platform reports only the visible part of a box, as a device does: `ToBeInViewportAsync(ratio: > 0)` then fails with `UNSUPPORTED_CAPABILITY`. A `Ratio` is above 0 exactly when `Intersects` is true; the harness fails the step with `ENGINE_FAILURE` on any other answer.
 
-`EngineSpec` also declares `SelectsDevice` (needs `Prepare`; `selectsDevice without prepare` is `INVALID_CONFIG`), `GrantsAllPermissions`, `LaunchArgumentValues`, `FileApps`, `FullPageScreenshots`, and `Isolation` (`EngineIsolation.Attempt`, the default, or `EngineIsolation.Worker`; anything else is `INVALID_CONFIG`). The engine manifest carries them. The port reads `GrantsAllPermissions` (see `IEngine.GrantsAllPermissions`), `LaunchArgumentValues` (see `IEngine.LaunchArgumentValues`), `FileApps`, and `FullPageScreenshots` (below); it does not read the rest yet: it has no `--device` flag and no worker isolation.
+`EngineSpec` also declares `SelectsDevice` (needs `Prepare`; `selectsDevice without prepare` is `INVALID_CONFIG`), `GrantsAllPermissions`, `LaunchArgumentValues`, `FullPageScreenshots`, and `Isolation` (`EngineIsolation.Attempt`, the default, or `EngineIsolation.Worker`; anything else is `INVALID_CONFIG`). The engine manifest carries them. The port reads `GrantsAllPermissions` (see `IEngine.GrantsAllPermissions`), `LaunchArgumentValues` (see `IEngine.LaunchArgumentValues`), and `FullPageScreenshots` (below); it does not read the rest yet: it has no `--device` flag and no worker isolation.
 
-`IEngine.FileApps` (upstream's `fileApps`) says the engine opens an app whose `app.url` is a `file:` URL, reading the file from the disk of the machine the harness runs on. Without it the harness refuses a file `app.url` at config load with `INVALID_CONFIG`. An engine that is handed one gets `EngineAppCheckInfo.FileApp = true` in `ValidateApp`, from the harness's own reading of the URL (`file:8443/report` is the host `file` on port 8443, not a file). Refuse there what cannot read the runner's disk. `WebEngine` declares `FileApps`, and refuses a file app with a browser provider (`WebEngineOptions.Browser`), `Connect`, `Headers`, or `BasicAuth` as `INVALID_CONFIG`. The harness checks only the snapshot's `Location`, so `ObserveAsync` must report the location of the top-level document it read, and leave out a child document unless both the document read and the browser's URL for it after the read are the app's. A URL taken before the read decides nothing.
+Core accepts a `file:` `app.url` for any engine: refusing one is the engine `Validate`'s to say, told `EngineValidateOptions.FileApp = true` from the harness's own reading of the URL (`file:8443/report` is the host `file` on port 8443, not a file). Refuse there what cannot read the runner's disk: the web engine refuses a file app with a browser provider (`WebEngineOptions.Browser`), `Connect`, or `Headers` as `INVALID_CONFIG`, and core itself refuses `app.basicAuth` beside a file URL before `Validate`. The harness checks only the snapshot's `Location`, so `ObserveAsync` must report the location of the top-level document it read, and leave out a child document unless both the document read and the browser's URL for it after the read are the app's. A URL taken before the read decides nothing.
 
 `IEngine.FullPageScreenshots` (upstream's `fullPageScreenshots`) says the engine captures the whole scrollable page: `IEngineSession.ScreenshotArtifactAsync(label, EngineScreenshotOptions, context, ct)` honors the options, and `ObserveAsync` honors `ObserveOptions.FullPage` beside `Pixels`, for `App.ScreenshotAsync(new AppScreenshotOptions { FullPage = true })` and `ToHaveScreenshotAsync(new ScreenScreenshotOptions { FullPage = true })`. It needs `EngineCapabilities.Screenshot` (a spec that declares `FullPageScreenshots` without `Artifacts` is `INVALID_CONFIG`: `declares fullPageScreenshots without artifacts`). A full-page capture masks every secure field on the page, not only those in the viewport. Without it the harness fails a full-page capture with `UNSUPPORTED_CAPABILITY` before it reaches the engine. A `Clip` of the viewport needs no flag: the harness cuts it from the engine's screenshot at the screenshot's own density.
 
@@ -359,17 +359,19 @@ Runs after each attempt, within the cleanup timeout, and tears down what `StartA
 
 `EngineDisposeContext.ReuseSignal` is a `CancellationToken`: while it is live, the engine may leave its run-owned resources for a replacement worker, until the token is canceled or the dispose settles. `IDisposableEngine` is the optional dispose hook. `MobileEngine` and `WebEngine` implement it. `WebEngine` owns one Playwright driver and one `BrowserConnection` for all its attempts, so a session closes only its own context, and the dispose closes the shared browser and stops the driver. A `WebEngine` can start again after a dispose. Attempts on an attempt-scope lease or a persistent `ReconnectEndpoint` keep their own browser and driver. The port has no scheduler that grants a signal, so the run grants none.
 
-### ValidateApp
+### Validate
 
-`ValidateApp` checks the app a target declares against what the engine can drive, at config load: it throws `INVALID_CONFIG` naming `EngineAppCheckInfo.TargetName` for a field the platform needs and the target left out (a URL, a bundle id), or one it cannot drive. Upstream's `validateApp(app, { targetName })`. The default checks nothing. The harness calls it once per target, before any session starts (`TargetEngines.Create`), and the app it passes is the `EngineAppDeclaration` the target declared: `Url`, `Site`, `BundleId`, `AppPath`, `LaunchArguments`, `LaunchArgumentValues`, and `Permissions`. `EngineAppCheckInfo.FileApp` (upstream's `fileApp`) is true when the app's `url` names a file on the runner's disk; only an engine that declares `FileApps` is handed one, so refuse here what cannot read that disk, such as a browser on another machine.
+`Validate` checks the app a target declares against what the engine can drive, at config load: it throws `INVALID_CONFIG` for a field the platform needs and the target left out (a URL, a bundle id), or one it cannot drive, and the harness prefixes the target's name (`target "<name>": ...`, keeping a runner error's code). Upstream's `validate(app, { fileApp })`. The default checks nothing and returns null, as upstream's `void`. It may return an `EngineValidateResult` whose `AppIdentity` is a stable, non-secret identity of the pinned app (a bundle id, a resolved build path): it binds saved sessions when the app has no `url`, and the harness refuses an empty one with `INVALID_CONFIG`. The harness calls it once per target, before any session starts (`TargetEngines.Create`), and the app it passes is the `EngineAppDeclaration` the target declared: `Url`, `LinkBase`, `Site`, `BundleId`, `AppPath`, `LaunchArguments`, `LaunchArgumentValues`, and `Permissions`, with `basicAuth`'s password withheld. Core checks `url`, `basicAuth`, `identity`, and `environment` itself and passes every other field through as written (`linkBase` among them), so `Validate` is the only check they get: an engine that opens links checks `linkBase` there, and one that opens none refuses it. `EngineValidateOptions.FileApp` (upstream's `fileApp`) is true when the app's `url` names a file on the runner's disk, so refuse here what cannot read that disk, such as a browser on another machine.
 
 ```csharp
-void IEngine.ValidateApp(EngineAppDeclaration app, EngineAppCheckInfo info)
+EngineValidateResult? IEngine.Validate(EngineAppDeclaration app, EngineValidateOptions options)
 {
     if (app.Url is null)
     {
-        throw new ConfigurationException("INVALID_CONFIG", $"target \"{info.TargetName}\" needs app.url");
+        throw new ConfigurationException("INVALID_CONFIG", "needs app.url");
     }
+
+    return null;
 }
 ```
 
@@ -474,7 +476,7 @@ The app under test is declared on the target (`targets[].app`); an engine only d
 
 `EngineAppInfo` (`Site`, `BundleId`, `AppPath`, `LaunchArguments`, `LaunchArgumentValues`, `Permissions`, `AllPermissions`) is what `EngineDoctorInfo.App` carries; `Site` is the registrable domain of the app URL. `AppPermissionState` is `Grant`, `Deny`, or `Reset`: held, refused, or not asked for yet, so the OS asks again.
 
-Upstream's `validateApp` hook and `EngineAppDeclaration` are not members of `IEngine`. `WebEngine.ValidateApp`, `MobileEngineAdapter.ValidateApp`, and `WinAppEngine.ValidateApp` check their app at configuration time from their target engines; throw `ConfigurationException` `INVALID_CONFIG` naming the target.
+Upstream's `validate` hook and `EngineAppDeclaration` are not members of `IEngine`. `WebEngine.Validate`, `MobileEngineAdapter.Validate`, and `WinAppEngine.Validate` check their app at configuration time from their target engines; throw `ConfigurationException` `INVALID_CONFIG` (the harness prefixes the target's name).
 
 ### Session steering
 
@@ -797,13 +799,13 @@ An engine that has more than one tab or window declares `EngineSpec.Screens` (up
   `ToBeInViewportAsync` calls (an `IEngine` declares `EngineCapabilities.ViewportIntersection`
   and implements `MeasuresViewport` and `ViewportIntersectionAsync`). `EngineSpec` also
   declares `SelectsDevice` (needs `Prepare`), `GrantsAllPermissions`,
-  `LaunchArgumentValues`, `FileApps`, and `Isolation` (`EngineIsolation.Attempt`, the
-  default, or `EngineIsolation.Worker`). Config validation reads `FileApps`,
-  `LaunchArgumentValues`, and `GrantsAllPermissions`, and the runner reads only `FileApps`. `IEngine.FileApps` lets a target's `app.url` be a
-  `file:` URL (one file on this machine, no host, never a directory): an engine without
-  it gets `INVALID_CONFIG`, and `EngineAppCheckInfo.FileApp` tells `ValidateApp`.
-  `WebEngine` declares it and refuses a file app with `Browser`, `Connect`, `Headers`,
-  or `BasicAuth`. Navigation takes a `file:` URL only for a file in the app file's
+  `LaunchArgumentValues`, and `Isolation` (`EngineIsolation.Attempt`, the
+  default, or `EngineIsolation.Worker`). Config validation reads
+  `LaunchArgumentValues` and `GrantsAllPermissions`. A target's `app.url` may be a
+  `file:` URL (one file on this machine, no host, never a directory) for any engine:
+  `EngineValidateOptions.FileApp` tells `Validate`, and refusing it is the engine's
+  to say. `WebEngine` refuses a file app with `Browser`, `Connect`, or `Headers`.
+  Navigation takes a `file:` URL only for a file in the app file's
   directory or below it (symbolic links resolved), never a directory (`POLICY_DENIED`).
   A page that leaves that directory by a link is refused in place of its screen
  : no model observation, trace screen, or failure

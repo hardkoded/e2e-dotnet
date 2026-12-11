@@ -9,7 +9,7 @@ namespace E2E.Electron.Tests.Engine;
 /// <summary>Ported from <c>describe('electron()')</c> in upstream's <c>packages/electron/tests/unit/engine.test.ts</c>.</summary>
 public sealed class ElectronTests
 {
-    private static readonly EngineAppCheckInfo s_info = new() { TargetName = "desktop" };
+    private static readonly EngineValidateOptions s_info = new();
 
     [Fact]
     public void Declares_the_capabilities_of_a_Chromium_window_driven_over_the_DevTools_protocol()
@@ -56,13 +56,34 @@ public sealed class ElectronTests
     public void Needs_app_appPath_unless_a_packaged_app_names_its_own()
     {
         var needs = Assert.Throws<ConfigurationException>(() =>
-            ElectronEngine.Create().ValidateApp!(new EngineAppDeclaration(), s_info)
+            ElectronEngine.Create().Validate!(new EngineAppDeclaration(), s_info)
         );
         Assert.Contains("needs app.appPath", needs.Message, StringComparison.Ordinal);
-        ElectronEngine.Create().ValidateApp!(new EngineAppDeclaration { AppPath = "." }, s_info);
+        Assert.Equal(
+            "app/",
+            ElectronEngine.Create().Validate!(new EngineAppDeclaration { AppPath = "./app/" }, s_info)?.AppIdentity
+        );
+        Assert.Equal(
+            "apps/desktop/main.js",
+            ElectronEngine
+                .Create()
+                .Validate!(
+                    new EngineAppDeclaration
+                    {
+                        AppPath =
+                            $"apps{Path.DirectorySeparatorChar}desktop{Path.DirectorySeparatorChar}.{Path.DirectorySeparatorChar}main.js",
+                    },
+                    s_info
+                )
+                ?.AppIdentity
+        );
+        Assert.Equal(
+            ".",
+            ElectronEngine.Create().Validate!(new EngineAppDeclaration { AppPath = "." }, s_info)?.AppIdentity
+        );
         ElectronEngine
             .Create(new ElectronOptions { ExecutablePath = "dist/My App" })
-            .ValidateApp!(new EngineAppDeclaration(), s_info);
+            .Validate!(new EngineAppDeclaration(), s_info);
     }
 
     [Fact]
@@ -71,7 +92,7 @@ public sealed class ElectronTests
         void Refused(EngineAppDeclaration app, string message) =>
             Assert.Contains(
                 message,
-                Assert.Throws<ConfigurationException>(() => ElectronEngine.Create().ValidateApp!(app, s_info)).Message,
+                Assert.Throws<ConfigurationException>(() => ElectronEngine.Create().Validate!(app, s_info)).Message,
                 StringComparison.Ordinal
             );
 

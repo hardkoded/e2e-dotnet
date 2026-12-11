@@ -95,7 +95,7 @@ internal static partial class Routes
             {
                 throw new TestException(
                     "APP_URL_REQUIRED",
-                    "Navigation to \"" + url + "\" needs an app URL; the test declares no base URL."
+                    "navigation to \"" + url + "\" needs an app URL; the target declares no app.url"
                 );
             }
 

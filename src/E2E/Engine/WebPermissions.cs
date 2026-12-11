@@ -63,13 +63,12 @@ internal static class WebPermissions
     /// </summary>
     /// <exception cref="ConfigurationException"><c>INVALID_CONFIG</c>: an unknown name, or a state that is not <c>grant</c>.</exception>
     public static void ValidatePermissions(
-        string targetName,
         BrowserName browser,
         IReadOnlyDictionary<string, AppPermissionState> permissions
     )
     {
         ArgumentNullException.ThrowIfNull(permissions);
-        var where = $"target \"{targetName}\" app.permissions";
+        var where = "app.permissions";
         var names = browser switch
         {
             BrowserName.Firefox => Firefox,

@@ -21,7 +21,11 @@ public sealed class AppBasicAuthTests
                 Name = "recording",
                 Version = "1.0.0",
                 Platform = "fake",
-                ValidateApp = (app, _) => seen.Add(app),
+                Validate = (app, _) =>
+                {
+                    seen.Add(app);
+                    return null;
+                },
             }
         );
 

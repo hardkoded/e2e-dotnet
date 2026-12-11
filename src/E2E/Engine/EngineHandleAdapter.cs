@@ -148,12 +148,11 @@ public static class EngineHandleAdapter
             Name = engine.Name,
             Version = engine.Version,
             Platform = engine.Platform,
-            FileApps = engine.FileApps ? true : null,
             FullPageScreenshots = engine.FullPageScreenshots ? true : null,
             LaunchArgumentValues = engine.LaunchArgumentValues ? true : null,
             GrantsAllPermissions = engine.GrantsAllPermissions ? true : null,
             Secrets = engine.Secrets.Count == 0 ? null : engine.Secrets,
-            ValidateApp = engine.ValidateApp,
+            Validate = engine.Validate,
             Fixtures = engine.FixtureName is { } fixture
                 ? new Dictionary<string, Delegate> { [fixture] = holder.FixtureFactory() }
                 : null,

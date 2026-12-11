@@ -27,25 +27,35 @@ public static class DesktopTargetEngine
         }
 
         var engine = new DesktopEngineAdapter(options);
-        ((IEngine)engine).ValidateApp(
-            new EngineAppDeclaration
-            {
-                Url = target.App.Url,
-                BundleId = target.App.BundleId,
-                AppPath = target.App.AppPath,
-                LaunchArguments = target.App.LaunchArguments,
-                LaunchArgumentValues = target
-                    .App.LaunchArgumentValues?.Where(pair => pair.Value is not null)
-                    .ToDictionary<KeyValuePair<string, LaunchArgumentValue?>, string, LaunchArgumentValue>(
-                        pair => pair.Key,
-                        pair => pair.Value!.Value,
-                        StringComparer.Ordinal
-                    ),
-                Permissions = target.App.Permissions,
-                AllPermissions = target.App.AllPermissions,
-            },
-            new EngineAppCheckInfo { TargetName = target.Name }
-        );
+        try
+        {
+            ((IEngine)engine).Validate(
+                new EngineAppDeclaration
+                {
+                    Url = target.App.Url,
+                    LinkBase = target.App.LinkBase,
+                    BundleId = target.App.BundleId,
+                    AppPath = target.App.AppPath,
+                    LaunchArguments = target.App.LaunchArguments,
+                    LaunchArgumentValues = target
+                        .App.LaunchArgumentValues?.Where(pair => pair.Value is not null)
+                        .ToDictionary<KeyValuePair<string, LaunchArgumentValue?>, string, LaunchArgumentValue>(
+                            pair => pair.Key,
+                            pair => pair.Value!.Value,
+                            StringComparer.Ordinal
+                        ),
+                    Permissions = target.App.Permissions,
+                    AllPermissions = target.App.AllPermissions,
+                },
+                new EngineValidateOptions()
+            );
+        }
+        catch (ConfigurationException error)
+        {
+            // This builder is the config-load road for a platform target, where core's checkTargetApp wrap does not run.
+            throw new ConfigurationException(error.Code, $"target \"{target.Name}\": {error.Message}", error);
+        }
+
         return engine;
     }
 }
