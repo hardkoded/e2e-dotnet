@@ -208,6 +208,7 @@ On macOS, a session's Copy or Cut shortcut leaves your clipboard as it was once 
 - When a session ends, e2e spends at most half its cleanup timeout waiting to restore the clipboard, so it still has time to quit the app it launched.
 - Only the shortcut is covered. A Copy menu item, a context menu, or a button in the app that copies still replaces your clipboard.
 - A clipboard manager can still record what the session copied. Putting your clipboard back is a new copy too, so a password manager that clears a copied password after a delay may leave it there.
+- Another app's copy in the instant between e2e's last check and its restore can still be overwritten: the check and the write are not one step.
 - If the worker is killed, nothing is put back.
 - e2e keeps what it saved in memory only, and never logs or reports it.
 
