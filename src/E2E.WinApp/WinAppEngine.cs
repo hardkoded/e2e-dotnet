@@ -57,7 +57,6 @@ public static class WinAppEngine
             {
                 Name = Name,
                 Version = EngineVersion,
-                SpiVersion = EngineManifest.SpiVersion,
                 Platform = Platform,
                 // One worker per target: two would share one desktop and one foreground window.
                 Workers = 1,

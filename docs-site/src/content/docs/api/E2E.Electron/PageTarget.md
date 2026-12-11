@@ -97,8 +97,8 @@ public int Generation { get; }
 ```
 
 
-How many documents the page has left behind. A node id carries it: the renderer a navigation or a crash starts numbers its nodes
-from the start again, so a number alone could name another node in the next document.
+How many documents the page has left behind. A node id carries it, so a node of a document the window no longer shows is told
+from one that left the document it is in.
 
 **Value:** [int](https://learn.microsoft.com/dotnet/api/system.int32)
 
@@ -570,6 +570,27 @@ Reloads the page's document and completes once the new one has loaded: a load th
 count. Throws when the window closes or its renderer crashes instead. Upstream's `reload`.
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
+<a id="E2E_Electron_PageTarget_ReserveIds_"></a>
+<a id="E2E_Electron_PageTarget_ReserveIds_System_Int32_"></a>
+
+### ReserveIds(int)
+
+
+```csharp
+public long ReserveIds(int count)
+```
+
+
+Reserves `count` ids for one read's new nodes and returns the first: a read that was abandoned never shares one with a later read. Upstream's `reserveIds`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `count` | [int](https://learn.microsoft.com/dotnet/api/system.int32) |  |
+
+**Returns:** [long](https://learn.microsoft.com/dotnet/api/system.int64)
 
 <a id="E2E_Electron_PageTarget_Thrown_"></a>
 <a id="E2E_Electron_PageTarget_Thrown_System_Text_Json_JsonElement_"></a>

@@ -29,19 +29,6 @@ One target of the run (upstream's `ReportTarget`).
 
 ## Properties
 
-<a id="E2E_Reports_ReportTarget_ArtifactCapabilities_"></a>
-<a id="E2E_Reports_ReportTarget_ArtifactCapabilities"></a>
-
-### ArtifactCapabilities
-
-
-```csharp
-public IReadOnlyList<ArtifactCapability> ArtifactCapabilities { get; init; }
-```
-
-
-**Value:** [IReadOnlyList&lt;ArtifactCapability&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1)
-
 <a id="E2E_Reports_ReportTarget_BaseOrigin_"></a>
 <a id="E2E_Reports_ReportTarget_BaseOrigin"></a>
 
@@ -56,21 +43,6 @@ public string? BaseOrigin { get; init; }
 Origin of the target's declared app URL; null for a surface without one.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
-
-<a id="E2E_Reports_ReportTarget_Capabilities_"></a>
-<a id="E2E_Reports_ReportTarget_Capabilities"></a>
-
-### Capabilities
-
-
-```csharp
-public IReadOnlyList<string> Capabilities { get; init; }
-```
-
-
-What the engine can do, sorted.
-
-**Value:** [IReadOnlyList&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1)
 
 <a id="E2E_Reports_ReportTarget_Engine_"></a>
 <a id="E2E_Reports_ReportTarget_Engine"></a>
@@ -138,18 +110,3 @@ public string Platform { get; init; }
 
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
-
-<a id="E2E_Reports_ReportTarget_StateCapability_"></a>
-<a id="E2E_Reports_ReportTarget_StateCapability"></a>
-
-### StateCapability
-
-
-```csharp
-public bool StateCapability { get; init; }
-```
-
-
-Whether the engine can capture and restore state.
-
-**Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)

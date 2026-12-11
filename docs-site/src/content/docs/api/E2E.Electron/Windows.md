@@ -109,11 +109,11 @@ Registers a page the app opened, once; null when it is already known or closed. 
 
 
 ```csharp
-public (AppWindow Window, int BackendNodeId) Bind(NodeRef nodeRef, string? screen = null)
+public (AppWindow Window, string Node) Bind(NodeRef nodeRef, string? screen = null)
 ```
 
 
-The window and backend node a ref names, in the window `screen` names or else the shown one; a stale error when the node is gone
+The window and the node id (the one the reader stamped, `e` and a number) a ref names, in the window `screen` names or else the shown one; a stale error when the node is gone
 or from another window, and `ACTION_FAILED` when the window the call names has closed.
 
 **Parameters**
@@ -123,7 +123,7 @@ or from another window, and `ACTION_FAILED` when the window the call names has c
 | `nodeRef` | [NodeRef](/api/E2E.Engine/NodeRef/) |  |
 | `screen` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
 
-**Returns:** `(AppWindow Window, int BackendNodeId)`
+**Returns:** `(AppWindow Window, string Node)`
 
 <a id="E2E_Electron_Windows_Clear_"></a>
 <a id="E2E_Electron_Windows_Clear"></a>
@@ -379,18 +379,18 @@ Marks a window that loaded a page again.
 | `page` | [PageTarget](/api/E2E.Electron/PageTarget/) |  |
 
 <a id="E2E_Electron_Windows_NodeId_"></a>
-<a id="E2E_Electron_Windows_NodeId_E2E_Electron_AppWindow_System_Int32_System_Int32_"></a>
+<a id="E2E_Electron_Windows_NodeId_E2E_Electron_AppWindow_System_Int32_System_String_"></a>
 
-### NodeId(AppWindow, int, int)
+### NodeId(AppWindow, int, string)
 
 
 ```csharp
-public static string NodeId(AppWindow window, int generation, int backendNodeId)
+public static string NodeId(AppWindow window, int generation, string id)
 ```
 
 
-The node id a window's node carries: the window's serial, which of its documents the node was read in, and the node's backend id.
-`generation` is the page's when the read began, not when the id is made: a navigation may have landed in between.
+The node id a window's node carries: the window's serial, which of its documents the node was read in, and the id the reader stamped on its
+element. `generation` is the page's when the read began, not when the id is made: a navigation may have landed in between.
 Upstream's `nodeId`.
 
 **Parameters**
@@ -399,7 +399,7 @@ Upstream's `nodeId`.
 | --- | --- | --- |
 | `window` | [AppWindow](/api/E2E.Electron/AppWindow/) |  |
 | `generation` | [int](https://learn.microsoft.com/dotnet/api/system.int32) |  |
-| `backendNodeId` | [int](https://learn.microsoft.com/dotnet/api/system.int32) |  |
+| `id` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
 
 **Returns:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 

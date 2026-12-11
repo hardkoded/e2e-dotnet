@@ -132,7 +132,6 @@ public sealed class ArtifactStorePutLinkTests : IDisposable
                 {
                     Name = "fake",
                     Version = "test",
-                    SpiVersion = EngineManifest.SpiVersion,
                     Platform = "fake",
                     Observe = (context, options) =>
                         Task.FromResult(

@@ -438,33 +438,20 @@ internal static class ReportRecords
 /// <summary>The engine a target runs on, as the report names it (upstream's <c>engine</c> block of a target).</summary>
 /// <param name="Name">The engine's name; <c>none</c> for a target without an engine.</param>
 /// <param name="Version">The engine's version; <c>unversioned</c> for a target without an engine.</param>
-/// <param name="SpiVersion">The version of the engine contract (upstream's <c>ENGINE_SPI_VERSION</c>).</param>
-internal sealed record ReportEngine(string Name, string Version, int SpiVersion);
-
-/// <summary>What a target's engine declaration says about it (upstream's <c>TargetProvenance</c>).</summary>
-/// <param name="Engine">The engine.</param>
-/// <param name="Capabilities">What the engine can do, sorted.</param>
-/// <param name="ArtifactCapabilities">What the engine can capture: <c>screenshot</c>, <c>video</c>.</param>
-/// <param name="StateCapability">Whether the engine can capture and restore state.</param>
-internal sealed record TargetProvenance(
-    ReportEngine Engine,
-    IReadOnlyList<string> Capabilities,
-    IReadOnlyList<string> ArtifactCapabilities,
-    bool StateCapability
-);
+internal sealed record ReportEngine(string Name, string Version);
 
 /// <summary>One target of the run (upstream's <c>ReportTarget</c>).</summary>
 /// <param name="Id">The target's name.</param>
 /// <param name="Index">Its place in the config's targets.</param>
 /// <param name="Platform">Its platform.</param>
-/// <param name="Provenance">What its engine declares.</param>
+/// <param name="Engine">The engine it runs on.</param>
 /// <param name="Environment">What the app is: <c>test</c>, <c>staging</c>, or <c>production</c>.</param>
 /// <param name="BaseOrigin">The origin of the target's app URL; null for a surface without one.</param>
 internal sealed record ReportTarget(
     string Id,
     int Index,
     string Platform,
-    TargetProvenance Provenance,
+    ReportEngine Engine,
     string Environment = "test",
     string? BaseOrigin = null
 );

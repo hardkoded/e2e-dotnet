@@ -42,7 +42,6 @@ internal sealed class ScreenshotArtifactEngine(string artifact)
             {
                 Name = "fake",
                 Version = "1",
-                SpiVersion = EngineManifest.SpiVersion,
                 Platform = "fake",
                 Observe = (context, options) => Task.FromResult(EngineHandleWrap.SnapshotOf(Observed())),
                 Locate = (expression, context) =>

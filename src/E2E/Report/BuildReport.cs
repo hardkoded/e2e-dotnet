@@ -42,9 +42,8 @@ internal sealed record BuildReportOptions
 
     public IReadOnlyList<ReportError> RunErrors { get; init; } = [];
 
-    /// <summary>What each target's engine declares, by target name. A target missing here reads as having no engine.</summary>
-    public IReadOnlyDictionary<string, TargetProvenance> TargetProvenance { get; init; } =
-        new Dictionary<string, TargetProvenance>();
+    /// <summary>The engine each target runs on, by target name. A target missing here reads as having no engine.</summary>
+    public IReadOnlyDictionary<string, ReportEngine> Engines { get; init; } = new Dictionary<string, ReportEngine>();
 
     /// <summary>The exploration record of an exploration run; null for a test run.</summary>
     public ReportExplore? Explore { get; init; }
@@ -85,52 +84,16 @@ internal static class BuildReport
     public static int CompareTests(CollectedTest a, CollectedTest b) =>
         a.File != b.File ? string.CompareOrdinal(a.File, b.File) : a.DeclarationIndex.CompareTo(b.DeclarationIndex);
 
-    /// <summary>Upstream's <c>ENGINE_SPI_VERSION</c>.</summary>
-    internal const int EngineSpiVersion = 1;
-
     /// <summary>
-    /// What a target's engine declaration says about it: the one description the runner grades against and the report records. A target
-    /// without an engine is agent-tools-only and honestly reports no capabilities (upstream's <c>describeTarget</c>).
+    /// What the report names a target's engine: its name and version. A target without an engine is agent-tools-only and reports <c>none</c>
+    /// (upstream reads <c>target.engine.name</c> and <c>target.engine.version</c> in <c>serializeTarget</c>).
     /// </summary>
-    /// <remarks>
-    /// .NET-only mapping: the engine's name is <see cref="IEngine.Name"/>, which defaults to its <see cref="IEngine.Platform"/>; its
-    /// capabilities are flags, so each is spelled in camel case as upstream spells its capability names; and
-    /// <c>stateCapability</c> is whether it declares <see cref="EngineCapabilities.State"/> (upstream's <c>engine?.state !== undefined</c>),
-    /// which the <c>capabilities</c> list leaves out.
-    /// </remarks>
-    public static TargetProvenance DescribeTarget(IEngine? engine) =>
-        engine is null
-            ? new TargetProvenance(new ReportEngine("none", "unversioned", EngineSpiVersion), [], [], false)
-            : DescribeTarget(engine.Name, engine.Version, engine.Capabilities);
+    public static ReportEngine DescribeTarget(IEngine? engine) =>
+        engine is null ? new ReportEngine("none", "unversioned") : DescribeTarget(engine.Name, engine.Version);
 
-    /// <summary>The description of an engine known by its name, version, and capabilities.</summary>
-    public static TargetProvenance DescribeTarget(string name, string version, EngineCapabilities capabilities)
-    {
-        var artifacts = new List<string>();
-        if (capabilities.HasFlag(EngineCapabilities.Screenshot))
-        {
-            artifacts.Add("screenshot");
-        }
-
-        if (capabilities.HasFlag(EngineCapabilities.Video))
-        {
-            artifacts.Add("video");
-        }
-
-        return new TargetProvenance(
-            new ReportEngine(name, string.IsNullOrWhiteSpace(version) ? "unversioned" : version, EngineSpiVersion),
-            [
-                .. Enum.GetValues<EngineCapabilities>()
-                    .Where(each =>
-                        each is not (EngineCapabilities.None or EngineCapabilities.State) && capabilities.HasFlag(each)
-                    )
-                    .Select(each => char.ToLowerInvariant(each.ToString()[0]) + each.ToString()[1..])
-                    .Order(StringComparer.Ordinal),
-            ],
-            artifacts,
-            capabilities.HasFlag(EngineCapabilities.State)
-        );
-    }
+    /// <summary>The report's description of an engine known by its name and version.</summary>
+    public static ReportEngine DescribeTarget(string name, string version) =>
+        new(name, string.IsNullOrWhiteSpace(version) ? "unversioned" : version);
 
     /// <summary>
     /// A recorded declaration as the report writes it: project-relative, line and column at least 1. A file outside the project becomes
@@ -366,8 +329,8 @@ internal static class BuildReport
     }
 
     /// <summary>The target as the report writes it (upstream's <c>serializeTarget</c>). The port has no app environment key, so every target is <c>test</c>.</summary>
-    public static ReportTarget SerializeTarget(TargetConfig target, int index, TargetProvenance provenance) =>
-        new(target.Name, index, target.Platform, provenance, "test", BaseOrigin(target.App.Url));
+    public static ReportTarget SerializeTarget(TargetConfig target, int index, ReportEngine engine) =>
+        new(target.Name, index, target.Platform, engine, "test", BaseOrigin(target.App.Url));
 
     // The origin as a URL spells it: scheme, host, and a port the scheme does not imply, with no credentials. Only a web origin has one.
     internal static string? BaseOrigin(string? url) =>
@@ -391,7 +354,7 @@ internal static class BuildReport
                     SerializeTarget(
                         target,
                         index,
-                        options.TargetProvenance.TryGetValue(target.Name, out var found) ? found : DescribeTarget(null)
+                        options.Engines.TryGetValue(target.Name, out var found) ? found : DescribeTarget(null)
                     )
             )
             .ToList();

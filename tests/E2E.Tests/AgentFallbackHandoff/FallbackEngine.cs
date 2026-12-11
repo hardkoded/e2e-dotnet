@@ -24,7 +24,6 @@ internal sealed class FallbackEngine
             {
                 Name = "fixture",
                 Version = "1",
-                SpiVersion = EngineManifest.SpiVersion,
                 Platform = "fixture",
                 Observe = async (context, options) =>
                 {

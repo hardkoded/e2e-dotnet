@@ -296,7 +296,6 @@ internal sealed record ResolvedConfig
                         declaration["version"] = handle.Version;
                     }
 
-                    declaration["spiVersion"] = handle.SpiVersion;
                     declaration["platform"] = handle.Platform;
 
                     declaration["capabilities"] = new JsonArray([

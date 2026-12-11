@@ -87,7 +87,6 @@ public sealed class HostEngineHandleTests : IDisposable
             {
                 Name = "hanging",
                 Version = "1.0.0",
-                SpiVersion = 1,
                 Platform = "web",
                 Init = _ => new TaskCompletionSource().Task,
                 Dispose = _ =>

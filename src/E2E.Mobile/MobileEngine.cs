@@ -53,7 +53,6 @@ public static class MobileEngine
             {
                 Name = Name,
                 Version = EngineVersion,
-                SpiVersion = EngineManifest.SpiVersion,
                 Platform = runtime.Options.Platform.WireName(),
                 Workers = runtime.Pool.Size,
                 // `e2e run --device` names the device `prepare` binds; a provider's leases have none to name.

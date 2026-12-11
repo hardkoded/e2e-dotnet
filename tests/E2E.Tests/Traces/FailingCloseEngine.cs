@@ -22,7 +22,6 @@ internal sealed class FailingCloseEngine(Exception failure)
             {
                 Name = "fake",
                 Version = "test",
-                SpiVersion = EngineManifest.SpiVersion,
                 Platform = "fake",
                 Observe = (context, options) =>
                     Task.FromResult(
