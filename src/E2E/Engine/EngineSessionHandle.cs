@@ -96,17 +96,6 @@ public sealed record EngineScreens
 }
 
 /// <summary>
-/// Persisted storage, as <see cref="EngineStorage.Get"/> reads it and <see cref="EngineStorage.Set"/> replaces it (upstream's
-/// <c>EngineStorageData</c>). The bytes stand for upstream's <c>Blob</c>.
-/// </summary>
-/// <param name="Data">Opaque bytes the harness encrypts.</param>
-public sealed record EngineStorageData(byte[] Data)
-{
-    /// <summary>ISO-8601 time from which the storage is known to be invalid; the session store refuses it after.</summary>
-    public string? ExpiresAt { get; init; }
-}
-
-/// <summary>
 /// Upstream's <c>EngineStorage</c>: persisted app or browser storage. It is a credential: the harness encrypts it at rest and never logs, reports, or
 /// sends it to a model. An engine must not persist, cache, or log it, or echo it in an error.
 /// </summary>
