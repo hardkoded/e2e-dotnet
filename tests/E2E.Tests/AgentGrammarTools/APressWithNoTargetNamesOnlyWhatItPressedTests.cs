@@ -53,14 +53,7 @@ public sealed class APressWithNoTargetNamesOnlyWhatItPressedTests
         await WebSemanticsTests.RunAsync(session, async () =>
         {
             await session.Context.App.OpenAsync("/");
-            try
-            {
-                await session.Context.Agent.ActAsync("press keys");
-            }
-            catch (AgentException)
-            {
-                // The model may end the step as failed.
-            }
+            await session.Context.Agent.ActAsync("press keys");
         });
         return results;
     }
