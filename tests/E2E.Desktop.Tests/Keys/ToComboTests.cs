@@ -77,7 +77,7 @@ public sealed class ToComboTests
         {
             var refused = Assert.Throws<EngineException>(() => DesktopKeys.ToCombo(key));
             Assert.Equal("UNSUPPORTED_CAPABILITY", refused.Code);
-            Assert.Matches(@"the desktop engine refuses to press.*desktop\.closeApp\(\)", refused.Message);
+            Assert.Matches(@"the desktop engine refuses to press.*context\.closeApp\(\)", refused.Message);
         }
 
         Assert.Equal("ctrl+q", DesktopKeys.ToCombo("Control+q"));
