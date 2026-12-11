@@ -59,7 +59,7 @@ public sealed class RoutePatternMatchesTests
         static void Rejects(object pattern, string message)
         {
             var error = Assert.Throws<TestException>(() =>
-                E2E.Internal.Routes.ToRoutePattern("browser.route", pattern)
+                E2E.Internal.Routes.ToRoutePattern("context.route", pattern)
             );
             Assert.Equal("INVALID_ARGUMENT", error.Code);
             Assert.Contains(message, error.Message, StringComparison.Ordinal);
@@ -84,7 +84,7 @@ public sealed class RoutePatternMatchesTests
         Assert.Equal(
             "M-SEARCH",
             E2E.Internal.Routes.ToRoutePattern(
-                "browser.route",
+                "context.route",
                 new RouteMatcher { Method = "M-SEARCH", Url = "**/a" }
             ).Method
         );

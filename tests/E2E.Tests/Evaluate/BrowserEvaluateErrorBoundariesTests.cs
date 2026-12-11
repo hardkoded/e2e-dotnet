@@ -280,7 +280,7 @@ public sealed class BrowserEvaluateErrorBoundariesTests
                     new WebEngine(new WebEngineOptions { Headless = true })
                 ),
                 BaseUrl = site.Url,
-                TestTitle = "browser.evaluate error boundaries",
+                TestTitle = "context.evaluate error boundaries",
                 AssertionTimeout = TimeSpan.FromSeconds(5),
                 ActionTimeout = TimeSpan.FromSeconds(1),
                 StepTimeout = TimeSpan.FromSeconds(20),

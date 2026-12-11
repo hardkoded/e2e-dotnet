@@ -507,7 +507,7 @@ public sealed class BrowserWaitForResponseAndWaitForRequestTests
                 EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new WebEngine(headless: true)),
                 Model = new ScriptedModel(_ => throw new InvalidOperationException("no model call expected")),
                 BaseUrl = site.Origin + "/",
-                TestTitle = "browser.waitForResponse and waitForRequest",
+                TestTitle = "context.waitForResponse and waitForRequest",
                 ActionTimeout = actionTimeout,
             }
         );

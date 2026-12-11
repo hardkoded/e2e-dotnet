@@ -192,7 +192,7 @@ public sealed class ExplicitFixtureOperationsTests
         );
         Assert.All([dialog, download, downloads], error => Assert.Equal("UNSUPPORTED_CAPABILITY", error.Code));
         Assert.Equal(
-            ["browser.onDialog", "browser.waitForDownload", "browser.waitForDownloads"],
+            ["context.onDialog", "context.waitForDownload", "context.waitForDownloads"],
             session.StepRecords.Select(step => step.Api)
         );
     }

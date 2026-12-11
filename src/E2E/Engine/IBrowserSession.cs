@@ -31,7 +31,7 @@ public interface IBrowserSession : IEngineSession
     /// </summary>
     Task GotoAsync(string url, GotoWaitUntil waitUntil, TimeSpan timeout, CancellationToken cancellationToken) =>
         Task.FromException(
-            new EngineException("UNSUPPORTED_CAPABILITY", "browser.goto is not supported by this engine.")
+            new EngineException("UNSUPPORTED_CAPABILITY", "context.goto is not supported by this engine.")
         );
 
     Task ReloadAsync(CancellationToken cancellationToken);
@@ -58,7 +58,7 @@ public interface IBrowserSession : IEngineSession
         CancellationToken cancellationToken
     ) =>
         Task.FromException<BrowserResponse>(
-            new EngineException("UNSUPPORTED_CAPABILITY", "browser.waitForResponse is not supported by this engine.")
+            new EngineException("UNSUPPORTED_CAPABILITY", "context.waitForResponse is not supported by this engine.")
         );
 
     /// <summary>
@@ -72,7 +72,7 @@ public interface IBrowserSession : IEngineSession
         CancellationToken cancellationToken
     ) =>
         Task.FromException<WebRequest>(
-            new EngineException("UNSUPPORTED_CAPABILITY", "browser.waitForRequest is not supported by this engine.")
+            new EngineException("UNSUPPORTED_CAPABILITY", "context.waitForRequest is not supported by this engine.")
         );
 
     /// <summary>
@@ -88,13 +88,13 @@ public interface IBrowserSession : IEngineSession
         CancellationToken cancellationToken
     ) =>
         Task.FromException(
-            new EngineException("UNSUPPORTED_CAPABILITY", "browser.route is not supported by this engine.")
+            new EngineException("UNSUPPORTED_CAPABILITY", "context.route is not supported by this engine.")
         );
 
     /// <summary>Removes the route <see cref="RouteAsync"/> added with <paramref name="handler"/>. A session that does not override it fails with <c>UNSUPPORTED_CAPABILITY</c>.</summary>
     Task UnrouteAsync(Func<IBrowserRoute, Task> handler, CancellationToken cancellationToken) =>
         Task.FromException(
-            new EngineException("UNSUPPORTED_CAPABILITY", "browser.unroute is not supported by this engine.")
+            new EngineException("UNSUPPORTED_CAPABILITY", "context.unroute is not supported by this engine.")
         );
 
     /// <summary>
@@ -103,7 +103,7 @@ public interface IBrowserSession : IEngineSession
     /// </summary>
     Task<Action> OnDialogAsync(DialogHandler handler, CancellationToken cancellationToken) =>
         Task.FromException<Action>(
-            new EngineException("UNSUPPORTED_CAPABILITY", "browser.onDialog is not supported by this engine.")
+            new EngineException("UNSUPPORTED_CAPABILITY", "context.onDialog is not supported by this engine.")
         );
 
     /// <summary>
@@ -117,7 +117,7 @@ public interface IBrowserSession : IEngineSession
         CancellationToken cancellationToken
     ) =>
         Task.FromException<BrowserDownload>(
-            new EngineException("UNSUPPORTED_CAPABILITY", "browser.waitForDownload is not supported by this engine.")
+            new EngineException("UNSUPPORTED_CAPABILITY", "context.waitForDownload is not supported by this engine.")
         );
 
     /// <summary>
@@ -133,7 +133,7 @@ public interface IBrowserSession : IEngineSession
         CancellationToken cancellationToken
     ) =>
         Task.FromException<IReadOnlyList<BrowserDownload>>(
-            new EngineException("UNSUPPORTED_CAPABILITY", "browser.waitForDownloads is not supported by this engine.")
+            new EngineException("UNSUPPORTED_CAPABILITY", "context.waitForDownloads is not supported by this engine.")
         );
 
     /// <summary>
@@ -143,11 +143,11 @@ public interface IBrowserSession : IEngineSession
     /// A session that does not override it fails with <c>UNSUPPORTED_CAPABILITY</c>.
     /// </summary>
     Func<(BrowserName Name, string Version)> BrowserIdentity(Func<CancellationToken> ended) =>
-        throw new EngineException("UNSUPPORTED_CAPABILITY", "browser.name is not supported by this engine.");
+        throw new EngineException("UNSUPPORTED_CAPABILITY", "context.name is not supported by this engine.");
 
     /// <summary>The open tabs, in the order they opened (upstream's <c>tabs</c>). A session that does not override it fails with <c>UNSUPPORTED_CAPABILITY</c>.</summary>
     IReadOnlyList<IAttemptTab> Tabs() =>
-        throw new EngineException("UNSUPPORTED_CAPABILITY", "browser.tabs is not supported by this engine.");
+        throw new EngineException("UNSUPPORTED_CAPABILITY", "context.tabs is not supported by this engine.");
 
     /// <summary>Whether <paramref name="tab"/> is the tab the session shows (<c>BrowserTab.IsActive</c>).</summary>
     bool IsActiveTab(IAttemptTab tab) => false;
@@ -214,7 +214,7 @@ public interface IBrowserSession : IEngineSession
     /// </summary>
     Task AddInitScriptAsync(string source, CancellationToken cancellationToken) =>
         Task.FromException(
-            new EngineException("UNSUPPORTED_CAPABILITY", "browser.addInitScript is not supported by this engine.")
+            new EngineException("UNSUPPORTED_CAPABILITY", "context.addInitScript is not supported by this engine.")
         );
 
     /// <summary>
@@ -223,7 +223,7 @@ public interface IBrowserSession : IEngineSession
     /// </summary>
     Task ClockAsync(ClockCall call, CancellationToken cancellationToken) =>
         Task.FromException(
-            new EngineException("UNSUPPORTED_CAPABILITY", "browser.clock is not supported by this engine.")
+            new EngineException("UNSUPPORTED_CAPABILITY", "context.clock is not supported by this engine.")
         );
 
     /// <summary>
@@ -238,7 +238,7 @@ public interface IBrowserSession : IEngineSession
     /// </summary>
     Task<double?> ClockNowAsync(CancellationToken cancellationToken) =>
         Task.FromException<double?>(
-            new EngineException("UNSUPPORTED_CAPABILITY", "browser.clock is not supported by this engine.")
+            new EngineException("UNSUPPORTED_CAPABILITY", "context.clock is not supported by this engine.")
         );
 
     /// <summary>
@@ -248,7 +248,7 @@ public interface IBrowserSession : IEngineSession
     /// </summary>
     Task EmulateMediaAsync(WebMedia media, CancellationToken cancellationToken) =>
         Task.FromException(
-            new EngineException("UNSUPPORTED_CAPABILITY", "browser.emulateMedia is not supported by this engine.")
+            new EngineException("UNSUPPORTED_CAPABILITY", "context.emulateMedia is not supported by this engine.")
         );
 
     Task KeyboardTypeAsync(string text, CancellationToken cancellationToken);

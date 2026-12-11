@@ -87,7 +87,7 @@ public sealed class BrowserExpect
     {
         var compiled = UrlGlob.UrlPattern(expected, _browser.BaseHref);
         return PollCoreAsync(
-            "browser.waitForURL",
+            "context.waitForURL",
             "URL " + compiled.Label,
             timeout,
             ReadUrlSampleAsync(compiled.Matches),

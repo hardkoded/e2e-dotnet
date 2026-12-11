@@ -4095,7 +4095,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         ) =>
             (
                 await GuardAsync("download", cancellationToken, () =>
-                        CollectDownloadsAsync(trigger, 1, timeout, "browser.waitForDownload", cancellationToken)
+                        CollectDownloadsAsync(trigger, 1, timeout, "context.waitForDownload", cancellationToken)
                     )
                     .ConfigureAwait(false)
             )[0];
@@ -4107,7 +4107,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             CancellationToken cancellationToken
         ) =>
             GuardAsync("download", cancellationToken, () =>
-                CollectDownloadsAsync(trigger, count, timeout, "browser.waitForDownloads", cancellationToken)
+                CollectDownloadsAsync(trigger, count, timeout, "context.waitForDownloads", cancellationToken)
             );
 
         /// <summary>
@@ -4504,7 +4504,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         /// </summary>
         public async Task ClockAsync(ClockCall call, CancellationToken cancellationToken)
         {
-            var label = "browser.clock." + call.Name;
+            var label = "context.clock." + call.Name;
             {
                 var budget = Budget(label, cancellationToken);
                 try
@@ -4534,14 +4534,14 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         /// </summary>
         public async Task<double?> ClockNowAsync(CancellationToken cancellationToken)
         {
-            var budget = Budget("browser.clock.pauseAt", cancellationToken);
+            var budget = Budget("context.clock.pauseAt", cancellationToken);
             try
             {
                 return await budget.WithinAsync(ClockNowCoreAsync()).ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                throw WebClock.TranslateClockError(ex, "browser.clock.pauseAt", ClockMethod.PauseAt);
+                throw WebClock.TranslateClockError(ex, "context.clock.pauseAt", ClockMethod.PauseAt);
             }
         }
 

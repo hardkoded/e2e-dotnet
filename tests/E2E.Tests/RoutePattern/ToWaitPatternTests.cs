@@ -11,11 +11,11 @@ public sealed class ToWaitPatternTests
     public void Returns_a_predicate_as_is_and_validates_every_other_pattern_as_a_route_pattern()
     {
         Func<PageResponse, bool> predicate = response => response.Status == 201;
-        Assert.Same(predicate, E2E.Internal.Routes.ToWaitPattern("browser.waitForResponse", predicate));
+        Assert.Same(predicate, E2E.Internal.Routes.ToWaitPattern("context.waitForResponse", predicate));
         var matcher = new RouteMatcher { Method = "post", Url = "**/a" };
-        var expected = E2E.Internal.Routes.ToRoutePattern("browser.route", matcher);
+        var expected = E2E.Internal.Routes.ToRoutePattern("context.route", matcher);
         var actual = Assert.IsType<E2E.Internal.NormalizedRoutePattern>(
-            E2E.Internal.Routes.ToWaitPattern("browser.waitForRequest", matcher)
+            E2E.Internal.Routes.ToWaitPattern("context.waitForRequest", matcher)
         );
         Assert.Equal(expected.Method, actual.Method);
         Assert.Equal(expected.Url, actual.Url);
@@ -24,9 +24,9 @@ public sealed class ToWaitPatternTests
     [Fact]
     public void Names_the_predicate_among_the_shapes_it_takes()
     {
-        var error = Assert.Throws<TestException>(() => E2E.Internal.Routes.ToWaitPattern("browser.waitForRequest", 42));
+        var error = Assert.Throws<TestException>(() => E2E.Internal.Routes.ToWaitPattern("context.waitForRequest", 42));
         Assert.Equal(
-            "browser.waitForRequest pattern must be a string, RegExp, { method, url }, or a predicate function",
+            "context.waitForRequest pattern must be a string, RegExp, { method, url }, or a predicate function",
             error.Message
         );
     }

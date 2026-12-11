@@ -233,9 +233,9 @@ public sealed class Browser
     public Task GotoAsync(string url, GotoOptions? options = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(url);
-        return RunStepAsync(StepKind.Resource, "browser.goto", url, () =>
+        return RunStepAsync(StepKind.Resource, "context.goto", url, () =>
         {
-            var budget = StepBudget(options?.Timeout, "browser.goto");
+            var budget = StepBudget(options?.Timeout, "context.goto");
             var resolved = Routes.Resolve(_baseUrl, url);
             return AppNotOpen.GuardAsync(() =>
                 Require("goto")
@@ -246,25 +246,25 @@ public sealed class Browser
 
     /// <summary>Reloads the current document.</summary>
     public Task ReloadAsync(CancellationToken cancellationToken = default) =>
-        RunStepAsync(StepKind.Resource, "browser.reload", "", () =>
+        RunStepAsync(StepKind.Resource, "context.reload", "", () =>
             AppNotOpen.GuardAsync(() => Require("reload").ReloadAsync(Token(cancellationToken)))
         );
 
     /// <summary>Navigates the history back once.</summary>
     public Task BackAsync(CancellationToken cancellationToken = default) =>
-        RunStepAsync(StepKind.Resource, "browser.back", "", () =>
+        RunStepAsync(StepKind.Resource, "context.back", "", () =>
             AppNotOpen.GuardAsync(() => Require("back").BackAsync(Token(cancellationToken)))
         );
 
     /// <summary>Navigates the history forward once.</summary>
     public Task ForwardAsync(CancellationToken cancellationToken = default) =>
-        RunStepAsync(StepKind.Resource, "browser.forward", "", () =>
+        RunStepAsync(StepKind.Resource, "context.forward", "", () =>
             AppNotOpen.GuardAsync(() => Require("forward").ForwardAsync(Token(cancellationToken)))
         );
 
     /// <summary>Returns the current URL.</summary>
     public Task<string> UrlAsync(CancellationToken cancellationToken = default) =>
-        RunStepAsync(StepKind.Resource, "browser.url", "", () => ReadUrlAsync(cancellationToken));
+        RunStepAsync(StepKind.Resource, "context.url", "", () => ReadUrlAsync(cancellationToken));
 
     /// <summary>The URL read the <c>expect(browser)</c> matchers poll with, which records no step of its own (upstream's <c>currentUrl</c>).</summary>
     internal Task<string> ReadUrlAsync(CancellationToken cancellationToken) =>
@@ -276,7 +276,7 @@ public sealed class Browser
 
     /// <summary>Returns the current title. A page that does not answer within the action timeout fails with <c>OPERATION_TIMEOUT</c>.</summary>
     public Task<string> TitleAsync(CancellationToken cancellationToken = default) =>
-        RunStepAsync(StepKind.Resource, "browser.title", "", () => ReadTitleAsync(cancellationToken));
+        RunStepAsync(StepKind.Resource, "context.title", "", () => ReadTitleAsync(cancellationToken));
 
     /// <summary>
     /// Waits until the current URL matches <paramref name="url"/>, read as a URL glob: <c>*</c> matches within one path segment, <c>**</c>
@@ -290,7 +290,7 @@ public sealed class Browser
         ArgumentNullException.ThrowIfNull(url);
         return RunStepAsync(
             StepKind.Resource,
-            "browser.waitForURL",
+            "context.waitForURL",
             Routes.PatternLabel(url),
             () =>
             {
@@ -307,7 +307,7 @@ public sealed class Browser
         ArgumentNullException.ThrowIfNull(pattern);
         return RunStepAsync(
             StepKind.Resource,
-            "browser.waitForURL",
+            "context.waitForURL",
             Routes.PatternLabel(pattern),
             () =>
             {
@@ -337,7 +337,7 @@ public sealed class Browser
     /// <exception cref="TestException"><c>INVALID_LOCATOR</c>: <paramref name="selector"/> is empty, or <see cref="BrowserLocatorOptions.Within"/> belongs to another target's screen or another engine session.</exception>
     public Locator Locator(string selector, BrowserLocatorOptions? options = null)
     {
-        var chosen = FrameScreen.RequireSelector("browser.locator", selector);
+        var chosen = FrameScreen.RequireSelector("context.locator", selector);
         Require("locator");
         var fixture = Fixture();
         var within = options?.Within;
@@ -346,7 +346,7 @@ public sealed class Browser
             {
                 Kind = "selector",
                 Selector = chosen,
-                Parent = within is null ? null : fixture.ExpressionOf("browser.locator({ within })", within),
+                Parent = within is null ? null : fixture.ExpressionOf("context.locator({ within })", within),
             }
         );
     }
@@ -359,7 +359,7 @@ public sealed class Browser
     /// <exception cref="TestException"><c>INVALID_LOCATOR</c>: <paramref name="selector"/> is empty.</exception>
     public FrameScreen FrameLocator(string selector)
     {
-        var chosen = FrameScreen.RequireSelector("browser.frameLocator", selector);
+        var chosen = FrameScreen.RequireSelector("context.frameLocator", selector);
         Require("frameLocator");
         return new FrameScreen(Fixture().Root, [chosen]);
     }
@@ -582,7 +582,7 @@ public sealed class Browser
 
     /// <summary>Removes every route added through this browser. The configured headers stay.</summary>
     public Task UnrouteAllAsync(CancellationToken cancellationToken = default) =>
-        RunStepAsync(StepKind.Resource, "browser.unrouteAll", "", () =>
+        RunStepAsync(StepKind.Resource, "context.unrouteAll", "", () =>
             RemoveRoutesAsync("unrouteAll", _ => true, cancellationToken)
         );
 
@@ -632,7 +632,7 @@ public sealed class Browser
     )
     {
         var targets = ResolveCookieUrls(urls);
-        return RunStepAsync(StepKind.Resource, "browser.cookies", CookieUrlsLabel(urls), () =>
+        return RunStepAsync(StepKind.Resource, "context.cookies", CookieUrlsLabel(urls), () =>
             Require("cookies").GetCookiesAsync(targets, Token(cancellationToken))
         );
     }
@@ -645,7 +645,7 @@ public sealed class Browser
     public Task SetCookiesAsync(IReadOnlyList<BrowserCookie> cookies, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(cookies);
-        return RunStepAsync(StepKind.Resource, "browser.setCookies", "", () =>
+        return RunStepAsync(StepKind.Resource, "context.setCookies", "", () =>
             SetCookiesStepAsync(cookies, cancellationToken)
         );
     }
@@ -655,7 +655,7 @@ public sealed class Browser
     /// matches its text (Playwright hands the source to the browser, which runs it as JavaScript). With no options it removes every cookie, HttpOnly ones included. Local and session storage stay.
     /// </summary>
     public Task ClearCookiesAsync(CookieFilter? options = null, CancellationToken cancellationToken = default) =>
-        RunStepAsync(StepKind.Resource, "browser.clearCookies", "", () =>
+        RunStepAsync(StepKind.Resource, "context.clearCookies", "", () =>
             Require("clearCookies").ClearCookiesAsync(options, Token(cancellationToken))
         );
 
@@ -682,7 +682,7 @@ public sealed class Browser
                     url
                         ?? throw new TestException(
                             "INVALID_ARGUMENT",
-                            "browser.cookies takes a URL or a list of URLs, got null"
+                            "context.cookies takes a URL or a list of URLs, got null"
                         )
                 )
             )
@@ -724,7 +724,7 @@ public sealed class Browser
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(height);
-        return RunStepAsync(StepKind.Resource, "browser.setViewport", "", () =>
+        return RunStepAsync(StepKind.Resource, "context.setViewport", "", () =>
             Require("setViewport").SetViewportAsync(width, height, Token(cancellationToken))
         );
     }
@@ -738,9 +738,9 @@ public sealed class Browser
     public Task EmulateMediaAsync(WebMedia media, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(media);
-        return RunStepAsync(StepKind.Resource, "browser.emulateMedia", media.Label(), () =>
+        return RunStepAsync(StepKind.Resource, "context.emulateMedia", media.Label(), () =>
         {
-            if (WebMedia.Problem(name => "browser.emulateMedia({ " + name + " })", media) is { } problem)
+            if (WebMedia.Problem(name => "context.emulateMedia({ " + name + " })", media) is { } problem)
             {
                 throw new TestException("INVALID_ARGUMENT", problem);
             }
@@ -759,7 +759,7 @@ public sealed class Browser
     {
         ArgumentNullException.ThrowIfNull(handler);
         Action unsubscribe = static () => { };
-        await RunStepAsync(StepKind.Resource, "browser.onDialog", "", async () =>
+        await RunStepAsync(StepKind.Resource, "context.onDialog", "", async () =>
                 unsubscribe = await Require("onDialog")
                     .OnDialogAsync(handler, Token(cancellationToken))
                     .ConfigureAwait(false)
@@ -795,10 +795,10 @@ public sealed class Browser
     {
         ArgumentNullException.ThrowIfNull(trigger);
         BrowserDownload? download = null;
-        await RunStepAsync(StepKind.Resource, "browser.waitForDownload", "", async () =>
+        await RunStepAsync(StepKind.Resource, "context.waitForDownload", "", async () =>
             {
                 var session = Require("waitForDownload");
-                var budget = StepBudget(timeout, "browser.waitForDownload");
+                var budget = StepBudget(timeout, "context.waitForDownload");
                 var startedAt = TimeProvider.System.GetTimestamp();
                 download = await AppNotOpen
                     .GuardAsync(() => session.WaitForDownloadAsync(trigger, budget, Token(cancellationToken)))
@@ -827,7 +827,7 @@ public sealed class Browser
     {
         ArgumentNullException.ThrowIfNull(trigger);
         IReadOnlyList<BrowserDownload> downloads = [];
-        await RunStepAsync(StepKind.Resource, "browser.waitForDownloads", "", async () =>
+        await RunStepAsync(StepKind.Resource, "context.waitForDownloads", "", async () =>
             {
                 var session = Require("waitForDownloads");
                 if (count < 1)
@@ -838,7 +838,7 @@ public sealed class Browser
                     );
                 }
 
-                var budget = StepBudget(timeout, "browser.waitForDownloads");
+                var budget = StepBudget(timeout, "context.waitForDownloads");
                 var startedAt = TimeProvider.System.GetTimestamp();
                 downloads = await AppNotOpen
                     .GuardAsync(() => session.WaitForDownloadsAsync(trigger, count, budget, Token(cancellationToken)))
@@ -908,7 +908,7 @@ public sealed class Browser
         return _session
             ?? throw new EngineException(
                 "UNSUPPORTED_CAPABILITY",
-                "browser." + operation + " needs a browser engine; the " + _platform + " engine does not provide one."
+                "context." + operation + " needs a browser engine; the " + _platform + " engine does not provide one."
             );
     }
 
@@ -922,7 +922,7 @@ public sealed class Browser
     )
     {
         ArgumentNullException.ThrowIfNull(script);
-        return RunStepAsync(StepKind.Resource, "browser.addInitScript", script.Label(), () =>
+        return RunStepAsync(StepKind.Resource, "context.addInitScript", script.Label(), () =>
             AddInitScriptStepAsync(script, arg, hasArg, cancellationToken)
         );
     }
@@ -936,14 +936,14 @@ public sealed class Browser
     {
         if (script.Problem() is { } problem)
         {
-            throw new TestException("INVALID_ARGUMENT", "browser.addInitScript script " + problem);
+            throw new TestException("INVALID_ARGUMENT", "context.addInitScript script " + problem);
         }
 
         if (hasArg && script.Function is null)
         {
             throw new TestException(
                 "INVALID_ARGUMENT",
-                "browser.addInitScript takes an argument only with a function script"
+                "context.addInitScript takes an argument only with a function script"
             );
         }
 
@@ -956,7 +956,7 @@ public sealed class Browser
         {
             throw new TestException(
                 "INVALID_ARGUMENT",
-                "browser.addInitScript argument is not JSON: " + ex.Message,
+                "context.addInitScript argument is not JSON: " + ex.Message,
                 ex
             );
         }
@@ -967,7 +967,7 @@ public sealed class Browser
             .ReadAsync(
                 argument,
                 _projectRoot,
-                (message, cause) => new TestException("INVALID_ARGUMENT", "browser.addInitScript " + message, cause),
+                (message, cause) => new TestException("INVALID_ARGUMENT", "context.addInitScript " + message, cause),
                 token
             )
             .ConfigureAwait(false);
@@ -982,7 +982,7 @@ public sealed class Browser
     )
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(expression);
-        var result = await RunStepAsync(StepKind.Resource, "browser.evaluate", "", () =>
+        var result = await RunStepAsync(StepKind.Resource, "context.evaluate", "", () =>
                 AppNotOpen.GuardAsync(() =>
                     Require("evaluate").EvaluateAsync(expression, arg, hasArg, Token(cancellationToken))
                 )
@@ -1011,14 +1011,14 @@ public sealed class Browser
         object pattern,
         TimeSpan? timeout,
         CancellationToken cancellationToken
-    ) => RunStepAsync(StepKind.Resource, "browser.waitForResponse", Routes.PatternLabel(pattern), async () =>
+    ) => RunStepAsync(StepKind.Resource, "context.waitForResponse", Routes.PatternLabel(pattern), async () =>
         {
-            var wanted = Routes.ToWaitPattern("browser.waitForResponse", pattern);
+            var wanted = Routes.ToWaitPattern("context.waitForResponse", pattern);
             var urlPattern = wanted is NormalizedRoutePattern responsePattern
                 ? UrlGlob.UrlPattern(responsePattern.Url, BaseHref)
                 : null;
             var session = Require("waitForResponse");
-            var budget = StepBudget(timeout, "browser.waitForResponse");
+            var budget = StepBudget(timeout, "context.waitForResponse");
             var token = Token(cancellationToken);
 
             // Ends the body reads of the responses the wait passed over once it settles,
@@ -1056,14 +1056,14 @@ public sealed class Browser
         object pattern,
         TimeSpan? timeout,
         CancellationToken cancellationToken
-    ) => RunStepAsync(StepKind.Resource, "browser.waitForRequest", Routes.PatternLabel(pattern), () =>
+    ) => RunStepAsync(StepKind.Resource, "context.waitForRequest", Routes.PatternLabel(pattern), () =>
         {
-            var wanted = Routes.ToWaitPattern("browser.waitForRequest", pattern);
+            var wanted = Routes.ToWaitPattern("context.waitForRequest", pattern);
             var urlPattern = wanted is NormalizedRoutePattern requestPattern
                 ? UrlGlob.UrlPattern(requestPattern.Url, BaseHref)
                 : null;
             var session = Require("waitForRequest");
-            var budget = StepBudget(timeout, "browser.waitForRequest");
+            var budget = StepBudget(timeout, "context.waitForRequest");
             Func<WebRequest, Task<bool>> matches = wanted switch
             {
                 Func<WebRequest, bool> sync => candidate => Task.FromResult(sync(candidate)),
@@ -1080,14 +1080,14 @@ public sealed class Browser
     private Task RouteCoreAsync(object pattern, Func<WebRoute, Task> handler, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(handler);
-        return RunStepAsync(StepKind.Resource, "browser.route", Routes.PatternLabel(pattern), () =>
+        return RunStepAsync(StepKind.Resource, "context.route", Routes.PatternLabel(pattern), () =>
             RouteStepAsync(pattern, handler, cancellationToken)
         );
     }
 
     private async Task RouteStepAsync(object pattern, Func<WebRoute, Task> handler, CancellationToken cancellationToken)
     {
-        var wirePattern = Routes.ToRoutePattern("browser.route", pattern);
+        var wirePattern = Routes.ToRoutePattern("context.route", pattern);
         var urlPattern = UrlGlob.UrlPattern(wirePattern.Url, BaseHref);
         var session = Require("route");
         async Task Decide(IBrowserRoute engineRoute)
@@ -1122,9 +1122,9 @@ public sealed class Browser
     }
 
     private Task UnrouteCoreAsync(object pattern, CancellationToken cancellationToken) =>
-        RunStepAsync(StepKind.Resource, "browser.unroute", Routes.PatternLabel(pattern), () =>
+        RunStepAsync(StepKind.Resource, "context.unroute", Routes.PatternLabel(pattern), () =>
         {
-            var wirePattern = Routes.ToRoutePattern("browser.unroute", pattern);
+            var wirePattern = Routes.ToRoutePattern("context.unroute", pattern);
             UrlGlob.UrlPattern(wirePattern.Url, BaseHref);
             return RemoveRoutesAsync(
                 "unroute",
@@ -1484,7 +1484,7 @@ public sealed class BrowserKeyboard
     public Task PressAsync(string key, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrEmpty(key);
-        return _browser.RunStepAsync(StepKind.Resource, "browser.keyboard.press", key, () =>
+        return _browser.RunStepAsync(StepKind.Resource, "context.keyboard.press", key, () =>
             AppNotOpen.GuardAsync(() =>
                 _browser.Require("keyboard.press").KeyboardPressAsync(key, _browser.Token(cancellationToken))
             )
@@ -1495,7 +1495,7 @@ public sealed class BrowserKeyboard
     public Task DownAsync(string key, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrEmpty(key);
-        return _browser.RunStepAsync(StepKind.Resource, "browser.keyboard.down", key, () =>
+        return _browser.RunStepAsync(StepKind.Resource, "context.keyboard.down", key, () =>
             AppNotOpen.GuardAsync(() =>
                 _browser.Require("keyboard.down").KeyboardDownAsync(key, _browser.Token(cancellationToken))
             )
@@ -1506,7 +1506,7 @@ public sealed class BrowserKeyboard
     public Task UpAsync(string key, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrEmpty(key);
-        return _browser.RunStepAsync(StepKind.Resource, "browser.keyboard.up", key, () =>
+        return _browser.RunStepAsync(StepKind.Resource, "context.keyboard.up", key, () =>
             AppNotOpen.GuardAsync(() =>
                 _browser.Require("keyboard.up").KeyboardUpAsync(key, _browser.Token(cancellationToken))
             )
@@ -1519,7 +1519,7 @@ public sealed class BrowserKeyboard
         ArgumentNullException.ThrowIfNull(text);
         return _browser.RunStepAsync(
             StepKind.Resource,
-            "browser.keyboard.type",
+            "context.keyboard.type",
             text.Length.ToString(System.Globalization.CultureInfo.InvariantCulture) + " chars",
             () =>
                 AppNotOpen.GuardAsync(() =>
@@ -1543,14 +1543,14 @@ public sealed class BrowserMouse
     }
 
     public Task MoveAsync(float x, float y, CancellationToken cancellationToken = default) =>
-        _browser.RunStepAsync(StepKind.Resource, "browser.mouse.move", "", () =>
+        _browser.RunStepAsync(StepKind.Resource, "context.mouse.move", "", () =>
             AppNotOpen.GuardAsync(() =>
                 _browser.Require("mouse.move").MouseMoveAsync(x, y, _browser.Token(cancellationToken))
             )
         );
 
     public Task WheelAsync(float deltaX, float deltaY, CancellationToken cancellationToken = default) =>
-        _browser.RunStepAsync(StepKind.Resource, "browser.mouse.wheel", "", () =>
+        _browser.RunStepAsync(StepKind.Resource, "context.mouse.wheel", "", () =>
             AppNotOpen.GuardAsync(() =>
                 _browser.Require("mouse.wheel").MouseWheelAsync(deltaX, deltaY, _browser.Token(cancellationToken))
             )
@@ -1558,7 +1558,7 @@ public sealed class BrowserMouse
 
     /// <summary>Presses the primary button.</summary>
     public Task DownAsync(CancellationToken cancellationToken = default) =>
-        _browser.RunStepAsync(StepKind.Resource, "browser.mouse.down", "", () =>
+        _browser.RunStepAsync(StepKind.Resource, "context.mouse.down", "", () =>
             AppNotOpen.GuardAsync(() =>
                 _browser.Require("mouse.down").MouseDownAsync(_browser.Token(cancellationToken))
             )
@@ -1566,7 +1566,7 @@ public sealed class BrowserMouse
 
     /// <summary>Releases the primary button.</summary>
     public Task UpAsync(CancellationToken cancellationToken = default) =>
-        _browser.RunStepAsync(StepKind.Resource, "browser.mouse.up", "", () =>
+        _browser.RunStepAsync(StepKind.Resource, "context.mouse.up", "", () =>
             AppNotOpen.GuardAsync(() => _browser.Require("mouse.up").MouseUpAsync(_browser.Token(cancellationToken)))
         );
 }
@@ -1650,13 +1650,13 @@ public sealed class BrowserClock
         BrowserClockInstallOptions? options = null,
         CancellationToken cancellationToken = default
     ) =>
-        _browser.RunStepAsync(StepKind.Resource, "browser.clock.install", WebClock.ClockInstallLabel(options), () =>
+        _browser.RunStepAsync(StepKind.Resource, "context.clock.install", WebClock.ClockInstallLabel(options), () =>
             RunAsync(
                 () =>
                     new ClockCall(
                         ClockMethod.Install,
                         options?.Time is { } time
-                            ? WebClock.ClockTimeValue("browser.clock.install", time)
+                            ? WebClock.ClockTimeValue("context.clock.install", time)
                             : DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
                     ),
                 cancellationToken
@@ -1665,12 +1665,12 @@ public sealed class BrowserClock
 
     /// <summary>Jumps the clock ahead by <paramref name="ticks"/>, firing each due timer at most once, as when a laptop wakes.</summary>
     public Task FastForwardAsync(ClockTicks ticks, CancellationToken cancellationToken = default) =>
-        _browser.RunStepAsync(StepKind.Resource, "browser.clock.fastForward", WebClock.ClockTicksLabel(ticks), () =>
+        _browser.RunStepAsync(StepKind.Resource, "context.clock.fastForward", WebClock.ClockTicksLabel(ticks), () =>
             RunAsync(
                 () =>
                     new ClockCall(
                         ClockMethod.FastForward,
-                        WebClock.ClockTicksValue("browser.clock.fastForward", ticks)
+                        WebClock.ClockTicksValue("context.clock.fastForward", ticks)
                     ),
                 cancellationToken
             )
@@ -1678,36 +1678,36 @@ public sealed class BrowserClock
 
     /// <summary>Advances the clock by <paramref name="ticks"/>, firing every timer due on the way.</summary>
     public Task RunForAsync(ClockTicks ticks, CancellationToken cancellationToken = default) =>
-        _browser.RunStepAsync(StepKind.Resource, "browser.clock.runFor", WebClock.ClockTicksLabel(ticks), () =>
+        _browser.RunStepAsync(StepKind.Resource, "context.clock.runFor", WebClock.ClockTicksLabel(ticks), () =>
             RunAsync(
-                () => new ClockCall(ClockMethod.RunFor, WebClock.ClockTicksValue("browser.clock.runFor", ticks)),
+                () => new ClockCall(ClockMethod.RunFor, WebClock.ClockTicksValue("context.clock.runFor", ticks)),
                 cancellationToken
             )
         );
 
     /// <summary>Fast-forwards to <paramref name="time"/> and pauses there, which stops the page's timers: they fire only through <see cref="RunForAsync"/> and <see cref="FastForwardAsync"/>.</summary>
     public Task PauseAtAsync(ClockTime time, CancellationToken cancellationToken = default) =>
-        _browser.RunStepAsync(StepKind.Resource, "browser.clock.pauseAt", WebClock.ClockTimeLabel(time), () =>
+        _browser.RunStepAsync(StepKind.Resource, "context.clock.pauseAt", WebClock.ClockTimeLabel(time), () =>
             RunAsync(
-                () => new ClockCall(ClockMethod.PauseAt, WebClock.ClockTimeValue("browser.clock.pauseAt", time)),
+                () => new ClockCall(ClockMethod.PauseAt, WebClock.ClockTimeValue("context.clock.pauseAt", time)),
                 cancellationToken
             )
         );
 
     /// <summary>Lets a paused clock run on in real time.</summary>
     public Task ResumeAsync(CancellationToken cancellationToken = default) =>
-        _browser.RunStepAsync(StepKind.Resource, "browser.clock.resume", "", () =>
+        _browser.RunStepAsync(StepKind.Resource, "context.clock.resume", "", () =>
             RunAsync(() => new ClockCall(ClockMethod.Resume), cancellationToken)
         );
 
     /// <summary>Makes <c>Date.now()</c> and <c>new Date()</c> return <paramref name="time"/> from now on. It fixes only <c>Date</c>: unlike <see cref="PauseAtAsync"/>, it does not pause timers, which keep running.</summary>
     public Task SetFixedTimeAsync(ClockTime time, CancellationToken cancellationToken = default) =>
-        _browser.RunStepAsync(StepKind.Resource, "browser.clock.setFixedTime", WebClock.ClockTimeLabel(time), () =>
+        _browser.RunStepAsync(StepKind.Resource, "context.clock.setFixedTime", WebClock.ClockTimeLabel(time), () =>
             RunAsync(
                 () =>
                     new ClockCall(
                         ClockMethod.SetFixedTime,
-                        WebClock.ClockTimeValue("browser.clock.setFixedTime", time)
+                        WebClock.ClockTimeValue("context.clock.setFixedTime", time)
                     ),
                 cancellationToken
             )
@@ -1715,12 +1715,12 @@ public sealed class BrowserClock
 
     /// <summary>Sets the wall time to <paramref name="time"/> without firing a timer, as when the system clock changes.</summary>
     public Task SetSystemTimeAsync(ClockTime time, CancellationToken cancellationToken = default) =>
-        _browser.RunStepAsync(StepKind.Resource, "browser.clock.setSystemTime", WebClock.ClockTimeLabel(time), () =>
+        _browser.RunStepAsync(StepKind.Resource, "context.clock.setSystemTime", WebClock.ClockTimeLabel(time), () =>
             RunAsync(
                 () =>
                     new ClockCall(
                         ClockMethod.SetSystemTime,
-                        WebClock.ClockTimeValue("browser.clock.setSystemTime", time)
+                        WebClock.ClockTimeValue("context.clock.setSystemTime", time)
                     ),
                 cancellationToken
             )
@@ -1734,7 +1734,7 @@ public sealed class BrowserClock
     {
         var checkedCall = call();
         var session = _browser.Require("clock." + checkedCall.Name);
-        var label = "browser.clock." + checkedCall.Name;
+        var label = "context.clock." + checkedCall.Name;
         await session
             .GuardAsync(label, _browser.Token(cancellationToken), async () =>
             {

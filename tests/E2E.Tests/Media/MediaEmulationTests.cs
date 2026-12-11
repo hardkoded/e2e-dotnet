@@ -138,13 +138,13 @@ public sealed class MediaEmulationTests
         );
         Assert.Equal("INVALID_ARGUMENT", scheme.Code);
         Assert.Equal(
-            "browser.emulateMedia({ ColorScheme }) must be Light, Dark, or NoPreference, got 42",
+            "context.emulateMedia({ ColorScheme }) must be Light, Dark, or NoPreference, got 42",
             scheme.Message
         );
         var motion = await Assert.ThrowsAsync<TestException>(() =>
             browser.EmulateMediaAsync(new WebMedia { ReducedMotion = (WebReducedMotion)42 })
         );
-        Assert.Equal("browser.emulateMedia({ ReducedMotion }) must be Reduce or NoPreference, got 42", motion.Message);
+        Assert.Equal("context.emulateMedia({ ReducedMotion }) must be Reduce or NoPreference, got 42", motion.Message);
         await Assert.ThrowsAsync<ArgumentNullException>(() => browser.EmulateMediaAsync(null!));
         Assert.Equal(LoadedWith(dark: true, reduce: false), await OpenMediaAsync(session, app));
     }
