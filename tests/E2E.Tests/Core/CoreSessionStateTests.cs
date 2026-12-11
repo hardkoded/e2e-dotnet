@@ -255,6 +255,7 @@ public sealed class CoreSessionStateTests
             ("an expiresAt that is no timestamp", d => d["expiresAt"] = "2099-01-01"),
             ("a secret named twice", d => d["secrecy"]!["names"] = new JsonArray("token", "token")),
             ("an empty secret name", d => d["secrecy"]!["names"] = new JsonArray("")),
+            ("an explicit null expiresAt", d => d["expiresAt"] = null),
             ("an unknown field", d => d["note"] = "x"),
             ("an unknown state field", d => d["state"]!["format"] = "web-storage"),
         };

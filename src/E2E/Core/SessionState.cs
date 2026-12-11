@@ -350,16 +350,16 @@ public sealed class SessionState
             parsed is JsonObject document
             && OnlyKeys(document, DocumentKeys)
             && IsText(document["schemaVersion"], SchemaVersion)
-            && IsBounded(document["engine"], 1, 256)
-            && IsBounded(document["platform"], 1, 128)
+            && IsBoundedString(document["engine"], 1, 256)
+            && IsBoundedString(document["platform"], 1, 128)
             && IsString(document["appIdentity"])
             && AppIdentityPattern.IsMatch(document["appIdentity"]!.GetValue<string>())
             && IsTimestamp(document["createdAt"])
-            && (document["expiresAt"] is null || IsTimestamp(document["expiresAt"]))
+            && (!document.ContainsKey("expiresAt") || IsTimestamp(document["expiresAt"]))
             && document["secrecy"] is JsonObject secrecy
             && OnlyKeys(secrecy, ["names"])
             && secrecy["names"] is JsonArray names
-            && names.All(name => IsBounded(name, 1, int.MaxValue))
+            && names.All(name => IsBoundedString(name, 1, int.MaxValue))
             && names.Select(name => name!.GetValue<string>()).Distinct(StringComparer.Ordinal).Count() == names.Count
             && document["state"] is JsonObject state
             && OnlyKeys(state, StateKeys)
@@ -368,7 +368,7 @@ public sealed class SessionState
             && IvPattern.IsMatch(state["iv"]!.GetValue<string>())
             && IsString(state["tag"])
             && TagPattern.IsMatch(state["tag"]!.GetValue<string>())
-            && IsBounded(state["ciphertext"], 4, CiphertextMaxChars)
+            && IsBoundedString(state["ciphertext"], 4, CiphertextMaxChars)
             && IsBase64(state["ciphertext"]!.GetValue<string>())
         )
         {
@@ -422,7 +422,7 @@ public sealed class SessionState
     private static bool IsText(JsonNode? node, string expected) =>
         node is JsonValue value && value.TryGetValue<string>(out var text) && text == expected;
 
-    private static bool IsBounded(JsonNode? node, int min, int max) =>
+    private static bool IsBoundedString(JsonNode? node, int min, int max) =>
         node is JsonValue value && value.TryGetValue<string>(out var text) && text.Length >= min && text.Length <= max;
 
     private static bool IsTimestamp(JsonNode? node) =>
