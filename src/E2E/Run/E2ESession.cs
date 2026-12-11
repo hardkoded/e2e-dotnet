@@ -908,33 +908,57 @@ public sealed class E2ESession : IAsyncDisposable
                 Platform = options.EnginePlatform,
                 Agent = agent,
                 Screen = screen,
-                Context = addressable
-                    ? new WindowContext(
-                        E2E.Context.DefaultName,
-                        string.IsNullOrWhiteSpace(options.TargetName) ? options.EnginePlatform : options.TargetName,
-                        app,
-                        (WindowScreen)screen,
-                        locatorEngine,
-                        () => agent,
-                        memberSpec?.Context is { } declaredContext
-                            ? new EngineMembers("the context", declaredContext, () =>
-                                MembersContext(unpinnedScreen, null)
-                            )
-                            : null,
-                        ScreenMembersOf
-                    )
-                    : new Context(
-                        E2E.Context.DefaultName,
-                        string.IsNullOrWhiteSpace(options.TargetName) ? options.EnginePlatform : options.TargetName,
-                        app,
-                        screen,
-                        () => agent,
-                        memberSpec?.Context is { } declaredPlain
-                            ? new EngineMembers("the context", declaredPlain, () =>
-                                MembersContext(unpinnedScreen, null)
-                            )
-                            : null
-                    ),
+                Context = (
+                    addressable
+                        ? (
+                            browserSurface is not null
+                                ? new WebContext(
+                                    E2E.Context.DefaultName,
+                                    string.IsNullOrWhiteSpace(options.TargetName)
+                                        ? options.EnginePlatform
+                                        : options.TargetName,
+                                    app,
+                                    (WindowScreen)screen,
+                                    locatorEngine,
+                                    () => agent,
+                                    browser,
+                                    memberSpec?.Context is { } declaredWeb
+                                        ? new EngineMembers("the context", declaredWeb, () =>
+                                            MembersContext(unpinnedScreen, null)
+                                        )
+                                        : null,
+                                    ScreenMembersOf
+                                )
+                                : new WindowContext(
+                                    E2E.Context.DefaultName,
+                                    string.IsNullOrWhiteSpace(options.TargetName)
+                                        ? options.EnginePlatform
+                                        : options.TargetName,
+                                    app,
+                                    (WindowScreen)screen,
+                                    locatorEngine,
+                                    () => agent,
+                                    memberSpec?.Context is { } declaredContext
+                                        ? new EngineMembers("the context", declaredContext, () =>
+                                            MembersContext(unpinnedScreen, null)
+                                        )
+                                        : null,
+                                    ScreenMembersOf
+                                )
+                        )
+                        : new Context(
+                            E2E.Context.DefaultName,
+                            string.IsNullOrWhiteSpace(options.TargetName) ? options.EnginePlatform : options.TargetName,
+                            app,
+                            screen,
+                            () => agent,
+                            memberSpec?.Context is { } declaredPlain
+                                ? new EngineMembers("the context", declaredPlain, () =>
+                                    MembersContext(unpinnedScreen, null)
+                                )
+                                : null
+                        )
+                ).WithPlatform(options.EnginePlatform),
                 Services = options.Services,
                 CancellationToken = timeout.Token,
             };

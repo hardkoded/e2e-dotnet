@@ -50,7 +50,7 @@ public sealed class AFileAppTests : IAsyncLifetime
                         await session.App.OpenAsync(target);
                     }
                 )),
-            new("browser.goto refuses a file outside the directory", async session =>
+            new("context.goto refuses a file outside the directory", async session =>
             {
                 await session.App.OpenAsync();
                 await session.Browser.GotoAsync("../secret.html");
@@ -82,7 +82,7 @@ public sealed class AFileAppTests : IAsyncLifetime
     [Fact]
     public void Keeps_the_screen_text_of_a_failure_in_the_directory_and_no_screenshot()
     {
-        var attempt = RunProject.ResultByTitle(_outcome, "browser.goto refuses a file outside the directory").Attempts[
+        var attempt = RunProject.ResultByTitle(_outcome, "context.goto refuses a file outside the directory").Attempts[
             0
         ];
         Assert.Matches(new Regex(@"index\.html$"), attempt.Failure!.Url);
@@ -117,7 +117,7 @@ public sealed class AFileAppTests : IAsyncLifetime
         Assert.Equal(
             "POLICY_DENIED",
             RunProject
-                .ResultByTitle(_outcome, "browser.goto refuses a file outside the directory")
+                .ResultByTitle(_outcome, "context.goto refuses a file outside the directory")
                 .Attempts[0]
                 .Error!.Code
         );

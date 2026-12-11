@@ -107,6 +107,12 @@ Cypress, Detox, Maestro, or TesterArmy suite to e2e one slice at a time.
   `Browser.WaitForResponseAsync`, `WaitForRequestAsync`, and
   `WaitForDownloadAsync` hear every tab (topic `writing-tests`, "Popups and
   windows").
+- **Web context:** on a web target `Context.Context` is a `WebContext` (cast it: `var context = (WebContext)session.Context.Context!`), with
+  what the browser does flat on it (`GotoAsync`, `CookiesAsync`,
+  `WaitForDownloadAsync`, `Expect.That(context)`), `Platform` (`"web"`), and
+  `Metadata` (`WebMetadata`: browser and version). `Browser` is the same
+  object's older name. Steps are recorded as `context.goto`, `context.cookies`,
+  and so on; `browser.newTab` and `browser.waitForPopup` keep their names.
 - **Downloads:** `Browser.WaitForDownloadAsync` and `WaitForDownloadsAsync`
   return the saved file itself: `Path` is its absolute path (the same as
   `AbsolutePath`), with the bytes the app served, and it is deleted when the

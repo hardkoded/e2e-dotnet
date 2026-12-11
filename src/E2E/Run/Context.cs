@@ -41,6 +41,24 @@ public class Context
     /// <summary>The name of the config target the context runs on.</summary>
     public string Target { get; }
 
+    /// <summary>
+    /// The platform of the target the context runs on: <c>web</c>, <c>ios</c>, <c>android</c>, <c>electron</c>, <c>macos</c>, <c>windows</c>. Upstream's
+    /// <c>context.platform</c>. Upstream's types narrow <c>context</c> by it; C# narrows by type, a <see cref="WebContext"/> on <c>web</c>.
+    /// </summary>
+    public string Platform { get; private set; } = "";
+
+    internal Context WithPlatform(string platform)
+    {
+        Platform = platform;
+        return this;
+    }
+
+    /// <summary>
+    /// Facts about what the context runs on, none of them the platform: a <see cref="WebMetadata"/> on the web. <see langword="null"/> where the
+    /// context's type declares none. Upstream's <c>context.metadata</c>.
+    /// </summary>
+    public virtual object? Metadata => null;
+
     /// <summary>App lifecycle of this context.</summary>
     public App App { get; }
 

@@ -92,7 +92,7 @@ public sealed class BrowserClearCookiesTests
                     ),
                     BaseUrl = site.Url,
                     ProjectRoot = projectRoot,
-                    TestTitle = "browser.clearCookies",
+                    TestTitle = "context.clearCookies",
                     ActionTimeout = TimeSpan.FromSeconds(10),
                     TestTimeout = TimeSpan.FromSeconds(30),
                 }

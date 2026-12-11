@@ -178,6 +178,20 @@ public static class Expect
         return new SoftScreenExpect(new ScreenExpect(screen, negated: false, message), screen.SoftFailures);
     }
 
+    /// <summary>Waits for the context's URL or title with <see cref="BrowserExpect"/>. Upstream's <c>expect(context)</c> on a web target.</summary>
+    public static BrowserExpect That(WebContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        return new BrowserExpect(context.Browser, negated: false);
+    }
+
+    /// <summary>The context matchers of <see cref="That(WebContext)"/>, but a failure is kept as <see cref="Soft(Locator, string?)"/> keeps one.</summary>
+    public static SoftBrowserExpect Soft(WebContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        return Soft(context.Browser);
+    }
+
     /// <summary>The browser matchers, but a failure is kept as <see cref="Soft(Locator, string?)"/> keeps one.</summary>
     public static SoftBrowserExpect Soft(Browser browser)
     {

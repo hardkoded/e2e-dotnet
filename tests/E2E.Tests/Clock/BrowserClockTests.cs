@@ -286,13 +286,13 @@ public sealed class BrowserClockTests
 
                 await RefusedAsync(
                     clock.PauseAtAsync(""),
-                    "browser.clock.pauseAt takes epoch milliseconds, a date string, or a valid Date, got \"\""
+                    "context.clock.pauseAt takes epoch milliseconds, a date string, or a valid Date, got \"\""
                 );
                 await RefusedAsync(clock.SetFixedTimeAsync(double.NaN));
                 await RefusedAsync(clock.SetSystemTimeAsync("soon"));
                 await RefusedAsync(
                     clock.RunForAsync(-1),
-                    "browser.clock.runFor takes milliseconds of zero or more, or 'ss', 'mm:ss', or 'hh:mm:ss', got -1"
+                    "context.clock.runFor takes milliseconds of zero or more, or 'ss', 'mm:ss', or 'hh:mm:ss', got -1"
                 );
                 await RefusedAsync(clock.FastForwardAsync("01:60"));
                 await RefusedAsync(clock.RunForAsync("1:2:3:4"));
@@ -307,7 +307,7 @@ public sealed class BrowserClockTests
                 await clock.PauseAtAsync(T0 + Hour);
                 await RefusedAsync(
                     clock.PauseAtAsync(T0),
-                    "browser.clock.pauseAt: the time is before the clock's current time"
+                    "context.clock.pauseAt: the time is before the clock's current time"
                 );
             }
         );
@@ -357,7 +357,7 @@ public sealed class BrowserClockTests
                 await page.EvaluateAsync("() => { setTimeout(() => { throw new Error('boom'); }, 10); }");
                 var thrown = await Assert.ThrowsAsync<TestException>(() => clock.RunForAsync(100));
                 Assert.Equal("EVALUATE_FAILED", thrown.Code);
-                Assert.Equal("browser.clock.runFor: a page timer threw: Error: boom", thrown.Message);
+                Assert.Equal("context.clock.runFor: a page timer threw: Error: boom", thrown.Message);
 
                 await page.EvaluateAsync("() => { setInterval(() => undefined, 1); }");
                 var timeout = await Assert.ThrowsAsync<EngineException>(() => clock.RunForAsync(10 * Hour));

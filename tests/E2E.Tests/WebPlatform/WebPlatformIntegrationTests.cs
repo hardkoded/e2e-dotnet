@@ -114,7 +114,7 @@ public sealed class WebPlatformIntegrationTests
             await session.DisposeAsync();
 
             var attempt = session.Report()!.Run.Results[0].Attempts[0];
-            var wait = attempt.Steps.First(step => step.Api == "browser.waitForDownload");
+            var wait = attempt.Steps.First(step => step.Api == "context.waitForDownload");
             Assert.Single(wait.Artifacts);
             Assert.Empty(attempt.Steps.First(step => step.Api == "locator.tap").Artifacts);
             var download = attempt.Artifacts.First(artifact => artifact.Kind == ArtifactKind.Download);
@@ -240,7 +240,7 @@ public sealed class WebPlatformIntegrationTests
             Scenarios["a viewport set before the first navigation opens no page"]
         );
         Assert.Equal(
-            [("browser.setViewport", StepStatus.Passed), ("locator.tap", StepStatus.Failed)],
+            [("context.setViewport", StepStatus.Passed), ("locator.tap", StepStatus.Failed)],
             steps.Select(step => (step.Api, step.Status)).ToArray()
         );
         Assert.Equal("APP_NOT_OPEN", Assert.IsType<TestException>(error).Code);
@@ -392,7 +392,7 @@ public sealed class WebPlatformIntegrationTests
         );
         Assert.Equal("ASSERTION_FAILED", error.Code);
         Assert.Matches(
-            "^browser\\.waitForURL failed\nexpected: URL \\*\\*/checkout\nobserved: URL http://127\\.0\\.0\\.1:\\d+/classes$",
+            "^context\\.waitForURL failed\nexpected: URL \\*\\*/checkout\nobserved: URL http://127\\.0\\.0\\.1:\\d+/classes$",
             error.Message
         );
     }
@@ -464,11 +464,11 @@ public sealed class WebPlatformIntegrationTests
         Assert.Null(error);
         Assert.Equal(
             [
-                ("browser.waitForResponse", "predicate", StepStatus.Passed),
-                ("browser.waitForRequest", "predicate", StepStatus.Passed),
+                ("context.waitForResponse", "predicate", StepStatus.Passed),
+                ("context.waitForRequest", "predicate", StepStatus.Passed),
             ],
             steps
-                .Where(step => step.Api is "browser.waitForResponse" or "browser.waitForRequest")
+                .Where(step => step.Api is "context.waitForResponse" or "context.waitForRequest")
                 .Select(step => (step.Api, step.Label, step.Status))
         );
     }
@@ -489,7 +489,7 @@ public sealed class WebPlatformIntegrationTests
         });
         Assert.IsType<InvalidCastException>(error);
         Assert.Contains("predicate bug", error.Message, StringComparison.Ordinal);
-        Assert.Equal("browser.waitForResponse", steps.First(step => step.Status == StepStatus.Failed).Api);
+        Assert.Equal("context.waitForResponse", steps.First(step => step.Status == StepStatus.Failed).Api);
     }
 
     // The port has no value matcher (upstream's expect(value).toBe), so the predicate's assertion throws the ASSERTION_FAILED it would.
@@ -510,7 +510,7 @@ public sealed class WebPlatformIntegrationTests
         var failure = Assert.IsType<TestException>(error);
         Assert.Equal("ASSERTION_FAILED", failure.Code);
         Assert.Contains("POST", failure.Message, StringComparison.Ordinal);
-        Assert.Equal("browser.waitForRequest", steps.First(step => step.Status == StepStatus.Failed).Api);
+        Assert.Equal("context.waitForRequest", steps.First(step => step.Status == StepStatus.Failed).Api);
     }
 
     [Fact]
