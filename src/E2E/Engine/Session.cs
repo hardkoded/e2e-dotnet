@@ -156,7 +156,8 @@ public static class EngineSessionFactory
             }
         }
 
-        if (engine?.Session?.Open is not null)
+        // A device engine has no URL to open: its navigate opens a link (upstream's `navigate`, which the device engine declares).
+        if (engine?.Session?.Open is not null || engine?.Session?.OpenLink is not null)
         {
             verbs.Add("navigate");
         }

@@ -10,12 +10,15 @@ namespace E2E.Mobile;
 /// One worker's scope on a mobile target: the surface the worker's handle drives, started by its first attempt and
 /// ended by its last. Upstream's <c>MobileWorkerScope</c> (<c>mobile/src/worker.ts</c>), which <c>startWorker</c>
 /// returns from a worker's <c>start</c>. .NET-only differences: a handle here serves one attempt at a time (the
-/// engine adapter's handle did as well), and a second handle beside the first (<c>context.create()</c>, upstream's
-/// <c>openAnother</c>) is not served yet (#3243). The surface itself outlives the attempt on a leased device, as
+/// engine adapter's handle did as well). A second handle beside the first (<c>context.create()</c>, upstream's <c>openAnother</c>) is a
+/// <see cref="MobileEngine.BuildEngine"/> <c>Sibling</c>: a scope with a <paramref name="parent"/> that starts its surface on another free
+/// device under a session named after the parent's. The surface itself outlives the attempt on a leased device, as
 /// upstream's does: ending an attempt keeps its worker booted for the next one on the slot.
 /// </summary>
-internal sealed class MobileWorkerScope(MobileRuntime runtime)
+internal sealed class MobileWorkerScope(MobileRuntime runtime, MobileWorkerScope? parent = null)
 {
+    private int _slot;
+    private string _target = "";
     private EngineInitInfo? _init;
     private MobileSurface? _surface;
     private Task? _disposal;
@@ -43,12 +46,77 @@ internal sealed class MobileWorkerScope(MobileRuntime runtime)
             );
         }
 
-        _surface = await runtime
+        _target = _init?.TargetName ?? runtime.Options.TargetName;
+        try
+        {
+            (SlotBinding Binding, string Session)? another = null;
+            if (parent is not null)
+            {
+                another = await parent.AcquireAnotherAsync(this, context.Signal).ConfigureAwait(false);
+            }
+
+            _slot = another is null ? _init?.WorkerSlot ?? 0 : runtime.NextContextSlot();
+            _surface = await StartSurfaceAsync(context, another).ConfigureAwait(false);
+        }
+        finally
+        {
+            // From here the surface's own devices keep the next open off them.
+            runtime.ReleaseReservations(_reserved);
+            _reserved.Clear();
+        }
+    }
+
+    private readonly List<string> _reserved = [];
+
+    /// <summary>
+    /// The device and session another context drives: a free device the pool may drive, under a session of its own named after this worker's
+    /// (<see cref="DevicePool.ContextSessionFor"/>). <c>UNSUPPORTED_CAPABILITY</c> when there is none: a leased pool, or every device held.
+    /// Upstream's <c>openAnother</c>.
+    /// </summary>
+    private async Task<(SlotBinding Binding, string Session)> AcquireAnotherAsync(
+        MobileWorkerScope other,
+        CancellationToken cancellationToken
+    )
+    {
+        var surface = _surface ?? throw new EngineException("ENGINE_FAILURE", "the engine has no attempt started.");
+        var env = _init?.Env ?? new Dictionary<string, string?>();
+        var owner = new SessionOwner(_target, _init?.HostId, _init?.RunId);
+        var skip = runtime.DrivenDevices();
+        skip.UnionWith(runtime.Pool.ReservedDevices(owner, env));
+        var session = runtime.Pool.ContextSessionFor(surface.SessionName);
+        var binding = await runtime
+            .Pool.AcquireAsync(
+                owner,
+                env,
+                session,
+                skip,
+                new AcquireOptions { Reserve = device => runtime.Reserve(device, skip, other._reserved) },
+                _init?.Log ?? (static _ => { }),
+                cancellationToken
+            )
+            .ConfigureAwait(false);
+        return binding is null
+            ? throw new EngineException(
+                "UNSUPPORTED_CAPABILITY",
+                $"another context needs another {runtime.Options.Platform.WireName()} device, and none the target may drive is free: boot another simulator or emulator, or list one more in the target's `device` option",
+                retryable: false
+            )
+            : (binding, session);
+    }
+
+    private async Task<MobileSurface> StartSurfaceAsync(
+        EngineAttemptContext context,
+        (SlotBinding Binding, string Session)? another
+    )
+    {
+        return await runtime
             .StartSurfaceAsync(
                 new MobileStartInfo
                 {
+                    Another = another,
+                    RunId = _init?.RunId ?? "",
                     TargetName = _init?.TargetName ?? runtime.Options.TargetName,
-                    WorkerSlot = _init?.WorkerSlot ?? 0,
+                    WorkerSlot = _slot,
                     HostId = _init?.HostId,
                     AttemptId = context.AttemptId,
                     ProjectRoot = _init?.ProjectRoot ?? Directory.GetCurrentDirectory(),
@@ -107,6 +175,19 @@ internal sealed class MobileWorkerScope(MobileRuntime runtime)
         ArgumentNullException.ThrowIfNull(context);
         _surface = null;
         _disposal = null;
-        await runtime.DisposeEngineAsync(context, context.Signal).ConfigureAwait(false);
+        if (parent is null)
+        {
+            await runtime.DisposeEngineAsync(context, context.Signal).ConfigureAwait(false);
+            return;
+        }
+
+        // A context beside a worker's disposes its own device alone: the worker's, and the runtime's others, stay.
+        if (runtime.TakeWorker(_target, _slot) is { } worker)
+        {
+            CancellationToken? reuse = context.ReuseSignal is { IsCancellationRequested: false } live ? live : null;
+            await MobileSurface
+                .DisposeWorkerAsync(runtime, (_target, _slot), worker, context.CleanupTimeout, reuse, context.Signal)
+                .ConfigureAwait(false);
+        }
     }
 }

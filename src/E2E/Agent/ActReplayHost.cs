@@ -321,12 +321,12 @@ public sealed partial class Agent
 
         public async Task NavigateAsync(string url, CancellationToken cancellationToken = default)
         {
-            await scope
-                .Target.App.OpenAsync(
-                    Routes.Resolve(scope.BaseUrl, url),
-                    budget.Operation(OperationContext.Agent, scope.ActionTimeout, cancellationToken)
-                )
-                .ConfigureAwait(false);
+            var operation = budget.Operation(OperationContext.Agent, scope.ActionTimeout, cancellationToken);
+            await (
+                scope.OpensLinks
+                    ? scope.Target.App.OpenLinkAsync(url.Trim(), operation)
+                    : scope.Target.App.OpenAsync(Routes.Resolve(scope.BaseUrl, url), operation)
+            ).ConfigureAwait(false);
             feed.ArmAfter(new RecordedAction { Kind = "navigate" });
         }
 

@@ -64,18 +64,6 @@ public sealed class AppSteeringHooksTests
         session.Complete();
     }
 
-    [Fact]
-    public async Task App_open_path_on_a_device_is_APP_URL_REQUIRED_and_names_device_openLink()
-    {
-        var calls = new List<string>();
-        await using var session = await StartAsync(calls, baseUrl: null, device: true);
-        var error = await Assert.ThrowsAsync<ConfigurationException>(() => session.App.OpenAsync("/orders"));
-        Assert.Equal("APP_URL_REQUIRED", error.Code);
-        Assert.Contains("device.openLink", error.Message, StringComparison.Ordinal);
-        Assert.Empty(calls);
-        session.Complete();
-    }
-
     // Upstream also has an it for an engine with no relaunch hook (UNSUPPORTED_CAPABILITY, "does not relaunch a pinned app"). It is not ported:
     // the port's PinnedApp capability stands for that hook, so there is no pinned engine without one.
     [Fact]

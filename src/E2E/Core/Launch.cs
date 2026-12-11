@@ -521,7 +521,6 @@ public sealed class Host : IAsyncDisposable
             BasicAuth = _app?.BasicAuth,
             BundleId = _app?.BundleId,
             AppPath = _app?.AppPath,
-            LinkBase = _app?.LinkBase,
             LaunchArguments = _app?.LaunchArguments,
             LaunchArgumentValues = LaunchArgumentRules.WithoutNulls(_app?.LaunchArgumentValues),
             Permissions = _app?.Permissions,

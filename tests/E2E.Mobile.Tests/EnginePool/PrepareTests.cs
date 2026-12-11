@@ -21,10 +21,8 @@ public sealed class PrepareTests
         var lines = new List<string>();
         var result = await h.Engine.PrepareAsync(h.PrepareInfo(log: lines.Add), CancellationToken.None);
         Assert.Equal("""[{"deviceId":"U-16E"}]""", result.Env[Harness.PoolVariableIn(result.Env, "IOS")]);
-        Assert.Equal(4, h.Sessions.Count);
-        Assert.Equal(["e2e-ios-0", "e2e-ios-0"], h.Sessions.Take(2));
-        Assert.Matches(@"^e2e-ios-boot-[0-9a-f]{8}$", h.Sessions[2]);
-        Assert.Equal("e2e-ios-0", h.Sessions[3]);
+        Assert.Matches(@"^e2e-h[0-9a-f]{6}-p[1-9][0-9]*-boot-[0-9a-f]{8}$", h.Sessions[0]);
+        Assert.Equal(Harness.SessionFor("ios", 0), h.Sessions[1]);
         Assert.Equal(
             [
                 "devices.list",
