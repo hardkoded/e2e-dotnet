@@ -84,7 +84,7 @@ public Task<bool> IsActiveAsync(CancellationToken cancellationToken = default)
 ```
 
 
-Whether this is the active window, the one `screen`, `expect`, and the agent act on. Upstream's `isActive()`.
+Whether this is the active window, the one the `desktop` fixture and the agent act on. A test's `screen` stays on the app's first window. Upstream's `isActive()`.
 
 **Parameters**
 

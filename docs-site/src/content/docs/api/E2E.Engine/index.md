@@ -17,6 +17,7 @@ Public types in the `E2E.Engine` namespace.
 | [AppEvent](/api/E2E.Engine/AppEvent/) | What the app did on its own, as the session passes it on: a log line, or where it went. |
 | [AppLogEntry](/api/E2E.Engine/AppLogEntry/) | One line of what the app did on its own, as an engine reports it to AppLog (upstream's AppLogEntry): console output, an exception nothing caught, a failed request. The harness redacts and bounds it. |
 | [AppLogEvent](/api/E2E.Engine/AppLogEvent/) | An app log entry the engine reported. |
+| [AppLogRequest](/api/E2E.Engine/AppLogRequest/) | A request that failed or got an error status: the fields of upstream's network engine event. |
 | [AppLogRoute](/api/E2E.Engine/AppLogRoute/) | Upstream's AppLogRoute (engine/session.ts): where the engine's app log goes. The engine reports from startAttempt on, before any step records; what arrives before a sink is set waits, up to a bound per kind, and each kind has its own quota so chatter never crowds out an error. |
 | [AppNavigationEvent](/api/E2E.Engine/AppNavigationEvent/) | A line saying where the app went (upstream's navigated). |
 | [BoundingBox](/api/E2E.Engine/BoundingBox/) | A viewport-relative rectangle in CSS pixels. |
@@ -44,6 +45,7 @@ Public types in the `E2E.Engine` namespace.
 | [EngineAppInfo](/api/E2E.Engine/EngineAppInfo/) | The app the harness resolved from the target's declaration, as an engine's doctor hook reads it: the origin and site policy, and what a device launches. The URL itself stays with the harness. Upstream's EngineAppInfo, with the members the port's config declares. |
 | [EngineArtifactsSpec](/api/E2E.Engine/EngineArtifactsSpec/) | Upstream's artifacts hooks of an engine: the screenshot, and video started and stopped together. |
 | [EngineAttemptContext](/api/E2E.Engine/EngineAttemptContext/) | Upstream's EngineAttemptContext (engine/index.ts): what an engine's StartAttempt is given once per attempt, with the callbacks that carry what the engine learns back to the harness. Over the engine protocol each callback is a message to the client. |
+| [EngineBasicAuth](/api/E2E.Engine/EngineBasicAuth/) | HTTP Basic credentials for the app's origin, as a target declares them on its app (upstream's EngineBasicAuth). |
 | [EngineCleanupContext](/api/E2E.Engine/EngineCleanupContext/) | Upstream's EngineCleanupContext: the signal and the cleanup budget the harness hands an engine's cleanup hooks. |
 | [EngineDisposeContext](/api/E2E.Engine/EngineDisposeContext/) | What DisposeAsync is given: the cleanup budget of one engine's dispose, and whether it may keep what it holds for a replacement worker. Upstream's EngineDisposeContext (engine/index.ts). |
 | [EngineDoctorCheck](/api/E2E.Engine/EngineDoctorCheck/) | One finding of DoctorAsync. Upstream's EngineDoctorCheck. |
@@ -104,6 +106,7 @@ Public types in the `E2E.Engine` namespace.
 | [ObservationRedaction](/api/E2E.Engine/ObservationRedaction/) | Upstream's Observation.redaction: the counts the session judges a capture's pixels by; fewer masked regions than secure nodes withholds the pixels and keeps the tree. |
 | [ObserveOptions](/api/E2E.Engine/ObserveOptions/) | What an observation takes besides the tree. Upstream's EngineObserveOptions. |
 | [OperationContext](/api/E2E.Engine/OperationContext/) | What an engine call carries about the call itself. Upstream's OperationContext. origin, runId and attemptId are members here: upstream's signal is the CancellationToken every engine call takes, and timeoutMs is Timeout (or the per-call timeout of a read, such as ObserveAsync). |
+| [PageMembers](/api/E2E.Engine/PageMembers/) | What context shares with every screen of a web target: goto, url, and evaluate, on the tab the owner names. The context's name no screen, so they go to the tab shown; a screen's name that screen's tab. Read as context.Members<PageMembers>(). Upstream's PageMembers (web/src/page-members.ts), whose pageMembers builds them. |
 | [ParsedKey](/api/E2E.Engine/ParsedKey/) | Upstream's ParsedKey (engine/contract.ts): one parsed press key: its modifiers, and either a named key or a single character. |
 | [PointerAction](/api/E2E.Engine/PointerAction/) | One action PerformAtAsync carries out at a viewport point, with no node behind it: the pointer half of the action vocabulary, for a surface that has pixels and coordinates where the tree lists nothing (a canvas, a map, a desktop shell, a game), and for a test that names a point outright (Screen.TapAtAsync, Screen.SwipeAsync from one point to another, a tap's Position). The kinds are the pointer subset of LocatorAction with the same meanings; PointerAction.DragTo ends at a second point, and PointerAction.Swipe is a scroll gesture started at the point. PointerAction.SwipeTo is the one kind with no node form: the finger's path from the point to its target, a touch swipe on a device and a pointer drag on a document platform, which is distinct from PointerAction.DragTo where a platform holds before it drags. Upstream's PointerAction. |
 | [PointerAction.DoubleTap](/api/E2E.Engine/PointerAction.DoubleTap/) |  |
@@ -138,7 +141,6 @@ Public types in the `E2E.Engine` namespace.
 | [VideoSegment](/api/E2E.Engine/VideoSegment/) | One recorded video of an attempt: a file the engine wrote into the attempt artifact directory (VideoFile), or a recording a hosted service keeps and links to (VideoLink). |
 | [ViewportIntersection](/api/E2E.Engine/ViewportIntersection/) | How much of a node's box is inside the viewport, after clipping by the viewport and by every ancestor that clips its content (a scroll container, overflow: hidden, a frame), as ViewportIntersection measures it. It says nothing about another node covering the box. Upstream's ViewportIntersection (engine/contract.ts). |
 | [WebApp](/api/E2E.Engine/WebApp/) | App on a web target. A WebEngine target always declares app.url, so BaseUrl is always set. Upstream's WebApp (web/fixtures.ts). |
-| [WebBasicAuth](/api/E2E.Engine/WebBasicAuth/) | HTTP basic authentication the browser answers a 401 challenge with. |
 | [WebConnectOptions](/api/E2E.Engine/WebConnectOptions/) | Attach to a remote Chromium over CDP instead of launching one. Supplying ReconnectEndpoint opts into a persistent context instead. |
 | [WebEngine](/api/E2E.Engine/WebEngine/) | Browser engine for the web target. It drives Chromium, Firefox, or WebKit through Playwright, reads a semantic tree (role, name, text, test id, state), and performs the same node actions the document engine does. Install browsers once with playwright.ps1 install chromium (or firefox, webkit) from this project's build output. |
 | [WebEngineOptions](/api/E2E.Engine/WebEngineOptions/) | Options of the browser engine: how it drives the app. |
@@ -147,6 +149,7 @@ Public types in the `E2E.Engine` namespace.
 | [WebMedia](/api/E2E.Engine/WebMedia/) | User preferences a page reads through @media rules and matchMedia, as Playwright's emulateMedia sets them. A feature left null keeps the browser's own value, or the one an earlier call set. |
 | [WebRequest](/api/E2E.Engine/WebRequest/) | A request the page made: what a route handler reads as Request and WaitForRequestAsync returns. |
 | [WebScreencastOptions](/api/E2E.Engine/WebScreencastOptions/) | How the engine's own screencast of the page records an attempt that records video: the frame size and the JPEG quality of the frames it encodes. Which attempts record is the config's video, not an engine option. Upstream's WebScreencastOptions. |
+| [WebScreenMembers](/api/E2E.Engine/WebScreenMembers/) | What each screen of a web target adds to PageMembers: the engine's own queries on it, Locator and FrameLocator(string). Read as screen.Members<WebScreenMembers>(). Upstream's WebScreenMembers (fixtures.ts), whose screenMembers (page-members.ts) builds them. |
 | [WebViewport](/api/E2E.Engine/WebViewport/) | A page size in CSS pixels. |
 
 ## Structs

@@ -30,9 +30,9 @@ One test a filter may leave out: what names it, never its body (upstream's `Test
 ## Constructors
 
 <a id="E2E_TestFilterCandidate__ctor_"></a>
-<a id="E2E_TestFilterCandidate__ctor_System_String_System_String_System_Collections_Generic_IReadOnlyList_System_String__System_Collections_Generic_IReadOnlyList_System_String__System_String_"></a>
+<a id="E2E_TestFilterCandidate__ctor_System_String_System_String_System_Collections_Generic_IReadOnlyList_System_String__System_Collections_Generic_IReadOnlyList_System_String__System_String_System_Collections_Generic_IReadOnlyList_System_String__"></a>
 
-### `TestFilterCandidate(string, string, IReadOnlyList<string>, IReadOnlyList<string>, string?)`
+### `TestFilterCandidate(string, string, IReadOnlyList<string>, IReadOnlyList<string>, string?, IReadOnlyList<string>?)`
 
 
 ```csharp
@@ -100,6 +100,21 @@ Project-relative POSIX path of the setup test file that saves the test's session
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
+<a id="E2E_TestFilterCandidate_SetupFiles_"></a>
+<a id="E2E_TestFilterCandidate_SetupFiles"></a>
+
+### SetupFiles
+
+
+```csharp
+public IReadOnlyList<string>? SetupFiles { get; init; }
+```
+
+
+Project-relative POSIX paths of the setup test files that save the sessions the test starts contexts from: the one of its session first, then those of its `sessions`. Null when the test uses none.
+
+**Value:** [IReadOnlyList&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1)
+
 <a id="E2E_TestFilterCandidate_Tags_"></a>
 <a id="E2E_TestFilterCandidate_Tags"></a>
 
@@ -127,20 +142,5 @@ public IReadOnlyList<string> TitlePath { get; init; }
 
 
 The describe titles, then the test title.
-
-**Value:** [IReadOnlyList&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1)
-
-<a id="E2E_TestFilterCandidate_SetupFiles_"></a>
-<a id="E2E_TestFilterCandidate_SetupFiles"></a>
-
-### SetupFiles
-
-
-```csharp
-public IReadOnlyList<string>? SetupFiles { get; init; }
-```
-
-
-Project-relative POSIX paths of the setup test files that save the sessions the test starts contexts from: the one of its session first, then those of its `sessions`. Null when the test uses none.
 
 **Value:** [IReadOnlyList&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1)

@@ -1,6 +1,6 @@
 ---
 title: "SnapshotRequest"
-description: "The options of SnapshotAsync(SnapshotRequest)."
+description: "The options of SnapshotAsync(SnapshotRequest). OffscreenItems reads the items of a long list that are out of view too, after the rest of the window, as far a..."
 editUrl: false
 prev: false
 next: false
@@ -19,7 +19,8 @@ public sealed record SnapshotRequest : IEquatable<SnapshotRequest>
 ```
 
 
-The options of [SnapshotAsync(SnapshotRequest)](/api/E2E.Desktop/IDesktopDriver/#E2E_Desktop_IDesktopDriver_SnapshotAsync_E2E_Desktop_SnapshotRequest_).
+The options of [SnapshotAsync(SnapshotRequest)](/api/E2E.Desktop/IDesktopDriver/#E2E_Desktop_IDesktopDriver_SnapshotAsync_E2E_Desktop_SnapshotRequest_). `OffscreenItems` reads the items of a long list that are out of view too, after the
+rest of the window, as far as the node budget and the deadline go; without it they are left out and counted (`Elided`).
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 
@@ -40,7 +41,8 @@ public SnapshotRequest(int Pid, string WindowId, int MaxDepth, bool Interactive,
 ```
 
 
-The options of [SnapshotAsync(SnapshotRequest)](/api/E2E.Desktop/IDesktopDriver/#E2E_Desktop_IDesktopDriver_SnapshotAsync_E2E_Desktop_SnapshotRequest_).
+The options of [SnapshotAsync(SnapshotRequest)](/api/E2E.Desktop/IDesktopDriver/#E2E_Desktop_IDesktopDriver_SnapshotAsync_E2E_Desktop_SnapshotRequest_). `OffscreenItems` reads the items of a long list that are out of view too, after the
+rest of the window, as far as the node budget and the deadline go; without it they are left out and counted (`Elided`).
 
 **Parameters**
 
@@ -90,8 +92,6 @@ public int MaxDepth { get; init; }
 ```csharp
 public bool OffscreenItems { get; init; }
 ```
-
-
 
 
 **Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)

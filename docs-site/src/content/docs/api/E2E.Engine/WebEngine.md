@@ -182,7 +182,7 @@ public IReadOnlyList<Secret> Secrets { get; }
 ```
 
 
-The secret the options hold: the [WebBasicAuth](/api/E2E.Engine/WebBasicAuth/) password when it is a [Secret](/api/E2E/Secret/). Upstream's `web()` declares it as `secrets`.
+No secret: the app's `basicAuth` password is the target's to declare and the harness's to resolve, not an engine option's.
 
 **Value:** [IReadOnlyList&lt;Secret&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1)
 

@@ -41,7 +41,7 @@ public static Task<Host> LaunchAsync(IEngine engine, LaunchOptions? options = nu
 
 
 Launches `engine`: prepares it (a first-run browser download, a device lease), initializes one worker, and returns the host that
-opens sessions on it. Each launch needs its own engine instance.
+opens sessions on it. Hosts may share one engine instance: each starts a worker of its own.
 
 **Parameters**
 

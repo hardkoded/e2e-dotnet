@@ -53,7 +53,7 @@ Public types in the `E2E.Desktop` namespace.
 | [ScreenshotRequest](/api/E2E.Desktop/ScreenshotRequest/) | The options of ScreenshotAsync(ScreenshotRequest). |
 | [ScreenshotResult](/api/E2E.Desktop/ScreenshotResult/) | What ScreenshotAsync(ScreenshotRequest) answers. |
 | [ScrollTargets](/api/E2E.Desktop/ScrollTargets/) | The first scrollable node along each axis, which the observation root's swipe in that direction scrolls. |
-| [SnapshotRequest](/api/E2E.Desktop/SnapshotRequest/) | The options of SnapshotAsync(SnapshotRequest). |
+| [SnapshotRequest](/api/E2E.Desktop/SnapshotRequest/) | The options of SnapshotAsync(SnapshotRequest). OffscreenItems reads the items of a long list that are out of view too, after the rest of the window, as far as the node budget and the deadline go; without it they are left out and counted (Elided). |
 | [SnapshotWindow](/api/E2E.Desktop/SnapshotWindow/) | The window a snapshot read, upstream's RawSnapshot.window. |
 | [WindowMatcher](/api/E2E.Desktop/WindowMatcher/) | Which window WindowAsync finds: the first whose title matches, a string exactly or a Regex. Upstream's WindowMatcher, whose title: string \| RegExp is split in two here (.NET-only); set one. |
 

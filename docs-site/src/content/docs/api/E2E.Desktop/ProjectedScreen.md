@@ -73,6 +73,21 @@ tree cut only at its depth limit is cut the same way every time.
 
 **Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
 
+<a id="E2E_Desktop_ProjectedScreen_Elided_"></a>
+<a id="E2E_Desktop_ProjectedScreen_Elided"></a>
+
+### Elided
+
+
+```csharp
+public bool Elided { get; init; }
+```
+
+
+A long list in the window lists only some of its items: the rest lie out of view, so the read still holds everything the window shows.
+
+**Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
+
 <a id="E2E_Desktop_ProjectedScreen_Root_"></a>
 <a id="E2E_Desktop_ProjectedScreen_Root"></a>
 
@@ -128,21 +143,6 @@ public IReadOnlyList<Rect>? SecureRects { get; init; }
 Rects of the secure fields, in the viewport's points, for masking. Null when a secure field has no bounds to mask.
 
 **Value:** [IReadOnlyList&lt;Rect&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1)
-
-<a id="E2E_Desktop_ProjectedScreen_Elided_"></a>
-<a id="E2E_Desktop_ProjectedScreen_Elided"></a>
-
-### Elided
-
-
-```csharp
-public bool Elided { get; init; }
-```
-
-
-A long list in the window lists only some of its items: the rest lie out of view, so the read still holds everything the window shows.
-
-**Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
 
 <a id="E2E_Desktop_ProjectedScreen_Sheet_"></a>
 <a id="E2E_Desktop_ProjectedScreen_Sheet"></a>

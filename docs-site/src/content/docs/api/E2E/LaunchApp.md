@@ -59,6 +59,21 @@ The build a device installs.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
+<a id="E2E_LaunchApp_BasicAuth_"></a>
+<a id="E2E_LaunchApp_BasicAuth"></a>
+
+### BasicAuth
+
+
+```csharp
+public EngineBasicAuth? BasicAuth { get; init; }
+```
+
+
+HTTP Basic credentials for [Url](#E2E_LaunchApp_Url)'s origin (upstream's `app.basicAuth`).
+
+**Value:** [EngineBasicAuth](/api/E2E.Engine/EngineBasicAuth/)
+
 <a id="E2E_LaunchApp_BundleId_"></a>
 <a id="E2E_LaunchApp_BundleId"></a>
 
