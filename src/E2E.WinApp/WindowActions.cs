@@ -258,6 +258,28 @@ public sealed class WindowActions : IWindowActions
     }
 
     /// <summary>
+    /// Turns the wheel, and answers false when the desktop takes no input (<c>NOT_ACTIONABLE</c>), so the caller scrolls by pattern instead.
+    /// </summary>
+    private static async Task<bool> TryWheelAsync(
+        WindowSession session,
+        long window,
+        Point at,
+        ScrollDirection direction,
+        CancellationToken cancellationToken
+    )
+    {
+        try
+        {
+            await WheelAsync(session, window, at, direction, cancellationToken).ConfigureAwait(false);
+            return true;
+        }
+        catch (EngineException cause) when (cause.Code == EngineErrorCodes.NotActionable)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
     /// Waits until <paramref name="window"/> takes input, for at most <paramref name="timeout"/>, then refuses the key. Windows gives no
     /// input to a window a dialog has disabled, though the controls in it read as enabled (upstream's <c>Guard::needs_input</c>, <c>takes_input</c>
     /// in <c>win/actions/mod.rs</c>). The window's own state is its root's <see cref="RawElement.IsEnabled"/>.
@@ -351,19 +373,19 @@ public sealed class WindowActions : IWindowActions
             // pattern scrolls.
             if (session.Options.PhysicalInput && direction is ScrollDirection.Up or ScrollDirection.Down)
             {
-                try
-                {
-                    await WheelAsync(
+                if (
+                    await TryWheelAsync(
                             session,
                             window,
                             WinAppSupport.Centre(scrollable.Raw.Bounds!.Value),
                             direction,
                             cancellationToken
                         )
-                        .ConfigureAwait(false);
+                        .ConfigureAwait(false)
+                )
+                {
                     return;
                 }
-                catch (EngineException cause) when (cause.Code == EngineErrorCodes.NotActionable) { }
             }
 
             await session
