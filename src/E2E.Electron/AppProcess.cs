@@ -19,7 +19,7 @@ namespace E2E.Electron;
 /// <param name="Env">The run's environment, of which the app gets a few variables.</param>
 /// <param name="UserDataDir">The attempt's own user-data directory.</param>
 /// <param name="Attempt">The attempt the app logs to.</param>
-/// <param name="Extra">What <c>electron.launch()</c> added for this attempt, over the target's arguments and the engine's <c>env</c>.</param>
+/// <param name="Extra">What <c>context.launch()</c> added for this attempt, over the target's arguments and the engine's <c>env</c>.</param>
 public sealed record LaunchSetup(
     string Executable,
     string ProjectRoot,
@@ -90,7 +90,7 @@ internal sealed partial class AppProcess
     private const int QuotedLineChars = 500;
 
     private const string NoInspector =
-        "the app's main process opened no inspector, so electron.evaluate and electron.waitForDownload cannot run in it and windows are known by their document titles only: a packaged app built with the EnableNodeCliInspectArguments fuse off ignores --inspect";
+        "the app's main process opened no inspector, so context.evaluate and context.waitForDownload cannot run in it and windows are known by their document titles only: a packaged app built with the EnableNodeCliInspectArguments fuse off ignores --inspect";
 
     private static readonly JsonSerializerOptions s_json = new(JsonSerializerDefaults.Web);
 
@@ -120,6 +120,9 @@ internal sealed partial class AppProcess
 
     /// <summary>.NET-only: what a test launches the app with instead of the real launch. Upstream's tests assign <c>app.launch</c> a mock.</summary>
     internal Func<LaunchSetup, OperationContext, Budget, Task>? LaunchOverride { get; set; }
+
+    /// <summary>The Electron and Chromium versions the last launch reported; null before the app first launched. Upstream's <c>versions</c> of the surface.</summary>
+    public IReadOnlyDictionary<string, string>? Versions { get; private set; }
 
     /// <summary>Whether an app is running.</summary>
     public bool Running => App is not null;
@@ -456,7 +459,7 @@ internal sealed partial class AppProcess
             {
                 throw new EngineException(
                     EngineErrorCodes.InvalidState,
-                    "the app quit while electron.evaluate ran",
+                    "the app quit while context.evaluate ran",
                     retryable: false,
                     cause
                 );
@@ -468,7 +471,7 @@ internal sealed partial class AppProcess
             }
 
             // Its message is the test's, never read for a pattern.
-            throw new TestException("EVALUATE_FAILED", $"electron.evaluate: {cause.Message}", cause);
+            throw new TestException("EVALUATE_FAILED", $"context.evaluate: {cause.Message}", cause);
         }
     }
 
@@ -964,6 +967,7 @@ internal sealed partial class AppProcess
         var versions = await Budgets.AnswerWithinAsync(ReadVersionsAsync(app, main), left()).ConfigureAwait(false);
         if (versions is not null)
         {
+            Versions = versions;
             setup.Attempt.Environment?.Invoke(versions);
         }
 
@@ -1234,7 +1238,7 @@ internal sealed partial class AppProcess
             );
         });
         // A beforeunload guard is accepted: dismissing it would keep the window open through the engine's own quit. Any
-        // other dialog goes to the handler `electron.onDialog` registered.
+        // other dialog goes to the handler `context.onDialog` registered.
         session.On("Page.javascriptDialogOpening", @event =>
         {
             var type = @event.GetProperty("type").GetString();

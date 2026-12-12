@@ -25,7 +25,7 @@ public sealed class CheckLaunchOptionsTests : IDisposable
 
     private static Dictionary<string, string> Env(string name) => new() { [name] = "1" };
 
-    /// <summary>Leaves out <c>timeout</c> in the option bag, which the result drops: <c>electron.launch()</c>'s timeout is a parameter of its own.</summary>
+    /// <summary>Leaves out <c>timeout</c> in the option bag, which the result drops: <c>context.launch()</c>'s timeout is a parameter of its own.</summary>
     [Fact]
     public void Partial_gives_a_tests_launch_its_arguments_variables_and_directory_with_nothing_by_default()
     {
@@ -59,7 +59,7 @@ public sealed class CheckLaunchOptionsTests : IDisposable
 
         RefusedWith(
             Refused(launchArguments: ["--user-data-dir=/tmp/x"]),
-            "electron.launch({ launchArguments }) must not set --user-data-dir"
+            "context.launch({ launchArguments }) must not set --user-data-dir"
         );
         RefusedWith(Refused(launchArguments: ["--inspect=9229"]), "--inspect");
         RefusedWith(Refused(env: new Dictionary<string, string> { ["A"] = null! }), "string value");

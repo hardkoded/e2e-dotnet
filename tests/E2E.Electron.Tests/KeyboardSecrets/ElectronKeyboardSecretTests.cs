@@ -17,7 +17,7 @@ public sealed class ElectronKeyboardSecretTests
         var keyboard = new ElectronKeyboard(null!);
         var error = await Assert.ThrowsAsync<ConfigurationException>(() => call(keyboard));
         Assert.Equal("POLICY_DENIED", error.Code);
-        Assert.Contains($"electron.keyboard.{method} cannot take a secret", error.Message);
+        Assert.Contains($"context.keyboard.{method} cannot take a secret", error.Message);
         Assert.DoesNotContain("hunter2-secret-value", error.Message);
     }
 

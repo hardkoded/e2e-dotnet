@@ -139,7 +139,7 @@ public sealed class ElectronKeyboard
         {
             throw new TestException(
                 "INVALID_ARGUMENT",
-                "electron.keyboard.type({ delay }) takes a number of milliseconds"
+                "context.keyboard.type({ delay }) takes a number of milliseconds"
             );
         }
 
@@ -213,10 +213,7 @@ public sealed class ElectronKeyboard
         throw SecretRefused("insertText");
 
     private static ConfigurationException SecretRefused(string method) =>
-        new(
-            "POLICY_DENIED",
-            $"electron.keyboard.{method} cannot take a secret: fill it into a field with locator.fill"
-        );
+        new("POLICY_DENIED", $"context.keyboard.{method} cannot take a secret: fill it into a field with locator.fill");
 
     private Task HoldAsync(string direction, string key, CancellationToken cancellationToken)
     {
@@ -254,7 +251,7 @@ public sealed class ElectronKeyboard
     }
 
     private static string PlainText(string? value, string method) =>
-        value ?? throw new TestException("INVALID_ARGUMENT", $"electron.keyboard.{method} takes a string");
+        value ?? throw new TestException("INVALID_ARGUMENT", $"context.keyboard.{method} takes a string");
 }
 
 /// <summary>Pointer input to the active window, in viewport CSS pixels. Upstream's <c>ElectronMouse</c>.</summary>
@@ -312,14 +309,14 @@ public sealed class ElectronMouse
             ? button
             : throw new TestException(
                 "INVALID_ARGUMENT",
-                "electron.mouse takes { button: 'left' | 'right' | 'middle' }"
+                "context.mouse takes { button: 'left' | 'right' | 'middle' }"
             );
 
     private static void Numbers(string call, params double[] values)
     {
         if (values.Any(value => !double.IsFinite(value)))
         {
-            throw new TestException("INVALID_ARGUMENT", $"electron.mouse.{call} takes two numbers");
+            throw new TestException("INVALID_ARGUMENT", $"context.mouse.{call} takes two numbers");
         }
     }
 }
@@ -465,7 +462,7 @@ public sealed class Electron
             {
                 throw new ConfigurationException(
                     "POLICY_DENIED",
-                    "electron.evaluate cannot take a secret as its argument: resolve the value in the test and pass a string, or keep it out of the main process"
+                    "context.evaluate cannot take a secret as its argument: resolve the value in the test and pass a string, or keep it out of the main process"
                 );
             }
 
@@ -542,7 +539,7 @@ public sealed class Electron
         {
             throw new TestException(
                 "INVALID_ARGUMENT",
-                "electron.waitForDownload() takes the function that starts the download"
+                "context.waitForDownload() takes the function that starts the download"
             );
         }
 
@@ -564,7 +561,7 @@ public sealed class Electron
         {
             throw new TestException(
                 "INVALID_ARGUMENT",
-                "electron.onDialog() takes 'accept', 'dismiss', or a function that answers the dialog"
+                "context.onDialog() takes 'accept', 'dismiss', or a function that answers the dialog"
             );
         }
 
@@ -606,7 +603,11 @@ public sealed class Electron
         bool verifies = false
     )
     {
-        var name = $"electron.{api}";
+        // What only the deprecated alias keeps stays `electron.<method>`; the members flat on the context are `context.<method>`; a window's own are `window.<method>`.
+        var name =
+            api.StartsWith("window.", StringComparison.Ordinal) ? api
+            : api is "waitForWindow" or "window" ? $"electron.{api}"
+            : $"context.{api}";
         Time.CheckStepTimeout(timeout, name);
         var context = _context();
         async Task<T> Run()

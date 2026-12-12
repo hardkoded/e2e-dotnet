@@ -100,8 +100,19 @@ public class Context
 /// </summary>
 public sealed class ContextInit
 {
-    internal ContextInit(string name, string target, App app, Screen screen, Func<Agent> agent, EngineMembers? members)
+    internal ContextInit(
+        string name,
+        string target,
+        App app,
+        Screen screen,
+        Func<Agent> agent,
+        EngineMembers? members,
+        LocatorEngine? engine = null,
+        Func<WindowScreen, string, EngineMembers?>? screenMembers = null
+    )
     {
+        Engine = engine;
+        ScreenMembers = screenMembers;
         Name = name;
         Target = target;
         App = app;
@@ -125,6 +136,11 @@ public sealed class ContextInit
     internal Func<Agent> AgentSource { get; }
 
     internal EngineMembers? Members { get; }
+
+    /// <summary>The engine of a context with screens, for a <see cref="WindowContext"/>; null for a context with one screen.</summary>
+    internal LocatorEngine? Engine { get; }
+
+    internal Func<WindowScreen, string, EngineMembers?>? ScreenMembers { get; }
 }
 
 /// <summary>Picks screens by what a user sees of them. Upstream's <c>ScreenMatcher</c>.</summary>
@@ -188,6 +204,22 @@ public class WindowContext : Context
     private readonly Func<WindowScreen, string, EngineMembers?>? _screenMembers;
     private readonly WindowScreen _first;
     private readonly Dictionary<string, WindowScreen> _held = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Makes the window context an engine's <see cref="EngineMembersSpec.ContextFactory"/> builds, over what the harness made for the attempt. .NET-only,
+    /// as <see cref="Context(ContextInit)"/> is.
+    /// </summary>
+    protected WindowContext(ContextInit init)
+        : this(
+            (init ?? throw new ArgumentNullException(nameof(init))).Name,
+            init.Target,
+            init.App,
+            (WindowScreen)init.Screen,
+            init.Engine ?? throw new ArgumentException("a window context needs the engine's screens", nameof(init)),
+            init.AgentSource,
+            init.Members,
+            init.ScreenMembers
+        ) { }
 
     internal WindowContext(
         string name,

@@ -131,6 +131,9 @@ internal sealed partial class DesktopSurface
 
     public string Platform { get; }
 
+    /// <summary>The version of the package the native driver came from; <c>unknown</c> before the driver is loaded. Upstream's <c>driverVersion</c>.</summary>
+    internal string DriverVersion => _driverVersion;
+
     /// <summary>One attempt's bookkeeping.</summary>
     private sealed class Attempt(string artifactsDir, Action<Observation>? screen)
     {

@@ -8,7 +8,7 @@ using E2E.Engine;
 
 namespace E2E.Electron.Tests.IntegrationLaunch;
 
-/// <summary>Upstream's <c>describe('electron.evaluate')</c> of <c>tests/integration/launch.test.ts</c>.</summary>
+/// <summary>Upstream's <c>describe('context.evaluate')</c> of <c>tests/integration/launch.test.ts</c>.</summary>
 [Trait("TestCategory", "RealModel")]
 [Trait("TestCategory", "Electron")]
 public sealed class ElectronEvaluateTests : IAsyncDisposable
@@ -66,7 +66,7 @@ public sealed class ElectronEvaluateTests : IAsyncDisposable
             app.EvaluateAsync("() => { throw new Error('mine'); }", null)
         );
         Assert.Equal("EVALUATE_FAILED", thrown.Code);
-        Assert.Equal("electron.evaluate: Error: mine", thrown.Message);
+        Assert.Equal("context.evaluate: Error: mine", thrown.Message);
     }
 
     private static async Task<E2EException> RefusedAsync(AppProcess app, object? argument) =>

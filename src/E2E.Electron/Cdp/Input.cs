@@ -41,8 +41,8 @@ public interface IInputTarget
 }
 
 /// <summary>
-/// Trusted input over <c>Input.*</c>: a keyboard and a mouse for one page, sharing what <c>electron.keyboard.down</c> and
-/// <c>electron.mouse.down</c> hold across the app's windows while keeping a gesture's own chords and presses on its page. Port of
+/// Trusted input over <c>Input.*</c>: a keyboard and a mouse for one page, sharing what <c>context.keyboard.down</c> and
+/// <c>context.mouse.down</c> hold across the app's windows while keeping a gesture's own chords and presses on its page. Port of
 /// upstream's <c>cdp/input.ts</c>; this holder carries its free functions (<c>hasKey</c>).
 /// </summary>
 public static class Input
@@ -139,7 +139,7 @@ public static class Input
             : null;
 }
 
-/// <summary>Keys and mouse buttons <c>electron.keyboard.down</c> and <c>electron.mouse.down</c> hold across an app's windows. Upstream's <c>HeldInput</c>.</summary>
+/// <summary>Keys and mouse buttons <c>context.keyboard.down</c> and <c>context.mouse.down</c> hold across an app's windows. Upstream's <c>HeldInput</c>.</summary>
 public sealed class HeldInput
 {
     private int _writes;

@@ -116,6 +116,9 @@ The app that starts e2e (your terminal, your IDE, or your CI agent) needs two pe
 
 ### The `Desktop` fixture
 
+A desktop target's `Context` is a `DesktopContext` (`E2E.Desktop`, upstream's `DesktopContext`): `context.CloseAppAsync()` and `context.Keyboard` are flat on it, each a `context.<method>` step, and the window calls (`WindowsAsync`, `WindowAsync`, `WaitForWindowAsync`) stay on the deprecated `Desktop` alias, where `ScreensAsync` and `WaitForScreenAsync` replace them. `context.Metadata` is `DesktopMetadata(DriverVersion)`, the version of the package the native driver came from, and `context.Platform` is the platform that `Desktop.Platform` reports. `Desktop` is the deprecated alias of the same members.
+
+
 `Desktop` is what a test asks of the desktop itself, not of a control on screen.
 
 ```csharp
