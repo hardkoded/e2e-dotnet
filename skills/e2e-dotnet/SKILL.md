@@ -132,6 +132,9 @@ Cypress, Detox, Maestro, or TesterArmy suite to e2e one slice at a time.
   artifact, saved as `downloads/NNN.ext` with only common extensions kept.
   `Electron.WaitForDownloadAsync` does the same: `Path` and `AbsolutePath` are
   the app's own file, and the report keeps its own copy.
+  A browser provider that serves `Downloads` gets each file back through
+  `ReadAsync(lease, file, context, ct)`; the `BrowserDownloadContext` carries
+  `RunId`, `TargetName`, `Env`, and the download's `SuggestedFilename`.
 - **Test shape:** one behavior per test, arrange, act, assert with every check
   last. Bad: add, check, mark done, check. Good: two tests, the second adding
   its todo in its arrange block.
