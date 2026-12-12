@@ -92,6 +92,87 @@ public class Context
 
     /// <summary>The name of a test's own context, which no context <c>context.create()</c> makes may take. Upstream's <c>DEFAULT_CONTEXT</c>.</summary>
     internal const string DefaultName = "default";
+
+    /// <summary>What owns this context's agent and its end (upstream's <c>ContextOwner</c>); null where nothing does, so <see cref="CreateAsync"/> refuses.</summary>
+    internal ContextOwner? Owner { get; set; }
+
+    /// <summary>
+    /// Makes another context of the test's target, on a fresh handle of its engine: its steps are in the test's record under its name, its video is among the
+    /// test's artifacts, and it closes with the test or through its own <see cref="CloseAsync"/>. Called on a made context, it makes a sibling of the test's own.
+    /// With <see cref="ContextOptions.Session"/> it starts from a saved session the test lists (<see cref="E2ESessionsAttribute"/>). Rejects with
+    /// <c>UNSUPPORTED_CAPABILITY</c> where nothing would own the context, such as an engine that hosts one context. Upstream's <c>context.create()</c>.
+    /// </summary>
+    /// <param name="options">The context's <see cref="ContextOptions.Name"/>, and the saved <see cref="ContextOptions.Session"/> it starts from.</param>
+    public Task<Context> CreateAsync(ContextOptions options) =>
+        Owner is { } owner
+            ? owner.Contexts.CreateAsync(options)
+            : Task.FromException<Context>(
+                new ConfigurationException(
+                    "UNSUPPORTED_CAPABILITY",
+                    "context.create() makes a context of a test that `e2e run` runs, which closes it with the test: nothing here would own one"
+                )
+            );
+
+    /// <summary>
+    /// Closes a context <see cref="CreateAsync"/> made, and cancels the calls still running on it. Idempotent. The test's own context closes with the test,
+    /// and throws here. Upstream's <c>context.close()</c>.
+    /// </summary>
+    public Task CloseAsync() =>
+        Owner?.Close is { } close
+            ? close()
+            : Task.FromException(
+                new TestException(
+                    "INVALID_ARGUMENT",
+                    "context.close() closes a context that context.create() made: the test's own context closes with the test"
+                )
+            );
+}
+
+/// <summary>What <see cref="Context.CreateAsync"/> takes. Upstream's <c>ContextOptions</c> (<c>types.ts</c>).</summary>
+public sealed record ContextOptions
+{
+    /// <summary>
+    /// The context's name, 1 through 64 ASCII letters, numbers, <c>_</c>, <c>-</c>, or <c>.</c>: its steps are told under it in the report, and its video,
+    /// screenshots, and recordings are named after it. Case does not tell two names apart. <c>default</c>, <c>video</c>, and <c>launch-&lt;n&gt;</c> are the
+    /// test's own.
+    /// </summary>
+    public string? Name { get; init; }
+
+    /// <summary>The name of a saved session the context starts from: one a setup test saves, and the test lists in its sessions.</summary>
+    public string? Session { get; init; }
+}
+
+/// <summary>What owns the <see cref="Context"/> of an attempt: the contexts <see cref="Context.CreateAsync"/> makes beside it, and for a made context its end. Upstream's <c>ContextOwner</c> (<c>run/fixtures.ts</c>).</summary>
+internal sealed class ContextOwner
+{
+    /// <summary>The test's own context: <paramref name="contexts"/> makes its siblings, and it closes with the test.</summary>
+    public ContextOwner(IContextMaker contexts) => Contexts = contexts;
+
+    /// <summary>A context <see cref="Context.CreateAsync"/> made, with the name and the key its files are named after, and what closes it.</summary>
+    public ContextOwner(IContextMaker contexts, string name, string key, Func<Task> close)
+        : this(contexts)
+    {
+        Name = name;
+        Key = key;
+        Close = close;
+    }
+
+    public IContextMaker Contexts { get; }
+
+    /// <summary>The made context's name; null for the test's own.</summary>
+    public string? Name { get; }
+
+    /// <summary>What a made context's files are named after; null for the test's own.</summary>
+    public string? Key { get; }
+
+    /// <summary>Closes a made context; null for the test's own, which closes with the test.</summary>
+    public Func<Task>? Close { get; }
+}
+
+/// <summary>What makes the contexts of one test beside its own, for <see cref="Context.CreateAsync"/>. Upstream's <c>ContextMaker</c> (<c>run/context.ts</c>).</summary>
+internal interface IContextMaker
+{
+    Task<Context> CreateAsync(ContextOptions options);
 }
 
 /// <summary>

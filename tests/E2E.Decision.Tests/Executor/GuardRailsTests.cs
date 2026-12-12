@@ -17,7 +17,7 @@ public sealed class GuardRailsTests
     public async Task Blocks_three_actions_with_no_page_change()
     {
         var (model, _) = ScriptedDecision(Script(_ => "tap"));
-        var fixture = Context(new ContextOptions { Tree = Buttons });
+        var fixture = Context(new FixtureOptions { Tree = Buttons });
 
         var verdict = await RunAsync(model, fixture);
 
@@ -29,7 +29,7 @@ public sealed class GuardRailsTests
     public async Task Blocks_three_failed_actions_while_a_timer_ticks()
     {
         var (model, _) = ScriptedDecision(Script(_ => "tap"));
-        var fixture = Context(new ContextOptions { Tree = Buttons });
+        var fixture = Context(new FixtureOptions { Tree = Buttons });
         fixture.Actions.Fail = (verb, _) =>
             verb == "tap" ? new AgentException("APP_UNREACHABLE", "not hittable") : null;
         var seconds = 20;
@@ -58,7 +58,7 @@ public sealed class GuardRailsTests
     public async Task Counts_a_scroll_that_brings_other_nodes_into_view_as_progress()
     {
         var (model, _) = ScriptedDecision(Script(call => call < 4 ? "scroll_down" : "done"));
-        var fixture = Context(new ContextOptions { Tree = Buttons });
+        var fixture = Context(new FixtureOptions { Tree = Buttons });
         var capture = 0;
         fixture.ObserveWith = _ =>
         {
@@ -91,7 +91,7 @@ public sealed class GuardRailsTests
     {
         var (model, _) = ScriptedDecision(Script(_ => "scroll_down"));
         var fixture = Context(
-            new ContextOptions
+            new FixtureOptions
             {
                 Tree =
                 [
@@ -118,7 +118,7 @@ public sealed class GuardRailsTests
     {
         var operation = InTurn(["tap", "tap", "tap", "tap"], "done");
         var (model, _) = ScriptedDecision(Script(_ => operation()));
-        var fixture = Context(new ContextOptions { Tree = Buttons });
+        var fixture = Context(new FixtureOptions { Tree = Buttons });
         var n = 0;
         IReadOnlyList<ExecutorNode> first =
         [
@@ -155,7 +155,7 @@ public sealed class GuardRailsTests
     {
         // Calls alternate operation and target: two taps take four calls before done.
         var (model, _) = ScriptedDecision(Script(call => call < 4 ? "tap" : "done"));
-        var fixture = Context(new ContextOptions { Tree = Buttons });
+        var fixture = Context(new FixtureOptions { Tree = Buttons });
         fixture.Actions.Fail = (verb, nth) =>
             verb == "tap" && nth == 0 ? new AgentException("POLICY_DENIED", "denied") : null;
 
@@ -173,7 +173,7 @@ public sealed class GuardRailsTests
         var (model, _) = ScriptedDecision(
             (id, keys, _) => Pick(id == "operation" ? "tap" : keys.FirstOrDefault() ?? "")
         );
-        var fixture = Context(new ContextOptions { Tree = Buttons });
+        var fixture = Context(new FixtureOptions { Tree = Buttons });
         fixture.Actions.Fail = (verb, nth) => verb == "tap" && nth == 0 ? new AgentException(code, "stop") : null;
 
         var error = await Assert.ThrowsAsync<AgentException>(() => RunAsync(model, fixture));
@@ -187,7 +187,7 @@ public sealed class GuardRailsTests
         var (model, requests) = ScriptedDecision(
             (id, keys, _) => Pick(id == "operation" ? "tap" : keys.FirstOrDefault() ?? "")
         );
-        var fixture = Context(new ContextOptions { Tree = Buttons, MaxModelCalls = 1 });
+        var fixture = Context(new FixtureOptions { Tree = Buttons, MaxModelCalls = 1 });
 
         var verdict = await RunAsync(model, fixture);
 
@@ -200,7 +200,7 @@ public sealed class GuardRailsTests
     public async Task Records_failed_calls_too()
     {
         var (model, _) = ScriptedDecision((_, _, _) => Pick("tap"), throws: new InvalidOperationException("boom"));
-        var fixture = Context(new ContextOptions { Tree = Buttons });
+        var fixture = Context(new FixtureOptions { Tree = Buttons });
 
         var error = await Assert.ThrowsAsync<AgentException>(() => RunAsync(model, fixture));
 

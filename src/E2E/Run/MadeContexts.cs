@@ -1,0 +1,424 @@
+// Copyright 2026 TesterArmy.
+// Modified by Dario Kondratiuk.
+// SPDX-License-Identifier: Apache-2.0
+
+using System.Globalization;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using E2E.Engine;
+using E2E.Internal;
+
+namespace E2E;
+
+/// <summary>
+/// What the attempt a test runs in gives the contexts the test makes. Upstream's <c>ContextHosting</c> (<c>run/made-contexts.ts</c>). Its <c>restore</c> is the
+/// attempt's <see cref="AttemptSessions"/>: the worker loads the saved session when the context's handle opens. Its <c>cache</c> (the replay cache of a
+/// context's agent steps) and <c>notice</c> are not ported yet.
+/// </summary>
+/// <param name="Guests">What the attempt offers the sessions opened in it: the seat a made context takes.</param>
+/// <param name="Sessions">The saved sessions the test listed, in its <c>[E2ESession]</c> and <c>[E2ESessions]</c> attributes: the ones a context may start from.</param>
+/// <param name="Worker">The test's engine worker: each context opens its handle there, beside the test's.</param>
+/// <param name="Env">The environment the worker was started with.</param>
+internal sealed record ContextHosting(
+    IAttemptGuests Guests,
+    IReadOnlyList<string> Sessions,
+    EngineSessions Worker,
+    IReadOnlyDictionary<string, string?>? Env
+);
+
+/// <summary>
+/// The contexts a test makes beside its own with <see cref="Context.CreateAsync"/>: each a second host of the test's target, with one session on a handle the
+/// test's own engine worker opens beside the test's. It joins the attempt the way a <c>launch()</c> session does (<see cref="AttemptGuestSessions"/>): its
+/// steps are in the test's record under its name, its video and screenshots among the test's artifacts, and it closes with the test. Unlike one, it is built
+/// from the attempt's own options, so its agent is the test's. Upstream's <c>MadeContexts</c> (<c>run/made-contexts.ts</c>).
+/// </summary>
+internal sealed class MadeContexts : IContextMaker
+{
+    /// <summary>1 through 64 characters of the filename alphabet, and never only dots: the name is a video's file name.</summary>
+    private static readonly Regex ContextNamePattern = new(
+        @"^(?!\.+\z)[A-Za-z0-9_.-]{1,64}\z",
+        RegexOptions.CultureInvariant,
+        TimeSpan.FromSeconds(1)
+    );
+
+    /// <summary>
+    /// The names a context may not take, each with why: a context's files are named after it beside the test's own and its <c>launch()</c> sessions', on a
+    /// disk that may not tell case apart. A later part of a video needs none: it is <c>&lt;key&gt;~part&lt;n&gt;</c>, and <c>~</c> is in no name.
+    /// </summary>
+    private static readonly (Regex Pattern, string Why)[] TakenNames =
+    [
+        (
+            new Regex(
+                "^" + Regex.Escape(Context.DefaultName) + @"\z",
+                RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
+                TimeSpan.FromSeconds(1)
+            ),
+            "that is the test's own"
+        ),
+        (
+            new Regex(
+                @"^launch-\d+\z",
+                RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
+                TimeSpan.FromSeconds(1)
+            ),
+            "a session opened with launch() is called that in the report"
+        ),
+        (
+            new Regex(@"^video\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1)),
+            "the test's own video is called that"
+        ),
+    ];
+
+    private readonly E2ESessionOptions _environment;
+    private readonly ContextHosting _hosting;
+    private readonly Lock _gate = new();
+
+    /// <summary>The names of the contexts open or opening, in lower case: two that differ only in case would share files.</summary>
+    private readonly HashSet<string> _names = [];
+
+    /// <summary>How many contexts the attempt made under each name, in lower case.</summary>
+    private readonly Dictionary<string, int> _made = [];
+
+    /// <summary><paramref name="environment"/> is the one the test's own session is built from, without its owner, which holds this.</summary>
+    public MadeContexts(E2ESessionOptions environment, ContextHosting hosting)
+    {
+        _environment = environment;
+        _hosting = hosting;
+    }
+
+    public Task<Context> CreateAsync(ContextOptions options)
+    {
+        string name;
+        try
+        {
+            name = CheckOptions(options);
+        }
+        catch (Exception cause) when (cause is E2EException)
+        {
+            return Task.FromException<Context>(cause);
+        }
+
+        // Taken before anything is awaited, so a second create() of the same name is refused however long this one takes.
+        lock (_gate)
+        {
+            _names.Add(name.ToLowerInvariant());
+        }
+
+        // The seat is reserved before anything is awaited too, so what opens is this test's however long it takes.
+        // One seat for the host and its session: the context is both, and its close ends both.
+        var made = Take(name);
+        var guest = SessionGuests.OwnedGuestOf(_hosting.Guests, made);
+        return guest.Opening(OpenGuardedAsync(made, guest, options.Session));
+    }
+
+    private async Task<Context> OpenGuardedAsync(MadeGuest made, IOwnedGuest guest, string? session)
+    {
+        try
+        {
+            return await OpenAsync(made, guest, session).ConfigureAwait(false);
+        }
+        catch (Exception cause)
+        {
+            lock (_gate)
+            {
+                _names.Remove(made.Name.ToLowerInvariant());
+            }
+
+            // Nothing was recorded under the key of a context never seated, so the next of its name takes that key: a retry keeps its recordings' keys from run to run.
+            if (!guest.Attached)
+            {
+                GiveBack(made.Name);
+            }
+
+            guest.Failed(cause);
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// The context about to be made under <paramref name="name"/>, with its key: the name, and from the second context of that name on, its count too. The
+    /// agent's recordings, the unnamed screenshots, and the video are all named after the key, so a name taken again after its context closed starts apart from
+    /// the first in each. <c>~</c> is in no name, so no key is another's.
+    /// </summary>
+    private MadeGuest Take(string name)
+    {
+        lock (_gate)
+        {
+            var lower = name.ToLowerInvariant();
+            var count = (_made.TryGetValue(lower, out var earlier) ? earlier : 0) + 1;
+            _made[lower] = count;
+            return new MadeGuest(name, count == 1 ? name : $"{name}~{count.ToString(CultureInfo.InvariantCulture)}");
+        }
+    }
+
+    /// <summary>Uncounts the context <see cref="Take"/> counted last under <paramref name="name"/>. Only one of a name opens at a time, so it is the caller's.</summary>
+    private void GiveBack(string name)
+    {
+        lock (_gate)
+        {
+            var lower = name.ToLowerInvariant();
+            if (_made.TryGetValue(lower, out var count))
+            {
+                _made[lower] = count - 1;
+            }
+        }
+    }
+
+    private string CheckOptions(ContextOptions? options)
+    {
+        if (options is null)
+        {
+            throw new TestException(
+                "INVALID_ARGUMENT",
+                "context.create() takes { name }, and { session } to start from a saved session"
+            );
+        }
+
+        var name = options.Name;
+        if (name is null || !SafeMatch(ContextNamePattern, name))
+        {
+            throw new TestException(
+                "INVALID_ARGUMENT",
+                $"context.create() needs a name of 1 through 64 ASCII letters, numbers, \"_\", \"-\", or \".\", got {JsonSerializer.Serialize(name)}: it names the context's steps, video, and recordings"
+            );
+        }
+
+        foreach (var (pattern, why) in TakenNames)
+        {
+            if (SafeMatch(pattern, name))
+            {
+                throw new TestException(
+                    "INVALID_ARGUMENT",
+                    $"context.create() cannot name a context \"{name}\": {why}"
+                );
+            }
+        }
+
+        lock (_gate)
+        {
+            if (_names.Contains(name.ToLowerInvariant()))
+            {
+                throw new TestException(
+                    "INVALID_ARGUMENT",
+                    $"context.create() already made a context named \"{name}\" in this test, and it is still open (case does not tell two names apart): give this one another name, or close that one first"
+                );
+            }
+        }
+
+        if (options.Session is { } session)
+        {
+            if (session.Length == 0)
+            {
+                throw new TestException(
+                    "INVALID_ARGUMENT",
+                    "context.create() session must be the name of a session a setup test saves"
+                );
+            }
+
+            if (!_hosting.Sessions.Contains(session))
+            {
+                throw new ConfigurationException(
+                    "INVALID_CONFIG",
+                    TextRules.WithHint(
+                        $"context.create({{ name: \"{name}\", session: \"{session}\" }}) starts from a session the test does not list, so the setup test that saves it may not have run",
+                        $"add [E2ESessions(\"{session}\")] to the test"
+                    )
+                );
+            }
+        }
+
+        return name;
+    }
+
+    private static bool SafeMatch(Regex pattern, string text)
+    {
+        try
+        {
+            return pattern.IsMatch(text);
+        }
+        catch (RegexMatchTimeoutException)
+        {
+            return false;
+        }
+    }
+
+    private async Task<Context> OpenAsync(MadeGuest made, IOwnedGuest guest, string? session)
+    {
+        // The app's processes run for the test's own target already; this host only drives the app, so it has no command to start.
+        var (opened, _) = await HostLifecycle
+            .OpenWithOutputAsync(null, "e2e-context-", output => OpenSessionAsync(made, output, session, guest))
+            .ConfigureAwait(false);
+        return opened;
+    }
+
+    /// <summary>Opens the context's one session on a handle of its own, and hands both to the attempt. Closes them itself when it fails.</summary>
+    private async Task<Context> OpenSessionAsync(MadeGuest made, HostOutput output, string? session, IOwnedGuest guest)
+    {
+        var (name, key) = (made.Name, made.Key);
+        var environment = _environment;
+        var targetName = string.IsNullOrWhiteSpace(environment.TargetName)
+            ? environment.EnginePlatform
+            : environment.TargetName;
+        StandaloneHost? host = null;
+        StandaloneAttempt? attempt = null;
+        Task? closing = null;
+        Task Close()
+        {
+            return closing ??= CloseOnceAsync();
+
+            async Task CloseOnceAsync()
+            {
+                try
+                {
+                    var opened = attempt;
+                    var errors = host is null
+                        ? await CloseOutputAsync(output).ConfigureAwait(false)
+                        : await HostLifecycle
+                            .CloseHostAsync(
+                                async () =>
+                                    opened is null
+                                        ? []
+                                        : await HostLifecycle
+                                            .CloseGuestSessionAsync(opened, guest)
+                                            .ConfigureAwait(false),
+                                host,
+                                output
+                            )
+                            .ConfigureAwait(false);
+                    HostLifecycle.ThrowClosingErrors(errors, $"closing context \"{name}\"", $"context \"{name}\": ");
+                }
+                finally
+                {
+                    lock (_gate)
+                    {
+                        _names.Remove(name.ToLowerInvariant());
+                    }
+                }
+            }
+        }
+
+        try
+        {
+            host = await Standalone
+                .OpenWorkerAsync(
+                    new StandaloneHostOptions
+                    {
+                        Engine = environment.Engine,
+                        EngineHandle = environment.EngineHandle,
+                        BorrowsWorker = _hosting.Worker,
+                        TargetName = targetName,
+                        ProjectRoot = environment.ProjectRoot ?? Directory.GetCurrentDirectory(),
+                        Env = _hosting.Env,
+                        CleanupTimeout = environment.CleanupTimeout,
+                        LaunchTimeout = environment.LaunchTimeout,
+                        Headed = environment.Headed,
+                        CancellationToken = guest.Signal,
+                    }
+                )
+                .ConfigureAwait(false);
+            attempt = await host.OpenAttemptAsync(
+                    SessionOptions(made, output, session, guest, () => Close()),
+                    guest.Signal,
+                    hosted: true
+                )
+                .ConfigureAwait(false);
+            var opened = attempt;
+            if (!guest.Attach(new GuestSession(environment.ProjectRoot ?? "", opened, Close)))
+            {
+                throw new EngineException(
+                    EngineErrorCodes.Cancelled,
+                    $"the test that made context \"{name}\" ended before it was open"
+                )
+                {
+                    Mapped = true,
+                };
+            }
+
+            return opened.Session.Context.Context!;
+        }
+        catch
+        {
+            try
+            {
+                await Close().ConfigureAwait(false);
+            }
+#pragma warning disable CA1031 // The opening's own failure is the one the caller meets, not the close after it.
+            catch (Exception closeFailure)
+#pragma warning restore CA1031
+            {
+                // Read, so it never faults unobserved; the guest's own cleanup reports it.
+                _ = closeFailure.Message;
+            }
+
+            throw;
+        }
+    }
+
+    private static async Task<List<Exception>> CloseOutputAsync(HostOutput output)
+    {
+        await output.RemoveAsync().ConfigureAwait(false);
+        return [];
+    }
+
+    private E2ESessionOptions SessionOptions(
+        MadeGuest made,
+        HostOutput output,
+        string? session,
+        IOwnedGuest guest,
+        Func<Task> close
+    )
+    {
+        var (name, key) = (made.Name, made.Key);
+        return _environment with
+        {
+            // Only what the test's record lists goes to the artifact store: the copies the attempt takes of the context's video and screenshots.
+            ResultsDirectory = output.Dir,
+            ArtifactStore = null,
+            ArtifactSegments = _ => ["context", key],
+            // A context starts from a saved session or from nothing: the test's own restore and staging are its own.
+            Sessions = _environment.Sessions is { } own ? own with { Restore = session, Staging = null } : null,
+            State = null,
+            Shared = null,
+            OffersGuests = false,
+            PublishesAttempt = false,
+            LaunchesSerialGroup = false,
+            EmitRunEvents = false,
+            OnProgress = null,
+            OnEvent = null,
+            OnNotice = null,
+            HostId = null,
+            RerunDir = null,
+            Trace = new ResolvedRecording(RecordingMode.Off, RecordingSource.Default),
+            Video = new ResolvedRecording(RecordingMode.Off, RecordingSource.Default),
+            // The replay cache of a context's agent steps is keyed by the context's key, which the port does not do yet.
+            Cache = null,
+            CacheEnabled = false,
+            CacheMode = CacheMode.Off,
+            // No session deadline of its own: the test's ends it, through the seat's signal.
+            TestTimeout = Timeout.InfiniteTimeSpan,
+            Mirror = guest.Mirror,
+            OnScreenshot = guest.Screenshot,
+            VideoRecording = guest.RecordsVideo ? new VideoRecording(Keep.Always, VideoPolicy.BestEffort) : null,
+            CancelsOnClose = new CancelsOnClose(
+                () => new EngineException(EngineErrorCodes.Cancelled, $"context \"{name}\" is closed"),
+                call => new EngineException(
+                    EngineErrorCodes.Cancelled,
+                    $"context \"{name}\" closed while {call} was running"
+                )
+            ),
+            ContextOwner = new ContextOwner(this, name, key, close),
+        };
+    }
+
+    // What the attempt a test runs in takes charge of: closing the context's session and cutting what it left running. Upstream's GuestSession.
+    private sealed class GuestSession(string root, StandaloneAttempt attempt, Func<Task> close) : IGuestSession
+    {
+        public string Root { get; } = root;
+
+        public bool Busy() => attempt.Session.Recorder.Busy;
+
+        public Exception? AbandonRunning() => attempt.Session.Recorder.AbandonRunning();
+
+        public Task CloseAsync() => close();
+    }
+}

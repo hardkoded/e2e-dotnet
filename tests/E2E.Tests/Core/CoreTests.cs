@@ -666,6 +666,10 @@ public sealed class CoreTests : IAsyncLifetime
         public CancellationToken Signal { get; } = signal;
 
         public TTaken? Take(TOpened opened) => take(opened);
+
+        public void Release() { }
+
+        public void Wait(Task opening) { }
     }
 
     private sealed class SeatsOnlyForTheFirstHost : IAttemptGuests
@@ -686,7 +690,7 @@ public sealed class CoreTests : IAsyncLifetime
                 ? new GuestSeat<IGuestHost, bool>(new CancellationTokenSource().Token, _ => true)
                 : _gaveUpHost;
 
-        public IGuestSeat<IGuestSession, IGuestSteps> Session() => _gaveUpSession;
+        public IGuestSeat<IGuestSession, IGuestSteps> Session(MadeGuest? made = null) => _gaveUpSession;
 
         public IGuestSteps Visit(string root) => throw new NotSupportedException();
 

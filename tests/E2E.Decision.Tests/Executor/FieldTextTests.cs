@@ -16,7 +16,7 @@ public sealed class FieldTextTests
     {
         var scripted = ScriptedDecision(Script(call => call == 0 ? "type" : "done"));
         var text = ScriptedText("Buy milk");
-        var fixture = Context(new ContextOptions { Tree = Field, Model = text });
+        var fixture = Context(new FixtureOptions { Tree = Field, Model = text });
 
         var verdict = await RunAsync(scripted.Model, fixture);
 
@@ -33,7 +33,7 @@ public sealed class FieldTextTests
         var scripted = ScriptedDecision(Script(call => call == 0 ? "type" : "done"));
         var text = ScriptedText("irrelevant");
         var fixture = Context(
-            new ContextOptions
+            new FixtureOptions
             {
                 Tree = Field,
                 Model = text,
@@ -64,7 +64,7 @@ public sealed class FieldTextTests
         var operation = InTurn(["type", "tap"], "done");
         var scripted = ScriptedDecision(Script(_ => operation()));
         var text = ScriptedText((string?)null);
-        var fixture = Context(new ContextOptions { Tree = Field, Model = text });
+        var fixture = Context(new FixtureOptions { Tree = Field, Model = text });
 
         var verdict = await RunAsync(scripted.Model, fixture);
 
@@ -88,7 +88,7 @@ public sealed class FieldTextTests
                 );
             }
         );
-        var fixture = Context(new ContextOptions { Tree = Field });
+        var fixture = Context(new FixtureOptions { Tree = Field });
 
         await RunAsync(scripted.Model, fixture);
 
@@ -101,7 +101,7 @@ public sealed class FieldTextTests
         var scripted = ScriptedDecision(Script(_ => "type"));
         var text = ScriptedText("Buy milk");
         var fixture = Context(
-            new ContextOptions
+            new FixtureOptions
             {
                 Tree = Field,
                 Model = text,

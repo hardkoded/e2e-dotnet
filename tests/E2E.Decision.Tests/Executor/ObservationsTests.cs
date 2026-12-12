@@ -14,7 +14,7 @@ public sealed class ObservationsTests
     public async Task Acts_on_a_truncated_observation()
     {
         var (model, _) = ScriptedDecision((id, keys, call) => Pick(id, keys, call == 0 ? "tap" : "done"));
-        var fixture = Context(new ContextOptions { Tree = Buttons, Observation = o => o with { Truncated = true } });
+        var fixture = Context(new FixtureOptions { Tree = Buttons, Observation = o => o with { Truncated = true } });
         var verdict = await Run(model, fixture);
         Assert.Equal(StepVerdictStatus.Passed, verdict.Status);
     }
@@ -24,13 +24,13 @@ public sealed class ObservationsTests
     {
         var (model, _) = ScriptedDecision((_, _, _) => new ScriptedAnswer("holds"));
         var act = Context(
-            new ContextOptions { Tree = Buttons, Observation = o => o with { TreeUnavailable = true, Tree = null } }
+            new FixtureOptions { Tree = Buttons, Observation = o => o with { TreeUnavailable = true, Tree = null } }
         );
         var blocked = await Run(model, act);
         Assert.Equal(StepVerdictStatus.Blocked, blocked.Status);
         Assert.Equal("AUTOMATION_UNSUPPORTED", blocked.ErrorCode);
         var assert = Context(
-            new ContextOptions
+            new FixtureOptions
             {
                 Kind = ExecutorStepKind.Assert,
                 Tree = Buttons,
@@ -47,7 +47,7 @@ public sealed class ObservationsTests
     {
         var (model, _) = ScriptedDecision((_, _, _) => new ScriptedAnswer("holds"));
         var fixture = Context(
-            new ContextOptions
+            new FixtureOptions
             {
                 Kind = ExecutorStepKind.Assert,
                 Tree = Buttons,

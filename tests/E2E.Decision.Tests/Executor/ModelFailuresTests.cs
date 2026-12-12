@@ -23,7 +23,7 @@ public sealed class ModelFailuresTests
                     Bare: true
                 )
         );
-        var fixture = Context(new ContextOptions { Tree = Buttons });
+        var fixture = Context(new FixtureOptions { Tree = Buttons });
         var verdict = await Run(model, fixture, minProbability: 0.9);
         Assert.Equal(StepVerdictStatus.Passed, verdict.Status);
         Assert.Equal(1, fixture.Actions.Count("tap"));
@@ -35,7 +35,7 @@ public sealed class ModelFailuresTests
         var (model, _) = ScriptedDecision(
             (id, keys, _) => new ScriptedAnswer(id == "operation" ? "tap" : keys[0], Bare: true)
         );
-        var fixture = Context(new ContextOptions { Tree = Buttons });
+        var fixture = Context(new FixtureOptions { Tree = Buttons });
         var verdict = await Run(model, fixture, minConfidence: 0.5);
         Assert.Equal(StepVerdictStatus.Blocked, verdict.Status);
         Assert.Equal("AUTOMATION_UNSUPPORTED", verdict.ErrorCode);
@@ -60,7 +60,7 @@ public sealed class ModelFailuresTests
                         )
                     )
         );
-        var fixture = Context(new ContextOptions { Tree = Buttons });
+        var fixture = Context(new FixtureOptions { Tree = Buttons });
         var error = await Assert.ThrowsAsync<AgentException>(() => Run(model, fixture));
         Assert.Equal("MODEL_OUTPUT_INVALID", error.Code);
     }
@@ -68,7 +68,7 @@ public sealed class ModelFailuresTests
     [Fact]
     public async Task Names_a_refusal_the_SDK_rejects_as_a_wrong_type_answer()
     {
-        var fixture = Context(new ContextOptions { Tree = Buttons });
+        var fixture = Context(new FixtureOptions { Tree = Buttons });
         var error = await Assert.ThrowsAsync<AgentException>(() => Run(new RefusingModel(), fixture));
         Assert.Equal("MODEL_OUTPUT_INVALID", error.Code);
         Assert.Equal("The decision model refused to answer \"operation\".", error.Message);
@@ -81,7 +81,7 @@ public sealed class ModelFailuresTests
             (_, _, _) => new ScriptedAnswer("tap"),
             throws: new Exception("upstream detail")
         );
-        var fixture = Context(new ContextOptions { Tree = Buttons });
+        var fixture = Context(new FixtureOptions { Tree = Buttons });
         var first = await Assert.ThrowsAsync<AgentException>(() => Run(model, fixture));
         Assert.Equal("MODEL_PROVIDER_FAILED", first.Code);
         var second = await Assert.ThrowsAsync<AgentException>(() => Run(model, fixture));
@@ -96,7 +96,7 @@ public sealed class ModelFailuresTests
         );
         var (model, _) = ScriptedDecision((_, _, _) => new ScriptedAnswer("tap"), throws: missing);
         var error = await Assert.ThrowsAsync<AgentException>(() =>
-            Run(model, Context(new ContextOptions { Tree = Buttons }))
+            Run(model, Context(new FixtureOptions { Tree = Buttons }))
         );
         Assert.Equal("MODEL_UNAVAILABLE", error.Code);
         Assert.Equal("Set TYPESAFE_AI_API_KEY to the decision model API key.", error.Message);
@@ -105,7 +105,7 @@ public sealed class ModelFailuresTests
             throws: new LoadApiKeyException("no key")
         );
         var other = await Assert.ThrowsAsync<AgentException>(() =>
-            Run(unnamed, Context(new ContextOptions { Tree = Buttons }))
+            Run(unnamed, Context(new FixtureOptions { Tree = Buttons }))
         );
         Assert.Equal("MODEL_UNAVAILABLE", other.Code);
         Assert.Equal("Set the decision model API key.", other.Message);
@@ -117,7 +117,7 @@ public sealed class ModelFailuresTests
         var failure = new InvalidArgumentException("questions", "bad");
         var (model, _) = ScriptedDecision((_, _, _) => new ScriptedAnswer("tap"), throws: failure);
         var thrown = await Assert.ThrowsAsync<InvalidArgumentException>(() =>
-            Run(model, Context(new ContextOptions { Tree = Buttons }))
+            Run(model, Context(new FixtureOptions { Tree = Buttons }))
         );
         Assert.Same(failure, thrown);
     }
@@ -128,7 +128,7 @@ public sealed class ModelFailuresTests
         using var controller = new CancellationTokenSource();
         await controller.CancelAsync();
         var (model, _) = ScriptedDecision((_, _, _) => new ScriptedAnswer("tap"));
-        var fixture = Context(new ContextOptions { Tree = Buttons, Signal = controller.Token });
+        var fixture = Context(new FixtureOptions { Tree = Buttons, Signal = controller.Token });
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Run(model, fixture));
     }
 }

@@ -72,7 +72,7 @@ public sealed class OpenAIDecisionsApiTests
                         }),
                 ]
         );
-        var fixture = Context(new ContextOptions { Tree = Buttons });
+        var fixture = Context(new FixtureOptions { Tree = Buttons });
 
         var verdict = await global::E2E
             .Decision.Executor.DecisionExecutor(
@@ -165,7 +165,7 @@ public sealed class OpenAIDecisionsApiTests
                         ),
                 ]
         );
-        var fixture = Context(new ContextOptions { Tree = Buttons });
+        var fixture = Context(new FixtureOptions { Tree = Buttons });
 
         var verdict = await global::E2E
             .Decision.Executor.DecisionExecutor(new DecisionExecutorOptions { Model = model, MinConfidence = 0.5 })
@@ -192,7 +192,7 @@ public sealed class OpenAIDecisionsApiTests
                         ),
                 ]
         );
-        var fixture = Context(new ContextOptions { Tree = Buttons });
+        var fixture = Context(new FixtureOptions { Tree = Buttons });
 
         var error = await Assert.ThrowsAsync<AgentException>(() =>
             global::E2E
