@@ -446,7 +446,7 @@ internal static class PageLib
             Task<string?> install;
             lock (kept)
             {
-                if (!kept.TryGetValue(context, out install!))
+                if (!kept.TryGetValue(context, out install!) || install.IsFaulted)
                 {
                     install = InstallLibraryAsync(driver, context);
                     kept[context] = install;
@@ -472,7 +472,18 @@ internal static class PageLib
                 }
             }
 
-            var handle = await install.WaitAsync(cancellationToken).ConfigureAwait(false);
+            string? handle;
+            try
+            {
+                handle = await install.WaitAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception) when (install.IsFaulted)
+            {
+                // A failed install is never kept for the next call to reuse.
+                Forget(kept, context, install);
+                throw;
+            }
+
             if (handle is null)
             {
                 Forget(kept, context, install);
