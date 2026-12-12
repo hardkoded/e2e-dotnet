@@ -45,10 +45,10 @@ public bool? Attach { get; init; }
 
 On macOS only. A session or a test run takes it. `App.OpenAsync()` attaches to the copy of the app you already run, with your documents and signed-in accounts, instead of launching a fresh one.
 
-- The copy stays as it is. It is not brought forward, and no launch argument or environment variable reaches it.
+- The copy is not brought forward, and no launch argument or environment variable reaches it.
 - Closing the session leaves the copy running. `CloseAppAsync()` refuses to quit it, and no later run's cleanup ends it.
 - When no copy runs, `App.OpenAsync()` launches one as without `Attach`, and the session quits that copy when it closes.
-- A copy with no window open opens with no window, on the app's [status items](#status-items) alone. This holds for a copy that opens none, such as a menu bar app.
+- A copy with no window open, such as Finder, gets the reopen event that a click on its Dock icon sends, when it is the only copy of its app that runs. The app stays in the background, and the session opens on the window it shows. Otherwise, or for a copy that opens no window, such as a menu bar app, the session opens with no window, on the app's [status items](#status-items) alone.
 - When several copies run, it attaches to the one in front, and fails with `INVALID_STATE` when none is.
 - For an `appPath` target, only a copy started from that bundle counts. For a `bundleId` target, any copy with that bundle id counts.
 - A copy another e2e run or session launched never counts: that run quits it at its end.
@@ -80,7 +80,7 @@ The app is the target's `app`. See [the app under test](/reference/config/).
 | `INVALID_CONFIG` | At config load: an `app.url`; neither `app.bundleId` nor `app.appPath`; an `app.appPath` that does not end in `.app`; or `app.permissions`. |
 | `UNSUPPORTED_CAPABILITY` | The run includes this target on any OS but macOS. It fails before any test starts. |
 | `ENGINE_FAILURE` | When the engine starts: the app that starts e2e has no Accessibility permission, the native driver could not be loaded, or the `appPath` bundle is not one the engine can launch (a bundle id that is not `bundleId`, or an executable that is missing or lost its execute permission). |
-| `ENGINE_FAILURE` | `App.OpenAsync()`: no app has the target's `bundleId` or is at its `appPath`, the app quit right after it launched, it listed no window within 10 s (for an app with no Dock icon: no window and no status item), the screen is locked, or its window cannot be read through accessibility. |
+| `ENGINE_FAILURE` | `App.OpenAsync()`: no app has the target's `bundleId` or is at its `appPath`, macOS refused a second copy of an app that always runs, such as Finder (the message says to attach to the running copy), the app quit right after it launched, it listed no window within 10 s (for an app with no Dock icon: no window and no status item), the screen is locked, or its window cannot be read through accessibility. |
 
 #### Environment
 

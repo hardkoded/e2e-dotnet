@@ -457,7 +457,7 @@ public sealed partial class AgentActPixelVerbsTests
             Result(run, 2),
             StringComparison.Ordinal
         );
-        Assert.Contains("Pressed Enter on the focused field.", Result(run, 3), StringComparison.Ordinal);
+        Assert.Contains("Pressed Enter.", Result(run, 3), StringComparison.Ordinal);
     }
 
     [Fact]

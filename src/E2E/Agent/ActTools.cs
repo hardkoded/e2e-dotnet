@@ -270,7 +270,7 @@ internal sealed partial class ActTools(
             case "tap_at" or "hover_at" or "drag_at" or "swipe_at" or "type_at" or "press_at" or "select_at":
                 return await PointToolAsync(call.Name, arguments, actions, budget, token).ConfigureAwait(false);
             case "press" when !HasTarget(arguments):
-                return await PressAsync(arguments, null, "the focused field", actions, token).ConfigureAwait(false);
+                return await PressAsync(arguments, null, "", actions, token).ConfigureAwait(false);
             case "type" when !HasTarget(arguments) && Keyboard:
                 // Keyboard input to whatever holds focus: how a field the tree does not list gets its text after a tap_at gave it focus.
                 var typed = Args.String(arguments, "value") ?? "";
@@ -412,13 +412,17 @@ internal sealed partial class ActTools(
         }
 
         var key = Args.String(arguments, "key") ?? "Enter";
-        var label = NodeLabel("press", arguments, where);
+        // A key with no target goes to whatever has focus, which may be a window with no field, or no window at all: it names only what
+        // it pressed. Upstream's `pressed`.
+        var label = target is null
+            ? new ActionLabel("Pressed " + key + ".", "press " + key, !MovesFocusOnly(key))
+            : NodeLabel("press", arguments, where);
         if (times > 1)
         {
+            var named = target is null ? "" : " on " + where;
             label = label with
             {
-                Done =
-                    "Pressed " + key + " " + times.ToString(CultureInfo.InvariantCulture) + " times on " + where + ".",
+                Done = "Pressed " + key + " " + times.ToString(CultureInfo.InvariantCulture) + " times" + named + ".",
             };
         }
 

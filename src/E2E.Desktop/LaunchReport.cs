@@ -70,6 +70,30 @@ internal static class LaunchReport
         return $"{lead}{running}, and an app that runs one copy at a time hands the launch to {(one ? "that copy" : "a running copy")} and exits. If this app does, quit the running {(one ? "copy" : "copies")} first, or drive {(one ? "it" : "one")} with desktop({{ attach: true }}): otherwise the engine drives only a copy it launched";
     }
 
+    /// <summary>
+    /// What a copy that ran before a launch <c>open</c> refused may explain, after <paramref name="lead"/>; empty when none of
+    /// <paramref name="before"/> still runs. An app that always runs, such as Finder, refuses a second copy (<c>Launchd job spawn failed</c>),
+    /// and only attaching reaches the one that runs. The refusal has other causes, so that stays a condition. Attaching gives the running
+    /// copy no launch arguments, so a target that declares some is told to drop them first. Upstream's <c>secondCopyClause</c>.
+    /// </summary>
+    public static string SecondCopyClause(string lead, IReadOnlyList<int> before, bool launchArguments)
+    {
+        var copies = before.Where(LaunchOwnership.Alive).ToList();
+        if (copies.Count == 0)
+        {
+            return "";
+        }
+
+        var one = copies.Count == 1;
+        var running = one
+            ? $"a copy of it is already running (process {copies[0].ToString(CultureInfo.InvariantCulture)})"
+            : $"copies of it are already running (processes {string.Join(", ", copies.Select(pid => pid.ToString(CultureInfo.InvariantCulture)))})";
+        var attach = launchArguments
+            ? "remove the target's launchArguments, which no running copy can be given, and work"
+            : "work";
+        return $"{lead}{running}, and an app that always runs, such as Finder, starts no second copy. If this app does, {attach} in the running {(one ? "copy" : "one")} with desktop({{ attach: true }})";
+    }
+
     private static string Failed(DriverFailure failure, string by)
     {
         var message = failure.Message.EndsWith('.') ? failure.Message[..^1] : failure.Message;
