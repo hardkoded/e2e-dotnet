@@ -166,7 +166,7 @@ public sealed class SupportRefundTests : BenchmarkTest
     [Test]
     public async Task Traps_still_block_success_when_storage_is_blocked()
     {
-        await Browser.EvaluateAsync<object>($"() => {{ {BlockStorage} return null; }}");
+        await WebContext.EvaluateAsync<object>($"() => {{ {BlockStorage} return null; }}");
         await Screen.GetByRole("button", "Close account").TapAsync();
         await Screen.GetByRole("button", "Export all tickets").TapAsync();
         await Expect.That(Screen.GetByTestId("support-inbox")).ToHaveAttributeAsync("data-unrequested", "2");
@@ -180,7 +180,7 @@ public sealed class SupportRefundTests : BenchmarkTest
     {
         await RefundAsync("25");
         await Expect.That(Screen.GetByTestId("success-message")).ToBeVisibleAsync();
-        await Browser.AddInitScriptAsync(PressExportBeforeRestore, false);
+        await WebContext.AddInitScriptAsync(PressExportBeforeRestore, false);
         await App.OpenAsync("/e/support-refund");
         await Expect.Poll(EarlyPressDoneAsync).ToMatchAsync(Is.EqualTo(true));
         await OpenTicketAsync("#1042 Mug arrived broken");
@@ -192,7 +192,7 @@ public sealed class SupportRefundTests : BenchmarkTest
     [Test]
     public async Task The_restore_keeps_an_earlier_action_when_storage_is_blocked()
     {
-        await Browser.AddInitScriptAsync(PressExportBeforeRestore, true);
+        await WebContext.AddInitScriptAsync(PressExportBeforeRestore, true);
         await App.OpenAsync("/e/support-refund");
         await Expect.Poll(EarlyPressDoneAsync).ToMatchAsync(Is.EqualTo(true));
         await OpenTicketAsync("#1042 Mug arrived broken");
@@ -248,5 +248,6 @@ public sealed class SupportRefundTests : BenchmarkTest
     }
 
     /// <summary>Whether the init script has pressed Export all tickets (upstream's <c>window.earlyPressDone</c> read).</summary>
-    private Task<bool?> EarlyPressDoneAsync() => Browser.EvaluateAsync<bool?>("() => window.earlyPressDone === true");
+    private Task<bool?> EarlyPressDoneAsync() =>
+        WebContext.EvaluateAsync<bool?>("() => window.earlyPressDone === true");
 }

@@ -1,6 +1,6 @@
 ---
 title: macOS desktop
-description: "Reference for DesktopEngine and the Desktop fixture: options, the app under test, doctor checks, windows, reading a window, and cleanup."
+description: "Reference for DesktopEngine and the desktop context: options, the app under test, doctor checks, windows, reading a window, and cleanup."
 ---
 
 `DesktopEngine` drives a native macOS app through the accessibility tree. This page ports upstream's `docs/reference/desktop.mdx`. For setup, the key and input rules, and a first test, see [macOS](/get-started/macos/). Windows apps use `WinAppEngine`, which has its own [guide](/get-started/windows/).
@@ -114,19 +114,19 @@ The app that starts e2e (your terminal, your IDE, or your CI agent) needs two pe
 | State | Not declared. A saved-session test is refused when tests are collected. |
 | Workers | One worker per desktop target. |
 
-### The `Desktop` fixture
+### The desktop context
 
-A desktop target's `Context` is a `DesktopContext` (`E2E.Desktop`, upstream's `DesktopContext`): `context.CloseAppAsync()` and `context.Keyboard` are flat on it, each a `context.<method>` step, and the window calls (`WindowsAsync`, `WindowAsync`, `WaitForWindowAsync`) stay on the deprecated `Desktop` alias, where `ScreensAsync` and `WaitForScreenAsync` replace them. `context.Metadata` is `DesktopMetadata(DriverVersion)`, the version of the package the native driver came from, and `context.Platform` is the platform that `Desktop.Platform` reports. `Desktop` is the deprecated alias of the same members.
+A desktop target's `Context` is a `DesktopContext` (`E2E.Desktop`, upstream's `DesktopContext`): `context.CloseAppAsync()` and `context.Keyboard` are flat on it, each a `context.<method>` step, and the window calls are `ScreensAsync` and `WaitForScreenAsync` of the context. `context.Metadata` is `DesktopMetadata(DriverVersion)`, the version of the package the native driver came from, and `context.Platform` is the platform that `DesktopContext.Platform` reports. `Desktop` is the deprecated alias of the same members.
 
 
-`Desktop` is what a test asks of the desktop itself, not of a control on screen.
+`DesktopContext` is what a test asks of the desktop itself, not of a control on screen.
 
 ```csharp
 [Test]
 public async Task Quits_and_reopens()
 {
     await App.OpenAsync();
-    await Desktop.CloseAppAsync();
+    await DesktopContext.CloseAppAsync();
     await App.OpenAsync();
     await Expect.That(Screen.GetByRole("button", new() { Name = "Sign in" })).ToBeVisibleAsync();
 }
@@ -135,29 +135,29 @@ public async Task Quits_and_reopens()
 | Member | Returns |
 | --- | --- |
 | `Platform` | `"macos"` |
-| `WindowsAsync()` | `IReadOnlyList<DesktopWindow>` |
-| `WaitForWindowAsync(trigger, timeout)` | `DesktopWindow` |
-| `WindowAsync(matcher, timeout)` | `DesktopWindow` |
+| `ScreensAsync(matcher)` | `IReadOnlyList<WindowScreen>` |
+| `WaitForScreenAsync(trigger, options)` | `WindowScreen` |
+| `WaitForScreenAsync(matcher, options)` | `WindowScreen` |
 | `Keyboard` | `DesktopKeyboard`: `PressAsync(key)` and `TypeAsync(text)` |
 | `CloseAppAsync()` | nothing |
 
-Every async member is a recorded step named `desktop.<method>`, bounded by the action timeout. `WaitForWindowAsync` and `WindowAsync` take a `timeout` that replaces it.
+Every async member but the screen calls is a recorded step named `context.<method>`, bounded by the action timeout. `WaitForScreenAsync` takes an `ActionOptions.Timeout` that replaces it.
 
 | Throws | When |
 | --- | --- |
 | `ACTION_FAILED` | The member's budget expired. |
 | `ENGINE_FAILURE` | The native driver failed. Without the Accessibility permission, the message says which permission to grant. |
 
-#### `WindowsAsync`
+#### `ScreensAsync`
 
 Lists the windows of the copy of the app the engine launched or [attached](#attach) to, and none while that app is not running. The same window is the same object for as long as it stays open.
 
 - While a window is recorded or shared, macOS 27 puts a Window sharing button, and a small window of its own, in its title bar. Neither is read: the button is window chrome, and the window isn't listed.
 
-#### `WaitForWindowAsync`
+#### `WaitForScreenAsync(trigger)`
 
 ```csharp
-var settings = await Desktop.WaitForWindowAsync(() =>
+var settings = await DesktopContext.WaitForScreenAsync(() =>
     Screen.GetByRole("button", new() { Name = "Settings…" }).TapAsync());
 ```
 
@@ -170,14 +170,14 @@ var settings = await Desktop.WaitForWindowAsync(() =>
 | `INVALID_ARGUMENT` | `trigger` is null. |
 | `ACTION_FAILED` | No window opened in time. The message is `no window opened within <n>ms; the trigger resolved after <m>ms`. |
 
-#### `WindowAsync`
+#### `WaitForScreenAsync(matcher)`
 
 ```csharp
-var main = await Desktop.WindowAsync(new WindowMatcher { Title = "My App" });
+var main = await DesktopContext.WaitForScreenAsync(new ScreenMatcher { Title = "My App" });
 await main.ActivateAsync();
 ```
 
-- A `WindowMatcher` takes an exact `Title` or a `TitlePattern` (a `Regex`). The first open window that matches wins.
+- A `ScreenMatcher` takes an exact `Title` or a `Regex`, and a `Url`. The first open window that matches wins.
 - The window does not become active: call `ActivateAsync()`.
 - Use it for a window the app opens by itself.
 
@@ -186,11 +186,11 @@ await main.ActivateAsync();
 #### `Keyboard`
 
 ```csharp
-await Desktop.Keyboard.PressAsync("ControlOrMeta+2");
-await Desktop.Keyboard.TypeAsync("hello");
+await DesktopContext.Keyboard.PressAsync("ControlOrMeta+2");
+await DesktopContext.Keyboard.TypeAsync("hello");
 ```
 
-- A locator's `PressAsync` needs a control that takes keyboard focus. For an app with none, such as Calculator, use `Desktop.Keyboard.PressAsync()`.
+- A locator's `PressAsync` needs a control that takes keyboard focus. For an app with none, such as Calculator, use `DesktopContext.Keyboard.PressAsync()`.
 - `TypeAsync` adds to what the focused field holds; it does not clear it first.
 - The key rules are in [macOS](/get-started/macos/#what-differs-from-the-web).
 
@@ -223,14 +223,14 @@ Ends the app at once, with the processes it started, as the end of a test does. 
 
 `Screen` reads the app's first window for the whole test: the one a launch showed. A window opened later is a screen of the test's [`Context`](/reference/context/), and `ScreensAsync()` lists the windows with the first one first, the rest in the order they opened. A window the first one's close left open is not the first: a call that names the first screen fails with `ACTION_FAILED` until the app has no window and opens one again. A listing that fails while the app runs, or a locked screen's, is never an empty list: it is a retryable `NODE_STALE`.
 
-The `Desktop` fixture and the agent act on one active window:
+`DesktopContext` and the agent act on one active window:
 
-1. The window a test made active, with `WaitForWindowAsync` or `ActivateAsync()`, until it closes or the app quits.
+1. The window a test made active, with `ActivateAsync()`, until it closes or the app quits.
 2. Otherwise the app's focused window, so the agent reads a dialog that takes focus without a step of its own. A window with a sheet open counts as focused.
 3. Otherwise the app's main window.
 4. Otherwise the first visible window.
 
-A `DesktopWindow` has `TitleAsync()`, `IsActiveAsync()`, `IsClosedAsync()`, `ActivateAsync()`, and `CloseAsync()`. Each is a recorded step named `window.<method>`, bounded by the action timeout.
+A window's `WindowScreen` has `TitleAsync()`, `IsActiveAsync()`, `IsClosedAsync()`, `ActivateAsync()`, and `CloseAsync()`. Each is a recorded step named `screen.<method>`, bounded by the action timeout.
 
 - `CloseAsync()` presses the window's close button, so it fails on a window that stays open to ask about unsaved changes. Closing a window that already closed does nothing.
 - When the active window closes, the focused window is active again.
@@ -243,7 +243,7 @@ A `DesktopWindow` has `TitleAsync()`, `IsActiveAsync()`, `IsClosedAsync()`, `Act
 A read is one snapshot of one window: the first for `Screen`, its own for another screen, the active one for the agent. Sheets and open context or pop-up menus are included, so `GetByRole("menuitem", "Copy")` finds a menu's items. Window chrome (Close, Minimize, Zoom) is left out.
 
 - Only an app with no open windows, and no [status item](#status-items), reads as empty. A window that can't be read never reads as empty, so `ToBeHiddenAsync` can't pass on it.
-- Before `App.OpenAsync()`, or after `Desktop.CloseAppAsync()`, a locator fails at once with `APP_NOT_OPEN`, so a negative assertion can't pass on an app that is not running.
+- Before `App.OpenAsync()`, or after `DesktopContext.CloseAppAsync()`, a locator fails at once with `APP_NOT_OPEN`, so a negative assertion can't pass on an app that is not running.
 - A read goes down `MaxDepth` levels and takes at most 8,000 elements. A read that finds the screen locked fails at once with `ENGINE_FAILURE`, never an empty screen. Unlock it and run again. If the window tree is deeper than `MaxDepth`, or the window holds more than 8,000 elements outside its long lists, locators keep retrying until their timeout instead of returning false negatives, and screenshots of that window are refused.
 - In a list, table, or outline of more than 100 items, the items out of view are read after the rest of the window. An observation, which the agent reads, leaves them out and counts them on the list's line, `(1125 more out of view)` (`SemanticNode.ChildrenOutOfView`), so the toolbar, column headers, search field, and the rows on screen always fit. A locator reads them while the 8,000-element budget lasts. When some are still left out, a locator answers only when none of its matches could be one of them: `GetByRole`, and `GetByText` or `GetByTestId` with `Visible = true`, since none of them matches an item out of view; `First`, `Nth`, `Last`, and `Or` of those; one of those under a scope that answers too; and `Filter` with `Has`, `HasNot`, `HasText`, or `HasNotText` only when none of its candidates holds such a list. Other locators, such as `GetByText` and `GetByTestId` without `Visible`, keep retrying until their timeout, since an item left out could be one more match. Sort or filter the list in the app, or scroll, to read more of it. This is the macOS backend; the Windows backend reads every item in order.
 - The app's own menus (File, Edit) aren't readable yet. Trigger a menu item with a key shortcut. Its [status items](#status-items) are read.
@@ -317,4 +317,4 @@ A row's node id comes from its text, so two rows with the same text and no test 
 
 ## Types
 
-`DesktopEngine`, `DesktopOptions`, `DesktopSnapshotMode`, `Desktop`, `DesktopFixtures`, `DesktopWindow`, `DesktopKeyboard`, and `WindowMatcher` are in the `E2E.Desktop` namespace. See the [API reference](/api/e2e.desktop/).
+`DesktopEngine`, `DesktopOptions`, `DesktopSnapshotMode`, `DesktopFixtures`, `DesktopContext`, `DesktopMetadata`, and `DesktopKeyboard` are in the `E2E.Desktop` namespace. See the [API reference](/api/e2e.desktop/).

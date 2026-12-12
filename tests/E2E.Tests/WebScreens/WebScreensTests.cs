@@ -717,25 +717,6 @@ public sealed class WebScreensTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Activate_shows_a_tab_to_the_calls_that_name_none_and_close_hands_the_screen_back()
-    {
-        await WithHandleAsync(async opened =>
-        {
-            var popup = await opened.OpenPopupAsync();
-            await opened.FocusAsync(popup.Id);
-            Assert.Equal(_url + "/popup", await opened.Browser.UrlAsync());
-            Assert.Equal([false, true], opened.Browser.Tabs().Select(tab => tab.IsActive));
-            await opened.FocusAsync(FirstScreen);
-            Assert.Equal(_url + "/opener", await opened.Browser.UrlAsync());
-            await opened.FocusAsync(popup.Id);
-            await opened.CloseAsync(popup.Id);
-            Assert.Equal(_url + "/opener", await opened.Browser.UrlAsync());
-            var left = Assert.Single(await opened.ListAsync());
-            Assert.Equal(("Opener", true, true), (left.Title, left.Active, left.First));
-        });
-    }
-
-    [Fact]
     public async Task Each_screen_has_url_goto_evaluate_and_locator_on_its_own_tab_in_the_background()
     {
         await WithHandleAsync(async opened =>

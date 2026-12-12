@@ -41,7 +41,7 @@ The app is already installed, so the target has a bundle id and no `appPath`. Ru
 
 ## Set the scene, then ask
 
-`Device` plays the system. `SetPermissionAsync` resets the permission so the prompt shows again, and `SetLocationAsync` puts the device in Paris. `MobileAppTest` has already opened the app, and a permission change ends a running app, so both go before `App.OpenAsync()`, which starts it again. Each test sets its own permission and position first, and leaves the device where it ended; `Device.ClearLocationAsync()` turns it off. A latitude outside -90 to 90, a longitude outside -180 to 180, or a coordinate that is not a finite number fails with `INVALID_ARGUMENT` before any device command.
+`Device` plays the system. `SetPermissionAsync` resets the permission so the prompt shows again, and `SetLocationAsync` puts the device in Paris. `MobileAppTest` has already opened the app, and a permission change ends a running app, so both go before `App.OpenAsync()`, which starts it again. Each test sets its own permission and position first, and leaves the device where it ended; `MobileContext.ClearLocationAsync()` turns it off. A latitude outside -90 to 90, a longitude outside -180 to 180, or a coordinate that is not a finite number fails with `INVALID_ARGUMENT` before any device command.
 
 ```csharp
 using System.Text.RegularExpressions;
@@ -58,8 +58,8 @@ public sealed class LocationTests : MobileAppTest
     [Test]
     public async Task Allowing_shows_the_city_the_device_is_in()
     {
-        await Device.SetPermissionAsync(DevicePermission.Location, PermissionState.Reset);
-        await Device.SetLocationAsync(Paris);
+        await MobileContext.SetPermissionAsync(DevicePermission.Location, PermissionState.Reset);
+        await MobileContext.SetLocationAsync(Paris);
         await App.OpenAsync();
 
         await Screen.GetByTestId("find-me").TapAsync();
@@ -81,19 +81,19 @@ A granted permission needs no prompt. Set another place and the app follows with
 [Test]
 public async Task Moving_updates_the_city_without_another_tap()
 {
-    await Device.SetPermissionAsync(DevicePermission.Location, PermissionState.Grant);
-    await Device.SetLocationAsync(Paris);
+    await MobileContext.SetPermissionAsync(DevicePermission.Location, PermissionState.Grant);
+    await MobileContext.SetLocationAsync(Paris);
     await App.OpenAsync();
     await Screen.GetByTestId("find-me").TapAsync();
     await Expect.That(Screen.GetByTestId("city")).ToHaveTextAsync("Paris", timeout: TimeSpan.FromSeconds(15));
 
-    await Device.SetLocationAsync(Berlin);
+    await MobileContext.SetLocationAsync(Berlin);
 
     await Expect.That(Screen.GetByTestId("city")).ToHaveTextAsync("Berlin", timeout: TimeSpan.FromSeconds(15));
 }
 ```
 
-`Device.ClearLocationAsync()` turns simulated location off. On Android that is location services off, until the next `SetLocationAsync`.
+`MobileContext.ClearLocationAsync()` turns simulated location off. On Android that is location services off, until the next `SetLocationAsync`.
 
 ## Go offline (Android)
 
@@ -104,18 +104,18 @@ An iOS simulator shares the Mac's network, so `SetAirplaneModeAsync(true)` is `U
 public async Task Offline_the_city_lookup_fails_with_an_error()
 {
     Assume.That(Platform == MobilePlatform.Android, "An iOS simulator shares the Mac's network.");
-    await Device.SetPermissionAsync(DevicePermission.Location, PermissionState.Grant);
-    await Device.SetLocationAsync(Paris);
+    await MobileContext.SetPermissionAsync(DevicePermission.Location, PermissionState.Grant);
+    await MobileContext.SetLocationAsync(Paris);
     await App.OpenAsync();
     try
     {
-        await Device.SetAirplaneModeAsync(true);
+        await MobileContext.SetAirplaneModeAsync(true);
         await Screen.GetByTestId("find-me").TapAsync();
         await Expect.That(Screen.GetByTestId("location-error")).ToBeVisibleAsync(timeout: TimeSpan.FromSeconds(20));
     }
     finally
     {
-        await Device.SetAirplaneModeAsync(false);
+        await MobileContext.SetAirplaneModeAsync(false);
     }
 }
 ```
@@ -128,4 +128,4 @@ dotnet test
 
 ## Not covered here
 
-The upstream repository also denies the prompt, then turns location back on in the Settings app with one `Agent.ActAsync` step, which needs a model. It opens Settings with `Device.OpenAppAsync` and `Relaunch` (`com.apple.Preferences` on iOS, `com.android.settings` on Android).
+The upstream repository also denies the prompt, then turns location back on in the Settings app with one `Agent.ActAsync` step, which needs a model. It opens Settings with `MobileContext.OpenAppAsync` and `Relaunch` (`com.apple.Preferences` on iOS, `com.android.settings` on Android).

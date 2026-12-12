@@ -9,8 +9,7 @@ namespace E2E.Mobile;
 /// <summary>
 /// The context of a mobile target: the app on one device, with its one screen and the deterministic device management of that device flat on it:
 /// <c>context.SetLocaleAsync(...)</c>, <c>context.InstallAppAsync()</c>. <see cref="Metadata"/> names the device. Each call but <see cref="Locator"/> is a
-/// <c>context.&lt;method&gt;</c> step. Upstream's <c>MobileContext</c> (<c>mobile/fixtures.ts</c>). The <see cref="Device"/> fixture is the deprecated alias of the
-/// members here: the same object.
+/// <c>context.&lt;method&gt;</c> step. Upstream's <c>MobileContext</c> (<c>mobile/fixtures.ts</c>).
 /// </summary>
 public sealed class MobileContext : Context
 {
@@ -30,8 +29,7 @@ public sealed class MobileContext : Context
         }
     }
 
-    /// <summary>The deprecated alias of this context's members: the same calls, kept for tests written before the members moved onto the context.</summary>
-    public Device Device => Members<Device>();
+    internal Device Device => Members<Device>();
 
     /// <inheritdoc cref="Device.UnstableRaw"/>
     public RawDeviceSession UnstableRaw => Device.UnstableRaw;

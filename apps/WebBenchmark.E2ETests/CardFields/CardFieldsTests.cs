@@ -21,9 +21,9 @@ public sealed class CardFieldsTests : BenchmarkTest
     [Test]
     public async Task Each_field_reformats_focus_moves_to_the_next_frame_and_Pay_enables()
     {
-        var number = Browser.FrameLocator(NumberFrame).GetByLabel("Card number");
-        var expiry = Browser.FrameLocator(ExpiryFrame).GetByLabel("Expiration (MM / YY)");
-        var cvc = Browser.FrameLocator(CvcFrame).GetByLabel("Security code");
+        var number = WebContext.FrameLocator(NumberFrame).GetByLabel("Card number");
+        var expiry = WebContext.FrameLocator(ExpiryFrame).GetByLabel("Expiration (MM / YY)");
+        var cvc = WebContext.FrameLocator(CvcFrame).GetByLabel("Security code");
         var pay = Screen.GetByRole("button", "Pay $96.00");
 
         await Expect
@@ -88,7 +88,7 @@ public sealed class CardFieldsTests : BenchmarkTest
     [Test]
     public async Task Frame_messages_omit_full_card_values_and_keep_parent_state_minimized()
     {
-        await Browser.EvaluateAsync<bool>(
+        await WebContext.EvaluateAsync<bool>(
             """
             () => {
               const messages = [];
@@ -109,7 +109,7 @@ public sealed class CardFieldsTests : BenchmarkTest
             .That(Screen.GetByTestId("card-checkout"))
             .ToHaveAttributeAsync("data-charged", "number:other expiry:other cvc:other");
 
-        var serialized = await Browser.EvaluateAsync<string>("() => JSON.stringify(window.cardFieldMessages)") ?? "";
+        var serialized = await WebContext.EvaluateAsync<string>("() => JSON.stringify(window.cardFieldMessages)") ?? "";
         var captured = JsonSerializer.Deserialize<JsonElement[]>(serialized)!;
         Assert.That(captured.Length >= 3, Is.True);
         foreach (var message in captured)
@@ -138,23 +138,23 @@ public sealed class CardFieldsTests : BenchmarkTest
     public async Task No_field_exists_until_the_page_listens_for_their_reports()
     {
         var held = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var number = Browser.FrameLocator(NumberFrame).GetByLabel("Card number");
-        var expiry = Browser.FrameLocator(ExpiryFrame).GetByLabel("Expiration (MM / YY)");
-        var cvc = Browser.FrameLocator(CvcFrame).GetByLabel("Security code");
+        var number = WebContext.FrameLocator(NumberFrame).GetByLabel("Card number");
+        var expiry = WebContext.FrameLocator(ExpiryFrame).GetByLabel("Expiration (MM / YY)");
+        var cvc = WebContext.FrameLocator(CvcFrame).GetByLabel("Security code");
         var navigation = Task.CompletedTask;
         try
         {
             // The page's scripts are held back, so the server's HTML is all there is.
-            await Browser.RouteAsync("**/_framework/blazor.web.js", async route =>
+            await WebContext.RouteAsync("**/_framework/blazor.web.js", async route =>
             {
                 await held.Task;
                 await route.ContinueAsync();
             });
             // The navigation cannot finish while the script is held (a Blazor page's load waits for it), so it runs on and is awaited after the release.
-            navigation = Browser.GotoAsync("/e/card-fields");
+            navigation = WebContext.GotoAsync("/e/card-fields");
             // Three frames, none with a document yet, so there is no field to type into.
-            await Expect.That(Browser.Locator("iframe[title^=\"Secure\"]")).ToHaveCountAsync(3);
-            await Expect.That(Browser.Locator("iframe[srcdoc]")).ToHaveCountAsync(0);
+            await Expect.That(WebContext.Locator("iframe[title^=\"Secure\"]")).ToHaveCountAsync(3);
+            await Expect.That(WebContext.Locator("iframe[srcdoc]")).ToHaveCountAsync(0);
             foreach (var field in new[] { number, expiry, cvc })
             {
                 await Expect.That(field).ToHaveCountAsync(0);
@@ -177,18 +177,18 @@ public sealed class CardFieldsTests : BenchmarkTest
     [Test]
     public async Task A_number_that_fails_the_checksum_keeps_Pay_disabled()
     {
-        var frame = Browser.FrameLocator(NumberFrame);
+        var frame = WebContext.FrameLocator(NumberFrame);
         await frame.GetByLabel("Card number").FillAsync("4242424242424241");
         await Expect.That(frame.GetByRole("alert")).ToHaveTextAsync("Your card number is invalid.");
-        await Browser.FrameLocator(ExpiryFrame).GetByLabel("Expiration (MM / YY)").FillAsync("1234");
-        await Browser.FrameLocator(CvcFrame).GetByLabel("Security code").FillAsync("123");
+        await WebContext.FrameLocator(ExpiryFrame).GetByLabel("Expiration (MM / YY)").FillAsync("1234");
+        await WebContext.FrameLocator(CvcFrame).GetByLabel("Security code").FillAsync("123");
         await Expect.That(Screen.GetByRole("button", "Pay $96.00")).ToBeDisabledAsync();
     }
 
     [Test]
     public async Task An_expired_date_is_refused_in_its_frame()
     {
-        var frame = Browser.FrameLocator(ExpiryFrame);
+        var frame = WebContext.FrameLocator(ExpiryFrame);
         await frame.GetByLabel("Expiration (MM / YY)").FillAsync("0125");
         await Expect.That(frame.GetByRole("alert")).ToHaveTextAsync("Your card's expiration date is in the past.");
     }
@@ -198,7 +198,7 @@ public sealed class CardFieldsTests : BenchmarkTest
     {
         var now = DateTime.Now;
         var month = $"{now.Month:00}{now.Year % 100:00}";
-        var frame = Browser.FrameLocator(ExpiryFrame);
+        var frame = WebContext.FrameLocator(ExpiryFrame);
         await frame.GetByLabel("Expiration (MM / YY)").FillAsync(month);
         await Expect.That(frame.GetByLabel("Expiration (MM / YY)")).ToHaveAttributeAsync("aria-invalid", "false");
         await Expect.That(frame.GetByRole("alert")).ToHaveTextAsync("");
@@ -208,8 +208,8 @@ public sealed class CardFieldsTests : BenchmarkTest
     public async Task The_page_cannot_read_inside_the_sandboxed_frames()
     {
         // The Blazor page renders its frames once the circuit connects, after the page opens, so wait for the three of them.
-        await Expect.That(Browser.Locator("iframe")).ToHaveCountAsync(3);
-        var readable = await Browser.EvaluateAsync<bool[]>(
+        await Expect.That(WebContext.Locator("iframe")).ToHaveCountAsync(3);
+        var readable = await WebContext.EvaluateAsync<bool[]>(
             """
             () => [...document.querySelectorAll('iframe')].map((frame) => {
               try {
@@ -226,8 +226,8 @@ public sealed class CardFieldsTests : BenchmarkTest
     /// <summary>Fills the three frames in order, as the upstream tests do inline.</summary>
     private async Task FillCardAsync(string number, string expiry, string cvc)
     {
-        await Browser.FrameLocator(NumberFrame).GetByLabel("Card number").FillAsync(number);
-        await Browser.FrameLocator(ExpiryFrame).GetByLabel("Expiration (MM / YY)").FillAsync(expiry);
-        await Browser.FrameLocator(CvcFrame).GetByLabel("Security code").FillAsync(cvc);
+        await WebContext.FrameLocator(NumberFrame).GetByLabel("Card number").FillAsync(number);
+        await WebContext.FrameLocator(ExpiryFrame).GetByLabel("Expiration (MM / YY)").FillAsync(expiry);
+        await WebContext.FrameLocator(CvcFrame).GetByLabel("Security code").FillAsync(cvc);
     }
 }

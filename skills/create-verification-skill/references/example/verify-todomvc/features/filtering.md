@@ -17,7 +17,7 @@ list has a todo. No account.
 
 `FilteringTodosTests` pins it. Locator: `Todo("<title>")` for a row, which
 `ToBeVisibleAsync` and `ToBeHiddenAsync` check. The hash is
-`Browser.UrlAsync()`, polled. The footer filters are list items
+`WebContext.UrlAsync()`, polled. The footer filters are list items
 too, so find rows by the `todo-item` test id, never by `listitem`. Live:
 click the footer link, `observe`, and read the URL.
 

@@ -16,17 +16,17 @@ public sealed class DownloadTests : PlaywrightTest
     [Test]
     public async Task Should_be_able_to_download_a_PDF_file()
     {
-        await Browser.GotoAsync("/empty.html");
-        await Browser.GotoAsync(Content("""<a href="/empty.pdf" download>download</a>"""));
-        var download = await Browser.WaitForDownloadAsync(() => Browser.Locator("a").TapAsync());
+        await WebContext.GotoAsync("/empty.html");
+        await WebContext.GotoAsync(Content("""<a href="/empty.pdf" download>download</a>"""));
+        var download = await WebContext.WaitForDownloadAsync(() => WebContext.Locator("a").TapAsync());
         await AssertDownloadToPdf(download, Asset("empty.pdf"));
     }
 
     [Test]
     public async Task Should_be_able_to_download_a_inline_PDF_file_via_response_interception()
     {
-        await Browser.GotoAsync("/empty.html");
-        await Browser.RouteAsync("**/empty.pdf", async route =>
+        await WebContext.GotoAsync("/empty.html");
+        await WebContext.RouteAsync("**/empty.pdf", async route =>
         {
             var response = await route.FetchAsync();
             var headers = new Dictionary<string, string>(response.Headers) { ["Content-Disposition"] = "attachment" };
@@ -39,41 +39,41 @@ public sealed class DownloadTests : PlaywrightTest
                 }
             );
         });
-        await Browser.GotoAsync(Content("""<a href="/empty.pdf">open</a>"""));
-        var download = await Browser.WaitForDownloadAsync(() => Browser.Locator("a").TapAsync());
+        await WebContext.GotoAsync(Content("""<a href="/empty.pdf">open</a>"""));
+        var download = await WebContext.WaitForDownloadAsync(() => WebContext.Locator("a").TapAsync());
         await AssertDownloadToPdf(download, Asset("empty.pdf"));
     }
 
     [Test]
     public async Task Should_be_able_to_download_a_inline_PDF_file_via_navigation()
     {
-        await Browser.GotoAsync("/empty.html");
-        await Browser.GotoAsync(Content("""<a href="/empty.pdf">open</a>"""));
-        var download = await Browser.WaitForDownloadAsync(() => Browser.Locator("a").TapAsync());
+        await WebContext.GotoAsync("/empty.html");
+        await WebContext.GotoAsync(Content("""<a href="/empty.pdf">open</a>"""));
+        var download = await WebContext.WaitForDownloadAsync(() => WebContext.Locator("a").TapAsync());
         await AssertDownloadToPdf(download, Asset("empty.pdf"));
     }
 
     [Test]
     public async Task Should_download_even_if_there_is_no_attachment_value()
     {
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync(
             Content(
                 $"""<a href="{PREFIX}{Respond(new Dictionary<string, string> { ["content-type"] = "application/octet-stream", ["content-disposition"] = "filename=foo.txt" })}">download</a>"""
             )
         );
-        await Browser.WaitForDownloadAsync(() => Browser.Locator("a").TapAsync());
+        await WebContext.WaitForDownloadAsync(() => WebContext.Locator("a").TapAsync());
     }
 
     [Test]
     public async Task Should_convert_navigation_to_a_resource_with_unsupported_mime_type_into_download()
     {
         // e2e opens no page before the first goto, where Playwright starts on about:blank.
-        await Browser.GotoAsync("/empty.html");
-        await Browser.WaitForDownloadAsync(async () =>
+        await WebContext.GotoAsync("/empty.html");
+        await WebContext.WaitForDownloadAsync(async () =>
         {
             try
             {
-                await Browser.GotoAsync(
+                await WebContext.GotoAsync(
                     Respond(new Dictionary<string, string> { ["content-type"] = "application/octet-stream" })
                 );
             }
@@ -87,20 +87,22 @@ public sealed class DownloadTests : PlaywrightTest
     [Test]
     public async Task Should_download_links_with_data_url()
     {
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync(
             Content("""<a download="SomeFile.txt" href="data:text/plain;charset=utf8;,hello world">Download!</a>""")
         );
-        var download = await Browser.WaitForDownloadAsync(() => Browser.Locator("a").TapAsync());
+        var download = await WebContext.WaitForDownloadAsync(() => WebContext.Locator("a").TapAsync());
         Assert.That(download.SuggestedFilename, Is.EqualTo("SomeFile.txt"));
     }
 
     [Test]
     public async Task Should_download_successfully_when_routing()
     {
-        await Browser.RouteAsync("**/*", route => route.ContinueAsync());
-        await Browser.GotoAsync("/empty.html");
-        await Browser.GotoAsync(Content($"""<a href="{PREFIX}/chromium-linux.zip" download="foo.zip">download</a>"""));
-        var download = await Browser.WaitForDownloadAsync(() => Browser.Locator("a").TapAsync());
+        await WebContext.RouteAsync("**/*", route => route.ContinueAsync());
+        await WebContext.GotoAsync("/empty.html");
+        await WebContext.GotoAsync(
+            Content($"""<a href="{PREFIX}/chromium-linux.zip" download="foo.zip">download</a>""")
+        );
+        var download = await WebContext.WaitForDownloadAsync(() => WebContext.Locator("a").TapAsync());
         Assert.That(download.SuggestedFilename, Is.EqualTo("foo.zip"));
     }
 

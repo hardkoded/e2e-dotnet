@@ -19,7 +19,7 @@ public sealed class PageClickScrollTests : PlaywrightTest
     [Test]
     public async Task Should_not_hit_scroll_bar()
     {
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync(
             Content(
                 """
                 <style>
@@ -44,7 +44,7 @@ public sealed class PageClickScrollTests : PlaywrightTest
     [Test]
     public async Task Should_scroll_into_view_display_contents()
     {
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync(
             Content(
                 """
                 <div style="background:red;height:2000px">filler</div>
@@ -58,13 +58,13 @@ public sealed class PageClickScrollTests : PlaywrightTest
         await Screen
             .GetByText("click me", exact: false)
             .TapAsync(new ActionOptions { Timeout = TimeSpan.FromSeconds(5) });
-        Assert.That(await Browser.EvaluateAsync<bool>("window._clicked"), Is.True);
+        Assert.That(await WebContext.EvaluateAsync<bool>("window._clicked"), Is.True);
     }
 
     [Test]
     public async Task Should_scroll_into_view_display_contents_with_a_child()
     {
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync(
             Content(
                 """
                 <div style="background:red;height:2000px">filler</div>
@@ -76,13 +76,13 @@ public sealed class PageClickScrollTests : PlaywrightTest
         await Screen
             .GetByText("click me", exact: false)
             .TapAsync(new ActionOptions { Timeout = TimeSpan.FromSeconds(5) });
-        Assert.That(await Browser.EvaluateAsync<bool>("window._clicked"), Is.True);
+        Assert.That(await WebContext.EvaluateAsync<bool>("window._clicked"), Is.True);
     }
 
     [Test]
     public async Task Should_scroll_into_view_span_element()
     {
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync(
             Content(
                 """
                 <div id=big style="height: 10000px;"></div>
@@ -90,15 +90,15 @@ public sealed class PageClickScrollTests : PlaywrightTest
                 """
             )
         );
-        await Browser.Locator("#small").ScrollIntoViewAsync();
-        Assert.That(await Browser.EvaluateAsync<double>("() => window.scrollY"), Is.GreaterThan(9000));
+        await WebContext.Locator("#small").ScrollIntoViewAsync();
+        Assert.That(await WebContext.EvaluateAsync<double>("() => window.scrollY"), Is.GreaterThan(9000));
     }
 
     [Test]
     public async Task Should_scroll_into_view_element_in_iframe()
     {
-        await Browser.GotoAsync("/empty.html");
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync("/empty.html");
+        await WebContext.GotoAsync(
             Content(
                 $"""
                 <div id=big style="height: 10000px;"></div>
@@ -106,7 +106,7 @@ public sealed class PageClickScrollTests : PlaywrightTest
                 """
             )
         );
-        await Browser
+        await WebContext
             .FrameLocator("iframe")
             .GetByRole("button")
             .TapAsync(new ActionOptions { Timeout = TimeSpan.FromSeconds(5) });
@@ -115,7 +115,7 @@ public sealed class PageClickScrollTests : PlaywrightTest
     [Test]
     public async Task Should_scroll_instantly_on_retry_when_scroll_behavior_is_smooth()
     {
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync(
             Content(
                 """
                 <style>
@@ -136,9 +136,9 @@ public sealed class PageClickScrollTests : PlaywrightTest
                 """
             )
         );
-        await Browser.Locator("button").TapAsync();
-        Assert.That(await Browser.EvaluateAsync<bool>("window.clicked"), Is.True);
-        var scrolls = await Browser.EvaluateAsync<double[]>("() => window['scrolls']");
+        await WebContext.Locator("button").TapAsync();
+        Assert.That(await WebContext.EvaluateAsync<bool>("window.clicked"), Is.True);
+        var scrolls = await WebContext.EvaluateAsync<double[]>("() => window['scrolls']");
         Assert.That(scrolls!.Length, Is.LessThanOrEqualTo(2));
     }
 }

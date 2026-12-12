@@ -27,7 +27,7 @@ public sealed class BrowserEvaluateErrorBoundariesTests
     {
         await AttemptAsync(async session =>
         {
-            var error = await Assert.ThrowsAsync<TestException>(() => session.Browser.EvaluateAsync<object>(source));
+            var error = await Assert.ThrowsAsync<TestException>(() => session.Web().EvaluateAsync<object>(source));
             Assert.Equal("EVALUATE_FAILED", error.Code);
             Assert.Equal(message, error.Message);
         });
@@ -44,9 +44,11 @@ public sealed class BrowserEvaluateErrorBoundariesTests
             var error = rejection.StartsWith("Target", StringComparison.Ordinal)
                 ? await EvaluateWhileAsync(session, () => WebEngine.SurfaceOf(session.Engine)!.Page().CloseAsync())
                 : await Assert.ThrowsAsync<EngineException>(() =>
-                    session.Browser.EvaluateAsync<object>(
-                        "() => { location.href = 'about:blank'; return new Promise(() => { }); }"
-                    )
+                    session
+                        .Web()
+                        .EvaluateAsync<object>(
+                            "() => { location.href = 'about:blank'; return new Promise(() => { }); }"
+                        )
                 );
             Assert.Equal("ENGINE_FAILURE", error.Code);
             Assert.Contains(rejection, error.Message, StringComparison.Ordinal);
@@ -59,9 +61,9 @@ public sealed class BrowserEvaluateErrorBoundariesTests
         await AttemptAsync(async session =>
         {
             // Upstream calls the bare surface; a recorded step maps the engine error onto ACTION_FAILED.
-            session.Browser.Steps = null;
+            session.BrowserCore.Steps = null;
             var error = await Assert.ThrowsAsync<EngineException>(() =>
-                session.Browser.EvaluateAsync<object>("() => new Promise(() => { })")
+                session.Web().EvaluateAsync<object>("() => new Promise(() => { })")
             );
             Assert.Equal("OPERATION_TIMEOUT", error.Code);
         });
@@ -89,14 +91,14 @@ public sealed class BrowserEvaluateErrorBoundariesTests
         {
             Assert.Equal(
                 new Counter(5),
-                await session.Browser.EvaluateAsync<Counter>("value => ({ count: value.count + 1 })", new { count = 4 })
+                await session.Web().EvaluateAsync<Counter>("value => ({ count: value.count + 1 })", new { count = 4 })
             );
-            var data = await session.Browser.EvaluateAsync<Outcome>(
-                "async () => ({ success: false, message: \"ordinary data\" })"
-            );
+            var data = await session
+                .Web()
+                .EvaluateAsync<Outcome>("async () => ({ success: false, message: \"ordinary data\" })");
             Assert.Equal(new Outcome(false, "ordinary data"), data);
-            Assert.Equal(0, await session.Browser.EvaluateAsync<int>("function () { return arguments.length; }"));
-            Assert.Equal(1, await session.Browser.EvaluateAsync<int>("function () { return arguments.length; }", null));
+            Assert.Equal(0, await session.Web().EvaluateAsync<int>("function () { return arguments.length; }"));
+            Assert.Equal(1, await session.Web().EvaluateAsync<int>("function () { return arguments.length; }", null));
         });
     }
 
@@ -105,15 +107,15 @@ public sealed class BrowserEvaluateErrorBoundariesTests
     {
         await AttemptAsync(async session =>
         {
-            Assert.Equal("Cart", await session.Browser.EvaluateAsync<string>("document.title"));
-            Assert.Equal("Cart", await session.Browser.EvaluateAsync<string>("(() => document.title)()"));
+            Assert.Equal("Cart", await session.Web().EvaluateAsync<string>("document.title"));
+            Assert.Equal("Cart", await session.Web().EvaluateAsync<string>("(() => document.title)()"));
             Assert.Equal(
                 "ok",
-                await session.Browser.EvaluateAsync<string>(
-                    """fetch("data:text/plain,ok").then((response) => response.text())"""
-                )
+                await session
+                    .Web()
+                    .EvaluateAsync<string>("""fetch("data:text/plain,ok").then((response) => response.text())""")
             );
-            Assert.Equal("Cart", await session.Browser.EvaluateAsync<string>("(name) => document[name]", "title"));
+            Assert.Equal("Cart", await session.Web().EvaluateAsync<string>("(name) => document[name]", "title"));
         });
     }
 
@@ -123,15 +125,13 @@ public sealed class BrowserEvaluateErrorBoundariesTests
         await AttemptAsync(async session =>
         {
             var infinity = await Assert.ThrowsAsync<TestException>(() =>
-                session.Browser.EvaluateAsync<double>("() => Infinity")
+                session.Web().EvaluateAsync<double>("() => Infinity")
             );
             Assert.Equal("INVALID_ARGUMENT", infinity.Code);
-            var syntax = await Assert.ThrowsAsync<TestException>(() =>
-                session.Browser.EvaluateAsync<object>("() => {")
-            );
+            var syntax = await Assert.ThrowsAsync<TestException>(() => session.Web().EvaluateAsync<object>("() => {"));
             Assert.Equal("EVALUATE_FAILED", syntax.Code);
             var withArgument = await Assert.ThrowsAsync<TestException>(() =>
-                session.Browser.EvaluateAsync<object>("() => {", null)
+                session.Web().EvaluateAsync<object>("() => {", null)
             );
             Assert.Equal("EVALUATE_FAILED", withArgument.Code);
             await AssertInvalidAsync(session, "() => new Date()", "evaluate result must be JSON-safe");
@@ -161,23 +161,23 @@ public sealed class BrowserEvaluateErrorBoundariesTests
                 "evaluate result must be JSON-safe"
             );
             await AssertInvalidAsync(session, "() => document.body", null);
-            var box = await session.Browser.EvaluateAsync<Dictionary<string, double>>(
-                """() => document.querySelector("div").getBoundingClientRect().toJSON()"""
-            );
+            var box = await session
+                .Web()
+                .EvaluateAsync<Dictionary<string, double>>(
+                    """() => document.querySelector("div").getBoundingClientRect().toJSON()"""
+                );
             Assert.True(box!.ContainsKey("width"));
             Assert.Equal(
                 [new Item("a"), new Item("a")],
                 (
-                    await session.Browser.EvaluateAsync<Item[]>(
-                        """() => { const item = { sku: "a" }; return [item, item]; }"""
-                    )
+                    await session
+                        .Web()
+                        .EvaluateAsync<Item[]>("""() => { const item = { sku: "a" }; return [item, item]; }""")
                 )!
             );
             Assert.Equal(
                 "quote \" line\n\u2028 \ud83d\ude00 lone \ud800",
-                await session.Browser.EvaluateAsync<string>(
-                    """() => "quote \" line\n\u2028 \ud83d\ude00 lone \ud800" """
-                )
+                await session.Web().EvaluateAsync<string>("""() => "quote \" line\n\u2028 \ud83d\ude00 lone \ud800" """)
             );
         });
     }
@@ -188,12 +188,12 @@ public sealed class BrowserEvaluateErrorBoundariesTests
     {
         await AttemptAsync(async session =>
         {
-            var basket = await session.Browser.EvaluateAsync<Dictionary<string, string[]>>(
-                """() => ({ items: ["a\ud800", "\\ b"] })"""
-            );
+            var basket = await session
+                .Web()
+                .EvaluateAsync<Dictionary<string, string[]>>("""() => ({ items: ["a\ud800", "\\ b"] })""");
             Assert.Equal(["a\ud800", "\\ b"], basket!["items"]);
             var thrown = await Assert.ThrowsAsync<TestException>(() =>
-                session.Browser.EvaluateAsync<object>("""() => { throw new Error("bad \ud800"); }""")
+                session.Web().EvaluateAsync<object>("""() => { throw new Error("bad \ud800"); }""")
             );
             Assert.Equal("EVALUATE_FAILED", thrown.Code);
             Assert.Contains("bad \ud800", thrown.Message);
@@ -205,9 +205,11 @@ public sealed class BrowserEvaluateErrorBoundariesTests
     {
         await AttemptAsync(async session =>
         {
-            var result = await session.Browser.EvaluateAsync<Basket>(
-                "() => { delete window.Array; window.Map = 1; window.JSON = 1; window.Object = 1; window.String = 1; return { items: [1, \"two\"], ok: true }; }"
-            );
+            var result = await session
+                .Web()
+                .EvaluateAsync<Basket>(
+                    "() => { delete window.Array; window.Map = 1; window.JSON = 1; window.Object = 1; window.String = 1; return { items: [1, \"two\"], ok: true }; }"
+                );
             Assert.True(result!.Ok);
             Assert.Equal(2, result.Items.Length);
         });
@@ -219,9 +221,9 @@ public sealed class BrowserEvaluateErrorBoundariesTests
         await AttemptAsync(async session =>
         {
             await SetContentAsync(session, "<div>cart</div><script>window.Map = 1;</script>");
-            var evaluate = await Assert.ThrowsAsync<TestException>(() => session.Browser.EvaluateAsync<int>("() => 1"));
+            var evaluate = await Assert.ThrowsAsync<TestException>(() => session.Web().EvaluateAsync<int>("() => 1"));
             Assert.Equal("EVALUATE_FAILED", evaluate.Code);
-            var locate = await Assert.ThrowsAsync<TestException>(() => session.Browser.Locator("div").CountAsync());
+            var locate = await Assert.ThrowsAsync<TestException>(() => session.Web().Locator("div").CountAsync());
             Assert.Equal("EVALUATE_FAILED", locate.Code);
         });
     }
@@ -235,9 +237,9 @@ public sealed class BrowserEvaluateErrorBoundariesTests
                 session,
                 "<script>delete window.Array; delete window.JSON; delete Object.prototype.__proto__;</script>"
             );
-            var basket = await session.Browser.EvaluateAsync<Basket>("(n) => ({ items: [n, 'two'], ok: true })", 1);
+            var basket = await session.Web().EvaluateAsync<Basket>("(n) => ({ items: [n, 'two'], ok: true })", 1);
             Assert.Equal(2, basket!.Items.Length);
-            var pair = await session.Browser.EvaluateAsync<int[]>("() => [1, 2]");
+            var pair = await session.Web().EvaluateAsync<int[]>("() => [1, 2]");
             Assert.Equal(new[] { 1, 2 }, pair);
         });
     }
@@ -248,7 +250,7 @@ public sealed class BrowserEvaluateErrorBoundariesTests
     /// <summary>Evaluates <paramref name="source"/> and expects <c>INVALID_ARGUMENT</c>, with <paramref name="message"/> when given.</summary>
     private static async Task AssertInvalidAsync(E2ESession session, string source, string? message)
     {
-        var error = await Assert.ThrowsAsync<TestException>(() => session.Browser.EvaluateAsync<object>(source));
+        var error = await Assert.ThrowsAsync<TestException>(() => session.Web().EvaluateAsync<object>(source));
         Assert.Equal("INVALID_ARGUMENT", error.Code);
         if (message is not null)
         {
@@ -264,7 +266,7 @@ public sealed class BrowserEvaluateErrorBoundariesTests
             .SurfaceOf(session.Engine)!
             .Page()
             .ExposeFunctionAsync("__e2eReady", () => started.TrySetResult());
-        var pending = session.Browser.EvaluateAsync<object>(Hang);
+        var pending = session.Web().EvaluateAsync<object>(Hang);
         await started.Task;
         await close();
         return await Assert.ThrowsAnyAsync<E2EException>(() => pending);

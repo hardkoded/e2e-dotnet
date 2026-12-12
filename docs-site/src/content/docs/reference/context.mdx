@@ -36,6 +36,12 @@ public async Task Opens_the_receipt_in_a_popup()
 
 An engine with tabs or windows, such as the web, Electron, and the desktop, gives a `WindowContext`; an engine with one screen, such as a device, gives a plain `Context`.
 
+### The typed context of a test class
+
+The `Browser`, `Device`, `Electron` and `Desktop` fixtures are not in the port: every member they had is flat on the context (`context.GotoAsync`, `context.SetLocaleAsync`, `context.LaunchAsync`, `context.CloseAppAsync`), recorded as the same `context.*` steps. A test base class gives the typed context of its engine: `WebContext` on `E2ETest`, and `ElectronContext`, `DesktopContext` and `MobileContext` on `ElectronTest`, `DesktopTest` and `MobileAppTest`. (.NET-only: upstream's `context` narrows to the engine's context type, which a C# property of the base class cannot do.) `E2ESession.Context.Context` is the same object.
+
+Upstream's deprecated aliases also kept `browser.tabs()`, `newTab()` and `waitForPopup()`, and the window calls of `electron` and `desktop`. The port has none of them: `ScreensAsync`, `WaitForScreenAsync` and `NewScreenAsync` on the context replace them, and `TitleAsync`, `IsActiveAsync`, `ActivateAsync` and `CloseAsync` are on the screen. On Electron, `Locator` is a member of the screen only (`context.Screen.Members<ElectronScreenMembers>().Locator(...)`); a mobile screen has no `Locator`, so a mobile context keeps `context.Locator`.
+
 ### CreateAsync
 
 Makes another context of the test on the same target: a second user, with cookies, storage, and app data of its own. Upstream's `context.create()`.
@@ -139,4 +145,4 @@ Both throw `UNSUPPORTED_CAPABILITY` on an engine that declares no keyboard. A `L
 | --- | --- |
 | A made context's agent recordings keyed by its name (its agent runs with the replay cache off), and `CreateAsync` on the engines that host one context (bidi, Electron) | [#3379](https://github.com/hardkoded/e2e-dotnet/issues/3379), [#3237](https://github.com/hardkoded/e2e-dotnet/issues/3237) |
 | Members an engine adds to `context` and each screen (`url`, `goto`, `newPage`) copied onto them | A C# object takes none at run time: read them with `Members<T>()`. On a web target the context's is `PageMembers` (`UrlAsync`, `GotoAsync`, `EvaluateAsync<T>`, on the tab shown) and each screen's is `WebScreenMembers`, which adds `Locator(selector, { Within })` and `FrameLocator(selector)`: `context.Members<PageMembers>()`, `screen.Members<WebScreenMembers>()`. A screen's members stay on its own tab whichever tab is active. |
-| The deprecation of `Browser.Tabs`, `Electron.Windows`, and `Desktop.Windows` | [#3150](https://github.com/hardkoded/e2e-dotnet/issues/3150) |
+| The deprecated `Browser.Tabs`, `Electron.Windows`, and `Desktop.Windows` | Removed, not deprecated: see [The typed context of a test class](#the-typed-context-of-a-test-class). |

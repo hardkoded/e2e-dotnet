@@ -55,9 +55,9 @@ These commands set up NUnit. For [xUnit v3](/testing-frameworks/xunit/) or [TUni
 
 `appPath` is relative to the folder of `e2e.config.json`. A device target has no URL. For Android, set `"platform": "android"` and `appPath` to the `.apk`, or run with `E2E_MOBILE_PLATFORM=android` and `E2E_MOBILE_APP_PATH`.
 
-A target with an `appPath` and no `bundleId` has no app to launch (unless a device provider installed the build and supplied its identity) until the suite installs its build with `Device.InstallAppAsync()`. The install applies to the current session only; a new session starts from the provider-supplied `InstalledApp`. Before that, `App.OpenAsync()`, `App.RestartAsync()`, and `App.ClearStateAsync()` fail with `UNSUPPORTED_CAPABILITY`. `Device.InstallAppAsync()` with no path and no `appPath` fails with `APP_NOT_OPEN` (the engine's `INVALID_STATE`, which a test's fixture reports under that code), and so does `Reinstall` with no `App` passed and no app pinned. Relative paths resolve against the project root. A path passed to `Device.InstallAppAsync(path)` that is empty or blank, or has nothing at it on the machine running e2e, fails with `INVALID_ARGUMENT` before any device command. With a remote agent-device daemon from a device provider, a path absolute on the runner can also name a build on that daemon: the daemon checks it on its own filesystem and reports the install error if the build is missing. A config with neither `bundleId` nor `appPath` is `INVALID_CONFIG` at load.
+A target with an `appPath` and no `bundleId` has no app to launch (unless a device provider installed the build and supplied its identity) until the suite installs its build with `MobileContext.InstallAppAsync()`. The install applies to the current session only; a new session starts from the provider-supplied `InstalledApp`. Before that, `App.OpenAsync()`, `App.RestartAsync()`, and `App.ClearStateAsync()` fail with `UNSUPPORTED_CAPABILITY`. `MobileContext.InstallAppAsync()` with no path and no `appPath` fails with `APP_NOT_OPEN` (the engine's `INVALID_STATE`, which a test's fixture reports under that code), and so does `Reinstall` with no `App` passed and no app pinned. Relative paths resolve against the project root. A path passed to `MobileContext.InstallAppAsync(path)` that is empty or blank, or has nothing at it on the machine running e2e, fails with `INVALID_ARGUMENT` before any device command. With a remote agent-device daemon from a device provider, a path absolute on the runner can also name a build on that daemon: the daemon checks it on its own filesystem and reports the install error if the build is missing. A config with neither `bundleId` nor `appPath` is `INVALID_CONFIG` at load.
 
-`app.linkBase` (an absolute URL such as `https://shop.example.com`, or a bare scheme such as `shopapp://`, with no query or fragment) lets `App.OpenAsync(path)` open a path as a link in the pinned app: `App.OpenAsync("/orders/42")` opens `shopapp://orders/42`. An absolute link opens as given, custom app schemes included. `App.OpenAsync(path)` and the agent's `navigate` tool (which `Agent.ActAsync` now offers on a device) open web URLs, and with `linkBase` relative paths and links on its own scheme. Without `linkBase`, a path is `APP_URL_REQUIRED`. Every other scheme (`tel:`, `sms:`, another app's), a link with credentials, and a `file:`, `data:`, `javascript:`, `view-source:`, `blob:`, or `filesystem:` link is `POLICY_DENIED`; `Device.OpenLinkAsync` opens any deep link.  and a `linkBase` on an engine that opens no links, with a query or fragment, with surrounding whitespace, or with a refused scheme is `INVALID_CONFIG` at load.
+`app.linkBase` (an absolute URL such as `https://shop.example.com`, or a bare scheme such as `shopapp://`, with no query or fragment) lets `App.OpenAsync(path)` open a path as a link in the pinned app: `App.OpenAsync("/orders/42")` opens `shopapp://orders/42`. An absolute link opens as given, custom app schemes included. `App.OpenAsync(path)` and the agent's `navigate` tool (which `Agent.ActAsync` now offers on a device) open web URLs, and with `linkBase` relative paths and links on its own scheme. Without `linkBase`, a path is `APP_URL_REQUIRED`. Every other scheme (`tel:`, `sms:`, another app's), a link with credentials, and a `file:`, `data:`, `javascript:`, `view-source:`, `blob:`, or `filesystem:` link is `POLICY_DENIED`; `MobileContext.OpenLinkAsync` opens any deep link.  and a `linkBase` on an engine that opens no links, with a query or fragment, with surrounding whitespace, or with a refused scheme is `INVALID_CONFIG` at load.
 
 ## 3. Write a test
 
@@ -95,38 +95,38 @@ public sealed class GreetingTests : MobileAppTest
 In NativeScript, `testID` and `accessibilityIdentifier` set the same id: `GetByTestId("login-button")` finds `<Button text="Login" testID="login-button" />` on both platforms. `accessibilityLabel` sets the name, not the id. On Android, NativeScript puts it before the text, so `<Button text="Help" accessibilityLabel="Open help" />` is named `Open help. Help`. Match it with `GetByRole("button", new Regex("^Open help"))`.
 
 ```csharp
-await Device.HomeAsync();
-await Device.OpenAppAsync(AppId, new OpenAppOptions { Relaunch = true });
+await MobileContext.HomeAsync();
+await MobileContext.OpenAppAsync(AppId, new OpenAppOptions { Relaunch = true });
 ```
 
-To grant every permission the platform can set before a launch, declare `"permissions": "all"` on the target's `app`, or pass `AllPermissions = true` for one launch: `new OpenAppOptions { Relaunch = true, AllPermissions = true }`. It is one agent-device `all` grant and replaces the permission map. On Android it grants each runtime permission the app's manifest declares; on an iOS simulator it grants each privacy service the runtime can set, and the simulator refuses notifications, so accept that prompt with `Device.AlertAsync(AlertAction.Accept)`.
+To grant every permission the platform can set before a launch, declare `"permissions": "all"` on the target's `app`, or pass `AllPermissions = true` for one launch: `new OpenAppOptions { Relaunch = true, AllPermissions = true }`. It is one agent-device `all` grant and replaces the permission map. On Android it grants each runtime permission the app's manifest declares; on an iOS simulator it grants each privacy service the runtime can set, and the simulator refuses notifications, so accept that prompt with `MobileContext.AlertAsync(AlertAction.Accept)`.
 
 On a mobile target the test's context is a `MobileContext` (`E2E.Mobile`): the app on one device, with its one screen and every `Device` member flat on it, such as `context.SetLocaleAsync("fr-FR")`, `context.CloseAppAsync()`, and `context.Locator("id=About")`. Each call but `context.Locator` is a `context.<method>` step in the report (`context.setLocale`, `context.closeApp`); `Locator` mints a locator and records no step. `context.Metadata` is a `MobileMetadata(DeviceId, DeviceName, Session)` naming the device. `Device` is the deprecated alias of those members: the same object, so a test written before the members moved still works.
 
-`Device.Locator` takes an agent-device selector, for controls the `Screen` queries cannot name. It polls and is strict like any locator:
+`MobileContext.Locator` takes an agent-device selector, for controls the `Screen` queries cannot name. It polls and is strict like any locator:
 
 ```csharp
-await Expect.That(Device.Locator("role=navigation-bar id=About")).ToBeVisibleAsync();
-await Device.Locator("id=SW_VERSION_SPECIFIER role=button").TapAsync();
+await Expect.That(MobileContext.Locator("role=navigation-bar id=About")).ToBeVisibleAsync();
+await MobileContext.Locator("id=SW_VERSION_SPECIFIER role=button").TapAsync();
 ```
 
 Every action on a node pins its ref to the capture that issued it, so a ref a newer capture replaced is never sent to a different element. If the control changed during the `TransitionMilliseconds` wait (500 ms by default), the action fails with a retryable `NODE_STALE` and a locator resolves it again within its timeout. When the action's own timeout runs out before the transition does, the action fails with a non-retryable `OPERATION_TIMEOUT` and sends nothing. A direct `Device` call such as `DragToAsync` does not retry, so it surfaces the `NODE_STALE`. Unmoved controls are acted on immediately only when keyboard visibility is unchanged: opening or closing the keyboard also uses the remaining `TransitionMilliseconds` budget. A `target_still_moving` refusal from agent-device that reports `dispatched: no` is a retryable `NODE_STALE` as well.
 
-A step of your test does not wait for the screen to settle after it acts: it checks its outcome with `Expect`, and it only waits out `TransitionMilliseconds` for a control that came with the last action. A screen swipe in a test waits out the remaining `TransitionMilliseconds` budget before it scrolls. The agent's actions settle first, because it reads the screen right after acting. `Device.BackAsync` settles too, as `MobileOptions.Settle` says. The engine tells the two apart by the `OperationContext` of the call (`OperationContext.Test` or `OperationContext.Agent`). `DeviceSession.Origin` and `ActionOrigin` are obsolete and go in the next release: pass an `OperationContext` to the `PerformAsync`, `PerformAtAsync`, `SwipeAsync`, or `BackAsync` overload instead.
+A step of your test does not wait for the screen to settle after it acts: it checks its outcome with `Expect`, and it only waits out `TransitionMilliseconds` for a control that came with the last action. A screen swipe in a test waits out the remaining `TransitionMilliseconds` budget before it scrolls. The agent's actions settle first, because it reads the screen right after acting. `MobileContext.BackAsync` settles too, as `MobileOptions.Settle` says. The engine tells the two apart by the `OperationContext` of the call (`OperationContext.Test` or `OperationContext.Agent`). `DeviceSession.Origin` and `ActionOrigin` are obsolete and go in the next release: pass an `OperationContext` to the `PerformAsync`, `PerformAtAsync`, `SwipeAsync`, or `BackAsync` overload instead.
 
 `FillAsync` and `ClearAsync` read the field again before typing. A field the fresh capture no longer lists, a changed input purpose or secure, disabled, or hidden state, or an incomplete capture fails with a retryable `NODE_STALE` before anything is typed, and the locator resolves it again. A node that cannot take text fails with `UNSUPPORTED_CAPABILITY`.
 
-For anything `Device` does not cover, `Device.UnstableRaw` has a raw driver client (the [agent-device](https://github.com/callstack/agent-device) client by default) bound to the test's session, plus the session name, the device's id and name, and a `Selection` to pass into a client call. It is unstable and may change or go away in any release:
+For anything `Device` does not cover, `MobileContext.UnstableRaw` has a raw driver client (the [agent-device](https://github.com/callstack/agent-device) client by default) bound to the test's session, plus the session name, the device's id and name, and a `Selection` to pass into a client call. It is unstable and may change or go away in any release:
 
 ```csharp
-var raw = Device.UnstableRaw;
+var raw = MobileContext.UnstableRaw;
 var sessions = await raw.Client.CallAsync("sessions.list", null, CancellationToken.None);
 await raw.Client.CallAsync("apps.list", raw.Selection.ToArgs(), CancellationToken.None);
 ```
 
 `raw.Selection` is the device selection the engine passes commands (`ToArgs()` turns it into call options), for a call that can run before `app.open()`. `raw.Platform`, `raw.Session` (`e2e-h<host>-p<pid>-<run id>-t<target hash>-<worker slot>`, or `<session>-h<host>-p<pid>-...` with the `Session` option; a context beside it adds `-ctx-<id>`), `raw.DeviceId` (a simulator UDID or an Android serial), and `raw.DeviceName` name the session and device. Client calls aren't steps: the report and trace leave them out, the agent cache doesn't replay them, secrets passed to them aren't redacted, and nothing waits for the screen to settle after one. After the worker disposes the session, reading `UnstableRaw` or its `Client` throws `INVALID_STATE`.
 
-A custom agent tool gets the running attempt's session the same way, from `MobileTools.UnstableDeviceSession(engines)` in `E2E.Mobile`. It returns the same `RawDeviceSession` as `Device.UnstableRaw`, whose `Client` is bound to the engine's daemon, lease, and per-worker session, for capabilities e2e does not wrap yet. The following example assumes the current driver supports `settings.update`:
+A custom agent tool gets the running attempt's session the same way, from `MobileTools.UnstableDeviceSession(engines)` in `E2E.Mobile`. It returns the same `RawDeviceSession` as `MobileContext.UnstableRaw`, whose `Client` is bound to the engine's daemon, lease, and per-worker session, for capabilities e2e does not wrap yet. The following example assumes the current driver supports `settings.update`:
 
 ```csharp
 var mobileData = new AgentTool(
@@ -151,7 +151,7 @@ var mobileData = new AgentTool(
 - Client calls skip e2e's guards, as with `UnstableRaw`. A snapshot or screenshot a tool returns is not redacted or masked, even after a secret fill, nothing waits for the screen to settle after a call, and a tool whose calls change the device must declare `mutates: true`.
 - Like `UnstableRaw`, it can change in any release.
 
-On an Android build with no shell command for the clipboard service (the Android 16 emulator is one), `Device.ClipboardAsync()` and `Device.SetClipboardAsync(text)` fail with `UNSUPPORTED_CAPABILITY`. To check a copy, paste into a field and read the field back.
+On an Android build with no shell command for the clipboard service (the Android 16 emulator is one), `MobileContext.ClipboardAsync()` and `MobileContext.SetClipboardAsync(text)` fail with `UNSUPPORTED_CAPABILITY`. To check a copy, paste into a field and read the field back.
 
 ### What the raw client takes
 
@@ -162,7 +162,7 @@ Three operations with no `Device` method go through `UnstableRaw` (two settings 
 **Text size and animations.** Set the text size before `App.OpenAsync()`. A running app can keep the old size until it launches again, so call `App.RestartAsync()` after a change mid-test:
 
 ```csharp
-var raw = Device.UnstableRaw;
+var raw = MobileContext.UnstableRaw;
 await raw.Client.CallAsync(DeviceMethods.SettingsUpdate, raw.Selection.ToArgs(
     ("setting", JsonValue.Create("text-size")),
     ("state", JsonValue.Create("accessibility-extra-extra-extra-large"))), CancellationToken.None);
@@ -176,28 +176,28 @@ await Expect.That(Screen.GetByRole("button", "Checkout")).ToBeVisibleAsync();
 [TearDown]
 public async Task RestoreTextSize()
 {
-    var raw = Device.UnstableRaw;
+    var raw = MobileContext.UnstableRaw;
     await raw.Client.CallAsync(DeviceMethods.SettingsUpdate, raw.Selection.ToArgs(
         ("setting", JsonValue.Create("text-size")),
         ("state", JsonValue.Create("large"))), TestContext.CurrentContext.CancellationToken);
 }
 ```
 
-**Uninstall an app.** `Device.UninstallAppAsync(app)` removes an app by bundle id or package, and `Device.IsAppInstalledAsync(app)` checks for one. Without an id, both use the pinned app, and with none pinned (no `BundleId`, build not installed yet) they fail with `APP_NOT_OPEN` (the engine's `INVALID_STATE`). Both resolve to a `bool`: `UninstallAppAsync` to whether the app was installed, so removing an id that is not there passes. `IsAppInstalledAsync` also matches the app's display name as the device lists it, counts system apps (Android: launchable apps only), and is refused on TestMu like `apps.list`:
+**Uninstall an app.** `MobileContext.UninstallAppAsync(app)` removes an app by bundle id or package, and `MobileContext.IsAppInstalledAsync(app)` checks for one. Without an id, both use the pinned app, and with none pinned (no `BundleId`, build not installed yet) they fail with `APP_NOT_OPEN` (the engine's `INVALID_STATE`). Both resolve to a `bool`: `UninstallAppAsync` to whether the app was installed, so removing an id that is not there passes. `IsAppInstalledAsync` also matches the app's display name as the device lists it, counts system apps (Android: launchable apps only), and is refused on TestMu like `apps.list`:
 
 ```csharp
-Assert.That(await Device.UninstallAppAsync(), Is.True);
-Assert.That(await Device.IsAppInstalledAsync("com.example.app"), Is.False);
-await Device.InstallAppAsync(); // a fresh install, for a first-launch flow
+Assert.That(await MobileContext.UninstallAppAsync(), Is.True);
+Assert.That(await MobileContext.IsAppInstalledAsync("com.example.app"), Is.False);
+await MobileContext.InstallAppAsync(); // a fresh install, for a first-launch flow
 ```
 
-- Removing the app on screen leaves the device on its home screen, and locators resolved before point at nothing. Install it again with `Device.InstallAppAsync()`, then `Device.OpenAppAsync(app)`, to keep testing it.
+- Removing the app on screen leaves the device on its home screen, and locators resolved before point at nothing. Install it again with `MobileContext.InstallAppAsync()`, then `MobileContext.OpenAppAsync(app)`, to keep testing it.
 - Removing the build `InstallAppAsync` pinned, on a target with no `BundleId`, unpins it: `App.OpenAsync()` then needs another install.
 - The device keeps the removal for the tests that run on it later. Reinstall the app before the test ends, in a `finally` block, or any later test on that device that opens it fails at `App.OpenAsync()`.
 
-`Device.InstallAppAsync(options: new InstallAppOptions { Reinstall = true })` removes the app and installs the build with no data (it needs an app: `InstallAppOptions.App`, the engine's build, or the pinned app; and it is refused on TestMu), and `App.ClearStateAsync()` resets the app's data.
+`MobileContext.InstallAppAsync(options: new InstallAppOptions { Reinstall = true })` removes the app and installs the build with no data (it needs an app: `InstallAppOptions.App`, the engine's build, or the pinned app; and it is refused on TestMu), and `App.ClearStateAsync()` resets the app's data.
 
-**Hardware buttons.** `Device.PressButtonAsync` presses one as a recorded step. `command.hardwareButton` is the same press without a step: `"power"`, `"volume-up"`, or `"volume-down"` on Android; on iOS only the volume keys, on a physical device, not a simulator:
+**Hardware buttons.** `MobileContext.PressButtonAsync` presses one as a recorded step. `command.hardwareButton` is the same press without a step: `"power"`, `"volume-up"`, or `"volume-down"` on Android; on iOS only the volume keys, on a physical device, not a simulator:
 
 ```csharp
 await raw.Client.CallAsync(DeviceMethods.CommandHardwareButton, raw.Selection.ToArgs(("button", JsonValue.Create("volume-up"))), CancellationToken.None);
@@ -245,7 +245,7 @@ public sealed class PhotoPickerTests : MobileAppTest
 
     private void AddPhotoOnce(string file)
     {
-        var deviceId = Device.UnstableRaw.DeviceId;
+        var deviceId = MobileContext.UnstableRaw.DeviceId;
         using var listing = JsonDocument.Parse(Simctl("list", "devices", "-j"));
         var simulator = listing.RootElement.GetProperty("devices").EnumerateObject()
             .SelectMany(runtime => runtime.Value.EnumerateArray())
@@ -301,7 +301,7 @@ Set `E2E_DEVICE` in the run's environment to drive one device in place of the ta
 
 Without `MobileOptions.Device`, a booted simulator or emulator that another tool holds through its own agent-device session is skipped, and the run drives the free ones. When every booted device is held, the run fails at `prepare` with `ENGINE_FAILURE`, naming the holding sessions. A booted device nothing holds, such as one you are using by hand, is still in the pool: name the device to keep the run off it. A pooled device that another agent-device session claims while the run prepares is swapped for the next free one. With none free, a run with several workers goes on with one worker fewer. A device a short-lived agent-device command refused after the boot stays with its slot when none other is free, since that claim ends with the command. A leased device is never swapped.
 
-`prepare` boots each device, and starts the iOS automation runner (iOS only), so a cold boot on CI is never charged against the launch timeout. It doesn't open the app: the first `App.OpenAsync()` launches it, once, with the target's launch arguments and permissions. Before that first `App.OpenAsync()`, a screen read fails with `APP_NOT_OPEN` on iOS and reads whatever is on screen on Android, so start each test with `App.OpenAsync()`. On a reused device, automatic video can show the previous foreground app until `App.OpenAsync()` runs. A build the suite installs itself comes up with `Device.InstallAppAsync` once per device, and `App.OpenAsync` then launches it (`MobileAppTest` installs and opens the build for you). Each device logs one line of how long those steps took, a failed step included. A cold iOS simulator:
+`prepare` boots each device, and starts the iOS automation runner (iOS only), so a cold boot on CI is never charged against the launch timeout. It doesn't open the app: the first `App.OpenAsync()` launches it, once, with the target's launch arguments and permissions. Before that first `App.OpenAsync()`, a screen read fails with `APP_NOT_OPEN` on iOS and reads whatever is on screen on Android, so start each test with `App.OpenAsync()`. On a reused device, automatic video can show the previous foreground app until `App.OpenAsync()` runs. A build the suite installs itself comes up with `MobileContext.InstallAppAsync` once per device, and `App.OpenAsync` then launches it (`MobileAppTest` installs and opens the build for you). Each device logs one line of how long those steps took, a failed step included. A cold iOS simulator:
 
 ```text
 ℹ booting E93FA5E5-1592-43C7-9149-F1B5FE0AD5F5 (1 of 1)
@@ -315,13 +315,13 @@ Tag device tests, for example `[assembly: Category("Device")]`, so a machine wit
 
 ## Run the app in another language
 
-`Device.SetLocaleAsync` sets the device's language and region on an iOS simulator or an Android device, and e2e puts the old one back when the test ends. Call it before `App.OpenAsync()`, since an iOS app reads the locale when it launches.
+`MobileContext.SetLocaleAsync` sets the device's language and region on an iOS simulator or an Android device, and e2e puts the old one back when the test ends. Call it before `App.OpenAsync()`, since an iOS app reads the locale when it launches.
 
 ```csharp
 [Test]
 public async Task Opens_Settings_in_French()
 {
-    await Device.SetLocaleAsync("fr-FR");
+    await MobileContext.SetLocaleAsync("fr-FR");
     await App.OpenAsync();
     await Expect.That(Screen.GetByText("Réglages")).ToBeVisibleAsync();
 }
@@ -348,7 +348,7 @@ App = new MobileApp
 - As an object, the same launch is `LaunchArgumentValues = new Dictionary<string, LaunchArgumentValue?> { ["AppleLanguages"] = new[] { "fr" }, ["AppleLocale"] = "fr_FR" }`. Declare one of `LaunchArguments` and `LaunchArgumentValues`, not both. A value is a string, a finite number below 2^53 in magnitude, a boolean, or a list of strings, and a null value leaves its entry out. A name has no leading dash (the engine adds it) and no control characters. Spaces inside a name are fine, as in `"NSSplitView Subview Frames Main"`; a space at either end and any other whitespace are not.
 - On iOS each entry becomes `-name value` in the format `NSUserDefaults` reads: `YES` or `NO` for a boolean, a plist array for a list, and quotes around a string the parser could read as a plist or a comment, such as `(draft)`, `a b`, or `//cdn`. An app that reads `ProcessInfo.processInfo.arguments` takes the list form instead.
 - On Android each entry becomes an `am start` extra of the value's type: `--ez` for a boolean, `--ei` for a whole number (`--el` beyond Java's `int`), `--ef` for a fraction, `--es` for a string, `--esa` for a list. The app reads it with the matching `Intent` getter. Android reads none of Apple's arguments, so `AppleLanguages` or `AppleLocale` in an object on an Android target fails with `INVALID_CONFIG`. `am start` splits a list at each comma, so an empty list, an empty item, an item with a comma, or an item that ends in a backslash fails too.
-- `OpenAppOptions.LaunchArgumentValues` does the same for one `Device.OpenAppAsync` launch, and fails with `INVALID_ARGUMENT`.
+- `OpenAppOptions.LaunchArgumentValues` does the same for one `MobileContext.OpenAppAsync` launch, and fails with `INVALID_ARGUMENT`.
 - On a hosted device, BrowserStack takes `Language` and `Locale` in `BrowserStackDevicesOptions`, for example `fr` and `fr_FR`. Other hosted providers may lack these options.
 
 ## Test ids by framework
@@ -445,23 +445,23 @@ public async Task The_sheet_slides_up()
 }
 ```
 
-Start it after `App.OpenAsync()`. A recording started after `Device.CloseAppAsync()` ends the device session when it stops, so open the app again after it. Taps show when `MobileOptions.VideoTouches` is `true` (off by default, so the recording is the plain screen), except in a device provider's own recording; with it on, that pass can outlast `CleanupTimeout` on a hosted daemon such as Expo Simulators. A pending agent-device screen-recording stop is shared with later callers and the attempt's cleanup: cancelling one caller's wait does not repeat the stop or discard its completion, a failed device stop is sent again by cleanup, and a cancelled caller still reports cancellation.
+Start it after `App.OpenAsync()`. A recording started after `MobileContext.CloseAppAsync()` ends the device session when it stops, so open the app again after it. Taps show when `MobileOptions.VideoTouches` is `true` (off by default, so the recording is the plain screen), except in a device provider's own recording; with it on, that pass can outlast `CleanupTimeout` on a hosted daemon such as Expo Simulators. A pending agent-device screen-recording stop is shared with later callers and the attempt's cleanup: cancelling one caller's wait does not repeat the stop or discard its completion, a failed device stop is sent again by cleanup, and a cancelled caller still reports cancellation.
 
 ## Dismiss the keyboard
 
-`Device.DismissKeyboardAsync()` presses the keyboard's own dismiss key where it has one (Android, iPad). An iPhone keyboard has none, so it drags a short way, horizontal first and vertical second, from the clear point nearest the centre of the screen. A control the captured accessibility tree leaves out, such as pressable text, can still be hit. A screen with no clear point above the keyboard, a keyboard reported up with no frame and no keyboard element on screen (so no point is known to be above it), or a keyboard that outlives both drags, fails with `UNSUPPORTED_CAPABILITY`; the message names the alternatives: the app's own Done or close control, or pressing Enter on the field.
+`MobileContext.DismissKeyboardAsync()` presses the keyboard's own dismiss key where it has one (Android, iPad). An iPhone keyboard has none, so it drags a short way, horizontal first and vertical second, from the clear point nearest the centre of the screen. A control the captured accessibility tree leaves out, such as pressable text, can still be hit. A screen with no clear point above the keyboard, a keyboard reported up with no frame and no keyboard element on screen (so no point is known to be above it), or a keyboard that outlives both drags, fails with `UNSUPPORTED_CAPABILITY`; the message names the alternatives: the app's own Done or close control, or pressing Enter on the field.
 
-`Device.IsKeyboardShownAsync()` returns whether the soft keyboard is on screen. It answers from what agent-device reports for the keyboard (a visibility probe, a measured or derived frame, or proof that there is none), else from the keyboard or a key drawn on screen in the accessibility tree; the suggestion strip alone, as with a hardware keyboard, does not count. Only agent-device's proof answers `false`. A capture that cannot answer fails: `ENGINE_FAILURE` while the keyboard is moving or the tree is incomplete, `UNSUPPORTED_CAPABILITY` when agent-device did not prove the keyboard absent and the tree lists none. It reads the screen as it is now, so after an action that opens or closes the keyboard, poll it with `Expect.Poll`. It changes nothing on the device. Full details are in the [mobile skill reference](https://github.com/hardkoded/e2e-dotnet/blob/main/skills/e2e-dotnet/references/mobile.md).
+`MobileContext.IsKeyboardShownAsync()` returns whether the soft keyboard is on screen. It answers from what agent-device reports for the keyboard (a visibility probe, a measured or derived frame, or proof that there is none), else from the keyboard or a key drawn on screen in the accessibility tree; the suggestion strip alone, as with a hardware keyboard, does not count. Only agent-device's proof answers `false`. A capture that cannot answer fails: `ENGINE_FAILURE` while the keyboard is moving or the tree is incomplete, `UNSUPPORTED_CAPABILITY` when agent-device did not prove the keyboard absent and the tree lists none. It reads the screen as it is now, so after an action that opens or closes the keyboard, poll it with `Expect.Poll`. It changes nothing on the device. Full details are in the [mobile skill reference](https://github.com/hardkoded/e2e-dotnet/blob/main/skills/e2e-dotnet/references/mobile.md).
 
 ## Type into the focused field
 
-`Device.Keyboard` sends input to whatever field holds focus, with no locator, as a person types on the soft keyboard once a field has it. Prefer `FillAsync` and `PressAsync` on the field's locator when the tree lists it. Use these for a field the tree leaves out, or for input after the app moved focus on its own. Each call is a recorded step, labelled without the typed text.
+`MobileContext.Keyboard` sends input to whatever field holds focus, with no locator, as a person types on the soft keyboard once a field has it. Prefer `FillAsync` and `PressAsync` on the field's locator when the tree lists it. Use these for a field the tree leaves out, or for input after the app moved focus on its own. Each call is a recorded step, labelled without the typed text.
 
 ```csharp
 await Screen.GetByTestId("email-input").TapAsync();
-await Device.Keyboard.TypeAsync("jane@example.co");
-await Device.Keyboard.PressAsync("Backspace");
-await Device.Keyboard.PressAsync("Enter");
+await MobileContext.Keyboard.TypeAsync("jane@example.co");
+await MobileContext.Keyboard.PressAsync("Backspace");
+await MobileContext.Keyboard.PressAsync("Enter");
 ```
 
 - `TypeAsync(text)` types plain text into the focused field through the device's text input, never a `Secret`.
@@ -477,10 +477,10 @@ await Device.Keyboard.PressAsync("Enter");
 
 ## Press a hardware button
 
-`Device.PressButtonAsync(HardwareButton.VolumeUp)` presses one hardware button as a `context.pressButton` step: `HardwareButton.VolumeUp`, `HardwareButton.VolumeDown`, or `HardwareButton.Power`. An Android emulator or phone takes all three, and a physical iPhone or iPad the volume buttons. It counts as an action for the transition budget. It completes once the press is sent, with no volume level or screen state, so assert on what the screen shows next.
+`MobileContext.PressButtonAsync(HardwareButton.VolumeUp)` presses one hardware button as a `context.pressButton` step: `HardwareButton.VolumeUp`, `HardwareButton.VolumeDown`, or `HardwareButton.Power`. An Android emulator or phone takes all three, and a physical iPhone or iPad the volume buttons. It counts as an action for the transition budget. It completes once the press is sent, with no volume level or screen state, so assert on what the screen shows next.
 
 ```csharp
-await Device.PressButtonAsync(HardwareButton.VolumeUp);
+await MobileContext.PressButtonAsync(HardwareButton.VolumeUp);
 await Expect.That(Screen.GetByRole("slider", new() { Name = "Media" })).ToBeVisibleAsync();
 ```
 
@@ -495,12 +495,12 @@ There is no agent tool for it: with `Power` the agent could lock the device mid-
 
 ## Press a TV remote button
 
-`Device.PressRemoteAsync(RemoteKey.Down)` presses one button of an Android TV or Apple TV remote as a `context.pressRemote` step. The keys are `Up`, `Down`, `Left`, `Right`, `Select`, `Back`, `Menu`, `Home`, `Play`, `Pause`, `PlayPause`, `Stop`, `Rewind`, `FastForward`, `Next`, and `Previous`. A TV has no touch screen: the D-pad moves the focus and `Select` activates what is focused. It counts as an action for the transition budget and completes once the press is sent, so assert on what the screen shows next.
+`MobileContext.PressRemoteAsync(RemoteKey.Down)` presses one button of an Android TV or Apple TV remote as a `context.pressRemote` step. The keys are `Up`, `Down`, `Left`, `Right`, `Select`, `Back`, `Menu`, `Home`, `Play`, `Pause`, `PlayPause`, `Stop`, `Rewind`, `FastForward`, `Next`, and `Previous`. A TV has no touch screen: the D-pad moves the focus and `Select` activates what is focused. It counts as an action for the transition budget and completes once the press is sent, so assert on what the screen shows next.
 
 ```csharp
-await Device.PressRemoteAsync(RemoteKey.Down);
-await Device.PressRemoteAsync(RemoteKey.Select);
-await Device.PressRemoteAsync(RemoteKey.PlayPause);
+await MobileContext.PressRemoteAsync(RemoteKey.Down);
+await MobileContext.PressRemoteAsync(RemoteKey.Select);
+await MobileContext.PressRemoteAsync(RemoteKey.PlayPause);
 ```
 
 Most Android TV remotes carry one Play button that toggles: that is `PlayPause`. `Play` is the dedicated Play key. On an Apple TV, `Back` and `Menu` are the same Siri Remote button.
@@ -514,10 +514,10 @@ Most Android TV remotes carry one Play button that toggles: that is `PlayPause`.
 
 ## Shake the device
 
-`Device.ShakeAsync()` shakes the device once: the simulator's shake gesture on an iPhone or iPad simulator, the emulator console's accelerometer shake on an Android emulator. It resolves once the shake is sent. An app reads the shake the way it reads one on a real device: a React Native dev build opens its dev menu, and an app with a shake handler runs it.
+`MobileContext.ShakeAsync()` shakes the device once: the simulator's shake gesture on an iPhone or iPad simulator, the emulator console's accelerometer shake on an Android emulator. It resolves once the shake is sent. An app reads the shake the way it reads one on a real device: a React Native dev build opens its dev menu, and an app with a shake handler runs it.
 
 ```csharp
-await Device.ShakeAsync();
+await MobileContext.ShakeAsync();
 await Expect.That(Screen.GetByText("Report a problem")).ToBeVisibleAsync();
 ```
 
@@ -528,16 +528,16 @@ await Expect.That(Screen.GetByText("Report a problem")).ToBeVisibleAsync();
 
 ## Lock and unlock the screen
 
-`Device.LockAsync()` locks the screen and completes once the device reports it locked: the sleep key on an Android phone or tablet, the lock button on an iPhone or iPad simulator. `Device.UnlockAsync()` unlocks it and completes once the device reports it unlocked. Both are recorded steps (`device.lock`, `device.unlock`) and count as actions for `MobileOptions.TransitionMilliseconds`.
+`MobileContext.LockAsync()` locks the screen and completes once the device reports it locked: the sleep key on an Android phone or tablet, the lock button on an iPhone or iPad simulator. `MobileContext.UnlockAsync()` unlocks it and completes once the device reports it unlocked. Both are recorded steps (`device.lock`, `device.unlock`) and count as actions for `MobileOptions.TransitionMilliseconds`.
 
 ```csharp
 try
 {
-    await Device.LockAsync();
+    await MobileContext.LockAsync();
 }
 finally
 {
-    await Device.UnlockAsync();
+    await MobileContext.UnlockAsync();
 }
 await Expect.That(Screen.GetByText("Welcome back")).ToBeVisibleAsync();
 ```
@@ -549,7 +549,7 @@ To lock the screen for a time, as Appium's `lock(seconds)` does, wait between th
 - Both are `UNSUPPORTED_CAPABILITY` on a device agent-device cannot lock: a physical iPhone or iPad, an Android TV or Apple TV, or a device a provider drives through a backend with no lock command (including an agent-device daemon older than the command). `LockAsync` is also `UNSUPPORTED_CAPABILITY` on an Android device whose screen lock is set to None, on Android 16 or newer; set Swipe in Settings > Security.
 - On Android 11 to 15 with the screen lock set to None, `LockAsync` fails with `ENGINE_FAILURE` after about 5 seconds and leaves the display off. On Android 10 or older a lock or unlock that would change the state fails with `ENGINE_FAILURE` before any key is sent.
 - With a PIN, pattern, or password and "Power button instantly locks" off, the keyguard waits for "Lock after screen timeout", up to one minute, which outlasts the default action timeout: the step fails with `ACTION_FAILED`.
-- The engine never unlocks the device for you. A test that fails while the screen is locked leaves it locked for the next test, so unlock in a `finally` block or a teardown. Both run on the app session: after `Device.CloseAppAsync()` they fail with `APP_NOT_OPEN` until `OpenAppAsync` opens an app, so unlock before you close the app.
+- The engine never unlocks the device for you. A test that fails while the screen is locked leaves it locked for the next test, so unlock in a `finally` block or a teardown. Both run on the app session: after `MobileContext.CloseAppAsync()` they fail with `APP_NOT_OPEN` until `OpenAppAsync` opens an app, so unlock before you close the app.
 
 ## Hosted devices
 

@@ -60,7 +60,7 @@ public static class Support
     /// its own text or accessible name and cannot step to a neighbour, so a control whose only truthful name is the label text beside it has no
     /// semantic handle. Upstream's <c>siblingOf</c>.
     /// </summary>
-    public static Locator SiblingOf(Browser browser, string label, string sibling) =>
+    public static Locator SiblingOf(WebContext browser, string label, string sibling) =>
         browser.Locator($"xpath=//*[normalize-space(text())={XPathLiteral(label)}]/following-sibling::{sibling}[1]");
 
     /// <summary>Quotes <paramref name="text"/> as an XPath string literal, through <c>concat()</c> when it holds both quote kinds. Upstream's <c>xpathLiteral</c>.</summary>

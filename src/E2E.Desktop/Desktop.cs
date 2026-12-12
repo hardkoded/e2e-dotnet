@@ -11,7 +11,7 @@ namespace E2E.Desktop;
 /// One window of the running app. The same window is the same object for as long as it stays open. Its reads ask the OS, so each is a task.
 /// Upstream's <c>DesktopWindow</c> (<c>desktop.ts</c>); each call is recorded as a <c>window.&lt;method&gt;</c> step.
 /// </summary>
-public sealed class DesktopWindow
+internal sealed class DesktopWindow
 {
     private readonly Desktop _desktop;
     private readonly string _id;
@@ -74,7 +74,7 @@ public sealed class DesktopWindow
 /// Which window <see cref="Desktop.WindowAsync"/> finds: the first whose title matches, a string exactly or a <see cref="System.Text.RegularExpressions.Regex"/>.
 /// Upstream's <c>WindowMatcher</c>, whose <c>title: string | RegExp</c> is split in two here (.NET-only); set one.
 /// </summary>
-public sealed record WindowMatcher
+internal sealed record WindowMatcher
 {
     /// <summary>The exact title.</summary>
     public string? Title { get; init; }
@@ -132,7 +132,7 @@ public sealed class DesktopKeyboard
 /// <c>desktop.ts</c>; the port's fixture is a class, and each method reads the cancellation token of its own call, so a fixture follows a harness
 /// from the test body into its teardown.
 /// </summary>
-public sealed class Desktop
+internal sealed class Desktop
 {
     /// <summary>How long before a step's end a wait for a window gives up, at most. Upstream's <c>WAIT_MARGIN_MS</c>.</summary>
     private const int WaitMarginMs = 250;
@@ -335,14 +335,11 @@ public sealed class Desktop
 }
 
 /// <summary>
-/// What a session on a <see cref="DesktopEngineAdapter"/> holds beside <c>Screen</c> and <c>App</c>: the <see cref="Desktop"/> fixture. Read it from
+/// What a session on a <see cref="DesktopEngineAdapter"/> holds beside <c>Screen</c> and <c>App</c>: nothing of its own, since the app's members are flat on <see cref="DesktopContext"/>. Read it from
 /// <see cref="Session{TFixtures}.Fixtures"/> on a host launched through <see cref="Launch.LaunchAsync{TFixtures}"/>. Upstream's
 /// <c>DesktopFixtures</c> (<c>fixtures.ts</c>).
 /// </summary>
 public sealed class DesktopFixtures
 {
-    internal DesktopFixtures(Desktop desktop) => Desktop = desktop;
-
-    /// <summary>What a test asks of the desktop itself: its windows, a key into the app, quitting it.</summary>
-    public Desktop Desktop { get; }
+    internal DesktopFixtures() { }
 }

@@ -24,7 +24,9 @@ public sealed class DownloadsTests : E2ETest
     public async Task Waits_for_a_triggered_download()
     {
         await App.OpenAsync("/downloads");
-        var download = await Browser.WaitForDownloadAsync(() => Screen.GetByRole("link", "Download report").TapAsync());
+        var download = await WebContext.WaitForDownloadAsync(() =>
+            Screen.GetByRole("link", "Download report").TapAsync()
+        );
         Assert.That(download.SuggestedFilename, Is.EqualTo("report.csv"));
         Assert.That(download.Path, Is.EqualTo(download.AbsolutePath));
     }

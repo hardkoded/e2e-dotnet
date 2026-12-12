@@ -16,16 +16,16 @@ public sealed class SmokeTests : BenchmarkTest
     public async Task Home_lists_the_scenarios_and_opens_one()
     {
         await App.OpenAsync();
-        await Expect.That(Browser).ToHaveTitleAsync("e2e Web Benchmark");
+        await Expect.That(WebContext).ToHaveTitleAsync("e2e Web Benchmark");
         await Expect.That(Screen.GetByRole("heading", "Benchmark Examples")).ToBeVisibleAsync();
         await Expect.That(Screen.GetByRole("link", "Login Form", exact: false)).ToBeVisibleAsync();
         await Expect.That(Screen.GetByRole("link", "Gift Card Purchase", exact: false)).ToBeVisibleAsync();
 
         await Screen.GetByRole("link", "Login Form", exact: false).TapAsync();
-        await Expect.That(Browser).ToHaveURLAsync("/e/login-form");
+        await Expect.That(WebContext).ToHaveURLAsync("/e/login-form");
         await Expect.That(Screen.GetByRole("heading", "Login Form")).ToBeVisibleAsync();
 
         await Screen.GetByRole("link", "Benchmark Examples", exact: false).TapAsync();
-        await Expect.That(Browser).ToHaveURLAsync("/");
+        await Expect.That(WebContext).ToHaveURLAsync("/");
     }
 }

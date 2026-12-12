@@ -66,7 +66,7 @@ public sealed class ControlInventoryTests : TestsAgentTest
     public async Task Back_returns_from_the_details_view_to_the_inventory()
     {
         await Agent.ActAsync("open the details, then return to the inventory through the browser history");
-        await Expect.That(Browser).ToHaveURLAsync("/e/control-inventory");
+        await Expect.That(WebContext).ToHaveURLAsync("/e/control-inventory");
         await Expect.That(Screen.GetByLabel("Navigation state")).ToHaveTextAsync("back on the inventory");
     }
 

@@ -72,13 +72,13 @@ public async Task An_image_over_4_MB_is_refused()
 
 ## Fail an upload
 
-`Browser.RouteAsync` answers the page's token request with an error, so nothing reaches Blob:
+`WebContext.RouteAsync` answers the page's token request with an error, so nothing reaches Blob:
 
 ```csharp
 [Test]
 public async Task A_failed_upload_says_so()
 {
-    await Browser.RouteAsync("**/api/upload", route => route.FulfillAsync(new RouteFulfillResponse
+    await WebContext.RouteAsync("**/api/upload", route => route.FulfillAsync(new RouteFulfillResponse
     {
         Status = 500,
         Json = new { error = "Down for the test" },
@@ -94,7 +94,7 @@ public async Task A_failed_upload_says_so()
 
 ## Check a download
 
-This test uploads to the real store, so it needs `BLOB_READ_WRITE_TOKEN` in the app's environment. `Browser.WaitForDownloadAsync` runs the click and returns the file:
+This test uploads to the real store, so it needs `BLOB_READ_WRITE_TOKEN` in the app's environment. `WebContext.WaitForDownloadAsync` runs the click and returns the file:
 
 ```csharp
 [Test]
@@ -106,7 +106,7 @@ public async Task The_download_returns_the_same_bytes()
     await Panel.GetByRole("button", "Upload").TapAsync();
     await Expect.That(Screen.GetByTestId("file-name")).ToHaveTextAsync("photo.png");
 
-    var download = await Browser.WaitForDownloadAsync(() => Screen.GetByRole("link", "Download").TapAsync());
+    var download = await WebContext.WaitForDownloadAsync(() => Screen.GetByRole("link", "Download").TapAsync());
 
     Assert.That(download.SuggestedFilename, Is.EqualTo("photo.png"));
     Assert.That(
@@ -124,4 +124,4 @@ dotnet test                                # all tests
 
 ## Not covered here
 
-The upstream repository also drops a file with synthetic drag events, checks the blob through Blob's API, and asks an agent to upload the image. Drag from the desktop is not possible; build the drop in the page with `Browser.EvaluateAsync` as upstream does.
+The upstream repository also drops a file with synthetic drag events, checks the blob through Blob's API, and asks an agent to upload the image. Drag from the desktop is not possible; build the drop in the page with `WebContext.EvaluateAsync` as upstream does.

@@ -24,6 +24,20 @@ public abstract class TestbedTest : ElectronTest
     /// </summary>
     protected WindowContext ScreenContext => (WindowContext)Context.Context!;
 
+    /// <summary>The window that is active now, as a screen. Throws <c>INVALID_STATE</c> while the app has no open window.</summary>
+    protected async Task<WindowScreen> ActiveScreenAsync()
+    {
+        foreach (var each in await ScreenContext.ScreensAsync())
+        {
+            if (await each.IsActiveAsync())
+            {
+                return each;
+            }
+        }
+
+        throw new E2EException("INVALID_STATE", "the app has no active window");
+    }
+
     /// <summary>Hides the windows as upstream's <c>electron({ env })</c> does.</summary>
     protected override ElectronOptions CreateElectronOptions() =>
         new()

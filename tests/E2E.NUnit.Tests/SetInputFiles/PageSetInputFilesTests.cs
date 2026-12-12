@@ -78,23 +78,23 @@ public sealed class PageSetInputFilesTests : PlaywrightTest
     /// <summary>The files the server parsed from the form the page posted to <c>/upload</c>.</summary>
     private async Task<List<UploadedFile>> UploadedAsync() =>
         JsonSerializer.Deserialize<List<UploadedFile>>(
-            (await Browser.EvaluateAsync<string>("document.body.textContent"))!,
+            (await WebContext.EvaluateAsync<string>("document.body.textContent"))!,
             Json
         )!;
 
     [Test]
     public async Task Should_set_from_memory()
     {
-        await Browser.GotoAsync(Content("<input type=file>"));
-        await Browser
+        await WebContext.GotoAsync(Content("<input type=file>"));
+        await WebContext
             .Locator("input")
             .SetInputFilesAsync(new FilePayload("test.txt", "text/plain", "this is a test"u8.ToArray()));
         Assert.That(
-            await Browser.EvaluateAsync<int>("() => document.querySelector('input').files.length"),
+            await WebContext.EvaluateAsync<int>("() => document.querySelector('input').files.length"),
             Is.EqualTo(1)
         );
         Assert.That(
-            await Browser.EvaluateAsync<string>("() => document.querySelector('input').files[0].name"),
+            await WebContext.EvaluateAsync<string>("() => document.querySelector('input').files[0].name"),
             Is.EqualTo("test.txt")
         );
     }
@@ -102,7 +102,7 @@ public sealed class PageSetInputFilesTests : PlaywrightTest
     [Test]
     public async Task Input_event_composed_should_be_true_and_cross_shadow_dom_boundary()
     {
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync(
             Content(
                 """
                 <body><script>
@@ -120,15 +120,15 @@ public sealed class PageSetInputFilesTests : PlaywrightTest
                 """
             )
         );
-        await Browser
+        await WebContext
             .Locator("input")
             .SetInputFilesAsync(new FilePayload("test.txt", "text/plain", "this is a test"u8.ToArray()));
         Assert.That(
-            await Browser.EvaluateAsync<string[]>("() => window.firedEvents"),
+            await WebContext.EvaluateAsync<string[]>("() => window.firedEvents"),
             Is.EqualTo(new[] { "input:true", "change:false" })
         );
         Assert.That(
-            await Browser.EvaluateAsync<string[]>("() => window.firedBodyEvents"),
+            await WebContext.EvaluateAsync<string[]>("() => window.firedBodyEvents"),
             Is.EqualTo(new[] { "input:true" })
         );
     }
@@ -136,9 +136,9 @@ public sealed class PageSetInputFilesTests : PlaywrightTest
     [Test]
     public async Task Rejects_an_oversized_payload_without_closing_the_engine_connection()
     {
-        await Browser.GotoAsync(Content("<input type=file>"));
+        await WebContext.GotoAsync(Content("<input type=file>"));
         var error = await Failure(() =>
-            Browser
+            WebContext
                 .Locator("input")
                 .SetInputFilesAsync(
                     new FilePayload("large.bin", "application/octet-stream", new byte[50 * 1024 * 1024])
@@ -150,48 +150,48 @@ public sealed class PageSetInputFilesTests : PlaywrightTest
             error!.Message,
             Is.EqualTo("Cannot set buffer larger than 50Mb, please write it to a file and pass its path instead.")
         );
-        await Browser
+        await WebContext
             .Locator("input")
             .SetInputFilesAsync(new FilePayload("small.txt", "text/plain", "still connected"u8.ToArray()));
-        Assert.That(await Browser.EvaluateAsync<string>(ReadFirstFile("input")), Is.EqualTo("still connected"));
+        Assert.That(await WebContext.EvaluateAsync<string>(ReadFirstFile("input")), Is.EqualTo("still connected"));
     }
 
     [Test]
     public async Task Uploads_an_in_memory_file_through_the_public_locator_API()
     {
-        await Browser.GotoAsync("/input/fileupload.html");
-        await Browser
+        await WebContext.GotoAsync("/input/fileupload.html");
+        await WebContext
             .Locator("input[type=file]")
             .SetInputFilesAsync(
                 new FilePayload("résumé.txt", "text/plain", System.Text.Encoding.UTF8.GetBytes("In-memory résumé"))
             );
         Assert.That(
-            await Browser.EvaluateAsync<string>("() => document.querySelector('input').files[0].name"),
+            await WebContext.EvaluateAsync<string>("() => document.querySelector('input').files[0].name"),
             Is.EqualTo("résumé.txt")
         );
         Assert.That(
-            await Browser.EvaluateAsync<string>("() => document.querySelector('input').files[0].type"),
+            await WebContext.EvaluateAsync<string>("() => document.querySelector('input').files[0].type"),
             Is.EqualTo("text/plain")
         );
-        Assert.That(await Browser.EvaluateAsync<string>(ReadFirstFile("input")), Is.EqualTo("In-memory résumé"));
+        Assert.That(await WebContext.EvaluateAsync<string>(ReadFirstFile("input")), Is.EqualTo("In-memory résumé"));
     }
 
     [Test]
     public async Task Blurs_a_focused_field_then_uploads_and_clears_an_in_memory_file()
     {
-        await Browser.GotoAsync(Content("""<input id="field"><input type="file">"""));
-        var field = Browser.Locator("#field");
+        await WebContext.GotoAsync(Content("""<input id="field"><input type="file">"""));
+        var field = WebContext.Locator("#field");
         await field.FocusAsync();
         await Expect.That(field).ToBeFocusedAsync();
         await field.BlurAsync();
         await Expect.That(field).Not.ToBeFocusedAsync();
 
-        var input = Browser.Locator("input[type=file]");
+        var input = WebContext.Locator("input[type=file]");
         await input.SetInputFilesAsync(new FilePayload("notes.txt", "text/plain", "notes"u8.ToArray()));
-        Assert.That(await Browser.EvaluateAsync<string>(ReadFirstFile("input[type=file]")), Is.EqualTo("notes"));
+        Assert.That(await WebContext.EvaluateAsync<string>(ReadFirstFile("input[type=file]")), Is.EqualTo("notes"));
         await input.SetInputFilesAsync([]);
         Assert.That(
-            await Browser.EvaluateAsync<int>("() => document.querySelector('input[type=file]').files.length"),
+            await WebContext.EvaluateAsync<int>("() => document.querySelector('input[type=file]').files.length"),
             Is.EqualTo(0)
         );
     }
@@ -199,14 +199,14 @@ public sealed class PageSetInputFilesTests : PlaywrightTest
     [Test]
     public async Task Uploads_in_memory_binary_files_and_clears_them()
     {
-        await Browser.GotoAsync("/input/fileupload-multi.html");
-        await Browser
+        await WebContext.GotoAsync("/input/fileupload-multi.html");
+        await WebContext
             .Locator("input[type=file]")
             .SetInputFilesAsync([
                 new FilePayload("binary.bin", "application/octet-stream", [0, 128, 255]),
                 new FilePayload("empty.txt", "text/plain", []),
             ]);
-        var files = await Browser.EvaluateAsync<JsonElement>(
+        var files = await WebContext.EvaluateAsync<JsonElement>(
             """
             async () => Promise.all([...document.querySelector('input').files].map(async file => ({
               name: file.name, mimeType: file.type, bytes: [...new Uint8Array(await file.arrayBuffer())],
@@ -219,9 +219,9 @@ public sealed class PageSetInputFilesTests : PlaywrightTest
                 """[{"name":"binary.bin","mimeType":"application/octet-stream","bytes":[0,128,255]},{"name":"empty.txt","mimeType":"text/plain","bytes":[]}]"""
             )
         );
-        await Browser.Locator("input[type=file]").SetInputFilesAsync([]);
+        await WebContext.Locator("input[type=file]").SetInputFilesAsync([]);
         Assert.That(
-            await Browser.EvaluateAsync<int>("() => document.querySelector('input').files.length"),
+            await WebContext.EvaluateAsync<int>("() => document.querySelector('input').files.length"),
             Is.EqualTo(0)
         );
     }
@@ -229,42 +229,42 @@ public sealed class PageSetInputFilesTests : PlaywrightTest
     [Test]
     public async Task Uploads_an_in_memory_file_through_a_chooser_button()
     {
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync(
             Content(
                 """<button onclick="document.querySelector('input').click()">Choose file</button><input type="file" hidden>"""
             )
         );
-        await Browser
+        await WebContext
             .Locator("button")
             .SetInputFilesAsync(new FilePayload("receipt.txt", "text/plain", "receipt"u8.ToArray()));
-        Assert.That(await Browser.EvaluateAsync<string>(ReadFirstFile("input")), Is.EqualTo("receipt"));
+        Assert.That(await WebContext.EvaluateAsync<string>(ReadFirstFile("input")), Is.EqualTo("receipt"));
     }
 
     [Test]
     public async Task Should_upload_the_file()
     {
-        await Browser.GotoAsync("/input/fileupload.html");
-        await Browser.Locator("input[type=file]").SetInputFilesAsync(Asset("file-to-upload.txt"));
+        await WebContext.GotoAsync("/input/fileupload.html");
+        await WebContext.Locator("input[type=file]").SetInputFilesAsync(Asset("file-to-upload.txt"));
         Assert.That(
-            await Browser.EvaluateAsync<string>("() => document.querySelector('input').files[0].name"),
+            await WebContext.EvaluateAsync<string>("() => document.querySelector('input').files[0].name"),
             Is.EqualTo("file-to-upload.txt")
         );
-        Assert.That(await Browser.EvaluateAsync<string>(ReadFirstFile("input")), Is.EqualTo("contents of the file"));
+        Assert.That(await WebContext.EvaluateAsync<string>(ReadFirstFile("input")), Is.EqualTo("contents of the file"));
     }
 
     [Test]
     public async Task Should_upload_a_folder()
     {
-        await Browser.GotoAsync("/input/folderupload.html");
+        await WebContext.GotoAsync("/input/folderupload.html");
         var dir = Path.Combine(OutputDir(), "file-upload-test");
         Directory.CreateDirectory(dir);
         await File.WriteAllTextAsync(Path.Combine(dir, "file1.txt"), "file1 content");
         await File.WriteAllTextAsync(Path.Combine(dir, "file2"), "file2 content");
         Directory.CreateDirectory(Path.Combine(dir, "sub-dir"));
         await File.WriteAllTextAsync(Path.Combine(dir, "sub-dir", "really.txt"), "sub-dir file content");
-        await Browser.Locator("input[type=file]").SetInputFilesAsync(dir);
+        await WebContext.Locator("input[type=file]").SetInputFilesAsync(dir);
         var webkitRelativePaths = (
-            await Browser.EvaluateAsync<string[]>(
+            await WebContext.EvaluateAsync<string[]>(
                 "() => [...document.querySelector('input').files].map((f) => f.webkitRelativePath)"
             )
         )!;
@@ -276,7 +276,7 @@ public sealed class PageSetInputFilesTests : PlaywrightTest
         );
         for (var i = 0; i < webkitRelativePaths.Length; i++)
         {
-            var fileContent = await Browser.EvaluateAsync<string>(
+            var fileContent = await WebContext.EvaluateAsync<string>(
                 """
                 (i) => {
                   const reader = new FileReader();
@@ -297,14 +297,14 @@ public sealed class PageSetInputFilesTests : PlaywrightTest
     [Test]
     public async Task Should_upload_a_folder_and_throw_for_multiple_directories()
     {
-        await Browser.GotoAsync("/input/folderupload.html");
+        await WebContext.GotoAsync("/input/folderupload.html");
         var dir = Path.Combine(OutputDir(), "file-upload-test");
         Directory.CreateDirectory(Path.Combine(dir, "folder1"));
         await File.WriteAllTextAsync(Path.Combine(dir, "folder1", "file1.txt"), "file1 content");
         Directory.CreateDirectory(Path.Combine(dir, "folder2"));
         await File.WriteAllTextAsync(Path.Combine(dir, "folder2", "file2.txt"), "file2 content");
         var error = await Assert.CatchAsync(() =>
-            Browser
+            WebContext
                 .Locator("input[type=file]")
                 .SetInputFilesAsync([Path.Combine(dir, "folder1"), Path.Combine(dir, "folder2")])
         );
@@ -314,12 +314,12 @@ public sealed class PageSetInputFilesTests : PlaywrightTest
     [Test]
     public async Task Should_throw_if_a_directory_and_files_are_passed()
     {
-        await Browser.GotoAsync("/input/folderupload.html");
+        await WebContext.GotoAsync("/input/folderupload.html");
         var dir = Path.Combine(OutputDir(), "file-upload-test");
         Directory.CreateDirectory(Path.Combine(dir, "folder1"));
         await File.WriteAllTextAsync(Path.Combine(dir, "folder1", "file1.txt"), "file1 content");
         var error = await Assert.CatchAsync(() =>
-            Browser
+            WebContext
                 .Locator("input[type=file]")
                 .SetInputFilesAsync([Path.Combine(dir, "folder1"), Path.Combine(dir, "folder1", "file1.txt")])
         );
@@ -329,11 +329,11 @@ public sealed class PageSetInputFilesTests : PlaywrightTest
     [Test]
     public async Task Should_throw_when_uploading_a_folder_in_a_normal_file_upload_input()
     {
-        await Browser.GotoAsync("/input/fileupload.html");
+        await WebContext.GotoAsync("/input/fileupload.html");
         var dir = Path.Combine(OutputDir(), "file-upload-test");
         Directory.CreateDirectory(dir);
         await File.WriteAllTextAsync(Path.Combine(dir, "file1.txt"), "file1 content");
-        var error = await Assert.CatchAsync(() => Browser.Locator("input[type=file]").SetInputFilesAsync(dir));
+        var error = await Assert.CatchAsync(() => WebContext.Locator("input[type=file]").SetInputFilesAsync(dir));
         Assert.That(
             error!.Message,
             Does.Contain("File input does not support directories, pass individual files instead")
@@ -343,9 +343,9 @@ public sealed class PageSetInputFilesTests : PlaywrightTest
     [Test]
     public async Task Should_throw_when_uploading_a_file_in_a_directory_upload_input()
     {
-        await Browser.GotoAsync("/input/folderupload.html");
+        await WebContext.GotoAsync("/input/folderupload.html");
         var error = await Assert.CatchAsync(() =>
-            Browser.Locator("input[type=file]").SetInputFilesAsync(Asset("file to upload.txt"))
+            WebContext.Locator("input[type=file]").SetInputFilesAsync(Asset("file to upload.txt"))
         );
         Assert.That(error!.Message, Does.Contain("[webkitdirectory] input requires passing a path to a directory"));
     }
@@ -353,12 +353,12 @@ public sealed class PageSetInputFilesTests : PlaywrightTest
     [Test]
     public async Task Should_upload_a_file_after_popup()
     {
-        await Browser.GotoAsync("/input/fileupload.html");
-        await Browser.EvaluateAsync<object>("() => { window['__popup'] = window.open('about:blank'); }");
-        await Browser.EvaluateAsync<object>("() => { window['__popup'].close(); }");
-        await Browser.Locator("input[type=file]").SetInputFilesAsync(Asset("file-to-upload.txt"));
+        await WebContext.GotoAsync("/input/fileupload.html");
+        await WebContext.EvaluateAsync<object>("() => { window['__popup'] = window.open('about:blank'); }");
+        await WebContext.EvaluateAsync<object>("() => { window['__popup'].close(); }");
+        await WebContext.Locator("input[type=file]").SetInputFilesAsync(Asset("file-to-upload.txt"));
         Assert.That(
-            await Browser.EvaluateAsync<string>("() => document.querySelector('input').files[0].name"),
+            await WebContext.EvaluateAsync<string>("() => document.querySelector('input').files[0].name"),
             Is.EqualTo("file-to-upload.txt")
         );
     }
@@ -366,20 +366,22 @@ public sealed class PageSetInputFilesTests : PlaywrightTest
     [Test]
     public async Task Should_upload_large_file()
     {
-        await Browser.GotoAsync("/input/fileupload.html");
+        await WebContext.GotoAsync("/input/fileupload.html");
         var uploadFile = Path.Combine(OutputDir(), "200MB.zip");
         await WriteLargeFileAsync(uploadFile);
-        await Browser.EvaluateAsync<object>(RecordEvents("input[type=\"file\"]"));
-        await Browser.Locator("input[type=\"file\"]").SetInputFilesAsync(uploadFile);
+        await WebContext.EvaluateAsync<object>(RecordEvents("input[type=\"file\"]"));
+        await WebContext.Locator("input[type=\"file\"]").SetInputFilesAsync(uploadFile);
         Assert.That(
-            await Browser.EvaluateAsync<string>("() => document.querySelector('input[type=\"file\"]').files[0].name"),
+            await WebContext.EvaluateAsync<string>(
+                "() => document.querySelector('input[type=\"file\"]').files[0].name"
+            ),
             Is.EqualTo("200MB.zip")
         );
         Assert.That(
-            await Browser.EvaluateAsync<string[]>("() => window.events"),
+            await WebContext.EvaluateAsync<string[]>("() => window.events"),
             Is.EqualTo(new[] { "input", "change" })
         );
-        await Task.WhenAll(Browser.WaitForURLAsync("/upload"), Browser.Locator("input[type=submit]").TapAsync());
+        await Task.WhenAll(WebContext.WaitForURLAsync("/upload"), WebContext.Locator("input[type=submit]").TapAsync());
         var file1 = (await UploadedAsync())[0];
         Assert.That(file1.Filename, Is.EqualTo("200MB.zip"));
         Assert.That(file1.Size, Is.EqualTo(200 * 1024 * 1024));
@@ -389,9 +391,9 @@ public sealed class PageSetInputFilesTests : PlaywrightTest
     [Test]
     public async Task Should_throw_an_error_if_the_file_does_not_exist()
     {
-        await Browser.GotoAsync("/input/fileupload.html");
+        await WebContext.GotoAsync("/input/fileupload.html");
         var error = await Assert.CatchAsync(() =>
-            Browser.Locator("input[type=file]").SetInputFilesAsync("i actually do not exist.txt")
+            WebContext.Locator("input[type=file]").SetInputFilesAsync("i actually do not exist.txt")
         );
         // Node's "ENOENT: no such file or directory" is .NET's FileNotFoundException message here.
         Assert.That(error!.Message, Does.Contain("Could not find file"));
@@ -401,22 +403,24 @@ public sealed class PageSetInputFilesTests : PlaywrightTest
     [Test]
     public async Task Should_upload_large_file_with_relative_path()
     {
-        await Browser.GotoAsync("/input/fileupload.html");
+        await WebContext.GotoAsync("/input/fileupload.html");
         var uploadFile = Path.Combine(OutputDir(), "200MB.zip");
         await WriteLargeFileAsync(uploadFile);
-        await Browser.EvaluateAsync<object>(RecordEvents("input[type=\"file\"]"));
+        await WebContext.EvaluateAsync<object>(RecordEvents("input[type=\"file\"]"));
         var relativeUploadPath = Path.GetRelativePath(ProjectRoot, uploadFile);
         Assert.That(Path.IsPathRooted(relativeUploadPath), Is.False);
-        await Browser.Locator("input[type=\"file\"]").SetInputFilesAsync(relativeUploadPath);
+        await WebContext.Locator("input[type=\"file\"]").SetInputFilesAsync(relativeUploadPath);
         Assert.That(
-            await Browser.EvaluateAsync<string>("() => document.querySelector('input[type=\"file\"]').files[0].name"),
+            await WebContext.EvaluateAsync<string>(
+                "() => document.querySelector('input[type=\"file\"]').files[0].name"
+            ),
             Is.EqualTo("200MB.zip")
         );
         Assert.That(
-            await Browser.EvaluateAsync<string[]>("() => window.events"),
+            await WebContext.EvaluateAsync<string[]>("() => window.events"),
             Is.EqualTo(new[] { "input", "change" })
         );
-        await Task.WhenAll(Browser.WaitForURLAsync("/upload"), Browser.Locator("input[type=submit]").TapAsync());
+        await Task.WhenAll(WebContext.WaitForURLAsync("/upload"), WebContext.Locator("input[type=submit]").TapAsync());
         var file1 = (await UploadedAsync())[0];
         Assert.That(file1.Filename, Is.EqualTo("200MB.zip"));
         Assert.That(file1.Size, Is.EqualTo(200 * 1024 * 1024));
@@ -426,26 +430,26 @@ public sealed class PageSetInputFilesTests : PlaywrightTest
     [Test]
     public async Task Should_upload_the_file_with_spaces_in_name()
     {
-        await Browser.GotoAsync("/input/fileupload.html");
-        await Browser.Locator("input[type=file]").SetInputFilesAsync(Asset("file to upload.txt"));
+        await WebContext.GotoAsync("/input/fileupload.html");
+        await WebContext.Locator("input[type=file]").SetInputFilesAsync(Asset("file to upload.txt"));
         Assert.That(
-            await Browser.EvaluateAsync<string>("() => document.querySelector('input').files[0].name"),
+            await WebContext.EvaluateAsync<string>("() => document.querySelector('input').files[0].name"),
             Is.EqualTo("file to upload.txt")
         );
-        Assert.That(await Browser.EvaluateAsync<string>(ReadFirstFile("input")), Is.EqualTo("contents of the file"));
+        Assert.That(await WebContext.EvaluateAsync<string>(ReadFirstFile("input")), Is.EqualTo("contents of the file"));
     }
 
     [Test]
     public async Task Should_work_smoke()
     {
-        await Browser.GotoAsync(Content("<input type=file>"));
-        await Browser.Locator("input[type=file]").SetInputFilesAsync(Asset("file-to-upload.txt"));
+        await WebContext.GotoAsync(Content("<input type=file>"));
+        await WebContext.Locator("input[type=file]").SetInputFilesAsync(Asset("file-to-upload.txt"));
         Assert.That(
-            await Browser.EvaluateAsync<int>("() => document.querySelector('input').files.length"),
+            await WebContext.EvaluateAsync<int>("() => document.querySelector('input').files.length"),
             Is.EqualTo(1)
         );
         Assert.That(
-            await Browser.EvaluateAsync<string>("() => document.querySelector('input').files[0].name"),
+            await WebContext.EvaluateAsync<string>("() => document.querySelector('input').files[0].name"),
             Is.EqualTo("file-to-upload.txt")
         );
     }
@@ -456,14 +460,14 @@ public sealed class PageSetInputFilesTests : PlaywrightTest
         var headers = Uri.EscapeDataString(
             """{"content-type":"text/html","content-security-policy":"default-src \"none\""}"""
         );
-        await Browser.GotoAsync($"/respond?headers={headers}&body={Uri.EscapeDataString("<input type=file>")}");
-        await Browser.Locator("input[type=file]").SetInputFilesAsync(Asset("file-to-upload.txt"));
+        await WebContext.GotoAsync($"/respond?headers={headers}&body={Uri.EscapeDataString("<input type=file>")}");
+        await WebContext.Locator("input[type=file]").SetInputFilesAsync(Asset("file-to-upload.txt"));
         Assert.That(
-            await Browser.EvaluateAsync<int>("() => document.querySelector('input').files.length"),
+            await WebContext.EvaluateAsync<int>("() => document.querySelector('input').files.length"),
             Is.EqualTo(1)
         );
         Assert.That(
-            await Browser.EvaluateAsync<string>("() => document.querySelector('input').files[0].name"),
+            await WebContext.EvaluateAsync<string>("() => document.querySelector('input').files[0].name"),
             Is.EqualTo("file-to-upload.txt")
         );
     }
@@ -471,8 +475,8 @@ public sealed class PageSetInputFilesTests : PlaywrightTest
     [Test]
     public async Task Should_detect_mime_type()
     {
-        await Browser.GotoAsync(EmptyPage);
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync(EmptyPage);
+        await WebContext.GotoAsync(
             Content(
                 """
                 <form action="/upload" method="post" enctype="multipart/form-data" >
@@ -483,9 +487,9 @@ public sealed class PageSetInputFilesTests : PlaywrightTest
                 """
             )
         );
-        await Browser.Locator("input[name=file1]").SetInputFilesAsync(Asset("file-to-upload.txt"));
-        await Browser.Locator("input[name=file2]").SetInputFilesAsync(Asset("pptr.png"));
-        await Task.WhenAll(Browser.WaitForURLAsync("/upload"), Browser.Locator("input[type=submit]").TapAsync());
+        await WebContext.Locator("input[name=file1]").SetInputFilesAsync(Asset("file-to-upload.txt"));
+        await WebContext.Locator("input[name=file2]").SetInputFilesAsync(Asset("pptr.png"));
+        await Task.WhenAll(WebContext.WaitForURLAsync("/upload"), WebContext.Locator("input[type=submit]").TapAsync());
         var files = await UploadedAsync();
         var (file1, file2) = (files[0], files[1]);
         Assert.That(file1.Filename, Is.EqualTo("file-to-upload.txt"));
@@ -505,9 +509,9 @@ public sealed class PageSetInputFilesTests : PlaywrightTest
     [Test]
     public async Task Should_not_trim_big_uploaded_files()
     {
-        await Browser.GotoAsync(EmptyPage);
+        await WebContext.GotoAsync(EmptyPage);
         const int dataSize = 1 << 20;
-        var files = await Browser.EvaluateAsync<List<UploadedFile>>(
+        var files = await WebContext.EvaluateAsync<List<UploadedFile>>(
             """
             async (size) => {
               const body = new FormData();
@@ -523,7 +527,7 @@ public sealed class PageSetInputFilesTests : PlaywrightTest
     [Test]
     public async Task Should_emit_input_and_change_events()
     {
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync(
             Content(
                 """
                 <input id=input type=file></input>
@@ -535,8 +539,8 @@ public sealed class PageSetInputFilesTests : PlaywrightTest
                 """
             )
         );
-        await Browser.Locator("input[type=file]").SetInputFilesAsync(Asset("file-to-upload.txt"));
-        var events = (await Browser.EvaluateAsync<List<EventRecord>>("() => window.events"))!;
+        await WebContext.Locator("input[type=file]").SetInputFilesAsync(Asset("file-to-upload.txt"));
+        var events = (await WebContext.EvaluateAsync<List<EventRecord>>("() => window.events"))!;
         Assert.That(events, Has.Count.EqualTo(2));
         Assert.That(events[0].Type, Is.EqualTo("input"));
         Assert.That(events[1].Type, Is.EqualTo("change"));
@@ -545,28 +549,28 @@ public sealed class PageSetInputFilesTests : PlaywrightTest
     [Test]
     public async Task Input_should_trigger_events_when_files_changed_second_time()
     {
-        await Browser.GotoAsync(Content("<input type=file multiple=true/>"));
-        await Browser.EvaluateAsync<object>(RecordEvents("input"));
+        await WebContext.GotoAsync(Content("<input type=file multiple=true/>"));
+        await WebContext.EvaluateAsync<object>(RecordEvents("input"));
 
-        await Browser.Locator("input[type=file]").SetInputFilesAsync(Asset("file-to-upload.txt"));
+        await WebContext.Locator("input[type=file]").SetInputFilesAsync(Asset("file-to-upload.txt"));
         Assert.That(
-            await Browser.EvaluateAsync<string>("() => document.querySelector('input').files[0].name"),
+            await WebContext.EvaluateAsync<string>("() => document.querySelector('input').files[0].name"),
             Is.EqualTo("file-to-upload.txt")
         );
         Assert.That(
-            await Browser.EvaluateAsync<string[]>("() => window.events"),
+            await WebContext.EvaluateAsync<string[]>("() => window.events"),
             Is.EqualTo(new[] { "input", "change" })
         );
 
-        await Browser.EvaluateAsync<object>("() => { window.events.length = 0; }");
+        await WebContext.EvaluateAsync<object>("() => { window.events.length = 0; }");
 
-        await Browser.Locator("input[type=file]").SetInputFilesAsync(Asset("pptr.png"));
+        await WebContext.Locator("input[type=file]").SetInputFilesAsync(Asset("pptr.png"));
         Assert.That(
-            await Browser.EvaluateAsync<string>("() => document.querySelector('input').files[0].name"),
+            await WebContext.EvaluateAsync<string>("() => document.querySelector('input').files[0].name"),
             Is.EqualTo("pptr.png")
         );
         Assert.That(
-            await Browser.EvaluateAsync<string[]>("() => window.events"),
+            await WebContext.EvaluateAsync<string[]>("() => window.events"),
             Is.EqualTo(new[] { "input", "change" })
         );
     }
@@ -574,17 +578,17 @@ public sealed class PageSetInputFilesTests : PlaywrightTest
     [Test]
     public async Task Should_preserve_lastModified_timestamp()
     {
-        await Browser.GotoAsync(Content("<input type=file multiple=true/>"));
+        await WebContext.GotoAsync(Content("<input type=file multiple=true/>"));
         string[] files = ["file-to-upload.txt", "file-to-upload-2.txt"];
-        await Browser.Locator("input[type=file]").SetInputFilesAsync(files.Select(Asset));
+        await WebContext.Locator("input[type=file]").SetInputFilesAsync(files.Select(Asset));
         Assert.That(
-            await Browser.EvaluateAsync<string[]>(
+            await WebContext.EvaluateAsync<string[]>(
                 "() => [...document.querySelector('input').files].map((f) => f.name)"
             ),
             Is.EqualTo(files)
         );
         var timestamps = (
-            await Browser.EvaluateAsync<double[]>(
+            await WebContext.EvaluateAsync<double[]>(
                 "() => [...document.querySelector('input').files].map((f) => f.lastModified)"
             )
         )!;

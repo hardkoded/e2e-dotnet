@@ -37,11 +37,14 @@ public abstract class MobileAppTest : E2ETest
     /// <summary>True when the run attaches to an app that is already running (<c>E2E_MOBILE_PROVIDER=devflow</c>), which cannot be installed or relaunched.</summary>
     protected static bool AttachesToRunningApp => MobileAppHost.AttachesToRunningApp;
 
-    /// <summary>The device fixture of the test's session: appearance, home, foreground app, and the other device controls.</summary>
-    protected Device Device =>
-        (_engine ?? throw new InvalidOperationException("The engine starts with the test session."))
-            .ActiveSessions.Single()
-            .Device;
+    /// <summary>
+    /// The test's context on this engine's target, with the device's members flat on it. .NET-only: upstream's <c>context</c>
+    /// narrows to the engine's context type, which a C# base class cannot do through <see cref="E2EFixture.Context"/>.
+    /// </summary>
+    protected MobileContext MobileContext =>
+        (MobileContext)(
+            Context.Context ?? throw new InvalidOperationException("The engine starts with the test session.")
+        );
 
     /// <summary>The options of the engine: the local device, or the provider's hosted device.</summary>
     protected virtual MobileOptions CreateMobileOptions(IDeviceProvider? provider) =>
@@ -76,7 +79,7 @@ public abstract class MobileAppTest : E2ETest
     [SetUp]
     public async Task InstallAndOpenAppAsync() =>
         await MobileAppHost.InstallAndOpenAsync(
-            Device,
+            MobileContext,
             AppId,
             AppPath,
             global::NUnit.Framework.TestContext.CurrentContext.CancellationToken

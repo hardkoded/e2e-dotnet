@@ -26,7 +26,7 @@ public sealed class DialogsTests : E2ETest
     public async Task Accepting_a_confirm_dialog()
     {
         await App.OpenAsync("/dialogs");
-        var dispose = await Browser.OnDialogAsync(DialogHandler.Accept);
+        var dispose = await WebContext.OnDialogAsync(DialogHandler.Accept);
         await Screen.GetByRole("button", "Delete everything").TapAsync();
         await Expect.That(Screen.GetByRole("status", "Decision")).ToHaveTextAsync("deleted");
         await dispose();
@@ -36,7 +36,7 @@ public sealed class DialogsTests : E2ETest
     public async Task Dismissing_a_confirm_dialog()
     {
         await App.OpenAsync("/dialogs");
-        var dispose = await Browser.OnDialogAsync(DialogHandler.Dismiss);
+        var dispose = await WebContext.OnDialogAsync(DialogHandler.Dismiss);
         await Screen.GetByRole("button", "Delete everything").TapAsync();
         await Expect.That(Screen.GetByRole("status", "Decision")).ToHaveTextAsync("kept");
         await dispose();
@@ -46,11 +46,11 @@ public sealed class DialogsTests : E2ETest
     public async Task A_throwing_handler_dismisses_its_unanswered_dialog()
     {
         await App.OpenAsync("/dialogs");
-        await Browser.OnDialogAsync(_ => throw new InvalidOperationException("handler exploded"));
-        Assert.That(await Browser.EvaluateAsync<bool>("confirm(\"Really delete everything?\")"), Is.False);
-        var error = await Assert.ThrowsAsync<EngineException>(() => Browser.TitleAsync());
+        await WebContext.OnDialogAsync(_ => throw new InvalidOperationException("handler exploded"));
+        Assert.That(await WebContext.EvaluateAsync<bool>("confirm(\"Really delete everything?\")"), Is.False);
+        var error = await Assert.ThrowsAsync<EngineException>(() => WebContext.TitleAsync());
         Assert.That(error!.Code, Is.EqualTo("ENGINE_FAILURE"));
-        Assert.That(await Browser.TitleAsync(), Is.EqualTo("Dialogs"));
+        Assert.That(await WebContext.TitleAsync(), Is.EqualTo("Dialogs"));
     }
 
     [Test]
@@ -59,7 +59,7 @@ public sealed class DialogsTests : E2ETest
         await App.OpenAsync("/dialogs");
         var message = "";
         var type = DialogType.Alert;
-        var dispose = await Browser.OnDialogAsync(async dialog =>
+        var dispose = await WebContext.OnDialogAsync(async dialog =>
         {
             message = dialog.Message;
             type = dialog.Type;

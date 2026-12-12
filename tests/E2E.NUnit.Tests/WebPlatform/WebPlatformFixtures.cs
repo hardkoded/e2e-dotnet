@@ -44,7 +44,7 @@ public sealed class LateHandlerFixture : E2ETest
     [Test]
     public async Task A_route_handler_assertion_that_no_step_follows_then_a_teardown_that_navigates()
     {
-        await Browser.RouteAsync("**/api/flags.js", async route =>
+        await WebContext.RouteAsync("**/api/flags.js", async route =>
         {
             await route.FulfillAsync(new RouteFulfillResponse { Body = "", ContentType = "text/javascript" });
 

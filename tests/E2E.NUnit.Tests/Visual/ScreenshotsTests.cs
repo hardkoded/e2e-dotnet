@@ -44,7 +44,7 @@ public sealed class ScreenshotsTests : E2ETest
     public Task Compares_a_block_inside_a_frame()
     {
         return Expect
-            .That(Browser.FrameLocator("#swatch-frame").GetByTestId("framed"))
+            .That(WebContext.FrameLocator("#swatch-frame").GetByTestId("framed"))
             .ToHaveScreenshotAsync("framed.png");
     }
 

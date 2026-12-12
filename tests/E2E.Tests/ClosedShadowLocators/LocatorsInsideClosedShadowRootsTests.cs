@@ -113,7 +113,7 @@ public sealed class LocatorsInsideClosedShadowRootsTests
             Assert.Equal(["Open inside closed", "Closed inside open"], nested.Select(node => node.Name));
 
             // The host is a light-DOM element; the button it must contain is inside its closed root.
-            var host = session.Browser.Locator("x-access");
+            var host = session.Web().Locator("x-access");
             Assert.Equal(1, await host.Filter(session.Screen.GetByRole("button", "Submit")).CountAsync());
             Assert.Equal(0, await host.Filter(session.Screen.GetByRole("button", "Sidecar")).CountAsync());
             Assert.Equal(0, await host.Filter(hasNot: session.Screen.GetByRole("button", "Submit")).CountAsync());
@@ -126,7 +126,7 @@ public sealed class LocatorsInsideClosedShadowRootsTests
     {
         await WithSessionAsync(async session =>
         {
-            Assert.Equal(0, await session.Browser.Locator("x-access").Filter("SHADOW-42").CountAsync());
+            Assert.Equal(0, await session.Web().Locator("x-access").Filter("SHADOW-42").CountAsync());
             // Inside the root the text is ordinary text again.
             Assert.Equal(1, await session.Screen.GetByTestId("hint").Filter("SHADOW-42").CountAsync());
         });
@@ -137,7 +137,7 @@ public sealed class LocatorsInsideClosedShadowRootsTests
     {
         await WithSessionAsync(async session =>
         {
-            Assert.Equal(1, await session.Browser.Locator("x-access").Filter(hasNotText: "SHADOW-42").CountAsync());
+            Assert.Equal(1, await session.Web().Locator("x-access").Filter(hasNotText: "SHADOW-42").CountAsync());
             Assert.Equal(0, await session.Screen.GetByTestId("hint").Filter(hasNotText: "SHADOW-42").CountAsync());
         });
     }

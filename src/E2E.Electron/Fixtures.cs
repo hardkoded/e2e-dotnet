@@ -9,7 +9,7 @@ namespace E2E.Electron;
 /// a regular expression. Upstream's <c>WindowMatcher</c> in <c>fixtures.ts</c>; upstream's <c>string | RegExp</c> is the port's
 /// <see cref="TextMatch"/>, which converts implicitly from both.
 /// </summary>
-public sealed record WindowMatcher
+internal sealed record WindowMatcher
 {
     /// <summary>The title to match.</summary>
     public TextMatch? Title { get; init; }
@@ -90,11 +90,8 @@ public sealed record ElectronLaunchOptions
     public TimeSpan? Timeout { get; init; }
 }
 
-/// <summary>What a session on an <see cref="ElectronEngineAdapter"/> holds beside <c>Screen</c> and <c>App</c>: the <see cref="Electron"/> fixture. Upstream's <c>ElectronFixtures</c>.</summary>
+/// <summary>What a session on an <see cref="ElectronEngineAdapter"/> holds beside <c>Screen</c> and <c>App</c>: nothing of its own, since the app's members are flat on <see cref="ElectronContext"/>. Upstream's <c>ElectronFixtures</c>.</summary>
 public sealed class ElectronFixtures
 {
-    internal ElectronFixtures(Electron electron) => Electron = electron;
-
-    /// <summary>What a test asks of the Electron app itself: its windows, input, the main process.</summary>
-    public Electron Electron { get; }
+    internal ElectronFixtures() { }
 }

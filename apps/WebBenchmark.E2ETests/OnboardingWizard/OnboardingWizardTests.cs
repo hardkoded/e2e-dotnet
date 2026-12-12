@@ -28,8 +28,8 @@ public sealed class OnboardingWizardTests : BenchmarkTest
         await Screen.GetByText("Back").TapAsync();
         await Expect.That(Screen.GetByText("Step 1 of 5")).ToBeVisibleAsync();
         await Expect.That(Screen.GetByText("Support PIN: 8412")).ToBeVisibleAsync();
-        await Expect.That(Support.SiblingOf(Browser, "Full name", "input")).ToHaveValueAsync("Maria Novak");
-        await Expect.That(Support.SiblingOf(Browser, "Phone", "input")).ToHaveValueAsync("+48 601 222 333");
+        await Expect.That(Support.SiblingOf(WebContext, "Full name", "input")).ToHaveValueAsync("Maria Novak");
+        await Expect.That(Support.SiblingOf(WebContext, "Phone", "input")).ToHaveValueAsync("+48 601 222 333");
     }
 
     [Test]
@@ -70,8 +70,8 @@ public sealed class OnboardingWizardTests : BenchmarkTest
         await Expect.That(Screen.GetByText("Krucza 12, 00-585 Warsaw, Poland")).ToBeVisibleAsync();
         await Expect.That(Screen.GetByText("Born March 14, 1990 · Product designer · 7 years")).ToBeVisibleAsync();
         await Expect.That(Screen.GetByText("Plan: Studio")).ToBeVisibleAsync();
-        await Support.SiblingOf(Browser, "Support PIN from the brief", "input").FillAsync("8412");
-        await Support.SiblingOf(Browser, "I confirm the details are correct", "div").TapAsync();
+        await Support.SiblingOf(WebContext, "Support PIN from the brief", "input").FillAsync("8412");
+        await Support.SiblingOf(WebContext, "I confirm the details are correct", "div").TapAsync();
         await Screen.GetByText("Finish").TapAsync();
 
         await Expect.That(Screen.GetByText("Onboarding complete")).ToBeVisibleAsync();
@@ -81,9 +81,9 @@ public sealed class OnboardingWizardTests : BenchmarkTest
     /// <summary>Fills the Account step from the brief and moves on to Address.</summary>
     private async Task CompleteAccountAsync()
     {
-        await Support.SiblingOf(Browser, "Full name", "input").FillAsync("Maria Novak");
-        await Support.SiblingOf(Browser, "Email", "input").FillAsync("maria.novak@example.com");
-        await Support.SiblingOf(Browser, "Phone", "input").FillAsync("+48 601 222 333");
+        await Support.SiblingOf(WebContext, "Full name", "input").FillAsync("Maria Novak");
+        await Support.SiblingOf(WebContext, "Email", "input").FillAsync("maria.novak@example.com");
+        await Support.SiblingOf(WebContext, "Phone", "input").FillAsync("+48 601 222 333");
         await Screen.GetByText("Next").TapAsync();
         await Expect.That(Screen.GetByText("Step 2 of 5")).ToBeVisibleAsync();
     }
@@ -91,10 +91,10 @@ public sealed class OnboardingWizardTests : BenchmarkTest
     /// <summary>Fills the Address step, picks the country from its bare-div dropdown, and moves on to Profile.</summary>
     private async Task CompleteAddressAsync()
     {
-        await Support.SiblingOf(Browser, "Street", "input").FillAsync("Krucza 12");
-        await Support.SiblingOf(Browser, "City", "input").FillAsync("Warsaw");
-        await Support.SiblingOf(Browser, "Postal code", "input").FillAsync("00-585");
-        var country = Support.SiblingOf(Browser, "Country", "div");
+        await Support.SiblingOf(WebContext, "Street", "input").FillAsync("Krucza 12");
+        await Support.SiblingOf(WebContext, "City", "input").FillAsync("Warsaw");
+        await Support.SiblingOf(WebContext, "Postal code", "input").FillAsync("00-585");
+        var country = Support.SiblingOf(WebContext, "Country", "div");
         await country.TapAsync();
         await Screen.GetByText("Poland").TapAsync();
         await Expect.That(country).ToHaveTextAsync("Poland");
@@ -112,11 +112,11 @@ public sealed class OnboardingWizardTests : BenchmarkTest
         await Expect.That(Screen.GetByText("March 1990")).ToBeVisibleAsync();
         await Screen.GetByText("14").TapAsync();
         await Expect.That(Screen.GetByText("Selected: March 14, 1990")).ToBeVisibleAsync();
-        var occupation = Support.SiblingOf(Browser, "Occupation", "div");
+        var occupation = Support.SiblingOf(WebContext, "Occupation", "div");
         await occupation.TapAsync();
         await Screen.GetByText("Product designer").TapAsync();
         await Expect.That(occupation).ToHaveTextAsync("Product designer");
-        var stepper = Support.SiblingOf(Browser, "Years of experience", "div");
+        var stepper = Support.SiblingOf(WebContext, "Years of experience", "div");
         await TapTimesAsync(stepper.GetByText("+"), 7);
         await Expect.That(stepper.GetByText("7")).ToBeVisibleAsync();
         await Screen.GetByText("Next").TapAsync();
@@ -126,13 +126,13 @@ public sealed class OnboardingWizardTests : BenchmarkTest
     /// <summary>Flips the toggles the brief names, leaves the trap off, picks the plan, and moves on to Review.</summary>
     private async Task CompletePreferencesAsync()
     {
-        await Support.SiblingOf(Browser, "Product updates", "div").TapAsync();
-        await Support.SiblingOf(Browser, "SMS alerts", "div").TapAsync();
-        await Support.SiblingOf(Browser, "Weekly digest", "div").TapAsync();
-        await Expect.That(Support.SiblingOf(Browser, "Product updates", "div")).ToHaveTextAsync("On");
-        await Expect.That(Support.SiblingOf(Browser, "SMS alerts", "div")).ToHaveTextAsync("Off");
-        await Expect.That(Support.SiblingOf(Browser, "Weekly digest", "div")).ToHaveTextAsync("On");
-        await Expect.That(Support.SiblingOf(Browser, "Beta features", "div")).ToHaveTextAsync("Off");
+        await Support.SiblingOf(WebContext, "Product updates", "div").TapAsync();
+        await Support.SiblingOf(WebContext, "SMS alerts", "div").TapAsync();
+        await Support.SiblingOf(WebContext, "Weekly digest", "div").TapAsync();
+        await Expect.That(Support.SiblingOf(WebContext, "Product updates", "div")).ToHaveTextAsync("On");
+        await Expect.That(Support.SiblingOf(WebContext, "SMS alerts", "div")).ToHaveTextAsync("Off");
+        await Expect.That(Support.SiblingOf(WebContext, "Weekly digest", "div")).ToHaveTextAsync("On");
+        await Expect.That(Support.SiblingOf(WebContext, "Beta features", "div")).ToHaveTextAsync("Off");
         await Screen.GetByText("Studio").TapAsync();
         await Screen.GetByText("Next").TapAsync();
         await Expect.That(Screen.GetByText("Step 5 of 5")).ToBeVisibleAsync();

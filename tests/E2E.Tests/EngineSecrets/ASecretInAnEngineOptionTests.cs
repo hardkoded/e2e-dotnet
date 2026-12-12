@@ -109,9 +109,11 @@ public sealed class ASecretInAnEngineOptionTests
         var download = await RunAsync(site, "downloads the echoed headers", async session =>
         {
             await session.App.OpenAsync("/basic-auth");
-            await session.Browser.WaitForDownloadAsync(() =>
-                ((WindowScreen)session.Screen).Members<WebScreenMembers>().Locator("a[download]").TapAsync()
-            );
+            await session
+                .Web()
+                .WaitForDownloadAsync(() =>
+                    ((WindowScreen)session.Screen).Members<WebScreenMembers>().Locator("a[download]").TapAsync()
+                );
         });
 
         Assert.True(shot.Failure is null, shot.Failure);
@@ -168,9 +170,11 @@ public sealed class ASecretInAnEngineOptionTests
         var downloaded = await RunAsync(site, "downloads the echoed headers", async session =>
         {
             await session.App.OpenAsync("/basic-auth");
-            await session.Browser.WaitForDownloadAsync(() =>
-                ((WindowScreen)session.Screen).Members<WebScreenMembers>().Locator("a[download]").TapAsync()
-            );
+            await session
+                .Web()
+                .WaitForDownloadAsync(() =>
+                    ((WindowScreen)session.Screen).Members<WebScreenMembers>().Locator("a[download]").TapAsync()
+                );
         });
 
         var error = run.Report.Run.Results[0].Attempts[0].Error!;

@@ -334,7 +334,7 @@ declare the app as `"targets": [{ "platform": "ios", "app": { "bundleId":
 "...", "appPath": "..." } }]`, and derive from its `MobileAppTest`. It needs
 Node 22.12 or newer, and a simulator or emulator that no other
 agent-device session holds (agent-device boots a shut-down one when none is
-booted). For device selection, `Device.UnstableRaw`,
+booted). For device selection, `MobileContext.UnstableRaw`,
 hosted Limrun devices, and known limits, read [mobile.md](mobile.md).
 
 Full reference: docs/get-started/mobile.mdx.
@@ -363,7 +363,7 @@ through the macOS Accessibility API. Install `E2E.Desktop.NUnit`,
 (`bundleId` names an installed app instead), and derive from its
 `DesktopTest`. It runs on macOS only, and the app that starts the tests needs
 the Accessibility permission (and Screen Recording, for screenshots). For the
-`Desktop` fixture, the options, and known limits, read [macos.md](macos.md).
+`DesktopContext`, the options, and known limits, read [macos.md](macos.md).
 
 Full reference: docs/get-started/macos.mdx.
 
@@ -385,15 +385,14 @@ needs with `ElectronOptions.Env`. `app.url`, `app.bundleId`, and
 
 `App.OpenAsync()` launches the app on an empty user-data directory of the
 attempt's own; `App.RestartAsync()` keeps the data, `App.ClearStateAsync()`
-empties it. An Electron target's context is an `ElectronContext` (`E2E.Electron`): the members below are flat on it (`context.LaunchAsync`, `context.EvaluateAsync`, each a `context.<method>` step) except the window calls and `Locator`, which only the deprecated `Electron` alias keeps (`ScreensAsync` and `screen.Members<ElectronScreenMembers>().Locator` replace them), and `context.Metadata` is `ElectronMetadata` (`Version`, `Chromium`). A desktop target's context is a `DesktopContext` with `CloseAppAsync` and `Keyboard` flat on it and `DesktopMetadata(DriverVersion)`. The `Electron` fixture holds `UserDataDir`, `LaunchAsync`,
-`EvaluateAsync` (main-process JavaScript), `Windows()`, `ActiveWindow()`,
-`WaitForWindowAsync`, `WindowAsync`, `WaitForDownloadAsync`, `OnDialogAsync`,
-`Locator`, `Keyboard`, `Menu`, `Mouse`, and `WaitForUrlAsync`;
-`Electron.Expect` has `ToHaveUrlAsync`, `ToHaveTitleAsync`, and
+empties it. An Electron target's context is an `ElectronContext` (`E2E.Electron`): the members below are flat on it (`context.LaunchAsync`, `context.EvaluateAsync`, each a `context.<method>` step) except the window calls and `Locator`, which `ScreensAsync`, `WaitForScreenAsync` and `screen.Members<ElectronScreenMembers>().Locator` replace, and `context.Metadata` is `ElectronMetadata` (`Version`, `Chromium`). A desktop target's context is a `DesktopContext` with `CloseAppAsync` and `Keyboard` flat on it and `DesktopMetadata(DriverVersion)`. `ElectronContext` holds `UserDataDir`, `LaunchAsync`,
+`EvaluateAsync` (main-process JavaScript), `WaitForDownloadAsync`, `OnDialogAsync`,
+`Keyboard`, `Menu`, `Mouse`, and `WaitForUrlAsync`;
+`ElectronContext.Expect` has `ToHaveUrlAsync`, `ToHaveTitleAsync`, and
 `ToHaveClassAsync`. With `ElectronTest`, `Screen` and `App` stay on the first window, and the agent sees windows as tabs. The engine also names each window as a screen
 (`first` for the one that loaded) in a call that reads or acts on it without
 making it active; `Screen`
-stays on the first window while the `Electron` fixture and the agent follow the
+stays on the first window while the context's calls and the agent follow the
 active one; a screen per window in a test is `((WindowContext)Context.Context!).ScreensAsync()`, and `screen.Members<ElectronScreenMembers>()` reads its `UrlAsync`, `Locator`, and `EvaluateAsync`. `FullPage` screenshots work, as on the web.
 
 Full reference: docs/get-started/electron.mdx and docs/reference/electron.mdx.

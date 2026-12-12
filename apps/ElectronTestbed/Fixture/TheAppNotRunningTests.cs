@@ -12,9 +12,9 @@ namespace ElectronTestbed.E2ETests.Fixture;
 public sealed class TheAppNotRunningTests : TestbedTest
 {
     [Fact]
-    public void Has_no_active_window_to_hand_out()
+    public async Task Has_no_active_window_to_hand_out()
     {
-        var thrown = Assert.ThrowsAny<E2EException>(() => Electron.ActiveWindow());
+        var thrown = await Assert.ThrowsAnyAsync<E2EException>(ActiveScreenAsync);
         Assert.Equal("INVALID_STATE", thrown.Code);
     }
 }

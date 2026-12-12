@@ -20,9 +20,9 @@ public sealed class PageWaitForResponseTests : PlaywrightTest
     [Test]
     public async Task Should_work()
     {
-        await Browser.GotoAsync(EmptyPage);
-        var waiting = Browser.WaitForResponseAsync($"{PREFIX}/digits/2.png");
-        await Browser.EvaluateAsync<object>(
+        await WebContext.GotoAsync(EmptyPage);
+        var waiting = WebContext.WaitForResponseAsync($"{PREFIX}/digits/2.png");
+        await WebContext.EvaluateAsync<object>(
             """
             () => {
               void fetch('/digits/1.png');
@@ -39,7 +39,7 @@ public sealed class PageWaitForResponseTests : PlaywrightTest
     public async Task Should_respect_timeout()
     {
         var error = await Assert.CatchAsync(() =>
-            Browser.WaitForResponseAsync(new Func<PageResponse, bool>(_ => false), TimeSpan.FromMilliseconds(1))
+            WebContext.WaitForResponseAsync(new Func<PageResponse, bool>(_ => false), TimeSpan.FromMilliseconds(1))
         );
         Contain("waitForResponse", error!.Message);
         Assert.That(error.Message, Does.Match("exceeded|timed out"));
@@ -48,13 +48,16 @@ public sealed class PageWaitForResponseTests : PlaywrightTest
     [Test]
     public async Task Should_log_the_url()
     {
-        await Browser.GotoAsync(EmptyPage);
+        await WebContext.GotoAsync(EmptyPage);
         var error1 = await Assert.CatchAsync(() =>
-            Browser.WaitForResponseAsync("foo.css", TimeSpan.FromMilliseconds(1000))
+            WebContext.WaitForResponseAsync("foo.css", TimeSpan.FromMilliseconds(1000))
         );
         Contain("\"foo.css\"", error1!.Message);
         var error2 = await Assert.CatchAsync(() =>
-            Browser.WaitForResponseAsync(new Regex("foo.css", RegexOptions.IgnoreCase), TimeSpan.FromMilliseconds(1000))
+            WebContext.WaitForResponseAsync(
+                new Regex("foo.css", RegexOptions.IgnoreCase),
+                TimeSpan.FromMilliseconds(1000)
+            )
         );
         Contain("/foo.css/i", error2!.Message);
     }
@@ -62,9 +65,9 @@ public sealed class PageWaitForResponseTests : PlaywrightTest
     [Test]
     public async Task Should_work_with_no_timeout()
     {
-        await Browser.GotoAsync(EmptyPage);
-        var waiting = Browser.WaitForResponseAsync($"{PREFIX}/digits/2.png", TimeSpan.Zero);
-        await Browser.EvaluateAsync<object>(
+        await WebContext.GotoAsync(EmptyPage);
+        var waiting = WebContext.WaitForResponseAsync($"{PREFIX}/digits/2.png", TimeSpan.Zero);
+        await WebContext.EvaluateAsync<object>(
             """
             () => setTimeout(() => {
               void fetch('/digits/1.png');
@@ -80,9 +83,9 @@ public sealed class PageWaitForResponseTests : PlaywrightTest
     [Test]
     public async Task Should_work_with_predicate()
     {
-        await Browser.GotoAsync(EmptyPage);
-        var waiting = Browser.WaitForResponseAsync(candidate => candidate.Url == $"{PREFIX}/digits/2.png");
-        await Browser.EvaluateAsync<object>(
+        await WebContext.GotoAsync(EmptyPage);
+        var waiting = WebContext.WaitForResponseAsync(candidate => candidate.Url == $"{PREFIX}/digits/2.png");
+        await WebContext.EvaluateAsync<object>(
             """
             () => {
               void fetch('/digits/1.png');
@@ -98,18 +101,18 @@ public sealed class PageWaitForResponseTests : PlaywrightTest
     [Test]
     public async Task Should_work_with_async_predicate()
     {
-        await Browser.GotoAsync(EmptyPage);
-        var waiting1 = Browser.WaitForResponseAsync(async candidate =>
+        await WebContext.GotoAsync(EmptyPage);
+        var waiting1 = WebContext.WaitForResponseAsync(async candidate =>
         {
             var text = await candidate.TextAsync();
             return text.Contains("contents of the file", StringComparison.Ordinal);
         });
-        var waiting2 = Browser.WaitForResponseAsync(async candidate =>
+        var waiting2 = WebContext.WaitForResponseAsync(async candidate =>
         {
             var text = await candidate.TextAsync();
             return text.Contains("bar", StringComparison.Ordinal);
         });
-        await Browser.EvaluateAsync<object>(
+        await WebContext.EvaluateAsync<object>(
             """
             () => {
               void fetch('/simple.json').then(r => r.json());
@@ -126,14 +129,14 @@ public sealed class PageWaitForResponseTests : PlaywrightTest
     [Test]
     public async Task Sync_predicate_should_be_only_called_once()
     {
-        await Browser.GotoAsync(EmptyPage);
+        await WebContext.GotoAsync(EmptyPage);
         var counter = 0;
-        var waiting = Browser.WaitForResponseAsync(candidate =>
+        var waiting = WebContext.WaitForResponseAsync(candidate =>
         {
             Interlocked.Increment(ref counter);
             return candidate.Url == $"{PREFIX}/digits/1.png";
         });
-        await Browser.EvaluateAsync<object>(
+        await WebContext.EvaluateAsync<object>(
             """
             async () => {
               await fetch('/digits/1.png');
