@@ -61,6 +61,10 @@ public sealed class E2ESession : IAsyncDisposable
     private Lazy<Report>? _report;
     private Report1Document? _attemptDocument;
     private JsonObject? _attemptNode;
+
+    /// <summary>Failures of downloads that could not be kept, held until the session ends (upstream's <c>MAX_UNSETTLED</c>).</summary>
+    private const int MaxUnsettled = 16;
+
     private readonly Lazy<Task<IReadOnlyList<Exception>>> _ending;
     private Func<Task<IReadOnlyList<Exception>>>? _hostedClose;
     private SessionEvents? _events;
@@ -187,8 +191,6 @@ public sealed class E2ESession : IAsyncDisposable
     /// here rather than when the session launched, because both are born after the launch that hands the engine this callback
     /// (.NET-only: upstream's <c>routeDownloads</c> runs once the session and its sink exist).
     /// </summary>
-    private const int MaxUnsettled = 16;
-
     private static Task KeepEngineDownloadAsync(AttemptScope? scope, EngineDownload download)
     {
         if (scope?.Artifacts?.Sink is not { } sink)
@@ -1745,16 +1747,15 @@ public sealed class E2ESession : IAsyncDisposable
         // Upstream's standalone attempt `verdict()`: with no other failure, a hosted session's first step that did not pass is the verdict.
         var stepFailure =
             _hostedClose is not null && (timedOut ?? soft ?? abandoned ?? interrupted) is null ? Verdict() : null;
-        Complete(
-            timedOut ?? soft ?? abandoned ?? interrupted ?? stepFailure,
-            _hostedClose is not null ? _openToken : default
-        );
-        // Every download the engine reported is on disk, or among the failures, before the engine is released and deletes its copies.
+        // Every download the engine reported is on disk, or among the failures, before the verdict reads them and the engine deletes its copies.
+        Exception? unkept = null;
         try
         {
             if (_scope.Downloads is { } downloads)
             {
-                await downloads.SettledAsync().ConfigureAwait(false);
+                await downloads.SettledAsync().WaitAsync(TimeSpan.FromSeconds(30)).ConfigureAwait(false);
+                // Nothing the engine reports from now on is kept: its copy is about to go.
+                downloads.Route(null);
             }
         }
 #pragma warning disable CA1031 // The close result is cached, so a failure here is one of the failures it returns.
@@ -1764,11 +1765,16 @@ public sealed class E2ESession : IAsyncDisposable
             errors.Add(cause);
         }
 
-        while (_scope.UnsettledDownloads.TryDequeue(out var unkept))
+        while (_scope.UnsettledDownloads.TryDequeue(out var failed))
         {
-            errors.Add(unkept);
+            unkept ??= failed;
+            errors.Add(failed);
         }
 
+        Complete(
+            timedOut ?? soft ?? abandoned ?? interrupted ?? stepFailure ?? unkept,
+            _hostedClose is not null ? _openToken : default
+        );
         try
         {
             await DisposeCoreAsync().ConfigureAwait(false);
