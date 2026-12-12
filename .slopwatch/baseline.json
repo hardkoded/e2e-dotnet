@@ -1,7 +1,7 @@
 {
   "version": 2,
   "createdAt": "2026-11-18T15:41:48.2126131+00:00",
-  "updatedAt": "2026-12-12T13:24:21.463914+00:00",
+  "updatedAt": "2026-12-12T13:29:26.3613783+00:00",
   "description": "Initial baseline created by 'slopwatch init' on 2026-11-18 15:41:48 UTC",
   "entries": [
     {
@@ -6087,6 +6087,69 @@
       "codeSnippet": "Task.Delay(40)",
       "message": "Test uses Task.Delay(40) which may indicate a timing-dependent test",
       "baselinedAt": "2026-12-12T13:24:21.463891+00:00"
+    },
+    {
+      "hash": "77dc96f662acfa55",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Bidi.Tests/Launch/FirefoxsBiDiHandshakeTests.cs",
+      "lineNumber": 138,
+      "codeSnippet": "Task.Delay(25)",
+      "message": "Test uses Task.Delay(25) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-12T13:29:26.360872+00:00"
+    },
+    {
+      "hash": "0f2e6c1123d49e73",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Bidi.Tests/Watchdog/TheBrowserWatchdogTests.cs",
+      "lineNumber": 66,
+      "codeSnippet": "Task.Delay(50)",
+      "message": "Test uses Task.Delay(50) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-12T13:29:26.360896+00:00"
+    },
+    {
+      "hash": "b88bd600170174bb",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Bidi.Tests/Watchdog/TheBrowserWatchdogTests.cs",
+      "lineNumber": 144,
+      "codeSnippet": "Task.Delay(500)",
+      "message": "Test uses Task.Delay(500) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-12T13:29:26.3609+00:00"
+    },
+    {
+      "hash": "3da79e72021a3a3c",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Bidi.Tests/LaunchCancel/ALaunchWhoseSignalHasAlreadyAbortedTests.cs",
+      "lineNumber": 55,
+      "codeSnippet": "Task.Delay(25)",
+      "message": "Test uses Task.Delay(25) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-12T13:29:26.3609119+00:00"
+    },
+    {
+      "hash": "0158bc6b7c213496",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Bidi.Tests/LaunchCancel/ALaunchWhoseSignalHasAlreadyAbortedTests.cs",
+      "lineNumber": 61,
+      "codeSnippet": "Task.Delay(25)",
+      "message": "Test uses Task.Delay(25) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-12T13:29:26.3609155+00:00"
+    },
+    {
+      "hash": "ce2873ed30c97453",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Bidi.Tests/LaunchCancel/ALaunchWhoseSignalHasAlreadyAbortedTests.cs",
+      "lineNumber": 65,
+      "codeSnippet": "Task.Delay(50)",
+      "message": "Test uses Task.Delay(50) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-12T13:29:26.3609197+00:00"
+    },
+    {
+      "hash": "509ca5494ddddd4c",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Bidi.Tests/LaunchCancel/ALaunchWhoseSignalHasAlreadyAbortedTests.cs",
+      "lineNumber": 68,
+      "codeSnippet": "Task.Delay(50)",
+      "message": "Test uses Task.Delay(50) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-12T13:29:26.3609231+00:00"
     }
   ]
 }
