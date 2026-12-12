@@ -51,7 +51,7 @@ public sealed class SignInFormOnWindowsTests : TestbedTest
         await Screen.GetByRole("textbox", "Username").TapAsync();
         await Screen.GetByRole("textbox", "Password").TapAsync();
         await Expect.That(Screen.GetByRole("textbox", "Password")).ToBeFocusedAsync();
-        await Desktop.Keyboard.PressAsync("x");
+        await DesktopContext.Keyboard.PressAsync("x");
         await Expect.That(Screen.GetByRole("textbox", "Username")).ToHaveValueAsync("");
         await Screen.GetByRole("button", "Sign in").TapAsync();
         await Expect
@@ -87,11 +87,11 @@ public sealed class SignInFormOnWindowsTests : TestbedTest
     [Test]
     public async Task Starts_every_test_from_a_fresh_launch()
     {
-        Assert.That(Desktop.Platform, Is.EqualTo("windows"));
+        Assert.That(DesktopContext.Platform, Is.EqualTo("windows"));
         await Expect.That(Screen.GetByTestId("username")).ToHaveValueAsync("");
         await Expect.That(Screen.GetByRole("checkbox", "Remember me")).Not.ToBeCheckedAsync();
         await Expect.That(Screen.GetByRole("combobox", "Plan")).ToHaveValueAsync("Pro");
-        var windows = await Desktop.WindowsAsync();
+        var windows = await DesktopContext.ScreensAsync();
         var titles = new List<string>();
         foreach (var window in windows)
         {

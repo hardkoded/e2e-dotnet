@@ -20,16 +20,16 @@ public sealed class PageDialogTests : PlaywrightTest
     [Test]
     public async Task Should_fire()
     {
-        await Browser.GotoAsync("/empty.html");
+        await WebContext.GotoAsync("/empty.html");
         DialogType? type = null;
         string? message = null;
-        await Browser.OnDialogAsync(async dialog =>
+        await WebContext.OnDialogAsync(async dialog =>
         {
             type = dialog.Type;
             message = dialog.Message;
             await dialog.AcceptAsync();
         });
-        await Browser.EvaluateAsync<object>("() => alert('yo')");
+        await WebContext.EvaluateAsync<object>("() => alert('yo')");
         Assert.That(type, Is.EqualTo(DialogType.Alert));
         Assert.That(message, Is.EqualTo("yo"));
     }
@@ -37,16 +37,16 @@ public sealed class PageDialogTests : PlaywrightTest
     [Test]
     public async Task Should_allow_accepting_prompts()
     {
-        await Browser.GotoAsync("/empty.html");
+        await WebContext.GotoAsync("/empty.html");
         DialogType? type = null;
         string? message = null;
-        await Browser.OnDialogAsync(async dialog =>
+        await WebContext.OnDialogAsync(async dialog =>
         {
             type = dialog.Type;
             message = dialog.Message;
             await dialog.AcceptAsync("answer!");
         });
-        var result = await Browser.EvaluateAsync<string>("() => prompt('question?', 'yes.')");
+        var result = await WebContext.EvaluateAsync<string>("() => prompt('question?', 'yes.')");
         Assert.That(type, Is.EqualTo(DialogType.Prompt));
         Assert.That(message, Is.EqualTo("question?"));
         Assert.That(result, Is.EqualTo("answer!"));
@@ -55,33 +55,33 @@ public sealed class PageDialogTests : PlaywrightTest
     [Test]
     public async Task Should_dismiss_the_prompt()
     {
-        await Browser.GotoAsync("/empty.html");
-        await Browser.OnDialogAsync(dialog => dialog.DismissAsync());
-        var result = await Browser.EvaluateAsync<string>("() => prompt('question?')");
+        await WebContext.GotoAsync("/empty.html");
+        await WebContext.OnDialogAsync(dialog => dialog.DismissAsync());
+        var result = await WebContext.EvaluateAsync<string>("() => prompt('question?')");
         Assert.That(result, Is.Null);
     }
 
     [Test]
     public async Task Should_accept_the_confirm_prompt()
     {
-        await Browser.GotoAsync("/empty.html");
-        await Browser.OnDialogAsync(async dialog =>
+        await WebContext.GotoAsync("/empty.html");
+        await WebContext.OnDialogAsync(async dialog =>
         {
             await dialog.AcceptAsync();
         });
-        var result = await Browser.EvaluateAsync<bool>("() => confirm('boolean?')");
+        var result = await WebContext.EvaluateAsync<bool>("() => confirm('boolean?')");
         Assert.That(result, Is.True);
     }
 
     [Test]
     public async Task Should_dismiss_the_confirm_prompt()
     {
-        await Browser.GotoAsync("/empty.html");
-        await Browser.OnDialogAsync(async dialog =>
+        await WebContext.GotoAsync("/empty.html");
+        await WebContext.OnDialogAsync(async dialog =>
         {
             await dialog.DismissAsync();
         });
-        var result = await Browser.EvaluateAsync<bool>("() => confirm('boolean?')");
+        var result = await WebContext.EvaluateAsync<bool>("() => confirm('boolean?')");
         Assert.That(result, Is.False);
     }
 
@@ -89,7 +89,7 @@ public sealed class PageDialogTests : PlaywrightTest
     public async Task Should_handle_multiple_alerts()
     {
         var seen = 0;
-        await Browser.OnDialogAsync(async dialog =>
+        await WebContext.OnDialogAsync(async dialog =>
         {
             Interlocked.Increment(ref seen);
             try
@@ -101,7 +101,7 @@ public sealed class PageDialogTests : PlaywrightTest
                 // Upstream: `.catch(() => {})`.
             }
         });
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync(
             Content(
                 """
                 <p>Hello World</p>
@@ -113,7 +113,7 @@ public sealed class PageDialogTests : PlaywrightTest
                 """
             )
         );
-        Assert.That(await Browser.Locator("p").TextContentAsync(), Is.EqualTo("Hello World"));
+        Assert.That(await WebContext.Locator("p").TextContentAsync(), Is.EqualTo("Hello World"));
         Assert.That(Volatile.Read(ref seen), Is.EqualTo(3));
     }
 
@@ -121,7 +121,7 @@ public sealed class PageDialogTests : PlaywrightTest
     public async Task Should_handle_multiple_confirms()
     {
         var seen = 0;
-        await Browser.OnDialogAsync(async dialog =>
+        await WebContext.OnDialogAsync(async dialog =>
         {
             Interlocked.Increment(ref seen);
             try
@@ -133,7 +133,7 @@ public sealed class PageDialogTests : PlaywrightTest
                 // Upstream: `.catch(() => {})`.
             }
         });
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync(
             Content(
                 """
                 <p>Hello World</p>
@@ -145,30 +145,32 @@ public sealed class PageDialogTests : PlaywrightTest
                 """
             )
         );
-        Assert.That(await Browser.Locator("p").TextContentAsync(), Is.EqualTo("Hello World"));
+        Assert.That(await WebContext.Locator("p").TextContentAsync(), Is.EqualTo("Hello World"));
         Assert.That(Volatile.Read(ref seen), Is.EqualTo(3));
     }
 
     [Test]
     public async Task Should_auto_dismiss_the_prompt_without_listeners()
     {
-        await Browser.GotoAsync("/empty.html");
-        var result = await Browser.EvaluateAsync<string>("() => prompt('question?')");
+        await WebContext.GotoAsync("/empty.html");
+        var result = await WebContext.EvaluateAsync<string>("() => prompt('question?')");
         Assert.That(result, Is.Null);
-        var error = await Failure(() => Browser.TitleAsync());
+        var error = await Failure(() => WebContext.TitleAsync());
         Assert.That(error?.Message, Does.Contain("unhandled prompt dialog: question?"));
     }
 
     [Test]
     public async Task Should_auto_dismiss_the_alert_without_listeners()
     {
-        await Browser.GotoAsync(Content("""<div onclick="window.alert(123); window._clicked=true">Click me</div>"""));
+        await WebContext.GotoAsync(
+            Content("""<div onclick="window.alert(123); window._clicked=true">Click me</div>""")
+        );
         var error = await Failure(async () =>
         {
-            await Browser.Locator("div").TapAsync();
-            await Browser.TitleAsync();
+            await WebContext.Locator("div").TapAsync();
+            await WebContext.TitleAsync();
         });
         Assert.That(error?.Message, Does.Contain("unhandled alert dialog: 123"));
-        Assert.That(await Browser.EvaluateAsync<bool>("window._clicked"), Is.True);
+        Assert.That(await WebContext.EvaluateAsync<bool>("window._clicked"), Is.True);
     }
 }

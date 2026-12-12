@@ -28,7 +28,7 @@ public sealed class ThroughTheLocatorTargetTests
                 await session.Screen.GetByRole("radio", "Pro").CheckAsync();
                 Assert.Equal(
                     "Pro selected",
-                    await session.Browser.EvaluateAsync<string>("() => document.getElementById('plan').textContent")
+                    await session.Web().EvaluateAsync<string>("() => document.getElementById('plan').textContent")
                 );
             }
         );
@@ -45,7 +45,7 @@ public sealed class ThroughTheLocatorTargetTests
             async session =>
             {
                 await session.Screen.GetByRole("checkbox", "Agree").CheckAsync();
-                Assert.False(await session.Browser.EvaluateAsync<bool>("() => document.getElementById('box').checked"));
+                Assert.False(await session.Web().EvaluateAsync<bool>("() => document.getElementById('box').checked"));
             }
         );
     }
@@ -74,7 +74,7 @@ public sealed class ThroughTheLocatorTargetTests
         await session.App.OpenAsync("/");
 
         await session.Screen.GetByRole("radio", "Pro").CheckAsync();
-        await session.Browser.WaitForURLAsync("/next");
+        await session.Web().WaitForURLAsync("/next");
         session.Complete(null);
     }
 
@@ -88,10 +88,10 @@ public sealed class ThroughTheLocatorTargetTests
                 var box = session.Screen.GetByRole("checkbox", "Notify");
                 await box.CheckAsync();
                 await box.CheckAsync();
-                Assert.True(await session.Browser.EvaluateAsync<bool>("() => document.getElementById('box').checked"));
+                Assert.True(await session.Web().EvaluateAsync<bool>("() => document.getElementById('box').checked"));
                 await box.UncheckAsync();
-                Assert.False(await session.Browser.EvaluateAsync<bool>("() => document.getElementById('box').checked"));
-                Assert.Equal(2, await session.Browser.EvaluateAsync<int>("() => window.clicks"));
+                Assert.False(await session.Web().EvaluateAsync<bool>("() => document.getElementById('box').checked"));
+                Assert.Equal(2, await session.Web().EvaluateAsync<int>("() => window.clicks"));
             }
         );
     }
@@ -109,9 +109,9 @@ public sealed class ThroughTheLocatorTargetTests
                 await session.Screen.GetByRole("checkbox", "Notify").CheckAsync();
                 Assert.Equal(
                     "true",
-                    await session.Browser.EvaluateAsync<string>(
-                        "() => document.getElementById('box').getAttribute('aria-checked')"
-                    )
+                    await session
+                        .Web()
+                        .EvaluateAsync<string>("() => document.getElementById('box').getAttribute('aria-checked')")
                 );
             }
         );
@@ -129,7 +129,7 @@ public sealed class ThroughTheLocatorTargetTests
             async session =>
             {
                 await session.Screen.GetByRole("checkbox", "Notify").CheckAsync();
-                Assert.True(await session.Browser.EvaluateAsync<bool>("() => document.getElementById('box').checked"));
+                Assert.True(await session.Web().EvaluateAsync<bool>("() => document.getElementById('box').checked"));
             }
         );
     }
@@ -147,9 +147,9 @@ public sealed class ThroughTheLocatorTargetTests
                 await session.Screen.GetByRole("switch", "Wi-Fi").UncheckAsync();
                 Assert.Equal(
                     "false",
-                    await session.Browser.EvaluateAsync<string>(
-                        "() => document.getElementById('toggle').getAttribute('aria-checked')"
-                    )
+                    await session
+                        .Web()
+                        .EvaluateAsync<string>("() => document.getElementById('toggle').getAttribute('aria-checked')")
                 );
             }
         );
@@ -210,7 +210,7 @@ public sealed class ThroughTheLocatorTargetTests
                 var error = Assert.IsType<EngineException>(failure.InnerException);
                 Assert.Equal("ACTION_FAILED", failure.Code);
                 Assert.Equal("NOT_ACTIONABLE", error.Code);
-                Assert.Equal(0, await session.Browser.EvaluateAsync<int>("() => window.clicks"));
+                Assert.Equal(0, await session.Web().EvaluateAsync<int>("() => window.clicks"));
             }
         );
     }
@@ -228,9 +228,9 @@ public sealed class ThroughTheLocatorTargetTests
                 await session.Screen.GetByRole("radio", "Pro").UncheckAsync();
                 Assert.Equal(
                     "false",
-                    await session.Browser.EvaluateAsync<string>(
-                        "() => document.getElementById('pro').getAttribute('aria-checked')"
-                    )
+                    await session
+                        .Web()
+                        .EvaluateAsync<string>("() => document.getElementById('pro').getAttribute('aria-checked')")
                 );
             }
         );

@@ -229,37 +229,38 @@ await Screen.GetByRole("textbox", "Verification code").FillAsync(code);
 
 A popup's screen has `TitleAsync`, `IsActiveAsync`, `IsClosedAsync`, `ActivateAsync`, `CloseAsync`, and `Keyboard`. Its `url`, `goto`, `evaluate`, `locator`, and `frameLocator` are the web engine's typed members, read with `popup.Members<WebScreenMembers>()`: `UrlAsync()`, `GotoAsync(url, options)`, `EvaluateAsync<T>(expression, arg)`, `Locator(selector, new BrowserLocatorOptions { Within = ... })`, and `FrameLocator(selector)`. They act on the popup's tab whichever tab is active. `context.Members<PageMembers>()` has the first three, on the tab shown.
 
-The `Browser` page methods, `Expect.That(Browser)`, and the agent act on the active tab instead. A tab the app opens stays in the background, and the active tab stays where it was. `Browser.WaitForPopupAsync` makes the tab its trigger opens active, and `Screen` still reads the first tab. When the active tab closes, the tab that opened it is active again, or the open tab that was active most recently when the opener is gone too. A viewport a test asked for (`Browser.SetViewportAsync`) reaches a background tab when a call first names it.
+The `WebContext` page methods, `Expect.That(WebContext)`, and the agent act on the active tab instead. A tab the app opens stays in the background, and the active tab stays where it was. `WaitForScreenAsync` returns the tab its trigger opens, and `ActivateAsync()` makes it the active one, while `Screen` still reads the first tab. When the active tab closes, the tab that opened it is active again, or the open tab that was active most recently when the opener is gone too. A viewport a test asked for (`WebContext.SetViewportAsync`) reaches a background tab when a call first names it.
 
 ```csharp
-var popup = await Browser.WaitForPopupAsync(() =>
+var popup = await WebContext.WaitForScreenAsync(() =>
     Screen.GetByRole("button", "Open verification tab").TapAsync());
-await Expect.That(Browser).ToHaveTitleAsync("Verification"); // the popup is active
+await popup.ActivateAsync();
+await Expect.That(WebContext).ToHaveTitleAsync("Verification"); // the popup is active
 await popup.CloseAsync(); // the opener is active again
 ```
 
-- `WaitForPopupAsync(trigger, timeout?)` runs the trigger and returns the tab it opens once that tab is active. It takes the first tab the app opens after the wait starts, which can be one an earlier action opened whose page loaded only now. Zero waits for the test timeout.
-- `Tabs()` returns the open tabs in the order they opened, the same `BrowserTab` for a tab the whole attempt. A tab joins once its first page loads, so two tabs one action opens are listed in the order their pages load. A tab that never gets a page is never listed: a `target="_blank"` link to a download, to a `mailto:` address, or to a response with no content.
-- `BrowserTab.ActivateAsync()` makes a tab active without closing the others. `BrowserTab.CloseAsync()` closes it, and when it was active, waits until the next one is. `BrowserTab.IsActive` and `IsClosed` say where it stands, and `UrlAsync()` and `TitleAsync()` read it.
+- `WaitForScreenAsync(trigger, options)` runs the trigger and returns the tab it opens. It takes the first tab the app opens after the wait starts, which can be one an earlier action opened whose page loaded only now.
+- `ScreensAsync()` returns the open tabs in the order they opened. A tab joins once its first page loads, so two tabs one action opens are listed in the order their pages load. A tab that never gets a page is never listed: a `target="_blank"` link to a download, to a `mailto:` address, or to a response with no content.
+- `ActivateAsync()` on a tab makes it active without closing the others. `CloseAsync()` closes it. `IsActiveAsync()` and `IsClosedAsync()` say where it stands, and `TitleAsync()` reads its title.
 - `CookiesAsync()` returns every cookie of the browser. `CookiesAsync(url)` or `CookiesAsync([url, ...])` returns only the cookies a request to the URL, or to any of them, would carry, matched by domain, path, and `Secure`: a `Secure` cookie matches `https` URLs, and `http` ones on a loopback host such as `localhost`. A relative URL resolves against the base URL, as `GotoAsync` resolves it. An empty list returns no cookies. A URL that does not parse or is not `http(s)` is `POLICY_DENIED`, a null entry `INVALID_ARGUMENT`, and a relative URL on a target with no base URL `APP_URL_REQUIRED`.
-- `NewTabAsync()` opens a blank tab in the same browser context, with the same cookies and storage, and makes it active. Navigate it with `GotoAsync`.
+- `NewScreenAsync()` opens a blank tab in the same browser context, with the same cookies and storage, in the background. Navigate it with `Members<WebScreenMembers>().GotoAsync`.
 - A tab whose opener closed before the tab loaded is listed too, on Chromium.
 - The screencast records the active tab, one video segment per change. A tab that closes itself keeps no segment, since its page closes before the recording can be saved. A provider's own recording covers every tab.
 
 | Throws | When |
 | --- | --- |
-| `ACTION_FAILED` | `WaitForPopupAsync`: no tab opened in time. A trigger that returned in time fails with `no tab opened within <n>ms; the trigger resolved after <m>ms`, or with `the tab the app opened did not load <url> within <n>ms` when a tab was still loading its first page. `ActivateAsync`: the tab has closed. |
+| `ACTION_FAILED` | `WaitForScreenAsync`: no screen opened in time. `ActivateAsync`: the tab has closed. |
 
 The agent sees tabs too. The result of the action that opened a tab says `The app opened a new tab (tab 2 of 2). The screen still shows tab 1; use switch_tab to see it.`, and while more than one tab is open every screen header names the tab (`tab 1 of 2`). See [Browser reference](/reference/web/) for a recovery that keeps them.
 
 ## Downloading files
 
-`Browser.WaitForDownloadAsync(trigger, timeout?)` runs the trigger and returns the file it starts as `{ Path, AbsolutePath, SuggestedFilename }`. `Path` is the saved file's absolute path, the same as `AbsolutePath`: the file is yours, with the bytes the app served, and it is deleted when the test's context closes. The report keeps a redacted copy as a `download` artifact of the step, saved as `downloads/NNN.ext`, numbered past the highest already there; only common extensions (`.csv`, `.pdf`, `.json`, and so on) are kept, and any other download is saved with none. Reading the file also works with a hosted browser whose provider serves `Downloads`.
+`WebContext.WaitForDownloadAsync(trigger, timeout?)` runs the trigger and returns the file it starts as `{ Path, AbsolutePath, SuggestedFilename }`. `Path` is the saved file's absolute path, the same as `AbsolutePath`: the file is yours, with the bytes the app served, and it is deleted when the test's context closes. The report keeps a redacted copy as a `download` artifact of the step, saved as `downloads/NNN.ext`, numbered past the highest already there; only common extensions (`.csv`, `.pdf`, `.json`, and so on) are kept, and any other download is saved with none. Reading the file also works with a hosted browser whose provider serves `Downloads`.
 
-When one trigger starts several files, `Browser.WaitForDownloadsAsync(trigger, count, timeout?)` calls the trigger once and returns `count` files in start order, each its own artifact, under the same timeout:
+When one trigger starts several files, `WebContext.WaitForDownloadsAsync(trigger, count, timeout?)` calls the trigger once and returns `count` files in start order, each its own artifact, under the same timeout:
 
 ```csharp
-var files = await Browser.WaitForDownloadsAsync(
+var files = await WebContext.WaitForDownloadsAsync(
     () => Screen.GetByRole("button", "Export all").TapAsync(), count: 2);
 ```
 
@@ -278,10 +279,10 @@ The agent also sees a checkbox or radio that a component library shrinks to no s
 
 ## Inspecting upstream in a route
 
-`Browser.RouteAsync(pattern, handler)` intercepts requests. Inside the handler, `route.FetchAsync()` reads the upstream response without deciding the route, then the handler fulfills, continues, falls back, or aborts as usual:
+`WebContext.RouteAsync(pattern, handler)` intercepts requests. Inside the handler, `route.FetchAsync()` reads the upstream response without deciding the route, then the handler fulfills, continues, falls back, or aborts as usual:
 
 ```csharp
-await Browser.RouteAsync("**/api/quote", async route =>
+await WebContext.RouteAsync("**/api/quote", async route =>
 {
     var upstream = await route.FetchAsync();
     var quote = await upstream.JsonAsync<Quote>();

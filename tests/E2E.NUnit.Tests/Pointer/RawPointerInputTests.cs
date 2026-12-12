@@ -29,10 +29,10 @@ public sealed class RawPointerInputTests : E2ETest
         await App.OpenAsync("/pointer");
         var box = await Helpers.BoxOf(Screen.GetByRole("image", "Pointer pad"));
 
-        await Browser.Mouse.MoveAsync((float)(box.X + 10), (float)(box.Y + 20));
-        await Browser.Mouse.DownAsync();
-        await Browser.Mouse.MoveAsync((float)(box.X + 150), (float)(box.Y + 20));
-        await Browser.Mouse.UpAsync();
+        await WebContext.Mouse.MoveAsync((float)(box.X + 10), (float)(box.Y + 20));
+        await WebContext.Mouse.DownAsync();
+        await WebContext.Mouse.MoveAsync((float)(box.X + 150), (float)(box.Y + 20));
+        await WebContext.Mouse.UpAsync();
         await Expect.That(Screen.GetByLabel("Pad state")).ToHaveTextAsync("swiped from 10,20 to 150,20");
     }
 }

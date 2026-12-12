@@ -446,6 +446,31 @@ Every process that carries the launch `token`, in its environment or its argumen
 
 It reads every process, which takes tens of milliseconds, so it runs on a pool thread.
 
+<a id="E2E_Desktop_Win_WindowsDriver_ReleaseClipboardAsync_"></a>
+<a id="E2E_Desktop_Win_WindowsDriver_ReleaseClipboardAsync_System_UInt32_"></a>
+
+### ReleaseClipboardAsync(uint)
+
+
+```csharp
+public Task<Envelope<ReleasedClipboard>> ReleaseClipboardAsync(uint holder)
+```
+
+
+Ends the hold of `holder` (a [ClipboardHolder](/api/E2E.Desktop/PressRequest/#E2E_Desktop_PressRequest_ClipboardHolder)) on the clipboard. Once no session holds it, the
+clipboard saved before the first Copy or Cut goes back, unless something other than a session's key wrote it since. Answers whether it went
+back. Never reports what the clipboard holds.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `holder` | [uint](https://learn.microsoft.com/dotnet/api/system.uint32) |  |
+
+**Returns:** [Task&lt;Envelope&lt;ReleasedClipboard&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+
+Nothing is saved on Windows, so nothing goes back.
+
 <a id="E2E_Desktop_Win_WindowsDriver_ReopenAsync_"></a>
 <a id="E2E_Desktop_Win_WindowsDriver_ReopenAsync_System_Int32_System_Nullable_System_Int64__System_Nullable_System_UInt32__System_Int32_"></a>
 

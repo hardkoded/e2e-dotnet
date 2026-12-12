@@ -1,9 +1,9 @@
 ---
 title: Browser
-description: Reference for the web engine, WebEngine and the Browser fixture, the iframe, name, and clock members, CDP recovery, and hosted browser providers.
+description: Reference for the web engine, WebEngine and the web context, the iframe, name, and clock members, CDP recovery, and hosted browser providers.
 ---
 
-`WebEngine` is the browser engine. It drives Chromium, Firefox, and WebKit through Playwright, and each test gets the built-in `Browser` fixture for browser-only work. This page ports upstream's `docs/reference/web.mdx`, which absorbed the "Working with the browser" guide. For setup, see [Web apps](/get-started/web/).
+`WebEngine` is the browser engine. It drives Chromium, Firefox, and WebKit through Playwright, and each test gets a `WebContext` for browser-only work. This page ports upstream's `docs/reference/web.mdx`, which absorbed the "Working with the browser" guide. For setup, see [Web apps](/get-started/web/).
 
 
 ## Reference
@@ -31,21 +31,21 @@ After a disconnect, the next operation calls `ReconnectEndpoint` once, bounded b
 
 Either resolver can return a `CdpTarget` (`new CdpTarget { Endpoint = ..., Headers = ... }`) to authenticate the CDP handshake; a string converts to one without headers. These headers are separate from `WebEngineOptions.Headers`, which sends headers to the app. A failed connection that carried handshake headers reports only that the connection failed, never the headers.
 
-A recovery after the attempt used [`Browser.Clock`](#clock) fails the attempt with `ENGINE_FAILURE`: the open pages keep their clock, but the reconnected browser cannot restore it.
+A recovery after the attempt used [`WebContext.Clock`](#clock) fails the attempt with `ENGINE_FAILURE`: the open pages keep their clock, but the reconnected browser cannot restore it.
 
 Persistent recovery does not support `Headers`, `BasicAuth`, `UserAgent`, `Locale`, or `TimezoneId` (`INVALID_CONFIG`), or `App.ClearStateAsync` (`UNSUPPORTED_CAPABILITY`). With `ReconnectEndpoint` the engine drives one persistent browser per worker, so `context.CreateAsync()` while a handle is open fails with `UNSUPPORTED_CAPABILITY`; a provider with `Scope = BrowserProviderScope.Attempt` leases a fresh browser for each context instead. `App.RestartAsync` remains available. `ColorScheme` and `ReducedMotion` work in this mode: the engine sets them on each page it opens. Omit `ReconnectEndpoint` to keep a new, isolated context per attempt.
 
-### The Browser fixture
+### The web context
 
 #### `Name`, `Version`
 
-`Browser.Name` is the browser the test runs in (`BrowserName.Chromium`, `Firefox`, or `Webkit`) and `Browser.Version` the version it reports. Skip a test on one browser from its body:
+`WebContext.Metadata.Browser` is the browser the test runs in (`BrowserName.Chromium`, `Firefox`, or `Webkit`) and `WebContext.Metadata.Version` the version it reports. Skip a test on one browser from its body:
 
 ```csharp
 [Test]
 public async Task Copies_the_invite_link()
 {
-    if (Browser.Name == BrowserName.Webkit)
+    if (WebContext.Metadata.Browser == BrowserName.Webkit)
     {
         Assert.Ignore("not supported on WebKit yet");
     }
@@ -57,12 +57,12 @@ public async Task Copies_the_invite_link()
 - `Name` is the `WebEngineOptions.BrowserName` value. A browser attached with `Connect` or leased from a provider is always `Chromium`, because the engine drives it over CDP. That holds for Chrome and Edge, and for a CDP server that isn't Chromium, such as Lightpanda.
 - `Version` is read from the running browser. For an attached or hosted one it is what its CDP endpoint reports. `WebEngineOptions.UserAgent` doesn't change it.
 - Both are properties, not steps, take no timeout, and can be read before the first navigation. Read after the attempt ended, or from a browser kept into another attempt, they throw `EngineException` with `INVALID_STATE`.
-- For the operating system, use `RuntimeInformation` when the browser runs on the runner's machine. For a hosted browser, read `navigator.platform` with `Browser.EvaluateAsync`.
-- To tell Chrome from Edge, read `navigator.userAgentData.brands` with `Browser.EvaluateAsync`. Chromium exposes it only in a secure context: an HTTPS, loopback, or `file:` page.
+- For the operating system, use `RuntimeInformation` when the browser runs on the runner's machine. For a hosted browser, read `navigator.platform` with `WebContext.EvaluateAsync`.
+- To tell Chrome from Edge, read `navigator.userAgentData.brands` with `WebContext.EvaluateAsync`. Chromium exposes it only in a secure context: an HTTPS, loopback, or `file:` page.
 
 #### `Locator`
 
-`screen.Locator(css)` creates a web-only locator from a Playwright selector. `Locator` and `FrameLocator` are members of each web screen, the test's `Screen` and every tab's: read them with `Members<WebScreenMembers>()`. Upstream moved them from the browser to the screen, so `Browser.Locator` and `Browser.FrameLocator` stay as deprecated aliases, and the step is named `screen.locator` or `screen.frameLocator`. The examples below use `screen` for that:
+`screen.Locator(css)` creates a web-only locator from a Playwright selector. `Locator` and `FrameLocator` are members of each web screen, the test's `Screen` and every tab's: read them with `Members<WebScreenMembers>()`. Upstream moved them from the browser to the screen, so `WebContext.Locator` and `WebContext.FrameLocator` stay as deprecated aliases, and the step is named `screen.locator` or `screen.frameLocator`. The examples below use `screen` for that:
 
 ```csharp
 var screen = ((WindowScreen)Screen).Members<WebScreenMembers>();
@@ -112,13 +112,13 @@ The agent's observation shows a frame from another site, such as a hosted card f
 
 #### `Clock`
 
-`Browser.Clock` sets the time the page reads and runs its timers on your command, as Playwright's `Page.Clock` does. Install it before the page opens, then pause it:
+`WebContext.Clock` sets the time the page reads and runs its timers on your command, as Playwright's `Page.Clock` does. Install it before the page opens, then pause it:
 
 ```csharp
-await Browser.Clock.InstallAsync(new BrowserClockInstallOptions { Time = new DateTimeOffset(2024, 2, 2, 8, 0, 0, TimeSpan.Zero) });
-await Browser.Clock.PauseAtAsync(new DateTimeOffset(2024, 2, 2, 9, 0, 0, TimeSpan.Zero));
+await WebContext.Clock.InstallAsync(new BrowserClockInstallOptions { Time = new DateTimeOffset(2024, 2, 2, 8, 0, 0, TimeSpan.Zero) });
+await WebContext.Clock.PauseAtAsync(new DateTimeOffset(2024, 2, 2, 9, 0, 0, TimeSpan.Zero));
 await App.OpenAsync("/offer");
-await Browser.Clock.RunForAsync("00:10"); // fires every timer due in 10 seconds
+await WebContext.Clock.RunForAsync("00:10"); // fires every timer due in 10 seconds
 await Expect.That(Screen.GetByText("Offer expired")).ToBeVisibleAsync();
 ```
 
@@ -161,7 +161,7 @@ For an authenticated CDP connection, implement `CdpHeadersAsync(lease, request, 
 
 `BrowserProviderScope.Attempt` leases a fresh browser at every attempt start, retries included, and releases it when the session is disposed, also after a start that failed. A lease that arrives once the attempt was cancelled or ended is given straight back. A `Playwright` lease is refused in this scope, because its connection cannot be reattached. The attempt rides the browser's persistent default context, so the remote must contain only that context, and the limits of [`Connect.ReconnectEndpoint`](#recovering-a-cdp-transport) apply: no `Headers`, `BasicAuth`, `UserAgent`, `Locale`, or `TimezoneId` (`INVALID_CONFIG`), and no `App.ClearStateAsync` (`UNSUPPORTED_CAPABILITY`). After a transport drop the next operation reattaches through the lease's `ReconnectEndpoint`, or `CdpEndpoint` when it has none, and the engine checks that it is the same browser.
 
-`Downloads` and `RecordAsync` are the two hooks for a service that holds the browser's files and screen. `Downloads` names a directory `Dir` on the browser's machine (an absolute POSIX or Windows path) and a `ReadAsync(lease, file, context, ct)` that returns the bytes of a finished file under it, so a download on a browser the runner cannot reach can be read back. `RecordAsync` starts the service's own recording of the leased browser and returns a `ProviderRecording`: its `StartedAt`, and `StopAsync`, which either writes a file into the directory it is given and returns `new ProviderRecordingResult { File = "replay.mp4" }`, or returns `{ Url, MediaType }` for a recording the service keeps. `ProviderRecordings.StopProviderRecordingAsync` ends a recording and checks it into a `VideoFile` (`video/<file>`) or a `VideoLink`, refusing a file that was not written, a non-`http(s)` URL, and a link without a media type. A provider that cannot record a browser returns null, and the engine records the screencast of the page instead. An attempt that records video calls `RecordAsync` once its page is open and stops the recording when the attempt ends. `Browser.WaitForDownloadAsync` calls `Downloads`: the browser saves each download under `Dir`, and the engine reads the finished file back through `ReadAsync` into a file of the test's own. Without `Downloads`, a download on a browser on another machine fails with `ENGINE_FAILURE`, naming the provider.
+`Downloads` and `RecordAsync` are the two hooks for a service that holds the browser's files and screen. `Downloads` names a directory `Dir` on the browser's machine (an absolute POSIX or Windows path) and a `ReadAsync(lease, file, context, ct)` that returns the bytes of a finished file under it, so a download on a browser the runner cannot reach can be read back. `RecordAsync` starts the service's own recording of the leased browser and returns a `ProviderRecording`: its `StartedAt`, and `StopAsync`, which either writes a file into the directory it is given and returns `new ProviderRecordingResult { File = "replay.mp4" }`, or returns `{ Url, MediaType }` for a recording the service keeps. `ProviderRecordings.StopProviderRecordingAsync` ends a recording and checks it into a `VideoFile` (`video/<file>`) or a `VideoLink`, refusing a file that was not written, a non-`http(s)` URL, and a link without a media type. A provider that cannot record a browser returns null, and the engine records the screencast of the page instead. An attempt that records video calls `RecordAsync` once its page is open and stops the recording when the attempt ends. `WebContext.WaitForDownloadAsync` calls `Downloads`: the browser saves each download under `Dir`, and the engine reads the finished file back through `ReadAsync` into a file of the test's own. Without `Downloads`, a download on a browser on another machine fails with `ENGINE_FAILURE`, naming the provider.
 
 The test base classes need no runner. A `WebEngine` whose `Init` never ran leases for the one attempt it starts, reading the process environment, and gives the lease back when the session ends:
 

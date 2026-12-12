@@ -61,6 +61,10 @@ public sealed class E2ESession : IAsyncDisposable
     private Lazy<Report>? _report;
     private Report1Document? _attemptDocument;
     private JsonObject? _attemptNode;
+
+    /// <summary>Failures of downloads that could not be kept, held until the session ends (upstream's <c>MAX_UNSETTLED</c>).</summary>
+    private const int MaxUnsettled = 16;
+
     private readonly Lazy<Task<IReadOnlyList<Exception>>> _ending;
     private Func<Task<IReadOnlyList<Exception>>>? _hostedClose;
     private SessionEvents? _events;
@@ -89,7 +93,7 @@ public sealed class E2ESession : IAsyncDisposable
         _timeout = timeout;
         _budget = budget;
         App = app;
-        Browser = browser;
+        BrowserCore = browser;
         Agent = agent;
         Screen = screen;
         Context = context;
@@ -97,7 +101,8 @@ public sealed class E2ESession : IAsyncDisposable
 
     public App App { get; }
 
-    public Browser Browser { get; }
+    /// <summary>The browser object every target has internally, whether or not the engine exposes the <c>browser</c> alias.</summary>
+    internal Browser BrowserCore { get; }
 
     public Agent Agent { get; }
 
@@ -446,6 +451,15 @@ public sealed class E2ESession : IAsyncDisposable
         );
         var environment = new EnvironmentFacts();
         var appLog = new AppLogRoute();
+        var unsettled = new System.Collections.Concurrent.ConcurrentQueue<Exception>();
+        // A download reported before the scope exists waits here; one that cannot be kept fails the attempt when it settles.
+        var downloads = new DownloadRoute(cause =>
+        {
+            if (unsettled.Count < MaxUnsettled)
+            {
+                unsettled.Enqueue(cause);
+            }
+        });
         // The values the engine registers while it starts, before the attempt's scope exists to take them.
         var ledger = new List<(string Name, string Value)>();
         // What a program hears of the app: redacted by the session's ledger once it exists, and by the process's before.
@@ -531,7 +545,7 @@ public sealed class E2ESession : IAsyncDisposable
                                 AppLog = appLog.Push,
                                 Navigation = appLog.Navigated,
                                 Environment = environment.Push,
-                                Download = download => KeepEngineDownloadAsync(Volatile.Read(ref hearing[0]), download),
+                                Download = downloads.Push,
                                 Screen = screens.Push,
                                 Ledger = ledger,
                             },
@@ -605,6 +619,8 @@ public sealed class E2ESession : IAsyncDisposable
                 Target = target,
                 Screens = screens,
                 Environment = environment,
+                Downloads = downloads,
+                UnsettledDownloads = unsettled,
                 Debug = debug,
                 AiTrace = options.AiTrace
                     ? new AiTraceRecorder(text => created is null ? text : created.Redactor.Redact(text))
@@ -713,6 +729,8 @@ public sealed class E2ESession : IAsyncDisposable
 
             // What the app did on its own while the engine launched waits here, and goes under the step it happened in.
             appLog.Route((appEvent, at) => scope.Steps.RecordAppEvent(appEvent, at));
+            // What the engine downloaded while it launched waits here too, and is kept in the order it arrived.
+            downloads.Route(download => KeepEngineDownloadAsync(scope, download));
 
             var app = new App(
                 target,
@@ -902,7 +920,6 @@ public sealed class E2ESession : IAsyncDisposable
             var context = new TestContext
             {
                 App = app,
-                Browser = browser,
                 Platform = options.EnginePlatform,
                 Agent = agent,
                 Screen = screen,
@@ -1223,7 +1240,7 @@ public sealed class E2ESession : IAsyncDisposable
     internal void SetDefaultTimeouts(TimeSpan timeout)
     {
         Screen.Engine.SetDefaultTimeouts(timeout, timeout, timeout);
-        Browser.SetDefaultTimeouts(timeout, timeout, timeout);
+        BrowserCore.SetDefaultTimeouts(timeout, timeout, timeout);
         _scope.ActionTimeout = timeout;
     }
 
@@ -1509,7 +1526,7 @@ public sealed class E2ESession : IAsyncDisposable
     {
         _budget.Deadline = deadline;
         Screen.BudgetDeadline = deadline;
-        Browser.BudgetDeadline = deadline;
+        BrowserCore.BudgetDeadline = deadline;
     }
 
     /// <summary>
@@ -1529,7 +1546,7 @@ public sealed class E2ESession : IAsyncDisposable
         var deadline = Bounded(_scope.CleanupTimeout) ? new Deadline(_scope.CleanupTimeout, TimeProvider.System) : null;
         _budget.Deadline = deadline;
         Screen.BudgetDeadline = deadline;
-        Browser.BudgetDeadline = deadline;
+        BrowserCore.BudgetDeadline = deadline;
     }
 
     /// <summary>The budget the session's operations run under (upstream's <c>OpenAttempt.budget</c>).</summary>
@@ -1562,7 +1579,7 @@ public sealed class E2ESession : IAsyncDisposable
         var deadline = Bounded(cleanup) ? new Deadline(cleanup, TimeProvider.System) : null;
         _budget.Deadline = deadline;
         Screen.BudgetDeadline = deadline;
-        Browser.BudgetDeadline = deadline;
+        BrowserCore.BudgetDeadline = deadline;
         var timed = _scope.Steps.TimedBy(timeout);
 
         timedOut = abort.Token;
@@ -1573,7 +1590,7 @@ public sealed class E2ESession : IAsyncDisposable
             var teardown = Bounded(cleanup) ? new Deadline(cleanup, TimeProvider.System) : null;
             _budget.Deadline = teardown;
             Screen.BudgetDeadline = teardown;
-            Browser.BudgetDeadline = teardown;
+            BrowserCore.BudgetDeadline = teardown;
         });
     }
 
@@ -1730,8 +1747,32 @@ public sealed class E2ESession : IAsyncDisposable
         // Upstream's standalone attempt `verdict()`: with no other failure, a hosted session's first step that did not pass is the verdict.
         var stepFailure =
             _hostedClose is not null && (timedOut ?? soft ?? abandoned ?? interrupted) is null ? Verdict() : null;
+        // Every download the engine reported is on disk, or among the failures, before the verdict reads them and the engine deletes its copies.
+        Exception? unkept = null;
+        try
+        {
+            if (_scope.Downloads is { } downloads)
+            {
+                await downloads.SettledAsync().WaitAsync(TimeSpan.FromSeconds(30)).ConfigureAwait(false);
+                // Nothing the engine reports from now on is kept: its copy is about to go.
+                downloads.Route(null);
+            }
+        }
+#pragma warning disable CA1031 // The close result is cached, so a failure here is one of the failures it returns.
+        catch (Exception cause)
+#pragma warning restore CA1031
+        {
+            errors.Add(cause);
+        }
+
+        while (_scope.UnsettledDownloads.TryDequeue(out var failed))
+        {
+            unkept ??= failed;
+            errors.Add(failed);
+        }
+
         Complete(
-            timedOut ?? soft ?? abandoned ?? interrupted ?? stepFailure,
+            timedOut ?? soft ?? abandoned ?? interrupted ?? stepFailure ?? unkept,
             _hostedClose is not null ? _openToken : default
         );
         try

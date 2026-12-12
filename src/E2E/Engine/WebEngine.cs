@@ -290,7 +290,6 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
     {
         ArgumentNullException.ThrowIfNull(controls);
         return new WebFixtures(
-            controls.Browser,
             new WebApp(
                 controls.App,
                 controls.App.BaseUrl

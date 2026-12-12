@@ -132,7 +132,7 @@ public sealed record MobileMetadata(string DeviceId, string DeviceName, string S
 /// these directly to arrange or assert device state. Every method reads the cancellation token of its own call, so a
 /// fixture follows a harness from the test body into its teardown.
 /// </summary>
-public sealed class Device
+internal sealed class Device
 {
     // Why iOS refuses to take the device offline, before any device command: agent-device's iOS wifi and airplane
     // settings only override a simulator's status bar, and a physical iPhone takes no settings at all. A success would

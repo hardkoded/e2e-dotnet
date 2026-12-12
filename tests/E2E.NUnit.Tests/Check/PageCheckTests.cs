@@ -27,39 +27,39 @@ public sealed class PageCheckTests : PlaywrightTest
     [Test]
     public async Task Should_check_the_box()
     {
-        await Browser.GotoAsync(Content("<input id='checkbox' type='checkbox'></input>"));
-        await Browser.Locator("input").CheckAsync();
-        Assert.That(await Browser.EvaluateAsync<bool>("() => window.checkbox.checked"), Is.True);
+        await WebContext.GotoAsync(Content("<input id='checkbox' type='checkbox'></input>"));
+        await WebContext.Locator("input").CheckAsync();
+        Assert.That(await WebContext.EvaluateAsync<bool>("() => window.checkbox.checked"), Is.True);
     }
 
     [Test]
     public async Task Should_not_check_the_checked_box()
     {
-        await Browser.GotoAsync(Content("<input id='checkbox' type='checkbox' checked></input>"));
-        await Browser.Locator("input").CheckAsync();
-        Assert.That(await Browser.EvaluateAsync<bool>("() => window.checkbox.checked"), Is.True);
+        await WebContext.GotoAsync(Content("<input id='checkbox' type='checkbox' checked></input>"));
+        await WebContext.Locator("input").CheckAsync();
+        Assert.That(await WebContext.EvaluateAsync<bool>("() => window.checkbox.checked"), Is.True);
     }
 
     [Test]
     public async Task Should_uncheck_the_box()
     {
-        await Browser.GotoAsync(Content("<input id='checkbox' type='checkbox' checked></input>"));
-        await Browser.Locator("input").UncheckAsync();
-        Assert.That(await Browser.EvaluateAsync<bool>("() => window.checkbox.checked"), Is.False);
+        await WebContext.GotoAsync(Content("<input id='checkbox' type='checkbox' checked></input>"));
+        await WebContext.Locator("input").UncheckAsync();
+        Assert.That(await WebContext.EvaluateAsync<bool>("() => window.checkbox.checked"), Is.False);
     }
 
     [Test]
     public async Task Should_not_uncheck_the_unchecked_box()
     {
-        await Browser.GotoAsync(Content("<input id='checkbox' type='checkbox'></input>"));
-        await Browser.Locator("input").UncheckAsync();
-        Assert.That(await Browser.EvaluateAsync<bool>("() => window.checkbox.checked"), Is.False);
+        await WebContext.GotoAsync(Content("<input id='checkbox' type='checkbox'></input>"));
+        await WebContext.Locator("input").UncheckAsync();
+        Assert.That(await WebContext.EvaluateAsync<bool>("() => window.checkbox.checked"), Is.False);
     }
 
     [Test]
     public async Task Should_check_radio()
     {
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync(
             Content(
                 """
                 <input type='radio'>one</input>
@@ -68,14 +68,14 @@ public sealed class PageCheckTests : PlaywrightTest
                 """
             )
         );
-        await Browser.Locator("#two").CheckAsync();
-        Assert.That(await Browser.EvaluateAsync<bool>("() => window.two.checked"), Is.True);
+        await WebContext.Locator("#two").CheckAsync();
+        Assert.That(await WebContext.EvaluateAsync<bool>("() => window.two.checked"), Is.True);
     }
 
     [Test]
     public async Task Should_check_radio_by_aria_role()
     {
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync(
             Content(
                 """
                 <div role='radio' id='checkbox'>CHECKBOX</div>
@@ -85,9 +85,9 @@ public sealed class PageCheckTests : PlaywrightTest
                 """
             )
         );
-        await Browser.Locator("div").CheckAsync();
+        await WebContext.Locator("div").CheckAsync();
         Assert.That(
-            await Browser.EvaluateAsync<string>("() => window.checkbox.getAttribute('aria-checked')"),
+            await WebContext.EvaluateAsync<string>("() => window.checkbox.getAttribute('aria-checked')"),
             Is.EqualTo("true")
         );
     }
@@ -95,7 +95,7 @@ public sealed class PageCheckTests : PlaywrightTest
     [Test]
     public async Task Should_uncheck_radio_by_aria_role()
     {
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync(
             Content(
                 """
                 <div role='radio' id='checkbox' aria-checked="true">CHECKBOX</div>
@@ -105,8 +105,8 @@ public sealed class PageCheckTests : PlaywrightTest
                 """
             )
         );
-        await Browser.Locator("div").UncheckAsync();
-        Equal("false", await Browser.EvaluateAsync<string>("() => window.checkbox.getAttribute('aria-checked')"));
+        await WebContext.Locator("div").UncheckAsync();
+        Equal("false", await WebContext.EvaluateAsync<string>("() => window.checkbox.getAttribute('aria-checked')"));
     }
 
     [Test]
@@ -114,7 +114,7 @@ public sealed class PageCheckTests : PlaywrightTest
     {
         foreach (var role in AriaRoles)
         {
-            await Browser.GotoAsync(
+            await WebContext.GotoAsync(
                 Content(
                     $$"""
                     <div role='{{role}}' id='checkbox'>CHECKBOX</div>
@@ -124,9 +124,9 @@ public sealed class PageCheckTests : PlaywrightTest
                     """
                 )
             );
-            await Browser.Locator("div").CheckAsync();
+            await WebContext.Locator("div").CheckAsync();
             Assert.That(
-                await Browser.EvaluateAsync<string>("() => window.checkbox.getAttribute('aria-checked')"),
+                await WebContext.EvaluateAsync<string>("() => window.checkbox.getAttribute('aria-checked')"),
                 Is.EqualTo("true")
             );
         }
@@ -137,7 +137,7 @@ public sealed class PageCheckTests : PlaywrightTest
     {
         foreach (var role in AriaRoles)
         {
-            await Browser.GotoAsync(
+            await WebContext.GotoAsync(
                 Content(
                     $$"""
                     <div role='{{role}}' id='checkbox' aria-checked="true">CHECKBOX</div>
@@ -147,41 +147,44 @@ public sealed class PageCheckTests : PlaywrightTest
                     """
                 )
             );
-            await Browser.Locator("div").UncheckAsync();
-            Equal("false", await Browser.EvaluateAsync<string>("() => window.checkbox.getAttribute('aria-checked')"));
+            await WebContext.Locator("div").UncheckAsync();
+            Equal(
+                "false",
+                await WebContext.EvaluateAsync<string>("() => window.checkbox.getAttribute('aria-checked')")
+            );
         }
     }
 
     [Test]
     public async Task Should_throw_when_not_a_checkbox()
     {
-        await Browser.GotoAsync(Content("<div>Check me</div>"));
-        var error = await Assert.CatchAsync(() => Browser.Locator("div").CheckAsync());
+        await WebContext.GotoAsync(Content("<div>Check me</div>"));
+        var error = await Assert.CatchAsync(() => WebContext.Locator("div").CheckAsync());
         Assert.That(error!.Message, Does.Contain("Not a checkbox or radio button"));
     }
 
     [Test]
     public async Task Should_throw_when_not_a_checkbox_2()
     {
-        await Browser.GotoAsync(Content("<div role=button>Check me</div>"));
-        var error = await Assert.CatchAsync(() => Browser.Locator("div").CheckAsync());
+        await WebContext.GotoAsync(Content("<div role=button>Check me</div>"));
+        var error = await Assert.CatchAsync(() => WebContext.Locator("div").CheckAsync());
         Assert.That(error!.Message, Does.Contain("Not a checkbox or radio button"));
     }
 
     [Test]
     public async Task Should_check_the_box_inside_a_button()
     {
-        await Browser.GotoAsync(Content("<div role='button'><input type='checkbox'></div>"));
-        await Browser.Locator("input").CheckAsync();
-        Assert.That(await Browser.EvaluateAsync<bool>("() => document.querySelector('input').checked"), Is.True);
-        Assert.That(await Browser.Locator("input").IsCheckedAsync(), Is.True);
+        await WebContext.GotoAsync(Content("<div role='button'><input type='checkbox'></div>"));
+        await WebContext.Locator("input").CheckAsync();
+        Assert.That(await WebContext.EvaluateAsync<bool>("() => document.querySelector('input').checked"), Is.True);
+        Assert.That(await WebContext.Locator("input").IsCheckedAsync(), Is.True);
     }
 
     [Test]
     public async Task Should_throw_when_trying_to_uncheck_radio_button()
     {
-        await Browser.GotoAsync(Content("<input type='radio' name='test' checked id='radio'>"));
-        var error = await Assert.CatchAsync(() => Browser.Locator("#radio").UncheckAsync());
+        await WebContext.GotoAsync(Content("<input type='radio' name='test' checked id='radio'>"));
+        var error = await Assert.CatchAsync(() => WebContext.Locator("#radio").UncheckAsync());
         Assert.That(error!.Message, Does.Contain("uncheck cannot clear a radio button"));
     }
 }

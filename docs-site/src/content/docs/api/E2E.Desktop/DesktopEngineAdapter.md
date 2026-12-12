@@ -219,7 +219,7 @@ public DesktopFixtures CreateFixtures(IEngineSession session, Session controls)
 ```
 
 
-The fixtures of a session on this engine: its `Desktop`. A session no desktop engine started is a `WORKER_PROTOCOL` failure.
+The fixtures of a session on this engine: nothing of its own. A session no desktop engine started is a `WORKER_PROTOCOL` failure.
 
 **Parameters**
 

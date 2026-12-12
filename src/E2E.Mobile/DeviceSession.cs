@@ -26,7 +26,7 @@ public sealed class DeviceSession : IEngineSession, IEngineFixtureHost
     internal MobileSurface Surface => _surface;
 
     /// <summary>The device fixture of this session: deterministic device management for a test.</summary>
-    public Device Device => _surface.Device;
+    internal Device Device => _surface.Device;
 
     /// <summary>What the harness hands the device fixture when the attempt starts: the locator <see cref="Device.Locator"/> mints with.</summary>
     void IEngineFixtureHost.CreateFixtures(EngineFixtureContext context) => _surface.SetFixtureContext(context);

@@ -7,8 +7,7 @@ using System.Text.Json;
 namespace E2E.Engine;
 
 /// <summary>
-/// One tab of the attempt as an engine session hands it out (upstream's <c>AttemptTab</c>). The <see cref="Browser"/> fixture holds it behind a
-/// <see cref="BrowserTab"/>; a session reads and acts on it through <see cref="IBrowserSession"/>.
+/// One tab of the attempt as an engine session hands it out (upstream's <c>AttemptTab</c>). A session reads and acts on it through <see cref="IBrowserSession"/>.
 /// </summary>
 public interface IAttemptTab
 {

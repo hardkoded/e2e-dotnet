@@ -22,28 +22,13 @@ public sealed class DesktopContext : WindowContext
 The context of a desktop target: the app, with every window it has open as a screen, and what the desktop does, flat on it:
 `context.CloseAppAsync()`, `context.Keyboard.PressAsync()`. The window calls are left out, since `ScreensAsync` and
 `WaitForScreenAsync` replace them. Each call is a `context.<method>` step. Upstream's `DesktopContext`
-(`desktop/fixtures.ts`). The [Desktop](#E2E_Desktop_DesktopContext_Desktop) fixture is the deprecated alias of the members here: the same object.
+(`desktop/fixtures.ts`).
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object) → [Context](/api/E2E/Context/) → [WindowContext](/api/E2E/WindowContext/)
 
 [View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E.Desktop/DesktopContext.cs)
 
 ## Properties
-
-<a id="E2E_Desktop_DesktopContext_Desktop_"></a>
-<a id="E2E_Desktop_DesktopContext_Desktop"></a>
-
-### Desktop
-
-
-```csharp
-public Desktop Desktop { get; }
-```
-
-
-The deprecated alias of this context's members: the same calls, kept for tests written before the members moved onto the context.
-
-**Value:** [Desktop](/api/E2E.Desktop/Desktop/)
 
 <a id="E2E_Desktop_DesktopContext_Keyboard_"></a>
 <a id="E2E_Desktop_DesktopContext_Keyboard"></a>

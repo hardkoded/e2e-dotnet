@@ -20,7 +20,7 @@ public sealed class AControlItsOwnLabelCoversInsideAFrameTests
                 + "\"></iframe>",
             async session =>
             {
-                var locator = session.Browser.FrameLocator("iframe").Locator("#install");
+                var locator = session.Web().FrameLocator("iframe").Locator("#install");
                 await locator.CheckAsync();
                 Assert.True(await locator.IsCheckedAsync());
             }

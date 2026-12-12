@@ -199,7 +199,7 @@ public sealed class WebEngineTests
         var session = await StartAsync(site, UpgradeModel(() => { }), cache: null);
         await RunAsync(session, async () =>
         {
-            var browser = session.Browser;
+            var browser = session.Web();
             Assert.Equal("web", session.Context.Platform);
             await session.App.OpenAsync("/first");
             await session.App.OpenAsync("/second");
@@ -245,7 +245,7 @@ public sealed class WebEngineTests
         var session = await StartAsync(site, UpgradeModel(() => { }), cache: null);
         await RunAsync(session, async () =>
         {
-            var browser = session.Browser;
+            var browser = session.Web();
             Assert.Equal(site.Url.TrimEnd('/'), session.App.BaseUrl);
             await session.App.OpenAsync("/");
             await browser.SetCookiesAsync([

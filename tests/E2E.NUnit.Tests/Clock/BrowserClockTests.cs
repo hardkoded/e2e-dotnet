@@ -27,32 +27,32 @@ public sealed class BrowserClockTests : E2ETest
     [Test]
     public async Task A_paused_clock_moves_only_when_the_test_runs_it()
     {
-        await Browser.Clock.InstallAsync(
+        await WebContext.Clock.InstallAsync(
             new BrowserClockInstallOptions { Time = new DateTimeOffset(2024, 2, 2, 8, 0, 0, TimeSpan.Zero) }
         );
-        await Browser.Clock.PauseAtAsync(new DateTimeOffset(2024, 2, 2, 9, 0, 0, TimeSpan.Zero));
+        await WebContext.Clock.PauseAtAsync(new DateTimeOffset(2024, 2, 2, 9, 0, 0, TimeSpan.Zero));
         await App.OpenAsync("/clock");
         await Expect.That(Screen.GetByLabel("Today")).ToHaveTextAsync("February 2, 2024");
         await Expect.That(Screen.GetByLabel("Offer")).ToHaveTextAsync("Offer ends in 10s");
         await Expect.That(Screen.GetByLabel("Progress")).ToHaveTextAsync("0%");
 
-        await Browser.Clock.RunForAsync(3000);
+        await WebContext.Clock.RunForAsync(3000);
         await Expect.That(Screen.GetByLabel("Offer")).ToHaveTextAsync("Offer ends in 7s");
         await Expect.That(Screen.GetByLabel("Progress")).ToHaveTextAsync("100%");
 
-        await Browser.Clock.RunForAsync("00:07");
+        await WebContext.Clock.RunForAsync("00:07");
         await Expect.That(Screen.GetByLabel("Offer")).ToHaveTextAsync("Offer expired");
         await Expect.That(Screen.GetByRole("button", "Claim offer")).ToBeDisabledAsync();
         await Expect.That(Screen.GetByLabel("Session")).ToHaveTextAsync("Signed in");
 
-        await Browser.Clock.FastForwardAsync("30:00");
+        await WebContext.Clock.FastForwardAsync("30:00");
         await Expect.That(Screen.GetByLabel("Session")).ToHaveTextAsync("Session expired");
     }
 
     [Test]
     public async Task A_fixed_time_holds_the_date_while_the_pages_timers_keep_running()
     {
-        await Browser.Clock.SetFixedTimeAsync("2030-12-31T23:59:59Z");
+        await WebContext.Clock.SetFixedTimeAsync("2030-12-31T23:59:59Z");
         await App.OpenAsync("/clock");
         await Expect.That(Screen.GetByLabel("Today")).ToHaveTextAsync("December 31, 2030");
 

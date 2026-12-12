@@ -38,8 +38,8 @@ public sealed class SelectorsFrameTests : PlaywrightTest
     [Test]
     public async Task Should_work_for_iframe()
     {
-        await Browser.GotoAsync(Routed);
-        var button = Browser.FrameLocator("iframe").Locator("button");
+        await WebContext.GotoAsync(Routed);
+        var button = WebContext.FrameLocator("iframe").Locator("button");
         await button.WaitForAsync();
         Assert.That(await button.TextContentAsync(), Is.EqualTo("Hello iframe"));
         await Expect.That(button).ToHaveTextAsync("Hello iframe");
@@ -49,8 +49,8 @@ public sealed class SelectorsFrameTests : PlaywrightTest
     [Test]
     public async Task Should_work_for_nested_iframe()
     {
-        await Browser.GotoAsync(Routed);
-        var button = Browser.FrameLocator("iframe").FrameLocator("iframe").Locator("button");
+        await WebContext.GotoAsync(Routed);
+        var button = WebContext.FrameLocator("iframe").FrameLocator("iframe").Locator("button");
         await button.WaitForAsync();
         Assert.That(await button.TextContentAsync(), Is.EqualTo("Hello nested iframe"));
         await Expect.That(button).ToHaveTextAsync("Hello nested iframe");
@@ -60,38 +60,38 @@ public sealed class SelectorsFrameTests : PlaywrightTest
     [Test]
     public async Task Should_work_for_Dollar_and_DollarDollar()
     {
-        await Browser.GotoAsync(Routed);
-        var element = Browser.FrameLocator("iframe").Locator("button");
+        await WebContext.GotoAsync(Routed);
+        var element = WebContext.FrameLocator("iframe").Locator("button");
         await element.WaitForAsync(new LocatorWaitForOptions { State = WaitForState.Attached });
         Assert.That(await element.TextContentAsync(), Is.EqualTo("Hello iframe"));
-        await Browser
+        await WebContext
             .FrameLocator("iframe")
             .Locator("span")
             .Nth(1)
             .WaitForAsync(new LocatorWaitForOptions { State = WaitForState.Attached });
-        Assert.That(await Browser.FrameLocator("iframe").Locator("span").CountAsync(), Is.EqualTo(2));
+        Assert.That(await WebContext.FrameLocator("iframe").Locator("span").CountAsync(), Is.EqualTo(2));
     }
 
     [Test]
     public async Task Dollar_should_not_wait_for_frame()
     {
-        await Browser.GotoAsync("/empty.html");
-        Assert.That(await Browser.FrameLocator("iframe").Locator("canvas").CountAsync(), Is.EqualTo(0));
+        await WebContext.GotoAsync("/empty.html");
+        Assert.That(await WebContext.FrameLocator("iframe").Locator("canvas").CountAsync(), Is.EqualTo(0));
     }
 
     [Test]
     public async Task DollarDollar_should_not_wait_for_frame()
     {
-        await Browser.GotoAsync("/empty.html");
-        Assert.That(await Browser.FrameLocator("iframe").Locator("canvas").AllAsync(), Has.Count.EqualTo(0));
+        await WebContext.GotoAsync("/empty.html");
+        Assert.That(await WebContext.FrameLocator("iframe").Locator("canvas").AllAsync(), Has.Count.EqualTo(0));
     }
 
     [Test]
     public async Task DollarDollarEval_should_not_throw_for_missing_frame()
     {
-        await Browser.GotoAsync("/empty.html");
+        await WebContext.GotoAsync("/empty.html");
         Assert.That(
-            await Browser.FrameLocator("iframe").Locator("canvas").AllTextContentsAsync(),
+            await WebContext.FrameLocator("iframe").Locator("canvas").AllTextContentsAsync(),
             Has.Count.EqualTo(0)
         );
     }
@@ -99,18 +99,18 @@ public sealed class SelectorsFrameTests : PlaywrightTest
     [Test]
     public async Task Should_work_for_DollarEval()
     {
-        await Browser.GotoAsync(Routed);
-        await Expect.That(Browser.FrameLocator("iframe").GetByRole("button")).ToHaveCountAsync(1);
-        await Expect.That(Browser.FrameLocator("iframe").Locator("button")).ToHaveCountAsync(1);
+        await WebContext.GotoAsync(Routed);
+        await Expect.That(WebContext.FrameLocator("iframe").GetByRole("button")).ToHaveCountAsync(1);
+        await Expect.That(WebContext.FrameLocator("iframe").Locator("button")).ToHaveCountAsync(1);
     }
 
     [Test]
     public async Task Should_work_for_DollarDollarEval()
     {
-        await Browser.GotoAsync(Routed);
-        await Expect.That(Browser.FrameLocator("iframe").Locator("span")).ToHaveCountAsync(2);
+        await WebContext.GotoAsync(Routed);
+        await Expect.That(WebContext.FrameLocator("iframe").Locator("span")).ToHaveCountAsync(2);
         Assert.That(
-            await Browser.FrameLocator("iframe").Locator("span").AllTextContentsAsync(),
+            await WebContext.FrameLocator("iframe").Locator("span").AllTextContentsAsync(),
             Is.EqualTo(new[] { "1", "2" })
         );
     }
@@ -119,16 +119,16 @@ public sealed class SelectorsFrameTests : PlaywrightTest
     public async Task Should_click_in_lazy_iframe()
     {
         var lazy = Content("<html><button>Hello iframe</button></html>");
-        await Browser.GotoAsync("/empty.html");
+        await WebContext.GotoAsync("/empty.html");
         var attached = After(500, async () =>
         {
-            await Browser.EvaluateAsync<object>(
+            await WebContext.EvaluateAsync<object>(
                 "() => { document.body.appendChild(document.createElement('iframe')); }"
             );
             await Task.Delay(500);
-            await Browser.EvaluateAsync<object>("(src) => { document.querySelector('iframe').src = src; }", lazy);
+            await WebContext.EvaluateAsync<object>("(src) => { document.querySelector('iframe').src = src; }", lazy);
         });
-        var button = Browser.FrameLocator("iframe").Locator("button");
+        var button = WebContext.FrameLocator("iframe").Locator("button");
         var tap = button.TapAsync();
         var text = button.TextContentAsync();
         var hasText = Expect.That(button).ToHaveTextAsync("Hello iframe");
@@ -139,11 +139,11 @@ public sealed class SelectorsFrameTests : PlaywrightTest
     [Test]
     public async Task WaitFor_should_survive_frame_reattach()
     {
-        await Browser.GotoAsync(Routed);
-        var button = Browser.FrameLocator("iframe").Locator("button").Filter(hasText: "Hello nested iframe");
+        await WebContext.GotoAsync(Routed);
+        var button = WebContext.FrameLocator("iframe").Locator("button").Filter(hasText: "Hello nested iframe");
         var promise = button.WaitForAsync();
-        await Browser.EvaluateAsync<object>("() => { document.querySelector('iframe').remove(); }");
-        await Browser.EvaluateAsync<object>(
+        await WebContext.EvaluateAsync<object>("() => { document.querySelector('iframe').remove(); }");
+        await WebContext.EvaluateAsync<object>(
             "(src) => { const iframe = document.createElement('iframe'); iframe.src = src; document.body.appendChild(iframe); }",
             Iframe2
         );
@@ -153,11 +153,11 @@ public sealed class SelectorsFrameTests : PlaywrightTest
     [Test]
     public async Task Click_should_survive_frame_reattach()
     {
-        await Browser.GotoAsync(Routed);
-        var button = Browser.FrameLocator("iframe").Locator("button").Filter(hasText: "Hello nested iframe");
+        await WebContext.GotoAsync(Routed);
+        var button = WebContext.FrameLocator("iframe").Locator("button").Filter(hasText: "Hello nested iframe");
         var promise = button.TapAsync();
-        await Browser.EvaluateAsync<object>("() => { document.querySelector('iframe').remove(); }");
-        await Browser.EvaluateAsync<object>(
+        await WebContext.EvaluateAsync<object>("() => { document.querySelector('iframe').remove(); }");
+        await WebContext.EvaluateAsync<object>(
             "(src) => { const iframe = document.createElement('iframe'); iframe.src = src; document.body.appendChild(iframe); }",
             Iframe2
         );
@@ -167,10 +167,10 @@ public sealed class SelectorsFrameTests : PlaywrightTest
     [Test]
     public async Task Click_should_survive_iframe_navigation()
     {
-        await Browser.GotoAsync(Routed);
-        var button = Browser.FrameLocator("iframe").Locator("button").Filter(hasText: "Hello nested iframe");
+        await WebContext.GotoAsync(Routed);
+        var button = WebContext.FrameLocator("iframe").Locator("button").Filter(hasText: "Hello nested iframe");
         var promise = button.TapAsync();
-        var navigated = Browser.EvaluateAsync<object>(
+        var navigated = WebContext.EvaluateAsync<object>(
             "(src) => { document.querySelector('iframe').src = src; }",
             Iframe2
         );
@@ -181,11 +181,11 @@ public sealed class SelectorsFrameTests : PlaywrightTest
     [Test]
     public async Task Click_should_survive_navigation()
     {
-        await Browser.GotoAsync(Iframe);
-        var promise = Browser.Locator("button").Filter(hasText: "Hello nested iframe").TapAsync();
+        await WebContext.GotoAsync(Iframe);
+        var promise = WebContext.Locator("button").Filter(hasText: "Hello nested iframe").TapAsync();
         // Upstream waits 100 ms; the page being loaded and the tap polling for a button it does not have yet is the condition.
         await Expect.That(Screen.GetByRole("button", "Hello iframe")).ToBeVisibleAsync();
-        await Browser.GotoAsync(Iframe2);
+        await WebContext.GotoAsync(Iframe2);
         await promise;
     }
 }

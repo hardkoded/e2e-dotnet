@@ -24,7 +24,7 @@ public sealed class FramesTests : E2ETest
     public async Task Queries_and_actions_scoped_inside_an_iframe()
     {
         await App.OpenAsync("/frames");
-        var editor = Browser.FrameLocator("#editor");
+        var editor = WebContext.FrameLocator("#editor");
         await editor.GetByLabel("Note").FillAsync("hello from outside");
         await editor.GetByRole("button", "Save note").TapAsync();
         await Expect.That(editor.GetByRole("status", "Note state")).ToHaveTextAsync("saved: hello from outside");
@@ -35,6 +35,6 @@ public sealed class FramesTests : E2ETest
     {
         await App.OpenAsync("/frames");
         await Expect.That(Screen.GetByRole("heading", "Frames")).ToBeVisibleAsync();
-        await Expect.That(Browser.FrameLocator("#editor").GetByRole("heading", "Frames")).ToBeHiddenAsync();
+        await Expect.That(WebContext.FrameLocator("#editor").GetByRole("heading", "Frames")).ToBeHiddenAsync();
     }
 }

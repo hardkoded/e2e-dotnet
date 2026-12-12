@@ -203,17 +203,19 @@ public sealed class ContenteditableEditingHostsTests
 
             // TipTap's Placeholder extension paints the hint as a decoration on the
             // empty block and removes it, class and attribute, once the block has text.
-            await session.Browser.EvaluateAsync<bool>(
-                """
-                () => {
-                  for (const block of document.querySelectorAll('.tiptap [data-placeholder]')) {
-                    block.removeAttribute('data-placeholder');
-                    block.classList.remove('is-empty', 'is-editor-empty');
-                  }
-                  return true;
-                }
-                """
-            );
+            await session
+                .Web()
+                .EvaluateAsync<bool>(
+                    """
+                    () => {
+                      for (const block of document.querySelectorAll('.tiptap [data-placeholder]')) {
+                        block.removeAttribute('data-placeholder');
+                        block.classList.remove('is-empty', 'is-editor-empty');
+                      }
+                      return true;
+                    }
+                    """
+                );
             var after = await NodesAsync(session);
             AssertTextbox(after["tiptap"], null, "Hello");
             AssertTextbox(after["quill"], "Compose a message", "Hello");

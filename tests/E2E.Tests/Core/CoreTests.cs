@@ -115,7 +115,6 @@ public sealed class CoreTests : IAsyncLifetime
         Assert.Equal(
             [
                 "App",
-                "Browser",
                 "CloseAsync",
                 "DisposeAsync",
                 "Fixtures",

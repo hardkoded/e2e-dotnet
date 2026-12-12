@@ -30,13 +30,23 @@ public abstract class E2EFixture
 
     protected App App => Session.App;
 
-    protected Browser Browser => Session.Browser;
+    /// <summary>
+    /// The test's context on a web target, with the browser's members flat on it (<c>WebContext.GotoAsync</c>, <c>WebContext.Locator</c>). Throws
+    /// <see cref="InvalidOperationException"/> on a target that is not a web one. .NET-only: upstream's <c>context</c> narrows to the engine's
+    /// context type, which a C# base class cannot do through <see cref="Context"/>.
+    /// </summary>
+    protected WebContext WebContext =>
+        Session.Context.Context as WebContext
+        ?? throw new InvalidOperationException("The target is not a web target, so it has no web context.");
 
     protected Agent Agent => Session.Agent;
 
     protected Screen Screen => Session.Screen;
 
     protected TestContext Context => Session.Context;
+
+    /// <summary>The browser object of the session, for the tests of the engine contract that run on an engine without a web context. .NET-only.</summary>
+    internal Browser BrowserCore => Session.BrowserCore;
 
     /// <summary>Whether the test is a member of a serial group, which shares one session (.NET-only: the session tells each member's start).</summary>
     internal virtual bool InSerialGroup => false;

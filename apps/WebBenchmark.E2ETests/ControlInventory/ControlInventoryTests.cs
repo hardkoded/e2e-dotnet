@@ -77,10 +77,10 @@ public sealed class ControlInventoryTests : BenchmarkTest
     public async Task The_details_view_is_left_through_the_browser_history()
     {
         await Screen.GetByRole("button", "Open details").TapAsync();
-        await Expect.That(Browser).ToHaveURLAsync("/e/control-inventory?view=details");
+        await Expect.That(WebContext).ToHaveURLAsync("/e/control-inventory?view=details");
         await Expect.That(Screen.GetByLabel("Navigation state")).ToHaveTextAsync("on details");
         await App.BackAsync();
-        await Expect.That(Browser).ToHaveURLAsync("/e/control-inventory");
+        await Expect.That(WebContext).ToHaveURLAsync("/e/control-inventory");
         await Expect.That(Screen.GetByLabel("Navigation state")).ToHaveTextAsync("back on the inventory");
     }
 

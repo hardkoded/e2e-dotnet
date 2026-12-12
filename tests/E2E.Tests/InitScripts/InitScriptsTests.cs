@@ -49,10 +49,9 @@ public sealed class InitScriptsTests : IDisposable
                 await PollAsync(session, "document.querySelector('iframe').contentWindow.seenAtBoot ?? null")
             );
 
-            await session.Browser.EvaluateAsync<object>(
-                "(target) => { window.tab = window.open(target); return null; }",
-                site.Url
-            );
+            await session
+                .Web()
+                .EvaluateAsync<object>("(target) => { window.tab = window.open(target); return null; }", site.Url);
             Assert.Equal(expected, await PollAsync(session, "window.tab.seenAtBoot ?? null"));
 
             await session.App.ClearStateAsync();
@@ -68,22 +67,28 @@ public sealed class InitScriptsTests : IDisposable
         await AttemptAsync(site, ["(window.trail ??= []).push('config');"], async session =>
         {
             await session.App.OpenAsync("/");
-            await session.Browser.AddInitScriptAsync(
-                WebInitScript.FromFunction("(wallet) => { (window.trail ??= []).push(`wallet:${wallet.address}`); }"),
-                new { address = "0xabc" }
-            );
+            await session
+                .Web()
+                .AddInitScriptAsync(
+                    WebInitScript.FromFunction(
+                        "(wallet) => { (window.trail ??= []).push(`wallet:${wallet.address}`); }"
+                    ),
+                    new { address = "0xabc" }
+                );
             Assert.Equal(["config"], await SeenAtBootAsync(session));
-            await session.Browser.ReloadAsync();
+            await session.Web().ReloadAsync();
             Assert.Equal(["config", "wallet:0xabc"], await SeenAtBootAsync(session));
 
             var arg = System.Text.Json.JsonDocument.Parse("""{"__proto__":{"own":true}}""").RootElement;
-            await session.Browser.AddInitScriptAsync(
-                WebInitScript.FromFunction(
-                    "(value) => { (window.trail ??= []).push(`own __proto__:${String(Object.hasOwn(value, '__proto__'))}`); }"
-                ),
-                arg
-            );
-            await session.Browser.AddInitScriptAsync(WebInitScript.FromPath(FromFile));
+            await session
+                .Web()
+                .AddInitScriptAsync(
+                    WebInitScript.FromFunction(
+                        "(value) => { (window.trail ??= []).push(`own __proto__:${String(Object.hasOwn(value, '__proto__'))}`); }"
+                    ),
+                    arg
+                );
+            await session.Web().AddInitScriptAsync(WebInitScript.FromPath(FromFile));
             await session.App.ClearStateAsync();
             await session.App.OpenAsync("/");
             Assert.Equal(["config", "wallet:0xabc", "own __proto__:true", "file"], await SeenAtBootAsync(session));
@@ -102,20 +107,22 @@ public sealed class InitScriptsTests : IDisposable
         await AttemptAsync(site, null, async session =>
         {
             var argument = await Assert.ThrowsAsync<TestException>(() =>
-                session.Browser.AddInitScriptAsync("window.x = 1", 3)
+                session.Web().AddInitScriptAsync("window.x = 1", 3)
             );
             Assert.Equal("INVALID_ARGUMENT", argument.Code);
             Assert.Matches("only with a function", argument.Message);
             var missing = await Assert.ThrowsAsync<TestException>(() =>
-                session.Browser.AddInitScriptAsync(WebInitScript.FromPath("missing.js"))
+                session.Web().AddInitScriptAsync(WebInitScript.FromPath("missing.js"))
             );
             Assert.Equal("INVALID_ARGUMENT", missing.Code);
             Assert.Matches(@"missing\.js \(ENOENT\)", missing.Message);
             var secret = await Assert.ThrowsAsync<TestException>(() =>
-                session.Browser.AddInitScriptAsync(
-                    WebInitScript.FromFunction("() => undefined"),
-                    Secret.Create("key", "s3cret-value")
-                )
+                session
+                    .Web()
+                    .AddInitScriptAsync(
+                        WebInitScript.FromFunction("() => undefined"),
+                        Secret.Create("key", "s3cret-value")
+                    )
             );
             Assert.Equal("POLICY_DENIED", secret.Code);
         });
@@ -151,7 +158,7 @@ public sealed class InitScriptsTests : IDisposable
     }
 
     private static async Task<string[]> SeenAtBootAsync(E2ESession session) =>
-        await session.Browser.EvaluateAsync<string[]>("window.seenAtBoot ?? null")
+        await session.Web().EvaluateAsync<string[]>("window.seenAtBoot ?? null")
         ?? throw new InvalidOperationException("The boot script did not run.");
 
     // A frame or tab loads on its own schedule; read it once its boot script ran.
@@ -159,7 +166,7 @@ public sealed class InitScriptsTests : IDisposable
     {
         for (var tries = 0; tries < 50; tries++)
         {
-            if (await session.Browser.EvaluateAsync<string[]>(expression) is { } seen)
+            if (await session.Web().EvaluateAsync<string[]>(expression) is { } seen)
             {
                 return seen;
             }

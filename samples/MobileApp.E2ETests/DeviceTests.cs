@@ -30,11 +30,11 @@ public sealed class DeviceTests : MobileAppTest
         await Screen.GetByTestId("increment").TapAsync();
         await Expect.That(Screen.GetByTestId("counter")).ToHaveTextAsync("Count: 1");
 
-        await Device.HomeAsync();
-        await Device.OpenAppAsync(AppId);
+        await MobileContext.HomeAsync();
+        await MobileContext.OpenAppAsync(AppId);
 
         await Expect.That(Screen.GetByTestId("counter")).ToHaveTextAsync("Count: 1");
-        Assert.That((await Device.ForegroundAppAsync()).BundleId, Is.EqualTo(AppId));
+        Assert.That((await MobileContext.ForegroundAppAsync()).BundleId, Is.EqualTo(AppId));
     }
 
     [Test]
@@ -43,7 +43,7 @@ public sealed class DeviceTests : MobileAppTest
         Assume.That(!AttachesToRunningApp, "The DevFlow agent runs inside the app and cannot relaunch it yet.");
         await Screen.GetByTestId("increment").TapAsync();
 
-        await Device.OpenAppAsync(AppId, new OpenAppOptions { Relaunch = true });
+        await MobileContext.OpenAppAsync(AppId, new OpenAppOptions { Relaunch = true });
 
         await Expect.That(Screen.GetByTestId("counter")).ToHaveTextAsync("Count: 0");
     }
@@ -51,7 +51,7 @@ public sealed class DeviceTests : MobileAppTest
     [Test]
     public async Task Works_in_dark_mode()
     {
-        await Device.SetAppearanceAsync(Appearance.Dark);
+        await MobileContext.SetAppearanceAsync(Appearance.Dark);
         try
         {
             await Agent.ActAsync(
@@ -63,7 +63,7 @@ public sealed class DeviceTests : MobileAppTest
         }
         finally
         {
-            await Device.SetAppearanceAsync(Appearance.Light);
+            await MobileContext.SetAppearanceAsync(Appearance.Light);
         }
     }
 }

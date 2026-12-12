@@ -14,7 +14,7 @@ public sealed class DeferredDialogTests : BenchmarkTest
     {
         await App.OpenAsync("/e/deferred-dialog");
         var dialogs = 0;
-        var dispose = await Browser.OnDialogAsync(async dialog =>
+        var dispose = await WebContext.OnDialogAsync(async dialog =>
         {
             Interlocked.Increment(ref dialogs);
             await dialog.AcceptAsync();

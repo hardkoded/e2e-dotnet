@@ -25,16 +25,16 @@ public sealed class ThroughAFrameLocatorTests
     {
         await RunAsync(async session =>
         {
-            var button = session.Browser.FrameLocator("[name=frame]").Locator("button");
+            var button = session.Web().FrameLocator("[name=frame]").Locator("button");
             Assert.False(await button.IsVisibleAsync());
             Assert.True(await button.IsHiddenAsync());
             Assert.Equal(1, await button.CountAsync());
             await Expect.That(button).ToBeHiddenAsync();
             await Expect.That(button).ToBeAttachedAsync();
             await button.WaitForAsync(new LocatorWaitForOptions { State = WaitForState.Hidden });
-            Assert.Equal(0, await session.Browser.FrameLocator("[name=frame]").GetByRole("button").CountAsync());
+            Assert.Equal(0, await session.Web().FrameLocator("[name=frame]").GetByRole("button").CountAsync());
             // .NET-only: toBeAttached asks for hidden role matches (LocatorExpression.IncludeHidden), a hidden frame's included.
-            await Expect.That(session.Browser.FrameLocator("[name=frame]").GetByRole("button")).ToBeAttachedAsync();
+            await Expect.That(session.Web().FrameLocator("[name=frame]").GetByRole("button")).ToBeAttachedAsync();
         });
     }
 
@@ -43,21 +43,25 @@ public sealed class ThroughAFrameLocatorTests
     {
         await RunAsync(async session =>
         {
-            var button = session.Browser.FrameLocator("[name=frame]").Locator("button");
+            var button = session.Web().FrameLocator("[name=frame]").Locator("button");
             await Expect.That(button).ToBeHiddenAsync();
             var tap = button.TapAsync();
             await Task.Delay(300);
             Assert.False(tap.IsCompleted);
 
-            await session.Browser.EvaluateAsync<object?>(
-                "() => { document.querySelector('[name=frame]').style.visibility = 'visible'; }"
-            );
+            await session
+                .Web()
+                .EvaluateAsync<object?>(
+                    "() => { document.querySelector('[name=frame]').style.visibility = 'visible'; }"
+                );
 
             await tap;
             Assert.True(
-                await session.Browser.EvaluateAsync<bool>(
-                    "() => document.querySelector('[name=frame]').contentWindow.__clicked === true"
-                )
+                await session
+                    .Web()
+                    .EvaluateAsync<bool>(
+                        "() => document.querySelector('[name=frame]').contentWindow.__clicked === true"
+                    )
             );
             await Expect.That(button).ToBeVisibleAsync();
         });
@@ -80,9 +84,7 @@ public sealed class ThroughAFrameLocatorTests
         );
         await session.App.OpenAsync("/");
         // A plain query does not enter an iframe, as upstream's: the page is ready when its visible frame has loaded.
-        await Expect
-            .That(session.Browser.FrameLocator("[name=parent]").GetByRole("button", "Parent"))
-            .ToBeVisibleAsync();
+        await Expect.That(session.Web().FrameLocator("[name=parent]").GetByRole("button", "Parent")).ToBeVisibleAsync();
         await body(session);
     }
 }

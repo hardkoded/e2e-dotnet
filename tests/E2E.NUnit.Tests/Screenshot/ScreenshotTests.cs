@@ -16,7 +16,7 @@ public sealed class ScreenshotTests : ScreenshotTest
     [Test]
     public async Task Should_capture_css_box_shadow()
     {
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync(
             Content("""<div style="box-shadow: red 10px 10px 10px; width: 50px; height: 50px;"></div>""")
         );
         var screenshot = Read(await App.ScreenshotAsync());

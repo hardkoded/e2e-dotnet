@@ -15,10 +15,10 @@ public sealed class AShownWindowThatClosesTests : TestbedTest
     public async Task Reads_the_window_shown_before_it_at_once_though_its_close_event_comes_later()
     {
         await App.OpenAsync();
-        await Electron.WaitForWindowAsync(() => Screen.GetByRole("button", "Open settings").TapAsync());
+        await ScreenContext.WaitForScreenAsync(() => Screen.GetByRole("button", "Open settings").TapAsync());
         // `Electron.Locator` reads the active window, which is what falls back; `Screen` stays on the first window throughout.
-        await Expect.That(Electron.Locator("#dark")).ToBeVisibleAsync();
-        await Electron.EvaluateAsync(
+        await Expect.That(ElectronContext.Screen.Members<ElectronScreenMembers>().Locator("#dark")).ToBeVisibleAsync();
+        await ElectronContext.EvaluateAsync(
             """
             ({ BrowserWindow }) => {
               BrowserWindow.getAllWindows().find((window) => window.getTitle() === 'Settings')?.destroy();
@@ -26,7 +26,7 @@ public sealed class AShownWindowThatClosesTests : TestbedTest
             """
         );
         await Expect
-            .That(Electron.Locator("[data-testid=\"status\"]"))
+            .That(ElectronContext.Screen.Members<ElectronScreenMembers>().Locator("[data-testid=\"status\"]"))
             .ToHaveTextAsync("Not signed in", timeout: TimeSpan.FromSeconds(2));
     }
 }

@@ -132,7 +132,7 @@ The usual cause and the fix of the codes a failing run most often shows. [Debugg
 | `NODE_STALE` | The element left the page, or a locator now matches a second element, before any input was sent. The step looks again | Usually nothing; if it repeats, make the locator match one element |
 | `OPERATION_TIMEOUT` | A navigation or page read did not finish within `actionTimeout`; a page stuck in a script fails here. It is not retried | Look for a script that never ends or a request that never answers; raise `actionTimeout` only for a slow UI |
 | `ACTION_MAY_HAVE_COMMITTED` | An action timed out after its input may have reached the page. Never repeated | Check the page state before you retry by hand |
-| `EVALUATE_FAILED` | `Browser.EvaluateAsync` threw in the page, or the page replaced a built-in (such as `Map`) the engine needs | Fix the page code; do not replace built-ins the page shares with automation |
+| `EVALUATE_FAILED` | `WebContext.EvaluateAsync` threw in the page, or the page replaced a built-in (such as `Map`) the engine needs | Fix the page code; do not replace built-ins the page shares with automation |
 | `STEP_TIMEOUT`, `STEP_BUDGET_EXHAUSTED` | Goal too big or ambiguous, or a slow provider | Split the goal, use on-screen wording, add vocabulary in `context`; raise `maxSteps`, `maxModelCalls`, `StepTimeout`, or `judgmentTimeout` |
 | `STEP_NO_CONCLUSION` | The agent used every model turn without calling `complete_step`. A failed verdict, not a budget stop | Split the goal or raise `maxModelCalls`; read the step's turns |
 | `CONTEXT_OVERFLOW` | The provider refused the request as too large | Lower `agents.<name>.maxObservationBytes`, split the goal, or use a larger-context model |

@@ -18,11 +18,11 @@ public sealed class AnAppThatQuitsOnItsOwnTests : TestbedTest
     {
         await App.OpenAsync();
         await Screen.GetByTestId("username").FillAsync("ada");
-        await Electron.EvaluateAsync(QuitSoon);
-        await Expect.Poll(() => Electron.Windows().Count).ToBeAsync(0);
+        await ElectronContext.EvaluateAsync(QuitSoon);
+        await Expect.Poll(async () => (await ScreenContext.ScreensAsync()).Count).ToBeAsync(0);
         await App.RestartAsync();
         await Expect.That(Screen.GetByTestId("status")).ToHaveTextAsync("Not signed in");
-        await Electron.EvaluateAsync(QuitSoon);
-        await Expect.Poll(() => Electron.Windows().Count).ToBeAsync(0);
+        await ElectronContext.EvaluateAsync(QuitSoon);
+        await Expect.Poll(async () => (await ScreenContext.ScreensAsync()).Count).ToBeAsync(0);
     }
 }

@@ -200,10 +200,10 @@ public sealed class DesktopEngineAdapter : IEngine<DesktopFixtures>, IDoctorEngi
     /// <inheritdoc/>
     Func<ContextInit, Context>? IEngine.ContextFactory => DesktopContext.Create;
 
-    /// <summary>The fixtures of a session on this engine: its <c>Desktop</c>. A session no desktop engine started is a <c>WORKER_PROTOCOL</c> failure.</summary>
+    /// <summary>The fixtures of a session on this engine: nothing of its own. A session no desktop engine started is a <c>WORKER_PROTOCOL</c> failure.</summary>
     public DesktopFixtures CreateFixtures(IEngineSession session, Session controls) =>
-        session is DesktopSession desktop
-            ? new DesktopFixtures(desktop.Desktop)
+        session is DesktopSession
+            ? new DesktopFixtures()
             : throw new EngineException(
                 "WORKER_PROTOCOL",
                 "a desktop engine builds its fixtures from the desktop session it started"

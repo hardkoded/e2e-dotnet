@@ -28,24 +28,24 @@ public sealed class DownloadEventTests : PlaywrightTest
     public async Task Should_report_download_when_navigation_turns_into_download_smoke()
     {
         // e2e opens no page before the first goto, where Playwright starts on about:blank.
-        await Browser.GotoAsync("/empty.html");
+        await WebContext.GotoAsync("/empty.html");
         Exception? responseOrError = null;
-        var download = await Browser.WaitForDownloadAsync(async () =>
+        var download = await WebContext.WaitForDownloadAsync(async () =>
         {
-            responseOrError = await Failure(() => Browser.GotoAsync($"{PREFIX}/download"));
+            responseOrError = await Failure(() => WebContext.GotoAsync($"{PREFIX}/download"));
         });
         Assert.That(File.Exists(download.AbsolutePath), Is.True);
         Assert.That(await File.ReadAllTextAsync(download.AbsolutePath), Is.EqualTo("Hello world"));
         Assert.That(responseOrError, Is.Not.Null);
         Assert.That(responseOrError!.Message, Does.Contain("Download is starting"));
-        Assert.That(await Browser.UrlAsync(), Is.EqualTo($"{PREFIX}/empty.html"));
+        Assert.That(await WebContext.UrlAsync(), Is.EqualTo($"{PREFIX}/empty.html"));
     }
 
     [Test]
     public async Task Should_work_with_Cross_Origin_Opener_Policy()
     {
         // e2e opens no page before the first goto, where Playwright starts on about:blank.
-        await Browser.GotoAsync("/empty.html");
+        await WebContext.GotoAsync("/empty.html");
         Exception? responseOrError = null;
         var url = Respond(
             new Dictionary<string, string>
@@ -55,22 +55,22 @@ public sealed class DownloadEventTests : PlaywrightTest
                 ["cross-origin-opener-policy"] = "same-origin",
             }
         );
-        var download = await Browser.WaitForDownloadAsync(async () =>
+        var download = await WebContext.WaitForDownloadAsync(async () =>
         {
-            responseOrError = await Failure(() => Browser.GotoAsync(url));
+            responseOrError = await Failure(() => WebContext.GotoAsync(url));
         });
         Assert.That(File.Exists(download.AbsolutePath), Is.True);
         Assert.That(await File.ReadAllTextAsync(download.AbsolutePath), Is.EqualTo("Hello world"));
         Assert.That(responseOrError, Is.Not.Null);
         Assert.That(responseOrError!.Message, Does.Contain("Download is starting"));
-        Assert.That(await Browser.UrlAsync(), Is.EqualTo($"{PREFIX}/empty.html"));
+        Assert.That(await WebContext.UrlAsync(), Is.EqualTo($"{PREFIX}/empty.html"));
     }
 
     [Test]
     public async Task Should_report_downloads_with_acceptDownloads_true()
     {
-        await Browser.GotoAsync(Content($"""<a href="{PREFIX}/download">download</a>"""));
-        var download = await Browser.WaitForDownloadAsync(() => Browser.Locator("a").TapAsync());
+        await WebContext.GotoAsync(Content($"""<a href="{PREFIX}/download">download</a>"""));
+        var download = await WebContext.WaitForDownloadAsync(() => WebContext.Locator("a").TapAsync());
         Assert.That(File.Exists(download.AbsolutePath), Is.True);
         Assert.That(await File.ReadAllTextAsync(download.AbsolutePath), Is.EqualTo("Hello world"));
     }
@@ -78,9 +78,11 @@ public sealed class DownloadEventTests : PlaywrightTest
     [Test]
     public async Task Should_report_downloads_for_download_attribute()
     {
-        await Browser.GotoAsync("/empty.html");
-        await Browser.GotoAsync(Content($"""<a href="{PREFIX}/chromium-linux.zip" download="foo.zip">download</a>"""));
-        var download = await Browser.WaitForDownloadAsync(() => Browser.Locator("a").TapAsync());
+        await WebContext.GotoAsync("/empty.html");
+        await WebContext.GotoAsync(
+            Content($"""<a href="{PREFIX}/chromium-linux.zip" download="foo.zip">download</a>""")
+        );
+        var download = await WebContext.WaitForDownloadAsync(() => WebContext.Locator("a").TapAsync());
         Assert.That(download.SuggestedFilename, Is.EqualTo("foo.zip"));
         Assert.That(File.Exists(download.AbsolutePath), Is.True);
     }
@@ -88,13 +90,13 @@ public sealed class DownloadEventTests : PlaywrightTest
     [Test]
     public async Task Should_report_non_navigation_downloads()
     {
-        await Browser.GotoAsync("/empty.html");
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync("/empty.html");
+        await WebContext.GotoAsync(
             Content(
                 $"""<a download="file.txt" href="{PREFIX}{Respond(new Dictionary<string, string> { ["content-type"] = "application/octet-stream" })}">download</a>"""
             )
         );
-        var download = await Browser.WaitForDownloadAsync(() => Browser.Locator("a").TapAsync());
+        var download = await WebContext.WaitForDownloadAsync(() => WebContext.Locator("a").TapAsync());
         Assert.That(download.SuggestedFilename, Is.EqualTo("file.txt"));
         Assert.That(File.Exists(download.AbsolutePath), Is.True);
         Assert.That(await File.ReadAllTextAsync(download.AbsolutePath), Is.EqualTo("Hello world"));
@@ -103,30 +105,30 @@ public sealed class DownloadEventTests : PlaywrightTest
     [Test]
     public async Task Should_report_download_path_within_page_on_download_handler_for_Files()
     {
-        await Browser.GotoAsync(Content($"""<a href="{PREFIX}/download">download</a>"""));
-        var download = await Browser.WaitForDownloadAsync(() => Browser.Locator("a").TapAsync());
+        await WebContext.GotoAsync(Content($"""<a href="{PREFIX}/download">download</a>"""));
+        var download = await WebContext.WaitForDownloadAsync(() => WebContext.Locator("a").TapAsync());
         Assert.That(await File.ReadAllTextAsync(download.AbsolutePath), Is.EqualTo("Hello world"));
     }
 
     [Test]
     public async Task Should_report_download_path_within_page_on_download_handler_for_Blobs()
     {
-        await Browser.GotoAsync("/download-blob.html");
-        var download = await Browser.WaitForDownloadAsync(() => Browser.Locator("a").TapAsync());
+        await WebContext.GotoAsync("/download-blob.html");
+        var download = await WebContext.WaitForDownloadAsync(() => WebContext.Locator("a").TapAsync());
         Assert.That(await File.ReadAllTextAsync(download.AbsolutePath), Is.EqualTo("Hello world"));
     }
 
     [Test]
     public async Task Should_report_alt_click_downloads()
     {
-        await Browser.GotoAsync("/empty.html");
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync("/empty.html");
+        await WebContext.GotoAsync(
             Content(
                 $"""<a href="{PREFIX}{Respond(new Dictionary<string, string> { ["content-type"] = "application/octet-stream" })}">download</a>"""
             )
         );
-        var download = await Browser.WaitForDownloadAsync(() =>
-            Browser.Locator("a").TapAsync(new ClickOptions { Modifiers = [KeyModifier.Alt] })
+        var download = await WebContext.WaitForDownloadAsync(() =>
+            WebContext.Locator("a").TapAsync(new ClickOptions { Modifiers = [KeyModifier.Alt] })
         );
         Assert.That(File.Exists(download.AbsolutePath), Is.True);
         Assert.That(await File.ReadAllTextAsync(download.AbsolutePath), Is.EqualTo("Hello world"));
@@ -135,8 +137,8 @@ public sealed class DownloadEventTests : PlaywrightTest
     [Test]
     public async Task Should_report_new_window_downloads()
     {
-        await Browser.GotoAsync(Content($"""<a target=_blank href="{PREFIX}/download">download</a>"""));
-        var download = await Browser.WaitForDownloadAsync(() => Browser.Locator("a").TapAsync());
+        await WebContext.GotoAsync(Content($"""<a target=_blank href="{PREFIX}/download">download</a>"""));
+        var download = await WebContext.WaitForDownloadAsync(() => WebContext.Locator("a").TapAsync());
         Assert.That(File.Exists(download.AbsolutePath), Is.True);
     }
 
@@ -149,11 +151,11 @@ public sealed class DownloadEventTests : PlaywrightTest
             fileContent[i] = (byte)(((uint)(i + 1) * 2654435761u) >> 24);
         }
 
-        await Browser.GotoAsync("/empty.html");
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync("/empty.html");
+        await WebContext.GotoAsync(
             Content($"""<a href="{PREFIX}/binary?bytes={1 << 20}" download="binary.zip">download</a>""")
         );
-        var download = await Browser.WaitForDownloadAsync(() => Browser.Locator("a").TapAsync());
+        var download = await WebContext.WaitForDownloadAsync(() => WebContext.Locator("a").TapAsync());
         var downloaded = await File.ReadAllBytesAsync(download.AbsolutePath);
         Assert.That(downloaded, Has.Length.EqualTo(fileContent.Length));
         Assert.That(downloaded.AsSpan().SequenceEqual(fileContent), Is.True);
@@ -162,9 +164,9 @@ public sealed class DownloadEventTests : PlaywrightTest
     [Test]
     public async Task Should_report_downloads_with_interception()
     {
-        await Browser.RouteAsync(new System.Text.RegularExpressions.Regex(".*"), route => route.ContinueAsync());
-        await Browser.GotoAsync(Content($"""<a href="{PREFIX}/download">download</a>"""));
-        var download = await Browser.WaitForDownloadAsync(() => Browser.Locator("a").TapAsync());
+        await WebContext.RouteAsync(new System.Text.RegularExpressions.Regex(".*"), route => route.ContinueAsync());
+        await WebContext.GotoAsync(Content($"""<a href="{PREFIX}/download">download</a>"""));
+        var download = await WebContext.WaitForDownloadAsync(() => WebContext.Locator("a").TapAsync());
         Assert.That(File.Exists(download.AbsolutePath), Is.True);
         Assert.That(await File.ReadAllTextAsync(download.AbsolutePath), Is.EqualTo("Hello world"));
     }
@@ -174,9 +176,9 @@ public sealed class DownloadEventTests : PlaywrightTest
     {
         var third = Content($""" <a href="{PREFIX}/download">download</a>""");
         var second = Content($"""<iframe src="{PREFIX}{third}"></iframe>""");
-        await Browser.GotoAsync(Content($"""<iframe src="{PREFIX}{second}"></iframe>"""));
-        var download = await Browser.WaitForDownloadAsync(() =>
-            Browser.FrameLocator("iframe").FrameLocator("iframe").Locator("a").TapAsync()
+        await WebContext.GotoAsync(Content($"""<iframe src="{PREFIX}{second}"></iframe>"""));
+        var download = await WebContext.WaitForDownloadAsync(() =>
+            WebContext.FrameLocator("iframe").FrameLocator("iframe").Locator("a").TapAsync()
         );
         Assert.That(File.Exists(download.AbsolutePath), Is.True);
         Assert.That(await File.ReadAllTextAsync(download.AbsolutePath), Is.EqualTo("Hello world"));

@@ -305,3 +305,5 @@ public sealed class DefaultProviderCollection
 {
     public const string Name = "DefaultProvider";
 }
+
+#pragma warning restore CS0618

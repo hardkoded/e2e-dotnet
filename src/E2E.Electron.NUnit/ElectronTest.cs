@@ -18,11 +18,14 @@ public abstract class ElectronTest : E2ETest
 {
     private ElectronEngineAdapter? _engine;
 
-    /// <summary>The <c>electron</c> fixture of the test's session: the app's windows, its main process, input to the active window.</summary>
-    protected Electron Electron =>
-        (_engine ?? throw new InvalidOperationException("The engine starts with the test session."))
-            .ActiveSessions.Single()
-            .Electron;
+    /// <summary>
+    /// The test's context on this engine's target, with the app's members flat on it. .NET-only: upstream's <c>context</c>
+    /// narrows to the engine's context type, which a C# base class cannot do through <see cref="E2EFixture.Context"/>.
+    /// </summary>
+    protected ElectronContext ElectronContext =>
+        (ElectronContext)(
+            Context.Context ?? throw new InvalidOperationException("The engine starts with the test session.")
+        );
 
     /// <summary>The options of the engine: the executable, the environment, the working directory, the test id attribute, how long to settle.</summary>
     protected virtual ElectronOptions CreateElectronOptions() => new();

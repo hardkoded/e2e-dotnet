@@ -33,11 +33,11 @@ public sealed class NewTabFlowTests : BenchmarkTest
         await Screen.GetByTestId("code-input").FillAsync("TAB-00000");
         await Screen.GetByTestId("verify-button").TapAsync();
         await Expect.That(Screen.GetByTestId("error-message")).ToHaveTextAsync("Wrong verification code");
-        await Expect.Poll(() => Browser.Tabs().Count).ToBeAsync(2);
-        var tabs = Browser.Tabs();
+        await Expect.Poll(async () => (await WebContext.ScreensAsync()).Count).ToBeAsync(2);
+        var tabs = await WebContext.ScreensAsync();
         var (original, verification) = (tabs[0], tabs[1]);
-        Assert.That(original.IsActive, Is.True);
+        Assert.That(await original.IsActiveAsync(), Is.True);
         await verification.ActivateAsync();
-        await Expect.That(Browser).ToHaveTitleAsync("Verification");
+        await Expect.That(WebContext).ToHaveTitleAsync("Verification");
     }
 }

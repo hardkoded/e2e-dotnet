@@ -18,35 +18,35 @@ public sealed partial class PageFillTests : PlaywrightTest
         "() => new Promise((resolve) => { let frames = 0; const step = () => (++frames === 10 ? setTimeout(resolve, 0) : requestAnimationFrame(step)); requestAnimationFrame(step); })";
 
     private async Task<string> ValueOfInputAsync() =>
-        (await Browser.EvaluateAsync<string>("() => document.querySelector('input').value"))!;
+        (await WebContext.EvaluateAsync<string>("() => document.querySelector('input').value"))!;
 
     [Test]
     public async Task Should_fill_textarea()
     {
-        await Browser.GotoAsync("/input/textarea.html");
-        await Browser.Locator("textarea").FillAsync("some value");
-        Assert.That(await Browser.EvaluateAsync<string>("result"), Is.EqualTo("some value"));
+        await WebContext.GotoAsync("/input/textarea.html");
+        await WebContext.Locator("textarea").FillAsync("some value");
+        Assert.That(await WebContext.EvaluateAsync<string>("result"), Is.EqualTo("some value"));
     }
 
     [Test]
     public async Task Should_fill_input()
     {
-        await Browser.GotoAsync("/input/textarea.html");
-        await Browser.Locator("input").FillAsync("some value");
-        Assert.That(await Browser.EvaluateAsync<string>("result"), Is.EqualTo("some value"));
+        await WebContext.GotoAsync("/input/textarea.html");
+        await WebContext.Locator("input").FillAsync("some value");
+        Assert.That(await WebContext.EvaluateAsync<string>("result"), Is.EqualTo("some value"));
     }
 
     [Test]
     public async Task Should_throw_on_unsupported_inputs()
     {
-        await Browser.GotoAsync("/input/textarea.html");
+        await WebContext.GotoAsync("/input/textarea.html");
         foreach (var type in new[] { "button", "checkbox", "file", "image", "radio", "reset", "submit" })
         {
-            await Browser.EvaluateAsync<object>(
+            await WebContext.EvaluateAsync<object>(
                 "(type) => document.querySelector('input').setAttribute('type', type)",
                 type
             );
-            var error = await Assert.CatchAsync(() => Browser.Locator("input").FillAsync(""));
+            var error = await Assert.CatchAsync(() => WebContext.Locator("input").FillAsync(""));
             Assert.That(error!.Message, Does.Contain($"Input of type \"{type}\" cannot be filled"));
         }
     }
@@ -54,48 +54,48 @@ public sealed partial class PageFillTests : PlaywrightTest
     [Test]
     public async Task Should_fill_different_input_types()
     {
-        await Browser.GotoAsync("/input/textarea.html");
+        await WebContext.GotoAsync("/input/textarea.html");
         foreach (var type in new[] { "password", "search", "tel", "text", "url", "invalid-type" })
         {
-            await Browser.EvaluateAsync<object>(
+            await WebContext.EvaluateAsync<object>(
                 "(type) => document.querySelector('input').setAttribute('type', type)",
                 type
             );
-            await Browser.Locator("input").FillAsync("text " + type);
-            Assert.That(await Browser.EvaluateAsync<string>("result"), Is.EqualTo("text " + type));
+            await WebContext.Locator("input").FillAsync("text " + type);
+            Assert.That(await WebContext.EvaluateAsync<string>("result"), Is.EqualTo("text " + type));
         }
     }
 
     [Test]
     public async Task Should_fill_range_input()
     {
-        await Browser.GotoAsync(Content("<input type=range min=0 max=100 value=50>"));
-        await Browser.Locator("input").FillAsync("42");
+        await WebContext.GotoAsync(Content("<input type=range min=0 max=100 value=50>"));
+        await WebContext.Locator("input").FillAsync("42");
         Assert.That(await ValueOfInputAsync(), Is.EqualTo("42"));
     }
 
     [Test]
     public async Task Should_fill_color_input()
     {
-        await Browser.GotoAsync(Content("<input type=color value=\"#e66465\">"));
-        await Browser.Locator("input").FillAsync("#aaaaaa");
+        await WebContext.GotoAsync(Content("<input type=color value=\"#e66465\">"));
+        await WebContext.Locator("input").FillAsync("#aaaaaa");
         Assert.That(await ValueOfInputAsync(), Is.EqualTo("#aaaaaa"));
     }
 
     [Test]
     public async Task Should_fill_color_input_case_insensitive()
     {
-        await Browser.GotoAsync(Content("<input type=color value=\"#e66465\">"));
-        await Browser.Locator("input").FillAsync("#AbCd00");
+        await WebContext.GotoAsync(Content("<input type=color value=\"#e66465\">"));
+        await WebContext.Locator("input").FillAsync("#AbCd00");
         Assert.That(await ValueOfInputAsync(), Is.EqualTo("#abcd00"));
     }
 
     [Test]
     public async Task Should_fill_date_input_after_clicking()
     {
-        await Browser.GotoAsync(Content("<input type=date>"));
-        await Browser.Locator("input").TapAsync();
-        await Browser.Locator("input").FillAsync("2020-03-02");
+        await WebContext.GotoAsync(Content("<input type=date>"));
+        await WebContext.Locator("input").TapAsync();
+        await WebContext.Locator("input").FillAsync("2020-03-02");
         Assert.That(await ValueOfInputAsync(), Is.EqualTo("2020-03-02"));
     }
 
@@ -108,8 +108,8 @@ public sealed partial class PageFillTests : PlaywrightTest
     [TestCase("week", "2020-W50")]
     public async Task Input_event_composed_should_be_true_and_cross_shadow_dom_boundary(string type, string value)
     {
-        await Browser.GotoAsync("/empty.html");
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync("/empty.html");
+        await WebContext.GotoAsync(
             Content(
                 $$"""
                 <body><script>
@@ -121,7 +121,7 @@ public sealed partial class PageFillTests : PlaywrightTest
                 """
             )
         );
-        await Browser.EvaluateAsync<object>(
+        await WebContext.EvaluateAsync<object>(
             """
             () => {
               window.firedBodyEvents = [];
@@ -130,7 +130,7 @@ public sealed partial class PageFillTests : PlaywrightTest
             }
             """
         );
-        await Browser.EvaluateAsync<object>(
+        await WebContext.EvaluateAsync<object>(
             """
             () => {
               window.firedEvents = [];
@@ -140,53 +140,53 @@ public sealed partial class PageFillTests : PlaywrightTest
             }
             """
         );
-        await Browser.Locator("input").FillAsync(value);
+        await WebContext.Locator("input").FillAsync(value);
         Assert.That(
-            await Browser.EvaluateAsync<string[]>("firedEvents"),
+            await WebContext.EvaluateAsync<string[]>("firedEvents"),
             Is.EqualTo(new[] { "input:true", "change:false" })
         );
-        Assert.That(await Browser.EvaluateAsync<string[]>("firedBodyEvents"), Is.EqualTo(new[] { "input:true" }));
+        Assert.That(await WebContext.EvaluateAsync<string[]>("firedBodyEvents"), Is.EqualTo(new[] { "input:true" }));
     }
 
     [Test]
     public async Task Should_fill_time_input()
     {
-        await Browser.GotoAsync(Content("<input type=time>"));
-        await Browser.Locator("input").FillAsync("13:15");
+        await WebContext.GotoAsync(Content("<input type=time>"));
+        await WebContext.Locator("input").FillAsync("13:15");
         Assert.That(await ValueOfInputAsync(), Is.EqualTo("13:15"));
     }
 
     [Test]
     public async Task Should_fill_month_input()
     {
-        await Browser.GotoAsync(Content("<input type=month>"));
-        await Browser.Locator("input").FillAsync("2020-07");
+        await WebContext.GotoAsync(Content("<input type=month>"));
+        await WebContext.Locator("input").FillAsync("2020-07");
         Assert.That(await ValueOfInputAsync(), Is.EqualTo("2020-07"));
     }
 
     [Test]
     public async Task Should_fill_week_input()
     {
-        await Browser.GotoAsync(Content("<input type=week>"));
-        await Browser.Locator("input").FillAsync("2020-W50");
+        await WebContext.GotoAsync(Content("<input type=week>"));
+        await WebContext.Locator("input").FillAsync("2020-W50");
         Assert.That(await ValueOfInputAsync(), Is.EqualTo("2020-W50"));
     }
 
     [Test]
     public async Task Should_fill_datetime_local_input()
     {
-        await Browser.GotoAsync(Content("<input type=datetime-local>"));
-        await Browser.Locator("input").FillAsync("2020-03-02T05:15");
+        await WebContext.GotoAsync(Content("<input type=datetime-local>"));
+        await WebContext.Locator("input").FillAsync("2020-03-02T05:15");
         Assert.That(await ValueOfInputAsync(), Is.EqualTo("2020-03-02T05:15"));
     }
 
     [Test]
     public async Task Should_fill_contenteditable()
     {
-        await Browser.GotoAsync("/input/textarea.html");
-        await Browser.Locator("div[contenteditable]").FillAsync("some value");
+        await WebContext.GotoAsync("/input/textarea.html");
+        await WebContext.Locator("div[contenteditable]").FillAsync("some value");
         Assert.That(
-            await Browser.EvaluateAsync<string>("() => document.querySelector('div[contenteditable]').textContent"),
+            await WebContext.EvaluateAsync<string>("() => document.querySelector('div[contenteditable]').textContent"),
             Is.EqualTo("some value")
         );
     }
@@ -194,11 +194,11 @@ public sealed partial class PageFillTests : PlaywrightTest
     [Test]
     public async Task Should_fill_contenteditable_with_new_lines()
     {
-        await Browser.GotoAsync("/empty.html");
-        await Browser.GotoAsync(Content("<div contenteditable=\"true\"></div>"));
-        await Browser.Locator("div[contenteditable]").FillAsync("John\nDoe");
+        await WebContext.GotoAsync("/empty.html");
+        await WebContext.GotoAsync(Content("<div contenteditable=\"true\"></div>"));
+        await WebContext.Locator("div[contenteditable]").FillAsync("John\nDoe");
         Assert.That(
-            await Browser.EvaluateAsync<string>("() => document.querySelector('div[contenteditable]').innerText"),
+            await WebContext.EvaluateAsync<string>("() => document.querySelector('div[contenteditable]').innerText"),
             Is.EqualTo("John\nDoe")
         );
     }
@@ -206,7 +206,7 @@ public sealed partial class PageFillTests : PlaywrightTest
     [Test]
     public async Task Should_not_double_fill_in_contenteditable_with_beforeinput_handler_in_Firefox()
     {
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync(
             Content(
                 """
                 <div id="editor" contenteditable="true"></div>
@@ -220,7 +220,7 @@ public sealed partial class PageFillTests : PlaywrightTest
                 """
             )
         );
-        var locator = Browser.Locator("#editor");
+        var locator = WebContext.Locator("#editor");
         const string testValue = "Playwright";
         await locator.FillAsync(testValue);
         await Expect.That(locator).ToHaveTextAsync(testValue);
@@ -229,19 +229,19 @@ public sealed partial class PageFillTests : PlaywrightTest
     [Test]
     public async Task Should_fill_elements_with_existing_value_and_selection()
     {
-        await Browser.GotoAsync("/input/textarea.html");
+        await WebContext.GotoAsync("/input/textarea.html");
 
-        await Browser.EvaluateAsync<object>("() => { document.querySelector('input').value = 'value one'; }");
-        await Browser.Locator("input").FillAsync("another value");
-        Assert.That(await Browser.EvaluateAsync<string>("result"), Is.EqualTo("another value"));
+        await WebContext.EvaluateAsync<object>("() => { document.querySelector('input').value = 'value one'; }");
+        await WebContext.Locator("input").FillAsync("another value");
+        Assert.That(await WebContext.EvaluateAsync<string>("result"), Is.EqualTo("another value"));
 
-        await Browser.EvaluateAsync<object>(
+        await WebContext.EvaluateAsync<object>(
             "() => { const input = document.querySelector('input'); input.selectionStart = 1; input.selectionEnd = 2; }"
         );
-        await Browser.Locator("input").FillAsync("maybe this one");
-        Assert.That(await Browser.EvaluateAsync<string>("result"), Is.EqualTo("maybe this one"));
+        await WebContext.Locator("input").FillAsync("maybe this one");
+        Assert.That(await WebContext.EvaluateAsync<string>("result"), Is.EqualTo("maybe this one"));
 
-        await Browser.EvaluateAsync<object>(
+        await WebContext.EvaluateAsync<object>(
             """
             () => {
               const div = document.querySelector('div[contenteditable]');
@@ -254,9 +254,9 @@ public sealed partial class PageFillTests : PlaywrightTest
             }
             """
         );
-        await Browser.Locator("div[contenteditable]").FillAsync("replace with this");
+        await WebContext.Locator("div[contenteditable]").FillAsync("replace with this");
         Assert.That(
-            await Browser.EvaluateAsync<string>("() => document.querySelector('div[contenteditable]').textContent"),
+            await WebContext.EvaluateAsync<string>("() => document.querySelector('div[contenteditable]').textContent"),
             Is.EqualTo("replace with this")
         );
     }
@@ -264,97 +264,100 @@ public sealed partial class PageFillTests : PlaywrightTest
     [Test]
     public async Task Should_throw_nice_error_without_injected_script_stack_when_element_is_not_an_input()
     {
-        await Browser.GotoAsync(Content("<select><option>value1</option></select>"));
-        var error = await Assert.CatchAsync(() => Browser.Locator("select").FillAsync(""));
+        await WebContext.GotoAsync(Content("<select><option>value1</option></select>"));
+        var error = await Assert.CatchAsync(() => WebContext.Locator("select").FillAsync(""));
         Assert.That(error!.Message, Does.Contain("Element is not an <input>, <textarea> or [contenteditable] element"));
     }
 
     [Test]
     public async Task Should_retry_on_disabled_element()
     {
-        await Browser.GotoAsync("/input/textarea.html");
-        await Browser.EvaluateAsync<object>("() => { document.querySelector('input').disabled = true; }");
+        await WebContext.GotoAsync("/input/textarea.html");
+        await WebContext.EvaluateAsync<object>("() => { document.querySelector('input').disabled = true; }");
         var done = false;
         var promise = Task.Run(async () =>
         {
-            await Browser
+            await WebContext
                 .Locator("input")
                 .FillAsync("some value", new ActionOptions { Timeout = TimeSpan.FromSeconds(10) });
             done = true;
         });
-        await Browser.EvaluateAsync<object>(GiveItAChanceToFill);
+        await WebContext.EvaluateAsync<object>(GiveItAChanceToFill);
         Assert.That(done, Is.False);
-        Assert.That(await Browser.EvaluateAsync<string>("result"), Is.EqualTo(""));
+        Assert.That(await WebContext.EvaluateAsync<string>("result"), Is.EqualTo(""));
 
-        await Browser.EvaluateAsync<object>("() => { document.querySelector('input').disabled = false; }");
+        await WebContext.EvaluateAsync<object>("() => { document.querySelector('input').disabled = false; }");
         await promise;
-        Assert.That(await Browser.EvaluateAsync<string>("result"), Is.EqualTo("some value"));
+        Assert.That(await WebContext.EvaluateAsync<string>("result"), Is.EqualTo("some value"));
     }
 
     [Test]
     public async Task Should_retry_on_readonly_element()
     {
-        await Browser.GotoAsync("/input/textarea.html");
-        await Browser.EvaluateAsync<object>("() => { document.querySelector('textarea').readOnly = true; }");
+        await WebContext.GotoAsync("/input/textarea.html");
+        await WebContext.EvaluateAsync<object>("() => { document.querySelector('textarea').readOnly = true; }");
         var done = false;
         var promise = Task.Run(async () =>
         {
-            await Browser
+            await WebContext
                 .Locator("textarea")
                 .FillAsync("some value", new ActionOptions { Timeout = TimeSpan.FromSeconds(10) });
             done = true;
         });
-        await Browser.EvaluateAsync<object>(GiveItAChanceToFill);
+        await WebContext.EvaluateAsync<object>(GiveItAChanceToFill);
         Assert.That(done, Is.False);
-        Assert.That(await Browser.EvaluateAsync<string>("result"), Is.EqualTo(""));
+        Assert.That(await WebContext.EvaluateAsync<string>("result"), Is.EqualTo(""));
 
-        await Browser.EvaluateAsync<object>("() => { document.querySelector('textarea').readOnly = false; }");
+        await WebContext.EvaluateAsync<object>("() => { document.querySelector('textarea').readOnly = false; }");
         await promise;
-        Assert.That(await Browser.EvaluateAsync<string>("result"), Is.EqualTo("some value"));
+        Assert.That(await WebContext.EvaluateAsync<string>("result"), Is.EqualTo("some value"));
     }
 
     [Test]
     public async Task Should_retry_on_invisible_element()
     {
-        await Browser.GotoAsync("/input/textarea.html");
-        await Browser.EvaluateAsync<object>("() => { document.querySelector('input').style.display = 'none'; }");
+        await WebContext.GotoAsync("/input/textarea.html");
+        await WebContext.EvaluateAsync<object>("() => { document.querySelector('input').style.display = 'none'; }");
         var done = false;
         var promise = Task.Run(async () =>
         {
-            await Browser
+            await WebContext
                 .Locator("input")
                 .FillAsync("some value", new ActionOptions { Timeout = TimeSpan.FromSeconds(10) });
             done = true;
         });
-        await Browser.EvaluateAsync<object>(GiveItAChanceToFill);
+        await WebContext.EvaluateAsync<object>(GiveItAChanceToFill);
         Assert.That(done, Is.False);
-        Assert.That(await Browser.EvaluateAsync<string>("result"), Is.EqualTo(""));
+        Assert.That(await WebContext.EvaluateAsync<string>("result"), Is.EqualTo(""));
 
-        await Browser.EvaluateAsync<object>("() => { document.querySelector('input').style.display = 'inline'; }");
+        await WebContext.EvaluateAsync<object>("() => { document.querySelector('input').style.display = 'inline'; }");
         await promise;
-        Assert.That(await Browser.EvaluateAsync<string>("result"), Is.EqualTo("some value"));
+        Assert.That(await WebContext.EvaluateAsync<string>("result"), Is.EqualTo("some value"));
     }
 
     [Test]
     public async Task Should_be_able_to_fill_the_body()
     {
-        await Browser.GotoAsync(Content("<body contentEditable=\"true\"></body>"));
-        await Browser.Locator("body").FillAsync("some value");
-        Assert.That(await Browser.EvaluateAsync<string>("() => document.body.textContent"), Is.EqualTo("some value"));
+        await WebContext.GotoAsync(Content("<body contentEditable=\"true\"></body>"));
+        await WebContext.Locator("body").FillAsync("some value");
+        Assert.That(
+            await WebContext.EvaluateAsync<string>("() => document.body.textContent"),
+            Is.EqualTo("some value")
+        );
     }
 
     [Test]
     public async Task Should_fill_fixed_position_input()
     {
-        await Browser.GotoAsync(Content("<input style='position: fixed;' />"));
-        await Browser.Locator("input").FillAsync("some value");
+        await WebContext.GotoAsync(Content("<input style='position: fixed;' />"));
+        await WebContext.Locator("input").FillAsync("some value");
         Assert.That(await ValueOfInputAsync(), Is.EqualTo("some value"));
     }
 
     [Test]
     public async Task Should_be_able_to_fill_when_focus_is_in_the_wrong_frame()
     {
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync(
             Content(
                 """
                 <div contentEditable="true"></div>
@@ -362,10 +365,10 @@ public sealed partial class PageFillTests : PlaywrightTest
                 """
             )
         );
-        await Browser.Locator("iframe").FocusAsync();
-        await Browser.Locator("div").FillAsync("some value");
+        await WebContext.Locator("iframe").FocusAsync();
+        await WebContext.Locator("div").FillAsync("some value");
         Assert.That(
-            await Browser.EvaluateAsync<string>("() => document.querySelector('div').textContent"),
+            await WebContext.EvaluateAsync<string>("() => document.querySelector('div').textContent"),
             Is.EqualTo("some value")
         );
     }
@@ -373,71 +376,74 @@ public sealed partial class PageFillTests : PlaywrightTest
     [Test]
     public async Task Should_be_able_to_fill_the_input_type_number()
     {
-        await Browser.GotoAsync(Content("<input id=\"input\" type=\"number\"></input>"));
-        await Browser.Locator("input").FillAsync("42");
-        Assert.That(await Browser.EvaluateAsync<string>("() => window.input.value"), Is.EqualTo("42"));
+        await WebContext.GotoAsync(Content("<input id=\"input\" type=\"number\"></input>"));
+        await WebContext.Locator("input").FillAsync("42");
+        Assert.That(await WebContext.EvaluateAsync<string>("() => window.input.value"), Is.EqualTo("42"));
     }
 
     [Test]
     public async Task Should_be_able_to_fill_exponent_into_the_input_type_number()
     {
-        await Browser.GotoAsync(Content("<input id=\"input\" type=\"number\"></input>"));
-        await Browser.Locator("input").FillAsync("-10e5");
-        Assert.That(await Browser.EvaluateAsync<string>("() => window.input.value"), Is.EqualTo("-10e5"));
+        await WebContext.GotoAsync(Content("<input id=\"input\" type=\"number\"></input>"));
+        await WebContext.Locator("input").FillAsync("-10e5");
+        Assert.That(await WebContext.EvaluateAsync<string>("() => window.input.value"), Is.EqualTo("-10e5"));
     }
 
     [Test]
     public async Task Should_be_able_to_fill_input_type_number_with_empty_string()
     {
-        await Browser.GotoAsync(Content("<input id=\"input\" type=\"number\" value=\"123\"></input>"));
-        await Browser.Locator("input").FillAsync("");
-        Assert.That(await Browser.EvaluateAsync<string>("() => window.input.value"), Is.EqualTo(""));
+        await WebContext.GotoAsync(Content("<input id=\"input\" type=\"number\" value=\"123\"></input>"));
+        await WebContext.Locator("input").FillAsync("");
+        Assert.That(await WebContext.EvaluateAsync<string>("() => window.input.value"), Is.EqualTo(""));
     }
 
     [Test]
     public async Task Should_not_be_able_to_fill_text_into_the_input_type_number()
     {
-        await Browser.GotoAsync(Content("<input id=\"input\" type=\"number\"></input>"));
-        var error = await Assert.CatchAsync(() => Browser.Locator("input").FillAsync("abc"));
+        await WebContext.GotoAsync(Content("<input id=\"input\" type=\"number\"></input>"));
+        var error = await Assert.CatchAsync(() => WebContext.Locator("input").FillAsync("abc"));
         Assert.That(error!.Message, Does.Contain("Cannot type text into input[type=number]"));
     }
 
     [Test]
     public async Task Should_be_able_to_clear_using_fill()
     {
-        await Browser.GotoAsync("/input/textarea.html");
-        await Browser.Locator("input").FillAsync("some value");
-        Assert.That(await Browser.EvaluateAsync<string>("result"), Is.EqualTo("some value"));
-        await Browser.Locator("input").FillAsync("");
-        Assert.That(await Browser.EvaluateAsync<string>("result"), Is.EqualTo(""));
+        await WebContext.GotoAsync("/input/textarea.html");
+        await WebContext.Locator("input").FillAsync("some value");
+        Assert.That(await WebContext.EvaluateAsync<string>("result"), Is.EqualTo("some value"));
+        await WebContext.Locator("input").FillAsync("");
+        Assert.That(await WebContext.EvaluateAsync<string>("result"), Is.EqualTo(""));
     }
 
     [Test]
     public async Task Should_not_throw_when_fill_causes_navigation()
     {
-        await Browser.GotoAsync("/input/textarea.html");
-        await Browser.GotoAsync(Content("<input type=date>"));
-        await Browser.EvaluateAsync<object>(
+        await WebContext.GotoAsync("/input/textarea.html");
+        await WebContext.GotoAsync(Content("<input type=date>"));
+        await WebContext.EvaluateAsync<object>(
             "() => document.querySelector('input').addEventListener('input', () => window.location.href = '/empty.html')"
         );
-        await Task.WhenAll(Browser.Locator("input").FillAsync("2020-03-02"), Browser.WaitForURLAsync(EmptyHtml()));
-        Assert.That(await Browser.UrlAsync(), Does.Contain("empty.html"));
+        await Task.WhenAll(
+            WebContext.Locator("input").FillAsync("2020-03-02"),
+            WebContext.WaitForURLAsync(EmptyHtml())
+        );
+        Assert.That(await WebContext.UrlAsync(), Does.Contain("empty.html"));
     }
 
     [Test]
     public async Task Fill_back_to_back()
     {
-        await Browser.GotoAsync(Content("<input id=\"one\"></input><input id=\"two\"></input>"));
-        await Browser.Locator("#one").FillAsync("first value");
-        await Browser.Locator("#two").FillAsync("second value");
-        await Expect.That(Browser.Locator("#one")).ToHaveValueAsync("first value");
-        await Expect.That(Browser.Locator("#two")).ToHaveValueAsync("second value");
+        await WebContext.GotoAsync(Content("<input id=\"one\"></input><input id=\"two\"></input>"));
+        await WebContext.Locator("#one").FillAsync("first value");
+        await WebContext.Locator("#two").FillAsync("second value");
+        await Expect.That(WebContext.Locator("#one")).ToHaveValueAsync("first value");
+        await Expect.That(WebContext.Locator("#two")).ToHaveValueAsync("second value");
     }
 
     [Test]
     public async Task Should_fill_contenteditable_with_focus_handler_that_collapses_selection()
     {
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync(
             Content(
                 """
                 <div contenteditable="true">initial text</div>
@@ -452,8 +458,8 @@ public sealed partial class PageFillTests : PlaywrightTest
                 """
             )
         );
-        await Browser.Locator("div[contenteditable]").FillAsync("some value");
-        Assert.That(await Browser.Locator("div[contenteditable]").TextContentAsync(), Is.EqualTo("some value"));
+        await WebContext.Locator("div[contenteditable]").FillAsync("some value");
+        Assert.That(await WebContext.Locator("div[contenteditable]").TextContentAsync(), Is.EqualTo("some value"));
     }
 
     [GeneratedRegex(@"empty\.html")]
