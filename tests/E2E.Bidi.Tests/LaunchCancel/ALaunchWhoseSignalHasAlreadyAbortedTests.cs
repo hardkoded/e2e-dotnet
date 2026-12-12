@@ -25,7 +25,10 @@ public sealed class ALaunchWhoseSignalHasAlreadyAbortedTests : IDisposable
 
         var executable = Path.Combine(_root, "firefox");
         var pidFile = Path.Combine(_root, "pid");
-        File.WriteAllText(executable, $"#!/bin/sh\necho $$ > \"{pidFile}\"\nexec sleep 30\n");
+        // A sleep length no other process has, so the stand-in browser is found by its command line even when the launch killed it
+        // before it wrote its process id.
+        var marker = $"31.{Random.Shared.Next(100000, 999999)}";
+        File.WriteAllText(executable, $"#!/bin/sh\necho $$ > \"{pidFile}\"\nexec sleep {marker}\n");
         File.SetUnixFileMode(executable, (UnixFileMode)0b111_101_101);
         var unhandled = new List<Exception>();
         void Record(object? sender, UnobservedTaskExceptionEventArgs e) => unhandled.Add(e.Exception);
@@ -50,18 +53,23 @@ public sealed class ALaunchWhoseSignalHasAlreadyAbortedTests : IDisposable
             Assert.Equal("CANCELLED", error.Code);
             // The browser it started is killed.
             var deadline = DateTime.UtcNow.AddSeconds(10);
-            while (!File.Exists(pidFile) && DateTime.UtcNow < deadline)
+            while (DateTime.UtcNow < deadline && Running(marker))
             {
                 await Task.Delay(25);
             }
 
-            var pid = int.Parse(File.ReadAllText(pidFile).Trim());
-            while (DateTime.UtcNow < deadline && Alive(pid))
+            Assert.False(Running(marker));
+            if (File.Exists(pidFile))
             {
-                await Task.Delay(25);
+                var pid = int.Parse(File.ReadAllText(pidFile).Trim());
+                while (DateTime.UtcNow < deadline && Alive(pid))
+                {
+                    await Task.Delay(25);
+                }
+
+                Assert.False(Alive(pid));
             }
 
-            Assert.False(Alive(pid));
             await Task.Delay(50);
             GC.Collect();
             GC.WaitForPendingFinalizers();
@@ -72,6 +80,21 @@ public sealed class ALaunchWhoseSignalHasAlreadyAbortedTests : IDisposable
         {
             TaskScheduler.UnobservedTaskException -= Record;
         }
+    }
+
+    private static bool Running(string marker)
+    {
+        using var pgrep = Process.Start(
+            new ProcessStartInfo("pgrep")
+            {
+                ArgumentList = { "-f", $"sleep {marker}" },
+                RedirectStandardOutput = true,
+                UseShellExecute = false,
+            }
+        )!;
+        _ = pgrep.StandardOutput.ReadToEnd();
+        pgrep.WaitForExit();
+        return pgrep.ExitCode == 0;
     }
 
     private static bool Alive(int pid)
