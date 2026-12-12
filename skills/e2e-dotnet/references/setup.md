@@ -388,7 +388,7 @@ attempt's own; `App.RestartAsync()` keeps the data, `App.ClearStateAsync()`
 empties it. An Electron target's context is an `ElectronContext` (`E2E.Electron`): the members below are flat on it (`context.LaunchAsync`, `context.EvaluateAsync`, each a `context.<method>` step) except the window calls and `Locator`, which only the deprecated `Electron` alias keeps (`ScreensAsync` and `screen.Members<ElectronScreenMembers>().Locator` replace them), and `context.Metadata` is `ElectronMetadata` (`Version`, `Chromium`). A desktop target's context is a `DesktopContext` with `CloseAppAsync` and `Keyboard` flat on it and `DesktopMetadata(DriverVersion)`. The `Electron` fixture holds `UserDataDir`, `LaunchAsync`,
 `EvaluateAsync` (main-process JavaScript), `Windows()`, `ActiveWindow()`,
 `WaitForWindowAsync`, `WindowAsync`, `WaitForDownloadAsync`, `OnDialogAsync`,
-`Locator`, `Keyboard`, `Mouse`, and `WaitForUrlAsync`;
+`Locator`, `Keyboard`, `Menu`, `Mouse`, and `WaitForUrlAsync`;
 `Electron.Expect` has `ToHaveUrlAsync`, `ToHaveTitleAsync`, and
 `ToHaveClassAsync`. With `ElectronTest`, `Screen` and `App` stay on the first window, and the agent sees windows as tabs. The engine also names each window as a screen
 (`first` for the one that loaded) in a call that reads or acts on it without

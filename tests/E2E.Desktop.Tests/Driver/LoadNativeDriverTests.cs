@@ -33,6 +33,9 @@ public sealed class LoadNativeDriverTests
         "CloseWindowAsync",
         "PointerAsync",
         "ScreenshotAsync",
+        "MenuBarAsync",
+        "MenuLevelAsync",
+        "MenuClickAsync",
     ];
 
     [Fact]

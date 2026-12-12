@@ -338,6 +338,18 @@ public sealed class Keyboard(IInputTarget target, HeldInput shared)
             .ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// Forgets a shared hold on a key pressed and released outside this keyboard (a native press through the OS), sending
+    /// nothing: the key went up there, as <see cref="PressAsync"/> releases it here. Upstream's <c>forget</c>.
+    /// </summary>
+    public void Forget(string key)
+    {
+        if (Keys.KeyLayout.TryGetValue(Input.PlatformKey(key), out var description))
+        {
+            Release(description.Code, false);
+        }
+    }
+
     /// <summary>Presses a key down and releases it on this page, releasing a shared hold on that key once the press answers.</summary>
     public async Task PressAsync(string key)
     {

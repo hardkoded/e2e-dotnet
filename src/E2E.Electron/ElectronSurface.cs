@@ -6,6 +6,7 @@ using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using E2E.Desktop;
 using E2E.Engine;
 using E2E.Internal;
 using E2E.Reports;
@@ -625,6 +626,96 @@ internal sealed partial class ElectronSurface
         var window = RequireWindow(operation);
         await ActAsync(operation, "keyboard.press", window, budget => Actions.PressKeyAsync(window, key, budget))
             .ConfigureAwait(false);
+    }
+
+    /// <summary>The desktop engine's native driver, with the permission it needs to read and drive another app. Upstream's <c>nativeDriver</c>.</summary>
+    private static IDesktopDriver NativeDriver(string what)
+    {
+        var driver = DesktopDriverCalls.Load(what);
+        DesktopDriverCalls.RequireAccessibility(driver, what);
+        return driver;
+    }
+
+    /// <summary>
+    /// <c>electron.keyboard.press(key, native: true)</c>: the key goes through the operating system to the active window's OS
+    /// window, as a keyboard's would, so the app's menu takes its accelerators and <c>before-input-event</c> sees it. macOS only;
+    /// the window must be shown and be the app's key window. Upstream's <c>pressNativeKey</c>.
+    /// </summary>
+    public async Task PressNativeKeyAsync(string key, OperationContext operation)
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        var window = RequireWindow(operation);
+        // Refused before it waits its turn; the modifiers held when the turn comes are added then.
+        _ = NativeKeys.NativeCombo(key);
+        var driver = NativeDriver("a native key press");
+        await ActAsync(operation, "keyboard.press", window, async budget =>
+            {
+                var combo = NativeKeys.NativeCombo(key, window.Page.Keyboard.Modifiers());
+                var windowId = await _app.OsWindowIdAsync(window.Page).ConfigureAwait(false);
+                if (windowId is null)
+                {
+                    throw ElectronErrors.NotActionable(
+                        "a native key goes to an OS window, and the active window is a view inside one: activate the window that holds it"
+                    );
+                }
+
+                var pid = _app.Pid();
+                await DesktopDriverCalls
+                    .DriverCallAsync(driver, budget, true, call => driver.PressAsync(
+                            new PressRequest
+                            {
+                                Pid = pid,
+                                WindowId = windowId,
+                                Combo = combo,
+                                Physical = false,
+                                InputId = call.InputId,
+                                TimeoutMs = call.TimeoutMs,
+                            }
+                        ))
+                    .ConfigureAwait(false);
+                // The key went down and up through the OS: a hold of it by `keyboard.down` ended, as a page press ends it.
+                if (KeyGrammar.ParseKey(key) is { } pressed)
+                {
+                    window.Page.Keyboard.Forget(pressed.Name ?? pressed.Character!);
+                }
+            })
+            .ConfigureAwait(false);
+    }
+
+    // --- the app's menu bar ---
+
+    /// <summary><c>electron.menu.items()</c>: the app's menu bar, read through macOS accessibility with the menus closed. Upstream's <c>menuItems</c>.</summary>
+    public async Task<IReadOnlyList<ElectronMenuItem>> MenuItemsAsync(OperationContext operation)
+    {
+        FailOnDialog();
+        var driver = NativeDriver("electron.menu");
+        var pid = _app.Pid();
+        return await Budgets
+            .WithBudgetAsync(operation, "menu.items", async budget =>
+            {
+                var raw = await DesktopDriverCalls
+                    .DriverCallAsync(driver, budget, false, call => driver.MenuBarAsync(pid, call.TimeoutMs))
+                    .ConfigureAwait(false);
+                return Menu.MenuItems(raw);
+            })
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// <c>electron.menu.click(path)</c>: waits for the item the path names to be there and enabled, then presses it as choosing it
+    /// from the open menu does, with the menus closed and the app where it is (<see cref="Menu.PressMenuPathAsync"/>). Upstream's
+    /// <c>clickMenu</c>.
+    /// </summary>
+    public async Task ClickMenuAsync(IReadOnlyList<TextMatch> path, OperationContext operation)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        FailOnDialog();
+        var driver = NativeDriver("electron.menu");
+        var pid = _app.Pid();
+        await Budgets
+            .WithBudgetAsync(operation, "menu.click", budget => Menu.PressMenuPathAsync(driver, budget, pid, path))
+            .ConfigureAwait(false);
+        await TraceScreenAsync(operation.Screen).ConfigureAwait(false);
     }
 
     // --- the fixture's keyboard and mouse ---

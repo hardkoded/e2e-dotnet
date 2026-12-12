@@ -12,6 +12,8 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../E2E/E2E.csproj" />
+    <!-- The desktop engine's native driver, for the app's menu bar and native key presses on macOS: upstream loads its addon from the desktop package's platform packages. The driver is managed code here, so it is a plain reference; constructing it off macOS fails, and the menu and native keys refuse there first. -->
+    <ProjectReference Include="../E2E.Desktop/E2E.Desktop.csproj" />
     <!-- The process that runs the electron package's install.js under its install lock: started from the build output, so it is referenced for its files. -->
     <ProjectReference Include="../E2E.Electron.InstallProcess/E2E.Electron.InstallProcess.csproj" PrivateAssets="all" />
     <InternalsVisibleTo Include="E2E.Electron.Tests" />

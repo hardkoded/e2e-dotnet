@@ -237,3 +237,33 @@ never retries.
 | `input` | [Func&lt;Task&lt;T&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.func-1) |  |
 
 **Returns:** [Task&lt;T&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+
+<a id="E2E_Electron_Budget_SendUnlessRefusedAsync_"></a>
+<a id="E2E_Electron_Budget_SendUnlessRefusedAsync__1_System_Func_System_Threading_Tasks_Task___0___System_Func___0_System_Boolean__"></a>
+
+### `SendUnlessRefusedAsync<T>(Func<Task<T>>, Func<T, bool>)`
+
+
+```csharp
+public Task<T> SendUnlessRefusedAsync<T>(Func<Task<T>> input, Func<T, bool> refused)
+```
+
+
+Sends one input as `SendAsync&lt;T&gt;` does, but when `refused` says its answer is a
+refusal that reached nothing, leaves the budget as it was before, so a later timeout in a retry is not reported as one that
+may have committed. Upstream's `sendUnlessRefused`.
+
+**Type parameters**
+
+| Name | Description |
+| --- | --- |
+| `T` |  |
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `input` | [Func&lt;Task&lt;T&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.func-1) |  |
+| `refused` | [Func&lt;T, bool&gt;](https://learn.microsoft.com/dotnet/api/system.func-2) |  |
+
+**Returns:** [Task&lt;T&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)

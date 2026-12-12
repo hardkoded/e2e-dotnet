@@ -105,19 +105,33 @@ public sealed class ElectronKeyboard
 
     internal ElectronKeyboard(Electron electron) => _electron = electron;
 
-    /// <summary>Presses one key, with its modifiers: <c>Escape</c>, <c>ControlOrMeta+A</c>, <c>Shift+Tab</c>. Upstream's <c>press</c>.</summary>
-    public Task PressAsync(string key, CancellationToken cancellationToken = default)
+    /// <summary>
+    /// Presses one key, with its modifiers: <c>Escape</c>, <c>ControlOrMeta+A</c>, <c>Shift+Tab</c>. With
+    /// <paramref name="native"/>, the key goes through macOS to the active window's OS window, as a keyboard's would, so the
+    /// app's menu takes its accelerators and <c>before-input-event</c> sees it; macOS only, with Accessibility permission, and
+    /// the window must be shown. Upstream's <c>press(key, { native })</c>, whose option bag is this parameter, as
+    /// <see cref="TypeAsync(string, TimeSpan?, CancellationToken)"/> takes <c>delay</c>.
+    /// </summary>
+    public Task PressAsync(string key, bool native = false, CancellationToken cancellationToken = default)
     {
         var name = PlainText(key, "press");
         return _electron.RunAsync(
             "keyboard.press",
-            name,
+            native ? $"{name} (native)" : name,
             null,
             ElectronDefault.Action,
             cancellationToken,
             async operation =>
             {
-                await _electron.Surface.PressKeyAsync(name, operation).ConfigureAwait(false);
+                if (native)
+                {
+                    await _electron.Surface.PressNativeKeyAsync(name, operation).ConfigureAwait(false);
+                }
+                else
+                {
+                    await _electron.Surface.PressKeyAsync(name, operation).ConfigureAwait(false);
+                }
+
                 return true;
             }
         );
@@ -196,7 +210,8 @@ public sealed class ElectronKeyboard
     }
 
     /// <summary>Refused: a secret never reaches the keyboard. Fill it into a field with <c>locator.FillAsync</c>. Upstream's <c>plainText</c> refusal of <c>press</c>.</summary>
-    public Task PressAsync(Secret key, CancellationToken cancellationToken = default) => throw SecretRefused("press");
+    public Task PressAsync(Secret key, bool native = false, CancellationToken cancellationToken = default) =>
+        throw SecretRefused("press");
 
     /// <summary>Refused: a secret never reaches the keyboard. Upstream's <c>plainText</c> refusal of <c>down</c>.</summary>
     public Task DownAsync(Secret key, CancellationToken cancellationToken = default) => throw SecretRefused("down");
@@ -321,6 +336,64 @@ public sealed class ElectronMouse
     }
 }
 
+/// <summary>
+/// The app's menu bar, read and pressed through macOS accessibility with the menus closed, so nothing opens on screen and the
+/// app can stay in the background. macOS only, with Accessibility permission. Upstream's <c>ElectronMenu</c> (<c>fixtures.ts</c>);
+/// its <c>electron.ts</c> builds the handle.
+/// </summary>
+public sealed class ElectronMenu
+{
+    private readonly Electron _electron;
+
+    internal ElectronMenu(Electron electron) => _electron = electron;
+
+    /// <summary>
+    /// Every item of the menu bar, with their submenus, from the menu named for the app on. Items macOS adds (in Edit and
+    /// Window) are listed too. Hidden items, the system's Apple menu, and an item with no label (a separator, or one showing
+    /// only an icon) are not. Upstream's <c>items()</c>.
+    /// </summary>
+    public Task<IReadOnlyList<ElectronMenuItem>> ItemsAsync(CancellationToken cancellationToken = default) =>
+        _electron.RunAsync("menu.items", "", null, ElectronDefault.Action, cancellationToken, operation =>
+            _electron.Surface.MenuItemsAsync(operation)
+        );
+
+    /// <summary>
+    /// Presses the item a path of labels names, one per level from the menu bar down: a string matches a label exactly, a
+    /// <see cref="System.Text.RegularExpressions.Regex"/> is tested against it. Waits up to <paramref name="timeout"/>, or else
+    /// the action timeout, for the item to be there and enabled, then runs it as choosing it from the open menu does. Fails with
+    /// <c>ACTION_FAILED</c> when it never is, and with <c>INVALID_ARGUMENT</c> when a level matches more than one item. Upstream's
+    /// <c>click(path, { timeout })</c>, whose options bag is <paramref name="timeout"/>, as <c>WaitForWindowAsync</c> takes its own.
+    /// </summary>
+    public Task ClickAsync(
+        IReadOnlyList<TextMatch> path,
+        TimeSpan? timeout = null,
+        CancellationToken cancellationToken = default
+    )
+    {
+        if (path is null || path.Count == 0 || path.Any(level => level is null))
+        {
+            throw new TestException(
+                "INVALID_ARGUMENT",
+                "electron.menu.click() takes the item's path from the menu bar down, a string or a RegExp per level: ['File', 'Save']"
+            );
+        }
+
+        var label = string.Join(" > ", path.Select(Menu.PatternText));
+        return _electron.RunAsync(
+            "menu.click",
+            label,
+            timeout,
+            ElectronDefault.Action,
+            cancellationToken,
+            async operation =>
+            {
+                await _electron.Surface.ClickMenuAsync(path, operation).ConfigureAwait(false);
+                return true;
+            }
+        );
+    }
+}
+
 /// <summary>Which timeout a fixture call falls back to when its own and the harness's are unset. Upstream's fixture operations pick the action, the assertion, or the test timeout.</summary>
 internal enum ElectronDefault
 {
@@ -354,6 +427,7 @@ public sealed class Electron
         ActionTimeout = actionTimeout;
         Keyboard = new ElectronKeyboard(this);
         Mouse = new ElectronMouse(this);
+        Menu = new ElectronMenu(this);
         Expect = new RecordedExpectation(this, false);
     }
 
@@ -394,6 +468,9 @@ public sealed class Electron
 
     /// <summary>Pointer input to the active window.</summary>
     public ElectronMouse Mouse { get; }
+
+    /// <summary>The app's menu bar, on macOS.</summary>
+    public ElectronMenu Menu { get; }
 
     /// <summary>
     /// Launches the app fresh, as <c>app.open()</c> does, with arguments and variables of this test's own added to the target's. They stay for

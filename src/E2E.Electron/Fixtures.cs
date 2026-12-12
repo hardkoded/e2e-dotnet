@@ -18,6 +18,29 @@ public sealed record WindowMatcher
     public TextMatch? Url { get; init; }
 }
 
+/// <summary>
+/// One item of the app's menu bar, as <see cref="ElectronMenu.ItemsAsync"/> reads it. Upstream's <c>ElectronMenuItem</c> in
+/// <c>fixtures.ts</c>. A <see cref="Shortcut"/> or <see cref="Submenu"/> the item does not have is null, as upstream leaves the
+/// property out.
+/// </summary>
+/// <param name="Label">The item's label.</param>
+/// <param name="Enabled">Whether the item is enabled.</param>
+/// <param name="Checked">Whether the item shows a mark: a checkbox or radio item that is checked, or, in the Window menu macOS adds, its own mark on a window. Electron updates the mark up to a second after a click changed it: poll for it with <c>Expect.Poll</c>.</param>
+/// <param name="Shortcut">
+/// Its accelerator as <c>keyboard.press(shortcut, native: true)</c> presses it, in the <c>press</c> grammar such as
+/// <c>Shift+Meta+D</c>; null for a key a native press cannot press: <c>+</c>, shifted punctuation such as <c>?</c>, a character
+/// this Mac's keyboard layout has no unshifted key for, a shortcut that needs the Fn key, and one that quits, logs out, or
+/// force-quits, such as <c>Meta+Q</c>.
+/// </param>
+/// <param name="Submenu">The items of its submenu; null for an item that runs something.</param>
+public sealed record ElectronMenuItem(
+    string Label,
+    bool Enabled,
+    bool Checked,
+    string? Shortcut = null,
+    IReadOnlyList<ElectronMenuItem>? Submenu = null
+);
+
 /// <summary>The options of an <c>expect(electron)</c> matcher: how long it polls. Upstream's inline <c>{ timeout }</c> option bag.</summary>
 public record ElectronExpectOptions
 {
