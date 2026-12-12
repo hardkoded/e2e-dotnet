@@ -56,7 +56,7 @@ public string Platform { get; }
 ```
 
 
-The OS the app runs on: `macos`.
+The OS the app runs on: `macos` or `windows`.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
