@@ -83,9 +83,7 @@ public sealed class CookiesSavedSessionsAndMultiContextIsolationTests : TestbedT
         );
     }
 
-    // Skipped, not dropped: the harness runs one attempt on a handle and starts none beside it (EngineSpec.Sibling is declared and never
-    // read, #3284), so a second context of a bidi() target is refused with UNSUPPORTED_CAPABILITY rather than sharing the first's tabs.
-    [Fact(Skip = "context.create() needs a handle of its own for the second context (EngineSpec.Sibling, #3284)")]
+    [Fact]
     [E2ESessions("ada")]
     public async Task Isolates_cookies_and_storage_between_user_contexts_via_context_create()
     {

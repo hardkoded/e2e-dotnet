@@ -318,6 +318,7 @@ internal sealed class MadeContexts : IContextMaker
         var targetName = string.IsNullOrWhiteSpace(environment.TargetName)
             ? environment.EnginePlatform
             : environment.TargetName;
+        var sibling = environment.EngineHandle?.Sibling?.Invoke();
         StandaloneHost? host = null;
         StandaloneAttempt? attempt = null;
         Task? closing = null;
@@ -360,8 +361,11 @@ internal sealed class MadeContexts : IContextMaker
                     new StandaloneHostOptions
                     {
                         Engine = environment.Engine,
-                        EngineHandle = environment.EngineHandle,
-                        BorrowsWorker = _hosting.Worker,
+                        // An engine that serves one attempt per handle makes the context's handle itself (upstream's `sibling`), with a worker of its
+                        // own; any other opens a second handle on the test's own worker.
+                        EngineHandle = sibling ?? environment.EngineHandle,
+                        App = sibling is null ? null : environment.HookApp,
+                        BorrowsWorker = sibling is null ? _hosting.Worker : null,
                         TargetName = targetName,
                         ProjectRoot = environment.ProjectRoot ?? Directory.GetCurrentDirectory(),
                         Env = _hosting.Env,

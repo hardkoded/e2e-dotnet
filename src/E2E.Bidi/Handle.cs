@@ -92,7 +92,7 @@ internal sealed class BidiHandle(ResolvedBidiOptions options)
         if (_surface is not null)
         {
             throw BidiErrors.Unsupported(
-                "this bidi() handle already serves an attempt: a second context (context.create()) needs a handle of its own, which the harness starts through EngineSpec.Sibling once engines are handles (#3284)"
+                "this bidi() handle already serves an attempt: a second context (context.create()) needs a handle of its own, which the harness makes through EngineSpec.Sibling"
             );
         }
 
