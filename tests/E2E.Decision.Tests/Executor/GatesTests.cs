@@ -23,7 +23,7 @@ public sealed class GatesTests
                     _ => new ScriptedAnswer(keys[0]),
                 }
         );
-        var fixture = Context(new ContextOptions { Tree = Buttons });
+        var fixture = Context(new FixtureOptions { Tree = Buttons });
         var verdict = await Run(model, fixture);
         Assert.Equal(StepVerdictStatus.Passed, verdict.Status);
     }
@@ -37,7 +37,7 @@ public sealed class GatesTests
                     ? new ScriptedAnswer("tap", Spread(keys, "tap", 0.2), 0.9)
                     : new ScriptedAnswer(keys[0])
         );
-        var fixture = Context(new ContextOptions { Tree = Buttons });
+        var fixture = Context(new FixtureOptions { Tree = Buttons });
         var verdict = await Run(model, fixture, minProbability: 0.9);
         Assert.Equal(StepVerdictStatus.Blocked, verdict.Status);
         Assert.Equal("AUTOMATION_UNSUPPORTED", verdict.ErrorCode);
@@ -53,7 +53,7 @@ public sealed class GatesTests
                     ? new ScriptedAnswer("tap")
                     : new ScriptedAnswer(keys[0], keys.ToDictionary(key => key, _ => 1.0 / keys.Count), 0.9)
         );
-        var fixture = Context(new ContextOptions { Tree = Buttons });
+        var fixture = Context(new FixtureOptions { Tree = Buttons });
         var verdict = await Run(model, fixture, minProbability: 0.9);
         Assert.Equal(StepVerdictStatus.Blocked, verdict.Status);
         Assert.Equal("AUTOMATION_UNSUPPORTED", verdict.ErrorCode);

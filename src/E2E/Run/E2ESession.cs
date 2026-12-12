@@ -925,7 +925,7 @@ public sealed class E2ESession : IAsyncDisposable
                         ? (
                             browserSurface is not null
                                 ? new WebContext(
-                                    E2E.Context.DefaultName,
+                                    options.ContextOwner?.Name ?? E2E.Context.DefaultName,
                                     string.IsNullOrWhiteSpace(options.TargetName)
                                         ? options.EnginePlatform
                                         : options.TargetName,
@@ -957,7 +957,7 @@ public sealed class E2ESession : IAsyncDisposable
                                     )
                                 )(
                                     new ContextInit(
-                                        E2E.Context.DefaultName,
+                                        options.ContextOwner?.Name ?? E2E.Context.DefaultName,
                                         string.IsNullOrWhiteSpace(options.TargetName)
                                             ? options.EnginePlatform
                                             : options.TargetName,
@@ -988,7 +988,7 @@ public sealed class E2ESession : IAsyncDisposable
                             )
                         )(
                             new ContextInit(
-                                E2E.Context.DefaultName,
+                                options.ContextOwner?.Name ?? E2E.Context.DefaultName,
                                 string.IsNullOrWhiteSpace(options.TargetName)
                                     ? options.EnginePlatform
                                     : options.TargetName,
@@ -1006,6 +1006,12 @@ public sealed class E2ESession : IAsyncDisposable
                 Services = options.Services,
                 CancellationToken = timeout.Token,
             };
+            // A context another one made is owned by what made it; the test's own gets its owner once the attempt's guests exist.
+            if (options.ContextOwner is { } owned)
+            {
+                context.Context!.Owner = owned;
+            }
+
             // The session that launches a serial group only takes the group's screens: the group's trace is read from its attempt record, once the group is decided.
             var keep = options.LaunchesSerialGroup
                 ? null
@@ -1069,6 +1075,14 @@ public sealed class E2ESession : IAsyncDisposable
                             }
                         );
                         session._guests = guests;
+
+                        // The contexts the test makes beside its own are opened on its worker, as seats of these guests.
+                        context.Context!.Owner = new ContextOwner(
+                            new MadeContexts(
+                                options,
+                                new ContextHosting(guests.Offer, options.Sessions?.Listed ?? [], engineSessions, env)
+                            )
+                        );
                     }
 
                     session._publishedAttempt = new PublishedAttempt
@@ -2697,8 +2711,15 @@ public sealed class E2ESession : IAsyncDisposable
 internal sealed record CancelsOnClose(Func<E2EException> Closed, Func<string, E2EException> Cut);
 
 /// <summary>How to open one <see cref="E2ESession"/>. Retries set <see cref="Attempt"/> above 1 so the cache records but does not replay, except under <see cref="CacheStrict"/>, where every attempt replays.</summary>
-public sealed class E2ESessionOptions
+public sealed record E2ESessionOptions
 {
+    // A record for `with`, which a context <c>context.create()</c> makes derives its options from the test's by. What it holds (a registry of secrets, a
+    // config) is never printed.
+    private bool PrintMembers(System.Text.StringBuilder builder) => false;
+
+    /// <summary>What owns the <see cref="Context"/> of this session: the contexts it makes beside it, and for a made context its end. Null where nothing does.</summary>
+    internal ContextOwner? ContextOwner { get; init; }
+
     /// <summary>The values of the config's services for <see cref="TestContext.Services"/>.</summary>
     public ServiceValues Services { get; init; } = ServiceValues.Empty;
 

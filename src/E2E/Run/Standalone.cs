@@ -22,6 +22,12 @@ internal sealed record StandaloneHostOptions
     /// </summary>
     public StandaloneHost? Borrows { get; init; }
 
+    /// <summary>
+    /// The engine worker of a test's own attempt, whose handles a context <c>context.create()</c> makes opens beside the test's: <see cref="Borrows"/> for a
+    /// worker an attempt holds without a host. .NET-only: the port's tests hold their worker as <see cref="EngineSessions"/>, not as a host.
+    /// </summary>
+    public EngineSessions? BorrowsWorker { get; init; }
+
     public required string TargetName { get; init; }
 
     /// <summary>The budget of a handle's worker init. Upstream's <c>config.launchTimeout</c>.</summary>
@@ -316,10 +322,10 @@ internal sealed class StandaloneHost
 
     internal async Task PrepareAsync()
     {
-        if (_options.Borrows is { } borrowed)
+        if (_options.Borrows is not null || _options.BorrowsWorker is not null)
         {
             // The engine's worker is the borrowed one's to start and to finish: this host only opens a handle on it.
-            _workerSessions = borrowed.Worker;
+            _workerSessions = _options.Borrows?.Worker ?? _options.BorrowsWorker;
             return;
         }
 

@@ -66,7 +66,24 @@ internal interface IGuestSeat<in TOpened, out TTaken>
     /// attempt gave the seat up meanwhile, and what was opened is the caller's to close.
     /// </summary>
     TTaken? Take(TOpened opened);
+
+    /// <summary>
+    /// Gives the seat back after the opening failed and its rejection reached the caller: nothing was opened, so nothing of it is left running in
+    /// the test. Upstream's <c>release</c>.
+    /// </summary>
+    void Release();
+
+    /// <summary>
+    /// Hands over the opening itself, which settles once everything it started is ended: an opening the attempt cancels goes on closing what it had
+    /// opened, and the attempt waits for that before it ends. Upstream's <c>wait</c>.
+    /// </summary>
+    void Wait(Task opening);
 }
+
+/// <summary>A context <see cref="Context.CreateAsync"/> makes, as the attempt seats its session. Upstream's <c>MadeGuest</c> (<c>run/guest-steps.ts</c>).</summary>
+/// <param name="Name">The context's name, which its steps are told under.</param>
+/// <param name="Key">What its files are named after: the name, told apart from a context that had the name before it (<c>MadeContexts</c>).</param>
+internal sealed record MadeGuest(string Name, string Key);
 
 /// <summary>What an attempt offers the hosts and sessions a test opens beside its own with <see cref="Launch"/>. Upstream's <c>AttemptGuests</c> (<c>run/guest-steps.ts</c>).</summary>
 internal interface IAttemptGuests
@@ -77,8 +94,11 @@ internal interface IAttemptGuests
     /// <summary>Reserves a seat for a host the test is launching. Taking it returns <c>true</c>.</summary>
     IGuestSeat<IGuestHost, bool> Host();
 
-    /// <summary>Reserves a seat, and the next name, for a session the test is opening.</summary>
-    IGuestSeat<IGuestSession, IGuestSteps> Session();
+    /// <summary>
+    /// Reserves a seat for a session the test is opening: <paramref name="made"/>, the context <see cref="Context.CreateAsync"/> makes, else the next
+    /// <c>launch-N</c> by name.
+    /// </summary>
+    IGuestSeat<IGuestSession, IGuestSteps> Session(MadeGuest? made = null);
 
     /// <summary>
     /// Says an opening failed because the attempt gave up its seat: the error is the attempt's doing and already told, so a caller that never awaited the

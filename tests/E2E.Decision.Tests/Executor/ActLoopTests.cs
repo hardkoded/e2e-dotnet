@@ -17,7 +17,7 @@ public sealed class ActLoopTests
     public async Task Taps_a_button_and_passes_on_a_held_completion_check()
     {
         var (model, requests) = ScriptedDecision(Script(Tap0Done));
-        var fixture = Context(new ContextOptions { Tree = Buttons });
+        var fixture = Context(new FixtureOptions { Tree = Buttons });
 
         var verdict = await RunAsync(model, fixture);
 
@@ -43,7 +43,7 @@ public sealed class ActLoopTests
             ["gateway"] = JsonSerializer.SerializeToElement(new { zeroDataRetention = true }),
         };
         var withOptions = ScriptedDecision(Script(Tap0Done));
-        var fixture = Context(new ContextOptions { Tree = Buttons });
+        var fixture = Context(new FixtureOptions { Tree = Buttons });
         AssertVerdict(
             await RunAsync(withOptions.Model, fixture, Options(withOptions.Model, providerOptions: providerOptions)),
             StepVerdictStatus.Passed
@@ -56,7 +56,7 @@ public sealed class ActLoopTests
 
         var without = ScriptedDecision(Script(Tap0Done));
         AssertVerdict(
-            await RunAsync(without.Model, Context(new ContextOptions { Tree = Buttons })),
+            await RunAsync(without.Model, Context(new FixtureOptions { Tree = Buttons })),
             StepVerdictStatus.Passed
         );
         // The SDK sends an empty object when the caller passes none.
@@ -70,7 +70,7 @@ public sealed class ActLoopTests
     public async Task Runs_a_deprecated_evaluation_model_through_the_same_loop()
     {
         var (model, requests) = ScriptedLegacyDecision(Script(Tap0Done));
-        var fixture = Context(new ContextOptions { Tree = Buttons });
+        var fixture = Context(new FixtureOptions { Tree = Buttons });
 
         var verdict = await global::E2E
             .Decision.Executor.DecisionExecutor(new DecisionExecutorOptions { EvaluationModel = model })
@@ -86,7 +86,7 @@ public sealed class ActLoopTests
     {
         var (model, requests) = ScriptedDecision(Script(Tap0Done));
         var fixture = Context(
-            new ContextOptions
+            new FixtureOptions
             {
                 Tree =
                 [
@@ -113,7 +113,7 @@ public sealed class ActLoopTests
         var (model, requests) = ScriptedDecision(
             (id, keys, _) => Pick(id == "operation" ? "blocked" : keys.FirstOrDefault() ?? "")
         );
-        var fixture = Context(new ContextOptions { Tree = Buttons });
+        var fixture = Context(new FixtureOptions { Tree = Buttons });
 
         var verdict = await RunAsync(model, fixture);
 

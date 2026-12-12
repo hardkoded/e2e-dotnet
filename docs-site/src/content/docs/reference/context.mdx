@@ -3,7 +3,7 @@ title: Context and screens
 description: Reference for the test's Context, its screens, the first screen that Screen and App stay on, WindowContext.ScreensAsync and WaitForScreenAsync, and Screen.Keyboard.
 ---
 
-This page ports upstream's `docs/reference/context.mdx` and the screen sections of `docs/reference/screen.mdx` (tester-army/e2e#2689). A `Context` is one isolated client of the app: its `App`, `Screen`, and `Agent`. A test has one, `TestContext.Context`, named `default`. The second-user part of the page, `context.create()` and `Context.CloseAsync()`, comes with [#3149](https://github.com/hardkoded/e2e-dotnet/issues/3149).
+This page ports upstream's `docs/reference/context.mdx` and the screen sections of `docs/reference/screen.mdx` (tester-army/e2e#2689). A `Context` is one isolated client of the app: its `App`, `Screen`, and `Agent`. A test has one, `TestContext.Context`, named `default`. A second user is `Context.CreateAsync`, which makes another context of the test.
 
 ```csharp
 using E2E;
@@ -31,6 +31,8 @@ public async Task Opens_the_receipt_in_a_popup()
 | `Target` | The name of the config target the context runs on. |
 | `App`, `Agent` | The context's own, the same objects as the test's `App` and `Agent`. |
 | `Screen` | The first screen of the context, for the whole test: the same object as the test's `Screen`. |
+| [`CreateAsync(options)`](#createasync) | Makes another context of the test, a second user. |
+| [`CloseAsync()`](#closeasync) | Closes a context `CreateAsync` made. |
 
 An engine with tabs or windows, such as the web, Electron, and the desktop, gives a `WindowContext`; an engine with one screen, such as a device, gives a plain `Context`.
 
@@ -41,6 +43,52 @@ The `Browser`, `Device`, `Electron` and `Desktop` fixtures still work, as `[Obso
 A test base class gives the typed context of its engine: `WebContext` on `E2ETest`, and `ElectronContext`, `DesktopContext` and `MobileContext` on `ElectronTest`, `DesktopTest` and `MobileAppTest`. (.NET-only: upstream's `context` narrows to the engine's context type, which a C# property of the base class cannot do.) `E2ESession.Context.Context` is the same object.
 
 The members deprecated before the context moved stay on the aliases only, and are not on the context: `Browser.Tabs()`, `Browser.NewTabAsync()` and `Browser.WaitForPopupAsync()` on the web, `Electron.Windows()`, `Window`, `WaitForWindow` and `ActiveWindow`, and `Desktop.Windows`, `Window` and `WaitForWindow`. On Electron, `Locator` is a member of the screen only (`context.Screen.Members<ElectronScreenMembers>().Locator(...)`); the deprecated `Electron.Locator` still works. A mobile screen has no `Locator`, so a mobile context keeps `context.Locator`.
+
+### CreateAsync
+
+Makes another context of the test on the same target: a second user, with cookies, storage, and app data of its own. Upstream's `context.create()`.
+
+```csharp
+[Test]
+[E2ESessions("reviewer")]
+public async Task Two_users()
+{
+    var reviewer = await Context.Context!.CreateAsync(new ContextOptions { Name = "reviewer", Session = "reviewer" });
+    await reviewer.App.OpenAsync("/inbox");
+    await reviewer.Screen.GetByRole("link", "Drafts").TapAsync();
+}
+```
+
+| `ContextOptions` | Type | Default |
+| --- | --- | --- |
+| `Name` | `string` | required |
+| `Session` | `string` | none |
+
+- `Name` is what the report calls the context. It is 1 to 64 ASCII letters, digits, `_`, `.`, or `-`, never only dots, and unique among the test's open contexts. Names are compared without case: `Reviewer` and `reviewer` are one name, and `default`, `video`, and `launch-<n>` are refused.
+- `Session` is a session a setup test saved. The test must list it with `[E2ESession]` or `[E2ESessions]` (see [signing in](/features/signing-in)), so the setup test runs first. Without `Session` the context starts signed out.
+- The context opens its own handle on the engine worker of the test, beside the test's. It uses the target's app as configured and starts no app command.
+- It has its own `App`, `Screen`, `Agent`, and engine members. Called on a made context, `CreateAsync` makes another sibling of the test's own.
+- The report lists its steps under `Name`. When the test records video, its video is kept as `video/<name>.webm`, with later parts as `video/<name>~part<n>.webm`.
+- A name used again after its context closed keeps its files apart, under `<name>~2`, then `<name>~3`. No name can hold `~`, so no key is another's.
+- It closes with the test, or earlier with [`CloseAsync`](#closeasync). A test that never awaits `CreateAsync` fails with `STEP_NOT_AWAITED`, and the opening is cancelled.
+
+| Throws | When |
+| --- | --- |
+| `INVALID_ARGUMENT` | A `Name` that breaks the rules above or that an open context has, no options, or a `Session` that is not a name. |
+| `INVALID_CONFIG` | `Session` names a session the test lists in neither `[E2ESession]` nor `[E2ESessions]`. |
+| `UNSUPPORTED_CAPABILITY` | Nothing would own the context: a suite hook, or a session no test runs. |
+
+### CloseAsync
+
+Closes a context that `CreateAsync` made and cancels the calls still running on it, which fail with `CANCELLED`. Closing it twice does nothing.
+
+```csharp
+await reviewer.CloseAsync();
+```
+
+| Throws | When |
+| --- | --- |
+| `INVALID_ARGUMENT` | Called on the test's own context, which closes with the test. |
 
 ### The first screen
 
@@ -95,6 +143,6 @@ Both throw `UNSUPPORTED_CAPABILITY` on an engine that declares no keyboard. A `L
 
 | Upstream | Where |
 | --- | --- |
-| `context.create({ name, session })`, `context.close()`, the `sessions` test option, context steps, video and agent recordings under the context name | [#3149](https://github.com/hardkoded/e2e-dotnet/issues/3149) |
+| A made context's agent recordings and unnamed screenshots keyed by its name, and `CreateAsync` on the engines that host one context (bidi, Electron) | [#3236](https://github.com/hardkoded/e2e-dotnet/issues/3236), [#3237](https://github.com/hardkoded/e2e-dotnet/issues/3237) |
 | Members an engine adds to `context` and each screen (`url`, `goto`, `newPage`) copied onto them | A C# object takes none at run time: read them with `Members<T>()`. On a web target the context's is `PageMembers` (`UrlAsync`, `GotoAsync`, `EvaluateAsync<T>`, on the tab shown) and each screen's is `WebScreenMembers`, which adds `Locator(selector, { Within })` and `FrameLocator(selector)`: `context.Members<PageMembers>()`, `screen.Members<WebScreenMembers>()`. A screen's members stay on its own tab whichever tab is active. |
 | The deprecation of `Browser.Tabs`, `Electron.Windows`, and `Desktop.Windows` | [#3150](https://github.com/hardkoded/e2e-dotnet/issues/3150) |

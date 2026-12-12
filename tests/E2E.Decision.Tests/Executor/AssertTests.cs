@@ -23,7 +23,7 @@ public sealed class AssertTests
         )
         {
             var (model, requests) = ScriptedDecision((_, _, _) => new ScriptedAnswer(answer));
-            var fixture = Context(new ContextOptions { Kind = ExecutorStepKind.Assert, Tree = Buttons });
+            var fixture = Context(new FixtureOptions { Kind = ExecutorStepKind.Assert, Tree = Buttons });
             var verdict = await Run(model, fixture);
             Assert.Equal(status, verdict.Status);
             if (code is not null)
@@ -51,7 +51,7 @@ public sealed class AssertTests
                     0.9
                 )
         );
-        var fixture = Context(new ContextOptions { Kind = ExecutorStepKind.Assert, Tree = Buttons });
+        var fixture = Context(new FixtureOptions { Kind = ExecutorStepKind.Assert, Tree = Buttons });
         var verdict = await Run(model, fixture, minProbability: 0.5);
         Assert.Equal(StepVerdictStatus.Failed, verdict.Status);
         Assert.Equal("ASSERTION_INCONCLUSIVE", verdict.ErrorCode);

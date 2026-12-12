@@ -12,7 +12,8 @@ internal sealed record AttemptSessions(
     SessionStore Store,
     SessionIdentity Identity,
     string? Restore,
-    SessionStaging? Staging
+    SessionStaging? Staging,
+    IReadOnlyList<string>? Listed = null
 );
 
 /// <summary>

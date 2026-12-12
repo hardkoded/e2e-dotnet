@@ -22,7 +22,7 @@ public sealed class TerminalChecksTests
                 : Keys(keys)
         );
 
-        var verdict = await RunAsync(model, Context(new ContextOptions { Tree = Buttons }));
+        var verdict = await RunAsync(model, Context(new FixtureOptions { Tree = Buttons }));
 
         AssertVerdict(verdict, StepVerdictStatus.Passed);
         Assert.Equal(2, requests.Count);
@@ -38,7 +38,7 @@ public sealed class TerminalChecksTests
                 : Keys(keys)
         );
 
-        var verdict = await RunAsync(model, Context(new ContextOptions { Tree = Buttons }));
+        var verdict = await RunAsync(model, Context(new FixtureOptions { Tree = Buttons }));
 
         AssertVerdict(verdict, StepVerdictStatus.Failed, "ACTION_FAILED");
     }
@@ -57,7 +57,7 @@ public sealed class TerminalChecksTests
                 : id == "verdict" ? Pick(call <= 1 ? "fails" : "holds")
                 : Keys(keys)
         );
-        var fixture = Context(new ContextOptions { Tree = Buttons });
+        var fixture = Context(new FixtureOptions { Tree = Buttons });
 
         var verdict = await RunAsync(model, fixture);
 
@@ -84,7 +84,7 @@ public sealed class TerminalChecksTests
                 : Keys(keys)
         );
 
-        var verdict = await RunAsync(model, Context(new ContextOptions { Tree = Buttons }));
+        var verdict = await RunAsync(model, Context(new FixtureOptions { Tree = Buttons }));
 
         AssertVerdict(verdict, status, code);
         Assert.Equal(2, requests.Count(request => request.Questions.ContainsKey("verdict")));
@@ -112,7 +112,7 @@ public sealed class TerminalChecksTests
 
         var verdict = await RunAsync(
             model,
-            Context(new ContextOptions { Tree = Buttons }),
+            Context(new FixtureOptions { Tree = Buttons }),
             Options(model, minProbability: 0.9)
         );
 
@@ -124,7 +124,7 @@ public sealed class TerminalChecksTests
     {
         var (model, requests) = ScriptedDecision(Script(call => call == 0 ? "tap" : "done"));
 
-        await RunAsync(model, Context(new ContextOptions { Tree = Buttons }));
+        await RunAsync(model, Context(new FixtureOptions { Tree = Buttons }));
 
         var check = requests.Find(request => request.Questions.ContainsKey("verdict"));
         var state = check!.State.GetRawText();
@@ -136,7 +136,7 @@ public sealed class TerminalChecksTests
     public async Task Retries_the_claim_when_the_check_screen_is_incomplete()
     {
         var (model, requests) = ScriptedDecision(Script(_ => "done"));
-        var fixture = Context(new ContextOptions { Tree = Buttons });
+        var fixture = Context(new FixtureOptions { Tree = Buttons });
         var good = Look(Buttons);
         fixture.ObserveWith = look => look == 1 ? good with { TreeUnavailable = true } : good;
 
@@ -182,7 +182,7 @@ public sealed class TerminalChecksTests
         ];
         var (model, requests) = ScriptedDecision(Script(call => call == 0 ? "select" : "done"));
 
-        await RunAsync(model, Context(new ContextOptions { Tree = tree }));
+        await RunAsync(model, Context(new FixtureOptions { Tree = tree }));
 
         var criteria = requests[1].Questions["target"].Choices!;
         Assert.Equal(

@@ -17,7 +17,7 @@ public sealed class ContextTests
     {
         var (model, requests) = ScriptedDecision((id, keys, call) => Pick(id, keys, call == 0 ? "tap" : "done"));
         var fixture = Context(
-            new ContextOptions
+            new FixtureOptions
             {
                 Tree = Buttons,
                 Ledger = "previous step done",
@@ -45,7 +45,7 @@ public sealed class ContextTests
     {
         var (model, requests) = ScriptedDecision((id, keys, call) => Pick(id, keys, call == 0 ? "tap" : "done"));
         var fixture = Context(
-            new ContextOptions
+            new FixtureOptions
             {
                 Tree = Buttons,
                 ReplayedPrefix = new ReplayedPrefix(
@@ -76,7 +76,7 @@ public sealed class ContextTests
                 )
         );
         var fixture = Context(
-            new ContextOptions
+            new FixtureOptions
             {
                 Tree = Buttons,
                 ReplayedPrefix = new ReplayedPrefix(
@@ -133,7 +133,7 @@ public sealed class ContextTests
                     : keys[0]
                 )
         );
-        var fixture = Context(new ContextOptions { Tree = Buttons });
+        var fixture = Context(new FixtureOptions { Tree = Buttons });
         fixture.ObserveWith = look =>
             Obs(
                 [
@@ -172,7 +172,7 @@ public sealed class ContextTests
         );
         var text = ScriptedText("Ada");
         var fixture = Context(
-            new ContextOptions
+            new FixtureOptions
             {
                 Tree = Field,
                 Model = text,
@@ -223,7 +223,7 @@ public sealed class ContextTests
                     : keys[0]
                 )
         );
-        var fixture = Context(new ContextOptions { Tree = tree });
+        var fixture = Context(new FixtureOptions { Tree = tree });
         await Run(model, fixture);
         var check = VerdictRequest(requests);
         Assert.Contains(
@@ -262,7 +262,7 @@ public sealed class ContextTests
         );
         // No text model and no press verb: in the act loop the field takes a tap only.
         var fixture = Context(
-            new ContextOptions
+            new FixtureOptions
             {
                 Tree = tree,
                 Verbs = new HashSet<ExecutorVerb> { ExecutorVerb.Tap, ExecutorVerb.Type },
@@ -309,7 +309,7 @@ public sealed class ContextTests
                     : keys[1]
                 )
         );
-        var fixture = Context(new ContextOptions { Tree = tree });
+        var fixture = Context(new FixtureOptions { Tree = tree });
         await Run(model, fixture);
         var criteria = requests[1].Questions["target"].Choices!;
         Assert.Equal(
@@ -347,7 +347,7 @@ public sealed class ContextTests
                     : keys[1]
                 )
         );
-        var fixture = Context(new ContextOptions { Tree = tree });
+        var fixture = Context(new FixtureOptions { Tree = tree });
         await Run(model, fixture);
         var criteria = requests[1].Questions["target"].Choices!;
         Assert.Equal(
@@ -380,7 +380,7 @@ public sealed class ContextTests
                 }
         );
         var fixture = Context(
-            new ContextOptions
+            new FixtureOptions
             {
                 Tree = login,
                 Secrets = [new ExecutorSecret("password", "password"), new ExecutorSecret("token", "generic-secret")],
@@ -394,7 +394,7 @@ public sealed class ContextTests
     public async Task Sends_the_step_origin_to_the_completion_check_when_the_page_moved()
     {
         var (model, requests) = ScriptedDecision((id, keys, call) => Pick(id, keys, call == 0 ? "tap" : "done"));
-        var fixture = Context(new ContextOptions { Tree = Buttons });
+        var fixture = Context(new FixtureOptions { Tree = Buttons });
         fixture.ObserveWith = look => Obs(Buttons, look, look < 1 ? "/edit.html" : "/item.html");
         var verdict = await Run(model, fixture);
         Assert.Equal(StepVerdictStatus.Passed, verdict.Status);
@@ -407,7 +407,7 @@ public sealed class ContextTests
     public async Task Omits_the_origin_when_the_step_never_left_its_page()
     {
         var (model, requests) = ScriptedDecision((id, keys, call) => Pick(id, keys, call == 0 ? "tap" : "done"));
-        var fixture = Context(new ContextOptions { Tree = Buttons, Observation = o => o with { Path = "/item.html" } });
+        var fixture = Context(new FixtureOptions { Tree = Buttons, Observation = o => o with { Path = "/item.html" } });
         fixture.ObserveWith = look => Obs(Buttons, 0, "/item.html");
         await Run(model, fixture);
         Assert.False(VerdictRequest(requests).State.TryGetProperty("origin", out _));

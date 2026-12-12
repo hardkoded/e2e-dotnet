@@ -443,7 +443,9 @@ public abstract class E2EFixture
                     SessionRun.Store(ProjectRoot, Config.Output),
                     sessionIdentity,
                     restore,
-                    saves is null ? null : new SessionStaging(saves)
+                    saves is null ? null : new SessionStaging(saves),
+                    // The sessions the test lists, in its session and sessions options: the ones a context it makes may start from.
+                    consumed
                 );
 
         // A session nobody saved yet is saved by its setup test first, as upstream's runner schedules it.

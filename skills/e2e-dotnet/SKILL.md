@@ -107,6 +107,14 @@ Cypress, Detox, Maestro, or TesterArmy suite to e2e one slice at a time.
   `WebContext.WaitForResponseAsync`, `WaitForRequestAsync`, and
   `WaitForDownloadAsync` hear every tab (topic `writing-tests`, "Popups and
   windows").
+- **A second user:** `await Context.Context!.CreateAsync(new ContextOptions { Name = "reviewer", Session = "reviewer" })`
+  makes another context of the test: its own cookies, `App`, `Screen`, and
+  `Agent`. List a saved `Session` with `[E2ESessions("reviewer")]`, else
+  `INVALID_CONFIG`; without it the context starts signed out. `Name` is 1 to
+  64 letters, digits, `_`, `-`, `.`, unique in the test whatever the case, never
+  `default`, `video`, or `launch-<n>`. It closes with the test, or with
+  `CloseAsync()` (the test's own context throws there). Await it: a test that
+  returns first fails with `STEP_NOT_AWAITED` (topic `writing-tests`).
 - **Web context:** on a web target `Context.Context` is a `WebContext` (cast it: `var context = (WebContext)session.Context.Context!`), with
   what the browser does flat on it (`GotoAsync`, `CookiesAsync`,
   `WaitForDownloadAsync`, `Expect.That(context)`), `Platform` (`"web"`), and

@@ -87,8 +87,17 @@ internal interface ISessionGuest
     /// <summary>Cancelled when the test the session is opening for gives it up; a token that never cancels for a session no test owns.</summary>
     CancellationToken Signal { get; }
 
-    /// <summary>Takes the error the opening failed with, which the test that gave it up has told already.</summary>
+    /// <summary>
+    /// Takes the error the opening failed with: told already when the test gave the session up, else the caller's to meet, and the test's seat is given
+    /// back.
+    /// </summary>
     void Failed(Exception error);
+
+    /// <summary>
+    /// Takes the opening itself, for the test the session is opening for to wait out when it cancels it, and returns the caller's task of it. Upstream's
+    /// <c>opening</c> with <c>waitedOut</c>.
+    /// </summary>
+    Task<T> Opening<T>(Task<T> work);
 
     /// <summary>Takes each progress of the session's recorder with its record of the step.</summary>
     void Mirror(StepProgress progress, StepRecord record);
@@ -104,6 +113,13 @@ internal interface ISessionGuest
 
     /// <summary>Hands on the videos the session recorded.</summary>
     Task VideosAsync(IReadOnlyList<SessionVideo> recordings);
+}
+
+/// <summary>The guest of a session a test owns, which also says whether the test took the open session. Upstream's <c>OwnedGuest</c> (<c>core/internals.ts</c>).</summary>
+internal interface IOwnedGuest : ISessionGuest
+{
+    /// <summary>Whether the test took the open session (<see cref="ISessionGuest.Attach"/>).</summary>
+    bool Attached { get; }
 }
 
 /// <summary>What <see cref="Launch"/> asks of the test around it. Upstream's <c>currentGuests</c> and <c>sessionGuest</c> (<c>core/internals.ts</c>).</summary>
@@ -125,7 +141,11 @@ internal static class SessionGuests
     /// when it starts a step, and a step outside every test is told to nobody.
     /// </summary>
     public static ISessionGuest SessionGuest() =>
-        CurrentGuests() is { } opener ? new OwnedGuest(opener) : new VisitingGuest();
+        CurrentGuests() is { } opener ? OwnedGuestOf(opener) : new VisitingGuest();
+
+    /// <summary>The guest of a session a running test is opening: <paramref name="made"/> for a context the test made, else a <c>launch()</c> session, told under the next <c>launch-N</c>. Upstream's <c>ownedGuest</c>.</summary>
+    public static IOwnedGuest OwnedGuestOf(IAttemptGuests opener, MadeGuest? made = null) =>
+        new OwnedGuest(opener, made);
 
     // The screenshot handoffs in flight, which closing the session waits for.
     private sealed class PendingScreenshots
@@ -179,17 +199,25 @@ internal static class SessionGuests
         }
     }
 
-    private sealed class OwnedGuest : ISessionGuest
+    private sealed class OwnedGuest : IOwnedGuest
     {
         private readonly IAttemptGuests _opener;
         private readonly IGuestSeat<IGuestSession, IGuestSteps> _seat;
         private readonly PendingScreenshots _screenshots = new();
         private IGuestSteps? _steps;
 
-        public OwnedGuest(IAttemptGuests opener)
+        public OwnedGuest(IAttemptGuests opener, MadeGuest? made)
         {
             _opener = opener;
-            _seat = opener.Session();
+            _seat = opener.Session(made);
+        }
+
+        public bool Attached => Volatile.Read(ref _steps) is not null;
+
+        public Task<T> Opening<T>(Task<T> work)
+        {
+            _seat.Wait(work);
+            return work;
         }
 
         public bool RecordsVideo => _opener.Video;
@@ -201,6 +229,11 @@ internal static class SessionGuests
             if (_seat.Signal.IsCancellationRequested)
             {
                 _opener.GaveUp(error);
+            }
+            else
+            {
+                // The caller meets this rejection, so nothing of the opening is left running in the test.
+                _seat.Release();
             }
         }
 
@@ -245,6 +278,8 @@ internal static class SessionGuests
         public CancellationToken Signal => CancellationToken.None;
 
         public void Failed(Exception error) { }
+
+        public Task<T> Opening<T>(Task<T> work) => work;
 
         public void Mirror(StepProgress progress, StepRecord record)
         {

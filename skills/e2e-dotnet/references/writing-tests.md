@@ -491,6 +491,35 @@ test, or in the framework's per-test setup (NUnit `[SetUp]`, xUnit v3
 `[E2ESession]` in the framework topics. `[E2ESessions("a", "b")]` on a test or class lists the
 saved sessions it starts more contexts from, so their setup tests run first too.
 
+A second user in the same test is `Context.Context!.CreateAsync(...)`: another
+context of the test on a handle of its own, with its own cookies, `App`,
+`Screen`, and `Agent`.
+
+```csharp
+[Test]
+[E2ESession("author")]
+[E2ESessions("reviewer")]
+public async Task A_reviewer_sees_the_comment()
+{
+    var reviewer = await Context.Context!.CreateAsync(new ContextOptions { Name = "reviewer", Session = "reviewer" });
+    await App.OpenAsync("/documents/42");
+    await reviewer.App.OpenAsync("/documents/42");
+    await Screen.GetByLabel("Comment").FillAsync("Ready for review");
+    await Screen.GetByRole("button", "Post").TapAsync();
+    await Expect.That(reviewer.Screen.GetByText("Ready for review")).ToBeVisibleAsync();
+}
+```
+
+- `Session` names a saved session, and the test must list it with
+  `[E2ESessions]` (or `[E2ESession]`), else `INVALID_CONFIG`. Without it the
+  context starts signed out.
+- `Name` labels the context's steps and video in the report: 1 to 64 letters,
+  numbers, `_`, `-`, or `.`, unique in the test whatever the case, never
+  `default`, `video`, or `launch-<n>`.
+- It closes with the test, or earlier with `reviewer.CloseAsync()`. The test's
+  own context throws on `CloseAsync()`.
+- Await `CreateAsync`: a test that returns first fails with `STEP_NOT_AWAITED`.
+
 More: docs/reference/test-behavior.mdx, "Sign-in details".
 
 Full reference: docs/features/signing-in.md, docs/reference/security.mdx.

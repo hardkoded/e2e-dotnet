@@ -140,6 +140,44 @@ The name of the config target the context runs on.
 
 ## Methods
 
+<a id="E2E_Context_CloseAsync"></a>
+
+### CloseAsync()
+
+
+```csharp
+public Task CloseAsync()
+```
+
+
+Closes a context [CreateAsync(ContextOptions)](/api/E2E/Context/#E2E_Context_CreateAsync_E2E_ContextOptions_) made, and cancels the calls still running on it. Idempotent. The test's own context closes with the test,
+and throws here. Upstream's `context.close()`.
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
+<a id="E2E_Context_CreateAsync_E2E_ContextOptions_"></a>
+
+### CreateAsync(ContextOptions)
+
+
+```csharp
+public Task<Context> CreateAsync(ContextOptions options)
+```
+
+
+Makes another context of the test's target, on a fresh handle of its engine: its steps are in the test's record under its name, its video is among the
+test's artifacts, and it closes with the test or through its own [CloseAsync()](/api/E2E/Context/#E2E_Context_CloseAsync). Called on a made context, it makes a sibling of the test's own.
+With `Session` it starts from a saved session the test lists (`E2ESessionsAttribute`). Rejects with
+`UNSUPPORTED_CAPABILITY` where nothing would own the context, such as an engine that hosts one context. Upstream's `context.create()`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `options` | [ContextOptions](/api/E2E/ContextOptions/) | The context's `Name`, and the saved `Session` it starts from. |
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)&lt;[Context](/api/E2E/Context/)&gt;
+
 <a id="E2E_Context_Members_"></a>
 <a id="E2E_Context_Members__1"></a>
 
