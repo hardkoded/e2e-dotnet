@@ -646,13 +646,7 @@ internal static partial class BrowserLauncher
         List<Process> children
     )
     {
-        var entry = await Timing
-            .RaceAbortAsync(
-                () => MapperProcess.EnsureInstalledAsync(cancellationToken),
-                cancellationToken,
-                "browser launch"
-            )
-            .ConfigureAwait(false);
+        var entry = MapperProcess.EntryPath();
         var info = new ProcessStartInfo(MapperProcess.FindNode()!)
         {
             RedirectStandardInput = true,

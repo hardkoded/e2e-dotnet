@@ -89,7 +89,7 @@ public sealed class TheBrowserWatchdogTests : IDisposable
         _spawned.Add(browser.Id);
         var helper = int.Parse((await browser.StandardOutput.ReadLineAsync())!.Trim());
         var watchdog = E2E.Bidi.Launch.Watchdog.Spawn(browser.Id, profile)
-            ?? throw new InvalidOperationException("no watchdog: node is missing");
+            ?? throw new InvalidOperationException("no watchdog: the script did not start");
         return (watchdog, browser.Id, helper);
     }
 
