@@ -16,12 +16,22 @@
     <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="../E2E.Electron.Tests/Support/TestWindow.cs" Link="DomConformance/Electron/TestWindow.cs" />
+    <Compile
+      Include="../E2E.Electron.Tests/Support/ElectronBinary.cs"
+      Link="DomConformance/Electron/ElectronBinary.cs"
+    />
+    <Compile Include="../E2E.Electron.Tests/Support/LaunchApp.cs" Link="DomConformance/Electron/LaunchApp.cs" />
+  </ItemGroup>
+  <ItemGroup>
     <Using Include="Xunit" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/E2E/E2E.csproj" />
     <!-- e2e cache ls: the listing the trace cache tests read. -->
     <ProjectReference Include="../../src/E2E.Cli/E2E.Cli.csproj" />
+    <!-- The Electron intake of the DOM conformance goldens: the engine's DevTools, and the test window and binary of the Electron tests. -->
+    <ProjectReference Include="../../src/E2E.Electron/E2E.Electron.csproj" />
     <ProjectReference Include="../E2E.Tests.Schema/E2E.Tests.Schema.csproj" />
     <!-- The program the app-command tests start. Its apphost lands beside the tests. -->
     <ProjectReference Include="../E2E.Tests.App/E2E.Tests.App.csproj" />

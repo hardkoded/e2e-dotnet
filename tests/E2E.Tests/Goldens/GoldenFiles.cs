@@ -15,7 +15,7 @@ namespace E2E.Tests.Goldens;
 /// <see cref="Normalize"/>). <c>expected/&lt;intake&gt;.locators.txt</c> lists the locator queries from <see cref="Queries"/> where another
 /// intake returns different nodes or order than the reference. <c>E2E_DOM_GOLDENS_UPDATE=1</c> rewrites all four from the run; a new line of an
 /// expected file is marked <c>TODO</c> and fails until someone writes its reason. The port has no <c>E2E_DOM_INTAKES</c>: it selects among
-/// intakes, and the web intake is the only one until the BiDi and Electron intakes land (#3211, #3333); a test filter picks a class meanwhile.
+/// intakes, and the BiDi intakes land with #3211; a test filter picks a class meanwhile.
 /// </summary>
 public static class GoldenFiles
 {

@@ -107,6 +107,7 @@ internal static class Read
 
         Index(read.Tree);
         bool OffTree(SemanticNode node) => read.AriaHidden.Contains(node.Ref.Id);
+        IReadOnlyList<string>? Labels(SemanticNode node) => read.Labels.GetValueOrDefault(node.Ref.Id);
         var answers = new Dictionary<string, HashSet<string>>(read.Selected, StringComparer.Ordinal);
         int Position(SemanticNode node) => order.GetValueOrDefault(node.Ref.Id, int.MaxValue);
 
@@ -236,6 +237,7 @@ internal static class Read
                 {
                     TextQuery = TextQuery.Text,
                     OffTree = OffTree,
+                    Labels = Labels,
                     Custom = AnswerIn(document),
                 }
             );
@@ -447,6 +449,15 @@ internal static class Read
         }
 
         var ariaHidden = ids.Where((_, index) => nodes[index].AriaHidden).ToHashSet(StringComparer.Ordinal);
+        var labels = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
+        for (var index = 0; index < ids.Count && index < nodes.Count; index += 1)
+        {
+            if (nodes[index].Labels is { } found)
+            {
+                labels[ids[index]] = found;
+            }
+        }
+
         var documentOf = ids.ToDictionary(id => id, _ => browsingContext, StringComparer.Ordinal);
         var frameContexts = new Dictionary<string, string>(StringComparer.Ordinal);
         var nodeCount = nodes.Count;
@@ -559,6 +570,11 @@ internal static class Read
                 ariaHidden.Add(id);
             }
 
+            foreach (var (id, found) in read.Labels)
+            {
+                labels[id] = found;
+            }
+
             foreach (var (selector, matched) in read.Selected)
             {
                 if (!selected.TryGetValue(selector, out var into))
@@ -578,6 +594,7 @@ internal static class Read
             answer,
             selected,
             ariaHidden,
+            labels,
             documentOf,
             frameContexts
         );
@@ -772,6 +789,7 @@ internal static class Read
         ReadAnswer Answer,
         Dictionary<string, HashSet<string>> Selected,
         HashSet<string> AriaHidden,
+        Dictionary<string, IReadOnlyList<string>> Labels,
         Dictionary<string, string> DocumentOf,
         Dictionary<string, string> FrameContexts
     );

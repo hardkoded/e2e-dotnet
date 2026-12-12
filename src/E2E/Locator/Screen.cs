@@ -2457,10 +2457,11 @@ internal static class LocatorResolver
         IReadOnlyList<SemanticNode> nodes,
         CustomResolver? custom,
         bool textOnly = false,
-        Func<SemanticNode, bool>? offTree = null
+        Func<SemanticNode, bool>? offTree = null,
+        Func<SemanticNode, IReadOnlyList<string>?>? labels = null
     )
     {
-        var tree = new TreeIndex(nodes, custom, textOnly, offTree);
+        var tree = new TreeIndex(nodes, custom, textOnly, offTree, labels);
         return Resolve(query, tree.Whole, tree, query.IncludeHidden);
     }
 
@@ -2579,7 +2580,7 @@ internal static class LocatorResolver
                 var scope = query.Parent is null ? null : Resolve(query.Parent, within, tree, includeHidden);
                 var pool = scope is null ? [within] : tree.DescendantSpans(scope, within);
                 var matches = new List<SemanticNode>();
-                var matchesQuery = CompileQueryMatcher(query, includeHidden, tree.TextOnly, tree.OffTree);
+                var matchesQuery = CompileQueryMatcher(query, includeHidden, tree.TextOnly, tree.OffTree, tree.Labels);
                 foreach (var span in pool)
                 {
                     foreach (var node in tree.Candidates(span))
@@ -2605,7 +2606,8 @@ internal static class LocatorResolver
                 return query.Kind switch
                 {
                     "text" => tree.InnermostOnly(BoxedFirst(matches)),
-                    "label" => tree.InnermostOnly(matches),
+                    // A label query over a tree that knows its nodes' labels answers every node it labels, not the innermost.
+                    "label" => tree.Labels is null ? tree.InnermostOnly(matches) : matches,
                     _ => matches,
                 };
             }
@@ -2641,10 +2643,11 @@ internal static class LocatorResolver
         LocatorExpression query,
         bool includeHidden,
         bool textOnly,
-        Func<SemanticNode, bool>? offTree = null
+        Func<SemanticNode, bool>? offTree = null,
+        Func<SemanticNode, IReadOnlyList<string>?>? labels = null
     )
     {
-        var matches = CompileKindMatcher(query, includeHidden, textOnly);
+        var matches = CompileKindMatcher(query, includeHidden, textOnly, labels);
         // A role query leaves out an off-tree node, as it leaves out a hidden one; every other kind still answers with it.
         if (query.Kind == "role" && offTree is not null)
         {
@@ -2658,7 +2661,8 @@ internal static class LocatorResolver
     private static Func<SemanticNode, bool> CompileKindMatcher(
         LocatorExpression query,
         bool includeHidden,
-        bool textOnly
+        bool textOnly,
+        Func<SemanticNode, IReadOnlyList<string>?>? labels = null
     )
     {
         var value = query.Value;
@@ -2671,7 +2675,10 @@ internal static class LocatorResolver
             case "text":
                 return node => textOnly ? matcher!(node.Text) : TextQueryMatches(node, matcher!);
             case "label":
-                return node => matcher!(node.Name);
+                // With the labels the reader found, a node is labelled by one of them; without, by its name.
+                return labels is null
+                    ? node => matcher!(node.Name)
+                    : node => labels(node)?.Any(label => matcher!(label)) == true;
             case "testid":
                 return node => exactMatcher!(node.TestId);
             case "placeholder":
@@ -2793,12 +2800,14 @@ internal static class LocatorResolver
             IEnumerable<SemanticNode> roots,
             CustomResolver? custom = null,
             bool textOnly = false,
-            Func<SemanticNode, bool>? offTree = null
+            Func<SemanticNode, bool>? offTree = null,
+            Func<SemanticNode, IReadOnlyList<string>?>? labels = null
         )
         {
             Custom = custom;
             TextOnly = textOnly;
             OffTree = offTree;
+            Labels = labels;
             foreach (var root in roots)
             {
                 Add(root, -1);
@@ -2810,6 +2819,9 @@ internal static class LocatorResolver
 
         /// <summary>Whether a node is out of the accessibility tree though it may render; null when no caller brought one.</summary>
         public Func<SemanticNode, bool>? OffTree { get; }
+
+        /// <summary>The labels the reader found for a node, which a <c>label</c> query matches; null when no caller brought them.</summary>
+        public Func<SemanticNode, IReadOnlyList<string>?>? Labels { get; }
 
         /// <summary>Every node of the tree.</summary>
         public Span Whole => new(0, _all.Count, int.MaxValue);

@@ -97,6 +97,71 @@ public sealed class LocateInTabTests
     }
 
     [Fact]
+    public async Task Matches_labelled_elements_and_skips_a_button_named_by_its_own_text()
+    {
+        await using var browser = await StartAsync(
+            new Dictionary<string, FakeDocument>
+            {
+                ["top"] = new()
+                {
+                    Nodes =
+                    [
+                        Node(-1, "document"),
+                        Node(0, "button", "Contacts", text: "Contacts"),
+                        Node(0, "tab", "Contacts", labels: ["Contacts"], text: "C"),
+                    ],
+                    Ids = ["1", "2", "3"],
+                },
+            }
+        );
+        var label = new LocatorExpression
+        {
+            Kind = "label",
+            Value = "Contacts",
+            Exact = true,
+        };
+        Assert.Equal(["3"], (await LocateAsync(browser, label)).Nodes.Select(found => found.Ref.Id));
+    }
+
+    [Fact]
+    public async Task Matches_label_queries_inside_a_frame_using_labels_from_that_frame()
+    {
+        await using var browser = await StartAsync(
+            new Dictionary<string, FakeDocument>
+            {
+                ["top"] = new()
+                {
+                    Nodes = [Node(-1, "document"), Iframe(Node(0, "iframe"))],
+                    Ids = ["1", "2"],
+                    Frames = ["frame-1"],
+                    Selected = new Dictionary<string, string[]> { ["#f"] = ["2"] },
+                },
+                ["frame-1"] = new()
+                {
+                    Nodes =
+                    [
+                        Node(-1, "document"),
+                        Node(0, "textbox", "Card number", labels: ["Card number"]),
+                        Node(0, "button", "Card number"),
+                    ],
+                    Ids = ["3", "4", "5"],
+                    Selected = new Dictionary<string, string[]> { ["#f"] = [] },
+                },
+            }
+        );
+        var label = Frame(
+            "#f",
+            new LocatorExpression
+            {
+                Kind = "label",
+                Value = "card",
+                Exact = false,
+            }
+        );
+        Assert.Equal(["4"], (await LocateAsync(browser, label)).Nodes.Select(found => found.Ref.Id));
+    }
+
+    [Fact]
     public async Task Refuses_a_query_chained_from_or_of_locators_in_two_documents()
     {
         await using var browser = await FramedPageAsync();

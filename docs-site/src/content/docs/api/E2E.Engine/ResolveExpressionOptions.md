@@ -29,6 +29,23 @@ Options for `ResolveExpression`: upstream's `ResolveExpressionOptions` (`engine/
 
 ## Properties
 
+<a id="E2E_Engine_ResolveExpressionOptions_Labels_"></a>
+<a id="E2E_Engine_ResolveExpressionOptions_Labels"></a>
+
+### Labels
+
+
+```csharp
+public Func<SemanticNode, IReadOnlyList<string>?>? Labels { get; init; }
+```
+
+
+The labels the reader found for a node (an `aria-label`, an `aria-labelledby` target, a `<label>`), which a
+`label` query matches instead of the node's name; null for a node nothing labels. Without it a label query reads the name, and
+answers the innermost matches. Upstream's `ResolveExpressionOptions.labels`.
+
+**Value:** [Func&lt;SemanticNode, IReadOnlyList&lt;string&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.func-2)
+
 <a id="E2E_Engine_ResolveExpressionOptions_OffTree_"></a>
 <a id="E2E_Engine_ResolveExpressionOptions_OffTree"></a>
 
