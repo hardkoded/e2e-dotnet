@@ -52,7 +52,7 @@ public sealed class VideoWriteRetryTests : IDisposable
                     ),
                 Artifacts = new EngineArtifactsSpec
                 {
-                    Screenshot = (_, _, _) => Task.FromResult("unused.png"),
+                    Screenshot = (_, _) => Task.FromResult(Blob.FromBytes([1], "image/png")),
                     StartVideo = _ => Task.CompletedTask,
                     StopVideo = _ =>
                     {
