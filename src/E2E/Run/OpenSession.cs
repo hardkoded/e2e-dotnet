@@ -262,8 +262,15 @@ public sealed class E2EHost : IAsyncDisposable
             }
             catch
             {
-                // What was built over the attempt failed: end the attempt, as the host does when a session fails to attach.
-                await attempt.CloseAsync().ConfigureAwait(false);
+                // What was built over the attempt failed: end the attempt, as the host does when a session fails to attach. The cause is what the caller sees.
+                try
+                {
+                    await attempt.CloseAsync().ConfigureAwait(false);
+                }
+#pragma warning disable CA1031 // The build failure is the error to report; a teardown failure must not replace it.
+                catch (Exception) { }
+#pragma warning restore CA1031
+
                 throw;
             }
         });
@@ -273,14 +280,18 @@ public sealed class E2EHost : IAsyncDisposable
     /// The <see cref="Session"/> the engine's fixtures of a typed host are built over: its <c>Screen</c>, <c>App</c>, and <c>Browser</c> are the hosted
     /// session's own. It is never closed by itself: the hosted session closes the attempt.
     /// </summary>
-    internal Session ControlsOf(StandaloneAttempt attempt, IEngine engine) =>
-        new(
+    internal Session ControlsOf(StandaloneAttempt attempt, IEngine engine)
+    {
+        var failures = new FailureWatch();
+        failures.Watch(attempt.Session.Recorder);
+        return new(
             attempt,
             new StateIdentity(engine.Name, _declared.Platform, ""),
-            new SessionInternals(attempt, _config.ProjectRoot, new FailureWatch()),
+            new SessionInternals(attempt, _config.ProjectRoot, failures),
             () => { },
             SessionGuests.SessionGuest()
         );
+    }
 
     /// <summary>
     /// Cancels or ends a pending or active session, then disposes the worker and releases resources, once. A second call returns what the first did.

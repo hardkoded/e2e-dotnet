@@ -147,6 +147,13 @@ public sealed class EngineFixtureContext
             {
                 var bound = BoundOf(timeout ?? EngineStepBudget.Action);
                 var call = FixtureRecording.Translated(api, label, body);
+                // Upstream's withTimeout abandons the call the same way: a call that outlives its budget is not awaited, so its later fault is observed here.
+                _ = call.ContinueWith(
+                    static task => _ = task.Exception,
+                    CancellationToken.None,
+                    TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+                    TaskScheduler.Default
+                );
                 return bound is { } limit
                     ? Time.WithTimeout(call, limit, () =>
                         new TestException(
