@@ -329,6 +329,10 @@ internal static unsafe partial class Native
     [LibraryImport(ObjCPath, EntryPoint = "objc_msgSend")]
     public static partial nint objc_msgSend(nint receiver, nint selector, nint argument);
 
+    /// <summary>A message with two object (or pointer-sized integer) arguments, answering an object or a pointer-sized integer.</summary>
+    [LibraryImport(ObjCPath, EntryPoint = "objc_msgSend")]
+    public static partial nint objc_msgSend(nint receiver, nint selector, nint first, nint second);
+
     /// <summary>A message with a <c>pid_t</c> argument, answering an object.</summary>
     [LibraryImport(ObjCPath, EntryPoint = "objc_msgSend")]
     public static partial nint objc_msgSend_Pid(nint receiver, nint selector, int pid);

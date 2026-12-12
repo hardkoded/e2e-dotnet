@@ -42,6 +42,9 @@ internal abstract record DriverAction
 /// </summary>
 internal static partial class Actions
 {
+    /// <summary>What a wait leaves of an action's budget for its answer to reach the caller. Upstream's <c>ANSWER_MARGIN</c>.</summary>
+    internal static readonly TimeSpan AnswerMargin = TimeSpan.FromMilliseconds(200);
+
     /// <summary>How long an action that opens a menu or a modal waits for the app to answer before it counts as delivered.</summary>
     private const float BlockingActionSeconds = 0.5f;
 
@@ -890,6 +893,10 @@ internal static partial class Actions
     /// <paramref name="inputId"/> was cancelled or <paramref name="deadline"/> passed. With <paramref name="focused"/>, the key goes
     /// only while the element that ref names holds the app's focus: a window that came forward can open a sheet that takes it, and a
     /// locator's key must reach its own control.
+    /// <para>
+    /// <paramref name="beforeSend"/> runs once the menu scan passed, before the last checks on the app, and again after them, before the key;
+    /// either call can refuse the key.
+    /// </para>
     /// </summary>
     public static void Press(
         int pid,
@@ -898,7 +905,8 @@ internal static partial class Actions
         bool physical,
         string? focused,
         uint? inputId,
-        Instant deadline
+        Instant deadline,
+        Action beforeSend
     )
     {
         var parsed = Input.ParseCombo(combo);
@@ -925,6 +933,12 @@ internal static partial class Actions
                 control = Refs.Get(focused)
                     ?? throw Failure.Refused(Codes.StaleRef, $"{focused} names no element of a recent snapshot");
             }
+
+            // After the menu scan, which can take a second, and before the window, focus, and frontmost reads, so the last check on
+            // the app still comes right before the key: the hook can take a while. It runs again after those reads. A press cancelled
+            // or out of time by now, as one that waited for another Copy's turn, reads no clipboard.
+            Go("press");
+            beforeSend();
 
             // A key sent as physical input goes to whatever app is frontmost: the user may have switched apps since the raise,
             // while the app still names its own focused control. The window check waits on the app, so it comes first.
@@ -958,6 +972,9 @@ internal static partial class Actions
                 );
             }
 
+            // Again after the last reads, before the cancellation and deadline check: a read only, so nothing slow comes between the
+            // last check on the app and the key.
+            beforeSend();
             Go("press");
             try
             {

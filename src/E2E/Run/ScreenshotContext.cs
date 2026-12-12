@@ -30,6 +30,12 @@ internal sealed class ScreenshotContext
     /// <summary>The test's title, which names a screenshot the test does not name.</summary>
     public required string Title { get; init; }
 
+    /// <summary>
+    /// The key of the context <c>context.CreateAsync()</c> made (<see cref="MadeContexts"/>), when the screenshots are of one: it goes into the name of an
+    /// unnamed screenshot, so none is a file of the test's own context, or of a context that had the name before. Upstream's <c>context</c>.
+    /// </summary>
+    public string? Context { get; init; }
+
     /// <summary>The attempt's results directory: the diff, actual, and expected images go under it.</summary>
     public required string ResultsDirectory { get; init; }
 

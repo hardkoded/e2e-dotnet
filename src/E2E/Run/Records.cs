@@ -31,6 +31,30 @@ internal sealed record SessionVideoLink(string Url, string MediaType, DateTimeOf
 /// <param name="StepId">The session's own id of the step that produced it, when one did.</param>
 internal sealed record SessionScreenshot(string Path, string RelativePath, string? StepId = null);
 
+/// <summary>A recording <c>app.StartRecordingAsync</c> made in a session, as its owner hands it on while the file is on disk. Upstream's <c>SessionRecording</c> (<c>run/records.ts</c>).</summary>
+/// <param name="Path">The absolute path of the file.</param>
+/// <param name="RelativePath">Its path relative to the session's artifact directory.</param>
+/// <param name="StepId">The session's own id of the step that produced it, when one did.</param>
+/// <param name="StartedAt">When the recording began, when it is known.</param>
+internal sealed record SessionRecording(
+    string Path,
+    string RelativePath,
+    string? StepId = null,
+    DateTimeOffset? StartedAt = null
+);
+
+/// <summary>A recording <c>app.StartRecordingAsync</c> made in a session that a hosted service keeps, as its owner hands it on: the link and the step that produced it. Upstream's <c>SessionRecordingLink</c> (<c>run/records.ts</c>).</summary>
+/// <param name="Url">Where the service keeps it.</param>
+/// <param name="MediaType">Its media type.</param>
+/// <param name="StartedAt">When the recording began.</param>
+/// <param name="StepId">The session's own id of the step that produced it, when one did.</param>
+internal sealed record SessionRecordingLink(
+    string Url,
+    string MediaType,
+    DateTimeOffset StartedAt,
+    string? StepId = null
+);
+
 /// <summary>A download a session captured, as its owner hands it on: the file on disk, its relative path, and the step that produced it. Upstream's <c>SessionDownload</c> (<c>run/records.ts</c>).</summary>
 /// <param name="Path">The absolute path of the file.</param>
 /// <param name="RelativePath">Its path relative to the session's artifact directory.</param>

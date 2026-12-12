@@ -71,6 +71,8 @@ internal sealed class FakeDesktopDriver : IDesktopDriver
     public Task<Envelope<Nothing>> PressAsync(PressRequest request) =>
         PressHandler?.Invoke(request) ?? Task.FromResult(Envelope<Nothing>.Success(Nothing.Value));
 
+    public Task<Envelope<ReleasedClipboard>> ReleaseClipboardAsync(uint holder) => throw new NotSupportedException();
+
     public Task<Envelope<Nothing>> CheckComboAsync(string combo) =>
         Task.FromResult(Envelope<Nothing>.Success(Nothing.Value));
 

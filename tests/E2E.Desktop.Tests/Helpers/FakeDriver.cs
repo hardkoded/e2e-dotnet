@@ -313,6 +313,9 @@ internal sealed class FakeDriver : IDesktopDriver
     public Task<Envelope<Nothing>> PressAsync(PressRequest request) =>
         AnswerAsync<Nothing>("press", [request], Answer.Of(null));
 
+    public Task<Envelope<ReleasedClipboard>> ReleaseClipboardAsync(uint holder) =>
+        AnswerAsync<ReleasedClipboard>("releaseClipboard", [holder], Answer.Of(new ReleasedClipboard(false)));
+
     public Task<Envelope<Nothing>> FocusWindowAsync(
         int pid,
         string windowId,

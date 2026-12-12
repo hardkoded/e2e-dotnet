@@ -84,8 +84,90 @@ public sealed class DesktopSurfaceKeysTests : SurfaceTestBase
         var press = LastPress(fake);
         Assert.Equal((fake.Pid, "w-mine", "cmd+a", false), (press.Pid, press.WindowId, press.Combo, press.Physical));
         Assert.NotNull(press.InputId);
+        Assert.NotNull(press.ClipboardHolder);
         Assert.True(press.TimeoutMs > 0);
         Assert.Null(press.FocusedRef);
+    }
+
+    [Fact]
+    public async Task Names_itself_to_the_drivers_clipboard_keeper_on_every_key_and_releases_the_clipboard_before_the_app_quits()
+    {
+        var appRanAtRelease = new List<bool>();
+        var release = Scripted.From(
+            (driver, _) =>
+            {
+                appRanAtRelease.Add(LaunchOwnership.Alive(driver.Pid));
+                return Ok(new ReleasedClipboard(true));
+            }
+        );
+        var (surface, fake, _) = await Launched(new Scenario { ["releaseClipboard"] = [release] });
+        await surface.PressKeyAsync("ControlOrMeta+c", Operation());
+        await surface.PressKeyAsync("ControlOrMeta+v", Operation());
+        var presses = fake.Of("press").Select(call => (PressRequest)call.Args[0]!).ToList();
+        var holder = presses[0].ClipboardHolder;
+        Assert.NotNull(holder);
+        Assert.Equal([holder, holder], presses.Select(press => press.ClipboardHolder).ToArray());
+        // The holder is no key's input id, so cancelling a key's input never names it.
+        Assert.DoesNotContain(holder, presses.Select(press => press.InputId));
+        await surface.EndAttemptAsync(CancellationToken.None, 5_000);
+        Assert.Equal([(object)holder.Value], fake.Of("releaseClipboard").Select(call => call.Args[0]!).ToArray());
+        // Released while the app still ran: an app that quits first hands the pasteboard the data it promised, a newer write.
+        Assert.Equal([true], appRanAtRelease);
+    }
+
+    [Fact]
+    public async Task Names_each_attempt_to_the_clipboard_keeper_anew_so_a_late_release_of_one_cannot_end_the_next_ones_hold()
+    {
+        var (surface, fake, _) = await Launched();
+        await surface.PressKeyAsync("ControlOrMeta+c", Operation());
+        await surface.EndAttemptAsync(CancellationToken.None, 5_000);
+        await surface.RestartAsync(Operation());
+        await surface.PressKeyAsync("ControlOrMeta+c", Operation());
+        await surface.EndAttemptAsync(CancellationToken.None, 5_000);
+        var holders = fake.Of("press").Select(call => ((PressRequest)call.Args[0]!).ClipboardHolder).ToArray();
+        Assert.Equal(2, holders.Length);
+        Assert.All(holders, holder => Assert.NotNull(holder));
+        Assert.NotEqual(holders[1], holders[0]);
+        Assert.Equal(
+            holders.Select(holder => (object)holder!.Value).ToArray(),
+            fake.Of("releaseClipboard").Select(call => call.Args[0]!).ToArray()
+        );
+    }
+
+    [Fact]
+    public async Task Gives_the_clipboard_at_most_half_the_cleanup_so_the_app_still_quits_when_the_release_waits_on_another_Copy()
+    {
+        var (surface, fake, _) = await Launched(
+            new Scenario { ["releaseClipboard"] = [Ok(new ReleasedClipboard(true)) with { SleepMs = 5_000 }] }
+        );
+        await surface.PressKeyAsync("ControlOrMeta+c", Operation());
+        var started = Stopwatch.StartNew();
+        await surface.EndAttemptAsync(CancellationToken.None, 2_000);
+        Assert.True(started.ElapsedMilliseconds < 2_000);
+        Assert.Matches("could not be put back.*timed out", string.Join('\n', Logs));
+        Assert.True(await Gone(fake.Pid));
+    }
+
+    [Fact]
+    public async Task Logs_a_clipboard_that_could_not_be_put_back_and_still_quits_the_app()
+    {
+        var (surface, fake, _) = await Launched(
+            new Scenario
+            {
+                ["releaseClipboard"] =
+                [
+                    Failure(
+                        "ACTION_FAILED",
+                        "not_delivered",
+                        "the clipboard held before the session's Copy or Cut could not be put back"
+                    ),
+                ],
+            }
+        );
+        await surface.PressKeyAsync("ControlOrMeta+c", Operation());
+        await surface.EndAttemptAsync(CancellationToken.None, 5_000);
+        Assert.Contains(Logs, line => line.Contains("could not be put back", StringComparison.Ordinal));
+        Assert.True(await Gone(fake.Pid));
     }
 
     [Fact]
