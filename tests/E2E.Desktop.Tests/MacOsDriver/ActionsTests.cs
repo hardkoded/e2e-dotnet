@@ -169,7 +169,7 @@ public sealed class ActionsTests
         {
             if (cancelFirst)
             {
-                Input.CancelInput(id);
+                Runs.CancelInput(id);
             }
 
             Actions.Guarded(id, deadline, () =>
@@ -217,7 +217,7 @@ public sealed class ActionsTests
     [Fact]
     public void Brings_no_window_forward_once_the_call_was_cancelled()
     {
-        Input.CancelInput(1_000_039);
+        Runs.CancelInput(1_000_039);
 
         // No such process: past the guard, the window lookup would answer APP_NOT_FOUND or WINDOW_NOT_FOUND instead.
         var failure = Assert.Throws<Failure>(() => Actions.FocusWindow(-1, 1, 1_000_039, Later()));
@@ -234,7 +234,7 @@ public sealed class ActionsTests
             Actions.Guarded(1_000_051, Later(), () => Actions.Scan([1, 2, 3], "read the list's rows", 1, _ =>
                 {
                     read++;
-                    Input.CancelInput(1_000_051);
+                    Runs.CancelInput(1_000_051);
                     return AxResult<bool>.Ok(false);
                 }))
         );
@@ -276,7 +276,7 @@ public sealed class ActionsTests
         Assert.False(Actions.Cancelled(), "no action runs");
         bool During(uint id, Instant deadline) => Actions.Guarded(id, deadline, Actions.Cancelled);
         Assert.False(During(1_000_037, Instant.Now), "a deadline that passed is no cancel");
-        Input.CancelInput(1_000_038);
+        Runs.CancelInput(1_000_038);
         Assert.True(During(1_000_038, Later()));
     }
 
@@ -287,7 +287,7 @@ public sealed class ActionsTests
             {
                 Actions.StillAimed(() =>
                 {
-                    Input.CancelInput(1_000_034);
+                    Runs.CancelInput(1_000_034);
                     return AxResult<Aim>.Ok(Aim.Target);
                 });
                 return 0;

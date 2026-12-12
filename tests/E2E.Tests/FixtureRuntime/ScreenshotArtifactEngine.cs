@@ -7,15 +7,18 @@ using E2E.Engine;
 namespace E2E.Tests.FixtureRuntime;
 
 /// <summary>
-/// An in-memory engine that keeps one screenshot artifact, the <c>artifacts: { screenshot }</c> of upstream's <c>defineEngine</c> in
-/// <c>fixture-runtime.test.ts</c>, and a password field to fill. The file name is fixed, as upstream's fake engine names it.
+/// An in-memory engine that answers a screenshot with a PNG blob, the <c>artifacts: { screenshot }</c> of upstream's <c>defineEngine</c> in
+/// <c>fixture-runtime.test.ts</c>, and a password field to fill.
 /// </summary>
-internal sealed class ScreenshotArtifactEngine(string artifact)
+internal sealed class ScreenshotArtifactEngine
 {
-    private string? _artifactsDir;
+    private int _screenshots;
 
-    /// <summary>The labels each <c>app.screenshot</c> handed the engine.</summary>
-    public List<string?> Labels { get; } = [];
+    /// <summary>How many times an <c>app.screenshot</c> asked the engine for a capture.</summary>
+    public int Screenshots => Volatile.Read(ref _screenshots);
+
+    /// <summary>Forgets the captures counted so far.</summary>
+    public void ClearScreenshots() => Volatile.Write(ref _screenshots, 0);
 
     /// <summary>What the fill wrote into the field, or null before one.</summary>
     public string? Filled { get; private set; }
@@ -64,19 +67,11 @@ internal sealed class ScreenshotArtifactEngine(string artifact)
                 Session = new EngineSessionSpec { Open = (url, context) => Task.CompletedTask },
                 Artifacts = new EngineArtifactsSpec
                 {
-                    Screenshot = (label, context, _) =>
+                    Screenshot = (_, _) =>
                     {
-                        Labels.Add(label);
-                        var absolute = Path.Combine(_artifactsDir!, artifact);
-                        Directory.CreateDirectory(Path.GetDirectoryName(absolute)!);
-                        File.WriteAllBytes(absolute, [0x89, 0x50, 0x4E, 0x47]);
-                        return Task.FromResult(artifact);
+                        Interlocked.Increment(ref _screenshots);
+                        return Task.FromResult(Blob.FromBytes([0x89, 0x50, 0x4E, 0x47], "image/png"));
                     },
-                },
-                StartAttempt = context =>
-                {
-                    _artifactsDir = context.ArtifactsDir;
-                    return Task.CompletedTask;
                 },
             }
         );

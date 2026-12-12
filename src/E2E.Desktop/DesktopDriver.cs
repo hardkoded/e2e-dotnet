@@ -315,7 +315,8 @@ public sealed record Nothing
 
 /// <summary>
 /// What the driver can do: one function per native call. Port of upstream's <c>DesktopDriver</c> in <c>driver.ts</c>, whose native
-/// side is the <c>e2e-desktop-napi</c> crate. The macOS implementation is <see cref="MacOsDriver"/>; tests script a fake one.
+/// side is the <c>e2e-desktop-napi</c> crate. The implementations are <see cref="MacOsDriver"/> and <see cref="Win.WindowsDriver"/>;
+/// tests script a fake one.
 /// </summary>
 public interface IDesktopDriver
 {

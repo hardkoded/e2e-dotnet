@@ -207,6 +207,7 @@ public sealed class KernelTests
             RunId = "run-1",
             TargetName = "web",
             Env = Env,
+            SuggestedFilename = "report.txt",
         };
 
         var bytes = await provider.Downloads!.ReadAsync(

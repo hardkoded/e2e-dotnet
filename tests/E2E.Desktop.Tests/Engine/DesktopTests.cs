@@ -121,7 +121,14 @@ public sealed class DesktopTests : SurfaceTestBase
         );
         Check(new EngineAppDeclaration { AppPath = "build/App.app" })();
         // A config loads on any OS, so a Windows build passes here too; start refuses the other OS's.
-        Check(new EngineAppDeclaration { AppPath = "build/App.exe" })();
+        Check(new EngineAppDeclaration { AppPath = "build\\App.exe" })();
+        Check(new EngineAppDeclaration { AppPath = "build/APP.EXE" })();
+        Assert.Equal(
+            "INVALID_CONFIG",
+            Assert
+                .Throws<ConfigurationException>(Check(new EngineAppDeclaration { AppPath = "build/App.exe.zip" }))
+                .Code
+        );
         Assert.Equal(
             "com.example.app",
             engine
@@ -151,14 +158,20 @@ public sealed class DesktopTests : SurfaceTestBase
         );
     }
 
+    [Fact]
+    public void Labels_its_platform_with_the_OS_the_config_loads_on()
+    {
+        Assert.Equal("macos", DesktopEngine.Create(null, null, new DesktopHost("darwin")).Platform);
+        Assert.Equal("windows", DesktopEngine.Create(null, null, new DesktopHost("win32")).Platform);
+    }
+
     [Theory]
     [InlineData("linux")]
-    [InlineData("win32")]
+    [InlineData("freebsd")]
     public async Task Loads_on_the_OS_and_reports_a_target_there_as_unsupported_before_it_starts(string platform)
     {
-        var engine = DesktopEngine.Create(null, null, new DesktopHost(false, platform));
-        Assert.Equal("macos", engine.Platform);
-        var message = $"desktop() is not supported on {platform}: it drives macOS apps only";
+        var engine = DesktopEngine.Create(null, null, new DesktopHost(platform));
+        var message = $"desktop() is not supported on {platform}: it drives macOS and Windows apps only";
         var prepare = await Assert.ThrowsAsync<ConfigurationException>(() =>
             engine.Prepare!(
                 new EnginePrepareInfo

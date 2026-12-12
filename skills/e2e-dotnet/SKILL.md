@@ -35,7 +35,7 @@ trip. The installed tool prints the same text with `e2e guide <topic>`
 | Driving a browser, device, or Mac app from plain code, or running per-test sessions from your own runner (`E2EHost`) | `host` | [references/host.md](references/host.md) |
 | Testing an iOS or Android app (`MobileEngine`, `MobileContext`, hosted devices) | `mobile` | [references/mobile.md](references/mobile.md) |
 | Testing a Windows desktop app (`WinAppEngine`, `WinAppTest`; a key press waits for a window a dialog disabled, then fails with `NOT_ACTIONABLE`) | `windows` | [references/windows.md](references/windows.md) |
-| Testing a native macOS app (`DesktopEngine`, `DesktopTest`); a session's Copy or Cut shortcut saves your clipboard and puts it back when the session ends | `macos` | [references/macos.md](references/macos.md) |
+| Testing a native macOS app, or a Windows app on the desktop engine (`DesktopEngine`, `DesktopTest`); on macOS a session's Copy or Cut shortcut saves your clipboard and puts it back when the session ends | `macos` | [references/macos.md](references/macos.md) |
 | Testing an Electron app (`ElectronEngine`, `ElectronTest`, `ElectronContext`) | `setup` | [references/setup.md](references/setup.md#electron-targets) |
 | Running browser tests on Chromium or Firefox over WebDriver BiDi, experimental (`BidiEngine`, `BidiTest`, `BidiContext`) | `setup` | [references/setup.md](references/setup.md#bidi-targets) |
 | Asked to bug bash or hunt for bugs | `bug-bash` | [references/bug-bash.md](references/bug-bash.md) |
@@ -136,6 +136,9 @@ Cypress, Detox, Maestro, or TesterArmy suite to e2e one slice at a time.
   artifact, saved as `downloads/NNN.ext` with only common extensions kept.
   `ElectronContext.WaitForDownloadAsync` does the same: `Path` and `AbsolutePath` are
   the app's own file, and the report keeps its own copy.
+  A browser provider that serves `Downloads` gets each file back through
+  `ReadAsync(lease, file, context, ct)`; the `BrowserDownloadContext` carries
+  `RunId`, `TargetName`, `Env`, and the download's `SuggestedFilename`.
 - **Test shape:** one behavior per test, arrange, act, assert with every check
   last. Bad: add, check, mark done, check. Good: two tests, the second adding
   its todo in its arrange block.

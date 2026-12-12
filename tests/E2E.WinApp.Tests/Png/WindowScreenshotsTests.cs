@@ -87,7 +87,7 @@ public sealed class WindowScreenshotsTests
     }
 
     [Fact]
-    public async Task The_screenshot_artifact_is_numbered_masked_and_named_by_its_label()
+    public async Task The_screenshot_artifact_is_masked()
     {
         var directory = Directory.CreateTempSubdirectory("e2e-winapp-artifacts-").FullName;
         try
@@ -95,20 +95,13 @@ public sealed class WindowScreenshotsTests
             await using var harness = new Harness { ArtifactsDir = directory };
             var session = await harness.OpenAsync();
             harness.Driver.Screenshot = Shot(800, 600);
-            Assert.Equal(
-                "screenshots/001-first_shot.png",
-                await session.ScreenshotArtifactAsync("first shot", CancellationToken.None)
-            );
-            Assert.Equal(
-                "screenshots/002-screenshot.png",
-                await session.ScreenshotArtifactAsync(null, CancellationToken.None)
-            );
-            var image = PngReader.Read(
-                await File.ReadAllBytesAsync(Path.Combine(directory, "screenshots", "002-screenshot.png"))
-            );
+            var blob = await session.ScreenshotBlobAsync(null, OperationContext.Test, CancellationToken.None);
+            using var stream = blob!.OpenRead();
+            using var copy = new MemoryStream();
+            await stream.CopyToAsync(copy);
+            var image = PngReader.Read(copy.ToArray());
             Assert.Equal((0, 0, 0, 255), PngReader.Pixel(image, 25, 75));
             Assert.Equal((30, 20, 10, 255), PngReader.Pixel(image, 25, 60));
-            Assert.Empty(Directory.GetFiles(Path.Combine(directory, "screenshots"), "*.tmp"));
         }
         finally
         {
@@ -122,7 +115,7 @@ public sealed class WindowScreenshotsTests
         await using var harness = new Harness();
         var session = await harness.OpenAsync();
         var error = await Assert.ThrowsAsync<EngineException>(() =>
-            session.ScreenshotArtifactAsync("x", CancellationToken.None)
+            session.ScreenshotBlobAsync(null, OperationContext.Test, CancellationToken.None)
         );
         Assert.Equal(EngineErrorCodes.InvalidState, error.Code);
     }

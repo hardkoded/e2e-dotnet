@@ -7,7 +7,7 @@ using E2E.Engine;
 namespace E2E.Tests.OpenSession;
 
 /// <summary>
-/// An in-memory engine for the host tests: one button, one screenshot artifact named <c>fake.png</c>, and hooks for the calls a test holds or
+/// An in-memory engine for the host tests: one button, one screenshot, a PNG blob, and hooks for the calls a test holds or
 /// fails. Upstream's <c>createFakeEngine</c> (<c>tests/helpers/fake-engine.ts</c>), which counts <c>inits</c>, <c>attemptsStarted</c>,
 /// <c>attemptsEnded</c> and <c>disposes</c>: the port's engine has one start and one dispose for each session, so <see cref="Starts"/> and
 /// <see cref="Disposes"/> are the counts.
@@ -206,13 +206,11 @@ internal sealed class HostFakeEngine : IEngine, IPreparableEngine, IDisposableEn
 
         public Task PressAsync(string key, CancellationToken cancellationToken) => Task.CompletedTask;
 
-        public Task<string> ScreenshotArtifactAsync(string? label, CancellationToken cancellationToken)
-        {
-            var absolute = Path.Combine(artifactsDir!, "screenshots", "fake.png");
-            Directory.CreateDirectory(Path.GetDirectoryName(absolute)!);
-            File.WriteAllBytes(absolute, [0x89, 0x50, 0x4E, 0x47]);
-            return Task.FromResult("screenshots/fake.png");
-        }
+        public Task<Blob?> ScreenshotBlobAsync(
+            EngineScreenshotOptions? options,
+            OperationContext context,
+            CancellationToken cancellationToken
+        ) => Task.FromResult<Blob?>(Blob.FromBytes([0x89, 0x50, 0x4E, 0x47], "image/png"));
 
         public async ValueTask DisposeAsync()
         {

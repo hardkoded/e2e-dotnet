@@ -507,7 +507,7 @@ internal sealed partial class DesktopSurface
         if (QueryKinds(expression).Contains("placeholder"))
         {
             throw Unsupported(
-                "macOS names a field with no label by its placeholder, so find it with getByRole('textbox', name) or getByLabel(name)"
+                "the desktop engine names a field with no label by its placeholder, so find it with getByRole('textbox', name) or getByLabel(name)"
             );
         }
 

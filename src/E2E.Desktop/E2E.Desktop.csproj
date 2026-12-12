@@ -2,12 +2,12 @@
   <PropertyGroup>
     <RootNamespace>E2E.Desktop</RootNamespace>
     <AssemblyName>E2E.Desktop</AssemblyName>
-    <Description>macOS desktop engine for the community .NET port of the e2e agentic testing framework: drives a native macOS app through the accessibility tree. Not an official TesterArmy product.</Description>
+    <Description>macOS and Windows desktop engine for the community .NET port of the e2e agentic testing framework: drives a native app through the accessibility tree. Not an official TesterArmy product.</Description>
     <PackageId>E2E.Desktop</PackageId>
-    <PackageTags>e2e;testing;agent;macos;accessibility</PackageTags>
+    <PackageTags>e2e;testing;agent;macos;windows;accessibility</PackageTags>
     <IsPackable>true</IsPackable>
     <PackageReadmeFile>README.md</PackageReadmeFile>
-    <!-- LibraryImport P/Invoke into the macOS frameworks. -->
+    <!-- LibraryImport P/Invoke into the macOS frameworks and the Win32 and UI Automation APIs. -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>

@@ -7,9 +7,9 @@ using E2E.Engine;
 using static E2E.Mobile.Tests.RawNodes;
 using static E2E.Mobile.Tests.Screens;
 
-namespace E2E.Mobile.Tests.Engine;
+namespace E2E.Mobile.Tests.EngineDevice;
 
-public sealed class DeviceFixtureDismissingAKeyboardThatHasNoDismissKeyTests
+public sealed class ContextDeviceMembersDismissingAKeyboardAgentDeviceRefusesTests
 {
     private static JsonObject KeyboardFact(string kind) =>
         kind == "visible"

@@ -50,6 +50,21 @@ public sealed class TranslateTests
     }
 
     [Fact]
+    public void Names_the_operation_once_when_the_driver_message_already_starts_with_it()
+    {
+        foreach (
+            var message in new[] { "type: the control lost the keyboard focus", "the control lost the keyboard focus" }
+        )
+        {
+            var cause = new DriverFailure(new DriverError("ACTION_FAILED", message, new Disposition("not_delivered")));
+            Assert.Equal(
+                "type: the control lost the keyboard focus",
+                DesktopDriverCalls.Translate(cause, "type", true).Message
+            );
+        }
+    }
+
+    [Fact]
     public void Never_lets_an_input_that_may_have_landed_look_retryable()
     {
         foreach (var code in new[] { "STALE_REF", "ACTION_FAILED", "TIMEOUT", "ELEMENT_NOT_FOUND" })

@@ -31,9 +31,6 @@ internal readonly record struct PointerKind(bool IsClick, bool Right, long Count
 /// </summary>
 internal static unsafe class Input
 {
-    /// <summary>How far behind the newest run a leftover cancel mark is dropped.</summary>
-    private const uint StaleIds = 4096;
-
     private const ulong FlagShift = 0x0002_0000;
     private const ulong FlagControl = 0x0004_0000;
     private const ulong FlagAlternate = 0x0008_0000;
@@ -57,95 +54,6 @@ internal static unsafe class Input
 
     /// <summary><c>kCGMouseEventClickState</c>.</summary>
     private const uint MouseEventClickState = 1;
-
-    /// <summary>The typing runs by the id their caller gave (from <see cref="NextInputId"/>), each marked once it is cancelled.</summary>
-    private static readonly Lock s_typingLock = new();
-
-    private static readonly Dictionary<uint, bool> s_typing = [];
-
-    /// <summary>The last input id handed out: one counter for the process, shared by every worker.</summary>
-    private static int s_lastId;
-
-    /// <summary>A fresh input id, never 0, wrapping past <see cref="uint.MaxValue"/>.</summary>
-    public static uint NextInputId()
-    {
-        while (true)
-        {
-            var id = unchecked((uint)Interlocked.Increment(ref s_lastId));
-            if (id != 0)
-            {
-                return id;
-            }
-        }
-    }
-
-    /// <summary>Marks the input run <paramref name="id"/> cancelled: it sends nothing more. A cancel that comes before the run starts holds too.</summary>
-    public static void CancelInput(uint id)
-    {
-        lock (s_typingLock)
-        {
-            s_typing[id] = true;
-        }
-    }
-
-    /// <summary>One input run (an action, or the text it types), registered while it lives so <see cref="CancelInput"/> can reach it.</summary>
-    public sealed class TypingRun : IDisposable
-    {
-        private readonly uint? _id;
-
-        private TypingRun(uint? id)
-        {
-            _id = id;
-        }
-
-        public static TypingRun Start(uint? id)
-        {
-            if (id is { } value)
-            {
-                lock (s_typingLock)
-                {
-                    // A cancel that came after its run ended left a mark; ids only grow, so marks far behind this one go. A newer
-                    // id stays whatever order the runs start in: its cancel may have come before it started.
-                    foreach (
-                        var other in s_typing
-                            .Keys.Where(other => !(other >= value || value - other < StaleIds))
-                            .ToList()
-                    )
-                    {
-                        s_typing.Remove(other);
-                    }
-
-                    s_typing.TryAdd(value, false);
-                }
-            }
-
-            return new TypingRun(id);
-        }
-
-        public bool Cancelled()
-        {
-            if (_id is not { } id)
-            {
-                return false;
-            }
-
-            lock (s_typingLock)
-            {
-                return s_typing.TryGetValue(id, out var cancelled) && cancelled;
-            }
-        }
-
-        public void Dispose()
-        {
-            if (_id is { } id)
-            {
-                lock (s_typingLock)
-                {
-                    s_typing.Remove(id);
-                }
-            }
-        }
-    }
 
     /// <summary>
     /// The bits accessibility writes for a menu item's modifiers besides Command (<c>kAXMenuItemModifier*</c>). Upstream's
@@ -568,7 +476,7 @@ internal static unsafe class Input
     public static void TypeText(
         string text,
         Route route,
-        TypingRun run,
+        Runs.TypingRun run,
         Instant deadline,
         Action still,
         Action finished

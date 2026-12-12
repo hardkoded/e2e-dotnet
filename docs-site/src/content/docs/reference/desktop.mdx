@@ -1,15 +1,31 @@
 ---
-title: macOS desktop
-description: "Reference for DesktopEngine and the desktop context: options, the app under test, doctor checks, windows, reading a window, and cleanup."
+title: Desktop
+description: "Reference for DesktopEngine and the desktop context on macOS and Windows: options, the app under test, doctor checks, windows, input, reading a window, and cleanup."
 ---
 
-`DesktopEngine` drives a native macOS app through the accessibility tree. This page ports upstream's `docs/reference/desktop.mdx`. For setup, the key and input rules, and a first test, see [macOS](/get-started/macos/). Windows apps use `WinAppEngine`, which has its own [guide](/get-started/windows/).
+`DesktopEngine` drives a native macOS or Windows app through the accessibility tree: the macOS Accessibility API on a Mac, UI Automation on Windows. This page ports upstream's `docs/reference/desktop.mdx`. For setup and a first test, see [macOS](/get-started/macos/) or [Windows](/get-started/windows/#use-the-desktop-engine).
+
+The engine runs on macOS 13 or later, and on Windows 10 or later on x64. Its platform is the OS it runs on, `macos` or `windows`. A config with a desktop target still loads on Linux, and its other targets run there when you pick them with `Target`. A run that includes the desktop target stops with `UNSUPPORTED_CAPABILITY` before any test starts.
+
+:::note
+On Windows, `DesktopEngine` is used from code: `DesktopTest`, `DesktopEngine.Create`, or `DesktopEngineAdapter`. The `e2e` tool (`e2e doctor`, `e2e explore`, and `e2e mcp`, including an `open_session` that names `@e2e-dev/desktop` with platform `windows`) builds [`WinAppEngine`](/get-started/windows/) for a `windows` target instead.
+:::
 
 ## Reference
 
 ### Options
 
 `DesktopEngine.Create(new DesktopOptions { ... })` returns the engine handle (`EngineHandle`, upstream's `desktop(options)`); it sets how the engine drives the app. A `DesktopTest` returns the options from `CreateDesktopOptions()`. The app itself is the target's `app`; see [The app under test](#the-app-under-test).
+
+A `DesktopTest` takes the app from `targets[0]` of `e2e.config.json`:
+
+```json
+{ "targets": [{ "name": "mac", "platform": "macos", "app": { "appPath": "build/MyApp.app" } }] }
+```
+
+```json
+{ "targets": [{ "name": "windows", "platform": "windows", "app": { "appPath": "build/MyApp.exe" } }] }
+```
 
 | `DesktopOptions` | Type | Default |
 | --- | --- | --- |
@@ -28,7 +44,7 @@ A value out of range, such as a `MaxDepth` of 0 or 51, is `INVALID_CONFIG`.
 
 | Throws | When |
 | --- | --- |
-| `INVALID_CONFIG` | `Attach` is `true` on a platform that is not macOS. Fails when the worker starts. |
+| `INVALID_CONFIG` | `Attach` is `true` on Windows, which cannot attach yet. Fails when the worker starts. |
 
 #### `Attach`
 
@@ -67,37 +83,49 @@ The model reads what the attached copy shows, such as your messages and document
 
 The app is the target's `app`. See [the app under test](/reference/config/).
 
-- `app.appPath` names a built `.app` bundle, relative to the project root. `app.bundleId` names an installed app by its bundle id or name, such as `com.apple.calculator`. With both, the `appPath` build is launched, and its bundle id must be `bundleId`.
-- `app.launchArguments` go to every launch. An object entry becomes `-name value`, as on iOS, so `{ "AppleLanguages": ["fr"] }` opens the app in French.
-- Every launch also gets `-ApplePersistenceIgnoreState YES` first, so no window or document the app saved at its last quit comes back.
+- `app.appPath` names a built `.app` bundle on macOS, or an `.exe` on Windows, relative to the project root. Config load takes either; when the engine starts, it refuses the other OS's.
+- `app.bundleId` names an installed app. On macOS that's its bundle id or name, such as `com.apple.calculator`. On Windows it's an executable's name, with or without `.exe`, such as `mspaint`: the engine looks it up in the registry's App Paths, then on the `PATH` the app gets.
+- With both, the `appPath` build is launched, and `bundleId` must name it: its bundle id on macOS, its file name on Windows, in any case.
+- On Windows, a launcher that starts the app and exits works. Every 50 ms the engine looks for a window: the launched process's own first, then those of the processes it started, directly or through others. The first process found with a window is the app. So a launcher that shows a window of its own (a splash screen), or starts another program that does (an updater), is taken for the app.
+- `app.launchArguments` go to every launch. On macOS an object entry becomes `-name value`, as on iOS, so `{ "AppleLanguages": ["fr"] }` opens the app in French. A Windows target takes a list only; an object is `INVALID_CONFIG` at config load.
+- On macOS, every launch also gets `-ApplePersistenceIgnoreState YES` first, so no window or document the app saved at its last quit comes back. Windows has no such switch, so an app that restores its own windows does.
 - `App.OpenAsync()` quits the copy the engine launched before, then launches the app fresh. It leaves the app in the background unless the run is `--headed` or `PhysicalInput` is on.
 - A copy you opened yourself is left alone, and the engine never reads or drives it, except with [`Attach`](#attach). An app that runs one copy at a time hands the launch to a copy that is already running, so `App.OpenAsync()` fails and names that copy: quit it first, or attach to it from a target with no `launchArguments`.
-- Every test ends with the app quit, and with it the processes the app started that still run, such as a helper tool. An app it opened through LaunchServices (`NSWorkspace`, `open`) is not one of them and keeps running.
+- Every test ends with the app quit, and with it the processes the app started that still run, such as a helper tool. An app it opened through LaunchServices (`NSWorkspace`, `open`) on macOS, or through another running process on Windows, is not one of them and keeps running.
 - `App.ClearStateAsync()` and `App.BackAsync()` are not supported yet.
 
 | Throws | When |
 | --- | --- |
-| `INVALID_CONFIG` | At config load: an `app.url`; neither `app.bundleId` nor `app.appPath`; an `app.appPath` that does not end in `.app`; or `app.permissions`. |
-| `UNSUPPORTED_CAPABILITY` | The run includes this target on any OS but macOS. It fails before any test starts. |
-| `ENGINE_FAILURE` | When the engine starts: the app that starts e2e has no Accessibility permission, the native driver could not be loaded, or the `appPath` bundle is not one the engine can launch (a bundle id that is not `bundleId`, or an executable that is missing or lost its execute permission). |
-| `ENGINE_FAILURE` | `App.OpenAsync()`: no app has the target's `bundleId` or is at its `appPath`, macOS refused a second copy of an app that always runs, such as Finder (the message says to attach to the running copy), the app quit right after it launched, it listed no window within 10 s (for an app with no Dock icon: no window and no status item), the screen is locked, or its window cannot be read through accessibility. |
+| `INVALID_CONFIG` | At config load: an `app.url`; neither `app.bundleId` nor `app.appPath`; an `app.appPath` that ends in neither `.app` nor `.exe`; `app.launchArguments` as an object on Windows; or `app.permissions`. |
+| `UNSUPPORTED_CAPABILITY` | The run includes this target on any OS but macOS and Windows. It fails before any test starts. |
+| `ENGINE_FAILURE` | When the engine starts: the app that starts e2e has no Accessibility permission, the native driver could not be loaded, or the `appPath` build is not one the engine can launch: a build for the other OS, a bundle whose bundle id is not `bundleId`, one whose executable is missing from a build cut short or lost its execute permission in a copy, or an `.exe` that is not a file or whose name is not `bundleId`. |
+| `ENGINE_FAILURE` | `App.OpenAsync()`: no app has the target's `bundleId` or is at its `appPath`, macOS refused a second copy of an app that always runs, such as Finder (the message says to attach to the running copy), the app quit right after it launched, it listed no window within 10 s (on macOS, for an app with no Dock icon: no window and no status item), the screen is locked, or its window cannot be read through accessibility. |
 
 #### Environment
 
-The launched app gets only a minimal environment, so your secrets, model keys, and CI tokens never leak into it: `HOME`, `USER`, `LOGNAME`, `SHELL`, `PATH`, `TMPDIR`, `LANG`, `LC_*`, and `__CF_USER_TEXT_ENCODING` of the run's environment, plus `E2E_DESKTOP_LAUNCH`, which the engine sets. macOS's own apps, Mac App Store apps, and builds signed with the `restrict` flag also get `-E2EDesktopLaunch=<token>` as their last launch argument.
+The launched app gets only a minimal environment, so your secrets, model keys, and CI tokens never leak into it, plus `E2E_DESKTOP_LAUNCH`, which the engine sets:
+
+| OS | Variables of the run's environment |
+| --- | --- |
+| macOS | `HOME`, `USER`, `LOGNAME`, `SHELL`, `PATH`, `TMPDIR`, `LANG`, `LC_*`, `__CF_USER_TEXT_ENCODING` |
+| Windows, in any case | `SystemRoot`, `windir`, `SystemDrive`, `ComSpec`, `PATH`, `PATHEXT`, `TEMP`, `TMP`, `USERPROFILE`, `USERNAME`, `USERDOMAIN`, `HOMEDRIVE`, `HOMEPATH`, `APPDATA`, `LOCALAPPDATA`, `ProgramData`, `ALLUSERSPROFILE`, `PUBLIC`, `ProgramFiles`, `ProgramFiles(x86)`, `ProgramW6432`, `CommonProgramFiles`, `CommonProgramFiles(x86)`, `CommonProgramW6432`, `COMPUTERNAME`, `OS`, `PROCESSOR_ARCHITECTURE`, `NUMBER_OF_PROCESSORS` |
+
+macOS's own apps, Mac App Store apps, and builds signed with the `restrict` flag also get `-E2EDesktopLaunch=<token>` as their last launch argument.
 
 #### Setup and `e2e doctor`
 
-The app that starts e2e (your terminal, your IDE, or your CI agent) needs two permissions in **System Settings > Privacy & Security**: **Accessibility**, to read and drive the app, and **Screen Recording**, for screenshots. You don't need Rust or Xcode.
+- The drivers are managed code inside `E2E.Desktop`, so there is no native package to install. You don't need Rust, Xcode, or Visual Studio.
+- On macOS, the app that starts e2e (your terminal, your IDE, or your CI agent) needs two permissions in **System Settings > Privacy & Security**: **Accessibility**, to read and drive the app, and **Screen Recording**, for screenshots. Windows asks for none, but the tests must run in a signed-in desktop session, not as a service.
 
-`e2e doctor` reports these checks for a `macos` target:
+The engine reports these doctor checks. `e2e doctor` runs them for a `macos` target. For a `windows` target it builds `WinAppEngine`, so it does not run them.
 
 | Check | Fails or warns when |
 | --- | --- |
+| `platform` | Fails on any OS but macOS and Windows. |
 | `desktop-driver` | Fails when the native driver cannot be loaded. |
-| `accessibility` | Fails without the Accessibility permission. |
-| `screen-recording` | Warns without the Screen Recording permission. |
-| `app-path` | Fails when `app.appPath` does not exist or is not a bundle the engine can launch. |
+| `accessibility` | macOS only. Fails without the Accessibility permission. |
+| `screen-recording` | macOS only. Warns without the Screen Recording permission. |
+| `app-path` | Fails when `app.appPath` does not exist or is not a build the engine can launch on this OS. |
 
 #### Capabilities
 
@@ -134,7 +162,7 @@ public async Task Quits_and_reopens()
 
 | Member | Returns |
 | --- | --- |
-| `Platform` | `"macos"` |
+| `Platform` | `"macos"` or `"windows"` |
 | `ScreensAsync(matcher)` | `IReadOnlyList<WindowScreen>` |
 | `WaitForScreenAsync(trigger, options)` | `WindowScreen` |
 | `WaitForScreenAsync(matcher, options)` | `WindowScreen` |
@@ -152,6 +180,7 @@ Every async member but the screen calls is a recorded step named `context.<metho
 
 Lists the windows of the copy of the app the engine launched or [attached](#attach) to, and none while that app is not running. The same window is the same object for as long as it stays open.
 
+- On Windows, a window on another virtual desktop is not listed.
 - While a window is recorded or shared, macOS 27 puts a Window sharing button, and a small window of its own, in its title bar. Neither is read: the button is window chrome, and the window isn't listed.
 
 #### `WaitForScreenAsync(trigger)`
@@ -192,13 +221,13 @@ await DesktopContext.Keyboard.TypeAsync("hello");
 
 - A locator's `PressAsync` needs a control that takes keyboard focus. For an app with none, such as Calculator, use `DesktopContext.Keyboard.PressAsync()`.
 - `TypeAsync` adds to what the focused field holds; it does not clear it first.
-- The key rules are in [macOS](/get-started/macos/#what-differs-from-the-web).
+- [Keys](#keys) lists the keys `PressAsync` takes and where a key lands.
 
 | Throws | When |
 | --- | --- |
-| `UNSUPPORTED_CAPABILITY` | `PressAsync`: the key is not in the press grammar, has no key on macOS (`Insert`, `+`, or a character such as `!` or `é`), or is a shortcut the engine refuses. |
+| `UNSUPPORTED_CAPABILITY` | `PressAsync`: the key is not in the press grammar, has no key on this OS (`Insert` on macOS, `+`, or a character such as `!` or `é`), needs the real keyboard on Windows while the app is in the background, or is a shortcut the engine refuses. |
 | `APP_NOT_OPEN` | `PressAsync` or `TypeAsync`: the app is not running. Open it with `App.OpenAsync()`. |
-| `ACTION_FAILED` | `PressAsync`: the app runs but has no window, or, without `PhysicalInput`, the active window is not the app's key window or (on macOS) the shortcut's menu item is disabled while the app is in the background. Nothing was sent. |
+| `ACTION_FAILED` | `PressAsync`: the app runs but has no window, or, without `PhysicalInput`, the active window is not the app's key window or (on macOS) the shortcut's menu item is disabled while the app is in the background, or (on Windows) a dialog keeps the window disabled past the timeout. Nothing was sent. |
 | `ACTION_FAILED` | `TypeAsync`: no field has keyboard focus, the focused control takes no text, or the text holds a NUL character. Nothing was sent. |
 
 #### Clipboard
@@ -232,11 +261,62 @@ Ends the app at once, with the processes it started, as the end of a test does. 
 
 A window's `WindowScreen` has `TitleAsync()`, `IsActiveAsync()`, `IsClosedAsync()`, `ActivateAsync()`, and `CloseAsync()`. Each is a recorded step named `screen.<method>`, bounded by the action timeout.
 
-- `CloseAsync()` presses the window's close button, so it fails on a window that stays open to ask about unsaved changes. Closing a window that already closed does nothing.
+- `CloseAsync()` presses the window's close button (on Windows, it sends the window's Close command), so it fails on a window that stays open to ask about unsaved changes. Closing a window that already closed does nothing.
 - When the active window closes, the focused window is active again.
 - The Siri dialog macOS 27 can put over an app is read only when a test makes it active.
-- Windows on another macOS Space stay readable.
+- Windows on another macOS Space stay readable. On Windows, a window on another virtual desktop is not listed.
 - `ACTION_FAILED`: `TitleAsync` or `ActivateAsync` on a window that has closed, or `CloseAsync` on a window that has no close button or that stays open.
+
+## Input
+
+Without `PhysicalInput`, the app runs in the background and your mouse and keyboard stay free. Apps that don't open a window in the background, like document-based apps, need `--headed` or `PhysicalInput`.
+
+- A `TapAsync`, `DoubleTapAsync`, `SecondaryTapAsync`, `CheckAsync`, `UncheckAsync`, `FillAsync`, `ClearAsync`, or `SelectOptionAsync` on a disabled control waits within the action's timeout for the app to enable it, then fails with `ACTION_FAILED`. Nothing was sent.
+- On Windows, a control in a window that a Win32, Windows Forms, or WPF modal dialog has disabled reads as disabled. Any action on it but a hover or a scroll waits for the dialog to close the same way.
+- A box that already shows the state `CheckAsync` or `UncheckAsync` asks for is left alone.
+- A tap, secondary tap, `CheckAsync`, or `UncheckAsync` on a hidden node scrolls it into view first, or is refused. A failure after that scroll fails with `ACTION_FAILED` as an action that may have taken effect, and is never retried.
+- `ScrollToAsync(edge)` fails with `UNSUPPORTED_CAPABILITY`. Use `ScrollUntilVisibleAsync` instead.
+- On Windows, the app's window stays inactive, with a grey title bar, and your window keeps the foreground and the keyboard. Its window can still sit above yours, where it opened. Controls that Windows serves through its accessibility proxy (Win32 and .NET Framework Windows Forms) are driven through their window messages and `IAccessible`. A few cases still go through UI Automation, which brings the app's window forward: focusing an element with no window of its own, focusing in an app that runs as administrator, and scrolling a control that ignores scroll messages. Apps that serve their own UI Automation (WPF, WinUI, .NET 8 Windows Forms) are driven through UI Automation, which can bring them forward too.
+
+### Physical input
+
+`DoubleTapAsync`, `HoverAsync`, and coordinate taps require `PhysicalInput`, which brings the app forward and uses the real pointer. Keys and typing then use the real keyboard.
+
+- A click is refused when another window, of the app or any other, or a control inside the element (a row's button or text field) is under the pointer, before the move or after it.
+- A tap at a point, or a hover, is refused when another window is on top there.
+- Once a double-click's first click goes, the second follows at once, whatever the first opened.
+- Two desktop targets run at the same time. With `PhysicalInput` they would share the pointer and keyboard, so set one worker.
+
+### Keys
+
+`PressAsync` and typing send keys only to the focused control in the app's key window. Without `PhysicalInput`, a window made active with `ActivateAsync()` that is not the key window gets none.
+
+- `PressAsync` supports named keys, letters, digits, and ``, . / ; ' [ ] \ - = ` ``. `Insert` has no key on a Mac keyboard, so only Windows presses it. Any other character, like `!` or `é`, is rejected.
+- `ControlOrMeta` is Command on macOS and Control on Windows. `Meta` is Command on macOS and the Windows key on Windows.
+- The engine refuses shortcuts that quit, log out, force-quit, or lock the session, and on Windows those that switch away from the app, with or without more modifiers. End the app with [`CloseAppAsync()`](#closeappasync).
+
+  | OS | Refused |
+  | --- | --- |
+  | macOS | `ControlOrMeta+q`, `ControlOrMeta+Alt+Escape`, `ControlOrMeta+Shift+Backspace` |
+  | Windows | Every shortcut with `Meta` (the Windows key), `Alt+F4`, `Alt+Tab`, `Alt+Escape`, `Control+Alt+Delete`, `Control+Shift+Escape` |
+
+- A capital letter alone types a capital, as `Shift+a` does. Under `ControlOrMeta`, `Meta`, `Control`, or `Alt` a letter's case does not matter. Add `Shift` for a shortcut that takes it.
+- The macOS rules for keyboard layouts and for a `ControlOrMeta` shortcut in the background are in [macOS](/get-started/macos/#what-differs-from-the-web).
+- On Windows without `PhysicalInput`, keys and text go into the focused control's message queue, so the app stays in the background. A shortcut with a modifier needs the real keyboard, so it fails with `UNSUPPORTED_CAPABILITY` and sends nothing, even when the app is in front. The one exception is `Shift` with a letter, which goes as the capital letter. With `PhysicalInput`, the app comes forward and the window is checked just before the shortcut goes, so a window that comes to the front in that moment can still get the whole shortcut.
+
+### Clipboard
+
+On Windows, a Copy or Cut shortcut replaces your clipboard.
+
+### Select
+
+`SelectOptionAsync` matches by option label, not index.
+
+- A table row's label is all the text it shows, cell by cell, as its accessible name is. A label that two rows show is refused.
+- On a pop-up button it checks that the button shows the chosen option.
+- On a tab view the options are its tabs only, not the controls or text on the open tab's page.
+- A disabled option waits within the action's timeout for the app to enable it, then fails with `ACTION_FAILED` naming the option, and the menu closes.
+- For an editable combo box, use `FillAsync()` instead. A combo box that takes no typed value is refused, so tap it and then the option.
 
 ## Reading a window
 
@@ -276,7 +356,7 @@ await Screen.GetByRole("menuitem", new() { Name = "50 minutes" }).TapAsync();
 
 ### Roles and names
 
-Roles use the names the web uses: `textbox`, `checkbox`, `combobox`, `button`.
+Roles use the names the web uses: `textbox`, `checkbox`, `combobox`, `button`. A role with no ARIA name keeps the driver's own.
 
 | macOS element | Role |
 | --- | --- |
@@ -291,10 +371,27 @@ Roles use the names the web uses: `textbox`, `checkbox`, `combobox`, `button`.
 | Table column | `columnheader` |
 | Web area | `document` |
 
-- A control's name is the one macOS accessibility gives it: its title, or its accessibility label.
+On Windows the role comes from the UI Automation control type:
+
+| Control type | Role |
+| --- | --- |
+| Text | `text`, as on macOS; `heading` when it has a heading level |
+| Edit | `textbox` |
+| List | `listbox` when its items are picked, otherwise `list` |
+| List item | `option` |
+| Split button | `button` |
+| Data item | `row` |
+| Calendar, data grid | `grid` |
+| Pane, header | `group` |
+| Spinner | `spinbutton` |
+| Tree | `tree` |
+
+- On Windows, the title bar and its buttons are left out, as macOS's window chrome is.
+- A menu, a drop-down list, or a tooltip the app shows is a window of its own on Windows. A read of the window it belongs to includes it, as macOS includes an open menu.
+- A control's name is the one the OS accessibility gives it: on macOS its title or its accessibility label, on Windows its UI Automation `Name`.
 - A button's title is its name and its text, so `GetByText("Sign in")` finds the button as well as any static text that reads the same. `GetByRole("button", "Sign in")` finds only the button.
 - `GetByPlaceholder` is not supported: the engine names a field with no label by its placeholder, so find that field with `GetByRole("textbox", "Username")` or `GetByLabel("Username")`.
-- `GetByTestId` finds the control's `AXIdentifier` (`accessibilityIdentifier` in AppKit, SwiftUI's `.accessibilityIdentifier`).
+- `GetByTestId` finds the control's `AXIdentifier` on macOS (`accessibilityIdentifier` in AppKit, SwiftUI's `.accessibilityIdentifier`) and its `AutomationId` on Windows (a control's `Name` in Windows Forms, `AutomationProperties.AutomationId` in WPF and WinUI).
 - `GetByText` and `GetByTestId` find the node that carries the text or the identifier, so `GetByText("Item 40")` finds a row's label, not the row.
 
 ### Visibility

@@ -337,35 +337,11 @@ public sealed class ElectronSession : IEngineSession, IEngineFixtureHost
     }
 
     /// <inheritdoc />
-    public Task<string> ScreenshotArtifactAsync(string? label, CancellationToken cancellationToken) =>
-        ScreenshotArtifactAsync(label, OperationContext.Test, cancellationToken);
-
-    /// <inheritdoc />
-    public Task<string> ScreenshotArtifactAsync(
-        string? label,
+    public async Task<Blob?> ScreenshotBlobAsync(
+        EngineScreenshotOptions? options,
         OperationContext context,
         CancellationToken cancellationToken
-    ) => _surface.ScreenshotAsync(label, Operation(context, cancellationToken));
-
-    /// <inheritdoc />
-    public Task<string> ScreenshotArtifactAsync(string? label, TimeSpan timeout, CancellationToken cancellationToken) =>
-        _surface.ScreenshotAsync(label, Operation(OperationContext.Test, timeout, cancellationToken));
-
-    /// <inheritdoc />
-    public Task<string> ScreenshotArtifactAsync(
-        string? label,
-        TimeSpan timeout,
-        OperationContext context,
-        CancellationToken cancellationToken
-    ) => _surface.ScreenshotAsync(label, Operation(context, timeout, cancellationToken));
-
-    /// <inheritdoc />
-    public Task<string> ScreenshotArtifactAsync(
-        string? label,
-        EngineScreenshotOptions options,
-        OperationContext context,
-        CancellationToken cancellationToken
-    ) => _surface.ScreenshotAsync(label, Operation(context, cancellationToken), options);
+    ) => await _surface.ScreenshotAsync(Operation(context, cancellationToken), options).ConfigureAwait(false);
 
     /// <inheritdoc />
     public Task StartVideoAsync(CancellationToken cancellationToken) =>

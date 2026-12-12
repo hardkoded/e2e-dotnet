@@ -3,8 +3,8 @@
     <RootNamespace>E2E.Desktop.XUnit.V3</RootNamespace>
     <AssemblyName>E2E.Desktop.XUnit.V3</AssemblyName>
     <PackageId>E2E.Desktop.XUnit.V3</PackageId>
-    <Description>DesktopTest for the E2E .NET port: a ready base class that drives a native macOS app through the accessibility tree.</Description>
-    <PackageTags>e2e;testing;agent;macos;accessibility;xunit</PackageTags>
+    <Description>DesktopTest for the E2E .NET port: a ready base class that drives a native macOS or Windows app through the accessibility tree.</Description>
+    <PackageTags>e2e;testing;agent;macos;windows;accessibility;xunit</PackageTags>
     <IsPackable>true</IsPackable>
     <PackageReadmeFile>README.md</PackageReadmeFile>
   </PropertyGroup>

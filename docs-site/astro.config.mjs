@@ -179,7 +179,7 @@ export default defineConfig({
                         { label: "Errors", slug: "reference/errors" },
                         { label: "Context and screens", slug: "reference/context" },
                         { label: "Browser", slug: "reference/web" },
-                        { label: "macOS desktop", slug: "reference/desktop" },
+                        { label: "Desktop", slug: "reference/desktop" },
                         { label: "Electron", slug: "reference/electron" },
                         { label: "MCP server", slug: "reference/mcp" },
                         { label: "Engine contract", slug: "reference/engine" },

@@ -18,7 +18,10 @@ namespace E2E.Tests.Services;
 /// Upstream's <c>describe('services')</c> in <c>services.test.ts</c>. The port runs a test in the process that started the services, so the
 /// worker-process, copy, and wire-protocol <c>it</c>s have nothing to port (named in the PR report), and the runner's report and exit code
 /// are read from <c>Runner.RunDiscoveredAsync</c>, which starts the services and the app commands before the tests and stops them after.
+/// It joins the shared-secrets collection: a test here reads <c>Secrets.Current</c>, the newest registry any session of the process holds, and a session
+/// another test class holds beside it hides the secret this one registered (.NET-only: upstream runs a file's tests one at a time).
 /// </summary>
+[Collection(E2E.Tests.SessionSecrecy.SharedSecretsCollection.Name)]
 public sealed class ServicesTests
 {
     private static readonly IReadOnlyDictionary<string, string?> NoEnv = new Dictionary<string, string?>();
@@ -1271,15 +1274,23 @@ public sealed class ServicesTests
             };
         try
         {
-            Assert.Equal(
-                E2E.Reports.ResultStatus.Passed,
-                RunProject.ResultByTitle(await RunProject.RunExistingAsync(project, Options()), "enters the PIN").Status
+            var recorded = RunProject.ResultByTitle(
+                await RunProject.RunExistingAsync(project, Options()),
+                "enters the PIN"
+            );
+            Assert.True(
+                recorded.Status == E2E.Reports.ResultStatus.Passed,
+                recorded.Attempts.FirstOrDefault()?.Error?.Message
             );
 
             run = 2;
             var replayed = await RunProject.RunExistingAsync(project, Options());
 
-            Assert.Equal(E2E.Reports.ResultStatus.Passed, RunProject.ResultByTitle(replayed, "enters the PIN").Status);
+            var second = RunProject.ResultByTitle(replayed, "enters the PIN");
+            Assert.True(
+                second.Status == E2E.Reports.ResultStatus.Passed,
+                second.Attempts.FirstOrDefault()?.Error?.Message
+            );
             var step = ActStep(replayed, "enters the PIN");
             Assert.Equal(E2E.Reports.CacheMode.AgentConcluded, step.Cache!.Mode);
             Assert.Equal(typesNote ? 3 : 2, step.Cache.ReplayedActions);

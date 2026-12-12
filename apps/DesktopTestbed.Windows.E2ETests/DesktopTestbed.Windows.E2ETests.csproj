@@ -3,9 +3,6 @@
     <RootNamespace>DesktopTestbed.Windows.E2ETests</RootNamespace>
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
-    <!-- The UI Automation library ships Windows assets only; see skills/e2e-dotnet/references/windows.md. -->
-    <AssetTargetFallback>$(AssetTargetFallback);net10.0-windows7.0</AssetTargetFallback>
-    <NoWarn>$(NoWarn);NU1701</NoWarn>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
@@ -14,11 +11,11 @@
   </ItemGroup>
   <ItemGroup>
     <Using Include="E2E" />
-    <Using Include="E2E.WinApp" />
-    <Using Include="E2E.WinApp.NUnit" />
+    <Using Include="E2E.Desktop" />
+    <Using Include="E2E.Desktop.NUnit" />
     <Using Include="NUnit.Framework" />
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="../../src/E2E.WinApp.NUnit/E2E.WinApp.NUnit.csproj" />
+    <ProjectReference Include="../../src/E2E.Desktop.NUnit/E2E.Desktop.NUnit.csproj" />
   </ItemGroup>
 </Project>

@@ -18,7 +18,7 @@ import { Aside } from '@astrojs/starlight/components';
 
 ## Drive a browser
 
-`Launch.LaunchAsync` prepares an engine and returns a `Host`. A `Session` is one isolated browser context on that host, and it holds `Screen`, `App`, and `Platform`. An engine that contributes fixtures (`IEngine<TFixtures>`, such as `MobileEngineAdapter` with `MobileFixtures`) makes `LaunchAsync` return a `Host<TFixtures>` whose sessions are `Session<TFixtures>`. `WebEngine` is one too (`WebFixtures`): `session.Fixtures.App` is a `WebApp`, the `App` with `BaseUrl` always set, since a web target always declares `app.url`. The mobile, Electron, and desktop fixtures hold nothing of their own: their members are flat on the context of a test (see [Context](/reference/context/)).
+`Launch.LaunchAsync` prepares an engine and returns a `Host`. A `Session` is one isolated browser context on that host, and it holds `Screen`, `App`, and `Platform`. An engine that contributes fixtures (`IEngine<TFixtures>`, such as `MobileEngineAdapter` with `MobileFixtures`) makes `LaunchAsync` return a `Host<TFixtures>` whose sessions are `Session<TFixtures>`. `WebEngine` is one too (`WebFixtures`): `session.Fixtures.App` is a `WebApp`, the `App` with `BaseUrl` always set, since a web target always declares `app.url`. `MobileFixtures` holds the session's `Context` (a `MobileContext`, with the device's members flat on it) and `Screen`. The Electron and desktop fixtures hold nothing of their own: their members are flat on the context of a test (see [Context](/reference/context/)).
 
 ```csharp
 using E2E;
@@ -137,7 +137,7 @@ npx agent-device close --session "SESSION"
 
 ## Drive a desktop app
 
-Pass a `DesktopEngineAdapter` (the `IEngine` that `LaunchAsync` takes; `DesktopEngine.Create()` is the engine handle) and a Mac app: `LaunchApp.AppPath` for a built `.app` bundle, or `LaunchApp.BundleId` for an installed app. The session holds `Screen` and `App`.
+Pass a `DesktopEngineAdapter` (the `IEngine` that `LaunchAsync` takes; `DesktopEngine.Create()` is the engine handle) and a desktop app: `LaunchApp.AppPath` for a built `.app` bundle on macOS or an `.exe` on Windows, or `LaunchApp.BundleId` for an installed app. The session holds `Screen` and `App`.
 
 ```csharp
 using E2E;
@@ -154,7 +154,7 @@ await session.Screen.GetByRole("button", "Sign in").TapAsync();
 ```
 
 <Aside type="note">
-The desktop engine is [experimental](/get-started/macos/) and runs on macOS 13 or later only. The program that starts your code needs the Accessibility and Screen Recording permissions: see [macOS](/get-started/macos/#prerequisites).
+The desktop engine is [experimental](/get-started/macos/) and runs on macOS 13 or later, and on Windows 10 or later on x64. On macOS, the program that starts your code needs the Accessibility and Screen Recording permissions: see [macOS](/get-started/macos/#prerequisites). Windows asks for none.
 </Aside>
 
 `App.OpenAsync()` launches the app in the background, unless you set `LaunchOptions.Headed`. An app that opens no window in the background, like a document-based app, needs `Headed = true` or a `DesktopEngine` with `DesktopOptions.PhysicalInput`. [macOS](/get-started/macos/) covers windows and keyboard input.

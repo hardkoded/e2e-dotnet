@@ -6,10 +6,10 @@ using System.Text.Json.Nodes;
 using E2E.Engine;
 using static E2E.Mobile.Tests.Screens;
 
-namespace E2E.Mobile.Tests.Engine;
+namespace E2E.Mobile.Tests.EngineDevice;
 
-/// <summary>Upstream's <c>describe('viewport')</c> under <c>describe('device fixture')</c> in packages/mobile/tests/unit/engine.test.ts.</summary>
-public sealed class DeviceFixtureViewportTests
+/// <summary>Upstream's <c>describe('viewport')</c> under <c>describe('context device members')</c> in packages/mobile/tests/unit/engine-device.test.ts.</summary>
+public sealed class ContextDeviceMembersViewportTests
 {
     private static JsonObject SettingsWithViewport(double width, double height)
     {

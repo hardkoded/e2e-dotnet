@@ -110,6 +110,9 @@ public sealed record BrowserDownloadContext
 
     /// <summary>The run's environment, the same acquire saw.</summary>
     public required IReadOnlyDictionary<string, string?> Env { get; init; }
+
+    /// <summary>The name the server or the link gave the download.</summary>
+    public required string SuggestedFilename { get; init; }
 }
 
 /// <summary>
@@ -201,7 +204,7 @@ internal sealed record LeaseDownloads
 
     public required string Dir { get; init; }
 
-    public required Func<string, CancellationToken, Task<byte[]>> ReadAsync { get; init; }
+    public required Func<string, string, CancellationToken, Task<byte[]>> ReadAsync { get; init; }
 }
 
 /// <summary>A provider recording the attempt started, with who made it and which lease it covers, for stopping it.</summary>
@@ -670,7 +673,7 @@ internal sealed partial class LeasedBrowsers(IBrowserProvider provider)
         {
             Provider = label,
             Dir = served.Dir,
-            ReadAsync = async (file, cancellationToken) =>
+            ReadAsync = async (file, suggestedFilename, cancellationToken) =>
             {
                 var run = RequireRun();
                 var lease = CurrentLease();
@@ -693,6 +696,7 @@ internal sealed partial class LeasedBrowsers(IBrowserProvider provider)
                                 RunId = run.RunId,
                                 TargetName = run.TargetName,
                                 Env = run.Env,
+                                SuggestedFilename = suggestedFilename,
                             },
                             cancellationToken
                         )

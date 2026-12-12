@@ -28,6 +28,10 @@
     "slug": "api/E2E.Desktop"
   },
   {
+    "label": "E2E.Desktop.Win",
+    "slug": "api/E2E.Desktop.Win"
+  },
+  {
     "label": "E2E.Electron",
     "slug": "api/E2E.Electron"
   },

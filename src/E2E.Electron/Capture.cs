@@ -76,17 +76,15 @@ internal static partial class Capture
     }
 
     /// <summary>
-    /// <c>app.screenshot(label)</c>: the window's viewport, or the whole page the region asks for, with its masks painted over, written
-    /// under the attempt's artifacts as <c>screenshots/&lt;n&gt;-&lt;label&gt;.png</c>. Refused with <c>POLICY_DENIED</c> when the capture is
+    /// <c>app.screenshot()</c>: the PNG of the window's viewport, or the whole page the region asks for, with its masks painted over; the
+    /// session names and writes the file. Refused with <c>POLICY_DENIED</c> when the capture is
     /// withheld, when <paramref name="refused"/> says why the window is not one to capture, or when the window loaded another document while
     /// the capture waited its turn: the pixels are of the document <paramref name="refused"/> approved, or none are kept. Upstream's
-    /// <c>screenshotFile</c>.
+    /// <c>screenshotBytes</c>.
     /// </summary>
-    public static async Task<string> ScreenshotFileAsync(
+    public static async Task<byte[]> ScreenshotBytesAsync(
         DevTools devtools,
         AppWindow window,
-        string artifactsDir,
-        string name,
         Func<string?> refused,
         EngineScreenshotOptions? region = null
     )
@@ -125,22 +123,7 @@ internal static partial class Capture
             throw new ConfigurationException("POLICY_DENIED", after);
         }
 
-        var relative = $"screenshots/{name}";
-        var absolute = Path.Combine(artifactsDir, "screenshots", name);
-        Directory.CreateDirectory(Path.GetDirectoryName(absolute)!);
-        // .NET-only: written through a unique temporary name, then moved, so a failed write leaves no partial PNG at the final path.
-        var temporary = $"{absolute}.{Guid.NewGuid():N}.tmp";
-        try
-        {
-            await File.WriteAllBytesAsync(temporary, capture.Shot!.Image).ConfigureAwait(false);
-            File.Move(temporary, absolute, overwrite: true);
-        }
-        finally
-        {
-            File.Delete(temporary);
-        }
-
-        return relative;
+        return capture.Shot!.Image;
     }
 
     /// <summary>
@@ -160,26 +143,6 @@ internal static partial class Capture
         var height = System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(data[20..24]);
         return width > 0 && height > 0 ? (width, height) : null;
     }
-
-    /// <summary>A screenshot's file name: its number in the attempt and a label that cannot turn into a path (letters, digits, dashes). Upstream's <c>screenshotName</c>.</summary>
-    public static string ScreenshotName(int counter, string? label)
-    {
-        var safe = "";
-        if (label is not null)
-        {
-            safe = UnsafeRun().Replace(label, "-");
-            safe = EdgeRun().Replace(safe, "");
-            safe = safe.Length > 60 ? safe[..60] : safe;
-        }
-
-        return string.Create(CultureInfo.InvariantCulture, $"{counter:D3}") + (safe == "" ? "" : $"-{safe}") + ".png";
-    }
-
-    [GeneratedRegex("[^A-Za-z0-9._-]+", RegexOptions.CultureInvariant, 2000)]
-    private static partial Regex UnsafeRun();
-
-    [GeneratedRegex("^[-.]+|[-.]+$", RegexOptions.CultureInvariant, 2000)]
-    private static partial Regex EdgeRun();
 
     /// <summary>
     /// How many password fields and nested documents in the window's document no selector mask reaches; see

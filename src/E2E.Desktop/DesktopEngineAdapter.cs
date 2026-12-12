@@ -8,8 +8,8 @@ namespace E2E.Desktop;
 
 /// <summary>
 /// The desktop engine for e2e: a desktop body that implements the core engine contract, validated by the same rules and graded by the same
-/// capabilities as any other engine. It drives the target's macOS app on this machine, one worker at a time. A test launches the app with
-/// <c>app.open()</c>; every test ends with the app quit. A run that includes this target stops before any test starts on any OS but macOS.
+/// capabilities as any other engine. It drives the target's macOS or Windows app on this machine, one worker at a time. A test launches the app with
+/// <c>app.open()</c>; every test ends with the app quit. A run that includes this target stops before any test starts on any OS but macOS and Windows.
 /// Port of upstream's <c>desktop()</c> in <c>@e2e-dev/desktop</c> (<c>engine.ts</c>); the session each attempt gets is <see cref="DesktopSession"/>.
 /// </summary>
 public sealed class DesktopEngineAdapter : IEngine<DesktopFixtures>, IDoctorEngine, IPreparableEngine
@@ -34,7 +34,7 @@ public sealed class DesktopEngineAdapter : IEngine<DesktopFixtures>, IDoctorEngi
     /// <summary>The options with defaults applied.</summary>
     public ResolvedDesktopOptions Options { get; }
 
-    /// <summary>The host the engine asks whether it is macOS. .NET-only: upstream's tests replace <c>process.platform</c>.</summary>
+    /// <summary>The host the engine asks which OS it is. .NET-only: upstream's tests replace <c>process.platform</c>.</summary>
     internal DesktopHost Host { get; init; } = DesktopHost.Current;
 
     /// <summary>The sessions this engine started that have not ended: the attempts running on it right now. The framework adapters read the test's from it.</summary>
@@ -56,7 +56,8 @@ public sealed class DesktopEngineAdapter : IEngine<DesktopFixtures>, IDoctorEngi
     public string? FixtureName => "desktop";
 
     /// <inheritdoc />
-    public string Platform => DesktopOptionsResolver.Platform;
+    /// <remarks>The OS the engine drives, <c>macos</c> or <c>windows</c>. Off both, the label is never used: the run stops in <c>prepare</c>.</remarks>
+    public string Platform => DesktopOptionsResolver.HostPlatform(Host.Description) ?? "macos";
 
     /// <inheritdoc />
     public string Version => EngineVersion;
@@ -88,13 +89,13 @@ public sealed class DesktopEngineAdapter : IEngine<DesktopFixtures>, IDoctorEngi
 
     /// <summary>A desktop target launches an app. Upstream's <c>validate</c>, <see cref="DesktopEngine.Validate"/> here.</summary>
     EngineValidateResult? IEngine.Validate(EngineAppDeclaration app, EngineValidateOptions options) =>
-        DesktopEngine.Validate(app, options);
+        DesktopEngine.Validate(app, options, Platform);
 
     /// <summary>Loads the native driver once in the runner, so a machine without it fails before any test starts. Upstream's <c>prepare</c>.</summary>
     public Task<EnginePrepareResult> PrepareAsync(EnginePrepareInfo info, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(info);
-        DesktopOptionsResolver.RequireMacOS(Host.IsMacOS, Host.Description);
+        DesktopOptionsResolver.RequireSupportedOS(Host.Description);
         var surface = NewSurface();
         return Task.FromResult(new EnginePrepareResult { Workers = surface.Prepare() });
     }
@@ -109,7 +110,7 @@ public sealed class DesktopEngineAdapter : IEngine<DesktopFixtures>, IDoctorEngi
     )
     {
         ArgumentNullException.ThrowIfNull(info);
-        return Host.IsMacOS
+        return DesktopOptionsResolver.HostPlatform(Host.Description) is not null
             ? await NewSurface().DoctorAsync(info).ConfigureAwait(false)
             :
             [
@@ -125,7 +126,7 @@ public sealed class DesktopEngineAdapter : IEngine<DesktopFixtures>, IDoctorEngi
     public async Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(options);
-        DesktopOptionsResolver.RequireMacOS(Host.IsMacOS, Host.Description);
+        DesktopOptionsResolver.RequireSupportedOS(Host.Description);
         var surface = NewSurface();
         var cleanup = (int)Math.Min(E2EDefaults.CleanupTimeout.TotalMilliseconds, int.MaxValue);
         try
@@ -222,9 +223,8 @@ public sealed class DesktopEngineAdapter : IEngine<DesktopFixtures>, IDoctorEngi
     }
 }
 
-/// <summary>Whether the machine is a Mac, and what it is called in a message (Node's <c>process.platform</c> name). .NET-only: upstream reads <c>process.platform</c>, which its tests replace.</summary>
-internal sealed record DesktopHost(bool IsMacOS, string Description)
+/// <summary>The machine's OS, by Node's <c>process.platform</c> name. .NET-only: upstream reads <c>process.platform</c>, which its tests replace.</summary>
+internal sealed record DesktopHost(string Description)
 {
-    public static DesktopHost Current { get; } =
-        new(OperatingSystem.IsMacOS(), DesktopOptionsResolver.ProcessPlatform());
+    public static DesktopHost Current { get; } = new(DesktopOptionsResolver.ProcessPlatform());
 }

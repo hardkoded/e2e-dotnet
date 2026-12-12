@@ -4980,27 +4980,59 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             CancellationToken cancellationToken
         ) => ScreenshotArtifactCoreAsync(label, context, options, cancellationToken);
 
-        private Task<string> ScreenshotArtifactCoreAsync(
+        private async Task<string> ScreenshotArtifactCoreAsync(
             string? label,
+            OperationContext context,
+            EngineScreenshotOptions? screenshotOptions,
+            CancellationToken cancellationToken
+        )
+        {
+            var png = await CaptureScreenshotPngAsync(context, screenshotOptions, cancellationToken)
+                .ConfigureAwait(false);
+            var (relative, absolute) = ArtifactPath("screenshots", label, ".png");
+            var temporary = absolute + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            try
+            {
+                await File.WriteAllBytesAsync(temporary, png, cancellationToken).ConfigureAwait(false);
+                File.Move(temporary, absolute, overwrite: true);
+            }
+            finally
+            {
+                File.Delete(temporary);
+            }
+
+            return relative;
+        }
+
+        /// <summary>The redacted screenshot as a PNG <see cref="Blob"/>; the session writes the file (upstream's <c>screenshot</c> in <c>web/src/surface.ts</c>).</summary>
+        public async Task<Blob?> ScreenshotBlobAsync(
+            EngineScreenshotOptions? options,
+            OperationContext context,
+            CancellationToken cancellationToken
+        ) =>
+            Blob.FromBytes(
+                await CaptureScreenshotPngAsync(context, options, cancellationToken).ConfigureAwait(false),
+                "image/png"
+            );
+
+        private Task<byte[]> CaptureScreenshotPngAsync(
             OperationContext context,
             EngineScreenshotOptions? screenshotOptions,
             CancellationToken cancellationToken
         ) =>
             OnTabAsync(
                 context,
-                () => ScreenshotArtifactOnTabAsync(label, context, screenshotOptions, cancellationToken),
+                () => ScreenshotPngOnTabAsync(context, screenshotOptions, cancellationToken),
                 cancellationToken: cancellationToken
             );
 
-        private Task<string> ScreenshotArtifactOnTabAsync(
-            string? label,
+        private Task<byte[]> ScreenshotPngOnTabAsync(
             OperationContext context,
             EngineScreenshotOptions? screenshotOptions,
             CancellationToken cancellationToken
         ) => GuardAsync("screenshot", cancellationToken, async () =>
             {
                 var budget = Budget("screenshot", cancellationToken, context.Timeout);
-                var (relative, absolute) = ArtifactPath("screenshots", label, ".png");
 
                 // The masks are resolved in the document showing when the capture starts. A capture that fails while the page replaces that
                 // document is taken of the replacing one, masked by the same rule, within the step's own deadline.
@@ -5079,18 +5111,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     }
                 }
 
-                var temporary = absolute + "." + Guid.NewGuid().ToString("N") + ".tmp";
-                try
-                {
-                    await File.WriteAllBytesAsync(temporary, png, cancellationToken).ConfigureAwait(false);
-                    File.Move(temporary, absolute, overwrite: true);
-                }
-                finally
-                {
-                    File.Delete(temporary);
-                }
-
-                return relative;
+                return png;
             });
 
         /// <summary>How long a screenshot waits for the navigation event after Playwright has already reported the document's context destroyed (upstream's <c>NAVIGATION_EVENT_GRACE_MS</c>).</summary>

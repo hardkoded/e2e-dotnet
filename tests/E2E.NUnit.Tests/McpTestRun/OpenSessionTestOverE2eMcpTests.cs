@@ -1007,6 +1007,8 @@ public sealed class ExpectedFailureFixture : E2ETest
     public async Task Counter_gap()
     {
         await App.OpenAsync("/browser");
+        // The label is waited for on the default budget, so the 200 ms below judges the text and not how fast a loaded runner drew the page.
+        await Screen.GetByLabel("Loads").WaitForAsync();
         await Expect
             .That(Screen.GetByLabel("Loads"))
             .ToHaveTextAsync("the counter starts at one", timeout: TimeSpan.FromMilliseconds(200));

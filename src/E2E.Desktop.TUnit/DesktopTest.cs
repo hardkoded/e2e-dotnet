@@ -8,10 +8,11 @@ using E2E.TUnit;
 namespace E2E.Desktop.TUnit;
 
 /// <summary>
-/// Base class for a test that drives a native macOS app through the desktop engine. The app comes from <c>targets[0]</c> of
-/// <c>e2e.config.json</c>: <c>{ "platform": "macos", "app": { "bundleId": "..." } }</c> or <c>{ "platform": "macos", "app": { "appPath": "build/Example.app" } }</c>.
-/// A test launches it with <c>App.OpenAsync()</c>, and every test ends with the app quit. The run needs a Mac with Accessibility permission granted to the
-/// process that starts it (and Screen Recording, for screenshots). Upstream's <c>test</c> of <c>@e2e-dev/desktop</c> is <c>e2e</c>'s <c>test</c> extended
+/// Base class for a test that drives a native macOS or Windows app through the desktop engine. The app comes from <c>targets[0]</c> of
+/// <c>e2e.config.json</c>: <c>{ "platform": "macos", "app": { "bundleId": "..." } }</c> or <c>{ "platform": "macos", "app": { "appPath": "build/Example.app" } }</c>,
+/// or on Windows <c>{ "platform": "windows", "app": { "appPath": "build/Example.exe" } }</c>.
+/// A test launches it with <c>App.OpenAsync()</c>, and every test ends with the app quit. A macOS run needs Accessibility permission granted to the
+/// process that starts it (and Screen Recording, for screenshots); a Windows run needs a signed-in desktop session. Upstream's <c>test</c> of <c>@e2e-dev/desktop</c> is <c>e2e</c>'s <c>test</c> extended
 /// with the <c>desktop</c> fixture; the port's form is this base class.
 /// </summary>
 public abstract class DesktopTest : E2ETest
