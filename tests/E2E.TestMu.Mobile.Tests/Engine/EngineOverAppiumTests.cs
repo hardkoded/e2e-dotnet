@@ -77,12 +77,8 @@ public sealed class EngineOverAppiumTests
             CancellationToken.None
         );
 
-        // The warm-up boots the device and opens the app through the lease's own session.
-        Assert.Equal(
-            ["GET window/rect", "POST execute/sync"],
-            hub.Calls.Select(call => $"{call.Method} {call.Command}")
-        );
-        Assert.Equal("mobile: activateApp", hub.Calls[1].Script);
+        // The warm-up boots the device through the lease's own session and leaves the app to the first open.
+        Assert.Equal(["GET window/rect"], hub.Calls.Select(call => $"{call.Method} {call.Command}"));
         Assert.Equal("sess-1", provider.Connections[0]!.Client!["testmu"]!["sessionId"]!.GetValue<string>());
         hub.Calls.Clear();
 

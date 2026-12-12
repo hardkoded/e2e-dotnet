@@ -243,7 +243,7 @@ internal sealed partial class MobileRuntime
         }
     }
 
-    /// <summary>Starts one attempt's surface: boots its slot's device under its session and resumes the app prepare opened there.</summary>
+    /// <summary>Starts one attempt's surface: boots its slot's device under its session and resumes the session prepare opened there.</summary>
     internal Task<MobileSurface> StartSurfaceAsync(MobileStartInfo info, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(info);

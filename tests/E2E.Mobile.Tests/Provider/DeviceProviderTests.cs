@@ -148,20 +148,17 @@ public sealed class DeviceProviderTests
         var warm = lines.Skip(5).ToList();
         Assert.Equal(4, warm.Count);
         Assert.Equal("booting sim-0 (1 of 2)", warm[0]);
-        Assert.Matches(@"^sim-0: boot \d+\.\ds, iOS runner \d+\.\ds, open Settings \d+\.\ds$", warm[1]);
+        Assert.Matches(@"^sim-0: boot \d+\.\ds, iOS runner \d+\.\ds$", warm[1]);
         Assert.Equal("booting sim-1 (2 of 2)", warm[2]);
-        Assert.Matches(@"^sim-1: boot \d+\.\ds, iOS runner \d+\.\ds, open Settings \d+\.\ds$", warm[3]);
+        Assert.Matches(@"^sim-1: boot \d+\.\ds, iOS runner \d+\.\ds$", warm[3]);
 
         // Warmed like a local device, through the leased daemon: a fresh hosted simulator is the coldest device there is.
         Assert.Equal(
             [new DeviceDaemon("https://0.example", "token-0"), new DeviceDaemon("https://1.example", "token-1")],
             h.Connections.Select(connection => connection?.Daemon)
         );
-        Assert.Equal(
-            ["devices.boot", "command.prepare", "apps.open", "devices.boot", "command.prepare", "apps.open"],
-            h.Fake.Methods()
-        );
-        JsonAssert.Args("""{"app":"Settings","platform":"ios","device":"sim-0"}""", h.Fake.Calls[2].Args);
+        Assert.Equal(["devices.boot", "command.prepare", "devices.boot", "command.prepare"], h.Fake.Methods());
+        JsonAssert.Args("""{"action":"ios-runner","platform":"ios","device":"sim-0"}""", h.Fake.Calls[1].Args);
         var variable = Harness.PoolVariableIn(result.Env, "IOS");
         JsonAssert.Args(
             """
@@ -254,12 +251,7 @@ public sealed class DeviceProviderTests
         var h = Over(cloud, app => app with { AppPath = "build/App.app" }, pinned: false);
         var result = await h.Engine.PrepareAsync(h.PrepareInfo(1), CancellationToken.None);
 
-        // Installed by the provider: warm-up opens it right away.
-        Assert.Equal(["devices.boot", "command.prepare", "apps.open"], h.Fake.Methods());
-        JsonAssert.Args(
-            """{"app":"com.example.app","platform":"ios","device":"sim-0"}""",
-            h.Fake.LastArgs("apps.open")
-        );
+        Assert.Equal(["devices.boot", "command.prepare"], h.Fake.Methods());
         var session = await h.Boot("ios", 0, Harness.WorkerEnv(result));
         Assert.DoesNotContain("apps.install", h.Fake.Methods());
         await session.RestartAsync(CancellationToken.None);
@@ -725,12 +717,7 @@ public sealed class DeviceProviderTests
 
         await runner.Engine.FinishAsync(Harness.FinishInfo(), CancellationToken.None);
         Assert.Equal(
-            [
-                DeviceMethods.DevicesBoot,
-                DeviceMethods.CommandPrepare,
-                DeviceMethods.AppsOpen,
-                DeviceMethods.SessionsClose,
-            ],
+            [DeviceMethods.DevicesBoot, DeviceMethods.CommandPrepare, DeviceMethods.SessionsClose],
             runner.Fake.Methods()
         );
         Assert.Equal([0], cloud.Acquired.Select(request => request.Slot));

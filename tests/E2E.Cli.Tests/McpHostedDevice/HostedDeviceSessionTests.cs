@@ -57,7 +57,7 @@ public sealed class HostedDeviceSessionTests : IDisposable
         var cloud = new FakeCloud
         {
             OnOpen = (count, _) =>
-                count == 2 ? throw new InvalidOperationException("the app would not launch") : Task.CompletedTask,
+                count == 1 ? throw new InvalidOperationException("the app would not launch") : Task.CompletedTask,
         };
         var host = Host(cloud);
         var failure = await Assert.ThrowsAsync<EngineException>(() => host.OpenAsync(new Mcp.OpenSessionOptions()));
@@ -79,7 +79,7 @@ public sealed class HostedDeviceSessionTests : IDisposable
         {
             OnOpen = async (count, token) =>
             {
-                if (count == 2)
+                if (count == 1)
                 {
                     launching.TrySetResult();
                     await Task.Delay(Timeout.Infinite, token);
@@ -168,7 +168,7 @@ public sealed class HostedDeviceSessionTests : IDisposable
         {
             OnOpen = async (count, token) =>
             {
-                if (count == 2)
+                if (count == 1)
                 {
                     launching.TrySetResult();
                     await Task.Delay(Timeout.Infinite, token);

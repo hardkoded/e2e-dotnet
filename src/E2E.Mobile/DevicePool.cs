@@ -831,18 +831,14 @@ public sealed partial class DevicePool
     }
 
     /// <summary>
-    /// Boots one slot's device, starts the iOS automation runner on it, and opens the pinned app on it once, so a
-    /// test that starts without <c>app.open()</c> finds it on screen. A plain foreground open, with none of the
-    /// engine's launch options. One slot after another, on purpose: workers booting at once contend for the host and
-    /// the daemon, and one cold boot pushes the others
-    /// past the launch timeout. A device that cannot boot ends the run here. An app that does not open is
-    /// logged and left to the first attempt, unless another session refused a local device, which prepare then swaps for
-    /// the next free one. With none free, it keeps the device when the refusal was a short-lived command's, else drops the
-    /// slot while other slots remain. An automation runner that is busy or wedged ends the
-    /// run here too: the first attempt could only meet the same runner and fail its first observation with the app
-    /// blamed. A runner that did not start leaves the slot unopened: the open would start it again under a shorter
-    /// budget. A build <c>appPath</c> is not on the device yet, so that slot boots and starts the runner only, unless a
-    /// lease says the build is already there. Each slot logs one line of how long its boot, runner start, and open
+    /// Boots one slot's device and starts the iOS automation runner on it. The app is left to the first test's
+    /// <c>app.open()</c>, which launches it with the target's launch arguments and permissions: an open here would only
+    /// be relaunched by it. One slot after another, on purpose: workers booting at once contend for the host and the
+    /// daemon, and one cold boot pushes the others past the launch timeout. A device that cannot boot ends the run here,
+    /// unless another session refused a local device, which prepare then swaps for the next free one. With none free, it
+    /// keeps the device when the refusal was a short-lived command's, else drops the slot while other slots remain. An
+    /// automation runner that is busy or wedged ends the run here too: the first attempt could only meet the same runner
+    /// and fail its first observation with the app blamed. Each slot logs one line of how long its boot and runner start
     /// took, a failed step included.
     /// </summary>
     private async Task WarmAsync(
@@ -877,49 +873,12 @@ public sealed partial class DevicePool
                 )
                 .ConfigureAwait(false);
             booted = true;
-            var runnerUp =
-                _options.Platform != MobilePlatform.Ios
-                || await TimedAsync(took, "iOS runner", () =>
+            if (_options.Platform == MobilePlatform.Ios)
+            {
+                await TimedAsync(took, "iOS runner", () =>
                         PrepareRunnerAsync(client, where, info, at, movable, cancellationToken)
                     )
                     .ConfigureAwait(false);
-            var app = DeviceBindings.PinnedApp(info.App, binding.InstalledApp);
-            if (app is null || !runnerUp)
-            {
-                return;
-            }
-
-            // A build the suite installs itself is not on the device yet, so there is nothing to open: the first attempt installs it.
-            if (info.App.AppPath is not null && binding.InstalledApp is null)
-            {
-                info.Log($"{label}: {app} awaits the suite's context.installApp()");
-                return;
-            }
-
-            try
-            {
-                await TimedAsync(took, $"open {app}", () =>
-                        DeviceErrors.RunCommandAsync(
-                            $"open {app}",
-                            token =>
-                                client.CallAsync(
-                                    DeviceMethods.AppsOpen,
-                                    where.ToArgs(("app", JsonValue.Create(app))),
-                                    token
-                                ),
-                            cancellationToken,
-                            at
-                        )
-                    )
-                    .ConfigureAwait(false);
-            }
-            catch (Exception cause)
-                when (!cancellationToken.IsCancellationRequested
-                    && !DeviceErrors.IsRunnerFailure(cause)
-                    && !(movable && DeviceErrors.DeviceHolder(cause) is not null)
-                )
-            {
-                info.Log($"{label}: {app} did not open ({DeviceErrors.Message(cause)}); the first attempt opens it");
             }
         }
         catch (Exception cause)
@@ -937,6 +896,17 @@ public sealed partial class DevicePool
         {
             info.Log($"{label}: {string.Join(", ", took)}");
         }
+    }
+
+    /// <summary>A <see cref="TimedAsync{T}"/> for a step with no result.</summary>
+    private static async Task TimedAsync(List<string> took, string name, Func<Task> step)
+    {
+        await TimedAsync(took, name, async () =>
+            {
+                await step().ConfigureAwait(false);
+                return true;
+            })
+            .ConfigureAwait(false);
     }
 
     /// <summary>
@@ -962,9 +932,9 @@ public sealed partial class DevicePool
     /// Starts the slot's iOS automation runner under <c>prepare ios-runner</c>, whose startup budget covers a cold
     /// simulator. Left to the first open, the start runs inside that request's 90 s envelope, which a cold runner on a
     /// loaded CI Mac outlasts. A runner that is busy or wedged ends the run
-    /// here. Any other failure is logged and left to the first attempt. True when the runner is up.
+    /// here. Any other failure is logged and left to the first attempt.
     /// </summary>
-    private static async Task<bool> PrepareRunnerAsync(
+    private static async Task PrepareRunnerAsync(
         IDeviceClient client,
         DeviceSelection where,
         MobilePrepareInfo info,
@@ -988,7 +958,6 @@ public sealed partial class DevicePool
                     at
                 )
                 .ConfigureAwait(false);
-            return true;
         }
         catch (Exception cause)
             when (!cancellationToken.IsCancellationRequested
@@ -999,7 +968,6 @@ public sealed partial class DevicePool
             info.Log(
                 $"{at}: automation runner not prepared ({DeviceErrors.Message(cause)}); the first attempt starts it"
             );
-            return false;
         }
     }
 
