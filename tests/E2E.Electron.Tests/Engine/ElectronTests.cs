@@ -117,7 +117,7 @@ public sealed class ElectronTests
     }
 
     [Fact]
-    public async Task Adds_the_app_members_to_context_flat_its_versions_to_metadata_and_keeps_electron_as_the_deprecated_alias()
+    public async Task Partial_adds_the_app_members_to_context_flat_its_versions_to_metadata_and_keeps_electron_as_the_deprecated_alias()
     {
         // A session over the running host's binary, as upstream's worker runs over `process.execPath`; the app never launches.
         var root = Directory.CreateTempSubdirectory("e2e-electron-worker-");
@@ -165,7 +165,8 @@ public sealed class ElectronTests
                 );
                 var context = Assert.IsType<ElectronContext>(((IEngine)engine).ContextFactory!(init));
 
-                // The deprecated alias keeps the window members and the locator; the context leaves them out.
+                // The deprecated alias keeps the window members and the locator; the context leaves them out. The port has no alias (COMPATIBILITY.md), so the
+                // internal Electron stands for it and the test stays Partial.
                 var names = typeof(ElectronContext)
                     .GetMembers(
                         System.Reflection.BindingFlags.Public
