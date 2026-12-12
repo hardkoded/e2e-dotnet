@@ -5,11 +5,22 @@
 namespace E2E.Mobile;
 
 /// <summary>
-/// What a session on a <see cref="MobileEngineAdapter"/> holds beside <c>Screen</c> and <c>App</c>: nothing of its own, since the device's members are flat on <see cref="MobileContext"/>. Read it from
-/// <see cref="Session{TFixtures}.Fixtures"/> on a host launched through <see cref="Launch.LaunchAsync{TFixtures}"/>. Upstream's <c>MobileFixtures</c>
-/// (<c>mobile/fixtures.ts</c>).
+/// What a session on a <see cref="MobileEngineAdapter"/> holds beside <c>App</c>: its <see cref="Context"/> (the app on the device, with the device's
+/// members flat on it) and its <see cref="Screen"/>. Read it from <see cref="Session{TFixtures}.Fixtures"/> on a host launched through
+/// <see cref="Launch.LaunchAsync{TFixtures}"/>. Upstream's <c>MobileFixtures</c> (<c>mobile/fixtures.ts</c>); the deprecated <c>device</c> alias is not
+/// exposed, since <c>Device</c> is internal here and <see cref="MobileContext"/> carries every member.
 /// </summary>
 public sealed class MobileFixtures
 {
-    internal MobileFixtures() { }
+    internal MobileFixtures(MobileContext context, Screen screen)
+    {
+        Context = context;
+        Screen = screen;
+    }
+
+    /// <summary>The app on the device, with the device management flat on it: <c>Context.SetLocaleAsync(...)</c>.</summary>
+    public MobileContext Context { get; }
+
+    /// <summary>The app's one screen: the same object as <see cref="Session.Screen"/>.</summary>
+    public Screen Screen { get; }
 }
