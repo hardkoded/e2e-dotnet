@@ -9,7 +9,8 @@ internal static class FixtureApp
 {
     /// <summary>
     /// A form for the screenshot caret test: light-DOM editables, a secure field, an editable inside a closed shadow
-    /// root whose own stylesheet asks for a red caret, and an iframe holding one more input.
+    /// root whose own stylesheet asks for a red caret, one more inside an open root nested in it, an editing host
+    /// holding a nested <c>[contenteditable]</c> with its own red caret, and an iframe holding one more input.
     /// </summary>
     private const string Caret = """
         <!doctype html>
@@ -19,11 +20,14 @@ internal static class FixtureApp
         <input id="plain" value="plain" style="width:120px;height:20px">
         <textarea id="notes" style="width:120px;height:40px">notes</textarea>
         <input id="secret" type="password" value="secret" style="width:120px;height:20px">
+        <div id="editor" contenteditable="true" style="width:120px">editor</div>
+        <div id="outer" contenteditable="true" style="width:120px">outer <span id="leaf" contenteditable="true" style="caret-color:rgb(255,0,0)">leaf</span></div>
         <x-caret id="caret-host"></x-caret>
         <iframe id="framed-page" srcdoc='<input id="framed" value="framed" style="width:120px;height:20px;background:#fff">'></iframe>
         <script>
           const root = document.getElementById('caret-host').attachShadow({ mode: 'closed' });
-          root.innerHTML = '<style>input { caret-color: rgb(255, 0, 0); }</style><input id="shadowed" value="shadow">';
+          root.innerHTML = '<style>input { caret-color: rgb(255, 0, 0); }</style><input id="shadowed" value="shadow"><x-inner id="inner-host"></x-inner>';
+          root.getElementById('inner-host').attachShadow({ mode: 'open' }).innerHTML = '<input id="nested" value="nested">';
         </script>
         </body>
         </html>
