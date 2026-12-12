@@ -65,11 +65,11 @@ public sealed class SignInTests : ElectronTest
         await Screen.GetByRole("button", new() { Name = "Sign in" }).TapAsync();
         await Expect.That(Screen.GetByTestId("status")).ToContainTextAsync("Signed in as ada");
 
-        await Electron.WaitForWindowAsync(() =>
+        var settings = await ElectronContext.WaitForScreenAsync(() =>
             Screen.GetByRole("button", new() { Name = "Open settings" }).TapAsync());
-        await Expect.That(Screen.GetByRole("heading", new() { Name = "Settings" })).ToBeVisibleAsync();
+        await Expect.That(settings.GetByRole("heading", new() { Name = "Settings" })).ToBeVisibleAsync();
 
-        var userData = (string?)await Electron.EvaluateAsync("({ app }) => app.getPath('userData')");
+        var userData = (string?)await ElectronContext.EvaluateAsync("({ app }) => app.getPath('userData')");
         Assert.That(userData, Does.Contain("e2e-electron-"));
     }
 }
@@ -81,19 +81,19 @@ The `Electron` fixture controls the app itself: its launch, windows, main proces
 
 ## Launch with per-test arguments
 
-`Electron.LaunchAsync()` launches the app as `App.OpenAsync()` does, and adds arguments and environment variables for this test to the target's. `Cwd` sets the directory the process starts in. `App.OpenAsync()`, `App.RestartAsync()`, and `App.ClearStateAsync()` keep them until the test ends. Another `LaunchAsync()` replaces them.
+`ElectronContext.LaunchAsync()` launches the app as `App.OpenAsync()` does, and adds arguments and environment variables for this test to the target's. `Cwd` sets the directory the process starts in. `App.OpenAsync()`, `App.RestartAsync()`, and `App.ClearStateAsync()` keep them until the test ends. Another `LaunchAsync()` replaces them.
 
-`Electron.UserDataDir` exists before the app is launched, so a test can put data in it first:
+`ElectronContext.UserDataDir` exists before the app is launched, so a test can put data in it first:
 
 ```csharp
 [Test]
 public async Task Opens_on_saved_settings()
 {
-    File.WriteAllText(Path.Combine(Electron.UserDataDir, "settings.json"), "{\"theme\":\"dark\"}");
-    await Electron.LaunchAsync(new ElectronLaunchOptions
+    File.WriteAllText(Path.Combine(ElectronContext.UserDataDir, "settings.json"), "{\"theme\":\"dark\"}");
+    await ElectronContext.LaunchAsync(new ElectronLaunchOptions
     {
         LaunchArguments = ["--skip-onboarding"],
-        Env = new Dictionary<string, string> { ["APP_DATA_PATH"] = Electron.UserDataDir },
+        Env = new Dictionary<string, string> { ["APP_DATA_PATH"] = ElectronContext.UserDataDir },
     });
     await Expect.That(Screen.GetByRole("heading", new() { Name = "Projects" })).ToBeVisibleAsync();
 }
@@ -101,22 +101,22 @@ public async Task Opens_on_saved_settings()
 
 ## Work with several windows
 
-Windows work like [tabs in a browser test](/reference/web/). `Screen` reads one active window, starting with the first that loads. A window the app opens doesn't become active on its own: `Electron.WaitForWindowAsync()` runs the step that opens it and makes it active. When the active window closes, the window that opened it is active again, or else the one active before it.
+Windows work like [tabs in a browser test](/reference/web/): each open window is a screen of the context. `Screen` stays on the first window. A window the app opens doesn't become the active one on its own: `ElectronContext.WaitForScreenAsync()` runs the step that opens it and returns it as a screen, and `ActivateAsync()` makes a screen the active one, the one the agent acts on. When the active window closes, the window that opened it is active again, or else the one active before it.
 
 ```csharp
-var settings = await Electron.WaitForWindowAsync(() =>
+var settings = await ElectronContext.WaitForScreenAsync(() =>
     Screen.GetByRole("button", new() { Name = "Open settings" }).TapAsync());
-await Expect.That(Screen.GetByRole("heading", new() { Name = "Settings" })).ToBeVisibleAsync();
+await Expect.That(settings.GetByRole("heading", new() { Name = "Settings" })).ToBeVisibleAsync();
 
-var main = Electron.Windows()[0];
+var main = (await ElectronContext.ScreensAsync())[0];
 await main.ActivateAsync();
 await settings.CloseAsync();
 ```
 
-For a window the app opens by itself, such as the main window after a splash screen, find it with `Electron.WindowAsync()`:
+For a window the app opens by itself, such as the main window after a splash screen, wait for it by title or URL:
 
 ```csharp
-var main = await Electron.WindowAsync(new WindowMatcher { Title = "My App" });
+var main = await ElectronContext.WaitForScreenAsync(new ScreenMatcher { Title = "My App" });
 await main.ActivateAsync();
 ```
 
@@ -124,11 +124,11 @@ await main.ActivateAsync();
 
 ## Run code in the main process
 
-Use `Electron.EvaluateAsync()` for main-process APIs that aren't reachable from a window, such as stubbing a native dialog:
+Use `ElectronContext.EvaluateAsync()` for main-process APIs that aren't reachable from a window, such as stubbing a native dialog:
 
 ```csharp
 // Stub a native file dialog
-await Electron.EvaluateAsync(
+await ElectronContext.EvaluateAsync(
     "({ dialog }, filePath) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [filePath] }); }",
     "/tmp/report.csv");
 ```
@@ -137,46 +137,46 @@ The function is JavaScript sent as text, so it can't close over variables from t
 
 ## Run code in a window
 
-`window.EvaluateAsync()` runs a function in the window's page, where the app's own globals are. It follows the same rules as `Electron.EvaluateAsync()`: the function is sent as text, and the argument and the result are plain JSON.
+`Members<ElectronScreenMembers>().EvaluateAsync()` on a window's screen runs a function in the window's page, where the app's own globals are. It follows the same rules as `ElectronContext.EvaluateAsync()`: the function is sent as text, and the argument and the result are plain JSON.
 
 ```csharp
-var window = Electron.ActiveWindow();
+var window = (await ElectronContext.ScreensAsync())[0].Members<ElectronScreenMembers>();
 var theme = (string?)await window.EvaluateAsync("(key) => localStorage.getItem(key)", "theme");
 await window.ReloadAsync();
 ```
 
 ## Wait and assert on the window
 
-`Electron.Expect` asserts on the active window and retries until the assertion timeout, as `Expect.That(Browser)` does on the web:
+`ElectronContext.Expect` asserts on the active window and retries until the assertion timeout, as `Expect.That(Browser)` does on the web:
 
 ```csharp
-await Electron.Expect.ToHaveUrlAsync(new Regex("/settings$"));
-await Electron.Expect.ToHaveTitleAsync("Settings");
-await Electron.Expect.ToHaveClassAsync(Screen.GetByRole("row", new() { Name = "Draft" }), new Regex("selected"));
-await Electron.Expect.Not.ToHaveTitleAsync("Sign in");
+await ElectronContext.Expect.ToHaveUrlAsync(new Regex("/settings$"));
+await ElectronContext.Expect.ToHaveTitleAsync("Settings");
+await ElectronContext.Expect.ToHaveClassAsync(Screen.GetByRole("row", new() { Name = "Draft" }), new Regex("selected"));
+await ElectronContext.Expect.Not.ToHaveTitleAsync("Sign in");
 ```
 
 - `ToHaveUrlAsync` and `WaitForUrlAsync` take an absolute URL or a `Regex`. An Electron app has no base URL, so a string with no scheme, such as `settings.html` or `**/settings`, is `INVALID_ARGUMENT`. A string is never a glob: use a `Regex` for a pattern.
 - `ToHaveClassAsync` takes the locator first. A string is the whole class list. An element with no `class` attribute matches no string, `""` included.
 - Every matcher takes an options record with a `Timeout` (a `TimeSpan`): `ElectronExpectOptions`, or `ElectronUrlExpectOptions` for `ToHaveUrlAsync`, which also has `IgnoreCase`.
 
-`Electron.WaitForUrlAsync()` runs the same wait as a step of its own:
+`ElectronContext.WaitForUrlAsync()` runs the same wait as a step of its own:
 
 ```csharp
-await Electron.WaitForUrlAsync(new Regex(@"/workspace/[^/]+/debug$"));
+await ElectronContext.WaitForUrlAsync(new Regex(@"/workspace/[^/]+/debug$"));
 ```
 
 For any other condition of the page, such as a computed style, poll [`window.EvaluateAsync()`](#run-code-in-a-window) with `Expect.PollAsync`.
 
 ## Keyboard and mouse
 
-`Electron.Keyboard` and `Electron.Mouse` send input to the active window, wherever its focus and pointer are. Prefer a locator's `PressAsync()` and `FillAsync()` when there is an element to name.
+`ElectronContext.Keyboard` and `ElectronContext.Mouse` send input to the active window, wherever its focus and pointer are. Prefer a locator's `PressAsync()` and `FillAsync()` when there is an element to name.
 
 ```csharp
-await Electron.Keyboard.PressAsync("Escape");
-await Electron.Keyboard.PressAsync("ControlOrMeta+P");
-await Electron.Keyboard.TypeAsync("hello", TimeSpan.FromMilliseconds(20));
-await Electron.Mouse.MoveAsync(0, 0);
+await ElectronContext.Keyboard.PressAsync("Escape");
+await ElectronContext.Keyboard.PressAsync("ControlOrMeta+P");
+await ElectronContext.Keyboard.TypeAsync("hello", TimeSpan.FromMilliseconds(20));
+await ElectronContext.Mouse.MoveAsync(0, 0);
 ```
 
 - `Keyboard` has `PressAsync`, `DownAsync`, `UpAsync`, `TypeAsync`, and `InsertTextAsync`. `Mouse` has `MoveAsync`, `DownAsync`, `UpAsync`, and `WheelAsync`. See [`Keyboard`](/reference/electron/#keyboard) and [`Mouse`](/reference/electron/#mouse).
@@ -185,13 +185,13 @@ await Electron.Mouse.MoveAsync(0, 0);
 
 ## Use the menu bar
 
-On macOS, `Electron.Menu` reads and clicks the app's menu bar with the menus closed, so nothing opens on screen and the app can stay in the background.
+On macOS, `ElectronContext.Menu` reads and clicks the app's menu bar with the menus closed, so nothing opens on screen and the app can stay in the background.
 
 ```csharp
-await Electron.Menu.ClickAsync(["File", "Save"]);
-await Electron.Menu.ClickAsync(["View", new Regex("^Zoom In")]);
+await ElectronContext.Menu.ClickAsync(["File", "Save"]);
+await ElectronContext.Menu.ClickAsync(["View", new Regex("^Zoom In")]);
 
-var items = await Electron.Menu.ItemsAsync();
+var items = await ElectronContext.Menu.ItemsAsync();
 var save = items.First(item => item.Label == "File").Submenu!.First(item => item.Label == "Save");
 Assert.Equal("Meta+S", save.Shortcut);
 Assert.True(save.Enabled);
@@ -200,7 +200,7 @@ Assert.True(save.Enabled);
 To test the accelerator itself, press it with `native: true`. The key goes through macOS to the active window, the way a real keyboard sends it, so the menu and `before-input-event` receive it:
 
 ```csharp
-await Electron.Keyboard.PressAsync("ControlOrMeta+S", native: true);
+await ElectronContext.Keyboard.PressAsync("ControlOrMeta+S", native: true);
 ```
 
 <Aside type="note">
@@ -210,18 +210,18 @@ Both need Accessibility permission for the app that starts e2e, such as your ter
 - `ClickAsync` waits for the item to be there and enabled. A string matches a label exactly, and a `Regex` is tested against it.
 - A native press needs the window on screen, so it doesn't work while your app hides its windows. With the app in the background, only the menu gets the key.
 - Electron updates a checkbox item's `Checked` up to a second after a click: check it with `Expect.Poll`.
-- On Windows and Linux, trigger a menu item with [`Electron.EvaluateAsync()`](#run-code-in-the-main-process): `Menu.getApplicationMenu()?.getMenuItemById('save')?.click()`, with the `id` your app gave the item in its menu template.
+- On Windows and Linux, trigger a menu item with [`ElectronContext.EvaluateAsync()`](#run-code-in-the-main-process): `Menu.getApplicationMenu()?.getMenuItemById('save')?.click()`, with the `id` your app gave the item in its menu template.
 
 ## Handle alert and confirm dialogs
 
-`Electron.OnDialogAsync()` answers the dialogs the app opens from then on, the same way `Browser.OnDialogAsync()` does on the web. Pass `DialogHandler.Accept`, `DialogHandler.Dismiss`, or a function, and call what it returns to stop:
+`ElectronContext.OnDialogAsync()` answers the dialogs the app opens from then on, the same way `WebContext.OnDialogAsync()` does on the web. Pass `DialogHandler.Accept`, `DialogHandler.Dismiss`, or a function, and call what it returns to stop:
 
 ```csharp
-var off = await Electron.OnDialogAsync(DialogHandler.Accept);
+var off = await ElectronContext.OnDialogAsync(DialogHandler.Accept);
 await Screen.GetByRole("button", new() { Name = "Delete" }).TapAsync();
 await off();
 
-await Electron.OnDialogAsync(async dialog =>
+await ElectronContext.OnDialogAsync(async dialog =>
 {
     Assert.That(dialog.Message, Is.EqualTo("Discard changes?"));
     await dialog.DismissAsync();
@@ -245,10 +245,10 @@ await Screen.GetByTestId("folder").SetInputFilesAsync("fixtures/photos");
 
 ## Downloads
 
-`Electron.WaitForDownloadAsync()` runs the step that starts a download and waits for the file. It is copied into the test's artifacts:
+`ElectronContext.WaitForDownloadAsync()` runs the step that starts a download and waits for the file. It is copied into the test's artifacts:
 
 ```csharp
-var file = await Electron.WaitForDownloadAsync(() =>
+var file = await ElectronContext.WaitForDownloadAsync(() =>
     Screen.GetByRole("link", new() { Name = "Export" }).TapAsync());
 Assert.That(file.SuggestedFilename, Is.EqualTo("report.csv"));
 // file.AbsolutePath is the saved file
@@ -271,7 +271,7 @@ protected override ElectronOptions CreateElectronOptions() =>
     new() { ExecutablePath = "dist/mac/MyApp.app/Contents/MacOS/MyApp" };
 ```
 
-- If the build disables the `EnableNodeCliInspectArguments` fuse, `Screen`, `Expect`, and the agent still work, but `Electron.EvaluateAsync()` and `Electron.WaitForDownloadAsync()` fail and `Electron.WindowAsync()` by title matches document titles only. On Linux, a screenshot of a window the app hid with `hide()` also times out, and a recording of one has no frames.
+- If the build disables the `EnableNodeCliInspectArguments` fuse, `Screen`, `Expect`, and the agent still work, but `ElectronContext.EvaluateAsync()` and `ElectronContext.WaitForDownloadAsync()` fail and a screen matched by title matches document titles only. On Linux, a screenshot of a window the app hid with `hide()` also times out, and a recording of one has no frames.
 - On macOS, an unsigned build that reads the keychain (`safeStorage`) can hang on a system prompt. Add `--use-mock-keychain` to `app.launchArguments`.
 
 ## Run in CI on Linux
@@ -294,15 +294,15 @@ The engine adds `--no-sandbox` on Linux automatically.
 | Clipboard | The app uses your OS clipboard, so a test's copy overwrites yours. Run one worker for clipboard tests |
 | Theme and locale | `prefers-color-scheme` follows `nativeTheme` and the OS. Chromium UI strings follow the OS locale; add `--lang=en-US` to `app.launchArguments` to pin English |
 | Long press | Holds for 800 ms by default, compared to 500 ms on the web |
-| CSS selectors | `Electron.Locator()` searches the window document and its shadow roots one root at a time, and never enters frames. A closed root is searched when a script attaches it; a declarative one (`shadowrootmode="closed"`) is not, and one attached while the app starts can be missed |
+| CSS selectors | `Locator()` on a screen's `ElectronScreenMembers` searches the window document and its shadow roots one root at a time, and never enters frames. A closed root is searched when a script attaches it; a declarative one (`shadowrootmode="closed"`) is not, and one attached while the app starts can be missed |
 | Large windows | A locator fails in a window with more than 50,000 elements |
-| Crashed renderers | A crashed window fails reads until you reload it with `Electron.EvaluateAsync()` or restart the app |
+| Crashed renderers | A crashed window fails reads until you reload it with `ElectronContext.EvaluateAsync()` or restart the app |
 
 [Behavior on Electron](/reference/electron/#behavior-on-electron) has the full list.
 
 ## Security
 
-The app runs in an isolated environment, password fields are never read and are painted black in screenshots, and a window that leaves your app's directory for another local file is not observed or captured. During each test the main process listens on an unauthenticated loopback port for `Electron.EvaluateAsync()`. See [Security](/reference/electron/#security) for the details.
+The app runs in an isolated environment, password fields are never read and are painted black in screenshots, and a window that leaves your app's directory for another local file is not observed or captured. During each test the main process listens on an unauthenticated loopback port for `ElectronContext.EvaluateAsync()`. See [Security](/reference/electron/#security) for the details.
 
 ## Limits
 
@@ -315,8 +315,8 @@ The app runs in an isolated environment, password fields are never read and are 
 
 ### Not supported yet
 
-- Content inside an `iframe` or `webview` (a `webview` guest is listed as a window, so `Electron.WindowAsync()` reaches it)
-- Routes and cookies (use `session.defaultSession` in `Electron.EvaluateAsync()` instead)
+- Content inside an `iframe` or `webview` (a `webview` guest is listed as a window, so `ScreensAsync()` lists it and `WaitForScreenAsync()` reaches it)
+- Routes and cookies (use `session.defaultSession` in `ElectronContext.EvaluateAsync()` instead)
 - Session save and restore
 - Reading the app's console from a test
 

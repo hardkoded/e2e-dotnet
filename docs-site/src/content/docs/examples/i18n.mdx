@@ -47,7 +47,7 @@ public async Task The_page_is_in_the_browsers_language()
 {
     await App.OpenAsync("/");
 
-    Assert.That(await Browser.EvaluateAsync<string>("() => document.documentElement.lang"), Is.EqualTo(code));
+    Assert.That(await WebContext.EvaluateAsync<string>("() => document.documentElement.lang"), Is.EqualTo(code));
     await Expect.That(Screen.GetByTestId($"language-{code}")).ToHaveAttributeAsync("aria-current", "true");
 }
 
@@ -59,7 +59,7 @@ public async Task Sending_an_empty_form_marks_every_required_field()
 
     await Screen.GetByTestId("send").ClickAsync();
 
-    await Expect.Poll(() => Browser.EvaluateAsync<int>("() => document.querySelectorAll('[aria-invalid=\"true\"]').length"))
+    await Expect.Poll(() => WebContext.EvaluateAsync<int>("() => document.querySelectorAll('[aria-invalid=\"true\"]').length"))
         .ToBeAsync(3);
 }
 ```
@@ -122,4 +122,4 @@ dotnet test --filter "TestCategory!=RealModel"  # no model needed
 
 ## Not covered here
 
-The upstream repository also stores a screenshot per language and measures text that is wider than its box. Both are possible with `ToHaveScreenshotAsync` and `Browser.EvaluateAsync`, and are left out to keep this guide short.
+The upstream repository also stores a screenshot per language and measures text that is wider than its box. Both are possible with `ToHaveScreenshotAsync` and `WebContext.EvaluateAsync`, and are left out to keep this guide short.

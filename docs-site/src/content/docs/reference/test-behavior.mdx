@@ -7,7 +7,7 @@ Details moved out of the agent skill. [Assertions](/features/assertions/) and [D
 
 ## Downloads
 
-Text downloads are redacted only when they are UTF-8 without NUL bytes; other files stay as served and `incomplete`; only a scan with an app secret labels a download `complete`, and a provider-key-only scan covers files up to 16 MiB and stays `incomplete`. `Browser.WaitForDownloadAsync` returns one file; `Browser.WaitForDownloadsAsync(trigger, count)` calls the trigger once and returns `count` files in start order, each its own artifact.
+Text downloads are redacted only when they are UTF-8 without NUL bytes; other files stay as served and `incomplete`; only a scan with an app secret labels a download `complete`, and a provider-key-only scan covers files up to 16 MiB and stays `incomplete`. `WebContext.WaitForDownloadAsync` returns one file; `WebContext.WaitForDownloadsAsync(trigger, count)` calls the trigger once and returns `count` files in start order, each its own artifact.
 
 ## Locators, waits, and callbacks
 
@@ -35,7 +35,7 @@ Text downloads are redacted only when they are UTF-8 without NUL bytes; other fi
   the current value; `CountAsync` and `IsVisibleAsync` answer from the current
   screen. Nothing waits for a value to change, so use a matcher when a value
   has to settle.
-- A callback the test hands the app that no step awaits, a `Browser.RouteAsync`
+- A callback the test hands the app that no step awaits, a `WebContext.RouteAsync`
   handler or an `OnDialogAsync` handler, fails the next step with its error.
   When no step follows, the test fails with it at its end, within the cleanup
   timeout (`E2ESession.SettleAttemptAsync`, run by the `E2ETest` base classes
@@ -76,7 +76,7 @@ Text downloads are redacted only when they are UTF-8 without NUL bytes; other fi
 
 ## Engine failures and timeouts
 
-- A `Browser` call, an `App` call, and a device fixture call report an engine failure the same way, and a timeout names the call:
+- A `WebContext` call, an `App` call, and a `MobileContext` call report an engine failure the same way, and a timeout names the call:
   `operation timed out in browser.goto <url>`, `... in browser.waitForResponse "foo.css"`, or `... in app.open /orders`. A browser call on
   an engine that has no browser, including `OnDialogAsync` and the download waits, is a `ConfigurationException`.
 - A locator reports an engine failure in the test's own codes, with the engine's
@@ -117,7 +117,7 @@ Text downloads are redacted only when they are UTF-8 without NUL bytes; other fi
 
 ## URL patterns, screenshots, and recordings
 
-- URL patterns (`Browser.WaitForURLAsync`, `RouteAsync`, `UnrouteAsync`, `WaitForResponseAsync`, `WaitForRequestAsync`) use
+- URL patterns (`WebContext.WaitForURLAsync`, `RouteAsync`, `UnrouteAsync`, `WaitForResponseAsync`, `WaitForRequestAsync`) use
   Playwright's URL glob grammar: `*` within one path segment, `**` across `/`, `{a,b}` for either, `\` to escape. `?` is a literal,
   so a query string reads as written, and a string with no wildcard matches that URL exactly. A relative glob resolves against
   `app.url`, and a glob matches a character the browser percent-encodes (non-ASCII text, a space, `"`, `<`, `>`, `` ` ``, `^`, `'`,
@@ -129,7 +129,7 @@ Text downloads are redacted only when they are UTF-8 without NUL bytes; other fi
   (`Expect.That(Browser).ToHaveURLAsync`), or `Agent.AssertAsync`. A passing
   one confirms every `ActAsync` before it, so they can be recorded and
   replayed without model calls, and so do `locator.WaitForAsync`,
-  `Browser.WaitForURLAsync`, and `Agent.WaitForAsync`. Reads,
+  `WebContext.WaitForURLAsync`, and `Agent.WaitForAsync`. Reads,
   `Expect.Poll`, and plain-value checks confirm nothing (topic `agent`,
   "The replay cache").
 - `App.ScreenshotAsync(label)` keeps a redacted evidence screenshot under the
@@ -338,8 +338,8 @@ credential as text only; a plain string password is not redacted.
   `[SetUp]`, which runs after the base class's own, so `Browser` is ready;
   xUnit v3 `InitializeAsync`, which calls `await base.InitializeAsync()` first):
   request the app's sign-in API with an `HttpClient`, then pass its cookies to
-  `Browser.SetCookiesAsync`. To call the API as a user the test signed in
-  through the UI, send `Browser.CookiesAsync(url)` in the `Cookie` header: it
+  `WebContext.SetCookiesAsync`. To call the API as a user the test signed in
+  through the UI, send `WebContext.CookiesAsync(url)` in the `Cookie` header: it
   returns only the cookies the browser would send to that URL. Click through
   the form only in the test that covers it ("Sign-in").
 - Open the screen by its path, `App.OpenAsync("/projects/42/settings")`, not
@@ -368,7 +368,7 @@ public async Task CreateProject()
     var jar = new CookieContainer();
     _api = new HttpClient(new HttpClientHandler { CookieContainer = jar }) { BaseAddress = new Uri(App.BaseUrl!) };
     (await _api.PostAsJsonAsync("/api/sign-in", new { email, password })).EnsureSuccessStatusCode();
-    await Browser.SetCookiesAsync(jar.GetAllCookies().Select(c => new BrowserCookie { Name = c.Name, Value = c.Value, Url = App.BaseUrl }).ToList());
+    await WebContext.SetCookiesAsync(jar.GetAllCookies().Select(c => new BrowserCookie { Name = c.Name, Value = c.Value, Url = App.BaseUrl }).ToList());
     var created = await _api.PostAsJsonAsync("/api/projects", new { name = $"Project {Guid.NewGuid()}" });
     created.EnsureSuccessStatusCode(); // a failed seed fails here
     _projectId = (await created.Content.ReadFromJsonAsync<Project>())!.Id;
@@ -409,7 +409,7 @@ public async Task Renames_a_project()
 On a device there are no cookies and `App.OpenAsync()` takes no path, unless the
 target declares `app.linkBase` (`"linkBase": "myapp://"` makes
 `App.OpenAsync("/projects/42")` open `myapp://projects/42`; the agent's `navigate` tool takes the same links):
-`Device.OpenLinkAsync("myapp://projects/42")` opens a route, or a sign-in
+`MobileContext.OpenLinkAsync("myapp://projects/42")` opens a route, or a sign-in
 link, in the app.
 
 Grow a test that spans several screens one screen at a time when you have
@@ -495,7 +495,7 @@ params. A setup's run-unique value in a goal's `Params` goes in as
   For every test, set `InitScripts` on the engine.
 
 ```csharp
-await Browser.AddInitScriptAsync(WebInitScript.FromFunction("(value) => { Math.random = () => value; }"), 0.5);
+await WebContext.AddInitScriptAsync(WebInitScript.FromFunction("(value) => { Math.random = () => value; }"), 0.5);
 await App.OpenAsync("/raffle");
 ```
 
@@ -510,7 +510,7 @@ the rest of the test, and the newest one answers. The call returns a function
 that removes it:
 
 ```csharp
-var off = await Browser.OnDialogAsync(DialogHandler.Accept);
+var off = await WebContext.OnDialogAsync(DialogHandler.Accept);
 await Screen.GetByRole("button", "Delete").TapAsync();
 await off();
 ```
@@ -522,7 +522,7 @@ or that throws, fails the next step (`INVALID_STATE`).
 ### Download a file
 
 ```csharp
-var file = await Browser.WaitForDownloadAsync(() =>
+var file = await WebContext.WaitForDownloadAsync(() =>
     Screen.GetByRole("link", "Export CSV").TapAsync());
 var csv = await File.ReadAllTextAsync(file.AbsolutePath);
 ```

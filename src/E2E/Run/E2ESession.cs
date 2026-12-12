@@ -75,7 +75,6 @@ public sealed class E2ESession : IAsyncDisposable
         AttemptBudget budget,
         App app,
         Browser browser,
-        bool hasBrowser,
         Agent agent,
         Screen screen,
         TestContext context,
@@ -91,7 +90,6 @@ public sealed class E2ESession : IAsyncDisposable
         _budget = budget;
         App = app;
         BrowserCore = browser;
-        HasBrowser = hasBrowser;
         Agent = agent;
         Screen = screen;
         Context = context;
@@ -99,20 +97,8 @@ public sealed class E2ESession : IAsyncDisposable
 
     public App App { get; }
 
-    /// <summary>
-    /// The deprecated <c>browser</c> fixture: the members <see cref="Context"/> has flat on it, plus <c>Tabs</c>, <c>NewTabAsync</c> and <c>WaitForPopupAsync</c>. Typed on a
-    /// web target's engine and <see langword="null"/> on the others, such as a device.
-    /// </summary>
-    [Obsolete(
-        "Use Context, which has the same members flat on it. Tabs, NewTabAsync and WaitForPopupAsync stay on this alias only."
-    )]
-    public Browser? Browser => HasBrowser ? BrowserCore : null;
-
     /// <summary>The browser object every target has internally, whether or not the engine exposes the <c>browser</c> alias.</summary>
     internal Browser BrowserCore { get; }
-
-    /// <summary>Whether the target's engine serves the <c>browser</c> alias.</summary>
-    internal bool HasBrowser { get; }
 
     public Agent Agent { get; }
 
@@ -914,9 +900,6 @@ public sealed class E2ESession : IAsyncDisposable
             var context = new TestContext
             {
                 App = app,
-#pragma warning disable CS0618 // The context keeps the deprecated alias for the tests that still read it.
-                Browser = browserSurface is not null ? browser : null,
-#pragma warning restore CS0618
                 Platform = options.EnginePlatform,
                 Agent = agent,
                 Screen = screen,
@@ -1032,7 +1015,6 @@ public sealed class E2ESession : IAsyncDisposable
                     budget,
                     app,
                     browser,
-                    browserSurface is not null,
                     agent,
                     screen,
                     context,

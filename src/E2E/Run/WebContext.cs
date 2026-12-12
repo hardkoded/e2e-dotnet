@@ -17,7 +17,7 @@ public sealed record WebMetadata(BrowserName Browser, string Version);
 /// <summary>
 /// The context of a web target: one browser context, its tabs as screens, and what the browser does, flat on it: <see cref="GotoAsync"/>,
 /// <see cref="CookiesAsync(CancellationToken)"/>, <c>Expect.That(context).ToHaveURLAsync(...)</c>. <see cref="Metadata"/> names the browser and its
-/// version. Upstream's <c>WebContext</c> (<c>web/fixtures.ts</c>). The deprecated <see cref="Browser"/> alias is the same object as the members here.
+/// version. Upstream's <c>WebContext</c> (<c>web/fixtures.ts</c>).
 /// </summary>
 public sealed class WebContext : WindowContext
 {
@@ -39,8 +39,7 @@ public sealed class WebContext : WindowContext
     /// <summary>The browser and its version. Reads the running browser, and fails with <c>INVALID_STATE</c> once the attempt has ended.</summary>
     public override WebMetadata Metadata => new(_browser.Name, _browser.Version);
 
-    /// <summary>The deprecated alias of this context's members: the same calls, kept for tests written before the members moved onto the context.</summary>
-    public Browser Browser => _browser;
+    internal Browser Browser => _browser;
 
     /// <summary>Viewport-level keyboard, for whatever has focus.</summary>
     public BrowserKeyboard Keyboard => _browser.Keyboard;

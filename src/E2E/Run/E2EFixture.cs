@@ -39,20 +39,14 @@ public abstract class E2EFixture
         Session.Context.Context as WebContext
         ?? throw new InvalidOperationException("The target is not a web target, so it has no web context.");
 
-    /// <summary>
-    /// The deprecated <c>browser</c> fixture, <see langword="null"/> on a target that is not a web one. Use <see cref="Context"/>, which has the same
-    /// members flat on it; <c>Tabs</c>, <c>NewTabAsync</c> and <c>WaitForPopupAsync</c> stay on this alias only.
-    /// </summary>
-    [Obsolete(
-        "Use Context, which has the same members flat on it. Tabs, NewTabAsync and WaitForPopupAsync stay on this alias only."
-    )]
-    protected Browser? Browser => Session.HasBrowser ? Session.BrowserCore : null;
-
     protected Agent Agent => Session.Agent;
 
     protected Screen Screen => Session.Screen;
 
     protected TestContext Context => Session.Context;
+
+    /// <summary>The browser object of the session, for the tests of the engine contract that run on an engine without a web context. .NET-only.</summary>
+    internal Browser BrowserCore => Session.BrowserCore;
 
     /// <summary>Whether the test is a member of a serial group, which shares one session (.NET-only: the session tells each member's start).</summary>
     internal virtual bool InSerialGroup => false;

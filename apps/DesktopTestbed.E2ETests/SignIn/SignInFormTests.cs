@@ -5,8 +5,6 @@
 using DesktopTestbed.E2ETests.Fixtures;
 using SkiaSharp;
 
-#pragma warning disable CS0618 // The window members stay on the deprecated alias only (tester-army/e2e#2830).
-
 namespace DesktopTestbed.E2ETests.SignIn;
 
 /// <summary>Upstream's <c>describe('sign-in form')</c> of <c>tests/sign-in.e2e.ts</c>.</summary>
@@ -141,7 +139,7 @@ public sealed class SignInFormTests : TestbedTest
         await Expect.That(Screen.GetByTestId("username")).ToHaveValueAsync("");
         await Expect.That(Screen.GetByRole("checkbox", "Remember me")).Not.ToBeCheckedAsync();
         await Expect.That(Screen.GetByRole("combobox", "Plan")).ToHaveValueAsync("Pro");
-        var windows = await Desktop.WindowsAsync();
+        var windows = await DesktopContext.ScreensAsync();
         var titles = new List<string>();
         foreach (var window in windows)
         {
@@ -195,5 +193,3 @@ public sealed class SignInFormTests : TestbedTest
         return total == 0 ? 0 : (double)black / total;
     }
 }
-
-#pragma warning restore CS0618

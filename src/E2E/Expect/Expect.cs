@@ -146,7 +146,7 @@ public static class Expect
     }
 
     /// <summary>Waits for the browser's URL or title with <see cref="BrowserExpect"/>. A passing matcher verifies the previous act.</summary>
-    public static BrowserExpect That(Browser browser)
+    internal static BrowserExpect That(Browser browser)
     {
         ArgumentNullException.ThrowIfNull(browser);
         return new BrowserExpect(browser, negated: false);
@@ -193,7 +193,7 @@ public static class Expect
     }
 
     /// <summary>The browser matchers, but a failure is kept as <see cref="Soft(Locator, string?)"/> keeps one.</summary>
-    public static SoftBrowserExpect Soft(Browser browser)
+    internal static SoftBrowserExpect Soft(Browser browser)
     {
         ArgumentNullException.ThrowIfNull(browser);
         return new SoftBrowserExpect(new BrowserExpect(browser, negated: false), browser.SoftFailures);

@@ -7,8 +7,6 @@ using NUnit.Framework.Api;
 using NUnit.Framework.Interfaces;
 using NUnit.Framework.Internal;
 
-#pragma warning disable CS0618 // These fixtures run on an engine behind a wrapper, which has a browser but no web context.
-
 namespace E2E.NUnit.Tests.EngineContract;
 
 /// <summary>Runs the named tests of an explicit fixture in a runner of their own and returns their results by test name.</summary>
@@ -65,12 +63,12 @@ public abstract class SessionFixtureBase : E2ETest
     protected async Task SignInAsync(string value)
     {
         await App.OpenAsync("/browser");
-        await Browser!.SetCookiesAsync([
+        await BrowserCore.SetCookiesAsync([
             new BrowserCookie
             {
                 Name = "account",
                 Value = value,
-                Url = await Browser!.UrlAsync(),
+                Url = await BrowserCore.UrlAsync(),
             },
         ]);
     }
@@ -78,7 +76,7 @@ public abstract class SessionFixtureBase : E2ETest
     protected async Task<string?> SignedInAsync()
     {
         await App.OpenAsync("/browser");
-        return (await Browser!.CookiesAsync()).FirstOrDefault(cookie => cookie.Name == "account")?.Value;
+        return (await BrowserCore.CookiesAsync()).FirstOrDefault(cookie => cookie.Name == "account")?.Value;
     }
 }
 
@@ -198,5 +196,3 @@ public sealed class InitFactsFixture : SessionFixtureBase
     [Test]
     public async Task Taps_a_node() => await App.OpenAsync("/browser");
 }
-
-#pragma warning restore CS0618

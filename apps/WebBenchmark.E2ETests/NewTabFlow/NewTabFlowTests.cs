@@ -5,8 +5,6 @@
 using System.Text.RegularExpressions;
 using WebBenchmark.E2ETests.Fixtures;
 
-#pragma warning disable CS0618 // Tabs stays on the deprecated alias only (tester-army/e2e#2830).
-
 namespace WebBenchmark.E2ETests.NewTabFlow;
 
 /// <summary>Ported from <c>describe('new tab flow')</c> in upstream's <c>apps/web-benchmark/tests/new-tab-flow.e2e.ts</c>.</summary>
@@ -35,13 +33,11 @@ public sealed class NewTabFlowTests : BenchmarkTest
         await Screen.GetByTestId("code-input").FillAsync("TAB-00000");
         await Screen.GetByTestId("verify-button").TapAsync();
         await Expect.That(Screen.GetByTestId("error-message")).ToHaveTextAsync("Wrong verification code");
-        await Expect.Poll(() => Browser!.Tabs().Count).ToBeAsync(2);
-        var tabs = Browser!.Tabs();
+        await Expect.Poll(async () => (await WebContext.ScreensAsync()).Count).ToBeAsync(2);
+        var tabs = await WebContext.ScreensAsync();
         var (original, verification) = (tabs[0], tabs[1]);
-        Assert.That(original.IsActive, Is.True);
+        Assert.That(await original.IsActiveAsync(), Is.True);
         await verification.ActivateAsync();
         await Expect.That(WebContext).ToHaveTitleAsync("Verification");
     }
 }
-
-#pragma warning restore CS0618

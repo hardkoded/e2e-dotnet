@@ -33,13 +33,13 @@ Set up a target with the [mobile guide](/get-started/mobile/) and a model with t
 
 | Detox (`.detoxrc.js`) | e2e |
 | --- | --- |
-| `apps.<name>.binaryPath` | `app.appPath` on the target. `MobileAppTest` installs the build once per run with `Device.InstallAppAsync()` |
+| `apps.<name>.binaryPath` | `app.appPath` on the target. `MobileAppTest` installs the build once per run with `MobileContext.InstallAppAsync()` |
 | `apps.<name>.bundleId` | `app.bundleId` on the target, the app `App.OpenAsync()` launches |
 | `devices.<name>.device.type` | `MobileOptions.Device`, or `E2E_MOBILE_DEVICE`, a UDID or a name |
 | `configurations` | `targets`; the port runs one target, so pick the platform with `E2E_MOBILE_PLATFORM` |
 | Jest config, `maxWorkers` | the framework's parallelism; the engine drives every booted device that no other session holds |
 | `detox build` | Your normal build |
-| `device.launchApp({ permissions })` | `app.permissions` on the target, set before every fresh launch, or `Device.OpenAppAsync(app, new OpenAppOptions { Relaunch = true, Permissions = ... })` for one; `PermissionState.Grant`, `Deny`, `Reset` for `YES`, `NO`, `unset` |
+| `device.launchApp({ permissions })` | `app.permissions` on the target, set before every fresh launch, or `MobileContext.OpenAppAsync(app, new OpenAppOptions { Relaunch = true, Permissions = ... })` for one; `PermissionState.Grant`, `Deny`, `Reset` for `YES`, `NO`, `unset` |
 | `device.launchApp({ launchArgs })` | `app.launchArguments` on the target, or `OpenAppOptions.LaunchArguments` for one launch; a list of strings the platform launch command takes, or `LaunchArgumentValues` for an object of argument name to value |
 
 ```json title="e2e.config.json"
@@ -105,7 +105,7 @@ Calls the port lacks are under [What e2e doesn't have yet](#what-e2e-doesnt-have
 | `by.id('x')` | `Screen.GetByTestId("x")` |
 | `by.text('t')` | `Screen.GetByText("t")`; both match the exact text |
 | `by.label('l')` | `Screen.GetByLabel("l")` |
-| `by.type('RCTImageView')` | `Device.Locator("role=image")`, agent-device's selector syntax |
+| `by.type('RCTImageView')` | `MobileContext.Locator("role=image")`, agent-device's selector syntax |
 | `by.id('x').withAncestor(by.id('row'))` | `Screen.GetByTestId("row").GetByTestId("x")` |
 | `.atIndex(n)` | `.Nth(n)` |
 | `.tap()`, `.multiTap(2)`, `.longPress()` | `.TapAsync()`, `.DoubleTapAsync()`, `.LongPressAsync()` |
@@ -127,16 +127,16 @@ Calls the port lacks are under [What e2e doesn't have yet](#what-e2e-doesnt-have
 | `expect(el).toHaveLabel(l)` | `.ToHaveAccessibleNameAsync(l)` |
 | `device.launchApp({ newInstance: true })` | `App.RestartAsync()` |
 | `device.launchApp({ delete: true })` | `App.ClearStateAsync()` |
-| `device.launchApp({ newInstance: false })` | `Device.OpenAppAsync(id)` without `Relaunch` |
-| `device.launchApp({ url })`, `device.openURL({ url })` | `Device.OpenLinkAsync(url)` |
-| `device.uninstallApp()` | `Device.UninstallAppAsync(id)`; without an id, the pinned app |
-| `device.terminateApp()` | `Device.CloseAppAsync()` |
-| `device.sendToHome()`, `device.pressBack()` | `Device.HomeAsync()`, `Device.BackAsync()` |
-| `device.setLocation(lat, lon)` | `Device.SetLocationAsync(new Coordinates(latitude, longitude))` |
-| `device.setOrientation('landscape')` | `Device.SetOrientationAsync(DeviceOrientation.LandscapeLeft)` |
-| `device.shake()` | `Device.ShakeAsync()`, on a local simulator or emulator |
-| `device.setBiometricEnrollment(true)` | `Device.EnrollBiometricsAsync(BiometricSensor.FaceId, true)` |
-| `device.matchFace()`, `device.unmatchFace()` | `Device.SetBiometricsAsync(BiometricSensor.FaceId, BiometricResult.Match)` or `NonMatch` |
+| `device.launchApp({ newInstance: false })` | `MobileContext.OpenAppAsync(id)` without `Relaunch` |
+| `device.launchApp({ url })`, `device.openURL({ url })` | `MobileContext.OpenLinkAsync(url)` |
+| `device.uninstallApp()` | `MobileContext.UninstallAppAsync(id)`; without an id, the pinned app |
+| `device.terminateApp()` | `MobileContext.CloseAppAsync()` |
+| `device.sendToHome()`, `device.pressBack()` | `MobileContext.HomeAsync()`, `MobileContext.BackAsync()` |
+| `device.setLocation(lat, lon)` | `MobileContext.SetLocationAsync(new Coordinates(latitude, longitude))` |
+| `device.setOrientation('landscape')` | `MobileContext.SetOrientationAsync(DeviceOrientation.LandscapeLeft)` |
+| `device.shake()` | `MobileContext.ShakeAsync()`, on a local simulator or emulator |
+| `device.setBiometricEnrollment(true)` | `MobileContext.EnrollBiometricsAsync(BiometricSensor.FaceId, true)` |
+| `device.matchFace()`, `device.unmatchFace()` | `MobileContext.SetBiometricsAsync(BiometricSensor.FaceId, BiometricResult.Match)` or `NonMatch` |
 | `device.takeScreenshot()` | `App.ScreenshotAsync("label")`, secure fields masked |
 | `device.takeScreenshot()` compared with an image snapshot library | `Expect.That(Screen).ToHaveScreenshotAsync("name.png")`. The port documents it for the web engine only and has no device run of it, so keep the Detox comparison until you have checked it on your device |
 | `:ios:` / `:android:` in a test name | `Assume.That` on the platform, such as `E2E_MOBILE_PLATFORM`, or a separate run per platform |
@@ -151,14 +151,14 @@ Planned is on the roadmap, and Not yet has no date. Not planned is left out on p
 | Detox | Use today |
 | --- | --- |
 | `beforeAll` that launches the app | `App.OpenAsync()` in `[SetUp]`; `MobileAppTest` already launches the app fresh before each test |
-| `by.id('x').and(by.text('y'))` | `.Filter(...)`, or `Device.Locator("id=x label=\"y\"")` |
-| `system.element(by.system.label('Allow'))` | `Device.AlertAsync(AlertAction.Accept)` or `Dismiss`, or `app.permissions` so no prompt shows |
+| `by.id('x').and(by.text('y'))` | `.Filter(...)`, or `MobileContext.Locator("id=x label=\"y\"")` |
+| `system.element(by.system.label('Allow'))` | `MobileContext.AlertAsync(AlertAction.Accept)` or `Dismiss`, or `app.permissions` so no prompt shows |
 | `.longPressAndDrag()`, `.swipe()` offset | `.DragToAsync(target)`, `Screen.SwipeAsync(new SwipePathOptions { From = ..., To = ... })` |
 | `.setDatePickerDate()`, `.setColumnToValue()`, `.adjustSliderToPosition()` | An `Agent.ActAsync` goal, or a drag with `Screen.SwipeAsync(new SwipePathOptions { From = ..., To = ... })` on a slider, the points taken from `.BoundingBoxAsync()` |
 | `.getAttributes()` | One call per field: `.TextContentAsync()`, `.InputValueAsync()`, `.GetAttributeAsync()`, `.IsEnabledAsync()`, `.IsVisibleAsync()`, `.IsCheckedAsync()`, `.BoundingBoxAsync()` |
-| `permissions` for names and values beyond `PermissionState.Grant`, `Deny`, `Reset` | Tap the prompt's button, or `Device.AlertAsync(AlertAction.Accept)` |
-| `device.sendUserNotification()` | `Device.UnstableRaw.Client.CallAsync(...)`, see [what the raw client takes](/get-started/mobile/#what-the-raw-client-takes) |
-| `launchApp({ languageAndLocale })` | `Device.SetLocaleAsync("fr-FR")` before `App.OpenAsync()`, see [Run the app in another language](/get-started/mobile/#run-the-app-in-another-language) |
+| `permissions` for names and values beyond `PermissionState.Grant`, `Deny`, `Reset` | Tap the prompt's button, or `MobileContext.AlertAsync(AlertAction.Accept)` |
+| `device.sendUserNotification()` | `MobileContext.UnstableRaw.Client.CallAsync(...)`, see [what the raw client takes](/get-started/mobile/#what-the-raw-client-takes) |
+| `launchApp({ languageAndLocale })` | `MobileContext.SetLocaleAsync("fr-FR")` before `App.OpenAsync()`, see [Run the app in another language](/get-started/mobile/#run-the-app-in-another-language) |
 | Jest `globalSetup`, `globalTeardown` | Start dependencies before the run, or in a framework-level one-time setup |
 | `device.reverseTcpPort()` | Run `adb reverse` in a CI step |
 | `launchArgs` as one key-value map | `["-key", "value"]` on iOS, `["--es", "key", "value"]` on Android |
@@ -171,7 +171,7 @@ Planned is on the roadmap, and Not yet has no date. Not planned is left out on p
 | `.pinch()` | The raw client has no pinch. Keep the test in Detox |
 | `.toBeVisible(50)`, and the 75% default | `.ToBeVisibleAsync()` checks the platform's flag, not the area. Compare `.BoundingBoxAsync()` |
 | `web.element(by.web.cssSelector('x'))` | The WebView's accessibility text and labels, or an `Agent.ActAsync` goal |
-| `device.resetContentAndSettings()` | `App.ClearStateAsync()`, plus `Device.ClearKeychainAsync()` on iOS, which clears the simulator keychain for every app |
+| `device.resetContentAndSettings()` | `App.ClearStateAsync()`, plus `MobileContext.ClearKeychainAsync()` on iOS, which clears the simulator keychain for every app |
 | `device: { type, os }`, `headless`, `bootArgs` | Create and boot the device in a CI step |
 | `device.takeScreenshot()` compared with an image snapshot library | `Expect.That(Screen).ToHaveScreenshotAsync("name.png")` is documented for the web engine only, with no device run. Keep the Detox comparison until you have checked it on your device |
 | `:ios:` / `:android:` in a test name | `Assume.That` on `Platform`, or a separate run per platform. The port has no per-test platform option |
@@ -183,17 +183,17 @@ Planned is on the roadmap, and Not yet has no date. Not planned is left out on p
 | `device.reloadReactNative()` | `App.RestartAsync()`. A reload needs the Detox framework in the app |
 | `device.disableSynchronization()`, `enableSynchronization()` | Delete the calls. There is no synchronization to switch off |
 | `device.setURLBlacklist()` | Delete the call. Network activity never blocks an action |
-| `behavior.init.reinstallApp` | `Device.InstallAppAsync(options: new InstallAppOptions { Reinstall = true })` in `[SetUp]`, then `App.OpenAsync()` in the test |
+| `behavior.init.reinstallApp` | `MobileContext.InstallAppAsync(options: new InstallAppOptions { Reinstall = true })` in `[SetUp]`, then `App.OpenAsync()` in the test |
 | `--reuse` | Omit `app.appPath` (and unset `E2E_MOBILE_APP_PATH`) and keep `app.bundleId` set for the preinstalled app. With `app.appPath` set, `MobileAppTest` installs the build once per run, replacing the installed binary |
 | `apps.<name>.build`, `detox build` | Your normal build, before `dotnet test` |
 | `.scroll()` by an exact offset | `Screen.SwipeAsync(new SwipePathOptions { From = ..., To = ... })` |
-| `by.type('RCTImageView')` | `Device.Locator("role=image")`, or a `testID` |
+| `by.type('RCTImageView')` | `MobileContext.Locator("role=image")`, or a `testID` |
 | Jest reporters, Allure | The framework's reporters, or the TRX or JUnit logger of `dotnet test` |
 
 ## What differs on purpose
 
 - e2e doesn't wait for the app to be idle. Actions wait and assertions retry. For a control that is still arriving, raise `MobileOptions.TransitionMilliseconds`; for agent actions, `SettleMilliseconds`.
-- `MobileAppTest` installs the build once per run. Call `Device.InstallAppAsync()` for anything else.
+- `MobileAppTest` installs the build once per run. Call `MobileContext.InstallAppAsync()` for anything else.
 - Locators are strict. An action or single-node assertion on several matches fails with `LOCATOR_AMBIGUOUS`. Narrow with `Filter(...)`, `First()`, or `Nth(n)`.
 - A device has no saved sessions. Sign in inside the test or in `[SetUp]`. See [Mobile](/get-started/mobile/).
 

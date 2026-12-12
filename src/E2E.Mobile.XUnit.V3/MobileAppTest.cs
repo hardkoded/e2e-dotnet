@@ -37,20 +37,13 @@ public abstract class MobileAppTest : E2ETest
     protected static bool AttachesToRunningApp => MobileAppHost.AttachesToRunningApp;
 
     /// <summary>
-    /// The test's context on this engine's target, with the members of the deprecated <c>device</c> fixture flat on it. .NET-only: upstream's <c>context</c>
+    /// The test's context on this engine's target, with the device's members flat on it. .NET-only: upstream's <c>context</c>
     /// narrows to the engine's context type, which a C# base class cannot do through <see cref="E2EFixture.Context"/>.
     /// </summary>
     protected MobileContext MobileContext =>
         (MobileContext)(
             Context.Context ?? throw new InvalidOperationException("The engine starts with the test session.")
         );
-
-    /// <summary>The deprecated <c>device</c> fixture of the test's session. Use <see cref="E2EFixture.Context"/>, which has the same members flat on it.</summary>
-    [Obsolete("Use Context, which has the same members flat on it.")]
-    protected Device Device =>
-        (_engine ?? throw new InvalidOperationException("The engine starts with the test session."))
-            .ActiveSessions.Single()
-            .Device;
 
     /// <summary>The options of the engine: the local device, or the provider's hosted device.</summary>
     protected virtual MobileOptions CreateMobileOptions(IDeviceProvider? provider) =>
@@ -90,8 +83,6 @@ public abstract class MobileAppTest : E2ETest
         );
         MobileAppHost.ShareEngine(CreateMobileOptions);
         await base.InitializeAsync();
-#pragma warning disable CS0618 // The host installs through the device the alias names.
-        await MobileAppHost.InstallAndOpenAsync(Device, AppId, AppPath, cancellationToken);
-#pragma warning restore CS0618
+        await MobileAppHost.InstallAndOpenAsync(MobileContext, AppId, AppPath, cancellationToken);
     }
 }

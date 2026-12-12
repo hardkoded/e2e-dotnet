@@ -1,7 +1,7 @@
 {
   "version": 2,
   "createdAt": "2026-11-18T15:41:48.2126131+00:00",
-  "updatedAt": "2026-12-12T03:51:21.7018551+00:00",
+  "updatedAt": "2026-12-12T13:24:21.463914+00:00",
   "description": "Initial baseline created by 'slopwatch init' on 2026-11-18 15:41:48 UTC",
   "entries": [
     {
@@ -2921,15 +2921,6 @@
       "baselinedAt": "2026-11-18T15:41:48.2151497+00:00"
     },
     {
-      "hash": "4de4440a5a677924",
-      "ruleId": "SW004",
-      "filePath": "tests/E2E.Tests/Tabs/TabsTests.cs",
-      "lineNumber": 302,
-      "codeSnippet": "Task.Delay(500)",
-      "message": "Test uses Task.Delay(500) which may indicate a timing-dependent test",
-      "baselinedAt": "2026-11-18T15:41:48.2151517+00:00"
-    },
-    {
       "hash": "257abd13716cd413",
       "ruleId": "SW004",
       "filePath": "tests/E2E.Tests/TestFilters/AFilterPastTheDeadlineTests.cs",
@@ -3236,15 +3227,6 @@
       "baselinedAt": "2026-11-25T21:36:59.2554468+00:00"
     },
     {
-      "hash": "e811cf93d9829c82",
-      "ruleId": "SW002",
-      "filePath": "src/E2E.Decision/Sdk/CreateTelemetryDispatcher.cs",
-      "lineNumber": 12,
-      "codeSnippet": "#pragma warning disable CS0618 // the deprecated aliases are dispatched on purpose",
-      "message": "#pragma warning disable for warnings CS0618 without matching restore in same scope",
-      "baselinedAt": "2026-11-27T20:29:22.2490232+00:00"
-    },
-    {
       "hash": "b08ebb92694aee44",
       "ruleId": "SW003",
       "filePath": "src/E2E.Desktop/MacOs/Subprocess.cs",
@@ -3288,15 +3270,6 @@
       "codeSnippet": "catch (Failure)\n                    {\n                        // The menu is checked for closed below.\n                    }",
       "message": "Empty catch block swallows exceptions without handling",
       "baselinedAt": "2026-11-27T20:29:22.2490983+00:00"
-    },
-    {
-      "hash": "ab787c69a3975ba6",
-      "ruleId": "SW002",
-      "filePath": "tests/E2E.Decision.Tests/DeprecatedAliases/DeprecatedAliasesTests.cs",
-      "lineNumber": 5,
-      "codeSnippet": "#pragma warning disable CS0618 // the deprecated aliases are the subject of these tests",
-      "message": "#pragma warning disable for warnings CS0618 without matching restore in same scope",
-      "baselinedAt": "2026-11-27T20:29:22.249238+00:00"
     },
     {
       "hash": "762b30fc70bcaa50",
@@ -4172,15 +4145,6 @@
       "baselinedAt": "2026-12-01T13:32:15.3966225+00:00"
     },
     {
-      "hash": "a22f70c49c6b52c7",
-      "ruleId": "SW002",
-      "filePath": "tests/E2E.NUnit.Tests/TestStep/TestStepFixtures.cs",
-      "lineNumber": 9,
-      "codeSnippet": "#pragma warning disable CS0618 // The three tests run in the order upstream's file declares them; NUnit has no other way to order them.",
-      "message": "#pragma warning disable for warnings CS0618 without matching restore in same scope",
-      "baselinedAt": "2026-12-01T13:32:15.3966947+00:00"
-    },
-    {
       "hash": "88e85d472b21e39c",
       "ruleId": "SW004",
       "filePath": "tests/E2E.NUnit.Tests/TestStep/TestStepFixtures.cs",
@@ -4575,15 +4539,6 @@
       "codeSnippet": "Task.Delay(Timeout.Infinite)",
       "message": "Test uses Task.Delay(Timeout.Infinite) which may indicate a timing-dependent test",
       "baselinedAt": "2026-12-12T03:51:21.6996685+00:00"
-    },
-    {
-      "hash": "1c8b1c3fe244be95",
-      "ruleId": "SW002",
-      "filePath": "tests/E2E.Desktop.Tests/Session/DesktopSessionTests.cs",
-      "lineNumber": 8,
-      "codeSnippet": "#pragma warning disable CS0618 // The window members stay on the deprecated alias only (tester-army/e2e#2830).",
-      "message": "#pragma warning disable for warnings CS0618 without matching restore in same scope",
-      "baselinedAt": "2026-12-12T03:51:21.6996853+00:00"
     },
     {
       "hash": "5255764b34ffb041",
@@ -6008,24 +5963,6 @@
       "baselinedAt": "2026-12-12T03:51:21.7016627+00:00"
     },
     {
-      "hash": "ebbb3a95507241b0",
-      "ruleId": "SW002",
-      "filePath": "apps/DesktopTestbed.E2ETests/Physical/PhysicalInputTests.cs",
-      "lineNumber": 8,
-      "codeSnippet": "#pragma warning disable CS0618 // The window members stay on the deprecated alias only (tester-army/e2e#2830).",
-      "message": "#pragma warning disable for warnings CS0618 without matching restore in same scope",
-      "baselinedAt": "2026-12-12T03:51:21.7016749+00:00"
-    },
-    {
-      "hash": "2d60f6e2de2b839e",
-      "ruleId": "SW002",
-      "filePath": "apps/DesktopTestbed.MenuBar.E2ETests/FocusTimer/FocusTimerTests.cs",
-      "lineNumber": 9,
-      "codeSnippet": "#pragma warning disable CS0618 // The window members stay on the deprecated alias only (tester-army/e2e#2830).",
-      "message": "#pragma warning disable for warnings CS0618 without matching restore in same scope",
-      "baselinedAt": "2026-12-12T03:51:21.7016788+00:00"
-    },
-    {
       "hash": "c7f22379c3655bac",
       "ruleId": "SW005",
       "filePath": "apps/DesktopTestbed.Windows.E2ETests/DesktopTestbed.Windows.E2ETests.csproj",
@@ -6035,15 +5972,6 @@
       "baselinedAt": "2026-12-12T03:51:21.7016819+00:00"
     },
     {
-      "hash": "198f1b8763c0852c",
-      "ruleId": "SW002",
-      "filePath": "apps/DesktopTestbed.E2ETests/SignIn/SignInFormTests.cs",
-      "lineNumber": 8,
-      "codeSnippet": "#pragma warning disable CS0618 // The window members stay on the deprecated alias only (tester-army/e2e#2830).",
-      "message": "#pragma warning disable for warnings CS0618 without matching restore in same scope",
-      "baselinedAt": "2026-12-12T03:51:21.7016868+00:00"
-    },
-    {
       "hash": "b84a38f843b9b650",
       "ruleId": "SW004",
       "filePath": "apps/DesktopTestbed.Windows.E2ETests/TestsWindows/SignIn/SignInFormOnWindowsTests.cs",
@@ -6051,24 +5979,6 @@
       "codeSnippet": "Task.Delay(500)",
       "message": "Test uses Task.Delay(500) which may indicate a timing-dependent test",
       "baselinedAt": "2026-12-12T03:51:21.7016912+00:00"
-    },
-    {
-      "hash": "a2e140ad87499c7a",
-      "ruleId": "SW002",
-      "filePath": "apps/DesktopTestbed.E2ETests/Controls/ControlsWindowTests.cs",
-      "lineNumber": 10,
-      "codeSnippet": "#pragma warning disable CS0618 // The window members stay on the deprecated alias only (tester-army/e2e#2830).",
-      "message": "#pragma warning disable for warnings CS0618 without matching restore in same scope",
-      "baselinedAt": "2026-12-12T03:51:21.7016951+00:00"
-    },
-    {
-      "hash": "7d8e0b3d05c1c9a7",
-      "ruleId": "SW002",
-      "filePath": "apps/DesktopTestbed.SwiftUI.E2ETests/Taskboard/TaskBoardSwiftUITests.cs",
-      "lineNumber": 9,
-      "codeSnippet": "#pragma warning disable CS0618 // The window members stay on the deprecated alias only (tester-army/e2e#2830).",
-      "message": "#pragma warning disable for warnings CS0618 without matching restore in same scope",
-      "baselinedAt": "2026-12-12T03:51:21.7017+00:00"
     },
     {
       "hash": "ff4143f63161c939",
@@ -6089,87 +5999,6 @@
       "baselinedAt": "2026-12-12T03:51:21.7017632+00:00"
     },
     {
-      "hash": "1025e4f94576ee83",
-      "ruleId": "SW002",
-      "filePath": "apps/ElectronTestbed/Fixture/TheAppNotRunningTests.cs",
-      "lineNumber": 7,
-      "codeSnippet": "#pragma warning disable CS0618 // The window members stay on the deprecated alias only (tester-army/e2e#2830).",
-      "message": "#pragma warning disable for warnings CS0618 without matching restore in same scope",
-      "baselinedAt": "2026-12-12T03:51:21.7017714+00:00"
-    },
-    {
-      "hash": "2cf0010422857315",
-      "ruleId": "SW002",
-      "filePath": "apps/ElectronTestbed/Menu/ElectronMenuTests.cs",
-      "lineNumber": 9,
-      "codeSnippet": "#pragma warning disable CS0618 // The window members stay on the deprecated alias only (tester-army/e2e#2830).",
-      "message": "#pragma warning disable for warnings CS0618 without matching restore in same scope",
-      "baselinedAt": "2026-12-12T03:51:21.7017751+00:00"
-    },
-    {
-      "hash": "0cdbb1f2cd6182fe",
-      "ruleId": "SW002",
-      "filePath": "apps/ElectronTestbed/SignIn/AnAppThatQuitsOnItsOwnTests.cs",
-      "lineNumber": 7,
-      "codeSnippet": "#pragma warning disable CS0618 // The window members stay on the deprecated alias only (tester-army/e2e#2830).",
-      "message": "#pragma warning disable for warnings CS0618 without matching restore in same scope",
-      "baselinedAt": "2026-12-12T03:51:21.701779+00:00"
-    },
-    {
-      "hash": "0b77ed03b81be973",
-      "ruleId": "SW002",
-      "filePath": "apps/ElectronTestbed/Fixture/ExpectElectronAndTheFixturesWaitsTests.cs",
-      "lineNumber": 9,
-      "codeSnippet": "#pragma warning disable CS0618 // The window members stay on the deprecated alias only (tester-army/e2e#2830).",
-      "message": "#pragma warning disable for warnings CS0618 without matching restore in same scope",
-      "baselinedAt": "2026-12-12T03:51:21.7017827+00:00"
-    },
-    {
-      "hash": "6f146c40632756e9",
-      "ruleId": "SW002",
-      "filePath": "apps/ElectronTestbed/Fixture/ElectronKeyboardAndAWindowsPageTests.cs",
-      "lineNumber": 8,
-      "codeSnippet": "#pragma warning disable CS0618 // The window members stay on the deprecated alias only (tester-army/e2e#2830).",
-      "message": "#pragma warning disable for warnings CS0618 without matching restore in same scope",
-      "baselinedAt": "2026-12-12T03:51:21.7017872+00:00"
-    },
-    {
-      "hash": "8af524f5714fe1b1",
-      "ruleId": "SW004",
-      "filePath": "apps/ElectronTestbed/Fixture/ElectronKeyboardAndAWindowsPageTests.cs",
-      "lineNumber": 118,
-      "codeSnippet": "Task.Delay(40)",
-      "message": "Test uses Task.Delay(40) which may indicate a timing-dependent test",
-      "baselinedAt": "2026-12-12T03:51:21.7017911+00:00"
-    },
-    {
-      "hash": "775b3484c23dcfe6",
-      "ruleId": "SW004",
-      "filePath": "apps/ElectronTestbed/Fixture/ElectronKeyboardAndAWindowsPageTests.cs",
-      "lineNumber": 139,
-      "codeSnippet": "Task.Delay(40)",
-      "message": "Test uses Task.Delay(40) which may indicate a timing-dependent test",
-      "baselinedAt": "2026-12-12T03:51:21.7017963+00:00"
-    },
-    {
-      "hash": "f0091537dcae6439",
-      "ruleId": "SW004",
-      "filePath": "apps/ElectronTestbed/Fixture/ElectronKeyboardAndAWindowsPageTests.cs",
-      "lineNumber": 160,
-      "codeSnippet": "Task.Delay(40)",
-      "message": "Test uses Task.Delay(40) which may indicate a timing-dependent test",
-      "baselinedAt": "2026-12-12T03:51:21.7018+00:00"
-    },
-    {
-      "hash": "1276b679ee64d063",
-      "ruleId": "SW002",
-      "filePath": "apps/ElectronTestbed/Parity/WhatAnElectronTargetSharesWithTheWebTests.cs",
-      "lineNumber": 9,
-      "codeSnippet": "#pragma warning disable CS0618 // The window members stay on the deprecated alias only (tester-army/e2e#2830).",
-      "message": "#pragma warning disable for warnings CS0618 without matching restore in same scope",
-      "baselinedAt": "2026-12-12T03:51:21.7018036+00:00"
-    },
-    {
       "hash": "465f6b3ac3ef9616",
       "ruleId": "SW004",
       "filePath": "apps/ElectronTestbed/Parity/WhatAnElectronTargetSharesWithTheWebTests.cs",
@@ -6177,42 +6006,6 @@
       "codeSnippet": "Task.Delay(3000)",
       "message": "Test uses Task.Delay(3000) which may indicate a timing-dependent test",
       "baselinedAt": "2026-12-12T03:51:21.7018093+00:00"
-    },
-    {
-      "hash": "12e930eb44976cd2",
-      "ruleId": "SW002",
-      "filePath": "apps/ElectronTestbed/Controls/AnAppThatQuitsOnItsOwnTests.cs",
-      "lineNumber": 7,
-      "codeSnippet": "#pragma warning disable CS0618 // The window members stay on the deprecated alias only (tester-army/e2e#2830).",
-      "message": "#pragma warning disable for warnings CS0618 without matching restore in same scope",
-      "baselinedAt": "2026-12-12T03:51:21.7018128+00:00"
-    },
-    {
-      "hash": "ae0fbb71e213d9c9",
-      "ruleId": "SW002",
-      "filePath": "apps/ElectronTestbed/SignIn/WindowsTests.cs",
-      "lineNumber": 9,
-      "codeSnippet": "#pragma warning disable CS0618 // The window members stay on the deprecated alias only (tester-army/e2e#2830).",
-      "message": "#pragma warning disable for warnings CS0618 without matching restore in same scope",
-      "baselinedAt": "2026-12-12T03:51:21.7018162+00:00"
-    },
-    {
-      "hash": "bff0bde4d10448ed",
-      "ruleId": "SW004",
-      "filePath": "apps/ElectronTestbed/SignIn/WindowsTests.cs",
-      "lineNumber": 78,
-      "codeSnippet": "Task.Delay(800)",
-      "message": "Test uses Task.Delay(800) which may indicate a timing-dependent test",
-      "baselinedAt": "2026-12-12T03:51:21.7018214+00:00"
-    },
-    {
-      "hash": "96aa5a1a5baafc57",
-      "ruleId": "SW002",
-      "filePath": "apps/ElectronTestbed/Controls/AShownWindowThatClosesTests.cs",
-      "lineNumber": 7,
-      "codeSnippet": "#pragma warning disable CS0618 // The window members stay on the deprecated alias only (tester-army/e2e#2830).",
-      "message": "#pragma warning disable for warnings CS0618 without matching restore in same scope",
-      "baselinedAt": "2026-12-12T03:51:21.7018251+00:00"
     },
     {
       "hash": "2a3afbd90bf664d4",
@@ -6233,31 +6026,67 @@
       "baselinedAt": "2026-12-12T03:51:21.7018335+00:00"
     },
     {
-      "hash": "e37780911ff5b966",
-      "ruleId": "SW002",
-      "filePath": "apps/ElectronTestbed/Controls/ControlsPageTests.cs",
-      "lineNumber": 10,
-      "codeSnippet": "#pragma warning disable CS0618 // The window members stay on the deprecated alias only (tester-army/e2e#2830).",
-      "message": "#pragma warning disable for warnings CS0618 without matching restore in same scope",
-      "baselinedAt": "2026-12-12T03:51:21.701837+00:00"
+      "hash": "e1c318dd6c8abe88",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Tests/GuestSteps/WhatAnAttemptOffersTheHostsAndSessionsATestOpensTests.cs",
+      "lineNumber": 243,
+      "codeSnippet": "Task.Delay(30)",
+      "message": "Test uses Task.Delay(30) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-12T13:24:21.46247+00:00"
     },
     {
-      "hash": "4a3a34024156d786",
-      "ruleId": "SW002",
-      "filePath": "apps/WebBenchmark.E2ETests/NewTabFlow/NewTabFlowTests.cs",
-      "lineNumber": 8,
-      "codeSnippet": "#pragma warning disable CS0618 // Tabs stays on the deprecated alias only (tester-army/e2e#2830).",
-      "message": "#pragma warning disable for warnings CS0618 without matching restore in same scope",
-      "baselinedAt": "2026-12-12T03:51:21.7018405+00:00"
+      "hash": "3d0dab0d8cec9774",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Tests/ContextCreate/ContextCreateInsideATestTests.cs",
+      "lineNumber": 251,
+      "codeSnippet": "Task.Delay(OpeningDelay)",
+      "message": "Test uses Task.Delay(OpeningDelay) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-12T13:24:21.4629831+00:00"
     },
     {
-      "hash": "533d6c7672258c21",
-      "ruleId": "SW002",
-      "filePath": "samples/DesktopCalculator/CalculatorTests.cs",
-      "lineNumber": 5,
-      "codeSnippet": "#pragma warning disable CS0618 // The window members stay on the deprecated alias only (tester-army/e2e#2830).",
-      "message": "#pragma warning disable for warnings CS0618 without matching restore in same scope",
-      "baselinedAt": "2026-12-12T03:51:21.7018523+00:00"
+      "hash": "54da71dad75ed058",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Bidi.Tests/InstallDownload/InstallLockTests.cs",
+      "lineNumber": 40,
+      "codeSnippet": "Task.Delay(300)",
+      "message": "Test uses Task.Delay(300) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-12T13:24:21.463417+00:00"
+    },
+    {
+      "hash": "f75a8b71148844a5",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Bidi.Tests/InstallCancel/CancellingAnInstallWhileItUnpacksTests.cs",
+      "lineNumber": 72,
+      "codeSnippet": "Task.Delay(20)",
+      "message": "Test uses Task.Delay(20) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-12T13:24:21.4634249+00:00"
+    },
+    {
+      "hash": "5867a82fcfcb24cf",
+      "ruleId": "SW004",
+      "filePath": "apps/ElectronTestbed/Fixture/ElectronKeyboardAndAWindowsPageTests.cs",
+      "lineNumber": 128,
+      "codeSnippet": "Task.Delay(40)",
+      "message": "Test uses Task.Delay(40) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-12T13:24:21.4638839+00:00"
+    },
+    {
+      "hash": "63c1f2d872d01a2c",
+      "ruleId": "SW004",
+      "filePath": "apps/ElectronTestbed/Fixture/ElectronKeyboardAndAWindowsPageTests.cs",
+      "lineNumber": 149,
+      "codeSnippet": "Task.Delay(40)",
+      "message": "Test uses Task.Delay(40) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-12T13:24:21.4638877+00:00"
+    },
+    {
+      "hash": "0b4ab34dd3847840",
+      "ruleId": "SW004",
+      "filePath": "apps/ElectronTestbed/Fixture/ElectronKeyboardAndAWindowsPageTests.cs",
+      "lineNumber": 174,
+      "codeSnippet": "Task.Delay(40)",
+      "message": "Test uses Task.Delay(40) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-12T13:24:21.463891+00:00"
     }
   ]
 }

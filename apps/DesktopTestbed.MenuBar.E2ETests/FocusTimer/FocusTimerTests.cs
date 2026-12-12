@@ -6,8 +6,6 @@ using DesktopTestbed.E2ETests.Fixtures;
 using E2E;
 using E2E.Engine;
 
-#pragma warning disable CS0618 // The window members stay on the deprecated alias only (tester-army/e2e#2830).
-
 namespace DesktopTestbed.MenuBar.E2ETests.FocusTimer;
 
 /// <summary>
@@ -20,7 +18,7 @@ public sealed class FocusTimerTests : TestbedTest
     public async Task Opens_a_menu_bar_app_on_its_status_items_with_no_window()
     {
         await App.OpenAsync();
-        Assert.That(await Desktop.WindowsAsync(), Has.Count.EqualTo(0));
+        Assert.That(await DesktopContext.ScreensAsync(), Has.Count.EqualTo(0));
         await Expect.That(Screen.GetByRole("menuitem", "Focus")).ToBeVisibleAsync();
         await Expect.That(Screen.GetByRole("menuitem", "Focus")).Not.ToBeExpandedAsync();
         // An image-only status item is named by its image's description, and with none by its tooltip.
@@ -81,7 +79,9 @@ public sealed class FocusTimerTests : TestbedTest
     {
         await App.OpenAsync();
         await Screen.GetByRole("menuitem", "Focus").TapAsync();
-        var settings = await Desktop.WaitForWindowAsync(() => Screen.GetByRole("menuitem", "Settings…").TapAsync());
+        var settings = await DesktopContext.WaitForScreenAsync(() =>
+            Screen.GetByRole("menuitem", "Settings…").TapAsync()
+        );
         Assert.That(await settings.TitleAsync(), Is.EqualTo("FocusTimer Settings"));
         await Screen.GetByRole("checkbox", "Play a sound when focus ends").CheckAsync();
         await Expect.That(Screen.GetByRole("checkbox", "Play a sound when focus ends")).ToBeCheckedAsync();
@@ -121,5 +121,3 @@ public sealed class FocusTimerTests : TestbedTest
         await note.TapAsync();
     }
 }
-
-#pragma warning restore CS0618

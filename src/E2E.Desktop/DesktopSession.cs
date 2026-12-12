@@ -29,7 +29,7 @@ public sealed class DesktopSession : IEngineSession, IEngineFixtureHost
     }
 
     /// <summary>The <c>desktop</c> fixture of this session.</summary>
-    public Desktop Desktop => _desktop ??= new Desktop(_surface, () => _fixtureContext, _actionTimeout);
+    internal Desktop Desktop => _desktop ??= new Desktop(_surface, () => _fixtureContext, _actionTimeout);
 
     /// <summary>The surface this session drives: the seam the engine's own tests read.</summary>
     internal DesktopSurface Surface => _surface;

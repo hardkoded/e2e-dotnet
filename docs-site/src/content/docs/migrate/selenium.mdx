@@ -78,8 +78,8 @@ For xUnit v3, use `E2E.XUnit.V3` and `[Fact]`. The body is the same. Locator act
 
 | Selenium | e2e |
 | --- | --- |
-| `driver.Navigate().GoToUrl(url)`, `Navigate().Back()`, `.Forward()`, `.Refresh()` | `App.OpenAsync(path)`, `App.BackAsync()`, `Browser.ForwardAsync()`, `Browser.ReloadAsync()` |
-| `driver.Url`, `driver.Title`, `Manage().Cookies.AddCookie`, `GetScreenshot()` | `Browser.UrlAsync()`, `Browser.TitleAsync()`, `Browser.SetCookiesAsync`, `App.ScreenshotAsync("label")` |
+| `driver.Navigate().GoToUrl(url)`, `Navigate().Back()`, `.Forward()`, `.Refresh()` | `App.OpenAsync(path)`, `App.BackAsync()`, `WebContext.ForwardAsync()`, `WebContext.ReloadAsync()` |
+| `driver.Url`, `driver.Title`, `Manage().Cookies.AddCookie`, `GetScreenshot()` | `WebContext.UrlAsync()`, `WebContext.TitleAsync()`, `WebContext.SetCookiesAsync`, `App.ScreenshotAsync("label")` |
 | `By.Id("x")` | `screen.Locator("#x")`, or `"[id=\"x\"]"` when the id has `:`, `.`, `$`, or a leading digit |
 | `By.Name`, `By.CssSelector`, `By.XPath` | `screen.Locator("[name=\"x\"]")`, `screen.Locator("css or xpath")` |
 | `element.FindElement(By.CssSelector)` | `screen.Locator("b", new BrowserLocatorOptions { Within = a })`, where `a` is a locator |
@@ -92,11 +92,11 @@ For xUnit v3, use `E2E.XUnit.V3` and `[Fact]`. The body is the same. Locator act
 | `.Text`, `.Displayed`, `.GetDomAttribute(name)` | `.TextContentAsync()`, `.IsVisibleAsync()`, `.GetAttributeAsync(name)` |
 | `.GetAttribute("value")`, `.GetAttribute("checked")` | `.InputValueAsync()`, `.IsCheckedAsync()`. e2e's `.GetAttributeAsync()` reads the DOM attribute, not the property |
 | `wait.Until(ElementIsVisible(...))`, `d => el.Text == "x"`, `UrlContains(...)` | `Expect.That(locator).ToBeVisibleAsync()`, `.ToHaveTextAsync("x")`, `Expect.That(Browser).ToHaveURLAsync(new Regex("..."))` |
-| `SwitchTo().Frame()`, `SwitchTo().Alert().Accept()` | `screen.FrameLocator("#frame")`, `await Browser.OnDialogAsync(DialogHandler.Accept)` before the action |
-| `GetCapabilities().GetBrowserName()`, `GetBrowserVersion()` | [`Browser.Name`](/reference/web/#name-version), which is `Chromium`, `Firefox`, or `Webkit` and never a brand, and `Browser.Version` |
-| `GetCapabilities().GetPlatformName()` | `RuntimeInformation.OSDescription` for a browser on the runner's machine; for a hosted one, `Browser.EvaluateAsync<string>("() => navigator.platform")` |
-| `SwitchTo().Window(handle)`, `WindowHandles`, `SwitchTo().NewWindow()` | `tab.ActivateAsync()`, `Browser.Tabs`, `Browser.NewTabAsync()`; `Browser.WaitForPopupAsync(() => trigger)` for a tab the app opens |
-| `ExecuteScript(script, args)` | `Browser.EvaluateAsync<T>(fn, arg)`, JSON in and out only |
+| `SwitchTo().Frame()`, `SwitchTo().Alert().Accept()` | `screen.FrameLocator("#frame")`, `await WebContext.OnDialogAsync(DialogHandler.Accept)` before the action |
+| `GetCapabilities().GetBrowserName()`, `GetBrowserVersion()` | [`WebContext.Metadata.Browser`](/reference/web/#name-version), which is `Chromium`, `Firefox`, or `Webkit` and never a brand, and `WebContext.Metadata.Version` |
+| `GetCapabilities().GetPlatformName()` | `RuntimeInformation.OSDescription` for a browser on the runner's machine; for a hosted one, `WebContext.EvaluateAsync<string>("() => navigator.platform")` |
+| `SwitchTo().Window(handle)`, `WindowHandles`, `SwitchTo().NewWindow()` | `tab.ActivateAsync()`, `WebContext.ScreensAsync()`, `WebContext.NewScreenAsync()`; `WebContext.WaitForScreenAsync(() => trigger)` for a tab the app opens |
+| `ExecuteScript(script, args)` | `WebContext.EvaluateAsync<T>(fn, arg)`, JSON in and out only |
 | Page objects | A class that takes `Screen` and `Browser`, or a goal for `Agent.ActAsync`, see [Migrating from Playwright .NET](/migrate/playwright/#port-page-objects) |
 
 ## What e2e doesn't have yet
@@ -107,12 +107,12 @@ Planned means on the roadmap, and Not yet means no date. Not planned means e2e l
 
 | Selenium | Use today |
 | --- | --- |
-| `ExecuteScript(script, element)`, `GetDomProperty`, `GetCssValue` | A locator action such as `.TapAsync()` or `.ScrollIntoViewAsync()`, or `Browser.EvaluateAsync<T>` with a CSS selector |
+| `ExecuteScript(script, element)`, `GetDomProperty`, `GetCssValue` | A locator action such as `.TapAsync()` or `.ScrollIntoViewAsync()`, or `WebContext.EvaluateAsync<T>` with a CSS selector |
 | `ChromeOptions.AddArguments`, `BinaryLocation`, `Proxy`, `AcceptInsecureCerts` | Start Chrome or Edge with the flags, then attach with `WebEngineOptions.Connect` |
 | `[OneTimeSetUp]` and `[OneTimeTearDown]` for the whole run, xUnit collection fixtures | Once for the run: the script `app.command` starts, or a wrapper around `dotnet test`. Once for a class: `[OneTimeSetUp]` (NUnit), or `IClassFixture<T>` with `IAsyncLifetime` on the fixture (xUnit). Sign-in: an `[E2ESetup]` that saves a session |
 | BrowserStack or Sauce Labs for web | Your own [browser provider](/reference/web/#hosted-browsers), if the vendor has a CDP endpoint |
-| `Manage().Logs`, request listeners, geolocation | Patch the page in `Browser.AddInitScriptAsync`, record requests in `Browser.RouteAsync` |
-| `NetworkConditions` | For offline, abort requests in `Browser.RouteAsync`. No throttling or latency, keep those tests in Selenium |
+| `Manage().Logs`, request listeners, geolocation | Patch the page in `WebContext.AddInitScriptAsync`, record requests in `WebContext.RouteAsync` |
+| `NetworkConditions` | For offline, abort requests in `WebContext.RouteAsync`. No throttling or latency, keep those tests in Selenium |
 
 ### Not yet
 
@@ -120,7 +120,7 @@ Planned means on the roadmap, and Not yet means no date. Not planned means e2e l
 | --- | --- |
 | `new RemoteWebDriver(gridUrl)`, Firefox or Safari on remote nodes | `WebEngineOptions.Connect` to a CDP endpoint. Run `Firefox` and `Webkit` targets locally |
 | Two drivers in one test | Drive the second user through the app's API |
-| `PageSource`, local storage, session storage | `Browser.EvaluateAsync<T>`, such as `() => localStorage.getItem('k')` |
+| `PageSource`, local storage, session storage | `WebContext.EvaluateAsync<T>`, such as `() => localStorage.getItem('k')` |
 
 ### Not planned
 
@@ -128,7 +128,7 @@ Planned means on the roadmap, and Not yet means no date. Not planned means e2e l
 | --- | --- |
 | SpecFlow or Reqnroll feature files | Rewrite each scenario as a test. A step often fits one `Agent.ActAsync` goal |
 | `Thread.Sleep`, `Actions.Pause`, `ExpectedConditions.ElementToBeClickable(...)` | A locator assertion on the state you wait for. Each action waits for its node |
-| `SwitchTo().Alert()` after the dialog opens, `AlertIsPresent()` | `Browser.OnDialogAsync(handler)` before the action that opens it |
+| `SwitchTo().Alert()` after the dialog opens, `AlertIsPresent()` | `WebContext.OnDialogAsync(handler)` before the action that opens it |
 | Real Safari, IE mode | `Webkit` is the closest build to Safari. Keep IE mode tests in Selenium |
 | `ExecuteCdpCommand`, `DevTools` sessions, SDKs that take the driver | Keep those tests in Selenium. A raw driver call isn't recorded or redacted |
 | Allure reports | Feed the test framework's result files to Allure |

@@ -334,7 +334,7 @@ declare the app as `"targets": [{ "platform": "ios", "app": { "bundleId":
 "...", "appPath": "..." } }]`, and derive from its `MobileAppTest`. It needs
 Node 22.12 or newer, and a simulator or emulator that no other
 agent-device session holds (agent-device boots a shut-down one when none is
-booted). For device selection, `Device.UnstableRaw`,
+booted). For device selection, `MobileContext.UnstableRaw`,
 hosted Limrun devices, and known limits, read [mobile.md](mobile.md).
 
 Full reference: docs/get-started/mobile.mdx.
@@ -389,7 +389,7 @@ empties it. An Electron target's context is an `ElectronContext` (`E2E.Electron`
 `EvaluateAsync` (main-process JavaScript), `Windows()`, `ActiveWindow()`,
 `WaitForWindowAsync`, `WindowAsync`, `WaitForDownloadAsync`, `OnDialogAsync`,
 `Locator`, `Keyboard`, `Menu`, `Mouse`, and `WaitForUrlAsync`;
-`Electron.Expect` has `ToHaveUrlAsync`, `ToHaveTitleAsync`, and
+`ElectronContext.Expect` has `ToHaveUrlAsync`, `ToHaveTitleAsync`, and
 `ToHaveClassAsync`. With `ElectronTest`, `Screen` and `App` stay on the first window, and the agent sees windows as tabs. The engine also names each window as a screen
 (`first` for the one that loaded) in a call that reads or acts on it without
 making it active; `Screen`

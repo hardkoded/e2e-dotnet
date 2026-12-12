@@ -7,8 +7,6 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using ElectronTestbed.E2ETests.Fixtures;
 
-#pragma warning disable CS0618 // The window members stay on the deprecated alias only (tester-army/e2e#2830).
-
 namespace ElectronTestbed.E2ETests.Controls;
 
 /// <summary>Upstream's <c>describe('controls page')</c> of <c>apps/electron-testbed/tests/controls.e2e.ts</c>.</summary>
@@ -417,9 +415,9 @@ public sealed class ControlsPageTests : TestbedTest
         Assert.Equal("APP_NOT_OPEN", crashed.Code);
         Assert.Contains("renderer crashed", crashed.Message, StringComparison.Ordinal);
         // The crashed window is still one of the app's windows; its document cannot answer, so its title is the OS window's.
-        var windows = Electron.Windows();
+        var windows = await ScreenContext.ScreensAsync();
         var crashedWindow = Assert.Single(windows);
-        Assert.True(crashedWindow.IsActive);
+        Assert.True(await crashedWindow.IsActiveAsync());
         Assert.Equal("Controls", await crashedWindow.TitleAsync());
         await ElectronContext.EvaluateAsync(
             "({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.webContents.reload()"
@@ -438,5 +436,3 @@ public sealed class ControlsPageTests : TestbedTest
         Assert.True(File.Exists(Path.Combine(userData, "quit-handled")));
     }
 }
-
-#pragma warning restore CS0618

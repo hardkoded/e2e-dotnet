@@ -120,17 +120,16 @@ Cypress, Detox, Maestro, or TesterArmy suite to e2e one slice at a time.
   `WaitForDownloadAsync`, `Expect.That(context)`), `Platform` (`"web"`), and
   `Metadata` (`WebMetadata`: browser and version). `E2ETest` has it as `WebContext`
   (`ElectronTest`, `DesktopTest` and `MobileAppTest` have `ElectronContext`,
-  `DesktopContext` and `MobileContext`). `Browser`, `Device`, `Electron` and
-  `Desktop` are `[Obsolete]` aliases, typed on their engine's targets and `null`
-  elsewhere; `Tabs`, `NewTabAsync`, `WaitForPopupAsync` and the window members
-  stay on the alias only. Steps are recorded as `context.goto`,
+  `DesktopContext` and `MobileContext`). The port has no `Browser`, `Device`,
+  `Electron` or `Desktop` fixture, and no tabs or window calls beside
+  `ScreensAsync` and `WaitForScreenAsync`. Steps are recorded as `context.goto`,
   `context.cookies`, and so on, also for a call through an alias.
 - **Downloads:** `WebContext.WaitForDownloadAsync` and `WaitForDownloadsAsync`
   return the saved file itself: `Path` is its absolute path (the same as
   `AbsolutePath`), with the bytes the app served, and it is deleted when the
   test's context closes. The report keeps a redacted copy as a `download`
   artifact, saved as `downloads/NNN.ext` with only common extensions kept.
-  `Electron.WaitForDownloadAsync` does the same: `Path` and `AbsolutePath` are
+  `ElectronContext.WaitForDownloadAsync` does the same: `Path` and `AbsolutePath` are
   the app's own file, and the report keeps its own copy.
 - **Test shape:** one behavior per test, arrange, act, assert with every check
   last. Bad: add, check, mark done, check. Good: two tests, the second adding

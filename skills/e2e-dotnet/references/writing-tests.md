@@ -279,7 +279,7 @@ Reread every file as its reviewer and fix what you find.
 
 - **Setup written twice:** extract to a helper or a base class with typed
   parameters (per Structure).
-- **A CSS selector, test id, or `Browser.EvaluateAsync` read** where a role,
+- **A CSS selector, test id, or `WebContext.EvaluateAsync` read** where a role,
   label, or text locator and matcher can observe the state (keeping
   `Expect.Poll` for computed CSS or DOM values no matcher reads): use the
   accessible locator and matcher.

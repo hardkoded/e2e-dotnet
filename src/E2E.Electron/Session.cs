@@ -37,7 +37,7 @@ public sealed class ElectronSession : IEngineSession, IEngineFixtureHost
     }
 
     /// <summary>The <c>electron</c> fixture of this session.</summary>
-    public Electron Electron => _electron ??= new Electron(_surface, () => _fixtureContext, _actionTimeout);
+    internal Electron Electron => _electron ??= new Electron(_surface, () => _fixtureContext, _actionTimeout);
 
     /// <summary>The surface this session drives: the seam the engine's own tests read.</summary>
     internal ElectronSurface Surface => _surface;

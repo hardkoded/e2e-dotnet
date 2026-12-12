@@ -6,8 +6,6 @@ using System.Diagnostics;
 using System.Text.RegularExpressions;
 using ElectronTestbed.E2ETests.Fixtures;
 
-#pragma warning disable CS0618 // The window members stay on the deprecated alias only (tester-army/e2e#2830).
-
 namespace ElectronTestbed.E2ETests.Fixture;
 
 /// <summary>Upstream's <c>describe('expect(electron) and the fixture\'s waits')</c> of <c>apps/electron-testbed/tests/fixture.e2e.ts</c>.</summary>
@@ -29,7 +27,7 @@ public sealed class ExpectElectronAndTheFixturesWaitsTests : TestbedTest
     [Fact]
     public async Task Partial_waits_for_the_active_windows_URL_and_title_and_says_what_it_saw_when_they_never_come()
     {
-        var here = await Electron.ActiveWindow().UrlAsync();
+        var here = await (await ActiveScreenAsync()).Members<ElectronScreenMembers>().UrlAsync();
         var controls = Regex.Replace(here, @"index\.html\z", "controls.html");
         await ElectronContext.Expect.ToHaveUrlAsync(new Regex(@"app/index\.html\z"));
         await ElectronContext.Expect.ToHaveUrlAsync(here);
@@ -94,7 +92,7 @@ public sealed class ExpectElectronAndTheFixturesWaitsTests : TestbedTest
             }
             """
         );
-        await (await Electron.WindowAsync(new WindowMatcher { Title = "Inspector" })).ActivateAsync();
+        await (await ScreenContext.WaitForScreenAsync(new ScreenMatcher { Title = "Inspector" })).ActivateAsync();
         await ElectronContext.Expect.ToHaveTitleAsync("Inspector");
     }
 
@@ -123,7 +121,7 @@ public sealed class ExpectElectronAndTheFixturesWaitsTests : TestbedTest
             }
             """
         );
-        await (await Electron.WindowAsync(new WindowMatcher { Title = "Inspector" })).ActivateAsync();
+        await (await ScreenContext.WaitForScreenAsync(new ScreenMatcher { Title = "Inspector" })).ActivateAsync();
         await ElectronContext.EvaluateAsync("() => globalThis.slowTitleOnce()");
         // The main process answers after a second and a half: until then the window has no title to compare, not an empty one.
         var failure = await RefusedAsync(() => ElectronContext.Expect.Not.ToHaveTitleAsync("Inspector", Within(3000)));
@@ -137,10 +135,10 @@ public sealed class ExpectElectronAndTheFixturesWaitsTests : TestbedTest
         await ElectronContext.EvaluateAsync(
             "({ BrowserWindow }) => { void new BrowserWindow({ show: false, title: 'Secondary' }).loadURL('data:text/html,<title>Secondary</title>'); }"
         );
-        var secondary = await Electron.WindowAsync(new WindowMatcher { Title = "Secondary" });
+        var secondary = await ScreenContext.WaitForScreenAsync(new ScreenMatcher { Title = "Secondary" });
         // The first window's title takes 800 ms to read, and is the one asked for.
-        await Electron
-            .ActiveWindow()
+        await (await ActiveScreenAsync())
+            .Members<ElectronScreenMembers>()
             .EvaluateAsync(
                 """
                 () => {
@@ -168,10 +166,10 @@ public sealed class ExpectElectronAndTheFixturesWaitsTests : TestbedTest
         await ElectronContext.EvaluateAsync(
             "({ BrowserWindow }) => { void new BrowserWindow({ show: false, title: 'Secondary' }).loadURL('data:text/html,<title>Secondary</title>'); }"
         );
-        var secondary = await Electron.WindowAsync(new WindowMatcher { Title = "Secondary" });
+        var secondary = await ScreenContext.WaitForScreenAsync(new ScreenMatcher { Title = "Secondary" });
         // The first window's title takes longer to read than the whole assertion may take.
-        await Electron
-            .ActiveWindow()
+        await (await ActiveScreenAsync())
+            .Members<ElectronScreenMembers>()
             .EvaluateAsync(
                 """
                 () => {
@@ -193,7 +191,9 @@ public sealed class ExpectElectronAndTheFixturesWaitsTests : TestbedTest
     [Fact]
     public async Task Fails_on_a_dialog_nothing_answered_as_any_step_does()
     {
-        await Electron.ActiveWindow().EvaluateAsync("() => { setTimeout(() => globalThis.confirm('Sure?'), 0); }");
+        await (await ActiveScreenAsync())
+            .Members<ElectronScreenMembers>()
+            .EvaluateAsync("() => { setTimeout(() => globalThis.confirm('Sure?'), 0); }");
         await Expect
             .Poll(async () =>
                 (
@@ -231,7 +231,9 @@ public sealed class ExpectElectronAndTheFixturesWaitsTests : TestbedTest
     {
         var started = Stopwatch.StartNew();
         var waiting = RefusedAsync(() => ElectronContext.Expect.ToHaveTitleAsync("Never", Within(10_000)));
-        await Electron.ActiveWindow().EvaluateAsync("() => { setTimeout(() => globalThis.confirm('Later?'), 0); }");
+        await (await ActiveScreenAsync())
+            .Members<ElectronScreenMembers>()
+            .EvaluateAsync("() => { setTimeout(() => globalThis.confirm('Later?'), 0); }");
         Assert.Contains("unhandled confirm dialog: Later?", (await waiting).ToString(), StringComparison.Ordinal);
         Assert.True(started.Elapsed < TimeSpan.FromSeconds(5));
     }
@@ -272,8 +274,8 @@ public sealed class ExpectElectronAndTheFixturesWaitsTests : TestbedTest
     [Fact]
     public async Task Fails_on_a_dialog_that_opens_while_the_title_is_read()
     {
-        await Electron
-            .ActiveWindow()
+        await (await ActiveScreenAsync())
+            .Members<ElectronScreenMembers>()
             .EvaluateAsync(
                 """
                 () => {
@@ -333,8 +335,8 @@ public sealed class ExpectElectronAndTheFixturesWaitsTests : TestbedTest
         Assert.Equal("ASSERTION_FAILED", empty.Code);
         Assert.Contains("observed: no class attribute", empty.Message, StringComparison.Ordinal);
         // It polls: the page sets the class a moment later.
-        await Electron
-            .ActiveWindow()
+        await (await ActiveScreenAsync())
+            .Members<ElectronScreenMembers>()
             .EvaluateAsync(
                 """
                 () => {
@@ -370,5 +372,3 @@ public sealed class ExpectElectronAndTheFixturesWaitsTests : TestbedTest
         );
     }
 }
-
-#pragma warning restore CS0618

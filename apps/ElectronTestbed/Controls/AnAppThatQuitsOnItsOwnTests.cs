@@ -4,8 +4,6 @@
 
 using ElectronTestbed.E2ETests.Fixtures;
 
-#pragma warning disable CS0618 // The window members stay on the deprecated alias only (tester-army/e2e#2830).
-
 namespace ElectronTestbed.E2ETests.Controls;
 
 /// <summary>Upstream's <c>describe('an app that quits on its own')</c> of <c>apps/electron-testbed/tests/controls.e2e.ts</c>.</summary>
@@ -18,7 +16,7 @@ public sealed class AnAppThatQuitsOnItsOwnTests : TestbedTest
     {
         await App.OpenAsync();
         await ElectronContext.EvaluateAsync("({ app: main }) => setTimeout(() => main.quit(), 50)");
-        await Expect.Poll(() => Electron.Windows().Count).ToBeAsync(0);
+        await Expect.Poll(async () => (await ScreenContext.ScreensAsync()).Count).ToBeAsync(0);
         var failure = await RefusedAsync(() =>
             Screen.GetByRole("button", "Sign in").TapAsync(new ActionOptions { Timeout = TimeSpan.FromSeconds(1) })
         );
@@ -26,5 +24,3 @@ public sealed class AnAppThatQuitsOnItsOwnTests : TestbedTest
         Assert.Contains("quit on its own", failure.Message, StringComparison.Ordinal);
     }
 }
-
-#pragma warning restore CS0618

@@ -6,8 +6,6 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using ElectronTestbed.E2ETests.Fixtures;
 
-#pragma warning disable CS0618 // The window members stay on the deprecated alias only (tester-army/e2e#2830).
-
 namespace ElectronTestbed.E2ETests.Menu;
 
 /// <summary>Upstream's <c>describe('context.menu')</c> of <c>apps/electron-testbed/tests/menu.e2e.ts</c>.</summary>
@@ -83,7 +81,7 @@ public sealed class ElectronMenuTests : TestbedTest
         await Expect
             .Poll(async () => ItemAt(await ElectronContext.Menu.ItemsAsync(), "Testbed", "Remember Me")?.Checked)
             .ToBeAsync(true);
-        var opened = await Electron.WaitForWindowAsync(() =>
+        var opened = await ScreenContext.WaitForScreenAsync(() =>
             ElectronContext.Menu.ClickAsync(["Testbed", new Regex("^Open Settings")])
         );
         Assert.Equal("Settings", await opened.TitleAsync());
@@ -124,5 +122,3 @@ public sealed class ElectronMenuTests : TestbedTest
         Assert.Equal(0, await MenuCountsAsync());
     }
 }
-
-#pragma warning restore CS0618

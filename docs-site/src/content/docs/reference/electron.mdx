@@ -20,9 +20,9 @@ public sealed class SettingsTests : ElectronTest
     public async Task Opens_settings_in_its_own_window()
     {
         await App.OpenAsync();
-        var settings = await Electron.WaitForWindowAsync(() =>
+        var settings = await ElectronContext.WaitForScreenAsync(() =>
             Screen.GetByRole("button", new() { Name = "Open settings" }).TapAsync());
-        await Expect.That(Screen.GetByRole("heading", new() { Name = "Settings" })).ToBeVisibleAsync();
+        await Expect.That(settings.GetByRole("heading", new() { Name = "Settings" })).ToBeVisibleAsync();
         await settings.CloseAsync();
     }
 }
@@ -178,7 +178,7 @@ Neither layer can set `ELECTRON_RUN_AS_NODE` or `NODE_OPTIONS`.
 | Perform at a point | Tap, double tap, secondary tap, long press, hover, drag, swipe, and swipe to, at a point of the window. |
 | `Keyboard` | `TypeAsync` and `PressAsync` into whatever has focus in a window: the active one, or the one the call names. |
 | `Screens` | Each window is a screen the harness can name in a call, so it reads and acts on a window without making it the active one: the list of open windows (in the order they opened, with the active and the first one), `Activate`, and `Close`. No `Open`: only the app opens a window. A window's `Url`, a CSS locator, `Evaluate`, and `Reload` are the engine's members of each screen, and `Sibling` makes a second engine on a user-data directory of its own. |
-| Locate | Every `Screen` query, and CSS selectors through [`Electron.Locator`](#locator). |
+| Locate | Every `Screen` query, and CSS selectors through [`Locator`](#locator) on a screen's `ElectronScreenMembers`. |
 | Style and viewport | Computed CSS values of a node, and `ToBeInViewportAsync`. |
 | Session | `BackAsync`, `RestartAsync`, `ClearStateAsync`, and the agent's tab verbs, which switch between and close windows. `App.OpenAsync()` is served with a restart, a fresh launch. The agent cannot close the app's only window. |
 | Artifacts | Screenshots of the window, or with `FullPage` of the whole page, with password fields painted black, and video as `video/video.webm`. A recording a test starts later in the same attempt is `video/video-part<n>.webm`. |
@@ -195,7 +195,7 @@ An Electron target's `Context` is an `ElectronContext` (`E2E.Electron`, upstream
 [Test]
 public async Task Opens_on_saved_settings()
 {
-    await Electron.LaunchAsync(new ElectronLaunchOptions { LaunchArguments = ["--skip-onboarding"] });
+    await ElectronContext.LaunchAsync(new ElectronLaunchOptions { LaunchArguments = ["--skip-onboarding"] });
     await Expect.That(Screen.GetByRole("heading", new() { Name = "Projects" })).ToBeVisibleAsync();
 }
 ```
@@ -205,18 +205,13 @@ public async Task Opens_on_saved_settings()
 | [`UserDataDir`](#userdatadir) | `string` |
 | [`LaunchAsync`](#launchasync) | `Task` |
 | [`EvaluateAsync`](#evaluateasync) | `Task<object?>` |
-| [`Windows`](#windows) | `IReadOnlyList<ElectronWindow>` |
-| [`ActiveWindow`](#activewindow) | `ElectronWindow` |
-| [`WaitForWindowAsync`](#waitforwindowasync) | `Task<ElectronWindow>` |
-| [`WindowAsync`](#windowasync) | `Task<ElectronWindow>` |
 | [`WaitForDownloadAsync`](#waitfordownloadasync) | `Task<ElectronDownload>` |
 | [`OnDialogAsync`](#ondialogasync) | `Task<Func<Task>>` |
-| [`Locator`](#locator) | `Locator` |
 | [`Keyboard`](#keyboard) | `ElectronKeyboard` |
 | [`Menu`](#menu) | `ElectronMenu` |
 | [`Mouse`](#mouse) | `ElectronMouse` |
 | [`WaitForUrlAsync`](#waitforurlasync) | `Task` |
-| [`Electron.Expect`](#window-matchers) | `IElectronExpectation`, `ElectronExpectOptions`, `ElectronUrlExpectOptions` |
+| [`ElectronContext.Expect`](#window-matchers) | `IElectronExpectation`, `ElectronExpectOptions`, `ElectronUrlExpectOptions` |
 
 Every async member is a recorded step named `electron.<method>`. The [config](/reference/config/) sets each member's budget:
 
@@ -239,7 +234,7 @@ The types the entries use are under [Types](#types).
 #### `UserDataDir`
 
 ```csharp
-File.WriteAllText(Path.Combine(Electron.UserDataDir, "settings.json"), "{\"theme\":\"dark\"}");
+File.WriteAllText(Path.Combine(ElectronContext.UserDataDir, "settings.json"), "{\"theme\":\"dark\"}");
 ```
 
 - It exists before the app is launched and is empty until the app writes to it, so a test can put data in it first, or pass it on with [`LaunchAsync`](#launchasync) `Env`.
@@ -257,10 +252,10 @@ Task LaunchAsync(ElectronLaunchOptions? options = null, CancellationToken cancel
 ```
 
 ```csharp
-await Electron.LaunchAsync(new ElectronLaunchOptions
+await ElectronContext.LaunchAsync(new ElectronLaunchOptions
 {
     LaunchArguments = ["--skip-onboarding"],
-    Env = new Dictionary<string, string> { ["APP_DATA_PATH"] = Electron.UserDataDir },
+    Env = new Dictionary<string, string> { ["APP_DATA_PATH"] = ElectronContext.UserDataDir },
 });
 ```
 
@@ -292,8 +287,8 @@ Task<object?> EvaluateAsync(string function, object? argument = null, Cancellati
 ```
 
 ```csharp
-var userData = (string?)await Electron.EvaluateAsync("({ app }) => app.getPath('userData')");
-await Electron.EvaluateAsync(
+var userData = (string?)await ElectronContext.EvaluateAsync("({ app }) => app.getPath('userData')");
+await ElectronContext.EvaluateAsync(
     "({ dialog }, filePath) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [filePath] }); }",
     "/tmp/report.csv");
 ```
@@ -312,69 +307,6 @@ await Electron.EvaluateAsync(
 | `UNSUPPORTED_CAPABILITY` | The main process opened no inspector, as a packaged app built with the `EnableNodeCliInspectArguments` fuse off does. |
 | `APP_NOT_OPEN` | The app is not running, or quit while the function ran. |
 
-#### `Windows`
-
-```csharp
-var main = Electron.Windows()[0];
-await main.ActivateAsync();
-```
-
-- Windows are listed in the order the engine registered them: each once it has a renderer, after it started loading its first page, not when that page finished loading. This is not strictly the order they started loading: a window that starts loading late can come after one opened after it, and two windows that start loading at about the same time can come in either order.
-- A window is a `BrowserWindow`, a `WebContentsView`, or a `<webview>` guest. A DevTools window the app opens is not listed.
-- The same window is the same object for as long as the app runs.
-- [Windows](#windows-and-the-active-window) lists what a window can do.
-
-#### `ActiveWindow`
-
-```csharp
-var window = Electron.ActiveWindow();
-```
-
-| Throws | When |
-| --- | --- |
-| `INVALID_STATE` | The app is not running or has no open window. |
-
-#### `WaitForWindowAsync`
-
-```csharp
-Task<ElectronWindow> WaitForWindowAsync(Func<Task> trigger, TimeSpan? timeout = null, CancellationToken cancellationToken = default);
-```
-
-```csharp
-var settings = await Electron.WaitForWindowAsync(() =>
-    Screen.GetByRole("button", new() { Name = "Open settings" }).TapAsync());
-```
-
-- It takes the first window that was not open before the trigger ran, and makes it the active one.
-- The wait includes the trigger's own time. A trigger that throws fails with its own error.
-
-| Throws | When |
-| --- | --- |
-| `INVALID_ARGUMENT` | `trigger` is null. |
-| `ACTION_FAILED` | No window opened in time. The message is `no window opened within <n>ms; the trigger resolved after <m>ms`, or `electron.waitForWindow exceeded its timeout of <n>ms while its trigger ran`. |
-
-#### `WindowAsync`
-
-```csharp
-Task<ElectronWindow> WindowAsync(WindowMatcher which, TimeSpan? timeout = null, CancellationToken cancellationToken = default);
-```
-
-```csharp
-var main = await Electron.WindowAsync(new WindowMatcher { Title = "My App" });
-await main.ActivateAsync();
-var docs = await Electron.WindowAsync(new WindowMatcher { Url = new Regex("/docs/") });
-```
-
-- `Title` and `Url` each take an exact string or a `Regex`. With both, a window must match both. The first open window that matches wins.
-- The window does not become active: call `ActivateAsync()`.
-- `Title` matches the document's title or the OS window's.
-- When the main process opened no inspector, `Title` matches document titles only.
-
-| Throws | When |
-| --- | --- |
-| `INVALID_ARGUMENT` | `which` has neither `Title` nor `Url`. |
-| `ACTION_FAILED` | No window matched in time. The message lists the titles of the open windows at a URL `Url` takes, or the URLs of the open windows when `which` has no `Title` or no window is at such a URL. |
-
 #### `WaitForDownloadAsync`
 
 ```csharp
@@ -382,7 +314,7 @@ Task<ElectronDownload> WaitForDownloadAsync(Func<Task> trigger, TimeSpan? timeou
 ```
 
 ```csharp
-var file = await Electron.WaitForDownloadAsync(() =>
+var file = await ElectronContext.WaitForDownloadAsync(() =>
     Screen.GetByRole("link", new() { Name = "Export" }).TapAsync());
 Assert.That(file.SuggestedFilename, Is.EqualTo("report.csv"));
 ```
@@ -405,11 +337,11 @@ Task<Func<Task>> OnDialogAsync(DialogHandler handler, CancellationToken cancella
 ```
 
 ```csharp
-var off = await Electron.OnDialogAsync(DialogHandler.Accept);
+var off = await ElectronContext.OnDialogAsync(DialogHandler.Accept);
 await Screen.GetByRole("button", new() { Name = "Delete" }).TapAsync();
 await off();
 
-await Electron.OnDialogAsync(async dialog =>
+await ElectronContext.OnDialogAsync(async dialog =>
 {
     Assert.That(dialog.Message, Is.EqualTo("Discard changes?"));
     await dialog.DismissAsync();
@@ -439,14 +371,14 @@ The other errors surface on the next step, not on `OnDialogAsync`:
 #### `Locator`
 
 ```csharp
-Locator Locator(string selector);
+Locator Locator(string selector); // on a screen's ElectronScreenMembers
 ```
 
 ```csharp
-await Electron.Locator(".toolbar [data-action=\"export\"]").TapAsync();
+await ElectronContext.Screen.Members<ElectronScreenMembers>().Locator(".toolbar [data-action=\"export\"]").TapAsync();
 ```
 
-- The selector matches in the active window: in its document and in each shadow root, one root at a time: an open one, or a closed one a script attached. It never enters a frame.
+- The selector matches in the window of the screen: in its document and in each shadow root, one root at a time: an open one, or a closed one a script attached. It never enters a frame.
 - Use it for an element no role, label, text, or test id names.
 
 | Throws | When |
@@ -457,9 +389,9 @@ await Electron.Locator(".toolbar [data-action=\"export\"]").TapAsync();
 #### `Keyboard`
 
 ```csharp
-await Electron.Keyboard.PressAsync("Escape");
-await Electron.Keyboard.PressAsync("ControlOrMeta+P");
-await Electron.Keyboard.TypeAsync("hello", TimeSpan.FromMilliseconds(20));
+await ElectronContext.Keyboard.PressAsync("Escape");
+await ElectronContext.Keyboard.PressAsync("ControlOrMeta+P");
+await ElectronContext.Keyboard.TypeAsync("hello", TimeSpan.FromMilliseconds(20));
 ```
 
 | Method | Returns |
@@ -481,7 +413,7 @@ await Electron.Keyboard.TypeAsync("hello", TimeSpan.FromMilliseconds(20));
 | `POLICY_DENIED` | A `Secret` passed to a `Keyboard` method. Fill one with a locator's `FillAsync()`. |
 | `INVALID_ARGUMENT` | The key or text is null, or `delay` is negative. |
 | `UNSUPPORTED_CAPABILITY` | The keyboard has no such key: only named keys and the characters of a US keyboard have one. A native press off macOS, of a key the native driver has no name for (`Insert`, `+`, a character with no key on a US keyboard), or of a shortcut that quits, logs out, or force-quits (`Meta+Q`, `Meta+Alt+Escape`, `Meta+Shift+Backspace`). Also a native press in an app whose main process opened no inspector. |
-| `ACTION_FAILED` | A native press to a window that is hidden, minimized, not the app's key window, or a view with no OS window of its own. Also a native press of a shortcut whose menu item is disabled while the app is in the background, as macOS disables Close or Save in an app with no key window: nothing is sent. Bring the app to the front first, as `Electron.EvaluateAsync("({ app }) => app.focus({ steal: true })")` does. |
+| `ACTION_FAILED` | A native press to a window that is hidden, minimized, not the app's key window, or a view with no OS window of its own. Also a native press of a shortcut whose menu item is disabled while the app is in the background, as macOS disables Close or Save in an app with no key window: nothing is sent. Bring the app to the front first, as `ElectronContext.EvaluateAsync("({ app }) => app.focus({ steal: true })")` does. |
 | `INVALID_STATE` | The app quit before or during a native press. |
 | `ENGINE_FAILURE` | A native press without Accessibility permission. |
 
@@ -494,9 +426,9 @@ readonly ElectronMenu Menu;
 The app's menu bar, read and clicked through macOS accessibility with the menus closed, so nothing opens on screen and the app can stay in the background.
 
 ```csharp
-await Electron.Menu.ClickAsync(["File", "Save"]);
-await Electron.Menu.ClickAsync(["View", new Regex("^Zoom In")], TimeSpan.FromSeconds(2));
-var items = await Electron.Menu.ItemsAsync();
+await ElectronContext.Menu.ClickAsync(["File", "Save"]);
+await ElectronContext.Menu.ClickAsync(["View", new Regex("^Zoom In")], TimeSpan.FromSeconds(2));
+var items = await ElectronContext.Menu.ItemsAsync();
 ```
 
 | Method | Returns |
@@ -520,10 +452,10 @@ var items = await Electron.Menu.ItemsAsync();
 #### `Mouse`
 
 ```csharp
-await Electron.Mouse.MoveAsync(120, 240);
-await Electron.Mouse.DownAsync();
-await Electron.Mouse.MoveAsync(320, 240);
-await Electron.Mouse.UpAsync();
+await ElectronContext.Mouse.MoveAsync(120, 240);
+await ElectronContext.Mouse.DownAsync();
+await ElectronContext.Mouse.MoveAsync(320, 240);
+await ElectronContext.Mouse.UpAsync();
 ```
 
 | Method | Returns |
@@ -547,7 +479,7 @@ Task WaitForUrlAsync(TextMatch url, TimeSpan? timeout = null, CancellationToken 
 ```
 
 ```csharp
-await Electron.WaitForUrlAsync(new Regex(@"/workspace/[^/]+/debug$"));
+await ElectronContext.WaitForUrlAsync(new Regex(@"/workspace/[^/]+/debug$"));
 ```
 
 - Waits for the active window's URL, polling until `Timeout` or else the assertion timeout.
@@ -561,13 +493,13 @@ await Electron.WaitForUrlAsync(new Regex(@"/workspace/[^/]+/debug$"));
 
 #### Window matchers
 
-`Electron.Expect` asserts on the active window.
+`ElectronContext.Expect` asserts on the active window.
 
 ```csharp
-await Electron.Expect.ToHaveUrlAsync(new Regex("/settings$"));
-await Electron.Expect.ToHaveTitleAsync("Settings");
-await Electron.Expect.ToHaveClassAsync(Screen.GetByRole("row", new() { Name = "Draft" }), new Regex("selected"));
-await Electron.Expect.Not.ToHaveTitleAsync("Sign in");
+await ElectronContext.Expect.ToHaveUrlAsync(new Regex("/settings$"));
+await ElectronContext.Expect.ToHaveTitleAsync("Settings");
+await ElectronContext.Expect.ToHaveClassAsync(Screen.GetByRole("row", new() { Name = "Draft" }), new Regex("selected"));
+await ElectronContext.Expect.Not.ToHaveTitleAsync("Sign in");
 ```
 
 | Matcher | Asserts |
@@ -591,12 +523,12 @@ await Electron.Expect.Not.ToHaveTitleAsync("Sign in");
 
 #### Windows and the active window
 
-Windows work like [tabs in a browser test](/reference/web/). `Screen`, `Expect`, and the agent act on one active window, starting with the window that loaded when the app launched. A window the app opens does not become active on its own: [`WaitForWindowAsync`](#waitforwindowasync) or `ActivateAsync()` makes it so.
+Windows work like [tabs in a browser test](/reference/web/). `Screen`, `Expect`, and the agent act on one active window, starting with the window that loaded when the app launched. A window the app opens does not become active on its own: `ActivateAsync()` on its screen makes it so. `WaitForScreenAsync` returns the window a trigger opens, or one the app opens by itself, matched by `Title` or `Url` (an exact string or a `Regex`, the document's title or the OS window's).
 
-The engine also declares each window as a screen with an id of its own, which a call can name: a window's id is its serial, which no later window of the app gets, and the first window of a launch, the one that loaded, is also named `first`. A call that names a window reads and acts on it whichever window is active, never shows it, and fails with `ACTION_FAILED` once it has closed, never reading another window in its place. A ref a window gave is that window's only: in a call that names another window it is `NODE_STALE`. A window the app opens beside the first never becomes the first; the next window to open does after every window has closed. A session keeps `Screen` on the first window whichever window is active, while the `Electron` fixture and the agent follow the active one. `ElectronTest` and the other test base classes run the in-tree adapter, which declares the windows as screens too: a test reads its context as `(WindowContext)Context.Context`, a screen per window is its `ScreensAsync()` and `WaitForScreenAsync`, and `screen.Members<ElectronScreenMembers>()` reads a window's `UrlAsync`, `Locator`, `EvaluateAsync`, and `ReloadAsync`.
+The engine also declares each window as a screen with an id of its own, which a call can name: a window's id is its serial, which no later window of the app gets, and the first window of a launch, the one that loaded, is also named `first`. A call that names a window reads and acts on it whichever window is active, never shows it, and fails with `ACTION_FAILED` once it has closed, never reading another window in its place. A ref a window gave is that window's only: in a call that names another window it is `NODE_STALE`. A window the app opens beside the first never becomes the first; the next window to open does after every window has closed. A session keeps `Screen` on the first window whichever window is active, while the agent follows the active one. `ElectronTest` and the other test base classes run the in-tree adapter, which declares the windows as screens too: a test reads its context as `(WindowContext)Context.Context`, a screen per window is its `ScreensAsync()` and `WaitForScreenAsync`, and `screen.Members<ElectronScreenMembers>()` reads a window's `UrlAsync`, `Locator`, `EvaluateAsync`, and `ReloadAsync`.
 
 ```csharp
-var window = Electron.ActiveWindow();
+var window = (await ElectronContext.ScreensAsync())[0].Members<ElectronScreenMembers>();
 var theme = (string?)await window.EvaluateAsync("(key) => localStorage.getItem(key)", "theme");
 await window.ReloadAsync();
 ```
@@ -604,21 +536,22 @@ await window.ReloadAsync();
 | Method | Returns |
 | --- | --- |
 | `TitleAsync()` | `Task<string>` |
-| `UrlAsync()` | `Task<string>` |
-| `IsActive` | `bool` |
-| `IsClosed` | `bool` |
+| `IsActiveAsync()` | `Task<bool>` |
+| `IsClosedAsync()` | `Task<bool>` |
 | `ActivateAsync()` | `Task` |
-| `EvaluateAsync(function, argument)` | `Task<object?>` |
-| `ReloadAsync()` | `Task` |
 | `CloseAsync()` | `Task` |
+| `Members<ElectronScreenMembers>().UrlAsync()` | `Task<string>` |
+| `Members<ElectronScreenMembers>().EvaluateAsync(function, argument)` | `Task<object?>` |
+| `Members<ElectronScreenMembers>().ReloadAsync()` | `Task` |
+| `Members<ElectronScreenMembers>().Locator(selector)` | `Locator` |
 
 - `TitleAsync()` returns the document's title, or the OS window's when the document has none or does not answer.
-- `EvaluateAsync()` runs the function in the window's page, where the app's own globals are. It follows the rules of [`Electron.EvaluateAsync`](#evaluateasync): the function is sent as text, and the argument and the result are plain JSON.
+- `EvaluateAsync()` runs the function in the window's page, where the app's own globals are. It follows the rules of [`ElectronContext.EvaluateAsync`](#evaluateasync): the function is sent as text, and the argument and the result are plain JSON.
 - `ReloadAsync()` resolves once the document has loaded again. A `beforeunload` guard that cancels the unload is not bypassed, and `ReloadAsync()` times out with `ACTION_FAILED`.
 - `CloseAsync()` closes the window past any `beforeunload` guard, the app's last window too. Closing a window that already closed does nothing.
 - When the active window closes, the window that opened it is active again, else the one active before it that is still open, else the newest.
 - The agent sees windows as tabs and switches between them on its own.
-- The async methods are recorded steps named `window.<method>`, bounded by the action timeout.
+- The async methods are recorded steps named `screen.<method>`, bounded by the action timeout.
 
 | Throws | When |
 | --- | --- |
@@ -640,14 +573,14 @@ These hold on an Electron target and differ from a web target.
 | Theme and locale | `prefers-color-scheme` follows `nativeTheme` and the OS. Chromium UI strings follow the OS locale; add `--lang=en-US` to `app.launchArguments` to pin English. |
 | Long press | Holds for 800 ms by default, compared to 500 ms on the web. |
 | Upload | `SetInputFilesAsync` attaches files by path, resolved from the project root, or from memory, where a file keeps the `Name` and `MimeType` you give it. A file from memory has no path on disk, so `webUtils.getPathForFile()` returns an empty string for it: use a file path when the Electron app needs a disk-backed file. It works on a file `<input>` and on a button that opens a file chooser, and no files clears an input. An input with `webkitdirectory` takes one directory, alone, and gets the files under it. A path that names no file, a directory for any other input or beside other paths, files for an input with `webkitdirectory`, or a path that the file system cannot look up (a name too long, a link loop) is `INVALID_ARGUMENT`, and so are several files for a chooser that takes one. |
-| Crashed renderers | A crashed window fails reads with `APP_NOT_OPEN` until you reload it with `Electron.EvaluateAsync()` or restart the app. |
+| Crashed renderers | A crashed window fails reads with `APP_NOT_OPEN` until you reload it with `ElectronContext.EvaluateAsync()` or restart the app. |
 | Video | The recording follows the active window, through `App.RestartAsync()` too, and is saved as one `.webm`. Encoding needs ffmpeg with VP9: the one `E2E_FFMPEG_PATH` names, else the one the engine downloaded before and keeps in the e2e cache, else the one on your `PATH`, else one the engine downloads on the first recording. A failed download fails the recording with `ELECTRON_INSTALL_FAILED`. On a platform with no build to download, recording fails with `UNSUPPORTED_CAPABILITY` until you set `E2E_FFMPEG_PATH`. |
 | Headless mode | Electron always opens windows unless your app hides them, and `--headed` has no effect. On Linux CI, run under `xvfb-run`. |
 
 ### Not supported yet
 
-- Content inside an `iframe` or `webview`. A `webview` guest is listed as a window, so [`Electron.WindowAsync()`](#windowasync) reaches it.
-- Routes and cookies. Use `session.defaultSession` in [`Electron.EvaluateAsync()`](#evaluateasync) instead.
+- Content inside an `iframe` or `webview`. A `webview` guest is listed as a window, so `ScreensAsync()` lists it and `WaitForScreenAsync()` reaches it.
+- Routes and cookies. Use `session.defaultSession` in [`ElectronContext.EvaluateAsync()`](#evaluateasync) instead.
 - Session save and restore.
 - Reading the app's console from a test.
 
@@ -669,27 +602,9 @@ See [COMPATIBILITY.md](/compatibility/) for the full list.
 
 ## Types
 
-`ElectronEngine`, `ElectronOptions`, `Electron`, `ElectronFixtures`, `ElectronWindow`, `ElectronKeyboard`, `ElectronMouse`, `ElectronMenu`, `ElectronMenuItem`, `IElectronExpectation`, `ElectronExpectOptions`, `ElectronUrlExpectOptions`, `ElectronLaunchOptions`, `WindowMatcher`, `Dialog`, and `DialogHandler` are in the `E2E.Electron` namespace. The test base classes are `ElectronTest` in `E2E.Electron.NUnit`, `E2E.Electron.XUnit.V3`, and `E2E.Electron.TUnit`. Upstream's `ElectronMainModule`, the type of the `electron` module a main-process function receives, has no C# counterpart: the function is JavaScript text.
+`ElectronEngine`, `ElectronOptions`, `ElectronFixtures`, `ElectronContext`, `ElectronMetadata`, `ElectronScreenMembers`, `ElectronKeyboard`, `ElectronMouse`, `ElectronMenu`, `ElectronMenuItem`, `IElectronExpectation`, `ElectronExpectOptions`, `ElectronUrlExpectOptions`, `ElectronLaunchOptions`, `Dialog`, and `DialogHandler` are in the `E2E.Electron` namespace. The test base classes are `ElectronTest` in `E2E.Electron.NUnit`, `E2E.Electron.XUnit.V3`, and `E2E.Electron.TUnit`. Upstream's `ElectronMainModule`, the type of the `electron` module a main-process function receives, has no C# counterpart: the function is JavaScript text.
 
 ```csharp
-public sealed class ElectronWindow
-{
-    public Task<string> TitleAsync();
-    public Task<string> UrlAsync();
-    public bool IsActive { get; }
-    public bool IsClosed { get; }
-    public Task ActivateAsync();
-    public Task<object?> EvaluateAsync(string function, object? argument = null);
-    public Task ReloadAsync();
-    public Task CloseAsync();
-}
-
-public sealed record WindowMatcher
-{
-    public TextMatch? Title { get; init; }
-    public TextMatch? Url { get; init; }
-}
-
 public sealed class ElectronMenu
 {
     public Task<IReadOnlyList<ElectronMenuItem>> ItemsAsync();
@@ -721,7 +636,7 @@ public sealed class Dialog
 }
 ```
 
-`Dialog` and `DialogHandler` are the types of `Electron.OnDialogAsync`. `DialogHandler.Accept` and `DialogHandler.Dismiss` answer every dialog, and a `Func<Dialog, Task>` converts to a handler.
+`Dialog` and `DialogHandler` are the types of `ElectronContext.OnDialogAsync`. `DialogHandler.Accept` and `DialogHandler.Dismiss` answer every dialog, and a `Func<Dialog, Task>` converts to a handler.
 
 ## Related
 

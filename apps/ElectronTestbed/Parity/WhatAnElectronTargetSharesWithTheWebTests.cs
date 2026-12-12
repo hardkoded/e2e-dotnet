@@ -6,8 +6,6 @@ using System.Text;
 using System.Text.RegularExpressions;
 using ElectronTestbed.E2ETests.Fixtures;
 
-#pragma warning disable CS0618 // The window members stay on the deprecated alias only (tester-army/e2e#2830).
-
 namespace ElectronTestbed.E2ETests.Parity;
 
 /// <summary>Upstream's <c>describe('what an Electron target shares with the web')</c> of <c>apps/electron-testbed/tests/parity.e2e.ts</c>.</summary>
@@ -29,8 +27,8 @@ public sealed class WhatAnElectronTargetSharesWithTheWebTests : TestbedTest
 
     private async Task<string> FilesOfAsync(string selector) =>
         Json(
-            await Electron
-                .ActiveWindow()
+            await (await ActiveScreenAsync())
+                .Members<ElectronScreenMembers>()
                 .EvaluateAsync(
                     "(at) => Array.from(document.querySelector(at).files, (file) => `${file.name} ${file.type}`)",
                     selector
@@ -207,5 +205,3 @@ public sealed class WhatAnElectronTargetSharesWithTheWebTests : TestbedTest
         Assert.True(new FileInfo(await App.ScreenshotAsync("hidden")).Length > 1000);
     }
 }
-
-#pragma warning restore CS0618

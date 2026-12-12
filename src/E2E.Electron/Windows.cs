@@ -408,7 +408,7 @@ public sealed partial class Windows
     /// <param name="windowTitle">Reads the OS window's title of a page.</param>
     /// <param name="operation">The operation: its timeout bounds the wait.</param>
     /// <param name="clock">.NET-only: the clock the lookup reads, so a test can drive it. Default: the system's.</param>
-    public async Task<AppWindow> FindAsync(
+    internal async Task<AppWindow> FindAsync(
         WindowMatcher which,
         WindowTitle windowTitle,
         OperationContext operation,

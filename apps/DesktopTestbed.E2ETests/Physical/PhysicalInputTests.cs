@@ -5,8 +5,6 @@
 using DesktopTestbed.E2ETests.Fixtures;
 using E2E;
 
-#pragma warning disable CS0618 // The window members stay on the deprecated alias only (tester-army/e2e#2830).
-
 namespace DesktopTestbed.E2ETests.Physical;
 
 /// <summary>
@@ -27,7 +25,7 @@ public sealed class PhysicalInputTests : TestbedTest
     {
         await App.OpenAsync();
         // Through `desktop`, which makes the window active: the real pointer and keyboard go to the active window.
-        await Desktop.WaitForWindowAsync(() => Screen.GetByRole("button", "Controls…").TapAsync());
+        await DesktopContext.WaitForScreenAsync(() => Screen.GetByRole("button", "Controls…").TapAsync());
         Controls = (await ScreenContext.ScreensAsync(new ScreenMatcher { Title = "Controls" }))[0];
     }
 
@@ -61,7 +59,7 @@ public sealed class PhysicalInputTests : TestbedTest
     public async Task Presses_a_key_into_a_field_of_a_window_another_holds_the_keyboard_from()
     {
         // The Controls window holds the keyboard; the Sign In window is made active, and the press must bring it forward first.
-        var signIn = await Desktop.WindowAsync(new WindowMatcher { Title = "Sign In" });
+        var signIn = await DesktopContext.WaitForScreenAsync(new ScreenMatcher { Title = "Sign In" });
         await signIn.ActivateAsync();
         await Screen.GetByTestId("username").PressAsync("x");
         await Expect.That(Screen.GetByTestId("username")).ToHaveValueAsync("x");
@@ -81,5 +79,3 @@ public sealed class PhysicalInputTests : TestbedTest
         await Expect.That(Controls.GetByTestId("controls-status")).ToHaveTextAsync("Submitted: by hand");
     }
 }
-
-#pragma warning restore CS0618

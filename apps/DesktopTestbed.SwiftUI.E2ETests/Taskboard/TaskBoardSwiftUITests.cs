@@ -6,8 +6,6 @@ using DesktopTestbed.E2ETests.Fixtures;
 using E2E;
 using E2E.Engine;
 
-#pragma warning disable CS0618 // The window members stay on the deprecated alias only (tester-army/e2e#2830).
-
 namespace DesktopTestbed.SwiftUI.E2ETests.Taskboard;
 
 /// <summary>
@@ -218,7 +216,7 @@ public sealed class TaskBoardSwiftUITests : TestbedTest
     [Test]
     public async Task Sends_keys_to_a_window_with_no_control_that_takes_keyboard_focus()
     {
-        var keypad = await Desktop.WaitForWindowAsync(() => Screen.GetByRole("button", "Keypad").TapAsync());
+        var keypad = await DesktopContext.WaitForScreenAsync(() => Screen.GetByRole("button", "Keypad").TapAsync());
         Assert.That(await keypad.TitleAsync(), Is.EqualTo("Keypad"));
         var keypadScreen = (await ScreenContext.ScreensAsync(new ScreenMatcher { Title = "Keypad" }))[0];
         var display = keypadScreen.GetByTestId("keypad-display");
@@ -238,5 +236,3 @@ public sealed class TaskBoardSwiftUITests : TestbedTest
         await Expect.That(Screen.GetByTestId("status")).ToHaveTextAsync("Duplicated Buy milk");
     }
 }
-
-#pragma warning restore CS0618

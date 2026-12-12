@@ -165,8 +165,8 @@ session has. Gotchas:
   `.png` inside the project, not hidden.
 - `resize_viewport` (200 to 4096 per side), `switch_tab {tab}` and `close_tab`
   (numbered from 1; the last tab stays), and `dismiss_keyboard` print no test
-  line: set the size in a test with `Browser.SetViewportAsync`, switch with
-  `Browser.Tabs()[tab - 1].ActivateAsync()`. The point tools (`tap_at`,
+  line: set the size in a test with `WebContext.SetViewportAsync`, switch with
+  `(await WebContext.ScreensAsync())[tab - 1].ActivateAsync()`. The point tools (`tap_at`,
   `type_at`, ... in the latest `screenshot`'s pixels, a last resort for a canvas
   or a map) print the listed control under the point (`type_at`, `press_at`,
   and `select_at` always act on that control), or the bare
@@ -239,7 +239,7 @@ The loop is:
    By target: web, an `E2ETest` class that opens the screen with
    `App.OpenAsync("/settings/members")` (then `navigate` to that path in the
    session); iOS or Android, a `MobileAppTest` class (topic `mobile`) that opens
-   it with `Device.OpenLinkAsync` or starts on the launch screen, where the
+   it with `MobileContext.OpenLinkAsync` or starts on the launch screen, where the
    DevFlow preview's `OpenLinkAsync` fails with `UNSUPPORTED_CAPABILITY`, so the
    actions from the launch screen are the test's first steps; Windows, a
    `WinAppTest` class (topic `windows`), where `App.OpenAsync()` relaunches the

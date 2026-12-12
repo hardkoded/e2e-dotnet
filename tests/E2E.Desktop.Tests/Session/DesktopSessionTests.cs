@@ -5,8 +5,6 @@
 using E2E.Desktop;
 using E2E.Engine;
 
-#pragma warning disable CS0618 // The window members stay on the deprecated alias only (tester-army/e2e#2830).
-
 namespace E2E.Desktop.Tests.Session;
 
 /// <summary>.NET-only: <see cref="DesktopSession"/> is the <see cref="IEngineSession"/> over a <c>DesktopSurface</c>, where upstream's engine hands the harness the surface's methods.</summary>
@@ -97,12 +95,12 @@ public sealed class DesktopSessionTests : SurfaceTestBase
     }
 
     [Fact]
-    public async Task Gives_the_desktop_fixture_of_the_session_and_builds_fixtures_only_for_its_own_sessions()
+    public async Task Partial_Builds_fixtures_only_for_its_own_sessions()
     {
         var (engine, session, _) = await Started();
         await using var _ = session;
         var fixtures = engine.CreateFixtures(session, null!);
-        Assert.Equal("macos", fixtures.Desktop.Platform);
+        Assert.NotNull(fixtures);
         var other = Assert.Throws<EngineException>(() => engine.CreateFixtures(new NotADesktopSession(), null!));
         Assert.Equal("WORKER_PROTOCOL", other.Code);
     }
@@ -123,5 +121,3 @@ public sealed class DesktopSessionTests : SurfaceTestBase
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 }
-
-#pragma warning restore CS0618

@@ -36,13 +36,11 @@ public async Task Opens_the_receipt_in_a_popup()
 
 An engine with tabs or windows, such as the web, Electron, and the desktop, gives a `WindowContext`; an engine with one screen, such as a device, gives a plain `Context`.
 
-### Deprecated aliases
+### The typed context of a test class
 
-The `Browser`, `Device`, `Electron` and `Desktop` fixtures still work, as `[Obsolete]` aliases of the context. Each is typed on its engine's targets and is `null` on the others: `Browser` on a device is `null`. Read the members from the context instead, the same calls with the same step names (`context.GotoAsync`, `context.SetLocaleAsync`, `context.LaunchAsync`, `context.CloseAppAsync`; a call through an alias is recorded under the same `context.*` name).
+The `Browser`, `Device`, `Electron` and `Desktop` fixtures are not in the port: every member they had is flat on the context (`context.GotoAsync`, `context.SetLocaleAsync`, `context.LaunchAsync`, `context.CloseAppAsync`), recorded as the same `context.*` steps. A test base class gives the typed context of its engine: `WebContext` on `E2ETest`, and `ElectronContext`, `DesktopContext` and `MobileContext` on `ElectronTest`, `DesktopTest` and `MobileAppTest`. (.NET-only: upstream's `context` narrows to the engine's context type, which a C# property of the base class cannot do.) `E2ESession.Context.Context` is the same object.
 
-A test base class gives the typed context of its engine: `WebContext` on `E2ETest`, and `ElectronContext`, `DesktopContext` and `MobileContext` on `ElectronTest`, `DesktopTest` and `MobileAppTest`. (.NET-only: upstream's `context` narrows to the engine's context type, which a C# property of the base class cannot do.) `E2ESession.Context.Context` is the same object.
-
-The members deprecated before the context moved stay on the aliases only, and are not on the context: `Browser.Tabs()`, `Browser.NewTabAsync()` and `Browser.WaitForPopupAsync()` on the web, `Electron.Windows()`, `Window`, `WaitForWindow` and `ActiveWindow`, and `Desktop.Windows`, `Window` and `WaitForWindow`. On Electron, `Locator` is a member of the screen only (`context.Screen.Members<ElectronScreenMembers>().Locator(...)`); the deprecated `Electron.Locator` still works. A mobile screen has no `Locator`, so a mobile context keeps `context.Locator`.
+Upstream's deprecated aliases also kept `browser.tabs()`, `newTab()` and `waitForPopup()`, and the window calls of `electron` and `desktop`. The port has none of them: `ScreensAsync`, `WaitForScreenAsync` and `NewScreenAsync` on the context replace them, and `TitleAsync`, `IsActiveAsync`, `ActivateAsync` and `CloseAsync` are on the screen. On Electron, `Locator` is a member of the screen only (`context.Screen.Members<ElectronScreenMembers>().Locator(...)`); a mobile screen has no `Locator`, so a mobile context keeps `context.Locator`.
 
 ### CreateAsync
 

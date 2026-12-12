@@ -36,7 +36,7 @@ Run Android with `E2E_MOBILE_PLATFORM=android`. Put the PIN in the environment o
 
 ## Play a match
 
-A test cannot show a face or touch a sensor, so `Device.SetBiometricsAsync` plays the attempt. The sensor is `BiometricSensor.FaceId` on iOS and `Fingerprint` on Android:
+A test cannot show a face or touch a sensor, so `MobileContext.SetBiometricsAsync` plays the attempt. The sensor is `BiometricSensor.FaceId` on iOS and `Fingerprint` on Android:
 
 ```csharp
 using E2E.Mobile;
@@ -51,7 +51,7 @@ public sealed class BiometricsTests : MobileAppTest
     public async Task A_matching_face_or_finger_unlocks_the_app()
     {
         await Screen.GetByTestId("unlock").TapAsync();
-        await Device.SetBiometricsAsync(Sensor, BiometricResult.Match);
+        await MobileContext.SetBiometricsAsync(Sensor, BiometricResult.Match);
 
         await Expect.That(Screen.GetByTestId("unlock-method")).ToHaveTextAsync(
             Platform == MobilePlatform.Ios ? "Unlocked with Face ID" : "Unlocked with your fingerprint");
@@ -71,7 +71,7 @@ public async Task With_nothing_enrolled_Unlock_goes_straight_to_the_PIN()
 {
     Assume.That(Platform == MobilePlatform.Ios, "Android cannot unenroll a fingerprint from a test.");
     var pin = Secret.Create("pin", Environment.GetEnvironmentVariable("EXPO_PUBLIC_PIN") ?? throw new InvalidOperationException("Set EXPO_PUBLIC_PIN."));
-    await Device.EnrollBiometricsAsync(BiometricSensor.FaceId, false);
+    await MobileContext.EnrollBiometricsAsync(BiometricSensor.FaceId, false);
     try
     {
         await Screen.GetByTestId("unlock").TapAsync();
@@ -82,7 +82,7 @@ public async Task With_nothing_enrolled_Unlock_goes_straight_to_the_PIN()
     }
     finally
     {
-        await Device.EnrollBiometricsAsync(BiometricSensor.FaceId, true);   // the simulator is shared with the other tests
+        await MobileContext.EnrollBiometricsAsync(BiometricSensor.FaceId, true);   // the simulator is shared with the other tests
     }
 }
 ```
@@ -97,7 +97,7 @@ After a failed match the system's prompt offers its own Use PIN button, worded a
 public async Task A_failed_match_offers_the_PIN()
 {
     await Screen.GetByTestId("unlock").TapAsync();
-    await Device.SetBiometricsAsync(Sensor, BiometricResult.NonMatch);
+    await MobileContext.SetBiometricsAsync(Sensor, BiometricResult.NonMatch);
 
     await Agent.WaitForAsync(
         "the system says the face or fingerprint was not recognized",
@@ -117,14 +117,14 @@ Add `using System.Text.RegularExpressions;` for `Regex`.
 public async Task The_app_locks_again_after_going_to_the_background()
 {
     await Screen.GetByTestId("unlock").TapAsync();
-    await Device.SetBiometricsAsync(Sensor, BiometricResult.Match);
+    await MobileContext.SetBiometricsAsync(Sensor, BiometricResult.Match);
     await Expect.That(Screen.GetByTestId("unlock-method")).ToBeVisibleAsync();
 
-    await Device.HomeAsync();
-    await Device.OpenAppAsync(AppId);
+    await MobileContext.HomeAsync();
+    await MobileContext.OpenAppAsync(AppId);
 
     await Expect.That(Screen.GetByTestId("lock-notice")).ToHaveTextAsync("Locked when the app went to the background.");
-    Assert.That((await Device.ForegroundAppAsync()).BundleId, Is.EqualTo(AppId));
+    Assert.That((await MobileContext.ForegroundAppAsync()).BundleId, Is.EqualTo(AppId));
 }
 ```
 

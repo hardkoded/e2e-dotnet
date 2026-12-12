@@ -274,7 +274,7 @@ and the failure it saw. Without subagents, verify one area after another.
    with the bug-bash config, pass its session id to every call, walk the
    reproduction, and `locate` each locator before writing it (topic `mcp`).
    Close your session when done. A scripted step that opens a native dialog
-   needs `Browser.OnDialogAsync` first.
+   needs `WebContext.OnDialogAsync` first.
 
 ## 7. Report
 
