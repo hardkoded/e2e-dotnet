@@ -21,7 +21,8 @@ public sealed class DesktopTargetEngineTests
     public void Builds_the_engine_of_a_macos_target()
     {
         var engine = DesktopTargetEngine.Create(Target("macos", new AppConfig { BundleId = "com.apple.calculator" }));
-        Assert.Equal("macos", engine.Platform);
+        // As upstream's desktop(), the engine labels itself with the OS it runs on; off both, the label is never used.
+        Assert.Equal(OperatingSystem.IsWindows() ? "windows" : "macos", engine.Platform);
         Assert.Equal("desktop", engine.Name);
     }
 

@@ -17,7 +17,7 @@ public sealed class DesktopSessionTests : SurfaceTestBase
         var fake = NewFake(scenario);
         var engine = new DesktopEngineAdapter(new DesktopOptions { Settle = false }, () => fake)
         {
-            Host = new DesktopHost(true, "macOS"),
+            Host = new DesktopHost("darwin"),
         };
         var session = await engine.StartAsync(
             new EngineStartOptions

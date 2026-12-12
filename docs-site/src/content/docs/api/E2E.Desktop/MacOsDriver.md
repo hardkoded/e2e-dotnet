@@ -437,6 +437,33 @@ Every process that carries the launch `token`, in its environment or its argumen
 
 It reads every process, which takes tens of milliseconds, so it runs on a pool thread.
 
+<a id="E2E_Desktop_MacOsDriver_ReopenAsync_"></a>
+<a id="E2E_Desktop_MacOsDriver_ReopenAsync_System_Int32_System_Nullable_System_Int64__System_Nullable_System_UInt32__System_Int32_"></a>
+
+### ReopenAsync(int, long?, uint?, int)
+
+
+```csharp
+public Task<Envelope<Reopened>> ReopenAsync(int pid, long? started, uint? inputId, int timeoutMs)
+```
+
+
+Sends a running app that shows no window the reopen event, as a click on its Dock icon does, without bringing it forward, and waits a
+moment for the window it opens. `started` is when the attached copy started (microseconds since the epoch): a later
+process given the same id is refused. `inputId` names the call, so [CancelInput(uint)](/api/E2E.Desktop/IDesktopDriver/#E2E_Desktop_IDesktopDriver_CancelInput_System_UInt32_) stops it before the event
+goes. Upstream's `reopen`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `pid` | [int](https://learn.microsoft.com/dotnet/api/system.int32) |  |
+| `started` | [long?](https://learn.microsoft.com/dotnet/api/system.int64) |  |
+| `inputId` | [uint?](https://learn.microsoft.com/dotnet/api/system.uint32) |  |
+| `timeoutMs` | [int](https://learn.microsoft.com/dotnet/api/system.int32) |  |
+
+**Returns:** [Task&lt;Envelope&lt;Reopened&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+
 <a id="E2E_Desktop_MacOsDriver_RunningCopiesAsync_"></a>
 <a id="E2E_Desktop_MacOsDriver_RunningCopiesAsync_System_String_System_String_"></a>
 

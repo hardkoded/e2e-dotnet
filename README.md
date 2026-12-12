@@ -532,6 +532,8 @@ Most unit tests use `DocumentEngine` and a scripted model. No test needs an API 
 | xUnit v3 | `E2E.XUnit.V3` (`E2ETest`) |
 | TUnit | `E2E.TUnit` (`E2ETest`) |
 | none (.NET only) | `E2E.Mobile.NUnit`, `E2E.Mobile.XUnit.V3`, and `E2E.Mobile.TUnit` (`MobileAppTest`), a ready base class for a device test |
+| `@e2e-dev/desktop` | `E2E.Desktop` (`DesktopEngine`), native macOS and Windows apps through the accessibility tree |
+| none (.NET only) | `E2E.Desktop.NUnit`, `E2E.Desktop.XUnit.V3`, and `E2E.Desktop.TUnit` (`DesktopTest`), a ready base class for a desktop app test |
 | none (.NET only) | `E2E.WinApp` (`WinAppEngine`), Windows desktop apps through Windows UI Automation |
 | none (.NET only) | `E2E.WinApp.NUnit`, `E2E.WinApp.XUnit.V3`, and `E2E.WinApp.TUnit` (`WinAppTest`), a ready base class for a Windows app test |
 | `apps/mobile-benchmark` | `apps/WinAppBenchmark`, the benchmark scenarios as a WinUI 3 app (Microsoft.UI.Reactor), and `apps/WinAppBenchmark.E2ETests`, its ported suites, for the Windows engine |

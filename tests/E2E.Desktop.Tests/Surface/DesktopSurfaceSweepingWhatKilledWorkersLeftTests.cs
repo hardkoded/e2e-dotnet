@@ -236,7 +236,24 @@ public sealed class DesktopSurfaceSweepingWhatKilledWorkersLeftTests : SurfaceTe
         File.WriteAllText(Path.Combine(planted, "owner"), dead.ToString());
         File.WriteAllText(Path.Combine(planted, "app.json"), "{\"token\":\"token-planted\"}");
         var link = Path.Combine(Path.GetTempPath(), $"e2e-desktop-worker-planted-{Environment.ProcessId}");
-        Directory.CreateSymbolicLink(link, planted);
+        // A junction on Windows, which reads as a link the same way and needs no privilege a symbolic link does.
+        if (OperatingSystem.IsWindows())
+        {
+            var start = new ProcessStartInfo("cmd.exe") { UseShellExecute = false, RedirectStandardOutput = true };
+            foreach (var argument in new[] { "/c", "mklink", "/J", link, planted })
+            {
+                start.ArgumentList.Add(argument);
+            }
+
+            using var mklink = Process.Start(start)!;
+            Assert.True(mklink.WaitForExit(10_000));
+            Assert.Equal(0, mklink.ExitCode);
+        }
+        else
+        {
+            Directory.CreateSymbolicLink(link, planted);
+        }
+
         try
         {
             await Initialized(fake);

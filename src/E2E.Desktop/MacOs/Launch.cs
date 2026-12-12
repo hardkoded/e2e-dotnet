@@ -55,7 +55,7 @@ internal static class Launch
         /// <summary>When the caller asked, which <see cref="Timeout"/> counts from: the lookup and the signature check before <c>open</c> take time.</summary>
         public Instant Asked { get; init; }
 
-        /// <summary>Names the launch, so <see cref="Input.CancelInput"/> can stop it before <c>open</c> runs.</summary>
+        /// <summary>Names the launch, so <see cref="Runs.CancelInput"/> can stop it before <c>open</c> runs.</summary>
         public uint? InputId { get; init; }
     }
 
@@ -305,7 +305,7 @@ internal static class Launch
     public static Launched Start(Request request)
     {
         var started = request.Asked;
-        using var run = Input.TypingRun.Start(request.InputId);
+        using var run = Runs.TypingRun.Start(request.InputId);
         var (bundle, bundleId) = Resolve(request.Path, request.BundleId);
         var before = RunningCopies(bundleId);
         var token = request.Token;
@@ -417,7 +417,7 @@ internal static class Launch
     /// </summary>
     public static Reopened Reopen(int pid, long? started, uint? inputId, Instant deadline)
     {
-        using var run = Input.TypingRun.Start(inputId);
+        using var run = Runs.TypingRun.Start(inputId);
 
         // The id may now name a later process the OS gave it: that one, of whatever app, is never sent the event.
         void SameCopy()

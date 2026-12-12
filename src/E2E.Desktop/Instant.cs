@@ -4,7 +4,7 @@
 
 using System.Diagnostics;
 
-namespace E2E.Desktop.MacOs;
+namespace E2E.Desktop;
 
 /// <summary>
 /// A point on the monotonic clock, as Rust's <c>std::time::Instant</c>: every deadline and budget of the driver is counted on it.

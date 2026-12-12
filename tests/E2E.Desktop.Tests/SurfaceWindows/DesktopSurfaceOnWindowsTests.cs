@@ -11,7 +11,7 @@ namespace E2E.Desktop.Tests.SurfaceWindows;
 /// Ported from <c>describe('DesktopSurface on Windows')</c> in upstream's <c>packages/desktop/tests/unit/surface-windows.test.ts</c> (all five
 /// <c>it</c>s), from hardkoded/e2e-dotnet#3266. Decision (#3266): <c>E2E.Desktop</c>'s surface carries the Windows paths of upstream's surface
 /// (environment cut, key combos, <c>.exe</c> <c>appPath</c> check, doctor without macOS permissions), exercised here on a fake driver as upstream's
-/// tests exercise them; the engine's host and native driver stay macOS-only, and Windows apps run on <c>E2E.WinApp</c>, a separate engine.
+/// tests exercise them. #3323 then ported the <c>windows</c> host platform and native driver; <c>E2E.WinApp</c> stays a separate engine.
 /// </summary>
 public sealed class DesktopSurfaceOnWindowsTests : SurfaceTestBase
 {

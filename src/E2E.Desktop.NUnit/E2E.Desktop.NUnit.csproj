@@ -3,8 +3,8 @@
     <RootNamespace>E2E.Desktop.NUnit</RootNamespace>
     <AssemblyName>E2E.Desktop.NUnit</AssemblyName>
     <PackageId>E2E.Desktop.NUnit</PackageId>
-    <Description>DesktopTest for the E2E .NET port: a ready base class that drives a native macOS app through the accessibility tree.</Description>
-    <PackageTags>e2e;testing;agent;macos;accessibility;nunit</PackageTags>
+    <Description>DesktopTest for the E2E .NET port: a ready base class that drives a native macOS or Windows app through the accessibility tree.</Description>
+    <PackageTags>e2e;testing;agent;macos;windows;accessibility;nunit</PackageTags>
     <IsPackable>true</IsPackable>
     <PackageReadmeFile>README.md</PackageReadmeFile>
   </PropertyGroup>

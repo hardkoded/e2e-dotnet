@@ -2,6 +2,8 @@
 
 Windows desktop apps run on `WinAppEngine` (project `E2E.WinApp`). The engine drives the app through Windows UI Automation, with the library behind the `winapp ui` command of the [Windows App CLI](https://learn.microsoft.com/windows/apps/dev-tools/winapp-cli/ui-automation). It runs on Windows only, and needs no other tool installed. WinUI 3, WPF, WinForms, and Win32 apps all expose UI Automation.
 
+`DesktopEngine` (`E2E.Desktop`, upstream's desktop engine) also drives Windows apps from code, with `DesktopTest`: see [On Windows](macos.md#on-windows). The `e2e` tool uses `WinAppEngine` for a `windows` target.
+
 ## Contents
 
 - The fixture

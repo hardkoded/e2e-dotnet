@@ -3,7 +3,7 @@
     {
       "name": "windows",
       "platform": "windows",
-      "app": { "appPath": "../DesktopTestbed/build/SignInForm.exe", "bundleId": "SignInForm" }
+      "app": { "appPath": "../DesktopTestbed/build/SignInForm.exe" }
     }
   ],
   "actionTimeout": 15000,

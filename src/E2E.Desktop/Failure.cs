@@ -2,7 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
-namespace E2E.Desktop.MacOs;
+namespace E2E.Desktop;
 
 /// <summary>
 /// Whether a failed input may have reached the app.
@@ -38,7 +38,7 @@ internal static class Codes
 
 /// <summary>
 /// A failure, with a code from the closed list the engine maps, and whether anything reached the app. Port of <c>failure.rs</c>:
-/// where Rust returns <c>Outcome&lt;T&gt;</c>, the C# port throws this exception, and <see cref="MacOsDriver"/> turns it into the
+/// where Rust returns <c>Outcome&lt;T&gt;</c>, the C# port throws this exception, and <see cref="NativeCalls"/> turns it into the
 /// failed <see cref="Envelope{T}"/> at the boundary.
 /// </summary>
 internal sealed class Failure : Exception

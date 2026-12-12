@@ -23,19 +23,18 @@ public sealed class ControlsWindowOnWindowsTests : TestbedTest
     [SetUp]
     public async Task OpenTheControlsWindow()
     {
-        // The port has no `desktop`: the screen the tap opens is made the active one, as upstream's `desktop.waitForWindow` does,
-        // so the keyboard and the window handles below act on it.
-        var opened = await ScreenContext.WaitForScreenAsync(() => Screen.GetByRole("button", "Controls…").TapAsync());
-        await opened.ActivateAsync();
+        await App.OpenAsync();
+        // Through `desktop`, which makes the window active: `desktop.keyboard` and the window handles below act on the active one.
+        await Desktop.WaitForWindowAsync(() => Screen.GetByRole("button", "Controls…").TapAsync());
         Controls = (await ScreenContext.ScreensAsync(new ScreenMatcher { Title = "Controls" }))[0];
     }
 
     [Test]
     public async Task Reads_the_window_the_trigger_opened_as_the_active_one_and_switches_back_by_title()
     {
-        var signIn = (await ScreenContext.ScreensAsync(new ScreenMatcher { Title = new Regex("^Sign") }))[0];
-        var controls = (await ScreenContext.ScreensAsync(new ScreenMatcher { Title = "Controls" }))[0];
-        Assert.That(await ScreenContext.ScreensAsync(), Has.Count.EqualTo(2));
+        var signIn = await Desktop.WindowAsync(new WindowMatcher { TitlePattern = new Regex("^Sign") });
+        var controls = await Desktop.WindowAsync(new WindowMatcher { Title = "Controls" });
+        Assert.That(await Desktop.WindowsAsync(), Has.Count.EqualTo(2));
         Assert.That(
             new[] { await controls.IsActiveAsync(), await signIn.IsActiveAsync(), await controls.IsClosedAsync() },
             Is.EqualTo(new[] { true, false, false })
@@ -51,11 +50,11 @@ public sealed class ControlsWindowOnWindowsTests : TestbedTest
     [Test]
     public async Task Closes_the_active_window_and_reads_the_focused_one_again()
     {
-        var controls = (await ScreenContext.ScreensAsync(new ScreenMatcher { Title = "Controls" }))[0];
+        var controls = await Desktop.WindowAsync(new WindowMatcher { Title = "Controls" });
         await controls.CloseAsync();
         Assert.That(await controls.IsClosedAsync(), Is.True);
         await Expect.That(Screen.GetByRole("button", "Sign in")).ToBeVisibleAsync();
-        Assert.That(await ScreenContext.ScreensAsync(), Has.Count.EqualTo(1));
+        Assert.That(await Desktop.WindowsAsync(), Has.Count.EqualTo(1));
     }
 
     [Test]
@@ -63,8 +62,7 @@ public sealed class ControlsWindowOnWindowsTests : TestbedTest
     {
         var note = Controls.GetByRole("textbox", "Note");
         await note.FocusAsync();
-        // Upstream's context.keyboard.type: the window session types into the focused control.
-        await Session.TypeTextAsync("ada");
+        await Desktop.Keyboard.TypeAsync("ada");
         await Expect.That(note).ToHaveValueAsync("ada");
     }
 
