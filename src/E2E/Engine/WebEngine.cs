@@ -589,8 +589,8 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 web.Retired = ReleaseAttempt;
                 web.BaseUrl = options.BaseUrl;
 
-                // Nobody owns the dispose of an engine a caller started on its own, so its attempt closes what the connection holds.
-                web.ReleaseShared = () => DisposeOwned ? Task.CompletedTask : CloseSharedAsync();
+                // Nobody owns the dispose of an engine a caller started on its own, so its last attempt closes what the connection holds.
+                web.ReleaseShared = ReleaseSharedAsync;
             }
 
             return session;
@@ -618,6 +618,19 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             }
 
             _openAttempts++;
+        }
+    }
+
+    /// <summary>Closes what the connection holds when the ending handle is the engine's last and nobody owns the engine's dispose.</summary>
+    private Task ReleaseSharedAsync() =>
+        DisposeOwned || HasOtherOpenAttempts() ? Task.CompletedTask : CloseSharedAsync();
+
+    /// <summary>Whether a handle other than the one ending is still open on this engine, which keeps the shared browser.</summary>
+    private bool HasOtherOpenAttempts()
+    {
+        lock (_attemptGate)
+        {
+            return _openAttempts > 1;
         }
     }
 
@@ -808,7 +821,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 session.TraceTo(options);
 
                 // Set before the context starts, so a failed start closes the connection of an engine no host disposes.
-                session.ReleaseShared = () => DisposeOwned ? Task.CompletedTask : CloseSharedAsync();
+                session.ReleaseShared = ReleaseSharedAsync;
                 await session.NewContextAsync().ConfigureAwait(false);
 
                 return session;
@@ -825,7 +838,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 // The engine's connection keeps its browser and driver for the next attempt.
                 if (shared)
                 {
-                    if (!DisposeOwned)
+                    if (!DisposeOwned && !HasOtherOpenAttempts())
                     {
                         await CloseSharedAsync().ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
                     }
