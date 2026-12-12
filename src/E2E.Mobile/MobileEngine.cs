@@ -48,12 +48,7 @@ public static class MobileEngine
         ArgumentNullException.ThrowIfNull(runtime);
         var scope = new MobileWorkerScope(runtime, parent);
         MobileSurface Surface() => scope.Require();
-        Device DeviceOf(EngineFixtureContext context)
-        {
-            var surface = Surface();
-            surface.SetFixtureContext(context);
-            return surface.Device;
-        }
+        Device DeviceOf(EngineFixtureContext context) => scope.DeviceOf(context);
         return EngineManifest.DefineEngine(
             new EngineSpec
             {

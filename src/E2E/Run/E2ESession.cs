@@ -799,22 +799,23 @@ public sealed class E2ESession : IAsyncDisposable
             app.PinnedScreen = addressable ? OperationContext.FirstScreen : null;
             // What an engine fixture reads goes to the active screen: a screen of the attempt over the engine that names none.
             var unpinnedScreen = addressable ? new Screen(screen, locatorEngine) : screen;
-            var fixtureContext = new EngineFixtureContext(unpinnedScreen, () =>
-                OperationContext.Test with
-                {
-                    Timeout = options.ActionTimeout,
-                    Signal = budget.Token,
-                }
+            var fixtureContext = new EngineFixtureContext(
+                unpinnedScreen,
+                () => OperationContext.Test with { Timeout = options.ActionTimeout, Signal = budget.Token },
+                scope.AttemptId
             );
             // What the engine adds to the context and to each screen (`Engine.members`), built over a context whose operations name the screen.
             EngineFixtureContext MembersContext(Screen root, string? screenId) =>
-                new(root, () =>
-                    OperationContext.Test with
-                    {
-                        Timeout = options.ActionTimeout,
-                        Signal = budget.Token,
-                        Screen = screenId,
-                    }
+                new(
+                    root,
+                    () =>
+                        OperationContext.Test with
+                        {
+                            Timeout = options.ActionTimeout,
+                            Signal = budget.Token,
+                            Screen = screenId,
+                        },
+                    scope.AttemptId
                 );
             var memberSpec = launched.Starter.Members;
             EngineMembers? ScreenMembersOf(WindowScreen windowScreen, string id) =>
