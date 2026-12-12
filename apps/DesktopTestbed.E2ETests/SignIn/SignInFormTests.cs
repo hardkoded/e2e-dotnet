@@ -5,6 +5,8 @@
 using DesktopTestbed.E2ETests.Fixtures;
 using SkiaSharp;
 
+#pragma warning disable CS0618 // The window members stay on the deprecated alias only (tester-army/e2e#2830).
+
 namespace DesktopTestbed.E2ETests.SignIn;
 
 /// <summary>Upstream's <c>describe('sign-in form')</c> of <c>tests/sign-in.e2e.ts</c>.</summary>
@@ -97,11 +99,11 @@ public sealed class SignInFormTests : TestbedTest
         }
 
         // Format › Mark needs a key window, which an app in the background has none of: AppKit would drop its key.
-        var refused = await RefusedAsync(() => Desktop.Keyboard.PressAsync("Meta+b"));
+        var refused = await RefusedAsync(() => DesktopContext.Keyboard.PressAsync("Meta+b"));
         Assert.That(refused, Is.InstanceOf<E2EException>().With.Property("Code").EqualTo("ACTION_FAILED"));
         Assert.That(refused.Message, Does.Contain("\"Format › Mark\" is disabled"));
         await Expect.That(Screen.GetByTestId("status")).ToHaveTextAsync("Not signed in");
-        await Desktop.Keyboard.PressAsync("Meta+j");
+        await DesktopContext.Keyboard.PressAsync("Meta+j");
         await Expect.That(Screen.GetByTestId("status")).ToHaveTextAsync("Stamped");
     }
 
@@ -112,7 +114,7 @@ public sealed class SignInFormTests : TestbedTest
         await Screen.GetByRole("textbox", "Username").TapAsync();
         await Screen.GetByRole("textbox", "Password").TapAsync();
         await Expect.That(Screen.GetByRole("textbox", "Password")).ToBeFocusedAsync();
-        await Desktop.Keyboard.PressAsync("x");
+        await DesktopContext.Keyboard.PressAsync("x");
         await Expect.That(Screen.GetByRole("textbox", "Username")).ToHaveValueAsync("");
         // The key reached the password field: signing in counts one character there.
         await Screen.GetByRole("button", "Sign in").TapAsync();
@@ -135,7 +137,7 @@ public sealed class SignInFormTests : TestbedTest
     [Test]
     public async Task Starts_every_test_from_a_fresh_launch()
     {
-        Assert.That(Desktop.Platform, Is.EqualTo("macos"));
+        Assert.That(DesktopContext.Platform, Is.EqualTo("macos"));
         await Expect.That(Screen.GetByTestId("username")).ToHaveValueAsync("");
         await Expect.That(Screen.GetByRole("checkbox", "Remember me")).Not.ToBeCheckedAsync();
         await Expect.That(Screen.GetByRole("combobox", "Plan")).ToHaveValueAsync("Pro");

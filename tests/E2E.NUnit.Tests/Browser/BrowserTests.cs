@@ -26,15 +26,15 @@ public sealed class BrowserTests : E2ETest
     [Test]
     public async Task Emulated_media_reaches_the_pages_own_media_rules_from_the_first_paint_on()
     {
-        await Browser.EmulateMediaAsync(new WebMedia { ColorScheme = WebColorScheme.Dark });
+        await WebContext.EmulateMediaAsync(new WebMedia { ColorScheme = WebColorScheme.Dark });
         await App.OpenAsync("/browser");
         await Expect.That(Screen.GetByLabel("Media")).ToHaveTextAsync("dark, full motion");
-        await Browser.EmulateMediaAsync(new WebMedia { ReducedMotion = WebReducedMotion.Reduce });
+        await WebContext.EmulateMediaAsync(new WebMedia { ReducedMotion = WebReducedMotion.Reduce });
         await Expect.That(Screen.GetByLabel("Media")).ToHaveTextAsync("dark, reduced motion");
         await App.RestartAsync();
         await App.OpenAsync("/browser");
         await Expect.That(Screen.GetByLabel("Media")).ToHaveTextAsync("dark, reduced motion");
-        await Browser.EmulateMediaAsync(
+        await WebContext.EmulateMediaAsync(
             new WebMedia { ColorScheme = WebColorScheme.Light, ReducedMotion = WebReducedMotion.NoPreference }
         );
         await Expect.That(Screen.GetByLabel("Media")).ToHaveTextAsync("light, full motion");
@@ -45,19 +45,19 @@ public sealed class BrowserTests : E2ETest
     {
         Assert.That(
             new[] { BrowserName.Chromium, BrowserName.Firefox, BrowserName.Webkit },
-            Does.Contain(Browser.Name)
+            Does.Contain(WebContext.Name)
         );
-        Assert.That(Browser.Version, Does.Match(@"^\d+(\.\d+)*\z"));
+        Assert.That(WebContext.Metadata.Version, Does.Match(@"^\d+(\.\d+)*\z"));
     }
 
     [Test]
     public void A_test_skips_on_the_browsers_it_does_not_cover()
     {
-        if (Browser.Name != BrowserName.Chromium)
+        if (WebContext.Metadata.Browser != BrowserName.Chromium)
         {
             Assert.Ignore("covers Chromium only");
         }
 
-        Assert.That(Browser.Name, Is.EqualTo(BrowserName.Chromium));
+        Assert.That(WebContext.Name, Is.EqualTo(BrowserName.Chromium));
     }
 }

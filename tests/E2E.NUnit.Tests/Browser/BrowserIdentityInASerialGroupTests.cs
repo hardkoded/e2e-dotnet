@@ -31,15 +31,15 @@ public sealed class BrowserIdentityInASerialGroupTests : E2ETest
     {
         Assert.That(
             new[] { BrowserName.Chromium, BrowserName.Firefox, BrowserName.Webkit },
-            Does.Contain(Browser.Name)
+            Does.Contain(WebContext.Name)
         );
-        _first = Browser.Version;
+        _first = WebContext.Metadata.Version;
     }
 
     [Test]
     [DependsOnTest(nameof(The_first_member_reads_the_identity))]
     public void The_second_member_reads_the_same_browser()
     {
-        Assert.That(Browser.Version, Is.EqualTo(_first));
+        Assert.That(WebContext.Metadata.Version, Is.EqualTo(_first));
     }
 }

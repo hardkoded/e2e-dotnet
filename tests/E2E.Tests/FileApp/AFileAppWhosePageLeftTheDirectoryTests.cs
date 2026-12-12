@@ -23,7 +23,7 @@ public sealed class AFileAppWhosePageLeftTheDirectoryTests : IAsyncLifetime
                     {
                         await session.App.OpenAsync();
                         await session.Screen.GetByRole("link", "Notes").TapAsync();
-                        await session.Browser.WaitForURLAsync(new Regex(@"secret\.html$"));
+                        await session.Web().WaitForURLAsync(new Regex(@"secret\.html$"));
                         throw new InvalidOperationException("failed on the page outside");
                     })])
         );

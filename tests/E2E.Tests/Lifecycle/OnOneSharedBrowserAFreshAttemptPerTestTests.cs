@@ -157,11 +157,11 @@ public sealed class OnOneSharedBrowserAFreshAttemptPerTestTests
 
             // Not ported: the tree's bounded attributes. The port's tree carries every attribute (the node reads below come from it), so
             // class, readonly, and data-extra are all in the observed tree.
-            var card = session.Browser.Locator("#class-card");
+            var card = session.Web().Locator("#class-card");
             Assert.Equal("card active", await card.GetAttributeAsync("class"));
             Assert.Equal("node-only", await card.GetAttributeAsync("data-extra"));
             Assert.Null(await card.GetAttributeAsync("readonly"));
-            Assert.Equal("", await session.Browser.Locator("#readonly").GetAttributeAsync("readonly"));
+            Assert.Equal("", await session.Web().Locator("#readonly").GetAttributeAsync("readonly"));
         });
     }
 
@@ -282,11 +282,11 @@ public sealed class OnOneSharedBrowserAFreshAttemptPerTestTests
             // while a section that holds neither does not.
             Assert.Equal(
                 1,
-                await session.Browser.Locator("body").Filter(has: Text("Decorative twin", true)).CountAsync()
+                await session.Web().Locator("body").Filter(has: Text("Decorative twin", true)).CountAsync()
             );
             Assert.Equal(
                 0,
-                await session.Browser.Locator("#live").Filter(has: Text("Decorative twin", true)).CountAsync()
+                await session.Web().Locator("#live").Filter(has: Text("Decorative twin", true)).CountAsync()
             );
 
             // As a scope, a visible test-id query drops the hidden panel before the child query runs.

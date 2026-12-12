@@ -24,7 +24,7 @@ public sealed class ScreenshotsTests : TestbedTest
     private async Task<double> ContentWidthAsync() =>
         double.Parse(
             Json(
-                await Electron.EvaluateAsync(
+                await ElectronContext.EvaluateAsync(
                     "({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getContentBounds().width"
                 )
             ),
@@ -67,7 +67,7 @@ public sealed class ScreenshotsTests : TestbedTest
         // A window shorter than the form leaves the password field below its bottom edge.
         var scale = double.Parse(
             Json(
-                await Electron.EvaluateAsync(
+                await ElectronContext.EvaluateAsync(
                     """
                     ({ BrowserWindow, screen: displays }) => {
                       const window = BrowserWindow.getAllWindows()[0];

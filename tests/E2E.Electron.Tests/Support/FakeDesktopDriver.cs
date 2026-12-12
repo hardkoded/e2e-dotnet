@@ -100,4 +100,9 @@ internal sealed class FakeDesktopDriver : IDesktopDriver
 
     public Task<Envelope<Nothing>> MenuClickAsync(MenuClickRequest request) =>
         MenuClickHandler?.Invoke(request) ?? Task.FromResult(Envelope<Nothing>.Success(Nothing.Value));
+
+    public Task<Envelope<RawSnapshot?>> StatusItemsAsync(StatusItemsRequest request) =>
+        throw new NotSupportedException();
+
+    public bool? InDock(int pid) => throw new NotSupportedException();
 }

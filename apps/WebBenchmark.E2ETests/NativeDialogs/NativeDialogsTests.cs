@@ -18,7 +18,7 @@ public sealed class NativeDialogsTests : BenchmarkTest
     public async Task Answers_the_confirm_prompt_and_alert_chain()
     {
         var seen = new ConcurrentQueue<string>();
-        var dispose = await Browser.OnDialogAsync(async dialog =>
+        var dispose = await WebContext.OnDialogAsync(async dialog =>
         {
             seen.Enqueue(dialog.Message);
             if (dialog.Message == "Enter your gift code")
@@ -47,7 +47,7 @@ public sealed class NativeDialogsTests : BenchmarkTest
     [Test]
     public async Task Dismissing_the_confirm_cancels_the_order()
     {
-        var dispose = await Browser.OnDialogAsync(DialogHandler.Dismiss);
+        var dispose = await WebContext.OnDialogAsync(DialogHandler.Dismiss);
         try
         {
             await Screen.GetByRole("button", "Place order").TapAsync();
@@ -62,7 +62,7 @@ public sealed class NativeDialogsTests : BenchmarkTest
     [Test]
     public async Task A_wrong_gift_code_is_rejected()
     {
-        var dispose = await Browser.OnDialogAsync(async dialog =>
+        var dispose = await WebContext.OnDialogAsync(async dialog =>
         {
             await dialog.AcceptAsync(dialog.Message == "Enter your gift code" ? "GIFT-9" : null);
         });

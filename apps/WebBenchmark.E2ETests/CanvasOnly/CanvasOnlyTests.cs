@@ -30,27 +30,27 @@ public sealed class CanvasOnlyTests : BenchmarkTest
     [Test]
     public async Task Taps_square_circle_then_diamond_at_their_pixel_coordinates()
     {
-        await Expect.Poll(() => PixelAt(Browser, FirstDot)).ToMatchAsync(Is.EqualTo(Grey));
-        Assert.That(await PixelAt(Browser, SecondDot), Is.EqualTo(Grey));
-        Assert.That(await PixelAt(Browser, ThirdDot), Is.EqualTo(Grey));
+        await Expect.Poll(() => PixelAt(WebContext, FirstDot)).ToMatchAsync(Is.EqualTo(Grey));
+        Assert.That(await PixelAt(WebContext, SecondDot), Is.EqualTo(Grey));
+        Assert.That(await PixelAt(WebContext, ThirdDot), Is.EqualTo(Grey));
 
-        await Screen.TapAtAsync(await OnCanvas(Browser, CanvasSize, Square));
-        await Expect.Poll(() => PixelAt(Browser, FirstDot)).ToMatchAsync(Is.EqualTo(Green));
-        await Screen.TapAtAsync(await OnCanvas(Browser, CanvasSize, Circle));
-        await Expect.Poll(() => PixelAt(Browser, SecondDot)).ToMatchAsync(Is.EqualTo(Green));
-        await Screen.TapAtAsync(await OnCanvas(Browser, CanvasSize, Diamond));
-        await Expect.Poll(() => PixelAt(Browser, ThirdDot)).ToMatchAsync(Is.EqualTo(Green));
-        await Expect.Poll(() => CountColor(Browser, StatusBand, Green)).ToMatchAsync(Is.GreaterThan(0));
+        await Screen.TapAtAsync(await OnCanvas(WebContext, CanvasSize, Square));
+        await Expect.Poll(() => PixelAt(WebContext, FirstDot)).ToMatchAsync(Is.EqualTo(Green));
+        await Screen.TapAtAsync(await OnCanvas(WebContext, CanvasSize, Circle));
+        await Expect.Poll(() => PixelAt(WebContext, SecondDot)).ToMatchAsync(Is.EqualTo(Green));
+        await Screen.TapAtAsync(await OnCanvas(WebContext, CanvasSize, Diamond));
+        await Expect.Poll(() => PixelAt(WebContext, ThirdDot)).ToMatchAsync(Is.EqualTo(Green));
+        await Expect.Poll(() => CountColor(WebContext, StatusBand, Green)).ToMatchAsync(Is.GreaterThan(0));
     }
 
     [Test]
     public async Task A_shape_out_of_order_paints_the_error_and_resets_progress()
     {
-        await Screen.TapAtAsync(await OnCanvas(Browser, CanvasSize, Square));
-        await Expect.Poll(() => PixelAt(Browser, FirstDot)).ToMatchAsync(Is.EqualTo(Green));
+        await Screen.TapAtAsync(await OnCanvas(WebContext, CanvasSize, Square));
+        await Expect.Poll(() => PixelAt(WebContext, FirstDot)).ToMatchAsync(Is.EqualTo(Green));
 
-        await Screen.TapAtAsync(await OnCanvas(Browser, CanvasSize, Diamond));
-        await Expect.Poll(() => CountColor(Browser, StatusBand, Red)).ToMatchAsync(Is.GreaterThan(0));
-        await Expect.Poll(() => PixelAt(Browser, FirstDot)).ToMatchAsync(Is.EqualTo(Grey));
+        await Screen.TapAtAsync(await OnCanvas(WebContext, CanvasSize, Diamond));
+        await Expect.Poll(() => CountColor(WebContext, StatusBand, Red)).ToMatchAsync(Is.GreaterThan(0));
+        await Expect.Poll(() => PixelAt(WebContext, FirstDot)).ToMatchAsync(Is.EqualTo(Grey));
     }
 }

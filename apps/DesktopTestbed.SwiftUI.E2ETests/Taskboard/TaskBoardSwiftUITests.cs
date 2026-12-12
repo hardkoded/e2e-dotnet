@@ -6,6 +6,8 @@ using DesktopTestbed.E2ETests.Fixtures;
 using E2E;
 using E2E.Engine;
 
+#pragma warning disable CS0618 // The window members stay on the deprecated alias only (tester-army/e2e#2830).
+
 namespace DesktopTestbed.SwiftUI.E2ETests.Taskboard;
 
 /// <summary>
@@ -221,10 +223,10 @@ public sealed class TaskBoardSwiftUITests : TestbedTest
         var keypadScreen = (await ScreenContext.ScreensAsync(new ScreenMatcher { Title = "Keypad" }))[0];
         var display = keypadScreen.GetByTestId("keypad-display");
         await Expect.That(display).ToHaveTextAsync("Empty");
-        await Desktop.Keyboard.PressAsync("4");
-        await Desktop.Keyboard.PressAsync("2");
+        await DesktopContext.Keyboard.PressAsync("4");
+        await DesktopContext.Keyboard.PressAsync("2");
         await Expect.That(display).ToHaveTextAsync("42");
-        await Desktop.Keyboard.PressAsync("Backspace");
+        await DesktopContext.Keyboard.PressAsync("Backspace");
         await Expect.That(display).ToHaveTextAsync("4");
     }
 

@@ -32,7 +32,7 @@ public abstract class ScreenshotTest : PlaywrightTest
         [CallerFilePath] string callerFile = ""
     )
     {
-        await Browser.EvaluateAsync<object>(
+        await WebContext.EvaluateAsync<object>(
             """
             ({ targets, color }) => {
               for (const { frame, selector, index } of targets) {
@@ -67,7 +67,7 @@ public abstract class ScreenshotTest : PlaywrightTest
             }
         );
         await StoreReferenceAsync(name, callerFile);
-        await Browser.EvaluateAsync<object>(
+        await WebContext.EvaluateAsync<object>(
             "() => { for (const box of document.querySelectorAll('[data-test-mask]')) box.remove(); }"
         );
     }
@@ -96,7 +96,7 @@ public abstract class ScreenshotTest : PlaywrightTest
 
     /// <summary>Appends an iframe with <paramref name="id"/> loading <paramref name="url"/>, Playwright's <c>attachFrame</c>, once it has loaded.</summary>
     protected Task AttachFrameAsync(string id, string url) =>
-        Browser.EvaluateAsync<object>(
+        WebContext.EvaluateAsync<object>(
             """
             async ({ id, url }) => {
               const frame = document.createElement('iframe');
@@ -111,7 +111,7 @@ public abstract class ScreenshotTest : PlaywrightTest
 
     /// <summary>Adds a <c>&lt;style&gt;</c> with <paramref name="css"/> to the page, Playwright's <c>addStyleTag({ content })</c>.</summary>
     protected Task AddStyleTagAsync(string css) =>
-        Browser.EvaluateAsync<object>(
+        WebContext.EvaluateAsync<object>(
             "(css) => { const style = document.createElement('style'); style.textContent = css; document.head.appendChild(style); }",
             css
         );

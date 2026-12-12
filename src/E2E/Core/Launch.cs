@@ -133,8 +133,14 @@ public class Session : IAsyncDisposable
     /// <summary>App lifecycle: open, restart, clear state, back, screenshot, recording.</summary>
     public App App => _session.App;
 
-    /// <summary>The browser fixture. Its members fail with <c>UNSUPPORTED_CAPABILITY</c> on an engine without a browser.</summary>
-    public Browser Browser => _session.Browser;
+    /// <summary>The browser object of the session, whether or not the engine serves the alias: what <see cref="WebFixtures"/> wraps.</summary>
+    internal Browser BrowserCore => _session.BrowserCore;
+
+    /// <summary>The deprecated <c>browser</c> fixture, <see langword="null"/> on a target that is not a web one. Use <c>Context</c>.</summary>
+    [Obsolete(
+        "Use Context, which has the same members flat on it. Tabs, NewTabAsync and WaitForPopupAsync stay on this alias only."
+    )]
+    public Browser? Browser => _session.HasBrowser ? _session.BrowserCore : null;
 
     /// <summary>The engine's platform label: <c>web</c>, <c>ios</c>, <c>android</c>, or an engine's own string.</summary>
     public string Platform => _session.Context.Platform;

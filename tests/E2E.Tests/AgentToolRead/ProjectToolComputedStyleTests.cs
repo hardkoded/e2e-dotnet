@@ -68,11 +68,13 @@ public sealed class ProjectToolComputedStyleTests
         session.Register("tone", sentinel);
 
         await session.App.OpenAsync("/");
-        await session.Browser.EvaluateAsync<object?>(
-            "() => { document.body.innerHTML = '<button style=\"color: red; font-weight: 700; opacity: "
-                + sentinel
-                + "\">Error</button>'; }"
-        );
+        await session
+            .Web()
+            .EvaluateAsync<object?>(
+                "() => { document.body.innerHTML = '<button style=\"color: red; font-weight: 700; opacity: "
+                    + sentinel
+                    + "\">Error</button>'; }"
+            );
         await session.Agent.ActAsync("measure the error style");
         await Expect.That(session.Screen.GetByRole("button", "Error")).ToBeVisibleAsync();
 

@@ -475,8 +475,14 @@ public sealed class TestContext
 {
     public required App App { get; init; }
 
-    /// <summary>The browser fixture. Its members fail with <c>UNSUPPORTED_CAPABILITY</c> on an engine without a browser.</summary>
-    public required Browser Browser { get; init; }
+    /// <summary>
+    /// The deprecated <c>browser</c> fixture, typed on a web target and <see langword="null"/> on the others. Use <see cref="Context"/>, which has the
+    /// same members flat on it.
+    /// </summary>
+    [Obsolete(
+        "Use Context, which has the same members flat on it. Tabs, NewTabAsync and WaitForPopupAsync stay on this alias only."
+    )]
+    public Browser? Browser { get; init; }
 
     /// <summary>The engine platform, such as <c>web</c> or <c>document</c>.</summary>
     public required string Platform { get; init; }

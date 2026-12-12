@@ -93,8 +93,14 @@ public sealed record ElectronLaunchOptions
 /// <summary>What a session on an <see cref="ElectronEngineAdapter"/> holds beside <c>Screen</c> and <c>App</c>: the <see cref="Electron"/> fixture. Upstream's <c>ElectronFixtures</c>.</summary>
 public sealed class ElectronFixtures
 {
-    internal ElectronFixtures(Electron electron) => Electron = electron;
+    internal ElectronFixtures(Electron electron)
+    {
+#pragma warning disable CS0618 // The fixture holds the deprecated alias for the tests that still read it.
+        Electron = electron;
+#pragma warning restore CS0618
+    }
 
-    /// <summary>What a test asks of the Electron app itself: its windows, input, the main process.</summary>
+    /// <summary>The deprecated <c>electron</c> fixture. Use the context, which has the same members flat on it; the window members stay on this alias only.</summary>
+    [Obsolete("Use the context, which has the same members flat on it. The window members stay on this alias only.")]
     public Electron Electron { get; }
 }

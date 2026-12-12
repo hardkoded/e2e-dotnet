@@ -6,6 +6,8 @@ using System.Text;
 using System.Text.RegularExpressions;
 using ElectronTestbed.E2ETests.Fixtures;
 
+#pragma warning disable CS0618 // The window members stay on the deprecated alias only (tester-army/e2e#2830).
+
 namespace ElectronTestbed.E2ETests.Parity;
 
 /// <summary>Upstream's <c>describe('what an Electron target shares with the web')</c> of <c>apps/electron-testbed/tests/parity.e2e.ts</c>.</summary>
@@ -18,7 +20,7 @@ public sealed class WhatAnElectronTargetSharesWithTheWebTests : TestbedTest
     {
         await base.InitializeAsync();
         await App.OpenAsync();
-        await Electron.EvaluateAsync("() => globalThis.testbedOpen('controls.html')");
+        await ElectronContext.EvaluateAsync("() => globalThis.testbedOpen('controls.html')");
         await Expect.That(Screen.GetByRole("heading", "Controls")).ToBeVisibleAsync();
     }
 
@@ -97,21 +99,23 @@ public sealed class WhatAnElectronTargetSharesWithTheWebTests : TestbedTest
     [Fact]
     public async Task Waits_for_a_download_and_keeps_the_file_with_the_attempt_and_says_when_none_starts()
     {
-        var file = await Electron.WaitForDownloadAsync(() => Screen.GetByRole("link", "Download note").TapAsync());
+        var file = await ElectronContext.WaitForDownloadAsync(() =>
+            Screen.GetByRole("link", "Download note").TapAsync()
+        );
         Assert.Equal("note.txt", file.SuggestedFilename);
         Assert.Equal(file.AbsolutePath, file.Path);
         Assert.Matches(@"[\\/]note\.txt$", file.AbsolutePath);
         Assert.Equal("downloaded note", await File.ReadAllTextAsync(file.AbsolutePath));
         // A second leaves a loaded machine's main process time to answer the read before the trigger.
         var none = await RefusedAsync(() =>
-            Electron.WaitForDownloadAsync(() => Task.CompletedTask, TimeSpan.FromMilliseconds(1000))
+            ElectronContext.WaitForDownloadAsync(() => Task.CompletedTask, TimeSpan.FromMilliseconds(1000))
         );
         Assert.Equal("ACTION_FAILED", none.Code);
         Assert.Matches(@"^no download finished within 1000ms; the trigger resolved after \d+ms$", none.Message);
         // The wait includes the trigger's own time: one still running when it is out fails the wait then, not when it returns.
         var started = DateTime.UtcNow;
         var slow = await RefusedAsync(() =>
-            Electron.WaitForDownloadAsync(() => Task.Delay(3000), TimeSpan.FromMilliseconds(500))
+            ElectronContext.WaitForDownloadAsync(() => Task.Delay(3000), TimeSpan.FromMilliseconds(500))
         );
         // The read before the trigger shares that half second, so a loaded machine can end the wait there too.
         Assert.Equal("ACTION_FAILED", slow.Code);
@@ -126,11 +130,11 @@ public sealed class WhatAnElectronTargetSharesWithTheWebTests : TestbedTest
     public async Task Says_the_app_did_not_answer_when_its_main_process_is_too_busy_to_list_its_downloads()
     {
         // The main process loops for two seconds once this call has returned.
-        await Electron.EvaluateAsync(
+        await ElectronContext.EvaluateAsync(
             "() => { setTimeout(() => { const until = Date.now() + 2000; while (Date.now() < until); }, 0); }"
         );
         var blocked = await RefusedAsync(() =>
-            Electron.WaitForDownloadAsync(() => Task.CompletedTask, TimeSpan.FromMilliseconds(500))
+            ElectronContext.WaitForDownloadAsync(() => Task.CompletedTask, TimeSpan.FromMilliseconds(500))
         );
         Assert.Equal("ACTION_FAILED", blocked.Code);
         Assert.Equal("no download finished within 500ms: the app's main process did not answer", blocked.Message);
@@ -199,7 +203,7 @@ public sealed class WhatAnElectronTargetSharesWithTheWebTests : TestbedTest
     [Fact]
     public async Task Captures_a_window_the_app_keeps_hidden()
     {
-        await Electron.EvaluateAsync("({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.hide()");
+        await ElectronContext.EvaluateAsync("({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.hide()");
         Assert.True(new FileInfo(await App.ScreenshotAsync("hidden")).Length > 1000);
     }
 }

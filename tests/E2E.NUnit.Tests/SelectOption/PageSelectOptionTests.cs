@@ -32,15 +32,15 @@ public sealed partial class PageSelectOptionTests : PlaywrightTest
 
     private async Task ExpectResultAsync(string name, string expected) =>
         Assert.That(
-            await Browser.EvaluateAsync<string[]>($"() => window.result.{name}"),
+            await WebContext.EvaluateAsync<string[]>($"() => window.result.{name}"),
             Is.EqualTo(new[] { expected })
         );
 
     [Test]
     public async Task Should_select_single_option_by_value()
     {
-        await Browser.GotoAsync("/input/select.html");
-        await Browser.Locator("select").SelectOptionAsync(new Option { Value = "blue" });
+        await WebContext.GotoAsync("/input/select.html");
+        await WebContext.Locator("select").SelectOptionAsync(new Option { Value = "blue" });
         await ExpectResultAsync("onInput", "blue");
         await ExpectResultAsync("onChange", "blue");
     }
@@ -48,8 +48,8 @@ public sealed partial class PageSelectOptionTests : PlaywrightTest
     [Test]
     public async Task Should_fall_back_to_selecting_by_label()
     {
-        await Browser.GotoAsync("/input/select.html");
-        await Browser.Locator("select").SelectOptionAsync("Blue");
+        await WebContext.GotoAsync("/input/select.html");
+        await WebContext.Locator("select").SelectOptionAsync("Blue");
         await ExpectResultAsync("onInput", "blue");
         await ExpectResultAsync("onChange", "blue");
     }
@@ -57,8 +57,8 @@ public sealed partial class PageSelectOptionTests : PlaywrightTest
     [Test]
     public async Task Should_select_single_option_by_label()
     {
-        await Browser.GotoAsync("/input/select.html");
-        await Browser.Locator("select").SelectOptionAsync(new Option { Label = "Indigo" });
+        await WebContext.GotoAsync("/input/select.html");
+        await WebContext.Locator("select").SelectOptionAsync(new Option { Label = "Indigo" });
         await ExpectResultAsync("onInput", "indigo");
         await ExpectResultAsync("onChange", "indigo");
     }
@@ -66,8 +66,8 @@ public sealed partial class PageSelectOptionTests : PlaywrightTest
     [Test]
     public async Task Should_select_single_option_by_label_with_html_whitespace()
     {
-        await Browser.GotoAsync("/input/select.html");
-        await Browser.Locator("select").SelectOptionAsync(new Option { Label = "HTML" });
+        await WebContext.GotoAsync("/input/select.html");
+        await WebContext.Locator("select").SelectOptionAsync(new Option { Label = "HTML" });
         await ExpectResultAsync("onInput", "html");
         await ExpectResultAsync("onChange", "html");
     }
@@ -75,8 +75,8 @@ public sealed partial class PageSelectOptionTests : PlaywrightTest
     [Test]
     public async Task Should_select_single_option_by_index()
     {
-        await Browser.GotoAsync("/input/select.html");
-        await Browser.Locator("select").SelectOptionAsync(new Option { Index = 2 });
+        await WebContext.GotoAsync("/input/select.html");
+        await WebContext.Locator("select").SelectOptionAsync(new Option { Index = 2 });
         await ExpectResultAsync("onInput", "brown");
         await ExpectResultAsync("onChange", "brown");
     }
@@ -84,22 +84,22 @@ public sealed partial class PageSelectOptionTests : PlaywrightTest
     [Test]
     public async Task Should_not_throw_when_select_causes_navigation()
     {
-        await Browser.GotoAsync("/input/select.html");
-        await Browser.EvaluateAsync<object>(
+        await WebContext.GotoAsync("/input/select.html");
+        await WebContext.EvaluateAsync<object>(
             "() => document.querySelector('select').addEventListener('input', () => window.location.href = '/empty.html')"
         );
         await Task.WhenAll(
-            Browser.Locator("select").SelectOptionAsync(new Option { Value = "blue" }),
-            Browser.WaitForURLAsync(EmptyHtml())
+            WebContext.Locator("select").SelectOptionAsync(new Option { Value = "blue" }),
+            WebContext.WaitForURLAsync(EmptyHtml())
         );
-        Assert.That(await Browser.UrlAsync(), Does.Contain("empty.html"));
+        Assert.That(await WebContext.UrlAsync(), Does.Contain("empty.html"));
     }
 
     [Test]
     public async Task Should_respect_event_bubbling()
     {
-        await Browser.GotoAsync("/input/select.html");
-        await Browser.Locator("select").SelectOptionAsync(new Option { Value = "blue" });
+        await WebContext.GotoAsync("/input/select.html");
+        await WebContext.Locator("select").SelectOptionAsync(new Option { Value = "blue" });
         await ExpectResultAsync("onBubblingInput", "blue");
         await ExpectResultAsync("onBubblingChange", "blue");
     }
@@ -107,17 +107,17 @@ public sealed partial class PageSelectOptionTests : PlaywrightTest
     [Test]
     public async Task Should_throw_when_element_is_not_a_select()
     {
-        await Browser.GotoAsync("/input/select.html");
-        var error = await Assert.CatchAsync(() => Browser.Locator("body").SelectOptionAsync(""));
+        await WebContext.GotoAsync("/input/select.html");
+        var error = await Assert.CatchAsync(() => WebContext.Locator("body").SelectOptionAsync(""));
         Assert.That(error!.Message, Does.Contain("Element is not a <select> element"));
     }
 
     [Test]
     public async Task Should_work_when_re_defining_top_level_Event_class()
     {
-        await Browser.GotoAsync("/input/select.html");
-        await Browser.EvaluateAsync<object>("() => { window.Event = null; }");
-        await Browser.Locator("select").SelectOptionAsync(new Option { Value = "blue" });
+        await WebContext.GotoAsync("/input/select.html");
+        await WebContext.EvaluateAsync<object>("() => { window.Event = null; }");
+        await WebContext.Locator("select").SelectOptionAsync(new Option { Value = "blue" });
         await ExpectResultAsync("onInput", "blue");
         await ExpectResultAsync("onChange", "blue");
     }
@@ -125,11 +125,11 @@ public sealed partial class PageSelectOptionTests : PlaywrightTest
     [Test]
     public async Task Should_wait_for_option_to_be_present()
     {
-        await Browser.GotoAsync("/input/select.html");
+        await WebContext.GotoAsync("/input/select.html");
         var didSelect = false;
         var selectPromise = Task.Run(async () =>
         {
-            await Browser
+            await WebContext
                 .Locator("select")
                 .SelectOptionAsync(
                     new Option { Value = "scarlet" },
@@ -137,9 +137,9 @@ public sealed partial class PageSelectOptionTests : PlaywrightTest
                 );
             didSelect = true;
         });
-        await Browser.EvaluateAsync<object>(GiveItAChanceToResolve);
+        await WebContext.EvaluateAsync<object>(GiveItAChanceToResolve);
         Assert.That(didSelect, Is.False);
-        await Browser.EvaluateAsync<object>(AddScarlet);
+        await WebContext.EvaluateAsync<object>(AddScarlet);
         await selectPromise;
         await ExpectResultAsync("onChange", "scarlet");
     }
@@ -147,12 +147,12 @@ public sealed partial class PageSelectOptionTests : PlaywrightTest
     [Test]
     public async Task Should_wait_for_option_index_to_be_present()
     {
-        await Browser.GotoAsync("/input/select.html");
-        var len = await Browser.EvaluateAsync<int>("() => document.querySelector('select').options.length");
+        await WebContext.GotoAsync("/input/select.html");
+        var len = await WebContext.EvaluateAsync<int>("() => document.querySelector('select').options.length");
         var didSelect = false;
         var selectPromise = Task.Run(async () =>
         {
-            await Browser
+            await WebContext
                 .Locator("select")
                 .SelectOptionAsync(
                     new Option { Index = len },
@@ -160,9 +160,9 @@ public sealed partial class PageSelectOptionTests : PlaywrightTest
                 );
             didSelect = true;
         });
-        await Browser.EvaluateAsync<object>(GiveItAChanceToResolve);
+        await WebContext.EvaluateAsync<object>(GiveItAChanceToResolve);
         Assert.That(didSelect, Is.False);
-        await Browser.EvaluateAsync<object>(AddScarlet);
+        await WebContext.EvaluateAsync<object>(AddScarlet);
         await selectPromise;
         await ExpectResultAsync("onChange", "scarlet");
     }
@@ -170,8 +170,8 @@ public sealed partial class PageSelectOptionTests : PlaywrightTest
     [Test]
     public async Task Input_event_composed_should_be_true_and_cross_shadow_dom_boundary()
     {
-        await Browser.GotoAsync("/empty.html");
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync("/empty.html");
+        await WebContext.GotoAsync(
             Content(
                 """
                 <body><script>
@@ -186,7 +186,7 @@ public sealed partial class PageSelectOptionTests : PlaywrightTest
                 """
             )
         );
-        await Browser.EvaluateAsync<object>(
+        await WebContext.EvaluateAsync<object>(
             """
             () => {
               window.firedBodyEvents = [];
@@ -195,7 +195,7 @@ public sealed partial class PageSelectOptionTests : PlaywrightTest
             }
             """
         );
-        await Browser.EvaluateAsync<object>(
+        await WebContext.EvaluateAsync<object>(
             """
             () => {
               window.firedEvents = [];
@@ -205,18 +205,18 @@ public sealed partial class PageSelectOptionTests : PlaywrightTest
             }
             """
         );
-        await Browser.Locator("select").SelectOptionAsync(new Option { Value = "blue" });
+        await WebContext.Locator("select").SelectOptionAsync(new Option { Value = "blue" });
         Assert.That(
-            await Browser.EvaluateAsync<string[]>("firedEvents"),
+            await WebContext.EvaluateAsync<string[]>("firedEvents"),
             Is.EqualTo(new[] { "input:true", "change:false" })
         );
-        Assert.That(await Browser.EvaluateAsync<string[]>("firedBodyEvents"), Is.EqualTo(new[] { "input:true" }));
+        Assert.That(await WebContext.EvaluateAsync<string[]>("firedBodyEvents"), Is.EqualTo(new[] { "input:true" }));
     }
 
     [Test]
     public async Task Should_wait_for_select_to_be_enabled()
     {
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync(
             Content(
                 """
                 <select disabled>
@@ -236,18 +236,18 @@ public sealed partial class PageSelectOptionTests : PlaywrightTest
                 """
             )
         );
-        var selectPromise = Browser.Locator("select").SelectOptionAsync("two");
+        var selectPromise = WebContext.Locator("select").SelectOptionAsync("two");
         await Task.Delay(1000);
-        await Browser.EvaluateAsync<object>("() => window.hydrate()");
+        await WebContext.EvaluateAsync<object>("() => window.hydrate()");
         await selectPromise;
-        Assert.That(await Browser.EvaluateAsync<string>("result"), Is.EqualTo("two"));
-        await Expect.That(Browser.Locator("select")).ToHaveValueAsync("two");
+        Assert.That(await WebContext.EvaluateAsync<string>("result"), Is.EqualTo("two"));
+        await Expect.That(WebContext.Locator("select")).ToHaveValueAsync("two");
     }
 
     [Test]
     public async Task Should_wait_for_option_to_be_enabled()
     {
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync(
             Content(
                 """
                 <select>
@@ -269,22 +269,24 @@ public sealed partial class PageSelectOptionTests : PlaywrightTest
             )
         );
         var error = await Assert.CatchAsync(() =>
-            Browser.Locator("select").SelectOptionAsync("two", new ActionOptions { Timeout = TimeSpan.FromSeconds(1) })
+            WebContext
+                .Locator("select")
+                .SelectOptionAsync("two", new ActionOptions { Timeout = TimeSpan.FromSeconds(1) })
         );
         Assert.That(error!.Message, Does.Contain("option being selected is not enabled"));
 
-        var selectPromise = Browser.Locator("select").SelectOptionAsync("two");
+        var selectPromise = WebContext.Locator("select").SelectOptionAsync("two");
         await Task.Delay(1000);
-        await Browser.EvaluateAsync<object>("() => window.hydrate()");
+        await WebContext.EvaluateAsync<object>("() => window.hydrate()");
         await selectPromise;
-        Assert.That(await Browser.EvaluateAsync<string>("result"), Is.EqualTo("two"));
-        await Expect.That(Browser.Locator("select")).ToHaveValueAsync("two");
+        Assert.That(await WebContext.EvaluateAsync<string>("result"), Is.EqualTo("two"));
+        await Expect.That(WebContext.Locator("select")).ToHaveValueAsync("two");
     }
 
     [Test]
     public async Task Should_wait_for_optgroup_to_be_enabled()
     {
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync(
             Content(
                 """
                 <select>
@@ -308,22 +310,24 @@ public sealed partial class PageSelectOptionTests : PlaywrightTest
             )
         );
         var error = await Assert.CatchAsync(() =>
-            Browser.Locator("select").SelectOptionAsync("two", new ActionOptions { Timeout = TimeSpan.FromSeconds(1) })
+            WebContext
+                .Locator("select")
+                .SelectOptionAsync("two", new ActionOptions { Timeout = TimeSpan.FromSeconds(1) })
         );
         Assert.That(error!.Message, Does.Contain("option being selected is not enabled"));
 
-        var selectPromise = Browser.Locator("select").SelectOptionAsync("two");
+        var selectPromise = WebContext.Locator("select").SelectOptionAsync("two");
         await Task.Delay(1000);
-        await Browser.EvaluateAsync<object>("() => window.hydrate()");
+        await WebContext.EvaluateAsync<object>("() => window.hydrate()");
         await selectPromise;
-        Assert.That(await Browser.EvaluateAsync<string>("result"), Is.EqualTo("two"));
-        await Expect.That(Browser.Locator("select")).ToHaveValueAsync("two");
+        Assert.That(await WebContext.EvaluateAsync<string>("result"), Is.EqualTo("two"));
+        await Expect.That(WebContext.Locator("select")).ToHaveValueAsync("two");
     }
 
     [Test]
     public async Task Should_wait_for_select_to_be_swapped()
     {
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync(
             Content(
                 """
                 <select disabled>
@@ -354,12 +358,12 @@ public sealed partial class PageSelectOptionTests : PlaywrightTest
                 """
             )
         );
-        var selectPromise = Browser.Locator("select").SelectOptionAsync("two");
+        var selectPromise = WebContext.Locator("select").SelectOptionAsync("two");
         await Task.Delay(1000);
-        await Browser.EvaluateAsync<object>("() => window.hydrate()");
+        await WebContext.EvaluateAsync<object>("() => window.hydrate()");
         await selectPromise;
-        await Expect.That(Browser.Locator("select")).ToHaveValueAsync("two");
-        Assert.That(await Browser.EvaluateAsync<string>("result"), Is.EqualTo("two"));
+        await Expect.That(WebContext.Locator("select")).ToHaveValueAsync("two");
+        Assert.That(await WebContext.EvaluateAsync<string>("result"), Is.EqualTo("two"));
     }
 
     [GeneratedRegex(@"empty\.html")]

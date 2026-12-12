@@ -197,10 +197,12 @@ public sealed class CoveredControl
                     new CoveredControl(
                         Perform,
                         async id =>
-                            await session.Browser.EvaluateAsync<bool>(
-                                $"() => document.getElementById('{id}')?.checked ?? document.getElementById('host').shadowRoot.getElementById('{id}').checked"
-                            ),
-                        async expression => await session.Browser.EvaluateAsync<string>(expression) ?? ""
+                            await session
+                                .Web()
+                                .EvaluateAsync<bool>(
+                                    $"() => document.getElementById('{id}')?.checked ?? document.getElementById('host').shadowRoot.getElementById('{id}').checked"
+                                ),
+                        async expression => await session.Web().EvaluateAsync<string>(expression) ?? ""
                     )
                 );
             },

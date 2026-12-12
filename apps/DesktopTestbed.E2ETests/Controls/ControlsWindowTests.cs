@@ -7,6 +7,8 @@ using DesktopTestbed.E2ETests.Fixtures;
 using E2E;
 using E2E.Engine;
 
+#pragma warning disable CS0618 // The window members stay on the deprecated alias only (tester-army/e2e#2830).
+
 namespace DesktopTestbed.E2ETests.Controls;
 
 /// <summary>
@@ -77,7 +79,7 @@ public sealed class ControlsWindowTests : TestbedTest
     {
         var note = Controls.GetByRole("textbox", "Note");
         await note.FocusAsync();
-        await Desktop.Keyboard.TypeAsync("ada");
+        await DesktopContext.Keyboard.TypeAsync("ada");
         await Expect.That(note).ToHaveValueAsync("ada");
     }
 

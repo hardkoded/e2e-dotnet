@@ -24,17 +24,17 @@ public sealed class DeviceTests : BenchmarkTest
     {
         await OpenScenarioAsync("Sequential Onboarding");
         await Screen.GetByTestId("email-input").FillAsync("jane@example.com");
-        await Device.DismissKeyboardAsync();
+        await MobileContext.DismissKeyboardAsync();
         await Screen.GetByTestId("continue-button").TapAsync();
 
         await Screen.GetByTestId("first-name-input").FillAsync("Jane");
-        await Device.DismissKeyboardAsync();
+        await MobileContext.DismissKeyboardAsync();
         await Screen.GetByTestId("last-name-input").FillAsync("Merchant");
-        await Device.DismissKeyboardAsync();
+        await MobileContext.DismissKeyboardAsync();
         await Screen.GetByTestId("continue-button").TapAsync();
 
         await Screen.GetByTestId("phone-input").FillAsync("0612435678");
-        await Device.DismissKeyboardAsync();
+        await MobileContext.DismissKeyboardAsync();
         await Screen.GetByTestId("continue-button").TapAsync();
 
         await Expect.That(Screen.GetByTestId("success-message")).ToHaveTextAsync("Onboarding complete");
@@ -51,9 +51,9 @@ public sealed class DeviceTests : BenchmarkTest
         Assume.That(Platform, Is.EqualTo(MobilePlatform.Ios), "the Android emulator in CI draws no soft keyboard");
         await OpenScenarioAsync("Sequential Onboarding");
         await Screen.GetByTestId("email-input").FillAsync("jane@example.com");
-        await Expect.Poll(() => Device.IsKeyboardShownAsync()).ToBeAsync(true);
-        await Device.DismissKeyboardAsync();
-        await Expect.Poll(() => Device.IsKeyboardShownAsync()).ToBeAsync(false);
+        await Expect.Poll(() => MobileContext.IsKeyboardShownAsync()).ToBeAsync(true);
+        await MobileContext.DismissKeyboardAsync();
+        await Expect.Poll(() => MobileContext.IsKeyboardShownAsync()).ToBeAsync(false);
     }
 
     // With the keyboard up, Continue sits in the keyboard's band, so it reads as hidden, and a tap on it is refused before
@@ -74,7 +74,7 @@ public sealed class DeviceTests : BenchmarkTest
         await Expect.That(Screen.GetByTestId("email-input")).ToHaveValueAsync("jane@example.com");
         await Expect.That(Screen.GetByTestId("onboarding-step-email")).ToBeVisibleAsync();
 
-        await Device.DismissKeyboardAsync();
+        await MobileContext.DismissKeyboardAsync();
         await Expect.That(continueButton).ToBeVisibleAsync();
         await continueButton.TapAsync();
         await Expect.That(Screen.GetByTestId("first-name-input")).ToBeVisibleAsync();
@@ -92,16 +92,16 @@ public sealed class DeviceTests : BenchmarkTest
         await OpenScenarioAsync("Sequential Onboarding");
         try
         {
-            await Device.LockAsync();
+            await MobileContext.LockAsync();
         }
         catch (Exception error)
         {
             // The lock may have taken effect, so the device still gets its unlock; the lock's error is the one reported.
-            await Device.UnlockAsync().ContinueWith(_ => { }, TaskScheduler.Default);
+            await MobileContext.UnlockAsync().ContinueWith(_ => { }, TaskScheduler.Default);
             ExceptionDispatchInfo.Capture(error).Throw();
         }
 
-        await Device.UnlockAsync();
+        await MobileContext.UnlockAsync();
         await Expect.That(Screen.GetByTestId("email-input")).ToBeVisibleAsync();
     }
 
@@ -110,7 +110,7 @@ public sealed class DeviceTests : BenchmarkTest
     {
         await OpenScenarioAsync("Sequential Onboarding");
         await Screen.GetByTestId("email-input").FillAsync("jane");
-        await Device.DismissKeyboardAsync();
+        await MobileContext.DismissKeyboardAsync();
         await Screen.GetByTestId("continue-button").TapAsync();
         await Expect.That(Screen.GetByTestId("step-error")).ToHaveTextAsync("Enter a valid email address");
         await Expect.That(Screen.GetByTestId("onboarding-step-email")).ToBeVisibleAsync();

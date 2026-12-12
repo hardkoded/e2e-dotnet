@@ -41,7 +41,7 @@ public sealed class PageFilechooserTests : PlaywrightTest
     public async Task Should_upload_multiple_large_files()
     {
         const int filesCount = 10;
-        await Browser.GotoAsync("/input/fileupload-multi.html");
+        await WebContext.GotoAsync("/input/fileupload-multi.html");
         var dir = Directory.CreateTempSubdirectory("e2e-chooser-").FullName;
         try
         {
@@ -64,11 +64,13 @@ public sealed class PageFilechooserTests : PlaywrightTest
                 uploadFiles.Add(dstFile);
             }
 
-            await Browser.EvaluateAsync<object>(
+            await WebContext.EvaluateAsync<object>(
                 "() => { const button = document.createElement('button'); button.textContent = 'pick'; button.type = 'button'; button.onclick = () => document.querySelector('input[type=\"file\"]').click(); document.body.append(button); }"
             );
-            await Browser.Locator("button").SetInputFilesAsync(uploadFiles);
-            var filesLen = await Browser.EvaluateAsync<int>("document.getElementsByTagName(\"input\")[0].files.length");
+            await WebContext.Locator("button").SetInputFilesAsync(uploadFiles);
+            var filesLen = await WebContext.EvaluateAsync<int>(
+                "document.getElementsByTagName(\"input\")[0].files.length"
+            );
             Assert.That(filesLen, Is.EqualTo(filesCount));
         }
         finally
@@ -80,7 +82,7 @@ public sealed class PageFilechooserTests : PlaywrightTest
     [Test]
     public async Task Should_work_when_file_input_is_not_attached_to_DOM()
     {
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync(
             Content(
                 """
                 <button onclick="window.picked = (async () => {
@@ -96,25 +98,25 @@ public sealed class PageFilechooserTests : PlaywrightTest
                 """
             )
         );
-        await Browser.Locator("button").SetInputFilesAsync(Asset("file-to-upload.txt"));
-        Assert.That(await Browser.EvaluateAsync<string>("() => window.picked"), Is.EqualTo("contents of the file"));
+        await WebContext.Locator("button").SetInputFilesAsync(Asset("file-to-upload.txt"));
+        Assert.That(await WebContext.EvaluateAsync<string>("() => window.picked"), Is.EqualTo("contents of the file"));
     }
 
     [Test]
     public async Task Should_accept_single_file()
     {
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync(
             Content(
                 "<input type=file oninput='javascript:console.timeStamp()'><button onclick=\"document.querySelector('input').click()\">pick</button>"
             )
         );
-        await Browser.Locator("button").SetInputFilesAsync(Asset("file-to-upload.txt"));
+        await WebContext.Locator("button").SetInputFilesAsync(Asset("file-to-upload.txt"));
         Assert.That(
-            await Browser.EvaluateAsync<int>("() => document.querySelector('input').files.length"),
+            await WebContext.EvaluateAsync<int>("() => document.querySelector('input').files.length"),
             Is.EqualTo(1)
         );
         Assert.That(
-            await Browser.EvaluateAsync<string>("() => document.querySelector('input').files[0].name"),
+            await WebContext.EvaluateAsync<string>("() => document.querySelector('input').files[0].name"),
             Is.EqualTo("file-to-upload.txt")
         );
     }
@@ -122,41 +124,41 @@ public sealed class PageFilechooserTests : PlaywrightTest
     [Test]
     public async Task Should_be_able_to_read_selected_file()
     {
-        await Browser.GotoAsync(Content(Picker));
-        await Browser.EvaluateAsync<object>(ReadPicked);
-        await Browser.Locator("button").SetInputFilesAsync(Asset("file-to-upload.txt"));
-        Assert.That(await Browser.EvaluateAsync<string>("() => window.picked"), Is.EqualTo("contents of the file"));
+        await WebContext.GotoAsync(Content(Picker));
+        await WebContext.EvaluateAsync<object>(ReadPicked);
+        await WebContext.Locator("button").SetInputFilesAsync(Asset("file-to-upload.txt"));
+        Assert.That(await WebContext.EvaluateAsync<string>("() => window.picked"), Is.EqualTo("contents of the file"));
     }
 
     [Test]
     public async Task Should_be_able_to_reset_selected_files_with_empty_file_list()
     {
-        await Browser.GotoAsync(Content(Picker));
+        await WebContext.GotoAsync(Content(Picker));
         const string watchLength =
             "() => { const picker = document.querySelector('input'); window.picked = new Promise((x) => { picker.oninput = x; }).then(() => picker.files.length); }";
-        await Browser.EvaluateAsync<object>(watchLength);
-        await Browser.Locator("button").SetInputFilesAsync(Asset("file-to-upload.txt"));
-        Assert.That(await Browser.EvaluateAsync<int>("() => window.picked"), Is.EqualTo(1));
-        await Browser.EvaluateAsync<object>(watchLength);
-        await Browser.Locator("button").SetInputFilesAsync([]);
-        Assert.That(await Browser.EvaluateAsync<int>("() => window.picked"), Is.EqualTo(0));
+        await WebContext.EvaluateAsync<object>(watchLength);
+        await WebContext.Locator("button").SetInputFilesAsync(Asset("file-to-upload.txt"));
+        Assert.That(await WebContext.EvaluateAsync<int>("() => window.picked"), Is.EqualTo(1));
+        await WebContext.EvaluateAsync<object>(watchLength);
+        await WebContext.Locator("button").SetInputFilesAsync([]);
+        Assert.That(await WebContext.EvaluateAsync<int>("() => window.picked"), Is.EqualTo(0));
     }
 
     [Test]
     public async Task Should_emit_event_after_navigation()
     {
-        await Browser.GotoAsync($"{PREFIX}/empty.html");
-        await Browser.GotoAsync(Content(Picker));
-        await Browser.Locator("button").SetInputFilesAsync(Asset("file-to-upload.txt"));
+        await WebContext.GotoAsync($"{PREFIX}/empty.html");
+        await WebContext.GotoAsync(Content(Picker));
+        await WebContext.Locator("button").SetInputFilesAsync(Asset("file-to-upload.txt"));
         Assert.That(
-            await Browser.EvaluateAsync<int>("() => document.querySelector('input').files.length"),
+            await WebContext.EvaluateAsync<int>("() => document.querySelector('input').files.length"),
             Is.EqualTo(1)
         );
-        await Browser.GotoAsync($"{CROSS}/empty.html");
-        await Browser.GotoAsync($"{CROSS}{Content(Picker)}");
-        await Browser.Locator("button").SetInputFilesAsync(Asset("file-to-upload.txt"));
+        await WebContext.GotoAsync($"{CROSS}/empty.html");
+        await WebContext.GotoAsync($"{CROSS}{Content(Picker)}");
+        await WebContext.Locator("button").SetInputFilesAsync(Asset("file-to-upload.txt"));
         Assert.That(
-            await Browser.EvaluateAsync<int>("() => document.querySelector('input').files.length"),
+            await WebContext.EvaluateAsync<int>("() => document.querySelector('input').files.length"),
             Is.EqualTo(1)
         );
     }

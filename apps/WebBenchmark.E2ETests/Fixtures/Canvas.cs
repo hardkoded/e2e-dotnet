@@ -19,7 +19,7 @@ public static class Canvas
     public readonly record struct Size(double Width, double Height);
 
     /// <summary>Maps a point in canvas pixels to the viewport through the canvas's current box.</summary>
-    public static async Task<Point> OnCanvas(Browser browser, Size size, Point point)
+    public static async Task<Point> OnCanvas(WebContext browser, Size size, Point point)
     {
         var box = await browser.Locator("canvas").BoundingBoxAsync()
             ?? throw new InvalidOperationException("the canvas has no box");
@@ -27,7 +27,7 @@ public static class Canvas
     }
 
     /// <summary>Reads one canvas pixel as <c>[r, g, b]</c>; the page keeps this state in paint only.</summary>
-    public static async Task<int[]> PixelAt(Browser browser, Point point)
+    public static async Task<int[]> PixelAt(WebContext browser, Point point)
     {
         const string script = """
             (at) => {
@@ -41,7 +41,7 @@ public static class Canvas
     }
 
     /// <summary>Counts the canvas pixels painted exactly <paramref name="color"/> inside a canvas-space band.</summary>
-    public static async Task<int> CountColor(Browser browser, Band band, int[] color)
+    public static async Task<int> CountColor(WebContext browser, Band band, int[] color)
     {
         const string script = """
             (input) => {

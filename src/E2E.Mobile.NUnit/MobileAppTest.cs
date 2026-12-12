@@ -37,7 +37,17 @@ public abstract class MobileAppTest : E2ETest
     /// <summary>True when the run attaches to an app that is already running (<c>E2E_MOBILE_PROVIDER=devflow</c>), which cannot be installed or relaunched.</summary>
     protected static bool AttachesToRunningApp => MobileAppHost.AttachesToRunningApp;
 
-    /// <summary>The device fixture of the test's session: appearance, home, foreground app, and the other device controls.</summary>
+    /// <summary>
+    /// The test's context on this engine's target, with the members of the deprecated <c>device</c> fixture flat on it. .NET-only: upstream's <c>context</c>
+    /// narrows to the engine's context type, which a C# base class cannot do through <see cref="E2EFixture.Context"/>.
+    /// </summary>
+    protected MobileContext MobileContext =>
+        (MobileContext)(
+            Context.Context ?? throw new InvalidOperationException("The engine starts with the test session.")
+        );
+
+    /// <summary>The deprecated <c>device</c> fixture of the test's session. Use <see cref="E2EFixture.Context"/>, which has the same members flat on it.</summary>
+    [Obsolete("Use Context, which has the same members flat on it.")]
     protected Device Device =>
         (_engine ?? throw new InvalidOperationException("The engine starts with the test session."))
             .ActiveSessions.Single()
@@ -76,7 +86,9 @@ public abstract class MobileAppTest : E2ETest
     [SetUp]
     public async Task InstallAndOpenAppAsync() =>
         await MobileAppHost.InstallAndOpenAsync(
+#pragma warning disable CS0618
             Device,
+#pragma warning restore CS0618
             AppId,
             AppPath,
             global::NUnit.Framework.TestContext.CurrentContext.CancellationToken

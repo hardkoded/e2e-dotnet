@@ -25,10 +25,10 @@ public sealed class HeldKeyboardInputTests
     {
         await AttemptAsync(async session =>
         {
-            await session.Browser.Keyboard.DownAsync("Shift");
-            await session.Browser.Keyboard.PressAsync("KeyB");
-            await session.Browser.Keyboard.UpAsync("Shift");
-            await session.Browser.Keyboard.PressAsync("KeyB");
+            await session.Web().Keyboard.DownAsync("Shift");
+            await session.Web().Keyboard.PressAsync("KeyB");
+            await session.Web().Keyboard.UpAsync("Shift");
+            await session.Web().Keyboard.PressAsync("KeyB");
             var events = await EventsAsync(session);
             Assert.Contains("keydown|B|true|false;", events, StringComparison.Ordinal);
             Assert.Contains("keyup|Shift|false|false;", events, StringComparison.Ordinal);
@@ -41,11 +41,11 @@ public sealed class HeldKeyboardInputTests
     {
         await AttemptAsync(async session =>
         {
-            await session.Browser.Keyboard.DownAsync("a");
-            await session.Browser.Keyboard.DownAsync("a");
-            await session.Browser.Keyboard.UpAsync("a");
-            await session.Browser.Keyboard.DownAsync("a");
-            await session.Browser.Keyboard.UpAsync("a");
+            await session.Web().Keyboard.DownAsync("a");
+            await session.Web().Keyboard.DownAsync("a");
+            await session.Web().Keyboard.UpAsync("a");
+            await session.Web().Keyboard.DownAsync("a");
+            await session.Web().Keyboard.UpAsync("a");
             Assert.Equal(
                 "keydown|a|false|false;keydown|a|false|true;keyup|a|false|false;keydown|a|false|false;keyup|a|false|false;",
                 await EventsAsync(session)
@@ -54,7 +54,7 @@ public sealed class HeldKeyboardInputTests
     }
 
     private static async Task<string> EventsAsync(E2ESession session) =>
-        await session.Browser.EvaluateAsync<string>("() => document.querySelector('#events')?.textContent ?? ''")
+        await session.Web().EvaluateAsync<string>("() => document.querySelector('#events')?.textContent ?? ''")
         ?? string.Empty;
 
     private static async Task AttemptAsync(Func<E2ESession, Task> body)

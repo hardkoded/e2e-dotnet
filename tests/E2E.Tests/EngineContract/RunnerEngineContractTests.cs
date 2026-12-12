@@ -292,7 +292,7 @@ public sealed class RunnerEngineContractTests : IDisposable
             }
         );
         await session.App.OpenAsync("/settings/billing");
-        var error = await Assert.ThrowsAsync<ConfigurationException>(() => session.Browser.GotoAsync("/somewhere"));
+        var error = await Assert.ThrowsAsync<ConfigurationException>(() => session.Web().GotoAsync("/somewhere"));
         Assert.Equal("UNSUPPORTED_CAPABILITY", error.Code);
         Assert.Contains("context.goto needs a browser engine", error.Message, StringComparison.Ordinal);
     }

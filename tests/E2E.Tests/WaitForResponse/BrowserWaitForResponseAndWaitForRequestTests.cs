@@ -15,8 +15,8 @@ public sealed class BrowserWaitForResponseAndWaitForRequestTests
     {
         await RunAsync(TimeSpan.FromSeconds(2), async (session, site) =>
         {
-            var waiting = session.Browser.WaitForResponseAsync(site.Origin + "/");
-            await session.Browser.GotoAsync("/");
+            var waiting = session.Web().WaitForResponseAsync(site.Origin + "/");
+            await session.Web().GotoAsync("/");
             var response = await waiting;
             Assert.Equal(site.Origin + "/", response.Url);
             Assert.Equal(200, response.Status);
@@ -33,7 +33,7 @@ public sealed class BrowserWaitForResponseAndWaitForRequestTests
         await RunAsync(TimeSpan.FromSeconds(2), async (session, _) =>
         {
             using var cancel = new CancellationTokenSource();
-            var waiting = session.Browser.WaitForResponseAsync("**/never", cancellationToken: cancel.Token);
+            var waiting = session.Web().WaitForResponseAsync("**/never", cancellationToken: cancel.Token);
             await cancel.CancelAsync();
             Assert.Equal(
                 "CANCELLED",
@@ -123,16 +123,18 @@ public sealed class BrowserWaitForResponseAndWaitForRequestTests
         {
             await session.App.OpenAsync("/");
             PageResponse? seen = null;
-            var waiting = session.Browser.WaitForResponseAsync(candidate =>
-            {
-                if (candidate.Request.Method != "POST")
+            var waiting = session
+                .Web()
+                .WaitForResponseAsync(candidate =>
                 {
-                    return false;
-                }
+                    if (candidate.Request.Method != "POST")
+                    {
+                        return false;
+                    }
 
-                seen = candidate;
-                return true;
-            });
+                    seen = candidate;
+                    return true;
+                });
             await FireAsync(
                 session,
                 "await fetch('/api/orders'); await fetch('/api/orders', { method: 'POST', body: '{\"sku\":1}' });"
@@ -153,10 +155,12 @@ public sealed class BrowserWaitForResponseAndWaitForRequestTests
         await RunAsync(TimeSpan.FromMilliseconds(300), async (session, site) =>
         {
             await session.App.OpenAsync("/");
-            var waiting = session.Browser.WaitForResponseAsync(
-                async candidate => await candidate.TextAsync() == "slow-body",
-                TimeSpan.FromSeconds(2)
-            );
+            var waiting = session
+                .Web()
+                .WaitForResponseAsync(
+                    async candidate => await candidate.TextAsync() == "slow-body",
+                    TimeSpan.FromSeconds(2)
+                );
             await FireAsync(
                 session,
                 "await fetch('/api/full').then((r) => r.text()); await fetch('/api/slow').then((r) => r.text());"
@@ -174,20 +178,22 @@ public sealed class BrowserWaitForResponseAndWaitForRequestTests
         {
             await session.App.OpenAsync("/");
             var thrown = new InvalidOperationException("not this one");
-            var first = session.Browser.WaitForResponseAsync(new Func<PageResponse, bool>(_ => throw thrown));
+            var first = session.Web().WaitForResponseAsync(new Func<PageResponse, bool>(_ => throw thrown));
             await FireAsync(session, "await fetch('/api/full');");
             Assert.Same(thrown, await Assert.ThrowsAsync<InvalidOperationException>(() => first));
             Assert.Equal("not this one", thrown.Message);
 
             // .NET throws only exceptions: the second throw is of another type, from an async predicate on the request wait.
             var other = new ArgumentException("a string");
-            var second = session.Browser.WaitForRequestAsync(
-                async (WebRequest _) =>
-                {
-                    await Task.Yield();
-                    throw other;
-                }
-            );
+            var second = session
+                .Web()
+                .WaitForRequestAsync(
+                    async (WebRequest _) =>
+                    {
+                        await Task.Yield();
+                        throw other;
+                    }
+                );
             await FireAsync(session, "await fetch('/api/full');");
             Assert.Same(other, await Assert.ThrowsAsync<ArgumentException>(() => second));
         });
@@ -200,24 +206,26 @@ public sealed class BrowserWaitForResponseAndWaitForRequestTests
         {
             await session.App.OpenAsync("/");
             EngineException? passedOver = null;
-            var waiting = session.Browser.WaitForResponseAsync(async candidate =>
-            {
-                if (candidate.Url.EndsWith("/api/endless", StringComparison.Ordinal))
+            var waiting = session
+                .Web()
+                .WaitForResponseAsync(async candidate =>
                 {
-                    try
+                    if (candidate.Url.EndsWith("/api/endless", StringComparison.Ordinal))
                     {
-                        await candidate.TextAsync();
-                    }
-                    catch (EngineException cause)
-                    {
-                        passedOver = cause;
+                        try
+                        {
+                            await candidate.TextAsync();
+                        }
+                        catch (EngineException cause)
+                        {
+                            passedOver = cause;
+                        }
+
+                        return false;
                     }
 
-                    return false;
-                }
-
-                return candidate.Url.EndsWith("/api/full", StringComparison.Ordinal);
-            });
+                    return candidate.Url.EndsWith("/api/full", StringComparison.Ordinal);
+                });
             await FireAsync(
                 session,
                 "void fetch('/api/endless').then((r) => r.text()); await new Promise((r) => setTimeout(r, 100)); await fetch('/api/full');"
@@ -236,16 +244,18 @@ public sealed class BrowserWaitForResponseAndWaitForRequestTests
         {
             await session.App.OpenAsync("/");
             var seen = new List<PageResponse>();
-            var waiting = session.Browser.WaitForResponseAsync(async candidate =>
-            {
-                seen.Add(candidate);
-                return candidate.Url.Contains("/api/", StringComparison.Ordinal)
-                    && (await candidate.JsonAsync<System.Text.Json.JsonElement>()).TryGetProperty(
-                        "method",
-                        out var method
-                    )
-                    && method.GetString() == "POST";
-            });
+            var waiting = session
+                .Web()
+                .WaitForResponseAsync(async candidate =>
+                {
+                    seen.Add(candidate);
+                    return candidate.Url.Contains("/api/", StringComparison.Ordinal)
+                        && (await candidate.JsonAsync<System.Text.Json.JsonElement>()).TryGetProperty(
+                            "method",
+                            out var method
+                        )
+                        && method.GetString() == "POST";
+                });
             await FireAsync(
                 session,
                 "await fetch('/api/full').then((r) => r.text()); await fetch('/api/orders', { method: 'POST' }).then((r) => r.text());"
@@ -266,16 +276,18 @@ public sealed class BrowserWaitForResponseAndWaitForRequestTests
         {
             await session.App.OpenAsync("/");
             Task<string>? pending = null;
-            var waiting = session.Browser.WaitForResponseAsync(candidate =>
-            {
-                if (!candidate.Url.EndsWith("/api/slow", StringComparison.Ordinal))
+            var waiting = session
+                .Web()
+                .WaitForResponseAsync(candidate =>
                 {
-                    return false;
-                }
+                    if (!candidate.Url.EndsWith("/api/slow", StringComparison.Ordinal))
+                    {
+                        return false;
+                    }
 
-                pending = candidate.TextAsync();
-                return true;
-            });
+                    pending = candidate.TextAsync();
+                    return true;
+                });
             await FireAsync(session, "await fetch('/api/slow').then((r) => r.text());");
             var response = await waiting.WaitAsync(TimeSpan.FromSeconds(3));
             Assert.Equal("slow-body", await pending!);
@@ -289,14 +301,16 @@ public sealed class BrowserWaitForResponseAndWaitForRequestTests
         await RunAsync(TimeSpan.FromSeconds(2), async (session, _) =>
         {
             await session.App.OpenAsync("/");
-            var waiting = session.Browser.WaitForResponseAsync(
-                async (PageResponse _) =>
-                {
-                    await Task.Delay(400);
-                    throw new InvalidOperationException("too late");
-                },
-                TimeSpan.FromMilliseconds(200)
-            );
+            var waiting = session
+                .Web()
+                .WaitForResponseAsync(
+                    async (PageResponse _) =>
+                    {
+                        await Task.Delay(400);
+                        throw new InvalidOperationException("too late");
+                    },
+                    TimeSpan.FromMilliseconds(200)
+                );
             await FireAsync(session, "await fetch('/api/full');");
             var failure = await Assert.ThrowsAsync<TestException>(() => waiting.WaitAsync(TimeSpan.FromSeconds(3)));
             // The step maps the engine's OPERATION_TIMEOUT onto the runner's ACTION_FAILED, as for every timeout of the port.
@@ -319,14 +333,12 @@ public sealed class BrowserWaitForResponseAndWaitForRequestTests
             var before = ListenerCount(page);
             using var step = new CancellationTokenSource();
             var calls = 0;
-            var responses = session.Browser.WaitForResponseAsync(
-                _ => Interlocked.Increment(ref calls) < 0,
-                cancellationToken: step.Token
-            );
-            var requests = session.Browser.WaitForRequestAsync(
-                _ => Interlocked.Increment(ref calls) < 0,
-                cancellationToken: step.Token
-            );
+            var responses = session
+                .Web()
+                .WaitForResponseAsync(_ => Interlocked.Increment(ref calls) < 0, cancellationToken: step.Token);
+            var requests = session
+                .Web()
+                .WaitForRequestAsync(_ => Interlocked.Increment(ref calls) < 0, cancellationToken: step.Token);
             await WaitUntilAsync(() => ListenerCount(page) == before + 2);
             await step.CancelAsync();
             foreach (var wait in new Task[] { responses, requests })
@@ -336,7 +348,7 @@ public sealed class BrowserWaitForResponseAndWaitForRequestTests
             }
 
             await WaitUntilAsync(() => ListenerCount(page) == before);
-            await session.Browser.EvaluateAsync<object>("() => fetch('/api/full').then((reply) => reply.text())");
+            await session.Web().EvaluateAsync<object>("() => fetch('/api/full').then((reply) => reply.text())");
             Assert.Equal(0, Volatile.Read(ref calls));
         });
     }
@@ -347,12 +359,14 @@ public sealed class BrowserWaitForResponseAndWaitForRequestTests
         await RunAsync(TimeSpan.FromSeconds(2), async (session, site) =>
         {
             WebRequest? seen = null;
-            var waiting = session.Browser.WaitForRequestAsync(candidate =>
-            {
-                seen = candidate;
-                return true;
-            });
-            await session.Browser.GotoAsync("/");
+            var waiting = session
+                .Web()
+                .WaitForRequestAsync(candidate =>
+                {
+                    seen = candidate;
+                    return true;
+                });
+            await session.Web().GotoAsync("/");
             var request = await waiting.WaitAsync(TimeSpan.FromSeconds(2));
             Assert.Same(seen, request);
             Assert.Equal(site.Origin + "/", request.Url);
@@ -366,7 +380,7 @@ public sealed class BrowserWaitForResponseAndWaitForRequestTests
         await RunAsync(TimeSpan.FromSeconds(2), async (session, site) =>
         {
             await session.App.OpenAsync("/");
-            var waiting = session.Browser.WaitForRequestAsync("**/api/held", TimeSpan.FromSeconds(2));
+            var waiting = session.Web().WaitForRequestAsync("**/api/held", TimeSpan.FromSeconds(2));
             await FireAsync(session, "void fetch('/api/held');");
             var request = await waiting.WaitAsync(TimeSpan.FromSeconds(3));
             Assert.Equal(site.Origin + "/api/held", request.Url);
@@ -383,11 +397,11 @@ public sealed class BrowserWaitForResponseAndWaitForRequestTests
         await RunAsync(TimeSpan.FromSeconds(2), async (session, site) =>
         {
             await session.App.OpenAsync("/");
-            var byGlob = session.Browser.WaitForRequestAsync("**/api/endless");
-            var byMethod = session.Browser.WaitForRequestAsync(
-                new RouteMatcher { Method = "post", Url = "**/api/orders" }
-            );
-            var byPredicate = session.Browser.WaitForRequestAsync(request => request.PostData == "{\"sku\":2}");
+            var byGlob = session.Web().WaitForRequestAsync("**/api/endless");
+            var byMethod = session
+                .Web()
+                .WaitForRequestAsync(new RouteMatcher { Method = "post", Url = "**/api/orders" });
+            var byPredicate = session.Web().WaitForRequestAsync(request => request.PostData == "{\"sku\":2}");
             await FireAsync(
                 session,
                 "void fetch('/api/endless'); await fetch('/api/orders'); await fetch('/api/orders', { method: 'POST', body: '{\"sku\":2}' });"
@@ -411,30 +425,34 @@ public sealed class BrowserWaitForResponseAndWaitForRequestTests
     {
         await RunAsync(TimeSpan.FromSeconds(2), async (session, site) =>
         {
-            await session.Browser.GotoAsync("/pwa");
-            await session.Browser.EvaluateAsync<object>("() => window.controlled");
+            await session.Web().GotoAsync("/pwa");
+            await session.Web().EvaluateAsync<object>("() => window.controlled");
             var requests = new List<string>();
             var responses = new List<string>();
             var last = site.Origin + "/api/empty";
-            var byGlob = session.Browser.WaitForResponseAsync("**/api/full");
-            var byRequest = session.Browser.WaitForRequestAsync(request =>
-            {
-                lock (requests)
+            var byGlob = session.Web().WaitForResponseAsync("**/api/full");
+            var byRequest = session
+                .Web()
+                .WaitForRequestAsync(request =>
                 {
-                    requests.Add(request.Url);
-                }
+                    lock (requests)
+                    {
+                        requests.Add(request.Url);
+                    }
 
-                return request.Url == last;
-            });
-            var byResponse = session.Browser.WaitForResponseAsync(response =>
-            {
-                lock (responses)
+                    return request.Url == last;
+                });
+            var byResponse = session
+                .Web()
+                .WaitForResponseAsync(response =>
                 {
-                    responses.Add(response.Url);
-                }
+                    lock (responses)
+                    {
+                        responses.Add(response.Url);
+                    }
 
-                return response.Url == last;
-            });
+                    return response.Url == last;
+                });
             await FireAsync(session, "await fetch('/api/full').then((r) => r.text()); await fetch('/api/empty');");
             var full = await byGlob.WaitAsync(TimeSpan.FromSeconds(3));
             await byRequest.WaitAsync(TimeSpan.FromSeconds(3));
@@ -467,9 +485,9 @@ public sealed class BrowserWaitForResponseAndWaitForRequestTests
 
     /// <summary>Opens the page, then runs <paramref name="requests"/> in it without waiting on them, as an app's own fetches.</summary>
     private static Task FireAsync(E2ESession session, string requests) =>
-        session.Browser.EvaluateAsync<object>(
-            "() => { void (async () => { " + requests + " })().catch(() => undefined); }"
-        );
+        session
+            .Web()
+            .EvaluateAsync<object>("() => { void (async () => { " + requests + " })().catch(() => undefined); }");
 
     private static async Task WaitUntilAsync(Func<bool> condition)
     {
@@ -538,11 +556,13 @@ public sealed class BrowserWaitForResponseAndWaitForRequestTests
 
         // The step bound upstream's harness applies to every browser call.
         var bound = timeout ?? TimeSpan.FromSeconds(2);
-        var waiting = session.Browser.WaitForResponseAsync("**" + pathname, timeout);
-        await session.Browser.EvaluateAsync<object>(
-            "(url) => { void fetch(url).then((reply) => reply.text()).catch(() => undefined); }",
-            site.Origin + pathname
-        );
+        var waiting = session.Web().WaitForResponseAsync("**" + pathname, timeout);
+        await session
+            .Web()
+            .EvaluateAsync<object>(
+                "(url) => { void fetch(url).then((reply) => reply.text()).catch(() => undefined); }",
+                site.Origin + pathname
+            );
         return await waiting.WaitAsync(bound);
     }
 }

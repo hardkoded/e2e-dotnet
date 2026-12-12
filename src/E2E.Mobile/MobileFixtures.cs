@@ -11,8 +11,14 @@ namespace E2E.Mobile;
 /// </summary>
 public sealed class MobileFixtures
 {
-    internal MobileFixtures(Device device) => Device = device;
+    internal MobileFixtures(Device device)
+    {
+#pragma warning disable CS0618 // The fixture holds the deprecated alias for the tests that still read it.
+        Device = device;
+#pragma warning restore CS0618
+    }
 
-    /// <summary>Deterministic device management for the session.</summary>
+    /// <summary>The deprecated <c>device</c> fixture: deterministic device management for the session. Use the context, which has the same members flat on it.</summary>
+    [Obsolete("Use the context, which has the same members flat on it.")]
     public Device Device { get; }
 }

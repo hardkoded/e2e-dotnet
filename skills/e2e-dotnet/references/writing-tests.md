@@ -399,7 +399,7 @@ Full reference: docs/api/E2E/E2EFixture.md, docs/api/E2E/App.md.
   text matchers, `CountAsync`, `AllAsync`, and `AllTextContentsAsync`.
 - `screen.Locator(css)` and `screen.FrameLocator(css)`, where `screen` is
   `((WindowScreen)Screen).Members<WebScreenMembers>()` (on every tab's screen
-  too; `Browser.Locator` is a deprecated alias), reach a control a role, label, or text query cannot name, and an
+  too; `WebContext.Locator` is on the context too), reach a control a role, label, or text query cannot name, and an
   iframe. Use a selector only when those can't find the element. A plain
   query never enters an iframe. `screen.Locator(css, new BrowserLocatorOptions { Within = row })`
   runs the selector inside another locator (Playwright's `row.locator(css)`);

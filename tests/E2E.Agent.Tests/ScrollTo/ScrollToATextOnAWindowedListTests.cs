@@ -28,7 +28,7 @@ public sealed partial class ScrollToATextOnAWindowedListTests : E2ETest
     [TestCase("Row 118", TestName = "Reaches_a_deep_row_and_taps_it")]
     public async Task Reaches_a_row_and_taps_it(string row)
     {
-        await Browser.GotoAsync("/scroll");
+        await WebContext.GotoAsync("/scroll");
         await Agent.ActAsync($"scroll to {row} and tap it");
         await Expect.That(Screen.GetByRole("status", "Picked row")).ToHaveTextAsync($"picked {row}");
     }

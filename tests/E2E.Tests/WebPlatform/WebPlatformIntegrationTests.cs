@@ -48,9 +48,9 @@ public sealed class WebPlatformIntegrationTests
             await RunAsync(async session =>
             {
                 await session.App.OpenAsync("/downloads");
-                var download = await session.Browser.WaitForDownloadAsync(() =>
-                    session.Browser.Locator("a[download]").TapAsync()
-                );
+                var download = await session
+                    .Web()
+                    .WaitForDownloadAsync(() => session.Web().Locator("a[download]").TapAsync());
                 Assert.Equal("report.csv", download.SuggestedFilename);
                 Assert.Equal(download.AbsolutePath, download.Path);
                 Assert.Equal("id,total\n1,42\n", await File.ReadAllTextAsync(download.AbsolutePath));
@@ -65,7 +65,7 @@ public sealed class WebPlatformIntegrationTests
             await RunAsync(async session =>
             {
                 await session.App.OpenAsync("/downloads");
-                await session.Browser.WaitForDownloadAsync(() => Task.Delay(200), TimeSpan.FromMilliseconds(500));
+                await session.Web().WaitForDownloadAsync(() => Task.Delay(200), TimeSpan.FromMilliseconds(500));
             })
         );
         Assert.Equal("ACTION_FAILED", error.Code);
@@ -109,7 +109,7 @@ public sealed class WebPlatformIntegrationTests
                 }
             );
             await session.App.OpenAsync("/downloads");
-            await session.Browser.WaitForDownloadAsync(() => session.Browser.Locator("a[download]").TapAsync());
+            await session.Web().WaitForDownloadAsync(() => session.Web().Locator("a[download]").TapAsync());
             session.Complete();
             await session.DisposeAsync();
 
@@ -170,7 +170,8 @@ public sealed class WebPlatformIntegrationTests
         {
             await session.App.OpenAsync("/frame");
             await session
-                .Browser.FrameLocator("#absent")
+                .Web()
+                .FrameLocator("#absent")
                 .GetByRole("button")
                 .TapAsync(new ActionOptions { Timeout = TimeSpan.FromMilliseconds(800) });
         });
@@ -195,8 +196,8 @@ public sealed class WebPlatformIntegrationTests
         {
             await session.App.OpenAsync("/classes");
             await Expect
-                .That(session.Browser)
-                .ToHaveClassAsync(session.Browser.Locator(".dup"), "dup", TimeSpan.FromMilliseconds(1800));
+                .That(session.Web())
+                .ToHaveClassAsync(session.Web().Locator(".dup"), "dup", TimeSpan.FromMilliseconds(1800));
         });
         Assert.Equal("LOCATOR_AMBIGUOUS", Assert.IsType<TestException>(error).Code);
         Assert.True(steps.First(step => step.Api == "expect.toHaveClass").DurationMs < 1800);
@@ -209,8 +210,8 @@ public sealed class WebPlatformIntegrationTests
         {
             await session.App.OpenAsync("/classes");
             await Expect
-                .That(session.Browser)
-                .ToHaveClassAsync(session.Browser.Locator("#never-card"), "card", TimeSpan.FromMilliseconds(300));
+                .That(session.Web())
+                .ToHaveClassAsync(session.Web().Locator("#never-card"), "card", TimeSpan.FromMilliseconds(300));
         });
         var failure = Assert.IsType<TestException>(error);
         Assert.Equal("ASSERTION_FAILED", failure.Code);
@@ -225,7 +226,7 @@ public sealed class WebPlatformIntegrationTests
         {
             await session.App.OpenAsync("/classes");
             await Expect
-                .That(session.Browser)
+                .That(session.Web())
                 .ToHaveClassAsync(session.Screen.GetByTestId("items"), "", TimeSpan.FromMilliseconds(300));
         });
         var missing = Assert.IsType<TestException>(error);
@@ -369,7 +370,7 @@ public sealed class WebPlatformIntegrationTests
             {
                 await session.App.OpenAsync("/classes");
                 await Expect
-                    .That(session.Browser)
+                    .That(session.Web())
                     .Not.ToHaveURLAsync("/CLASSES", ignoreCase: true, timeout: TimeSpan.FromMilliseconds(300));
             })
         );
@@ -387,7 +388,7 @@ public sealed class WebPlatformIntegrationTests
             await RunAsync(async session =>
             {
                 await session.App.OpenAsync("/classes");
-                await session.Browser.WaitForURLAsync("**/checkout", TimeSpan.FromMilliseconds(300));
+                await session.Web().WaitForURLAsync("**/checkout", TimeSpan.FromMilliseconds(300));
             })
         );
         Assert.Equal("ASSERTION_FAILED", error.Code);
@@ -404,7 +405,7 @@ public sealed class WebPlatformIntegrationTests
             await RunAsync(async session =>
             {
                 await session.App.OpenAsync("/classes");
-                await Expect.That(session.Browser).ToHaveURLAsync("/about", timeout: TimeSpan.FromMilliseconds(300));
+                await Expect.That(session.Web()).ToHaveURLAsync("/about", timeout: TimeSpan.FromMilliseconds(300));
             })
         );
         Assert.Equal("ASSERTION_FAILED", error.Code);
@@ -448,7 +449,7 @@ public sealed class WebPlatformIntegrationTests
         var (error, steps) = await RunWithStepsAsync(async session =>
         {
             await session.App.OpenAsync();
-            var browser = session.Browser;
+            var browser = session.Web();
             var response = browser.WaitForResponseAsync(async candidate =>
                 candidate.Url.EndsWith("/api/flags", StringComparison.Ordinal)
                 && !(await candidate.JsonAsync<System.Text.Json.JsonElement>()).GetProperty("betaBoard").GetBoolean()
@@ -481,10 +482,12 @@ public sealed class WebPlatformIntegrationTests
         var (error, steps) = await RunWithStepsAsync(async session =>
         {
             await session.App.OpenAsync();
-            var waiting = session.Browser.WaitForResponseAsync(
-                new Func<PageResponse, bool>(_ => throw new InvalidCastException("predicate bug"))
-            );
-            await session.Browser.GotoAsync("/flags");
+            var waiting = session
+                .Web()
+                .WaitForResponseAsync(
+                    new Func<PageResponse, bool>(_ => throw new InvalidCastException("predicate bug"))
+                );
+            await session.Web().GotoAsync("/flags");
             await waiting;
         });
         Assert.IsType<InvalidCastException>(error);
@@ -499,12 +502,14 @@ public sealed class WebPlatformIntegrationTests
         var (error, steps) = await RunWithStepsAsync(async session =>
         {
             await session.App.OpenAsync();
-            var waiting = session.Browser.WaitForRequestAsync(candidate =>
-            {
-                ExpectToBe(candidate.Method, "POST");
-                return true;
-            });
-            await session.Browser.GotoAsync("/flags");
+            var waiting = session
+                .Web()
+                .WaitForRequestAsync(candidate =>
+                {
+                    ExpectToBe(candidate.Method, "POST");
+                    return true;
+                });
+            await session.Web().GotoAsync("/flags");
             await waiting;
         });
         var failure = Assert.IsType<TestException>(error);
@@ -540,7 +545,7 @@ public sealed class WebPlatformIntegrationTests
                     await session.App.OpenAsync(url);
                     Assert.DoesNotContain(
                         "marker-local-file",
-                        await session.Browser.EvaluateAsync<string>("() => document.body?.innerText ?? ''")
+                        await session.Web().EvaluateAsync<string>("() => document.body?.innerText ?? ''")
                     );
                 })
             );
@@ -552,10 +557,10 @@ public sealed class WebPlatformIntegrationTests
             await RunAsync(async session =>
             {
                 await session.App.OpenAsync();
-                await session.Browser.GotoAsync("view-source:" + marker);
+                await session.Web().GotoAsync("view-source:" + marker);
                 Assert.DoesNotContain(
                     "marker-local-file",
-                    await session.Browser.EvaluateAsync<string>("() => document.body?.innerText ?? ''")
+                    await session.Web().EvaluateAsync<string>("() => document.body?.innerText ?? ''")
                 );
             })
         );
@@ -567,8 +572,8 @@ public sealed class WebPlatformIntegrationTests
             {
                 await session.App.OpenAsync();
                 await session.App.OpenAsync("about:blank");
-                await session.Browser.GotoAsync("about:blank");
-                Assert.Equal("about:blank", await session.Browser.UrlAsync());
+                await session.Web().GotoAsync("about:blank");
+                Assert.Equal("about:blank", await session.Web().UrlAsync());
             })
         );
 
@@ -576,14 +581,16 @@ public sealed class WebPlatformIntegrationTests
             await RunAsync(async session =>
             {
                 await session.App.OpenAsync();
-                await session.Browser.SetCookiesAsync([
-                    new BrowserCookie
-                    {
-                        Name = "flavor",
-                        Value = "oatmeal",
-                        Url = "about:blank",
-                    },
-                ]);
+                await session
+                    .Web()
+                    .SetCookiesAsync([
+                        new BrowserCookie
+                        {
+                            Name = "flavor",
+                            Value = "oatmeal",
+                            Url = "about:blank",
+                        },
+                    ]);
             })
         );
         Assert.Equal("POLICY_DENIED", cookie.Code);
@@ -597,7 +604,7 @@ public sealed class WebPlatformIntegrationTests
         ["reads wait for a node that arrives late"] = async session =>
         {
             await session.App.OpenAsync("/classes");
-            Assert.Equal("card late", await session.Browser.Locator("#late-card").GetAttributeAsync("class"));
+            Assert.Equal("card late", await session.Web().Locator("#late-card").GetAttributeAsync("class"));
             Assert.Equal("Late card", await session.Screen.GetByText("Late card").TextContentAsync());
         },
         ["class assertions report the observed class on failure"] = async session =>
@@ -605,9 +612,9 @@ public sealed class WebPlatformIntegrationTests
             await session.App.OpenAsync();
             var failure = await Assert.ThrowsAsync<TestException>(() =>
                 Expect
-                    .That(session.Browser)
+                    .That(session.Web())
                     .ToHaveClassAsync(
-                        session.Browser.Locator("#class-card"),
+                        session.Web().Locator("#class-card"),
                         "card inactive",
                         TimeSpan.FromMilliseconds(300)
                     )
@@ -618,18 +625,18 @@ public sealed class WebPlatformIntegrationTests
         {
             await session.App.OpenAsync("/classes");
             await Expect
-                .That(session.Browser)
-                .ToHaveClassAsync(session.Browser.Locator("#late-card"), "card late", TimeSpan.FromMilliseconds(1800));
+                .That(session.Web())
+                .ToHaveClassAsync(session.Web().Locator("#late-card"), "card late", TimeSpan.FromMilliseconds(1800));
         },
         ["an empty class attribute is an empty class list"] = async session =>
         {
             await session.App.OpenAsync("/classes");
-            await Expect.That(session.Browser).ToHaveClassAsync(session.Browser.Locator("#blank-card"), "");
+            await Expect.That(session.Web()).ToHaveClassAsync(session.Web().Locator("#blank-card"), "");
         },
         ["reads under an absent frame answer with no match"] = async session =>
         {
             await session.App.OpenAsync("/frame");
-            var absent = session.Browser.FrameLocator("#absent").GetByRole("button");
+            var absent = session.Web().FrameLocator("#absent").GetByRole("button");
             Assert.Equal(0, await absent.CountAsync());
             Assert.Empty(await absent.AllAsync());
             Assert.Empty(await absent.AllTextContentsAsync());
@@ -641,13 +648,13 @@ public sealed class WebPlatformIntegrationTests
             await session.App.OpenAsync("/frame-nested");
             Assert.Equal(
                 0,
-                await session.Browser.FrameLocator("#outer").FrameLocator("#absent").GetByRole("button").CountAsync()
+                await session.Web().FrameLocator("#outer").FrameLocator("#absent").GetByRole("button").CountAsync()
             );
         },
         ["absence matchers and waits under an absent frame pass at once"] = async session =>
         {
             await session.App.OpenAsync("/frame");
-            var absent = session.Browser.FrameLocator("#absent").GetByRole("button");
+            var absent = session.Web().FrameLocator("#absent").GetByRole("button");
             var wait = TimeSpan.FromSeconds(3);
             await Expect.That(absent).ToBeAttachedAsync(attached: false, timeout: wait);
             await Expect.That(absent).ToBeVisibleAsync(visible: false, timeout: wait);
@@ -687,23 +694,25 @@ public sealed class WebPlatformIntegrationTests
         ["clicks hold the modifiers they name"] = async session =>
         {
             await session.App.OpenAsync();
-            await session.Browser.EvaluateAsync<object?>(
-                """
-                () => {
-                    document.body.innerHTML = '<button>Pick</button><p role="status"></p>';
-                    const button = document.querySelector('button');
-                    const status = document.querySelector('p');
-                    const held = (event) =>
-                        [event.type, event.shiftKey && 'shift', event.altKey && 'alt', event.ctrlKey && 'ctrl', event.metaKey && 'meta']
-                            .filter(Boolean)
-                            .join(' ');
-                    button.addEventListener('click', (event) => { status.textContent = held(event); });
-                    button.addEventListener('dblclick', (event) => { status.textContent = held(event); });
-                    button.addEventListener('contextmenu', (event) => { event.preventDefault(); status.textContent = held(event); });
-                    return null;
-                }
-                """
-            );
+            await session
+                .Web()
+                .EvaluateAsync<object?>(
+                    """
+                    () => {
+                        document.body.innerHTML = '<button>Pick</button><p role="status"></p>';
+                        const button = document.querySelector('button');
+                        const status = document.querySelector('p');
+                        const held = (event) =>
+                            [event.type, event.shiftKey && 'shift', event.altKey && 'alt', event.ctrlKey && 'ctrl', event.metaKey && 'meta']
+                                .filter(Boolean)
+                                .join(' ');
+                        button.addEventListener('click', (event) => { status.textContent = held(event); });
+                        button.addEventListener('dblclick', (event) => { status.textContent = held(event); });
+                        button.addEventListener('contextmenu', (event) => { event.preventDefault(); status.textContent = held(event); });
+                        return null;
+                    }
+                    """
+                );
             var pick = session.Screen.GetByRole("button", "Pick");
             var status = session.Screen.GetByRole("status");
             await pick.ClickAsync(new ClickOptions { Modifiers = [KeyModifier.Shift] });
@@ -718,13 +727,13 @@ public sealed class WebPlatformIntegrationTests
         ["toHaveURL ignoreCase folds the comparison"] = async session =>
         {
             await session.App.OpenAsync("/classes");
-            await Expect.That(session.Browser).ToHaveURLAsync("/CLASSES", ignoreCase: true);
-            await Expect.That(session.Browser).ToHaveURLAsync(new Regex("CLASSES$"), ignoreCase: true);
-            await Expect.That(session.Browser).Not.ToHaveURLAsync("/CLASSES", timeout: TimeSpan.FromMilliseconds(300));
+            await Expect.That(session.Web()).ToHaveURLAsync("/CLASSES", ignoreCase: true);
+            await Expect.That(session.Web()).ToHaveURLAsync(new Regex("CLASSES$"), ignoreCase: true);
+            await Expect.That(session.Web()).Not.ToHaveURLAsync("/CLASSES", timeout: TimeSpan.FromMilliseconds(300));
         },
         ["string and RegExp URL patterns match what they name"] = async session =>
         {
-            var browser = session.Browser;
+            var browser = session.Web();
             var flags = session.Screen.GetByRole("status", "Flags");
             var short200 = TimeSpan.FromMilliseconds(200);
             await session.App.OpenAsync("/about");
@@ -761,18 +770,20 @@ public sealed class WebPlatformIntegrationTests
             async session =>
             {
                 var flags = session.Screen.GetByRole("status", "Flags");
-                await session.Browser.RouteAsync("**/api/flags", route =>
-                    route.FulfillAsync(
-                        new RouteFulfillResponse { Json = new Dictionary<string, bool> { ["betaBoard"] = true } }
-                    )
-                );
+                await session
+                    .Web()
+                    .RouteAsync("**/api/flags", route =>
+                        route.FulfillAsync(
+                            new RouteFulfillResponse { Json = new Dictionary<string, bool> { ["betaBoard"] = true } }
+                        )
+                    );
                 await session.App.OpenAsync("/flags");
                 await Expect.That(flags).ToHaveTextAsync("beta on");
                 await session.App.RestartAsync();
-                await session.Browser.GotoAsync("/flags");
+                await session.Web().GotoAsync("/flags");
                 await Expect.That(flags).ToHaveTextAsync("beta on");
                 await session.App.ClearStateAsync();
-                await session.Browser.GotoAsync("/flags");
+                await session.Web().GotoAsync("/flags");
                 await Expect.That(flags).ToHaveTextAsync("beta on");
             },
         ["deterministic queries and reads"] = async session =>
@@ -814,10 +825,10 @@ public sealed class WebPlatformIntegrationTests
                 .Not.ToHaveTextAsync(["Item Alpha", "Item Beta"], timeout: TimeSpan.FromMilliseconds(200));
 
             Assert.Null(await screen.GetByTestId("items").GetAttributeAsync("class"));
-            Assert.Equal("card active", await session.Browser.Locator("#class-card").GetAttributeAsync("class"));
+            Assert.Equal("card active", await session.Web().Locator("#class-card").GetAttributeAsync("class"));
             Assert.Equal(string.Empty, await screen.GetByLabel("Readonly").GetAttributeAsync("readonly"));
-            Assert.Equal("/fixture.png", await session.Browser.Locator("#fixture-image").GetAttributeAsync("src"));
-            Assert.Equal("own", await session.Browser.Locator("#class-card").GetAttributeAsync("constructor"));
+            Assert.Equal("/fixture.png", await session.Web().Locator("#fixture-image").GetAttributeAsync("src"));
+            Assert.Equal("own", await session.Web().Locator("#class-card").GetAttributeAsync("constructor"));
             Assert.Null(await screen.GetByTestId("items").GetAttributeAsync("constructor"));
             Assert.Null(await screen.GetByTestId("items").GetAttributeAsync("toString"));
             Assert.Null(await screen.GetByTestId("items").GetAttributeAsync("__proto__"));
@@ -1012,18 +1023,18 @@ public sealed class WebPlatformIntegrationTests
         },
         ["a viewport set before the first navigation holds through app.open"] = async session =>
         {
-            await session.Browser.SetViewportAsync(390, 600);
+            await session.Web().SetViewportAsync(390, 600);
             await session.App.OpenAsync();
-            Assert.Equal(390, await session.Browser.EvaluateAsync<int>("() => window.innerWidth"));
+            Assert.Equal(390, await session.Web().EvaluateAsync<int>("() => window.innerWidth"));
             await session.App.RestartAsync();
-            Assert.Equal(390, await session.Browser.EvaluateAsync<int>("() => window.innerWidth"));
+            Assert.Equal(390, await session.Web().EvaluateAsync<int>("() => window.innerWidth"));
             await session.App.ClearStateAsync();
             await session.App.OpenAsync();
-            Assert.Equal(390, await session.Browser.EvaluateAsync<int>("() => window.innerWidth"));
+            Assert.Equal(390, await session.Web().EvaluateAsync<int>("() => window.innerWidth"));
         },
         ["a viewport set before the first navigation opens no page"] = async session =>
         {
-            await session.Browser.SetViewportAsync(390, 600);
+            await session.Web().SetViewportAsync(390, 600);
             await session
                 .Screen.GetByTestId("items")
                 .TapAsync(new ActionOptions { Timeout = TimeSpan.FromMilliseconds(200) });
@@ -1035,21 +1046,25 @@ public sealed class WebPlatformIntegrationTests
         },
         ["a route handler assertion that no step follows"] = async session =>
         {
-            await session.Browser.RouteAsync("**/api/flags.js", async route =>
-            {
-                await route.FulfillAsync(new RouteFulfillResponse { Body = "", ContentType = "text/javascript" });
-                ExpectToBe(route.Request.Method, "POST");
-            });
+            await session
+                .Web()
+                .RouteAsync("**/api/flags.js", async route =>
+                {
+                    await route.FulfillAsync(new RouteFulfillResponse { Body = "", ContentType = "text/javascript" });
+                    ExpectToBe(route.Request.Method, "POST");
+                });
             await session.App.OpenAsync("/script-flags");
         },
         ["a dialog handler assertion that no step follows"] = async session =>
         {
             await session.App.OpenAsync("/dialog");
-            await session.Browser.OnDialogAsync(async dialog =>
-            {
-                await dialog.AcceptAsync();
-                ExpectToBe(dialog.Message, "Are you sure?");
-            });
+            await session
+                .Web()
+                .OnDialogAsync(async dialog =>
+                {
+                    await dialog.AcceptAsync();
+                    ExpectToBe(dialog.Message, "Are you sure?");
+                });
             await session.Screen.GetByRole("button", "Ask").TapAsync();
         },
     };

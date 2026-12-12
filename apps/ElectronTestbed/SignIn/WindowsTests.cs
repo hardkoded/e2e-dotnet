@@ -6,6 +6,8 @@ using System.Text.RegularExpressions;
 using E2E.Electron;
 using ElectronTestbed.E2ETests.Fixtures;
 
+#pragma warning disable CS0618 // The window members stay on the deprecated alias only (tester-army/e2e#2830).
+
 namespace ElectronTestbed.E2ETests.SignIn;
 
 /// <summary>Upstream's <c>describe('windows')</c> of <c>apps/electron-testbed/tests/sign-in.e2e.ts</c>.</summary>
@@ -65,7 +67,7 @@ public sealed class WindowsTests : TestbedTest
         );
         Assert.Equal("ACTION_FAILED", none.Code);
         Assert.Matches(@"no window opened within 500ms", none.Message);
-        Assert.Equal("1", Json(await Electron.EvaluateAsync("() => globalThis.testbedState.settingsOpened")));
+        Assert.Equal("1", Json(await ElectronContext.EvaluateAsync("() => globalThis.testbedState.settingsOpened")));
         // The wait includes the trigger's own time: a trigger still running when it ran out fails the wait, and the window
         // it opened before then is not taken.
         var late = await RefusedAsync(() =>
@@ -87,7 +89,7 @@ public sealed class WindowsTests : TestbedTest
     public async Task Gives_a_window_with_no_document_title_the_OS_windows_which_is_a_title_it_is_found_by()
     {
         await App.OpenAsync();
-        await Electron.EvaluateAsync(
+        await ElectronContext.EvaluateAsync(
             """
             ({ BrowserWindow }) => {
               const untitled = new BrowserWindow({ show: false, title: 'Inspector' });

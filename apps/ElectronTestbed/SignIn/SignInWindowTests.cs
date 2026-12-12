@@ -41,23 +41,23 @@ public sealed class SignInWindowTests : TestbedTest
         await Expect
             .That(Screen.GetByTestId("status"))
             .ToHaveTextAsync("Signed in as ada on Team, remembered (main process saw 7 characters)");
-        var signIns = await Electron.EvaluateAsync("() => globalThis.testbedState.signIns");
+        var signIns = await ElectronContext.EvaluateAsync("() => globalThis.testbedState.signIns");
         Assert.Equal("""[{"username":"ada","plan":"Team","remember":true}]""", Json(signIns));
         // The function's own error is the test's, whatever it says.
         var thrown = await RefusedAsync(() =>
-            Electron.EvaluateAsync("() => { throw new Error('the dialog has been closed by the user'); }")
+            ElectronContext.EvaluateAsync("() => { throw new Error('the dialog has been closed by the user'); }")
         );
         Assert.Equal("EVALUATE_FAILED", thrown.Code);
         Assert.Equal(
             "6",
             Json(
-                await Electron.EvaluateAsync(
+                await ElectronContext.EvaluateAsync(
                     "(_main, arg) => arg.times * 2",
                     new Dictionary<string, object?> { ["times"] = 3 }
                 )
             )
         );
-        Assert.Equal("true", Json(await Electron.EvaluateAsync("({ app: main }) => main.isReady()")));
+        Assert.Equal("true", Json(await ElectronContext.EvaluateAsync("({ app: main }) => main.isReady()")));
         // Left out: the two @ts-expect-error lines, which check at compile time that a function taking an argument is given one and that the
         // project's electron package types the module. A function is source text here, so there is no type to refuse.
     }
@@ -260,8 +260,12 @@ public sealed class SignInWindowTests : TestbedTest
     [Fact]
     public async Task Counts_a_CSS_locator_in_document_order_where_aria_owns_reorders_the_tree()
     {
-        await Expect.That(Electron.Locator("button.ordered").First()).ToHaveTextAsync("DOM first");
-        await Expect.That(Electron.Locator("button.ordered").Last()).ToHaveTextAsync("DOM second");
+        await Expect
+            .That(ElectronContext.Screen.Members<ElectronScreenMembers>().Locator("button.ordered").First())
+            .ToHaveTextAsync("DOM first");
+        await Expect
+            .That(ElectronContext.Screen.Members<ElectronScreenMembers>().Locator("button.ordered").Last())
+            .ToHaveTextAsync("DOM second");
     }
 
     [Fact]
@@ -294,33 +298,52 @@ public sealed class SignInWindowTests : TestbedTest
         await counter.GetByRole("button", "Add one").TapAsync();
         await counter.GetByRole("button", "Add one").DblClickAsync();
         await Expect.That(Screen.GetByTestId("count")).ToHaveTextAsync("3");
-        await Expect.That(Electron.Locator("#increment")).ToHaveTextAsync("Add one");
+        await Expect
+            .That(ElectronContext.Screen.Members<ElectronScreenMembers>().Locator("#increment"))
+            .ToHaveTextAsync("Add one");
         // Each run of text is found on its own, as on the web, and the line reads as all of them.
         await Expect.That(Screen.GetByText("$10")).ToBeVisibleAsync();
         await Expect.That(Screen.GetByText("Price")).ToHaveCountAsync(1);
         await Expect.That(Screen.GetByTestId("price")).ToHaveTextAsync("Price $10");
         // A label wrapping a field is a container Chromium's tree leaves out; a selector still reaches it.
-        await Expect.That(Electron.Locator("#sign-in > label").First()).ToHaveTextAsync("Username");
-        await Expect.That(Electron.Locator("#sign-in > label")).ToHaveCountAsync(4);
+        await Expect
+            .That(ElectronContext.Screen.Members<ElectronScreenMembers>().Locator("#sign-in > label").First())
+            .ToHaveTextAsync("Username");
+        await Expect
+            .That(ElectronContext.Screen.Members<ElectronScreenMembers>().Locator("#sign-in > label"))
+            .ToHaveCountAsync(4);
         // A web component's content is in an open shadow root.
-        await Expect.That(Electron.Locator(".badge")).ToHaveTextAsync("Beta");
+        await Expect
+            .That(ElectronContext.Screen.Members<ElectronScreenMembers>().Locator(".badge"))
+            .ToHaveTextAsync("Beta");
         // A hidden element is still there for a selector to count.
-        await Expect.That(Electron.Locator("#spinner")).ToHaveCountAsync(1);
-        await Expect.That(Electron.Locator("#spinner")).ToBeHiddenAsync();
+        await Expect
+            .That(ElectronContext.Screen.Members<ElectronScreenMembers>().Locator("#spinner"))
+            .ToHaveCountAsync(1);
+        await Expect
+            .That(ElectronContext.Screen.Members<ElectronScreenMembers>().Locator("#spinner"))
+            .ToBeHiddenAsync();
         // A hidden match keeps its place in the document and its text, and a test id finds it too.
-        await Expect.That(Electron.Locator(".row").First()).ToHaveAttributeAsync("id", "row-first");
-        Assert.Equal("First row", await Electron.Locator(".row").First().TextContentAsync());
+        await Expect
+            .That(ElectronContext.Screen.Members<ElectronScreenMembers>().Locator(".row").First())
+            .ToHaveAttributeAsync("id", "row-first");
+        Assert.Equal(
+            "First row",
+            await ElectronContext.Screen.Members<ElectronScreenMembers>().Locator(".row").First().TextContentAsync()
+        );
         await Expect.That(Screen.GetByTestId("row")).ToHaveCountAsync(2);
         await Expect
             .That(Screen.GetByTestId("row", new TextMatchOptions { Visible = true }))
             .ToHaveTextAsync("Second row");
         // A hidden password field is still a secure one: its attributes are not read.
-        var denied = await RefusedAsync(() => Electron.Locator("#stashed-key").GetAttributeAsync("value"));
+        var denied = await RefusedAsync(() =>
+            ElectronContext.Screen.Members<ElectronScreenMembers>().Locator("#stashed-key").GetAttributeAsync("value")
+        );
         Assert.Equal("POLICY_DENIED", denied.Code);
         // Reads at the same time keep their own handles.
         var counts = await Task.WhenAll(
-            Electron.Locator("#increment").CountAsync(),
-            Electron.Locator("#items li").CountAsync()
+            ElectronContext.Screen.Members<ElectronScreenMembers>().Locator("#increment").CountAsync(),
+            ElectronContext.Screen.Members<ElectronScreenMembers>().Locator("#items li").CountAsync()
         );
         Assert.Equal([1, 40], counts);
     }
@@ -347,7 +370,9 @@ public sealed class SignInWindowTests : TestbedTest
         await Screen.GetByTestId("tier").SelectOptionAsync("Pro");
         // The second option's label is Pro; the first only has that text, under another label.
         await Expect
-            .That(Electron.Locator("[data-testid=\"tier\"] option:checked"))
+            .That(
+                ElectronContext.Screen.Members<ElectronScreenMembers>().Locator("[data-testid=\"tier\"] option:checked")
+            )
             .Not.ToHaveAttributeAsync("label", "Basic");
         await Screen.GetByTestId("late-check").CheckAsync();
         await Expect.That(Screen.GetByTestId("late-check")).ToBeCheckedAsync();
@@ -376,12 +401,12 @@ public sealed class SignInWindowTests : TestbedTest
     [Fact]
     public async Task Answers_a_dialog_as_electron_onDialog_says_until_the_handler_is_removed()
     {
-        var off = await Electron.OnDialogAsync(DialogHandler.Accept);
+        var off = await ElectronContext.OnDialogAsync(DialogHandler.Accept);
         await Screen.GetByRole("button", "Ask").TapAsync();
         await Expect.That(Screen.GetByTestId("ask-result")).ToHaveTextAsync("confirm returned true");
         await off();
         var seen = new List<string>();
-        await Electron.OnDialogAsync(
+        await ElectronContext.OnDialogAsync(
             (Func<Dialog, Task>)(
                 async dialog =>
                 {
@@ -413,7 +438,7 @@ public sealed class SignInWindowTests : TestbedTest
         await Expect.That(Screen.GetByTestId("username")).ToHaveValueAsync("");
         await Expect.That(Screen.GetByRole("checkbox", "Remember me")).Not.ToBeCheckedAsync();
         await Expect.That(Screen.GetByRole("combobox", "Plan")).ToHaveValueAsync("Pro");
-        var signIns = await Electron.EvaluateAsync("() => globalThis.testbedState.signIns");
+        var signIns = await ElectronContext.EvaluateAsync("() => globalThis.testbedState.signIns");
         Assert.Equal("[]", Json(signIns));
     }
 

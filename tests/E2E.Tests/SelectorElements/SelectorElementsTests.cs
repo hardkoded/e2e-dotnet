@@ -29,7 +29,7 @@ public sealed class SelectorElementsTests
     [InlineData("#absent", 0)]
     public async Task Counts_every_element_a_selector_names(string selector, int expected)
     {
-        await RunAsync(async session => Assert.Equal(expected, await session.Browser.Locator(selector).CountAsync()));
+        await RunAsync(async session => Assert.Equal(expected, await session.Web().Locator(selector).CountAsync()));
     }
 
     [Fact]
@@ -37,9 +37,9 @@ public sealed class SelectorElementsTests
     {
         await RunAsync(async session =>
         {
-            await Expect.That(session.Browser.Locator("body")).ToBeVisibleAsync();
-            await Expect.That(session.Browser.Locator("section.card")).ToBeVisibleAsync();
-            await Expect.That(session.Browser.Locator("head")).ToBeVisibleAsync(visible: false);
+            await Expect.That(session.Web().Locator("body")).ToBeVisibleAsync();
+            await Expect.That(session.Web().Locator("section.card")).ToBeVisibleAsync();
+            await Expect.That(session.Web().Locator("head")).ToBeVisibleAsync(visible: false);
         });
     }
 
@@ -48,9 +48,9 @@ public sealed class SelectorElementsTests
     {
         await RunAsync(async session =>
         {
-            Assert.Equal(1, await session.Browser.Locator("#outer").GetByRole("link", "Open about").CountAsync());
-            Assert.Equal(0, await session.Browser.Locator("main#empty").GetByRole("link").CountAsync());
-            Assert.Equal(1, await session.Browser.Locator("div.inner").Filter(hasText: "Open about").CountAsync());
+            Assert.Equal(1, await session.Web().Locator("#outer").GetByRole("link", "Open about").CountAsync());
+            Assert.Equal(0, await session.Web().Locator("main#empty").GetByRole("link").CountAsync());
+            Assert.Equal(1, await session.Web().Locator("div.inner").Filter(hasText: "Open about").CountAsync());
         });
     }
 
@@ -59,9 +59,9 @@ public sealed class SelectorElementsTests
     {
         await RunAsync(async session =>
         {
-            Assert.Equal("card", await session.Browser.Locator("section.card").GetAttributeAsync("class"));
-            await session.Browser.Locator("a").TapAsync();
-            await Expect.That(session.Browser).ToHaveURLAsync(new System.Text.RegularExpressions.Regex("/about$"));
+            Assert.Equal("card", await session.Web().Locator("section.card").GetAttributeAsync("class"));
+            await session.Web().Locator("a").TapAsync();
+            await Expect.That(session.Web()).ToHaveURLAsync(new System.Text.RegularExpressions.Regex("/about$"));
         });
     }
 
@@ -70,8 +70,8 @@ public sealed class SelectorElementsTests
     {
         await RunAsync(async session =>
         {
-            await session.Browser.Locator("#pad").TapAsync();
-            await Expect.That(session.Browser).ToHaveTitleAsync("Pad clicked");
+            await session.Web().Locator("#pad").TapAsync();
+            await Expect.That(session.Web()).ToHaveTitleAsync("Pad clicked");
         });
     }
 
@@ -80,16 +80,17 @@ public sealed class SelectorElementsTests
     {
         await RunAsync(async session =>
         {
-            Assert.Equal(1, await session.Browser.FrameLocator("#box").Locator("#in-frame").CountAsync());
+            Assert.Equal(1, await session.Web().FrameLocator("#box").Locator("#in-frame").CountAsync());
             Assert.Equal(
                 1,
                 await session
-                    .Browser.FrameLocator("#box")
+                    .Web()
+                    .FrameLocator("#box")
                     .Locator("#in-frame")
                     .GetByRole("link", "Inside link")
                     .CountAsync()
             );
-            var wrapper = session.Browser.Locator("div.inner");
+            var wrapper = session.Web().Locator("div.inner");
             await Expect.That(wrapper).ToBeVisibleAsync();
             await wrapper.TapAsync();
         });
@@ -101,8 +102,8 @@ public sealed class SelectorElementsTests
         await RunAsync(
             async session =>
             {
-                Assert.Equal(1, await session.Browser.Locator("div.tail-wrap i.tail").CountAsync());
-                Assert.Equal(1, await session.Browser.Locator("div.tail-wrap").CountAsync());
+                Assert.Equal(1, await session.Web().Locator("div.tail-wrap i.tail").CountAsync());
+                Assert.Equal(1, await session.Web().Locator("div.tail-wrap").CountAsync());
             },
             "/crowded",
             "Crowded"
@@ -131,7 +132,7 @@ public sealed class SelectorElementsTests
         }
         else
         {
-            await Expect.That(session.Browser).ToHaveTitleAsync(ready);
+            await Expect.That(session.Web()).ToHaveTitleAsync(ready);
         }
 
         await body(session);

@@ -30,7 +30,23 @@ public abstract class E2EFixture
 
     protected App App => Session.App;
 
-    protected Browser Browser => Session.Browser;
+    /// <summary>
+    /// The test's context on a web target, with the browser's members flat on it (<c>WebContext.GotoAsync</c>, <c>WebContext.Locator</c>). Throws
+    /// <see cref="InvalidOperationException"/> on a target that is not a web one. .NET-only: upstream's <c>context</c> narrows to the engine's
+    /// context type, which a C# base class cannot do through <see cref="Context"/>.
+    /// </summary>
+    protected WebContext WebContext =>
+        Session.Context.Context as WebContext
+        ?? throw new InvalidOperationException("The target is not a web target, so it has no web context.");
+
+    /// <summary>
+    /// The deprecated <c>browser</c> fixture, <see langword="null"/> on a target that is not a web one. Use <see cref="Context"/>, which has the same
+    /// members flat on it; <c>Tabs</c>, <c>NewTabAsync</c> and <c>WaitForPopupAsync</c> stay on this alias only.
+    /// </summary>
+    [Obsolete(
+        "Use Context, which has the same members flat on it. Tabs, NewTabAsync and WaitForPopupAsync stay on this alias only."
+    )]
+    protected Browser? Browser => Session.HasBrowser ? Session.BrowserCore : null;
 
     protected Agent Agent => Session.Agent;
 

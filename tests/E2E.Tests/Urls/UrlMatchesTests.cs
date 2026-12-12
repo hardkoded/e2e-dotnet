@@ -75,7 +75,7 @@ public sealed class UrlMatchesTests
         await WebEngineTests.RunAsync(session, async () =>
         {
             await session.App.OpenAsync(path);
-            await body(session.Browser, site.Url);
+            await body(session.BrowserCore, site.Url);
         });
     }
 }

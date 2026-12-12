@@ -20,7 +20,7 @@ public sealed class PixelToolsTests : E2ETest
     [Test]
     public async Task Drives_a_marked_up_todo_page_from_the_tree()
     {
-        await Browser.GotoAsync("/todos");
+        await WebContext.GotoAsync("/todos");
         var result = await Agent.ActAsync(
             "add two todos named \"Buy milk\" and \"Walk the dog\", then mark \"Buy milk\" as done"
         );
@@ -33,7 +33,7 @@ public sealed class PixelToolsTests : E2ETest
     [Test]
     public async Task Enters_a_code_on_the_drawn_keypad_through_points()
     {
-        await Browser.GotoAsync("/canvas-flow");
+        await WebContext.GotoAsync("/canvas-flow");
         // Nine model turns, each with a screenshot, take 28 to 30 s: the step's default timeout is too short for the port's providers.
         await Agent.ActAsync(
             "on the drawn keypad enter the code 31415 digit by digit, check the display shows it, then press OK",
@@ -45,7 +45,7 @@ public sealed class PixelToolsTests : E2ETest
     [Test]
     public async Task Walks_the_drawn_wizard_through_points()
     {
-        await Browser.GotoAsync("/canvas-wizard");
+        await WebContext.GotoAsync("/canvas-wizard");
         // Sixteen taps through a model that reads each screen: the step's default timeout is too short for the port's providers.
         await Agent.ActAsync(
             "complete all eight steps of the drawn wizard: on each screen tap the shape its instruction names, then tap Next",
@@ -57,7 +57,7 @@ public sealed class PixelToolsTests : E2ETest
     [Test]
     public async Task Picks_a_canvas_pin_the_bare_canvas_opens_with_a_screenshot()
     {
-        await Browser.GotoAsync("/canvas");
+        await WebContext.GotoAsync("/canvas");
         await Agent.ActAsync("pick the red pin on the map");
         await Expect.That(Screen.GetByRole("status")).ToHaveTextAsync("picked the red pin");
     }
@@ -65,7 +65,7 @@ public sealed class PixelToolsTests : E2ETest
     [Test]
     public async Task Fills_a_form_drawn_on_a_canvas_through_type_at_and_the_keyboard()
     {
-        await Browser.GotoAsync("/canvas-form");
+        await WebContext.GotoAsync("/canvas-form");
         await Agent.ActAsync("fill the drawn form: Name is Ada, City is Oslo, then press Submit");
         await Expect.That(Screen.GetByRole("status")).ToHaveTextAsync("submitted: name=Ada city=Oslo");
     }

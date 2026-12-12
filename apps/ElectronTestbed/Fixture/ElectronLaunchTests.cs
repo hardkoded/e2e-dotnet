@@ -15,10 +15,10 @@ public sealed class ElectronLaunchTests : TestbedTest
     [Fact]
     public async Task Gives_the_test_its_data_directory_before_the_app_runs_and_launches_on_what_it_put_there()
     {
-        Assert.True(Directory.Exists(Electron.UserDataDir));
-        File.WriteAllText(Path.Combine(Electron.UserDataDir, "seeded"), "by the test");
-        await Electron.LaunchAsync();
-        var read = await Electron.EvaluateAsync(
+        Assert.True(Directory.Exists(ElectronContext.UserDataDir));
+        File.WriteAllText(Path.Combine(ElectronContext.UserDataDir, "seeded"), "by the test");
+        await ElectronContext.LaunchAsync();
+        var read = await ElectronContext.EvaluateAsync(
             """
             ({ app }) => {
               const fs = process.getBuiltinModule('node:fs');
@@ -35,7 +35,7 @@ public sealed class ElectronLaunchTests : TestbedTest
     {
         const string Launched =
             "() => ({ args: process.argv.filter((argument) => argument.startsWith('--greeting=') || argument === '--per-test'), mode: process.env['TESTBED_MODE'] })";
-        await Electron.LaunchAsync(
+        await ElectronContext.LaunchAsync(
             new ElectronLaunchOptions
             {
                 LaunchArguments = ["--per-test"],
@@ -45,18 +45,18 @@ public sealed class ElectronLaunchTests : TestbedTest
         await Expect.That(Screen.GetByRole("heading", "Hello from e2e")).ToBeVisibleAsync();
         // After the target's own arguments, and over the engine's `env`, which is still there.
         const string Expected = """{"args":["--greeting=Hello from e2e","--per-test"],"mode":"per-test"}""";
-        Assert.Equal(Expected, Json(await Electron.EvaluateAsync(Launched)));
-        Assert.NotNull(await Electron.EvaluateAsync("() => process.env['E2E_ELECTRON_HIDDEN']"));
+        Assert.Equal(Expected, Json(await ElectronContext.EvaluateAsync(Launched)));
+        Assert.NotNull(await ElectronContext.EvaluateAsync("() => process.env['E2E_ELECTRON_HIDDEN']"));
         await App.RestartAsync();
-        Assert.Equal(Expected, Json(await Electron.EvaluateAsync(Launched)));
+        Assert.Equal(Expected, Json(await ElectronContext.EvaluateAsync(Launched)));
     }
 
     [Fact]
     public async Task Starts_the_apps_process_in_the_directory_the_test_names()
     {
-        await Electron.LaunchAsync(new ElectronLaunchOptions { Cwd = "app" });
+        await ElectronContext.LaunchAsync(new ElectronLaunchOptions { Cwd = "app" });
         var cwd = System.Text.Json.JsonSerializer.Deserialize<string>(
-            Json(await Electron.EvaluateAsync("() => process.cwd()"))
+            Json(await ElectronContext.EvaluateAsync("() => process.cwd()"))
         );
         Assert.Matches(new Regex(@"ElectronTestbed[\\/]app\z"), cwd);
     }
@@ -66,7 +66,7 @@ public sealed class ElectronLaunchTests : TestbedTest
     {
         await App.OpenAsync();
         await Expect.That(Screen.GetByRole("heading", "Hello from e2e")).ToBeVisibleAsync();
-        Assert.Equal("null", Json(await Electron.EvaluateAsync("() => process.env['TESTBED_MODE'] ?? null")));
+        Assert.Equal("null", Json(await ElectronContext.EvaluateAsync("() => process.env['TESTBED_MODE'] ?? null")));
     }
 
     /// <summary>
@@ -78,7 +78,7 @@ public sealed class ElectronLaunchTests : TestbedTest
     {
         async Task Refused(ElectronLaunchOptions options, string code, string? message = null)
         {
-            var error = await RefusedAsync(() => Electron.LaunchAsync(options));
+            var error = await RefusedAsync(() => ElectronContext.LaunchAsync(options));
             Assert.NotNull(error);
             Assert.Equal(code, error.Code);
             if (message is not null)

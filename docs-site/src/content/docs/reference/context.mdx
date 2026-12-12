@@ -34,6 +34,14 @@ public async Task Opens_the_receipt_in_a_popup()
 
 An engine with tabs or windows, such as the web, Electron, and the desktop, gives a `WindowContext`; an engine with one screen, such as a device, gives a plain `Context`.
 
+### Deprecated aliases
+
+The `Browser`, `Device`, `Electron` and `Desktop` fixtures still work, as `[Obsolete]` aliases of the context. Each is typed on its engine's targets and is `null` on the others: `Browser` on a device is `null`. Read the members from the context instead, the same calls with the same step names (`context.GotoAsync`, `context.SetLocaleAsync`, `context.LaunchAsync`, `context.CloseAppAsync`; a call through an alias is recorded under the same `context.*` name).
+
+A test base class gives the typed context of its engine: `WebContext` on `E2ETest`, and `ElectronContext`, `DesktopContext` and `MobileContext` on `ElectronTest`, `DesktopTest` and `MobileAppTest`. (.NET-only: upstream's `context` narrows to the engine's context type, which a C# property of the base class cannot do.) `E2ESession.Context.Context` is the same object.
+
+The members deprecated before the context moved stay on the aliases only, and are not on the context: `Browser.Tabs()`, `Browser.NewTabAsync()` and `Browser.WaitForPopupAsync()` on the web, `Electron.Windows()`, `Window`, `WaitForWindow` and `ActiveWindow`, and `Desktop.Windows`, `Window` and `WaitForWindow`. On Electron, `Locator` is a member of the screen only (`context.Screen.Members<ElectronScreenMembers>().Locator(...)`); the deprecated `Electron.Locator` still works. A mobile screen has no `Locator`, so a mobile context keeps `context.Locator`.
+
 ### The first screen
 
 A test's `Screen` and `App` stay on the first screen: the first tab on the web, the first window on Electron and the desktop. They do not follow the active tab when the app opens another. A popup or a second window is a screen of its own, which `WaitForScreenAsync` and `ScreensAsync` return, with every member of `Screen` and the window members below. The agent and the engine's own fixtures (`Browser`, `Device`) act on the active screen.

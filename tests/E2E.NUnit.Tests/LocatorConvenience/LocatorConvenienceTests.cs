@@ -19,8 +19,8 @@ public sealed class LocatorConvenienceTests : PlaywrightTest
     [Test]
     public async Task GetAttribute_should_work()
     {
-        await Browser.GotoAsync("/dom.html");
-        var locator = Browser.Locator("#outer");
+        await WebContext.GotoAsync("/dom.html");
+        var locator = WebContext.Locator("#outer");
         Assert.That(await locator.GetAttributeAsync("name"), Is.EqualTo("value"));
         Assert.That(await locator.GetAttributeAsync("foo"), Is.Null);
     }
@@ -28,24 +28,24 @@ public sealed class LocatorConvenienceTests : PlaywrightTest
     [Test]
     public async Task InputValue_should_work()
     {
-        await Browser.GotoAsync("/dom.html");
+        await WebContext.GotoAsync("/dom.html");
 
-        await Browser.Locator("#select").SelectOptionAsync("foo");
-        Equal("foo", await Browser.Locator("#select").InputValueAsync());
+        await WebContext.Locator("#select").SelectOptionAsync("foo");
+        Equal("foo", await WebContext.Locator("#select").InputValueAsync());
 
-        await Browser.Locator("#textarea").FillAsync("text value");
-        Equal("text value", await Browser.Locator("#textarea").InputValueAsync());
+        await WebContext.Locator("#textarea").FillAsync("text value");
+        Equal("text value", await WebContext.Locator("#textarea").InputValueAsync());
 
-        await Browser.Locator("#input").FillAsync("input value");
-        Equal("input value", await Browser.Locator("#input").InputValueAsync());
+        await WebContext.Locator("#input").FillAsync("input value");
+        Equal("input value", await WebContext.Locator("#input").InputValueAsync());
 
-        Assert.That(await Assert.CatchAsync(() => Browser.Locator("#inner").InputValueAsync()), Is.Not.Null);
+        Assert.That(await Assert.CatchAsync(() => WebContext.Locator("#inner").InputValueAsync()), Is.Not.Null);
     }
 
     [Test]
     public async Task IsEnabled_and_isDisabled_should_work()
     {
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync(
             Content(
                 """
                 <button disabled>button1</button>
@@ -54,7 +54,7 @@ public sealed class LocatorConvenienceTests : PlaywrightTest
                 """
             )
         );
-        var div = Browser.Locator("div");
+        var div = WebContext.Locator("div");
         Assert.That(await div.IsEnabledAsync(), Is.True);
         Assert.That(await div.IsDisabledAsync(), Is.False);
         var button1 = Screen.GetByText("button1", exact: false);
@@ -68,33 +68,33 @@ public sealed class LocatorConvenienceTests : PlaywrightTest
     [Test]
     public async Task IsChecked_should_work()
     {
-        await Browser.GotoAsync(Content("<input type='checkbox' checked><div>Not a checkbox</div>"));
-        var element = Browser.Locator("input");
+        await WebContext.GotoAsync(Content("<input type='checkbox' checked><div>Not a checkbox</div>"));
+        var element = WebContext.Locator("input");
         Equal(true, await element.IsCheckedAsync());
-        await Browser.EvaluateAsync<object>("() => { document.querySelector('input').checked = false; }");
+        await WebContext.EvaluateAsync<object>("() => { document.querySelector('input').checked = false; }");
         Equal(false, await element.IsCheckedAsync());
-        Assert.That(await Assert.CatchAsync(() => Browser.Locator("div").IsCheckedAsync()), Is.Not.Null);
+        Assert.That(await Assert.CatchAsync(() => WebContext.Locator("div").IsCheckedAsync()), Is.Not.Null);
     }
 
     [Test]
     public async Task IsChecked_should_work_for_indeterminate_input()
     {
-        await Browser.GotoAsync(Content("""<input type="checkbox" checked>"""));
-        await Browser.EvaluateAsync<object>("() => { document.querySelector('input').indeterminate = true; }");
+        await WebContext.GotoAsync(Content("""<input type="checkbox" checked>"""));
+        await WebContext.EvaluateAsync<object>("() => { document.querySelector('input').indeterminate = true; }");
 
-        Assert.That(await Browser.Locator("input").IsCheckedAsync(), Is.True);
-        await Expect.That(Browser.Locator("input")).ToBeCheckedAsync();
+        Assert.That(await WebContext.Locator("input").IsCheckedAsync(), Is.True);
+        await Expect.That(WebContext.Locator("input")).ToBeCheckedAsync();
 
-        await Browser.Locator("input").UncheckAsync();
+        await WebContext.Locator("input").UncheckAsync();
 
-        Assert.That(await Browser.Locator("input").IsCheckedAsync(), Is.False);
-        await Expect.That(Browser.Locator("input")).Not.ToBeCheckedAsync();
+        Assert.That(await WebContext.Locator("input").IsCheckedAsync(), Is.False);
+        await Expect.That(WebContext.Locator("input")).Not.ToBeCheckedAsync();
     }
 
     [Test]
     public async Task AllTextContents_should_work()
     {
-        await Browser.GotoAsync(Content("<div>A</div><div>B</div><div>C</div>"));
-        Assert.That(await Browser.Locator("div").AllTextContentsAsync(), Is.EqualTo(new[] { "A", "B", "C" }));
+        await WebContext.GotoAsync(Content("<div>A</div><div>B</div><div>C</div>"));
+        Assert.That(await WebContext.Locator("div").AllTextContentsAsync(), Is.EqualTo(new[] { "A", "B", "C" }));
     }
 }

@@ -115,10 +115,12 @@ public sealed class AppPermissionsTests
     {
         await session.App.OpenAsync("/");
         return (
-            await session.Browser.EvaluateAsync<string>(
-                "async (value) => { try { await navigator.clipboard.writeText(value); return await navigator.clipboard.readText(); } catch (error) { return String(error); } }",
-                text
-            )
+            await session
+                .Web()
+                .EvaluateAsync<string>(
+                    "async (value) => { try { await navigator.clipboard.writeText(value); return await navigator.clipboard.readText(); } catch (error) { return String(error); } }",
+                    text
+                )
         )!;
     }
 

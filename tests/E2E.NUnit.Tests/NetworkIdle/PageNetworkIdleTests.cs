@@ -38,7 +38,7 @@ public sealed class PageNetworkIdleTests : PlaywrightTest
             }
         )
         {
-            await Browser.RouteAsync($"**{suffix}", async route =>
+            await WebContext.RouteAsync($"**{suffix}", async route =>
             {
                 requested.TrySetResult();
                 await answer.Task;
@@ -53,7 +53,7 @@ public sealed class PageNetworkIdleTests : PlaywrightTest
         await aRequested.Task;
         Assert.That(actionFinished, Is.False);
 
-        await Browser.EvaluateAsync<object>("() => window['fetchSecond']()");
+        await WebContext.EvaluateAsync<object>("() => window['fetchSecond']()");
         aAnswer.TrySetResult();
 
         await bRequested.Task;
@@ -70,8 +70,8 @@ public sealed class PageNetworkIdleTests : PlaywrightTest
     public async Task Should_navigate_to_empty_page_with_networkidle()
     {
         var response = await AllAsync(
-            Browser.WaitForResponseAsync("**/empty.html"),
-            Browser.GotoAsync(EmptyPage, NetworkIdle)
+            WebContext.WaitForResponseAsync("**/empty.html"),
+            WebContext.GotoAsync(EmptyPage, NetworkIdle)
         );
         Assert.That(response.Status, Is.EqualTo(200));
     }
@@ -79,49 +79,49 @@ public sealed class PageNetworkIdleTests : PlaywrightTest
     [Test]
     public async Task Should_wait_for_networkidle_to_succeed_navigation()
     {
-        await NetworkIdleTestAsync(() => Browser.GotoAsync("/networkidle.html", NetworkIdle));
+        await NetworkIdleTestAsync(() => WebContext.GotoAsync("/networkidle.html", NetworkIdle));
     }
 
     [Test]
     public async Task Should_wait_for_networkidle_to_succeed_navigation_with_request_from_previous_navigation()
     {
-        await Browser.GotoAsync(EmptyPage);
-        await Browser.GotoAsync(Content("<script>fetch('/never');</script>"));
-        await NetworkIdleTestAsync(() => Browser.GotoAsync("/networkidle.html", NetworkIdle));
+        await WebContext.GotoAsync(EmptyPage);
+        await WebContext.GotoAsync(Content("<script>fetch('/never');</script>"));
+        await NetworkIdleTestAsync(() => WebContext.GotoAsync("/networkidle.html", NetworkIdle));
     }
 
     [Test]
     public async Task Should_wait_for_networkidle_in_setContent()
     {
-        await Browser.GotoAsync(EmptyPage);
+        await WebContext.GotoAsync(EmptyPage);
         await NetworkIdleTestAsync(() =>
-            Browser.GotoAsync(Content("<script src='networkidle.js'></script>"), NetworkIdle)
+            WebContext.GotoAsync(Content("<script src='networkidle.js'></script>"), NetworkIdle)
         );
     }
 
     [Test]
     public async Task Should_wait_for_networkidle_in_setContent_with_request_from_previous_navigation()
     {
-        await Browser.GotoAsync(EmptyPage);
-        await Browser.GotoAsync(Content("<script>fetch('/never');</script>"));
+        await WebContext.GotoAsync(EmptyPage);
+        await WebContext.GotoAsync(Content("<script>fetch('/never');</script>"));
         await NetworkIdleTestAsync(() =>
-            Browser.GotoAsync(Content("<script src='networkidle.js'></script>"), NetworkIdle)
+            WebContext.GotoAsync(Content("<script src='networkidle.js'></script>"), NetworkIdle)
         );
     }
 
     [Test]
     public async Task Should_wait_for_networkidle_in_setContent_from_the_child_frame()
     {
-        await Browser.GotoAsync(EmptyPage);
+        await WebContext.GotoAsync(EmptyPage);
         await NetworkIdleTestAsync(() =>
-            Browser.GotoAsync(Content("<iframe src='networkidle.html'></iframe>"), NetworkIdle)
+            WebContext.GotoAsync(Content("<iframe src='networkidle.html'></iframe>"), NetworkIdle)
         );
     }
 
     [Test]
     public async Task Should_wait_for_networkidle_from_the_child_frame()
     {
-        await NetworkIdleTestAsync(() => Browser.GotoAsync("/networkidle-frame.html", NetworkIdle));
+        await NetworkIdleTestAsync(() => WebContext.GotoAsync("/networkidle-frame.html", NetworkIdle));
     }
 
     [Test]
@@ -130,7 +130,7 @@ public sealed class PageNetworkIdleTests : PlaywrightTest
         var done = false;
         var promise = Task.Run(async () =>
         {
-            await Browser.GotoAsync(
+            await WebContext.GotoAsync(
                 Content(
                     $$"""
                     <body>
@@ -148,7 +148,7 @@ public sealed class PageNetworkIdleTests : PlaywrightTest
         });
         await Task.Delay(600);
         Assert.That(done, Is.False);
-        await Browser.EvaluateAsync<object>("() => { document.querySelector('iframe').remove(); }");
+        await WebContext.EvaluateAsync<object>("() => { document.querySelector('iframe').remove(); }");
         await promise;
         Assert.That(done, Is.True);
     }
@@ -157,7 +157,7 @@ public sealed class PageNetworkIdleTests : PlaywrightTest
     public async Task Should_work_after_repeated_navigations_in_the_same_page()
     {
         var requestCount = 0;
-        await Browser.RouteAsync("**/empty.html", route => route.FulfillAsync(
+        await WebContext.RouteAsync("**/empty.html", route => route.FulfillAsync(
                 new RouteFulfillResponse
                 {
                     ContentType = "text/html",
@@ -168,16 +168,16 @@ public sealed class PageNetworkIdleTests : PlaywrightTest
                     """,
                 }
             ));
-        await Browser.RouteAsync("**/sample", async route =>
+        await WebContext.RouteAsync("**/sample", async route =>
         {
             Interlocked.Increment(ref requestCount);
             await route.FulfillAsync(
                 new RouteFulfillResponse { ContentType = "application/json", Body = """{"content":"sample"}""" }
             );
         });
-        await Browser.GotoAsync(EmptyPage, NetworkIdle);
+        await WebContext.GotoAsync(EmptyPage, NetworkIdle);
         Assert.That(requestCount, Is.EqualTo(1));
-        await Browser.GotoAsync(EmptyPage, NetworkIdle);
+        await WebContext.GotoAsync(EmptyPage, NetworkIdle);
         Assert.That(requestCount, Is.EqualTo(2));
     }
 
@@ -186,8 +186,8 @@ public sealed class PageNetworkIdleTests : PlaywrightTest
     {
         var page = Content("<script>new EventSource('/sse');</script>");
         var response = await AllAsync(
-            Browser.WaitForResponseAsync("**/content?**"),
-            Browser.GotoAsync(page, NetworkIdle)
+            WebContext.WaitForResponseAsync("**/content?**"),
+            WebContext.GotoAsync(page, NetworkIdle)
         );
         Assert.That(response.Status, Is.EqualTo(200));
     }
@@ -195,8 +195,8 @@ public sealed class PageNetworkIdleTests : PlaywrightTest
     [Test]
     public async Task Should_not_wait_for_an_open_EventSource_connection_in_setContent()
     {
-        await Browser.GotoAsync(EmptyPage);
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync(EmptyPage);
+        await WebContext.GotoAsync(
             Content(
                 """
                 <script>
@@ -209,6 +209,6 @@ public sealed class PageNetworkIdleTests : PlaywrightTest
             ),
             NetworkIdle
         );
-        await Browser.EvaluateAsync<object>("() => window['__sseOpened'].then(() => null)");
+        await WebContext.EvaluateAsync<object>("() => window['__sseOpened'].then(() => null)");
     }
 }

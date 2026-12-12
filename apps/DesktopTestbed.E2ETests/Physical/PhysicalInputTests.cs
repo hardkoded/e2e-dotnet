@@ -5,6 +5,8 @@
 using DesktopTestbed.E2ETests.Fixtures;
 using E2E;
 
+#pragma warning disable CS0618 // The window members stay on the deprecated alias only (tester-army/e2e#2830).
+
 namespace DesktopTestbed.E2ETests.Physical;
 
 /// <summary>
