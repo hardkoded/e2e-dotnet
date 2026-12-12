@@ -88,6 +88,15 @@ internal sealed class BidiHandle(ResolvedBidiOptions options)
     internal async Task StartAttemptAsync(EngineAttemptContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
+
+        // The legacy contract's hooks name no attempt, so one handle serves one: a second would take the first's calls.
+        if (_surface is not null)
+        {
+            throw BidiErrors.Unsupported(
+                "this bidi() handle already serves an attempt: a second context (context.create()) needs a handle of its own, which the harness starts through EngineSpec.Sibling once engines are handles (#3284)"
+            );
+        }
+
         _attempt = context;
         _artifacts = 0;
         _failures.Clear();

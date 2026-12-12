@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>E2E.Bidi.TUnit</RootNamespace>
+    <AssemblyName>E2E.Bidi.TUnit</AssemblyName>
+    <PackageId>E2E.Bidi.TUnit</PackageId>
+    <Description>BidiTest for the E2E .NET port: a ready base class that drives a browser through WebDriver BiDi, with no automation library. Experimental.</Description>
+    <PackageTags>e2e;testing;agent;webdriver-bidi;chromium;firefox;tunit</PackageTags>
+    <IsPackable>true</IsPackable>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../E2E.TUnit/E2E.TUnit.csproj" />
+    <ProjectReference Include="../E2E.Bidi/E2E.Bidi.csproj" />
+    <None Include="..\..\README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+</Project>

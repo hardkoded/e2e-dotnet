@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>BidiTestbed.E2ETests</RootNamespace>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <OutputType>Exe</OutputType>
+    <!-- The session already stops on the xUnit cancellation token, so each call does not pass it. -->
+    <NoWarn>$(NoWarn);xUnit1051</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Remove="node_modules/**" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit.v3.mtp-off" Version="4.0.1" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="4.0.0" />
+  </ItemGroup>
+  <ItemGroup>
+    <Using Include="Xunit" />
+    <Using Include="E2E" />
+    <Using Include="E2E.Bidi" />
+    <Using Include="E2E.Bidi.XUnit.V3" />
+  </ItemGroup>
+  <!-- The file-input tests pass these paths to SetInputFiles, which resolves them from the project root; the server and its pages are the app's. -->
+  <ItemGroup>
+    <None Include="e2e.config.json;fixtures/**;app/**" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/E2E.Bidi.XUnit.V3/E2E.Bidi.XUnit.V3.csproj" />
+  </ItemGroup>
+</Project>
