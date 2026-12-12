@@ -15,7 +15,12 @@ namespace E2E.Bidi;
 /// <param name="Site">The app's site; a frame off it stays a boundary node in an observation. Null admits no child frame but blank ones.</param>
 /// <param name="Base64Transfer">Whether a read with non-ASCII text crosses the protocol as base64 (<c>prefersBase64Transfer</c>).</param>
 /// <param name="ReserveIds">Reserves <c>count</c> ids for a read and returns the first.</param>
-internal sealed record ReadContext(string TestIdAttribute, string? Site, bool Base64Transfer, Func<int, long> ReserveIds);
+internal sealed record ReadContext(
+    string TestIdAttribute,
+    string? Site,
+    bool Base64Transfer,
+    Func<int, long> ReserveIds
+);
 
 /// <summary>What one locate answered: the nodes, and the observation it resolved on. Upstream's anonymous <c>{ nodes, screen }</c>.</summary>
 /// <param name="Nodes">The nodes the expression matched.</param>
@@ -415,7 +420,14 @@ internal static class Read
                     : new ReadModeOptions("all", budget, walk.Context.ReserveIds(budget)),
         };
         var answer = await PageLib
-            .PageReadAsync(walk.Tab.Driver, browsingContext, options, walk.Selectors, walk.Context.Base64Transfer, cancellationToken)
+            .PageReadAsync(
+                walk.Tab.Driver,
+                browsingContext,
+                options,
+                walk.Selectors,
+                walk.Context.Base64Transfer,
+                cancellationToken
+            )
             .ConfigureAwait(false);
         if (answer.Invalid.FirstOrDefault() is { Key: { } invalidSelector } invalid)
         {

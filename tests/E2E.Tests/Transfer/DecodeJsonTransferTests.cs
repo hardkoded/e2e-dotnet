@@ -53,5 +53,7 @@ public sealed class DecodeJsonTransferTests
 
     [Fact]
     public void Fails_on_JSON_text_that_does_not_parse() =>
-        Assert.ThrowsAny<JsonException>(() => Codec.DecodeJsonTransfer<Dictionary<string, JsonElement>>("""{"nodes":"""));
+        Assert.ThrowsAny<JsonException>(() =>
+            Codec.DecodeJsonTransfer<Dictionary<string, JsonElement>>("""{"nodes":""")
+        );
 }

@@ -31,7 +31,9 @@ internal static class TransferValues
         using var realm = new Jint.Engine();
         realm.Execute(patch);
         realm.Execute($"globalThis.encode = {Codec.EncodeJsonTransfer};");
-        realm.Execute($"globalThis.sent = encode(JSON.parse({JsonSerializer.Serialize(json)}), {(base64 ? "true" : "false")});");
+        realm.Execute(
+            $"globalThis.sent = encode(JSON.parse({JsonSerializer.Serialize(json)}), {(base64 ? "true" : "false")});"
+        );
         return realm.Evaluate("typeof sent === 'string'").AsBoolean() ? realm.Evaluate("sent").AsString() : null;
     }
 }

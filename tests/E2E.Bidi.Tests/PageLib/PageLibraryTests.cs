@@ -68,7 +68,10 @@ public sealed class PageLibraryTests
         }
 
         Assert.Equal(
-            ["read", JsonSerializer.Serialize(new object[] { options, new[] { "#a" }, true }, E2E.Bidi.PageLib.WireOptions)],
+            [
+                "read",
+                JsonSerializer.Serialize(new object[] { options, new[] { "#a" }, true }, E2E.Bidi.PageLib.WireOptions),
+            ],
             read.Args
         );
     }
