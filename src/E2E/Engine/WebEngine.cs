@@ -542,11 +542,9 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
     private BrowserName PermissionBrowser(WebConnectOptions? connect) =>
         connect is null && _options.Browser is null ? _options.BrowserName : BrowserName.Chromium;
 
-    // Upstream's `attempt` of the web engine: one attempt at a time, held from startAttempt until its session is disposed (endAttempt).
+    // Upstream's `members` of the web worker: the handles counted from the moment they start opening until their session is disposed.
     private readonly object _attemptGate = new();
-
-    // One per worker: the hosts that share this instance each run an attempt of their own (upstream's workers are scopes of their own).
-    private readonly HashSet<string> _openAttempts = [];
+    private int _openAttempts;
 
     public async Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken)
     {
@@ -554,8 +552,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         cancellationToken.ThrowIfCancellationRequested();
 
         // Refused before anything is leased or launched, so the attempt that is running keeps its browser.
-        var worker = options.HostId ?? "";
-        ReserveAttempt(worker);
+        ReserveAttempt();
         try
         {
             IEngineSession session;
@@ -589,38 +586,60 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             // The attempt holds the engine until its session is disposed.
             if (session is WebSession web)
             {
-                web.Retired = () => ReleaseAttempt(worker);
+                web.Retired = ReleaseAttempt;
                 web.BaseUrl = options.BaseUrl;
 
-                // Nobody owns the dispose of an engine a caller started on its own, so its attempt closes what the connection holds.
-                web.ReleaseShared = () => DisposeOwned ? Task.CompletedTask : CloseSharedAsync();
+                // Nobody owns the dispose of an engine a caller started on its own, so its last attempt closes what the connection holds.
+                web.ReleaseShared = ReleaseSharedAsync;
             }
 
             return session;
         }
         catch
         {
-            ReleaseAttempt(worker);
+            ReleaseAttempt();
             throw;
         }
     }
 
-    private void ReserveAttempt(string worker)
+    /// <summary>Counts a handle from the moment it starts opening. Upstream's <c>begin</c> of the web worker.</summary>
+    private void ReserveAttempt()
     {
         lock (_attemptGate)
         {
-            if (!_openAttempts.Add(worker))
+            // `reconnectEndpoint(signal)` cannot say which of two persistent browsers dropped: one live handle at a time.
+            if (_options.Connect?.ReconnectEndpoint is not null && _openAttempts > 0)
             {
-                throw new EngineException("INVALID_STATE", "an attempt is already running");
+                throw new EngineException(
+                    EngineErrorCodes.UnsupportedCapability,
+                    "web({ connect: { reconnectEndpoint } }) drives one persistent browser per worker, and a handle is already open on it: close it before opening another context",
+                    retryable: false
+                );
             }
+
+            _openAttempts++;
         }
     }
 
-    private void ReleaseAttempt(string worker)
+    /// <summary>Closes what the connection holds when the ending handle is the engine's last and nobody owns the engine's dispose.</summary>
+    private Task ReleaseSharedAsync() =>
+        DisposeOwned || HasOtherOpenAttempts() ? Task.CompletedTask : CloseSharedAsync();
+
+    /// <summary>Whether a handle other than the one ending is still open on this engine, which keeps the shared browser.</summary>
+    private bool HasOtherOpenAttempts()
     {
         lock (_attemptGate)
         {
-            _openAttempts.Remove(worker);
+            return _openAttempts > 1;
+        }
+    }
+
+    /// <summary>Forgets a handle that disposed itself. Upstream's <c>forget</c> of the web worker.</summary>
+    private void ReleaseAttempt()
+    {
+        lock (_attemptGate)
+        {
+            _openAttempts--;
         }
     }
 
@@ -802,7 +821,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 session.TraceTo(options);
 
                 // Set before the context starts, so a failed start closes the connection of an engine no host disposes.
-                session.ReleaseShared = () => DisposeOwned ? Task.CompletedTask : CloseSharedAsync();
+                session.ReleaseShared = ReleaseSharedAsync;
                 await session.NewContextAsync().ConfigureAwait(false);
 
                 return session;
@@ -819,7 +838,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 // The engine's connection keeps its browser and driver for the next attempt.
                 if (shared)
                 {
-                    if (!DisposeOwned)
+                    if (!DisposeOwned && !HasOtherOpenAttempts())
                     {
                         await CloseSharedAsync().ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
                     }

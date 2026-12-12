@@ -579,6 +579,52 @@ public sealed class CdpSessionRecoveryTests
     }
 
     [Fact]
+    public async Task Refuses_a_second_live_handle_while_reconnectEndpoint_is_configured_and_opens_one_again_once_the_first_closed()
+    {
+        using var app = await FixtureApp.StartAsync();
+        var hosts = new List<RemoteChrome>();
+        var engine = new WebEngine(
+            new WebEngineOptions
+            {
+                Connect = new WebConnectOptions
+                {
+                    // Each attempt provisions a fresh browser, as the persistent mode requires.
+                    CdpEndpoint = async _ =>
+                    {
+                        hosts.Add(await RemoteChrome.LaunchAsync());
+                        return hosts[^1].Endpoint;
+                    },
+                    ReconnectEndpoint = _ => Task.FromResult<CdpTarget>(hosts[^1].Endpoint),
+                },
+            }
+        );
+        try
+        {
+            var first = await StartAsync(app, engine);
+            try
+            {
+                // Two at once, as `context.create()` asks: `reconnectEndpoint(signal)` could not tell which browser dropped.
+                var error = await Assert.ThrowsAsync<EngineException>(() => StartAsync(app, engine));
+                Assert.Equal("UNSUPPORTED_CAPABILITY", error.Code);
+                Assert.Contains("reconnectEndpoint", error.Message, StringComparison.Ordinal);
+            }
+            finally
+            {
+                await first.DisposeAsync();
+            }
+
+            await using var again = await StartAsync(app, engine);
+        }
+        finally
+        {
+            foreach (var host in hosts)
+            {
+                await host.DisposeAsync();
+            }
+        }
+    }
+
+    [Fact]
     public async Task Shares_recovery_between_concurrent_operations_while_a_cancelled_waiter_dispatches_nothing()
     {
         using var app = await FixtureApp.StartAsync();
