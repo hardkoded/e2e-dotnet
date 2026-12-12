@@ -1,0 +1,14 @@
+{
+  "documents": [
+    [
+      {"role":"iframe","name":"Shadowed","text":"","domText":"","labels":[],"value":null,"selection":null,"testId":null,"placeholder":null,"inputPurpose":null,"level":null,"disabled":false,"checked":false,"checkedReported":false,"mixed":false,"empty":true,"expandedAbsent":true,"expanded":false,"selected":false,"pressed":false,"focused":false,"hidden":false,"secure":false,"readonly":null,"frame":true,"attributes":{"title":"Shadowed","style":"width:200px;height:60px","srcdoc":"<button>In a shadow frame</button>"},"wholeHref":null,"rect":"box","origin":"box","ownText":null,"parent":-1}
+    ],
+    [
+      {"role":"button","name":"In a shadow frame","text":"In a shadow frame","domText":"In a shadow frame","labels":[],"value":null,"selection":null,"testId":null,"placeholder":null,"inputPurpose":null,"level":null,"disabled":false,"checked":false,"checkedReported":false,"mixed":false,"empty":false,"expandedAbsent":true,"expanded":false,"selected":false,"pressed":false,"focused":false,"hidden":false,"secure":false,"readonly":null,"frame":false,"attributes":{},"wholeHref":null,"rect":"box","origin":"box","ownText":null,"parent":-1}
+    ]
+  ],
+  "tree": [
+    {"depth":0,"role":"iframe","name":"Shadowed","states":{"pressed":false},"text":"","attributes":{"title":"Shadowed","style":"width:200px;height:60px","srcdoc":"<button>In a shadow frame</button>"},"rect":"box","origin":"box"},
+    {"depth":1,"role":"button","name":"In a shadow frame","states":{"pressed":false},"text":"In a shadow frame","attributes":{},"rect":"box","origin":"box","framePath":[""]}
+  ]
+}
