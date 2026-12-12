@@ -213,6 +213,43 @@ public sealed class ProjectSnapshotTests
     }
 
     [Fact]
+    public void Gives_a_row_read_without_its_content_no_identity_so_it_never_takes_the_id_of_another_row_that_scrolled_out()
+    {
+        var mint = Minter();
+        RawNode Row(string name, bool unread) =>
+            unread
+                ? Node("row", refId: $"@s:{name}", states: ["offscreen", "unread"])
+                : Node("row", name, refId: $"@s:{name}", children: [Node("statictext", value: name)]);
+        RawSnapshot List(bool a, bool b) =>
+            Snapshot(Node("window", "List", children: [Node("table", "Items", children: [Row("A", a), Row("B", b)])]));
+        List<SemanticNode> Rows(ProjectedScreen screen) => [.. screen.Root.Children![0].Children!];
+        var shown = Rows(DesktopNodes.ProjectSnapshot(List(false, true), mint));
+        var swapped = Rows(DesktopNodes.ProjectSnapshot(List(true, false), mint));
+        Assert.NotEqual(swapped[0].Ref.Id, shown[1].Ref.Id);
+        Assert.True(swapped[0].States?.Hidden);
+        // Back on screen, a row takes the id its content gave it before.
+        Assert.Equal(
+            [shown[0].Ref.Id, swapped[1].Ref.Id],
+            Rows(DesktopNodes.ProjectSnapshot(List(false, false), mint)).Select(node => node.Ref.Id).ToArray()
+        );
+    }
+
+    [Fact]
+    public void Keeps_a_row_read_without_its_content_among_its_look_alikes_so_a_sibling_never_takes_over_their_shared_id()
+    {
+        var mint = Minter();
+        RawNode Row(string reference, bool unread) =>
+            Node("row", refId: $"@s:{reference}", nativeId: "item", states: unread ? ["offscreen", "unread"] : []);
+        RawSnapshot List(params RawNode[] rows) =>
+            Snapshot(Node("window", "List", children: [Node("table", "Items", children: rows)]));
+        string?[] Ids(RawSnapshot snapshot) =>
+            [.. DesktopNodes.ProjectSnapshot(snapshot, mint).Root.Children![0].Children!.Select(node => node.Ref.Id)];
+        var alone = Ids(List(Row("a", false)))[0];
+        var shown = Ids(List(Row("a", true), Row("b", false)))[1];
+        Assert.NotEqual(alone, shown);
+    }
+
+    [Fact]
     public void Keeps_an_unnamed_field_its_id_while_it_is_typed_into()
     {
         var mint = Minter();
