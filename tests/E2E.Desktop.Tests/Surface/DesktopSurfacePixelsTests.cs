@@ -373,6 +373,26 @@ public sealed class DesktopSurfacePixelsTests : SurfaceTestBase
     }
 
     [Fact]
+    public async Task Cuts_a_screenshot_to_its_clip_widened_to_whole_pixels_and_refuses_a_clip_with_none_of_it_on_the_window()
+    {
+        var shot = Form();
+        var (surface, _, _) = await Launched(
+            new Scenario { ["snapshot"] = [shot], ["screenshot"] = [CaptureOf(shot)] }
+        );
+        StartAttempt(surface);
+        var cut = await surface.ScreenshotAsync(Operation(), new BoundingBox(10, 20, 100.5, 50));
+        var image = ImageOps.DecodePng(await ReadAsync(cut));
+        Assert.Equal((101, 50), (image.Width, image.Height));
+        var outside = await Assert.ThrowsAnyAsync<E2EException>(() =>
+            surface.ScreenshotAsync(Operation(), new BoundingBox(1_000, 1_000, 10, 10))
+        );
+        Assert.Equal("INVALID_ARGUMENT", outside.Code);
+        Assert.Matches("outside the 420x352 window", outside.Message);
+    }
+
+    private static async Task<byte[]> ReadAsync(Blob blob) => await blob.ToArrayAsync();
+
+    [Fact]
     public async Task Refuses_a_screenshot_of_an_app_that_runs_on_with_no_window_naming_no_quit()
     {
         var (surface, _, _) = await Launched(

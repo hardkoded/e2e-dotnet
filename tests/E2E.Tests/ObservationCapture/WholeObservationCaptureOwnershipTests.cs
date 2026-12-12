@@ -21,6 +21,125 @@ public sealed class WholeObservationCaptureOwnershipTests
 {
     private static readonly TimeSpan Operation = TimeSpan.FromSeconds(2);
 
+    private const string LostContext = "Execution context was destroyed, most likely because of a navigation.";
+
+    [Fact]
+    public async Task Disposes_a_reader_compiled_after_timeout_and_lets_the_next_capture_compile_its_own()
+    {
+        await using var setup = await SemanticCaptureFallbackTests.SetupAsync();
+        setup.Reader = () => Task.FromResult(setup.Document(["n1"], () => { }));
+        var late = setup.NewReader();
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var normal = setup.Compile;
+        var compiles = 0;
+        setup.Compile = async () =>
+        {
+            if (Interlocked.Increment(ref compiles) > 1)
+            {
+                return await normal();
+            }
+
+            await gate.Task;
+            return late.Handle;
+        };
+
+        var first = await setup.Session.ObserveAsync(
+            new ObserveOptions { PixelFallback = true },
+            TimeSpan.FromSeconds(1),
+            CancellationToken.None
+        );
+
+        Assert.True(first.TreeUnavailable);
+        var next = await setup.Session.ObserveAsync(null, TimeSpan.FromSeconds(1), CancellationToken.None);
+        Assert.NotEmpty(next.Roots);
+        gate.SetResult();
+        await Fixture.UntilAsync(() => late.Disposals == 1);
+        Assert.Equal(0, late.Reads);
+        Assert.Equal(1, late.Disposals);
+        var own = Assert.Single(setup.Readers, reader => !ReferenceEquals(reader, late));
+        Assert.Equal(0, own.Disposals);
+    }
+
+    [Fact]
+    public async Task Replaces_a_dead_reader_within_the_same_observation()
+    {
+        await using var setup = await SemanticCaptureFallbackTests.SetupAsync();
+        setup.Reader = () => Task.FromResult(setup.Document(["n1"], () => { }));
+        await setup.Session.ObserveAsync(Operation, CancellationToken.None);
+        var reader = Assert.Single(setup.Readers);
+        reader.ReadOnce(() => Task.FromException<IJSHandle>(new PlaywrightException(LostContext)));
+
+        var observation = await setup.Session.ObserveAsync(Operation, CancellationToken.None);
+
+        Assert.NotEmpty(observation.Roots);
+        Assert.Equal(1, reader.Disposals);
+        Assert.Equal(2, setup.Readers.Count);
+        Assert.Equal(1, setup.Readers[1].Reads);
+    }
+
+    [Fact]
+    public async Task Leaves_a_second_lost_context_to_the_observation_retry()
+    {
+        await using var setup = await SemanticCaptureFallbackTests.SetupAsync();
+        setup.Reader = () => Task.FromResult(setup.Document(["n1"], () => { }));
+        await setup.Session.ObserveAsync(Operation, CancellationToken.None);
+        Assert
+            .Single(setup.Readers)
+            .ReadOnce(() => Task.FromException<IJSHandle>(new PlaywrightException(LostContext)));
+        setup.Compile = () =>
+        {
+            var replacement = setup.NewReader();
+            replacement.ReadOnce(() => Task.FromException<IJSHandle>(new PlaywrightException(LostContext)));
+            return Task.FromResult(replacement.Handle);
+        };
+
+        var failure = await Assert.ThrowsAsync<EngineException>(() =>
+            setup.Session.ObserveAsync(Operation, CancellationToken.None)
+        );
+
+        Assert.Equal(EngineErrorCodes.NodeStale, failure.Code);
+        Assert.True(failure.Retryable);
+        Assert.Equal(2, setup.Readers.Count);
+        Assert.Equal(1, setup.Readers[1].Disposals);
+    }
+
+    [Theory]
+    [InlineData("crash")]
+    [InlineData("browser disconnect")]
+    [InlineData("tab close")]
+    public async Task Preserves_the_error_classification_during_a_cached_read(string @event)
+    {
+        await using var setup = await SemanticCaptureFallbackTests.SetupAsync();
+        setup.Reader = () => Task.FromResult(setup.Document(["n1"], () => { }));
+        await setup.Session.ObserveAsync(Operation, CancellationToken.None);
+        var reader = Assert.Single(setup.Readers);
+        reader.ReadOnce(() =>
+        {
+            if (@event != "crash")
+            {
+                setup.PageClosed = true;
+            }
+
+            if (@event == "browser disconnect")
+            {
+                setup.Connected = false;
+            }
+
+            setup.Emit(@event == "crash" ? "Crash" : "Close");
+            Assert.Equal(1, reader.Disposals);
+            return Task.FromException<IJSHandle>(new PlaywrightException("JSHandle is disposed!"));
+        });
+
+        var retryable = @event == "tab close";
+        var failure = await Assert.ThrowsAsync<EngineException>(() =>
+            setup.Session.ObserveAsync(Operation, CancellationToken.None)
+        );
+
+        Assert.Equal(retryable ? EngineErrorCodes.NodeStale : EngineErrorCodes.EngineFailure, failure.Code);
+        Assert.Equal(retryable, failure.Retryable);
+        Assert.Single(setup.Readers);
+    }
+
     // Upstream's it.each also covers 'element' and 'frame': the port makes element handles on demand (ElementList.FetchAsync), not during the
     // capture, so neither stage exists to stall. Both are skipped, and named in the PR report.
     [Theory]
@@ -296,11 +415,11 @@ public sealed class WholeObservationCaptureOwnershipTests
             return held;
         }
 
-        private async Task<IJSHandle> ReadAsync(IFrame frame, object arguments)
+        private async Task<IJSHandle> ReadAsync(IFrame frame, IJSHandle reader, object arguments)
         {
             var first = Interlocked.Increment(ref _reads) == 1;
             var stalled = first ? _stalled : null;
-            var real = await frame.EvaluateHandleAsync(PageScript.Collect, arguments);
+            var real = await reader.EvaluateHandleAsync(DocumentReader.ReadExpression, arguments);
             if (stalled == "evaluation")
             {
                 await Gate.Task;

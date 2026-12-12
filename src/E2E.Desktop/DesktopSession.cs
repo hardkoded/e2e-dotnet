@@ -223,7 +223,7 @@ public sealed class DesktopSession : IEngineSession, IEngineFixtureHost
         CancellationToken cancellationToken
     ) =>
         await _surface
-            .ScreenshotAsync(Operation(context, context.Timeout ?? _actionTimeout, cancellationToken))
+            .ScreenshotAsync(Operation(context, context.Timeout ?? _actionTimeout, cancellationToken), options?.Clip)
             .ConfigureAwait(false);
 
     /// <summary>Ends this attempt: the app the attempt launched is quit, and the worker's private state removed. Upstream's <c>endAttempt</c> then <c>dispose</c>.</summary>

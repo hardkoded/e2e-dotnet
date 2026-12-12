@@ -876,6 +876,84 @@ public sealed class CdpSessionRecoveryTests
     }
 
     [Fact]
+    public async Task Rejects_an_observation_that_finishes_during_recovery_and_still_requires_new_evidence()
+    {
+        using var app = await FixtureApp.StartAsync();
+        await using var remote = await RemoteChrome.LaunchAsync();
+        var resumePixels = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cleanupStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var pixelsStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var endpoint = new TaskCompletionSource<CdpTarget>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var requested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var engine = new WebEngine(
+            new WebEngineOptions
+            {
+                Connect = new WebConnectOptions
+                {
+                    CdpEndpoint = _ => Task.FromResult<CdpTarget>(remote.Endpoint),
+                    ReconnectEndpoint = _ =>
+                    {
+                        requested.TrySetResult();
+                        return endpoint.Task;
+                    },
+                },
+            }
+        )
+        {
+            // Upstream's interceptDocumentReads: the read's own handle tells when the capture started releasing what it read.
+            ReadFrame = async (_, reader, arguments) =>
+                new ObservationTests.DocumentReads.CountingHandle(
+                    await reader.EvaluateHandleAsync(DocumentReader.ReadExpression, arguments),
+                    () => cleanupStarted.TrySetResult()
+                ),
+            CapturePage = async (page, options) =>
+            {
+                var pixels = await page.ScreenshotAsync(options);
+                pixelsStarted.TrySetResult();
+                await resumePixels.Task;
+                return pixels;
+            },
+        };
+        await using var session = await StartAsync(app, engine);
+        var page = WebEngine.SurfaceOf(session)!.Page();
+        var heading = LocatorExpression.ForRole("heading", null, new RoleOptions { Exact = true });
+        try
+        {
+            var oldObservation = session.ObserveAsync(
+                new ObserveOptions { Pixels = true },
+                TimeSpan.FromSeconds(10),
+                None
+            );
+            await Task.WhenAll(cleanupStarted.Task, pixelsStarted.Task).WaitAsync(TimeSpan.FromSeconds(30));
+            await page.Context.Browser!.CloseAsync();
+            var recovery = session.LocateAsync(heading, TimeSpan.FromSeconds(10), None);
+            await requested.Task.WaitAsync(TimeSpan.FromSeconds(30));
+            resumePixels.TrySetResult();
+            Assert.Equal(
+                EngineErrorCodes.NodeStale,
+                (await Assert.ThrowsAsync<EngineException>(() => oldObservation)).Code
+            );
+            endpoint.TrySetResult(remote.Endpoint);
+            await recovery;
+            Assert.Equal(
+                EngineErrorCodes.NodeStale,
+                (
+                    await Assert.ThrowsAsync<EngineException>(() =>
+                        session.PerformAtAsync(new Point(20, 20), new PointerAction.Tap(), None)
+                    )
+                ).Code
+            );
+            await session.ObserveAsync(None);
+            await session.PerformAtAsync(new Point(20, 20), new PointerAction.Tap(), None);
+        }
+        finally
+        {
+            resumePixels.TrySetResult();
+            endpoint.TrySetResult(remote.Endpoint);
+        }
+    }
+
+    [Fact]
     public async Task Refuses_recovery_when_disconnected_navigation_lost_the_closed_root_tracking_hook()
     {
         using var app = await FixtureApp.StartAsync();
