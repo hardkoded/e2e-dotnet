@@ -141,7 +141,7 @@ internal static class BrowserInstall
     }
 
     /// <summary>This host's cache root under <paramref name="env"/>. Upstream's <c>rootFor</c>.</summary>
-    private static string RootFor(IReadOnlyDictionary<string, string?> env) =>
+    internal static string RootFor(IReadOnlyDictionary<string, string?> env) =>
         Builds.CacheRoot(
             env,
             new CacheHost(
