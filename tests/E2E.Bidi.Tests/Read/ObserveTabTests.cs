@@ -24,7 +24,7 @@ public sealed class ObserveTabTests
             new Dictionary<string, FakeDocument> { ["top"] = document },
             tree: _ => FakeAnswer.Error("no such frame", "Context frame-1 not found")
         );
-        var tab = new Tab(browser.Driver, "top");
+        var tab = new E2E.Bidi.Tab(browser.Driver, "top");
         long next = 1;
         var context = new ReadContext("data-testid", "http://localhost", count =>
         {

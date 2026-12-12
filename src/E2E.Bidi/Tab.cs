@@ -13,12 +13,14 @@ namespace E2E.Bidi;
 internal sealed record NodeHome(Tab Tab, string Context, string PageId);
 
 /// <summary>
-/// One tab of an attempt: a top-level browsing context with the node ids reads minted in it and in its frames. Ids live in the page (the
+/// One tab of an attempt: a top-level browsing context with its keyboard and mouse, and the node ids reads minted in it and in its frames. Ids live in the page (the
 /// reader stamps each element and keeps it in a registry); the tab only remembers which browsing context, the tab's own document or a
-/// frame's, holds each one. Port of upstream's <c>Tab</c> in <c>packages/bidi/src/tab.ts</c>; the keyboard and the mouse, the tab's input,
-/// come with the input port.
+/// frame's, holds each one. Port of upstream's <c>Tab</c> in <c>packages/bidi/src/tab.ts</c>.
 /// </summary>
-internal sealed class Tab(BiDiDriver driver, string context)
+/// <param name="driver">The protocol session the tab is in. Upstream's <c>connection</c>.</param>
+/// <param name="context">The tab's own browsing context.</param>
+/// <param name="onPointerMove">Told after each move of the tab's mouse whether the pointer sits at the origin.</param>
+internal sealed class Tab(BiDiDriver driver, string context, Action<bool>? onPointerMove = null)
 {
     /// <summary>Nested frame depth a read enters, and focus is followed to; deeper frames stay boundary nodes. Upstream's <c>MAX_FRAME_DEPTH</c>.</summary>
     public const int MaxFrameDepth = 4;
@@ -43,6 +45,12 @@ internal sealed class Tab(BiDiDriver driver, string context)
 
     /// <summary>The protocol session the tab is in. Upstream's <c>connection</c>.</summary>
     public BiDiDriver Driver { get; } = driver;
+
+    /// <summary>The tab's keyboard. Upstream's <c>keyboard</c>.</summary>
+    public Keyboard Keyboard { get; } = new(driver, () => context);
+
+    /// <summary>The tab's mouse. Upstream's <c>mouse</c>.</summary>
+    public Mouse Mouse { get; } = new(driver, () => context, onPointerMove);
 
     /// <summary>The tab's own browsing context.</summary>
     public string Context { get; } = context;

@@ -84,6 +84,38 @@ internal sealed class PageViewport
     public double Height { get; set; }
 }
 
+/// <summary>What <c>metrics</c> answers: the viewport's size and scroll, the document's size, and the device pixel ratio. Upstream's <c>PageMetrics</c>.</summary>
+internal sealed record PageMetrics
+{
+    /// <summary>The viewport's width in CSS pixels.</summary>
+    [JsonPropertyName("width")]
+    public double Width { get; init; }
+
+    /// <summary>The viewport's height in CSS pixels.</summary>
+    [JsonPropertyName("height")]
+    public double Height { get; init; }
+
+    /// <summary>How far the document is scrolled to the right.</summary>
+    [JsonPropertyName("scrollX")]
+    public double ScrollX { get; init; }
+
+    /// <summary>How far the document is scrolled down.</summary>
+    [JsonPropertyName("scrollY")]
+    public double ScrollY { get; init; }
+
+    /// <summary>The document's width, at least the viewport's.</summary>
+    [JsonPropertyName("pageWidth")]
+    public double PageWidth { get; init; }
+
+    /// <summary>The document's height, at least the viewport's.</summary>
+    [JsonPropertyName("pageHeight")]
+    public double PageHeight { get; init; }
+
+    /// <summary>Device pixels per CSS pixel.</summary>
+    [JsonPropertyName("devicePixelRatio")]
+    public double DevicePixelRatio { get; init; }
+}
+
 /// <summary>A page call that threw: its message is the page's exception text. Upstream's <c>PageCallError</c>.</summary>
 internal sealed class PageCallException(string message) : Exception(message);
 

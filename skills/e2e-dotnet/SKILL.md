@@ -37,6 +37,7 @@ trip. The installed tool prints the same text with `e2e guide <topic>`
 | Testing a Windows desktop app (`WinAppEngine`, `WinAppTest`; a key press waits for a window a dialog disabled, then fails with `NOT_ACTIONABLE`) | `windows` | [references/windows.md](references/windows.md) |
 | Testing a native macOS app, or a Windows app on the desktop engine (`DesktopEngine`, `DesktopTest`); on macOS a session's Copy or Cut shortcut saves your clipboard and puts it back when the session ends | `macos` | [references/macos.md](references/macos.md) |
 | Testing an Electron app (`ElectronEngine`, `ElectronTest`, `ElectronContext`) | `setup` | [references/setup.md](references/setup.md#electron-targets) |
+| Running browser tests on Chromium or Firefox over WebDriver BiDi, experimental (`BidiEngine`, `BidiTest`, `BidiContext`) | `setup` | [references/setup.md](references/setup.md#bidi-targets) |
 | Asked to bug bash or hunt for bugs | `bug-bash` | [references/bug-bash.md](references/bug-bash.md) |
 
 References keep the rules and point to the docs for full API tables. A

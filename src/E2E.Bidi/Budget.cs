@@ -196,7 +196,7 @@ internal sealed class Budget
 }
 
 /// <summary>
-/// The free functions of <c>budget.ts</c> (<c>withBudget</c>; <c>answerOr</c> and <c>answerWithin</c> come with the input port, #3330). .NET-only holder name: C# has no free
+/// The free functions of <c>budget.ts</c> (<c>withBudget</c>, <c>answerOr</c>, <c>answerWithin</c>). .NET-only holder name: C# has no free
 /// functions.
 /// </summary>
 internal static class Budgets
@@ -213,4 +213,45 @@ internal static class Budgets
         var budget = new Budget(operation, label, clock);
         return budget.RunAsync(() => work(budget));
     }
+
+    /// <summary>A task's answer, or <paramref name="late"/> when it takes longer than <paramref name="timeout"/>. Its failure is the caller's to read. Upstream's <c>answerOr</c>.</summary>
+    public static async Task<T> AnswerOrAsync<T>(Task<T> pending, TimeSpan timeout, T late)
+    {
+        ArgumentNullException.ThrowIfNull(pending);
+        var unanswered = new TimeoutException("no answer in time");
+        try
+        {
+            return await Time.WithTimeout(pending, AtLeastOneMillisecond(timeout), () => unanswered)
+                .ConfigureAwait(false);
+        }
+        catch (TimeoutException cause) when (ReferenceEquals(cause, unanswered))
+        {
+            return late;
+        }
+    }
+
+    /// <summary>
+    /// A task's answer, or null when it fails or takes longer than <paramref name="timeout"/>: for a question the caller can do without. A
+    /// cancel is not a failure to answer, and surfaces. Upstream's <c>answerWithin</c>.
+    /// </summary>
+    public static async Task<T?> AnswerWithinAsync<T>(Task<T> pending, TimeSpan timeout)
+    {
+        ArgumentNullException.ThrowIfNull(pending);
+        try
+        {
+            return await Time.WithTimeout(pending, AtLeastOneMillisecond(timeout), static () =>
+                    new TimeoutException("no answer in time")
+                )
+                .ConfigureAwait(false);
+        }
+#pragma warning disable CA1031 // Upstream's catch takes any failure: a question the caller can do without.
+        catch (Exception cause) when (cause is not OperationCanceledException)
+#pragma warning restore CA1031
+        {
+            return default;
+        }
+    }
+
+    private static TimeSpan AtLeastOneMillisecond(TimeSpan timeout) =>
+        timeout < TimeSpan.FromMilliseconds(1) ? TimeSpan.FromMilliseconds(1) : timeout;
 }

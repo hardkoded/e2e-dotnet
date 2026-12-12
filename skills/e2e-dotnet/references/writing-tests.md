@@ -557,6 +557,9 @@ await Expect.That(Screen.GetByRole("status")).ToHaveTextAsync("Paid"); // still 
   one where the engine can (`CanOpenScreens`).
 - A screen adds `TitleAsync()`, `IsClosedAsync()`, `IsActiveAsync()`,
   `ActivateAsync()`, and `CloseAsync()` to everything `Screen` has.
+- On the BiDi engine, `screen.Members<BidiScreenMembers>()` adds `UrlAsync()`,
+  `GotoAsync()`, `EvaluateAsync()`, `Locator()` and `FrameLocator()`; the browser's
+  members are flat on `BidiContext` (see setup.md, BiDi targets).
 - On the web, `screen.Members<WebScreenMembers>()` adds `UrlAsync()`,
   `GotoAsync(url)`, `EvaluateAsync<T>(expression, arg)`, `Locator(selector,
   new BrowserLocatorOptions { Within = ... })`, and `FrameLocator(selector)`,

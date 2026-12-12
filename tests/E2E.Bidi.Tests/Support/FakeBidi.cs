@@ -53,6 +53,9 @@ internal sealed class FakeConnection(Func<FakeCommand, Task<FakeAnswer>> handler
             Encoding.UTF8.GetBytes($$"""{"type":"event","method":"{{method}}","params":{{paramsJson}}}""")
         );
 
+    /// <summary>Tells the driver the remote end went away, as a crashed browser's connection does. Upstream's tests call <c>connection.shutDown(reason)</c>.</summary>
+    public Task LoseAsync() => NotifyRemoteDisconnectedObserversAsync();
+
     /// <inheritdoc />
     protected override Task StartConnectionAsync(CancellationToken cancellationToken)
     {
