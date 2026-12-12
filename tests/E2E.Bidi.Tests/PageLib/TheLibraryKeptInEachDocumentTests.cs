@@ -30,7 +30,7 @@ public sealed class TheLibraryKeptInEachDocumentTests
     private static string[] Sent(BrowserWithDocuments browser) =>
         browser.Commands.Select(command => command.Args.Count == 0 ? "install" : command.Args[0]).ToArray();
 
-    private static Budget BudgetOf(int milliseconds) =>
+    private static global::E2E.Bidi.Budget BudgetOf(int milliseconds) =>
         new(
             new OperationContext(OperationOrigin.Test) { Timeout = TimeSpan.FromMilliseconds(milliseconds) },
             "locator.dragTo"
