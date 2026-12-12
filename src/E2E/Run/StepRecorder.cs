@@ -371,7 +371,12 @@ internal sealed class StepRecorder
     // timeline keeps the steps that ran.
     private Task<T>? Refused<T>()
     {
-        if (_signal?.Invoke() is not { IsCancellationRequested: true } cut)
+        // A call of a suite hook is not refused here: the hook's own budget signal is aborted when its timeout cut it, and the call reaches the
+        // engine with it aborted, as upstream's does. Only a poll read that ended is refused by upstream's refuseInAbortedRead.
+        if (
+            _signal?.Invoke() is not { IsCancellationRequested: true } cut
+            || (PollScopes.PollReadSignal() is not { IsCancellationRequested: true } && TestTimeout.CurrentSuiteHook() is not null)
+        )
         {
             // Upstream's refuseInAbortedRead ends with registerProviderKeys(process.env) when the step may start.
             Secrecy.RegisterProviderKeys();

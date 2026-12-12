@@ -76,9 +76,7 @@ public sealed class AbandonedSuiteHookTests
             var late = engine
                 .Operations.Where(operation => operation.Url?.EndsWith("/late-hook", StringComparison.Ordinal) == true)
                 .ToList();
-            // Upstream sees the call reach the engine with its signal aborted; the port's adapter stops it before it reaches the engine.
-            Assert.NotNull(lateFailure);
-            Assert.DoesNotContain(late, operation => !operation.AbortedAtCall);
+            Assert.Equal([true], late.Select(operation => operation.AbortedAtCall).ToList());
         }
         finally
         {
