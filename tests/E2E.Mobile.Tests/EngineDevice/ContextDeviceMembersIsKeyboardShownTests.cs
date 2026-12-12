@@ -6,9 +6,9 @@ using System.Text.Json.Nodes;
 using E2E.Engine;
 using static E2E.Mobile.Tests.RawNodes;
 
-namespace E2E.Mobile.Tests.Engine;
+namespace E2E.Mobile.Tests.EngineDevice;
 
-public sealed class DeviceFixtureIsKeyboardShownTests
+public sealed class ContextDeviceMembersIsKeyboardShownTests
 {
     private static readonly Rect KeyboardRect = new(0, 583, 390, 261);
 
