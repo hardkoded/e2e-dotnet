@@ -47,12 +47,22 @@
             TextChanged="OnNameChanged"
           />
           <Label x:Name="NameEcho" AutomationId="name-echo" Text="name: Ada Lovelace" />
+          <!-- A secure field: it takes a fill, and the engine denies reading its value back. -->
+          <Entry
+            AutomationId="passphrase-input"
+            SemanticProperties.Description="Passphrase field"
+            Placeholder="Passphrase"
+            IsPassword="True"
+            TextChanged="OnPassphraseChanged"
+          />
+          <Label x:Name="PassphraseLength" AutomationId="passphrase-length" Text="passphrase length: 0" />
           <!-- The key echo field: a field the keyboard tests type into, and the last key the soft keyboard sent that it reports. -->
           <Entry
             AutomationId="key-input"
             SemanticProperties.Description="Key echo field"
             Placeholder="Key echo"
             Keyboard="Plain"
+            TextChanged="OnKeyInputChanged"
             Completed="OnKeyInputCompleted"
           />
           <Label x:Name="KeyStatus" AutomationId="key-status" Text="key:" />
