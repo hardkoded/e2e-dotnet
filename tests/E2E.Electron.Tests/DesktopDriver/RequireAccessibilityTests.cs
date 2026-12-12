@@ -15,10 +15,10 @@ public sealed class RequireAccessibilityTests
         var refused = Assert.Throws<EngineException>(() =>
             global::E2E.Electron.DesktopDriverCalls.RequireAccessibility(
                 new FakeDesktopDriver { Accessibility = false },
-                "electron.menu"
+                "context.menu"
             )
         );
         Assert.Contains("Accessibility permission", refused.Message, StringComparison.Ordinal);
-        global::E2E.Electron.DesktopDriverCalls.RequireAccessibility(new FakeDesktopDriver(), "electron.menu");
+        global::E2E.Electron.DesktopDriverCalls.RequireAccessibility(new FakeDesktopDriver(), "context.menu");
     }
 }

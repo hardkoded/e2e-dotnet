@@ -681,11 +681,11 @@ internal sealed partial class ElectronSurface
 
     // --- the app's menu bar ---
 
-    /// <summary><c>electron.menu.items()</c>: the app's menu bar, read through macOS accessibility with the menus closed. Upstream's <c>menuItems</c>.</summary>
+    /// <summary><c>context.menu.items()</c>: the app's menu bar, read through macOS accessibility with the menus closed. Upstream's <c>menuItems</c>.</summary>
     public async Task<IReadOnlyList<ElectronMenuItem>> MenuItemsAsync(OperationContext operation)
     {
         FailOnDialog();
-        var driver = NativeDriver("electron.menu");
+        var driver = NativeDriver("context.menu");
         var pid = _app.Pid();
         return await Budgets
             .WithBudgetAsync(operation, "menu.items", async budget =>
@@ -699,7 +699,7 @@ internal sealed partial class ElectronSurface
     }
 
     /// <summary>
-    /// <c>electron.menu.click(path)</c>: waits for the item the path names to be there and enabled, then presses it as choosing it
+    /// <c>context.menu.click(path)</c>: waits for the item the path names to be there and enabled, then presses it as choosing it
     /// from the open menu does, with the menus closed and the app where it is (<see cref="Menu.PressMenuPathAsync"/>). Upstream's
     /// <c>clickMenu</c>.
     /// </summary>
@@ -707,7 +707,7 @@ internal sealed partial class ElectronSurface
     {
         ArgumentNullException.ThrowIfNull(path);
         FailOnDialog();
-        var driver = NativeDriver("electron.menu");
+        var driver = NativeDriver("context.menu");
         var pid = _app.Pid();
         await Budgets
             .WithBudgetAsync(operation, "menu.click", budget => Menu.PressMenuPathAsync(driver, budget, pid, path))
