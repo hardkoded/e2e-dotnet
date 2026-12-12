@@ -2456,7 +2456,7 @@ public sealed class TargetConfig
     /// The engine handle this target runs (upstream's <c>engine</c> of a target, <c>defineEngine(...)</c>); null for a JSON
     /// target, whose engine its platform chooses. <see cref="E2EConfig.WithTarget(string, EngineHandle)"/> sets it. The runner,
     /// <c>E2EFixture</c>, and <c>E2EHost.OpenAsync</c> run it as it is. Explore, mcp, and doctor drive it as it is (doctor runs its
-    /// <see cref="EngineHandle.Doctor"/>); <c>Launch.LaunchAsync</c> has no handle overload.
+    /// <see cref="EngineHandle.Doctor"/>); <c>Launch.LaunchAsync</c> takes it as its first argument too.
     /// .NET-only name: <c>Engine</c> is also the namespace of the engine types.
     /// </summary>
     public EngineHandle? EngineHandle { get; init; }

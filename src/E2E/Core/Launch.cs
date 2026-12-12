@@ -45,7 +45,7 @@ public sealed record LaunchApp
     public bool AllPermissions { get; init; }
 }
 
-/// <summary>What <see cref="Launch.LaunchAsync"/> is given. Upstream's <c>LaunchOptions</c> (<c>core/launch.ts</c>).</summary>
+/// <summary>What <see cref="Launch.LaunchAsync(E2E.Engine.IEngine, E2E.LaunchOptions, System.Threading.CancellationToken)"/> is given. Upstream's <c>LaunchOptions</c> (<c>core/launch.ts</c>).</summary>
 public sealed record LaunchOptions
 {
     /// <summary>The app: <see cref="LaunchApp.Url"/> on a browser; <see cref="LaunchApp.BundleId"/> or <see cref="LaunchApp.AppPath"/> on a device.</summary>
@@ -226,7 +226,8 @@ public sealed class Session<TFixtures> : Session
 public sealed class Host : IAsyncDisposable
 {
     private readonly StandaloneHost _host;
-    private readonly IEngine _engine;
+    private readonly IEngine? _engine;
+    private readonly EngineHandle? _handle;
     private readonly string _target;
     private readonly string _projectRoot;
     private readonly HostOutput _output;
@@ -255,7 +256,8 @@ public sealed class Host : IAsyncDisposable
 
     internal Host(
         StandaloneHost host,
-        IEngine engine,
+        IEngine? engine,
+        EngineHandle? handle,
         string target,
         string projectRoot,
         HostOutput output,
@@ -282,6 +284,7 @@ public sealed class Host : IAsyncDisposable
         _app = app;
         _host = host;
         _engine = engine;
+        _handle = handle;
         _target = target;
         _projectRoot = projectRoot;
         _output = output;
@@ -294,7 +297,7 @@ public sealed class Host : IAsyncDisposable
     /// <summary>The engine's platform label: <c>web</c>, <c>ios</c>, <c>android</c>, or an engine's own string.</summary>
     public string Platform => _identity.Platform;
 
-    /// <summary>The handle of a secret passed to <see cref="Launch.LaunchAsync"/>, for <c>FillAsync</c> or an agent's params. An unknown name throws <c>SECRET_UNAVAILABLE</c>.</summary>
+    /// <summary>The handle of a secret passed to <see cref="Launch.LaunchAsync(E2E.Engine.IEngine, E2E.LaunchOptions, System.Threading.CancellationToken)"/>, for <c>FillAsync</c> or an agent's params. An unknown name throws <c>SECRET_UNAVAILABLE</c>.</summary>
     public Secret Secret(string name)
     {
         if (name is null || !_secrets.TryGetValue(name, out var value))
@@ -484,6 +487,7 @@ public sealed class Host : IAsyncDisposable
         new()
         {
             Engine = _engine,
+            EngineHandle = _handle,
             TargetName = _target,
             ProjectRoot = _projectRoot,
             ResultsDirectory = _output.Dir,
@@ -602,7 +606,30 @@ public static class Launch
         IEngine engine,
         LaunchOptions? options = null,
         CancellationToken cancellationToken = default
-    ) => LaunchCoreAsync(engine, options, null, cancellationToken);
+    ) => LaunchCoreAsync(engine, null, options, null, cancellationToken);
+
+    /// <summary>
+    /// Launches an engine handle (<see cref="EngineManifest.DefineEngine"/>), as upstream's <c>launch</c> takes the handle <c>defineEngine</c>
+    /// returns: prepares it, initializes one worker, and returns the host that opens sessions on it. The handle's own hooks run, its
+    /// <see cref="EngineHandle.StartAttempt"/> and <see cref="EngineHandle.EndAttempt"/> own each attempt, and a failed start still ends its
+    /// attempt. Hosts may share one handle: each starts a worker of its own.
+    /// </summary>
+    public static Task<Host> LaunchAsync(
+        EngineHandle engine,
+        LaunchOptions? options = null,
+        CancellationToken cancellationToken = default
+    )
+    {
+        if (engine is null)
+        {
+            throw new TestException(
+                "INVALID_ARGUMENT",
+                "launch takes an engine as its first argument and got null: pass an engine handle such as EngineManifest.DefineEngine(...)"
+            );
+        }
+
+        return LaunchCoreAsync(null, engine, options, null, cancellationToken);
+    }
 
     /// <summary>
     /// Launches an engine that contributes fixtures (<see cref="IEngine{TFixtures}"/>), so each session of the host holds them as <see cref="Session{TFixtures}.Fixtures"/>.
@@ -617,6 +644,7 @@ public static class Launch
     {
         var host = await LaunchCoreAsync(
                 engine,
+                null,
                 options,
                 (attempt, identity, internals, onClosed, guest) =>
                     new Session<TFixtures>(attempt, identity, internals, onClosed, guest, engine.CreateFixtures),
@@ -627,13 +655,14 @@ public static class Launch
     }
 
     private static async Task<Host> LaunchCoreAsync(
-        IEngine engine,
+        IEngine? engine,
+        EngineHandle? handle,
         LaunchOptions? options,
         Func<StandaloneAttempt, StateIdentity, SessionInternals, Action, ISessionGuest, Session>? newSession,
         CancellationToken cancellationToken
     )
     {
-        if (engine is null)
+        if (engine is null && handle is null)
         {
             throw new TestException(
                 "INVALID_ARGUMENT",
@@ -682,22 +711,39 @@ public static class Launch
                                     }
                                 )
                                 : null;
-                            var target = engine.Platform;
+                            var target = engine?.Platform ?? handle!.Platform;
                             var app = options.App;
-                            TargetApps.CheckLaunchArgumentsFor(
-                                new AppConfig
-                                {
-                                    LaunchArguments = app?.LaunchArguments,
-                                    LaunchArgumentValues = app?.LaunchArgumentValues,
-                                },
-                                engine,
-                                "target \"" + target + "\" app"
-                            );
-                            TargetApps.CheckAllPermissions(
-                                app?.AllPermissions ?? false,
-                                engine,
-                                "target \"" + target + "\" app"
-                            );
+                            var launchArguments = new AppConfig
+                            {
+                                LaunchArguments = app?.LaunchArguments,
+                                LaunchArgumentValues = app?.LaunchArgumentValues,
+                            };
+                            if (engine is not null)
+                            {
+                                TargetApps.CheckLaunchArgumentsFor(
+                                    launchArguments,
+                                    engine,
+                                    "target \"" + target + "\" app"
+                                );
+                                TargetApps.CheckAllPermissions(
+                                    app?.AllPermissions ?? false,
+                                    engine,
+                                    "target \"" + target + "\" app"
+                                );
+                            }
+                            else
+                            {
+                                TargetApps.CheckLaunchArgumentsFor(
+                                    launchArguments,
+                                    handle!,
+                                    "target \"" + target + "\" app"
+                                );
+                                TargetApps.CheckAllPermissions(
+                                    app?.AllPermissions ?? false,
+                                    handle!,
+                                    "target \"" + target + "\" app"
+                                );
+                            }
                             var declaredApp = new AppConfig
                             {
                                 Url = app?.Url,
@@ -711,7 +757,9 @@ public static class Launch
                                 Permissions = app?.Permissions,
                                 AllPermissions = app?.AllPermissions ?? false,
                             };
-                            var appIdentity = TargetApps.Validate(target, engine, declaredApp);
+                            var appIdentity = engine is not null
+                                ? TargetApps.Validate(target, engine, declaredApp)
+                                : TargetApps.Validate(target, handle!, declaredApp);
                             var resolved = TargetApps.ResolveTargetApp(
                                 target,
                                 declaredApp,
@@ -719,9 +767,13 @@ public static class Launch
                                 appIdentity: appIdentity
                             );
                             var identity = new StateIdentity(
-                                engine.Name,
+                                engine?.Name ?? handle!.Name,
                                 target,
-                                Sessions.TargetIdentity(target, target, engine, resolved).AppIdentity,
+                                (
+                                    engine is not null
+                                        ? Sessions.TargetIdentity(target, target, engine, resolved)
+                                        : Sessions.TargetIdentity(target, target, handle!, resolved)
+                                ).AppIdentity,
                                 resolved.Identity
                             );
                             withdrawSecrets = Secrecy.ShareStaticSecrets(
@@ -735,6 +787,7 @@ public static class Launch
                                     new StandaloneHostOptions
                                     {
                                         Engine = engine,
+                                        EngineHandle = handle,
                                         TargetName = target,
                                         HostId = hostId,
                                         ProjectRoot = projectRoot,
@@ -751,6 +804,7 @@ public static class Launch
                             return new Host(
                                 worker,
                                 engine,
+                                handle,
                                 target,
                                 projectRoot,
                                 output,
