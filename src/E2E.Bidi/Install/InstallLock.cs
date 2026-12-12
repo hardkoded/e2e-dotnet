@@ -58,7 +58,7 @@ internal static partial class InstallLock
                     heartbeat.Dispose();
                     if (ReadLock(lockPath) == token)
                     {
-                        File.Delete(lockPath);
+                        Remove(lockPath);
                     }
                 };
             }
@@ -151,6 +151,19 @@ internal static partial class InstallLock
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
             return Environment.MachineName;
+        }
+    }
+
+    /// <summary>Removes a file, quietly when it is gone or a waiter has it open. Upstream's <c>rmSync(..., { force: true })</c>.</summary>
+    private static void Remove(string file)
+    {
+        try
+        {
+            File.Delete(file);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            // Gone already, or held open by a waiter reading it.
         }
     }
 
@@ -247,7 +260,7 @@ internal static partial class InstallLock
         {
             if (Abandoned(turn) && LockState(breaker) == turn.State)
             {
-                File.Delete(breaker);
+                Remove(breaker);
             }
 
             return false;
@@ -257,14 +270,14 @@ internal static partial class InstallLock
         {
             if (LockState(lockPath) == lockWatch.State)
             {
-                File.Delete(lockPath);
+                Remove(lockPath);
             }
 
             return true;
         }
         finally
         {
-            File.Delete(breaker);
+            Remove(breaker);
         }
     }
 

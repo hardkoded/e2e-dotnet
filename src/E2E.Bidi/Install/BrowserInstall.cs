@@ -136,7 +136,7 @@ internal static class BrowserInstall
 
         return new BrowserDescription(
             "warn",
-            $"{build.Product} {build.Version} is not installed; the first run downloads it ({build.Platform}, {Math.Round(build.Size / 1_000_000.0, MidpointRounding.AwayFromZero)} MB) into {Builds.InstallDir(root, build)}"
+            $"{build.Product} {build.Version} is not installed; the first run downloads it ({build.Platform}, {((long)Math.Round(build.Size / 1_000_000.0, MidpointRounding.AwayFromZero)).ToString(System.Globalization.CultureInfo.InvariantCulture)} MB) into {Builds.InstallDir(root, build)}"
         );
     }
 

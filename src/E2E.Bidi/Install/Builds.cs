@@ -353,10 +353,16 @@ internal static class Builds
         }
         finally
         {
-            File.Delete(archive);
-            if (Directory.Exists(staging))
+            try
             {
-                Directory.Delete(staging, true);
+                File.Delete(archive);
+            }
+            finally
+            {
+                if (Directory.Exists(staging))
+                {
+                    Directory.Delete(staging, true);
+                }
             }
         }
     }
@@ -740,9 +746,9 @@ internal static class Builds
             await Task.Delay(s_killGrace, exited).ConfigureAwait(false);
             child.Kill(true);
         }
-        catch (Exception error) when (error is OperationCanceledException or InvalidOperationException)
+        catch (Exception error) when (error is not OutOfMemoryException)
         {
-            // Exited already.
+            // Exited already, or no signal to send: the tool is killed when its grace ends.
         }
     }
 
