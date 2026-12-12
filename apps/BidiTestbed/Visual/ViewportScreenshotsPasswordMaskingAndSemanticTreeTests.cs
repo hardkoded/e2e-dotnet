@@ -121,13 +121,12 @@ public sealed class ViewportScreenshotsPasswordMaskingAndSemanticTreeTests : Tes
     }
 
     [Fact]
-    public async Task Partial_Redacts_password_values_in_screen_tree_and_stays_responsive_after_console_and_500_fetch_triggers()
+    public async Task Redacts_password_values_in_screen_tree_and_stays_responsive_after_console_and_500_fetch_triggers()
     {
         var tree = await Screen.TreeAsync();
         Assert.Contains("Viewport, Screenshots & Masking", tree, StringComparison.Ordinal);
-        // The port's tree lists a secure field as `secure purpose=password` and no value, where upstream's reads `value=<secure>`.
-        Assert.Contains("textbox \"Top secret\" secure", tree, StringComparison.Ordinal);
-        Assert.Contains("textbox \"Frame secret\" secure", tree, StringComparison.Ordinal);
+        Assert.Contains("textbox \"Top secret\" value=<secure>", tree, StringComparison.Ordinal);
+        Assert.Contains("textbox \"Frame secret\" value=<secure>", tree, StringComparison.Ordinal);
         Assert.DoesNotContain("never-show-this", tree, StringComparison.Ordinal);
         Assert.DoesNotContain("iframe-secret", tree, StringComparison.Ordinal);
 

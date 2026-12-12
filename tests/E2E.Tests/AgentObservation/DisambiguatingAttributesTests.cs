@@ -196,7 +196,7 @@ public sealed class DisambiguatingAttributesTests
         // The port shows a value as it is, newline included; upstream escapes it.
         Assert.Equal(" #n3 textbox value=\"two", lines[2]);
         Assert.Equal("lines\" selection=\"two\\nli\" [focused]", lines[3]);
-        Assert.Equal(" #n4 textbox \"Password\" secure [focused]", lines[4]);
+        Assert.Equal(" #n4 textbox \"Password\" value=<secure> [secure] [focused]", lines[4]);
         Assert.Equal(" #n5 textbox value=\"caret only\"", lines[5]);
         Assert.Equal(" #n6 textbox value=\"alpha beta\" selection=\" \" [focused]", lines[6]);
     }

@@ -312,7 +312,7 @@ public sealed class PrepareObservationTests
             ]
         );
         var text = SnapshotText.Render((new Observation { Route = "/", Roots = [tree] }).ToSession(), Redactor.None);
-        Assert.Contains(" secure", text, StringComparison.Ordinal);
+        Assert.Contains("value=<secure>", text, StringComparison.Ordinal);
         Assert.Contains("purpose=password", text, StringComparison.Ordinal);
         Assert.DoesNotContain("should-not-appear", text, StringComparison.Ordinal);
     }
