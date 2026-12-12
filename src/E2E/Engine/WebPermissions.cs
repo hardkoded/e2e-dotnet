@@ -14,7 +14,7 @@ namespace E2E.Engine;
 /// </summary>
 internal static class WebPermissions
 {
-    // The permission names Playwright grants on each browser (upstream BROWSER_PERMISSIONS, playwright-core 1.64).
+    // The permission names Playwright grants on each browser (upstream BROWSER_PERMISSIONS, playwright-core 1.65).
     private static readonly string[] Chromium =
     [
         "accelerometer",
