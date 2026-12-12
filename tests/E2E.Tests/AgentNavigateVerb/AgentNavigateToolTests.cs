@@ -107,7 +107,12 @@ public sealed class AgentNavigateToolTests
     [Fact]
     public async Task Hands_a_device_engine_the_URL_as_written_trimmed_and_records_it_as_given()
     {
-        var relative = await RunNavigateAsync(pinned: true, bundleId: "com.example.app", linkBase: "myapp://", navigateUrl: " /orders/42 ");
+        var relative = await RunNavigateAsync(
+            pinned: true,
+            bundleId: "com.example.app",
+            linkBase: "myapp://",
+            navigateUrl: " /orders/42 "
+        );
         Assert.Equal(["/orders/42"], relative.Opened);
         Assert.Equal(StepEventKind.Engine, relative.Action?.Kind);
         Assert.Equal("navigate to \"/orders/42\"", relative.Action?.Detail);
