@@ -1,0 +1,20 @@
+{
+  "documents": [
+    [
+      {"role":"heading","name":"Outside","text":"Outside","domText":"Outside","labels":[],"value":null,"selection":null,"testId":null,"placeholder":null,"inputPurpose":null,"level":1,"disabled":false,"checked":false,"checkedReported":false,"mixed":false,"empty":false,"expandedAbsent":true,"expanded":false,"selected":false,"pressed":false,"focused":false,"hidden":false,"secure":false,"readonly":null,"frame":false,"attributes":{},"wholeHref":null,"rect":"box","origin":null,"ownText":null,"parent":-1},
+      {"role":"iframe","name":"Offers","text":"","domText":"","labels":[],"value":null,"selection":null,"testId":null,"placeholder":null,"inputPurpose":null,"level":null,"disabled":false,"checked":false,"checkedReported":false,"mixed":false,"empty":true,"expandedAbsent":true,"expanded":false,"selected":false,"pressed":false,"focused":false,"hidden":false,"secure":false,"readonly":null,"frame":true,"attributes":{"title":"Offers","style":"width:300px;height:120px;border:3px solid;padding:5px","srcdoc":"<h2>Inside</h2><button>Accept</button><a href='/terms'>Terms</a>"},"wholeHref":null,"rect":"box","origin":"box","ownText":null,"parent":-1}
+    ],
+    [
+      {"role":"heading","name":"Inside","text":"Inside","domText":"Inside","labels":[],"value":null,"selection":null,"testId":null,"placeholder":null,"inputPurpose":null,"level":2,"disabled":false,"checked":false,"checkedReported":false,"mixed":false,"empty":false,"expandedAbsent":true,"expanded":false,"selected":false,"pressed":false,"focused":false,"hidden":false,"secure":false,"readonly":null,"frame":false,"attributes":{},"wholeHref":null,"rect":"box","origin":null,"ownText":null,"parent":-1},
+      {"role":"button","name":"Accept","text":"Accept","domText":"Accept","labels":[],"value":null,"selection":null,"testId":null,"placeholder":null,"inputPurpose":null,"level":null,"disabled":false,"checked":false,"checkedReported":false,"mixed":false,"empty":false,"expandedAbsent":true,"expanded":false,"selected":false,"pressed":false,"focused":false,"hidden":false,"secure":false,"readonly":null,"frame":false,"attributes":{},"wholeHref":null,"rect":"box","origin":"box","ownText":null,"parent":-1},
+      {"role":"link","name":"Terms","text":"Terms","domText":"Terms","labels":[],"value":null,"selection":null,"testId":null,"placeholder":null,"inputPurpose":null,"level":null,"disabled":false,"checked":false,"checkedReported":false,"mixed":false,"empty":false,"expandedAbsent":true,"expanded":false,"selected":false,"pressed":false,"focused":false,"hidden":false,"secure":false,"readonly":null,"frame":false,"attributes":{"href":"http://fixtures/terms"},"wholeHref":"/terms","rect":"box","origin":null,"ownText":null,"parent":-1}
+    ]
+  ],
+  "tree": [
+    {"depth":0,"role":"heading","name":"Outside","states":{"pressed":false},"text":"Outside","level":1,"attributes":{},"rect":"box"},
+    {"depth":0,"role":"iframe","name":"Offers","states":{"pressed":false},"text":"","attributes":{"title":"Offers","style":"width:300px;height:120px;border:3px solid;padding:5px","srcdoc":"<h2>Inside</h2><button>Accept</button><a href='/terms'>Terms</a>"},"rect":"box","origin":"box"},
+    {"depth":1,"role":"heading","name":"Inside","states":{"pressed":false},"text":"Inside","level":2,"attributes":{},"rect":"box","framePath":["body:nth-child(2) > iframe:nth-child(2)"]},
+    {"depth":1,"role":"button","name":"Accept","states":{"pressed":false},"text":"Accept","attributes":{},"rect":"box","origin":"box","framePath":["body:nth-child(2) > iframe:nth-child(2)"]},
+    {"depth":1,"role":"link","name":"Terms","states":{"pressed":false},"text":"Terms","attributes":{"href":"http://fixtures/terms"},"rect":"box","framePath":["body:nth-child(2) > iframe:nth-child(2)"]}
+  ]
+}

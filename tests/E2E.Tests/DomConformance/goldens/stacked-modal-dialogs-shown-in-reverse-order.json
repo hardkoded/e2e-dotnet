@@ -1,0 +1,12 @@
+{
+  "documents": [
+    [
+      {"role":"dialog","name":"First in the document","text":"First dialog button","domText":"First dialog button","labels":["First in the document"],"value":null,"selection":null,"testId":null,"placeholder":null,"inputPurpose":null,"level":null,"disabled":false,"checked":false,"checkedReported":false,"mixed":false,"empty":false,"expandedAbsent":true,"expanded":false,"selected":false,"pressed":false,"focused":false,"hidden":false,"secure":false,"readonly":null,"frame":false,"attributes":{"id":"first","aria-label":"First in the document","open":""},"wholeHref":null,"rect":"box","origin":"box","ownText":"","parent":-1},
+      {"role":"button","name":"First dialog button","text":"First dialog button","domText":"First dialog button","labels":[],"value":null,"selection":null,"testId":null,"placeholder":null,"inputPurpose":null,"level":null,"disabled":false,"checked":false,"checkedReported":false,"mixed":false,"empty":false,"expandedAbsent":true,"expanded":false,"selected":false,"pressed":false,"focused":false,"hidden":false,"secure":false,"readonly":null,"frame":false,"attributes":{},"wholeHref":null,"rect":"box","origin":"box","ownText":null,"parent":0}
+    ]
+  ],
+  "tree": [
+    {"depth":0,"role":"dialog","name":"First in the document","states":{"pressed":false},"text":"","attributes":{"id":"first","aria-label":"First in the document","open":""},"rect":"box","origin":"box"},
+    {"depth":1,"role":"button","name":"First dialog button","states":{"pressed":false},"text":"First dialog button","attributes":{},"rect":"box","origin":"box"}
+  ]
+}
