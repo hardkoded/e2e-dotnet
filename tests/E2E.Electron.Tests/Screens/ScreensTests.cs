@@ -420,4 +420,22 @@ public sealed class ScreensTests : IAsyncDisposable
         );
         Assert.Equal([true, false], (await app.ScreensAsync(2)).Select(screen => screen.Active));
     }
+
+    /// <summary>
+    /// Partial: upstream's <c>it</c> also records a video and reads it back as a blob, then disposes the handle and expects the video file gone. The
+    /// port has no revocable handle (#3372); recording is read in <c>VideoTests</c>. Only the screenshot half is here.
+    /// </summary>
+    [Fact]
+    public async Task Partial_Hands_over_a_screenshot_and_a_video_as_blobs_and_removes_the_video_file_with_the_handle()
+    {
+        var app = await LaunchAppAsync();
+        await app.ScreensAsync(3);
+        var shot = await app.Surface.ScreenshotAsync(Call());
+        Assert.Equal("image/png", shot.Type);
+        // Match the window's content width (Windows subtracts frame chrome from BrowserWindow width).
+        var contentWidth = WindowReading.Json<int>(
+            await app.Members(OperationContext.FirstScreen).EvaluateAsync("() => window.innerWidth")
+        );
+        Assert.Equal(contentWidth, E2E.Internal.ImageOps.DecodePng(await shot.ToArrayAsync()).Width);
+    }
 }
