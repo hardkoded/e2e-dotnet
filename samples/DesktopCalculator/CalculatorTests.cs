@@ -2,6 +2,8 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+#pragma warning disable CS0618 // The window members stay on the deprecated alias only (tester-army/e2e#2830).
+
 namespace DesktopCalculator;
 
 public sealed class CalculatorTests : CalculatorTest
@@ -34,10 +36,10 @@ public sealed class CalculatorTests : CalculatorTest
     [Test]
     public async Task Presses_keys_into_the_apps_window()
     {
-        await Desktop.Keyboard.PressAsync("2");
-        await Desktop.Keyboard.PressAsync("Shift+=");
-        await Desktop.Keyboard.PressAsync("3");
-        await Desktop.Keyboard.PressAsync("Enter");
+        await DesktopContext.Keyboard.PressAsync("2");
+        await DesktopContext.Keyboard.PressAsync("Shift+=");
+        await DesktopContext.Keyboard.PressAsync("3");
+        await DesktopContext.Keyboard.PressAsync("Enter");
 
         Assert.That(await Desktop.WindowsAsync(), Is.Not.Empty);
     }
@@ -54,8 +56,10 @@ public sealed class CalculatorTests : CalculatorTest
     [Test]
     public async Task Quits_the_app_when_asked()
     {
-        await Desktop.CloseAppAsync();
+        await DesktopContext.CloseAppAsync();
 
         Assert.That(await Desktop.WindowsAsync(), Is.Empty);
     }
 }
+
+#pragma warning restore CS0618

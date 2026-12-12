@@ -7,7 +7,7 @@ description: Writes, runs, and debugs end-to-end tests for web apps with the .NE
 
 An `E2ETest` opens the app in Chromium. `Agent.ActAsync` drives one goal with
 a model; `Agent.AssertAsync`, `Agent.WaitForAsync`, and `Agent.ExtractAsync`
-judge the screen. `Screen`, `App`, `Browser`, and `Expect` make exact
+judge the screen. `Screen`, `App`, `WebContext`, and `Expect` make exact
 interactions and checks without a model. A verified agent step is recorded
 
 ## Start here: pick the reference for the job
@@ -103,8 +103,8 @@ Cypress, Detox, Maestro, or TesterArmy suite to e2e one slice at a time.
   A popup or a second window is a screen from `Context.Context`
   (`WaitForScreenAsync`, `ScreensAsync`, `NewScreenAsync`); each tab keeps its
   own node references, and a call on a popup runs in the background. The
-  agent, `Browser`, and `Expect.That(Browser)` act on the active tab, and
-  `Browser.WaitForResponseAsync`, `WaitForRequestAsync`, and
+  agent, `WebContext`, and `Expect.That(WebContext)` act on the active tab, and
+  `WebContext.WaitForResponseAsync`, `WaitForRequestAsync`, and
   `WaitForDownloadAsync` hear every tab (topic `writing-tests`, "Popups and
   windows").
 - **A second user:** `await Context.Context!.CreateAsync(new ContextOptions { Name = "reviewer", Session = "reviewer" })`
@@ -118,10 +118,14 @@ Cypress, Detox, Maestro, or TesterArmy suite to e2e one slice at a time.
 - **Web context:** on a web target `Context.Context` is a `WebContext` (cast it: `var context = (WebContext)session.Context.Context!`), with
   what the browser does flat on it (`GotoAsync`, `CookiesAsync`,
   `WaitForDownloadAsync`, `Expect.That(context)`), `Platform` (`"web"`), and
-  `Metadata` (`WebMetadata`: browser and version). `Browser` is the same
-  object's older name. Steps are recorded as `context.goto`, `context.cookies`,
-  and so on; `browser.newTab` and `browser.waitForPopup` keep their names.
-- **Downloads:** `Browser.WaitForDownloadAsync` and `WaitForDownloadsAsync`
+  `Metadata` (`WebMetadata`: browser and version). `E2ETest` has it as `WebContext`
+  (`ElectronTest`, `DesktopTest` and `MobileAppTest` have `ElectronContext`,
+  `DesktopContext` and `MobileContext`). `Browser`, `Device`, `Electron` and
+  `Desktop` are `[Obsolete]` aliases, typed on their engine's targets and `null`
+  elsewhere; `Tabs`, `NewTabAsync`, `WaitForPopupAsync` and the window members
+  stay on the alias only. Steps are recorded as `context.goto`,
+  `context.cookies`, and so on, also for a call through an alias.
+- **Downloads:** `WebContext.WaitForDownloadAsync` and `WaitForDownloadsAsync`
   return the saved file itself: `Path` is its absolute path (the same as
   `AbsolutePath`), with the bytes the app served, and it is deleted when the
   test's context closes. The report keeps a redacted copy as a `download`

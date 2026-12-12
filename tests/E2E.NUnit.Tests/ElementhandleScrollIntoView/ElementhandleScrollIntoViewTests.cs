@@ -23,12 +23,14 @@ public sealed class ElementhandleScrollIntoViewTests : PlaywrightTest
         var done = false;
         var promise = Task.Run(async () =>
         {
-            await Browser.Locator("div").ScrollIntoViewAsync();
+            await WebContext.Locator("div").ScrollIntoViewAsync();
             done = true;
         });
         await Task.Delay(1000);
         Assert.That(done, Is.False);
-        await Browser.EvaluateAsync<object>($"() => {{ const div = document.querySelector('div'); ({after})(div); }}");
+        await WebContext.EvaluateAsync<object>(
+            $"() => {{ const div = document.querySelector('div'); ({after})(div); }}"
+        );
         await promise;
         Assert.That(done, Is.True);
     }
@@ -36,30 +38,30 @@ public sealed class ElementhandleScrollIntoViewTests : PlaywrightTest
     [Test]
     public async Task Should_work_smoke()
     {
-        await Browser.GotoAsync("/offscreenbuttons.html");
+        await WebContext.GotoAsync("/offscreenbuttons.html");
         const string overflow = "(id) => document.getElementById(id).getBoundingClientRect().right - window.innerWidth";
         for (var i = 0; i < 11; ++i)
         {
-            var before = await Browser.EvaluateAsync<double>(overflow, $"btn{i}");
+            var before = await WebContext.EvaluateAsync<double>(overflow, $"btn{i}");
             Assert.That(before, Is.EqualTo(10 * i));
-            await Browser.Locator($"#btn{i}").ScrollIntoViewAsync();
-            var after = await Browser.EvaluateAsync<double>(overflow, $"btn{i}");
+            await WebContext.Locator($"#btn{i}").ScrollIntoViewAsync();
+            var after = await WebContext.EvaluateAsync<double>(overflow, $"btn{i}");
             Assert.That(after <= 0, Is.True);
-            await Browser.EvaluateAsync<object>("() => window.scrollTo(0, 0)");
+            await WebContext.EvaluateAsync<object>("() => window.scrollTo(0, 0)");
         }
     }
 
     [Test]
     public async Task Should_wait_for_display_none_to_become_visible()
     {
-        await Browser.GotoAsync(Content("<div style=\"display:none\">Hello</div>"));
+        await WebContext.GotoAsync(Content("<div style=\"display:none\">Hello</div>"));
         await TestWaitingAsync("div => div.style.display = 'block'");
     }
 
     [Test]
     public async Task Should_scroll_display_contents_into_view()
     {
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync(
             Content(
                 """
                 <style>
@@ -77,36 +79,36 @@ public sealed class ElementhandleScrollIntoViewTests : PlaywrightTest
                 """
             )
         );
-        await Browser.Locator("#target").ScrollIntoViewAsync();
-        var scrollTop = await Browser.EvaluateAsync<double>("() => document.querySelector('#container').scrollTop");
+        await WebContext.Locator("#target").ScrollIntoViewAsync();
+        var scrollTop = await WebContext.EvaluateAsync<double>("() => document.querySelector('#container').scrollTop");
         Assert.That(Math.Abs(scrollTop - 350), Is.LessThan(1));
     }
 
     [Test]
     public async Task Should_work_for_visibility_hidden_element()
     {
-        await Browser.GotoAsync(Content("<div style=\"visibility:hidden\">Hello</div>"));
-        await Browser.Locator("div").ScrollIntoViewAsync();
+        await WebContext.GotoAsync(Content("<div style=\"visibility:hidden\">Hello</div>"));
+        await WebContext.Locator("div").ScrollIntoViewAsync();
     }
 
     [Test]
     public async Task Should_work_for_zero_sized_element()
     {
-        await Browser.GotoAsync(Content("<div style=\"height:0\">Hello</div>"));
-        await Browser.Locator("div").ScrollIntoViewAsync();
+        await WebContext.GotoAsync(Content("<div style=\"height:0\">Hello</div>"));
+        await WebContext.Locator("div").ScrollIntoViewAsync();
     }
 
     [Test]
     public async Task Should_wait_for_nested_display_none_to_become_visible()
     {
-        await Browser.GotoAsync(Content("<span style=\"display:none\"><div>Hello</div></span>"));
+        await WebContext.GotoAsync(Content("<span style=\"display:none\"><div>Hello</div></span>"));
         await TestWaitingAsync("div => div.parentElement.style.display = 'block'");
     }
 
     [Test]
     public async Task Should_wait_for_element_to_stop_moving()
     {
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync(
             Content(
                 """
                 <style>
@@ -128,9 +130,9 @@ public sealed class ElementhandleScrollIntoViewTests : PlaywrightTest
     [Test]
     public async Task Should_timeout_waiting_for_visible()
     {
-        await Browser.GotoAsync(Content("<div style=\"display:none\">Hello</div>"));
+        await WebContext.GotoAsync(Content("<div style=\"display:none\">Hello</div>"));
         var error = await Assert.CatchAsync(() =>
-            Browser.Locator("div").ScrollIntoViewAsync(new ActionOptions { Timeout = TimeSpan.FromSeconds(3) })
+            WebContext.Locator("div").ScrollIntoViewAsync(new ActionOptions { Timeout = TimeSpan.FromSeconds(3) })
         );
         Assert.That(error, Is.InstanceOf<Exception>());
     }

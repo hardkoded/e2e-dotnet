@@ -100,39 +100,41 @@ public sealed class BrowserClearCookiesTests
             await WebEngineTests.RunAsync(session, async () =>
             {
                 await session.App.OpenAsync("/");
-                await session.Browser.SetCookiesAsync([
-                    new BrowserCookie
-                    {
-                        Name = "session",
-                        Value = "root",
-                        Domain = "127.0.0.1",
-                        Path = "/",
-                        HttpOnly = true,
-                    },
-                    new BrowserCookie
-                    {
-                        Name = "session",
-                        Value = "admin",
-                        Domain = "127.0.0.1",
-                        Path = "/admin",
-                        HttpOnly = true,
-                    },
-                    new BrowserCookie
-                    {
-                        Name = "session-id",
-                        Value = "x",
-                        Domain = "127.0.0.1",
-                        Path = "/",
-                    },
-                    new BrowserCookie
-                    {
-                        Name = "language",
-                        Value = "en",
-                        Domain = "127.0.0.1",
-                        Path = "/",
-                    },
-                ]);
-                await body(session.Browser);
+                await session
+                    .Web()
+                    .SetCookiesAsync([
+                        new BrowserCookie
+                        {
+                            Name = "session",
+                            Value = "root",
+                            Domain = "127.0.0.1",
+                            Path = "/",
+                            HttpOnly = true,
+                        },
+                        new BrowserCookie
+                        {
+                            Name = "session",
+                            Value = "admin",
+                            Domain = "127.0.0.1",
+                            Path = "/admin",
+                            HttpOnly = true,
+                        },
+                        new BrowserCookie
+                        {
+                            Name = "session-id",
+                            Value = "x",
+                            Domain = "127.0.0.1",
+                            Path = "/",
+                        },
+                        new BrowserCookie
+                        {
+                            Name = "language",
+                            Value = "en",
+                            Domain = "127.0.0.1",
+                            Path = "/",
+                        },
+                    ]);
+                await body(session.BrowserCore);
             });
         }
         finally

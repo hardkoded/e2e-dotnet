@@ -20,8 +20,8 @@ public sealed class PageRequestFallbackTests : PlaywrightTest
     [Test]
     public async Task Should_work()
     {
-        await Browser.RouteAsync("**/*", route => route.FallbackAsync());
-        await Browser.GotoAsync(EmptyPage);
+        await WebContext.RouteAsync("**/*", route => route.FallbackAsync());
+        await WebContext.GotoAsync(EmptyPage);
     }
 
     [Test]
@@ -30,14 +30,14 @@ public sealed class PageRequestFallbackTests : PlaywrightTest
         var intercepted = new List<int>();
         foreach (var index in new[] { 1, 2, 3 })
         {
-            await Browser.RouteAsync("**/empty.html", async route =>
+            await WebContext.RouteAsync("**/empty.html", async route =>
             {
                 intercepted.Add(index);
                 await route.FallbackAsync();
             });
         }
 
-        await Browser.GotoAsync(EmptyPage);
+        await WebContext.GotoAsync(EmptyPage);
         Assert.That(intercepted, Is.EqualTo(new[] { 3, 2, 1 }));
     }
 
@@ -47,7 +47,7 @@ public sealed class PageRequestFallbackTests : PlaywrightTest
         var intercepted = new List<int>();
         foreach (var index in new[] { 1, 2, 3 })
         {
-            await Browser.RouteAsync("**/empty.html", async route =>
+            await WebContext.RouteAsync("**/empty.html", async route =>
             {
                 intercepted.Add(index);
                 await Task.Delay(100);
@@ -55,7 +55,7 @@ public sealed class PageRequestFallbackTests : PlaywrightTest
             });
         }
 
-        await Browser.GotoAsync(EmptyPage);
+        await WebContext.GotoAsync(EmptyPage);
         Assert.That(intercepted, Is.EqualTo(new[] { 3, 2, 1 }));
     }
 
@@ -63,16 +63,19 @@ public sealed class PageRequestFallbackTests : PlaywrightTest
     public async Task Should_not_chain_fulfill()
     {
         var failed = false;
-        await Browser.RouteAsync("**/empty.html", async route =>
+        await WebContext.RouteAsync("**/empty.html", async route =>
         {
             failed = true;
             await route.ContinueAsync();
         });
-        await Browser.RouteAsync("**/empty.html", route =>
+        await WebContext.RouteAsync("**/empty.html", route =>
             route.FulfillAsync(new RouteFulfillResponse { Status = 200, Body = "fulfilled" })
         );
-        await Browser.RouteAsync("**/empty.html", route => route.FallbackAsync());
-        var response = await AllAsync(Browser.WaitForResponseAsync("**/empty.html"), Browser.GotoAsync(EmptyPage));
+        await WebContext.RouteAsync("**/empty.html", route => route.FallbackAsync());
+        var response = await AllAsync(
+            WebContext.WaitForResponseAsync("**/empty.html"),
+            WebContext.GotoAsync(EmptyPage)
+        );
         Assert.That(await response.TextAsync(), Is.EqualTo("fulfilled"));
         Assert.That(failed, Is.False);
     }
@@ -81,14 +84,14 @@ public sealed class PageRequestFallbackTests : PlaywrightTest
     public async Task Should_not_chain_abort()
     {
         var failed = false;
-        await Browser.RouteAsync("**/empty.html", async route =>
+        await WebContext.RouteAsync("**/empty.html", async route =>
         {
             failed = true;
             await route.ContinueAsync();
         });
-        await Browser.RouteAsync("**/empty.html", route => route.AbortAsync());
-        await Browser.RouteAsync("**/empty.html", route => route.FallbackAsync());
-        var e = await Assert.CatchAsync(() => Browser.GotoAsync(EmptyPage));
+        await WebContext.RouteAsync("**/empty.html", route => route.AbortAsync());
+        await WebContext.RouteAsync("**/empty.html", route => route.FallbackAsync());
+        var e = await Assert.CatchAsync(() => WebContext.GotoAsync(EmptyPage));
         Assert.That(e, Is.Not.Null);
         Assert.That(failed, Is.False);
     }
@@ -96,8 +99,8 @@ public sealed class PageRequestFallbackTests : PlaywrightTest
     [Test]
     public async Task Should_fall_back_after_exception()
     {
-        await Browser.RouteAsync("**/empty.html", route => route.ContinueAsync());
-        await Browser.RouteAsync("**/empty.html", async route =>
+        await WebContext.RouteAsync("**/empty.html", route => route.ContinueAsync());
+        await WebContext.RouteAsync("**/empty.html", async route =>
         {
             try
             {
@@ -109,6 +112,6 @@ public sealed class PageRequestFallbackTests : PlaywrightTest
                 await route.FallbackAsync();
             }
         });
-        await Browser.GotoAsync(EmptyPage);
+        await WebContext.GotoAsync(EmptyPage);
     }
 }

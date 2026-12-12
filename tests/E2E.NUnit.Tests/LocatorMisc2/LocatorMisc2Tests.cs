@@ -20,10 +20,10 @@ public sealed class LocatorMisc2Tests : PlaywrightTest
     [Test]
     public async Task Should_press_smoke()
     {
-        await Browser.GotoAsync(Content("<input type='text' />"));
-        await Browser.Locator("input").PressAsync("h");
+        await WebContext.GotoAsync(Content("<input type='text' />"));
+        await WebContext.Locator("input").PressAsync("h");
         Assert.That(
-            await Browser.EvaluateAsync<string>("() => document.querySelector('input').value"),
+            await WebContext.EvaluateAsync<string>("() => document.querySelector('input').value"),
             Is.EqualTo("h")
         );
     }
@@ -31,23 +31,23 @@ public sealed class LocatorMisc2Tests : PlaywrightTest
     [Test]
     public async Task Should_scroll_into_view()
     {
-        await Browser.GotoAsync("/offscreenbuttons.html");
+        await WebContext.GotoAsync("/offscreenbuttons.html");
         const string Overflow = "(id) => document.getElementById(id).getBoundingClientRect().right - window.innerWidth";
         for (var i = 0; i < 11; ++i)
         {
-            var before = await Browser.EvaluateAsync<double>(Overflow, $"btn{i}");
+            var before = await WebContext.EvaluateAsync<double>(Overflow, $"btn{i}");
             Assert.That(before, Is.EqualTo(10 * i));
-            await Browser.Locator($"#btn{i}").ScrollIntoViewAsync();
-            var after = await Browser.EvaluateAsync<double>(Overflow, $"btn{i}");
+            await WebContext.Locator($"#btn{i}").ScrollIntoViewAsync();
+            var after = await WebContext.EvaluateAsync<double>(Overflow, $"btn{i}");
             Assert.That(after <= 0, Is.True);
-            await Browser.EvaluateAsync<object>("() => window.scrollTo(0, 0)");
+            await WebContext.EvaluateAsync<object>("() => window.scrollTo(0, 0)");
         }
     }
 
     [Test]
     public async Task Should_scroll_zero_sized_element_into_view()
     {
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync(
             Content(
                 """
                 <style>
@@ -74,13 +74,13 @@ public sealed class LocatorMisc2Tests : PlaywrightTest
             )
         );
         Assert.That(
-            await Browser.Locator("#lazyload").BoundingBoxAsync(),
+            await WebContext.Locator("#lazyload").BoundingBoxAsync(),
             Is.EqualTo(new BoundingBox(0, 2020, 1280, 0))
         );
-        await Browser.Locator("#lazyload").ScrollIntoViewAsync();
-        await Expect.That(Browser.Locator("#lazyload")).ToHaveTextAsync("LAZY LOADED CONTENT");
+        await WebContext.Locator("#lazyload").ScrollIntoViewAsync();
+        await Expect.That(WebContext.Locator("#lazyload")).ToHaveTextAsync("LAZY LOADED CONTENT");
         Assert.That(
-            await Browser.Locator("#lazyload").BoundingBoxAsync(),
+            await WebContext.Locator("#lazyload").BoundingBoxAsync(),
             Is.EqualTo(new BoundingBox(0, 720, 1280, 20))
         );
     }
@@ -88,10 +88,10 @@ public sealed class LocatorMisc2Tests : PlaywrightTest
     [Test]
     public async Task Should_pressSequentially()
     {
-        await Browser.GotoAsync(Content("<input type='text' />"));
-        await Browser.Locator("input").PressSequentiallyAsync("hello");
+        await WebContext.GotoAsync(Content("<input type='text' />"));
+        await WebContext.Locator("input").PressSequentiallyAsync("hello");
         Assert.That(
-            await Browser.EvaluateAsync<string>("() => document.querySelector('input').value"),
+            await WebContext.EvaluateAsync<string>("() => document.querySelector('input').value"),
             Is.EqualTo("hello")
         );
     }
@@ -99,9 +99,9 @@ public sealed class LocatorMisc2Tests : PlaywrightTest
     [Test]
     public async Task Should_return_bounding_box()
     {
-        await Browser.SetViewportAsync(500, 500);
-        await Browser.GotoAsync("/grid.html");
-        var element = Browser.Locator(".box:nth-of-type(13)");
+        await WebContext.SetViewportAsync(500, 500);
+        await WebContext.GotoAsync("/grid.html");
+        var element = WebContext.Locator(".box:nth-of-type(13)");
         var box = await element.BoundingBoxAsync();
         Assert.That(box, Is.EqualTo(new BoundingBox(100, 50, 50, 50)));
     }
@@ -109,10 +109,10 @@ public sealed class LocatorMisc2Tests : PlaywrightTest
     [Test]
     public async Task Should_waitFor()
     {
-        await Browser.GotoAsync(Content("<div></div>"));
-        var locator = Browser.Locator("span");
+        await WebContext.GotoAsync(Content("<div></div>"));
+        var locator = WebContext.Locator("span");
         var promise = locator.WaitForAsync();
-        await Browser.EvaluateAsync<object>(
+        await WebContext.EvaluateAsync<object>(
             "() => { document.querySelector('div').innerHTML = '<span>target</span>'; }"
         );
         await promise;
@@ -122,10 +122,10 @@ public sealed class LocatorMisc2Tests : PlaywrightTest
     [Test]
     public async Task Should_waitFor_hidden()
     {
-        await Browser.GotoAsync(Content("<div><span>target</span></div>"));
-        var locator = Browser.Locator("span");
+        await WebContext.GotoAsync(Content("<div><span>target</span></div>"));
+        var locator = WebContext.Locator("span");
         var promise = locator.WaitForAsync(new LocatorWaitForOptions { State = WaitForState.Hidden });
-        await Browser.EvaluateAsync<object>("() => { document.querySelector('div').innerHTML = ''; }");
+        await WebContext.EvaluateAsync<object>("() => { document.querySelector('div').innerHTML = ''; }");
         await promise;
     }
 
@@ -137,17 +137,17 @@ public sealed class LocatorMisc2Tests : PlaywrightTest
     {
         await ExpectedToFailAsync("the page deleted or replaced a JavaScript built-in", async () =>
         {
-            await Browser.GotoAsync("/empty.html");
-            await Browser.EvaluateAsync<object>("() => { window.Map = 1; }");
-            await Browser.Locator("#searchResultTableDiv .x-grid3-row").CountAsync();
-            await Expect.That(Browser.Locator("#searchResultTableDiv .x-grid3-row")).ToHaveCountAsync(0);
+            await WebContext.GotoAsync("/empty.html");
+            await WebContext.EvaluateAsync<object>("() => { window.Map = 1; }");
+            await WebContext.Locator("#searchResultTableDiv .x-grid3-row").CountAsync();
+            await Expect.That(WebContext.Locator("#searchResultTableDiv .x-grid3-row")).ToHaveCountAsync(0);
         });
     }
 
     [Test]
     public async Task Should_fill_programmatically_enabled_textarea()
     {
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync(
             Content(
                 """
                 <button>Enable</button>
@@ -162,9 +162,9 @@ public sealed class LocatorMisc2Tests : PlaywrightTest
                 """
             )
         );
-        await Browser.Locator("button").ClickAsync();
-        await Browser.Locator("#text").FillAsync("Hello");
-        await Expect.That(Browser.Locator("#text")).ToHaveValueAsync("Hello");
+        await WebContext.Locator("button").ClickAsync();
+        await WebContext.Locator("#text").FillAsync("Hello");
+        await Expect.That(WebContext.Locator("#text")).ToHaveValueAsync("Hello");
     }
 
     // Playwright throws on 'ё' and '😊' too. The e2e key grammar takes any single character, so in Chromium the web engine presses the
@@ -172,7 +172,7 @@ public sealed class LocatorMisc2Tests : PlaywrightTest
     [Test]
     public async Task Press_should_throw_on_unknown_keys_and_type_characters_off_the_US_layout()
     {
-        await Browser.GotoAsync(Content("<input type='text' />"));
+        await WebContext.GotoAsync(Content("<input type='text' />"));
         var locator = Screen.GetByRole("textbox");
         var error = await Assert.CatchAsync(() => locator.PressAsync("NotARealKey"));
         Assert.That(error!.Message, Does.Contain("NotARealKey"));

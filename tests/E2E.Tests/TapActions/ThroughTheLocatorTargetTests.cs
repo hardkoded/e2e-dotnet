@@ -33,7 +33,7 @@ public sealed class ThroughTheLocatorTargetTests
             await session.Screen.GetByRole("button", "Go").TapAsync(new TapOptions { Count = 3 });
             Assert.Equal(
                 ["click:1", "click:2", "dblclick", "click:3"],
-                (await session.Browser.EvaluateAsync<string[]>("() => window.events"))!
+                (await session.Web().EvaluateAsync<string[]>("() => window.events"))!
             );
         });
     }
@@ -44,7 +44,7 @@ public sealed class ThroughTheLocatorTargetTests
         await RunWithScreenAsync("<p id=\"para\">Three little words and more</p><p>Next paragraph</p>", async session =>
         {
             await session.Screen.GetByText("Three little words and more").TapAsync(new TapOptions { Count = 3 });
-            var selected = await session.Browser.EvaluateAsync<string>("() => window.getSelection()?.toString() ?? ''");
+            var selected = await session.Web().EvaluateAsync<string>("() => window.getSelection()?.toString() ?? ''");
             Assert.Equal("Three little words and more", selected!.Trim());
         });
     }
@@ -59,7 +59,7 @@ public sealed class ThroughTheLocatorTargetTests
                 .TapAsync(new TapOptions { Count = 4, Modifiers = [KeyModifier.Shift] });
             Assert.Equal(
                 ["click:1+shift", "click:2+shift", "dblclick", "click:3+shift", "click:4+shift"],
-                (await session.Browser.EvaluateAsync<string[]>("() => window.events"))!
+                (await session.Web().EvaluateAsync<string[]>("() => window.events"))!
             );
         });
     }

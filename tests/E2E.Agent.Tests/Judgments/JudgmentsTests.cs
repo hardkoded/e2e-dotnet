@@ -123,7 +123,7 @@ public sealed class JudgmentsTests : E2ETest
     [Test]
     public async Task A_vision_judgment_reads_drawn_pixels_the_tree_cannot_show()
     {
-        await Browser.GotoAsync("/canvas");
+        await WebContext.GotoAsync("/canvas");
         // The chart exists only as canvas pixels, so the tree alone cannot answer.
         await Agent.AssertAsync(
             "the bar chart trends upward from left to right",

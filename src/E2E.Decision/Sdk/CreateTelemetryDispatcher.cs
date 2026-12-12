@@ -226,3 +226,5 @@ internal sealed class TelemetryDispatcher
             AiVersion = AiVersion,
         };
 }
+
+#pragma warning restore CS0618

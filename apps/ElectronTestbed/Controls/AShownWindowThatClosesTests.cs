@@ -4,6 +4,8 @@
 
 using ElectronTestbed.E2ETests.Fixtures;
 
+#pragma warning disable CS0618 // The window members stay on the deprecated alias only (tester-army/e2e#2830).
+
 namespace ElectronTestbed.E2ETests.Controls;
 
 /// <summary>Upstream's <c>describe('a shown window that closes')</c> of <c>apps/electron-testbed/tests/controls.e2e.ts</c>.</summary>
@@ -17,8 +19,8 @@ public sealed class AShownWindowThatClosesTests : TestbedTest
         await App.OpenAsync();
         await Electron.WaitForWindowAsync(() => Screen.GetByRole("button", "Open settings").TapAsync());
         // `Electron.Locator` reads the active window, which is what falls back; `Screen` stays on the first window throughout.
-        await Expect.That(Electron.Locator("#dark")).ToBeVisibleAsync();
-        await Electron.EvaluateAsync(
+        await Expect.That(ElectronContext.Screen.Members<ElectronScreenMembers>().Locator("#dark")).ToBeVisibleAsync();
+        await ElectronContext.EvaluateAsync(
             """
             ({ BrowserWindow }) => {
               BrowserWindow.getAllWindows().find((window) => window.getTitle() === 'Settings')?.destroy();
@@ -26,7 +28,9 @@ public sealed class AShownWindowThatClosesTests : TestbedTest
             """
         );
         await Expect
-            .That(Electron.Locator("[data-testid=\"status\"]"))
+            .That(ElectronContext.Screen.Members<ElectronScreenMembers>().Locator("[data-testid=\"status\"]"))
             .ToHaveTextAsync("Not signed in", timeout: TimeSpan.FromSeconds(2));
     }
 }
+
+#pragma warning restore CS0618

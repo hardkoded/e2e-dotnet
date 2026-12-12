@@ -15,9 +15,9 @@ public sealed class LocatorListTests : PlaywrightTest
     [Test]
     public async Task Locator_all_should_work()
     {
-        await Browser.GotoAsync(Content("<div><p>A</p><p>B</p><p>C</p></div>"));
+        await WebContext.GotoAsync(Content("<div><p>A</p><p>B</p><p>C</p></div>"));
         var texts = new List<string?>();
-        foreach (var p in await Browser.Locator("div p").AllAsync())
+        foreach (var p in await WebContext.Locator("div p").AllAsync())
         {
             texts.Add(await p.TextContentAsync());
         }

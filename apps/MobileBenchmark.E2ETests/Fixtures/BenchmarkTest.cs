@@ -37,7 +37,7 @@ public abstract class BenchmarkTest : MobileAppTest
         {
             if (await row.IsHiddenAsync())
             {
-                await Device.BackAsync();
+                await MobileContext.BackAsync();
                 await Expect.That(row).ToBeVisibleAsync();
             }
 

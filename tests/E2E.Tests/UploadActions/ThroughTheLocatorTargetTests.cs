@@ -22,7 +22,7 @@ public sealed class ThroughTheLocatorTargetTests
             async session =>
             {
                 await session.Screen.GetByLabel("Avatar").SetInputFilesAsync(AvatarFile);
-                Assert.Equal("avatar.png|0", await session.Browser.EvaluateAsync<string>(State));
+                Assert.Equal("avatar.png|0", await session.Web().EvaluateAsync<string>(State));
             }
         );
     }
@@ -42,11 +42,11 @@ public sealed class ThroughTheLocatorTargetTests
                 _ => session.Screen.GetByRole("button", "Choose"),
             };
             await target.SetInputFilesAsync(Payloads);
-            Assert.Equal(PayloadsExpected, await session.Browser.EvaluateAsync<string>(PayloadsHeld));
+            Assert.Equal(PayloadsExpected, await session.Web().EvaluateAsync<string>(PayloadsHeld));
             await target.SetInputFilesAsync([]);
             Assert.Equal(
                 0,
-                await session.Browser.EvaluateAsync<int>("() => document.querySelector('#avatar').files.length")
+                await session.Web().EvaluateAsync<int>("() => document.querySelector('#avatar').files.length")
             );
         });
     }
@@ -59,7 +59,7 @@ public sealed class ThroughTheLocatorTargetTests
             async session =>
             {
                 await session.Screen.GetByTestId("pick").SetInputFilesAsync(AvatarFile);
-                Assert.Equal("avatar.png|0", await session.Browser.EvaluateAsync<string>(State));
+                Assert.Equal("avatar.png|0", await session.Web().EvaluateAsync<string>(State));
             }
         );
     }
@@ -75,7 +75,7 @@ public sealed class ThroughTheLocatorTargetTests
             async session =>
             {
                 await session.Screen.GetByRole("button", "Choose avatar").SetInputFilesAsync(AvatarFile);
-                Assert.Equal("avatar.png", (await session.Browser.EvaluateAsync<string>(State))!.Split('|')[0]);
+                Assert.Equal("avatar.png", (await session.Web().EvaluateAsync<string>(State))!.Split('|')[0]);
             }
         );
     }
@@ -108,7 +108,7 @@ public sealed class ThroughTheLocatorTargetTests
                     Assert.Contains(missing, error.Message, StringComparison.Ordinal);
                 }
 
-                Assert.Equal("|0", await session.Browser.EvaluateAsync<string>(State));
+                Assert.Equal("|0", await session.Web().EvaluateAsync<string>(State));
             }
         );
     }
@@ -133,7 +133,7 @@ public sealed class ThroughTheLocatorTargetTests
                     );
                     Assert.Equal("INVALID_ARGUMENT", error.Code);
                     Assert.Equal(MissingPathMessage + StatFailure(hidden), error.Message);
-                    Assert.Equal("|0", await session.Browser.EvaluateAsync<string>(State));
+                    Assert.Equal("|0", await session.Web().EvaluateAsync<string>(State));
                 }
             );
         }
@@ -157,7 +157,7 @@ public sealed class ThroughTheLocatorTargetTests
                 Assert.Equal("ACTION_FAILED", failure.Code);
                 Assert.Equal("NOT_ACTIONABLE", error.Code);
                 Assert.Contains("opened no file chooser", error.Message, StringComparison.Ordinal);
-                Assert.Equal("", (await session.Browser.EvaluateAsync<string>(State))!.Split('|')[0]);
+                Assert.Equal("", (await session.Web().EvaluateAsync<string>(State))!.Split('|')[0]);
             }
         );
     }
@@ -181,12 +181,12 @@ public sealed class ThroughTheLocatorTargetTests
                     ? session.Screen.GetByRole("button", "Choose avatar")
                     : session.Screen.GetByLabel("Avatar");
                 await target.SetInputFilesAsync(AvatarFile);
-                await session.Browser.EvaluateAsync<string>(ListenForInputAndChange);
+                await session.Web().EvaluateAsync<string>(ListenForInputAndChange);
                 await target.SetInputFilesAsync([]);
-                Assert.Equal("", (await session.Browser.EvaluateAsync<string>(State))!.Split('|')[0]);
+                Assert.Equal("", (await session.Web().EvaluateAsync<string>(State))!.Split('|')[0]);
                 Assert.Equal(
                     "input,change",
-                    await session.Browser.EvaluateAsync<string>("() => window.events.join(',')")
+                    await session.Web().EvaluateAsync<string>("() => window.events.join(',')")
                 );
             }
         );

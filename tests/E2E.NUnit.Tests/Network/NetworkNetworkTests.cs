@@ -36,7 +36,7 @@ public sealed class NetworkNetworkTests : E2ETest
     public async Task Loads_users_from_the_real_API()
     {
         var response = await AllAsync(
-            Browser.WaitForResponseAsync("**/api/users"),
+            WebContext.WaitForResponseAsync("**/api/users"),
             Screen.GetByRole("button", "Load users").TapAsync()
         );
         Assert.That(response.Status, Is.EqualTo(200));
@@ -53,7 +53,7 @@ public sealed class NetworkNetworkTests : E2ETest
     {
         await Screen.GetByRole("button", "Load users").TapAsync();
         await Expect.That(Screen.GetByRole("status", "Network state")).ToHaveTextAsync("loaded 3");
-        var names = await Browser.EvaluateAsync<string[]>(
+        var names = await WebContext.EvaluateAsync<string[]>(
             "() => Array.from(document.querySelectorAll('#users li')).map((item) => item.textContent)"
         );
         Assert.That(names, Is.EqualTo(new[] { "Ada", "Grace", "Margaret" }));

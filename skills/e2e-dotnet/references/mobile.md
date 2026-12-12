@@ -187,11 +187,11 @@ A device node is hidden when the platform reports it off screen, or when the sof
         await Screen.GetByTestId("increment").TapAsync();
         await Expect.That(Screen.GetByTestId("counter")).ToHaveTextAsync("Count: 1");
 
-        await Device.HomeAsync();
-        await Device.OpenAppAsync(AppId);
+        await MobileContext.HomeAsync();
+        await MobileContext.OpenAppAsync(AppId);
 
         await Expect.That(Screen.GetByTestId("counter")).ToHaveTextAsync("Count: 1");
-        Assert.That((await Device.ForegroundAppAsync()).BundleId, Is.EqualTo(AppId));
+        Assert.That((await MobileContext.ForegroundAppAsync()).BundleId, Is.EqualTo(AppId));
     }
 ```
 

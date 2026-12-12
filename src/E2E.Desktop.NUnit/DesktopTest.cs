@@ -18,7 +18,17 @@ public abstract class DesktopTest : E2ETest
 {
     private DesktopEngineAdapter? _engine;
 
-    /// <summary>The <c>desktop</c> fixture of the test's session: the app's windows, a key into the app, quitting it.</summary>
+    /// <summary>
+    /// The test's context on this engine's target, with the members of the deprecated <c>desktop</c> fixture flat on it. .NET-only: upstream's <c>context</c>
+    /// narrows to the engine's context type, which a C# base class cannot do through <see cref="E2EFixture.Context"/>.
+    /// </summary>
+    protected DesktopContext DesktopContext =>
+        (DesktopContext)(
+            Context.Context ?? throw new InvalidOperationException("The engine starts with the test session.")
+        );
+
+    /// <summary>The deprecated <c>desktop</c> fixture of the test's session. Use <see cref="E2EFixture.Context"/>, which has the same members flat on it.</summary>
+    [Obsolete("Use Context, which has the same members flat on it.")]
     protected Desktop Desktop =>
         (_engine ?? throw new InvalidOperationException("The engine starts with the test session."))
             .ActiveSessions.Single()

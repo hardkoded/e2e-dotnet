@@ -32,25 +32,25 @@ public sealed class PageClickTests : PlaywrightTest
 
     private static readonly ActionOptions NoTimeout = new() { Timeout = TimeSpan.Zero };
 
-    private async Task<string> ResultAsync() => (await Browser.EvaluateAsync<string>("result"))!;
+    private async Task<string> ResultAsync() => (await WebContext.EvaluateAsync<string>("result"))!;
 
     [Test]
     public async Task Should_click_the_button()
     {
-        await Browser.GotoAsync("/input/button.html");
-        await Browser.Locator("button").TapAsync();
+        await WebContext.GotoAsync("/input/button.html");
+        await WebContext.Locator("button").TapAsync();
         Assert.That(await ResultAsync(), Is.EqualTo("Clicked"));
     }
 
     [Test]
     public async Task Should_select_the_text_by_triple_clicking()
     {
-        await Browser.GotoAsync("/input/textarea.html");
+        await WebContext.GotoAsync("/input/textarea.html");
         const string text = "This is the text that we are going to try to select. Let's see how it goes.";
-        await Browser.Locator("textarea").FillAsync(text);
-        await Browser.Locator("textarea").TapAsync(new TapOptions { Count = 3 });
+        await WebContext.Locator("textarea").FillAsync(text);
+        await WebContext.Locator("textarea").TapAsync(new TapOptions { Count = 3 });
         Assert.That(
-            await Browser.EvaluateAsync<string>(
+            await WebContext.EvaluateAsync<string>(
                 "() => { const textarea = document.querySelector('textarea'); return textarea.value.substring(textarea.selectionStart, textarea.selectionEnd); }"
             ),
             Is.EqualTo(text)
@@ -60,7 +60,7 @@ public sealed class PageClickTests : PlaywrightTest
     [Test]
     public async Task Should_click_svg()
     {
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync(
             Content(
                 """
                 <svg height="100" width="100">
@@ -69,23 +69,23 @@ public sealed class PageClickTests : PlaywrightTest
                 """
             )
         );
-        await Browser.Locator("circle").TapAsync();
-        Assert.That(await Browser.EvaluateAsync<int>("__CLICKED"), Is.EqualTo(42));
+        await WebContext.Locator("circle").TapAsync();
+        Assert.That(await WebContext.EvaluateAsync<int>("__CLICKED"), Is.EqualTo(42));
     }
 
     [Test]
     public async Task Should_click_the_button_if_window_Node_is_removed()
     {
-        await Browser.GotoAsync("/input/button.html");
-        await Browser.EvaluateAsync<object>("() => { delete window.Node; }");
-        await Browser.Locator("button").TapAsync();
+        await WebContext.GotoAsync("/input/button.html");
+        await WebContext.EvaluateAsync<object>("() => { delete window.Node; }");
+        await WebContext.Locator("button").TapAsync();
         Assert.That(await ResultAsync(), Is.EqualTo("Clicked"));
     }
 
     [Test]
     public async Task Should_click_on_a_span_with_an_inline_element_inside()
     {
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync(
             Content(
                 """
                 <style>span::before { content: 'q'; }</style>
@@ -93,8 +93,8 @@ public sealed class PageClickTests : PlaywrightTest
                 """
             )
         );
-        await Browser.Locator("span").TapAsync();
-        Assert.That(await Browser.EvaluateAsync<int>("CLICKED"), Is.EqualTo(42));
+        await WebContext.Locator("span").TapAsync();
+        Assert.That(await WebContext.EvaluateAsync<int>("CLICKED"), Is.EqualTo(42));
     }
 
     [TestCase("aligned", "")]
@@ -105,37 +105,41 @@ public sealed class PageClickTests : PlaywrightTest
     [TestCase("unaligned v4", "margin-left: 20.15px; margin-top: 11.24px;")]
     public async Task Should_click_the_1x1_div(string name, string style)
     {
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync(
             Content($"""<div style="{style} width: 1px; height: 1px;" onclick="window.__clicked = true"></div>""")
         );
-        await Browser.Locator("div").TapAsync();
-        Assert.That(await Browser.EvaluateAsync<bool>("window.__clicked"), Is.True, $"should click the {name} 1x1 div");
+        await WebContext.Locator("div").TapAsync();
+        Assert.That(
+            await WebContext.EvaluateAsync<bool>("window.__clicked"),
+            Is.True,
+            $"should click the {name} 1x1 div"
+        );
     }
 
     [Test]
     public async Task Should_click_the_button_after_navigation()
     {
-        await Browser.GotoAsync("/input/button.html");
-        await Browser.Locator("button").TapAsync();
-        await Browser.GotoAsync("/input/button.html");
-        await Browser.Locator("button").TapAsync();
+        await WebContext.GotoAsync("/input/button.html");
+        await WebContext.Locator("button").TapAsync();
+        await WebContext.GotoAsync("/input/button.html");
+        await WebContext.Locator("button").TapAsync();
         Assert.That(await ResultAsync(), Is.EqualTo("Clicked"));
     }
 
     [Test]
     public async Task Should_click_the_button_after_a_cross_origin_navigation()
     {
-        await Browser.GotoAsync("/input/button.html");
-        await Browser.Locator("button").TapAsync();
-        await Browser.GotoAsync($"{CROSS}/input/button.html");
-        await Browser.Locator("button").TapAsync();
+        await WebContext.GotoAsync("/input/button.html");
+        await WebContext.Locator("button").TapAsync();
+        await WebContext.GotoAsync($"{CROSS}/input/button.html");
+        await WebContext.Locator("button").TapAsync();
         Assert.That(await ResultAsync(), Is.EqualTo("Clicked"));
     }
 
     [Test]
     public async Task Should_click_when_one_of_inline_box_children_is_outside_of_viewport()
     {
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync(
             Content(
                 """
                 <style>i { position: absolute; top: -1000px; }</style>
@@ -143,25 +147,25 @@ public sealed class PageClickTests : PlaywrightTest
                 """
             )
         );
-        await Browser.Locator("span").TapAsync();
-        Assert.That(await Browser.EvaluateAsync<int>("CLICKED"), Is.EqualTo(42));
+        await WebContext.Locator("span").TapAsync();
+        Assert.That(await WebContext.EvaluateAsync<int>("CLICKED"), Is.EqualTo(42));
     }
 
     [Test]
     public async Task Should_click_offscreen_buttons()
     {
-        await Browser.GotoAsync("/offscreenbuttons.html");
-        await Browser.EvaluateAsync<object>(
+        await WebContext.GotoAsync("/offscreenbuttons.html");
+        await WebContext.EvaluateAsync<object>(
             "() => { window.messages = []; console.log = (text) => window.messages.push(text); }"
         );
         for (var index = 0; index < 11; ++index)
         {
-            await Browser.EvaluateAsync<object>("() => window.scrollTo(0, 0)");
-            await Browser.Locator($"#btn{index}").TapAsync();
+            await WebContext.EvaluateAsync<object>("() => window.scrollTo(0, 0)");
+            await WebContext.Locator($"#btn{index}").TapAsync();
         }
 
         Assert.That(
-            await Browser.EvaluateAsync<string[]>("messages"),
+            await WebContext.EvaluateAsync<string[]>("messages"),
             Is.EqualTo(Enumerable.Range(0, 11).Select(index => $"button #{index} clicked").ToArray())
         );
     }
@@ -180,20 +184,20 @@ public sealed class PageClickTests : PlaywrightTest
 
     private async Task WaitForPropertyToBeGoneAsync(string property, string hidden, string shown)
     {
-        await Browser.GotoAsync("/input/button.html");
-        await Browser.EvaluateAsync<object>(
+        await WebContext.GotoAsync("/input/button.html");
+        await WebContext.EvaluateAsync<object>(
             $"() => {{ document.querySelector('button').style.{property} = '{hidden}'; }}"
         );
         var done = false;
         var clicked = Task.Run(async () =>
         {
-            await Browser.Locator("button").TapAsync(NoTimeout);
+            await WebContext.Locator("button").TapAsync(NoTimeout);
             done = true;
         });
-        await Browser.EvaluateAsync<object>(GiveItAChanceToClick);
+        await WebContext.EvaluateAsync<object>(GiveItAChanceToClick);
         Assert.That(await ResultAsync(), Is.EqualTo("Was not clicked"));
         Assert.That(done, Is.False);
-        await Browser.EvaluateAsync<object>(
+        await WebContext.EvaluateAsync<object>(
             $"() => {{ document.querySelector('button').style.{property} = '{shown}'; }}"
         );
         await clicked;
@@ -204,19 +208,19 @@ public sealed class PageClickTests : PlaywrightTest
     [Test]
     public async Task Should_waitFor_visible_when_parent_is_hidden()
     {
-        await Browser.GotoAsync("/input/button.html");
-        await Browser.EvaluateAsync<object>(
+        await WebContext.GotoAsync("/input/button.html");
+        await WebContext.EvaluateAsync<object>(
             "() => { document.querySelector('button').parentElement.style.display = 'none'; }"
         );
         var done = false;
         var clicked = Task.Run(async () =>
         {
-            await Browser.Locator("button").TapAsync(NoTimeout);
+            await WebContext.Locator("button").TapAsync(NoTimeout);
             done = true;
         });
-        await Browser.EvaluateAsync<object>(GiveItAChanceToClick);
+        await WebContext.EvaluateAsync<object>(GiveItAChanceToClick);
         Assert.That(done, Is.False);
-        await Browser.EvaluateAsync<object>(
+        await WebContext.EvaluateAsync<object>(
             "() => { document.querySelector('button').parentElement.style.display = 'block'; }"
         );
         await clicked;
@@ -227,63 +231,63 @@ public sealed class PageClickTests : PlaywrightTest
     [Test]
     public async Task Should_waitFor_visible_when_already_visible()
     {
-        await Browser.GotoAsync("/input/button.html");
-        await Browser.Locator("button").TapAsync();
+        await WebContext.GotoAsync("/input/button.html");
+        await WebContext.Locator("button").TapAsync();
         Assert.That(await ResultAsync(), Is.EqualTo("Clicked"));
     }
 
     [Test]
     public async Task Should_click_wrapped_links()
     {
-        await Browser.GotoAsync("/wrappedlink.html");
-        await Browser.Locator("a").TapAsync();
-        Assert.That(await Browser.EvaluateAsync<bool>("__clicked"), Is.True);
+        await WebContext.GotoAsync("/wrappedlink.html");
+        await WebContext.Locator("a").TapAsync();
+        Assert.That(await WebContext.EvaluateAsync<bool>("__clicked"), Is.True);
     }
 
     [Test]
     public async Task Should_click_on_checkbox_input_and_toggle()
     {
-        await Browser.GotoAsync("/input/checkbox.html");
-        Assert.That(await Browser.EvaluateAsync<bool?>("() => window.result.check"), Is.Null);
-        await Browser.Locator("input#agree").TapAsync();
-        Assert.That(await Browser.EvaluateAsync<bool?>("() => window.result.check"), Is.True);
+        await WebContext.GotoAsync("/input/checkbox.html");
+        Assert.That(await WebContext.EvaluateAsync<bool?>("() => window.result.check"), Is.Null);
+        await WebContext.Locator("input#agree").TapAsync();
+        Assert.That(await WebContext.EvaluateAsync<bool?>("() => window.result.check"), Is.True);
         Assert.That(
-            await Browser.EvaluateAsync<string[]>("() => window.result.events"),
+            await WebContext.EvaluateAsync<string[]>("() => window.result.events"),
             Is.EqualTo(
                 new[] { "mouseover", "mouseenter", "mousemove", "mousedown", "mouseup", "click", "input", "change" }
             )
         );
-        await Browser.Locator("input#agree").TapAsync();
-        Assert.That(await Browser.EvaluateAsync<bool?>("() => window.result.check"), Is.False);
+        await WebContext.Locator("input#agree").TapAsync();
+        Assert.That(await WebContext.EvaluateAsync<bool?>("() => window.result.check"), Is.False);
     }
 
     [Test]
     public async Task Should_click_on_checkbox_label_and_toggle()
     {
-        await Browser.GotoAsync("/input/checkbox.html");
-        Assert.That(await Browser.EvaluateAsync<bool?>("() => window.result.check"), Is.Null);
-        await Browser.Locator("label[for=\"agree\"]").TapAsync();
-        Assert.That(await Browser.EvaluateAsync<bool?>("() => window.result.check"), Is.True);
+        await WebContext.GotoAsync("/input/checkbox.html");
+        Assert.That(await WebContext.EvaluateAsync<bool?>("() => window.result.check"), Is.Null);
+        await WebContext.Locator("label[for=\"agree\"]").TapAsync();
+        Assert.That(await WebContext.EvaluateAsync<bool?>("() => window.result.check"), Is.True);
         Assert.That(
-            await Browser.EvaluateAsync<string[]>("() => window.result.events"),
+            await WebContext.EvaluateAsync<string[]>("() => window.result.events"),
             Is.EqualTo(new[] { "click", "input", "change" })
         );
-        await Browser.Locator("label[for=\"agree\"]").TapAsync();
-        Assert.That(await Browser.EvaluateAsync<bool?>("() => window.result.check"), Is.False);
+        await WebContext.Locator("label[for=\"agree\"]").TapAsync();
+        Assert.That(await WebContext.EvaluateAsync<bool?>("() => window.result.check"), Is.False);
     }
 
     [Test]
     public async Task Should_scroll_and_click_the_button()
     {
-        await Browser.GotoAsync("/input/scrollable.html");
-        await Browser.Locator("#button-5").TapAsync();
+        await WebContext.GotoAsync("/input/scrollable.html");
+        await WebContext.Locator("#button-5").TapAsync();
         Assert.That(
-            await Browser.EvaluateAsync<string>("() => document.querySelector('#button-5').textContent"),
+            await WebContext.EvaluateAsync<string>("() => document.querySelector('#button-5').textContent"),
             Is.EqualTo("clicked")
         );
-        await Browser.Locator("#button-80").TapAsync();
+        await WebContext.Locator("#button-80").TapAsync();
         Assert.That(
-            await Browser.EvaluateAsync<string>("() => document.querySelector('#button-80').textContent"),
+            await WebContext.EvaluateAsync<string>("() => document.querySelector('#button-80').textContent"),
             Is.EqualTo("clicked")
         );
     }
@@ -291,20 +295,20 @@ public sealed class PageClickTests : PlaywrightTest
     [Test]
     public async Task Should_scroll_and_click_the_button_with_smooth_scroll_behavior()
     {
-        await Browser.GotoAsync("/input/scrollable.html");
-        await Browser.EvaluateAsync<object>(
+        await WebContext.GotoAsync("/input/scrollable.html");
+        await WebContext.EvaluateAsync<object>(
             "() => { const style = document.createElement('style'); style.textContent = 'html { scroll-behavior: smooth; }'; document.head.append(style); }"
         );
         for (var index = 0; index < 5; index++)
         {
-            await Browser.Locator("#button-80").TapAsync();
+            await WebContext.Locator("#button-80").TapAsync();
             Assert.That(
-                await Browser.EvaluateAsync<string>("() => document.querySelector('#button-80').textContent"),
+                await WebContext.EvaluateAsync<string>("() => document.querySelector('#button-80').textContent"),
                 Is.EqualTo("clicked")
             );
-            await Browser.Locator("#button-20").TapAsync();
+            await WebContext.Locator("#button-20").TapAsync();
             Assert.That(
-                await Browser.EvaluateAsync<string>("() => document.querySelector('#button-20').textContent"),
+                await WebContext.EvaluateAsync<string>("() => document.querySelector('#button-20').textContent"),
                 Is.EqualTo("clicked")
             );
         }
@@ -313,65 +317,65 @@ public sealed class PageClickTests : PlaywrightTest
     [Test]
     public async Task Should_double_click_the_button()
     {
-        await Browser.GotoAsync("/input/button.html");
-        await Browser.EvaluateAsync<object>(
+        await WebContext.GotoAsync("/input/button.html");
+        await WebContext.EvaluateAsync<object>(
             "() => { window.double = false; document.querySelector('button').addEventListener('dblclick', () => { window.double = true; }); }"
         );
-        await Browser.Locator("button").DoubleTapAsync();
-        Assert.That(await Browser.EvaluateAsync<bool>("double"), Is.True);
+        await WebContext.Locator("button").DoubleTapAsync();
+        Assert.That(await WebContext.EvaluateAsync<bool>("double"), Is.True);
         Assert.That(await ResultAsync(), Is.EqualTo("Clicked"));
     }
 
     [Test]
     public async Task Should_click_a_partially_obscured_button()
     {
-        await Browser.GotoAsync("/input/button.html");
-        await Browser.EvaluateAsync<object>(
+        await WebContext.GotoAsync("/input/button.html");
+        await WebContext.EvaluateAsync<object>(
             "() => { const button = document.querySelector('button'); button.textContent = 'Some really long text that will go offscreen'; button.style.position = 'absolute'; button.style.left = '368px'; }"
         );
-        await Browser.Locator("button").TapAsync();
+        await WebContext.Locator("button").TapAsync();
         Assert.That(await ResultAsync(), Is.EqualTo("Clicked"));
     }
 
     [Test]
     public async Task Should_click_a_rotated_button()
     {
-        await Browser.GotoAsync("/input/rotatedButton.html");
-        await Browser.Locator("button").TapAsync();
+        await WebContext.GotoAsync("/input/rotatedButton.html");
+        await WebContext.Locator("button").TapAsync();
         Assert.That(await ResultAsync(), Is.EqualTo("Clicked"));
     }
 
     [Test]
     public async Task Should_click_the_button_with_px_border_with_offset()
     {
-        await Browser.GotoAsync("/input/button.html");
-        await Browser.EvaluateAsync<object>("() => { document.querySelector('button').style.borderWidth = '8px'; }");
-        await Browser.Locator("button").TapAsync(new TapOptions { Position = new Point(20, 10) });
+        await WebContext.GotoAsync("/input/button.html");
+        await WebContext.EvaluateAsync<object>("() => { document.querySelector('button').style.borderWidth = '8px'; }");
+        await WebContext.Locator("button").TapAsync(new TapOptions { Position = new Point(20, 10) });
         Assert.That(await ResultAsync(), Is.EqualTo("Clicked"));
-        Assert.That(await Browser.EvaluateAsync<int>("offsetX"), Is.EqualTo(20));
-        Assert.That(await Browser.EvaluateAsync<int>("offsetY"), Is.EqualTo(10));
+        Assert.That(await WebContext.EvaluateAsync<int>("offsetX"), Is.EqualTo(20));
+        Assert.That(await WebContext.EvaluateAsync<int>("offsetY"), Is.EqualTo(10));
     }
 
     [Test]
     public async Task Should_click_the_button_with_em_border_with_offset()
     {
-        await Browser.GotoAsync("/input/button.html");
-        await Browser.EvaluateAsync<object>(
+        await WebContext.GotoAsync("/input/button.html");
+        await WebContext.EvaluateAsync<object>(
             "() => { const button = document.querySelector('button'); button.style.borderWidth = '2em'; button.style.fontSize = '12px'; }"
         );
-        await Browser.Locator("button").TapAsync(new TapOptions { Position = new Point(20, 10) });
+        await WebContext.Locator("button").TapAsync(new TapOptions { Position = new Point(20, 10) });
         Assert.That(await ResultAsync(), Is.EqualTo("Clicked"));
-        Assert.That(await Browser.EvaluateAsync<int>("offsetX"), Is.EqualTo(20));
-        Assert.That(await Browser.EvaluateAsync<int>("offsetY"), Is.EqualTo(10));
+        Assert.That(await WebContext.EvaluateAsync<int>("offsetX"), Is.EqualTo(20));
+        Assert.That(await WebContext.EvaluateAsync<int>("offsetY"), Is.EqualTo(10));
     }
 
     [Test]
     public async Task Should_fire_contextmenu_event_on_right_click()
     {
-        await Browser.GotoAsync("/input/scrollable.html");
-        await Browser.Locator("#button-8").SecondaryTapAsync();
+        await WebContext.GotoAsync("/input/scrollable.html");
+        await WebContext.Locator("#button-8").SecondaryTapAsync();
         Assert.That(
-            await Browser.EvaluateAsync<string>("() => document.querySelector('#button-8').textContent"),
+            await WebContext.EvaluateAsync<string>("() => document.querySelector('#button-8').textContent"),
             Is.EqualTo("context menu")
         );
     }
@@ -379,23 +383,23 @@ public sealed class PageClickTests : PlaywrightTest
     [Test]
     public async Task Should_click_links_which_cause_navigation()
     {
-        await Browser.GotoAsync(Content("<a href=\"/empty.html\">empty.html</a>"));
-        await Browser.Locator("a").TapAsync();
-        await Browser.WaitForURLAsync("/empty.html");
+        await WebContext.GotoAsync(Content("<a href=\"/empty.html\">empty.html</a>"));
+        await WebContext.Locator("a").TapAsync();
+        await WebContext.WaitForURLAsync("/empty.html");
     }
 
     [Test]
     public async Task Should_click_the_button_inside_an_iframe()
     {
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync(
             Content(
                 "<div style=\"width:100px;height:100px\">spacer</div><iframe name=\"button-test\" src=\"/input/button.html\"></iframe>"
             )
         );
-        var frame = Browser.FrameLocator("iframe");
+        var frame = WebContext.FrameLocator("iframe");
         await frame.Locator("button").TapAsync();
         Assert.That(
-            await Browser.EvaluateAsync<string>("() => document.querySelector('iframe').contentWindow.result"),
+            await WebContext.EvaluateAsync<string>("() => document.querySelector('iframe').contentWindow.result"),
             Is.EqualTo("Clicked")
         );
     }
@@ -403,8 +407,8 @@ public sealed class PageClickTests : PlaywrightTest
     [Test]
     public async Task Should_click_the_button_behind_sticky_header()
     {
-        await Browser.SetViewportAsync(500, 240);
-        await Browser.GotoAsync(
+        await WebContext.SetViewportAsync(500, 240);
+        await WebContext.GotoAsync(
             Content(
                 """
                 <style>
@@ -422,16 +426,16 @@ public sealed class PageClickTests : PlaywrightTest
                 """
             )
         );
-        await Browser.EvaluateAsync<object>("() => document.querySelector('#li14').scrollIntoView()");
-        await Browser.Locator("#target").TapAsync();
-        Assert.That(await Browser.EvaluateAsync<bool>("() => window.__clicked"), Is.True);
+        await WebContext.EvaluateAsync<object>("() => document.querySelector('#li14').scrollIntoView()");
+        await WebContext.Locator("#target").TapAsync();
+        Assert.That(await WebContext.EvaluateAsync<bool>("() => window.__clicked"), Is.True);
     }
 
     [Test]
     public async Task Should_click_the_button_behind_position_absolute_header()
     {
-        await Browser.SetViewportAsync(500, 240);
-        await Browser.GotoAsync(
+        await WebContext.SetViewportAsync(500, 240);
+        await WebContext.GotoAsync(
             Content(
                 """
                 <style>
@@ -450,18 +454,18 @@ public sealed class PageClickTests : PlaywrightTest
                 """
             )
         );
-        await Browser.EvaluateAsync<object>(
+        await WebContext.EvaluateAsync<object>(
             "() => { const target = document.querySelector('#target'); document.querySelector('ol').scrollTo({ top: target.offsetTop, behavior: 'instant' }); }"
         );
-        await Browser.Locator("#target").TapAsync();
-        Assert.That(await Browser.EvaluateAsync<bool>("() => window.__clicked"), Is.True);
+        await WebContext.Locator("#target").TapAsync();
+        Assert.That(await WebContext.EvaluateAsync<bool>("() => window.__clicked"), Is.True);
     }
 
     [Test]
     public async Task Should_wait_for_stable_position()
     {
-        await Browser.GotoAsync("/input/button.html");
-        await Browser.EvaluateAsync<object>(
+        await WebContext.GotoAsync("/input/button.html");
+        await WebContext.EvaluateAsync<object>(
             """
             () => {
               const button = document.querySelector('button');
@@ -475,18 +479,18 @@ public sealed class PageClickTests : PlaywrightTest
             }
             """
         );
-        await Browser.EvaluateAsync<object>(GiveItAChanceToClick);
-        await Browser.Locator("button").TapAsync();
+        await WebContext.EvaluateAsync<object>(GiveItAChanceToClick);
+        await WebContext.Locator("button").TapAsync();
         Assert.That(await ResultAsync(), Is.EqualTo("Clicked"));
-        Assert.That(await Browser.EvaluateAsync<double>("pageX"), Is.EqualTo(300));
-        Assert.That(await Browser.EvaluateAsync<double>("pageY"), Is.EqualTo(10));
+        Assert.That(await WebContext.EvaluateAsync<double>("pageX"), Is.EqualTo(300));
+        Assert.That(await WebContext.EvaluateAsync<double>("pageY"), Is.EqualTo(10));
     }
 
     [Test]
     public async Task Should_wait_for_becoming_hit_target()
     {
-        await Browser.GotoAsync("/input/button.html");
-        await Browser.EvaluateAsync<object>(
+        await WebContext.GotoAsync("/input/button.html");
+        await WebContext.EvaluateAsync<object>(
             """
             () => {
               const button = document.querySelector('button');
@@ -510,14 +514,14 @@ public sealed class PageClickTests : PlaywrightTest
         var clicked = false;
         var tap = Task.Run(async () =>
         {
-            await Browser.Locator("button").TapAsync(Ten);
+            await WebContext.Locator("button").TapAsync(Ten);
             clicked = true;
         });
         Assert.That(clicked, Is.False);
-        await Browser.EvaluateAsync<object>("() => { document.querySelector('.flyover').style.left = '0'; }");
-        await Browser.EvaluateAsync<object>(GiveItAChanceToClick);
+        await WebContext.EvaluateAsync<object>("() => { document.querySelector('.flyover').style.left = '0'; }");
+        await WebContext.EvaluateAsync<object>(GiveItAChanceToClick);
         Assert.That(clicked, Is.False);
-        await Browser.EvaluateAsync<object>("() => { document.querySelector('.flyover').style.left = '200px'; }");
+        await WebContext.EvaluateAsync<object>("() => { document.querySelector('.flyover').style.left = '200px'; }");
         await tap;
         Assert.That(clicked, Is.True);
         Assert.That(await ResultAsync(), Is.EqualTo("Clicked"));
@@ -535,26 +539,30 @@ public sealed class PageClickTests : PlaywrightTest
     )]
     public async Task Should_wait_for_element_to_be_enabled(string name, string html, string enable)
     {
-        await Browser.GotoAsync(Content(html));
+        await WebContext.GotoAsync(Content(html));
         var done = false;
-        var target = name == "button" ? Screen.GetByText("Click target") : Browser.Locator(name);
+        var target = name == "button" ? Screen.GetByText("Click target") : WebContext.Locator(name);
         var tap = Task.Run(async () =>
         {
             await target.TapAsync(Ten);
             done = true;
         });
-        await Browser.EvaluateAsync<object>(GiveItAChanceToClick);
-        Assert.That(await Browser.EvaluateAsync<object>("() => window.__CLICKED"), Is.Null);
+        await WebContext.EvaluateAsync<object>(GiveItAChanceToClick);
+        Assert.That(await WebContext.EvaluateAsync<object>("() => window.__CLICKED"), Is.Null);
         Assert.That(done, Is.False);
-        await Browser.EvaluateAsync<object>($"() => {{ {enable}; }}");
+        await WebContext.EvaluateAsync<object>($"() => {{ {enable}; }}");
         await tap;
-        Assert.That(await Browser.EvaluateAsync<bool>("__CLICKED"), Is.True, $"should wait for {name} to be enabled");
+        Assert.That(
+            await WebContext.EvaluateAsync<bool>("__CLICKED"),
+            Is.True,
+            $"should wait for {name} to be enabled"
+        );
     }
 
     [Test]
     public async Task Should_wait_for_select_to_be_enabled()
     {
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync(
             Content(
                 """
                 <select disabled><option selected>Hello</option></select>
@@ -567,29 +575,31 @@ public sealed class PageClickTests : PlaywrightTest
         var done = false;
         var tap = Task.Run(async () =>
         {
-            await Browser.Locator("select").TapAsync(Ten);
+            await WebContext.Locator("select").TapAsync(Ten);
             done = true;
         });
-        await Browser.EvaluateAsync<object>(GiveItAChanceToClick);
-        Assert.That(await Browser.EvaluateAsync<object>("() => window.__CLICKED"), Is.Null);
+        await WebContext.EvaluateAsync<object>(GiveItAChanceToClick);
+        Assert.That(await WebContext.EvaluateAsync<object>("() => window.__CLICKED"), Is.Null);
         Assert.That(done, Is.False);
-        await Browser.EvaluateAsync<object>("() => { document.querySelector('select').removeAttribute('disabled'); }");
+        await WebContext.EvaluateAsync<object>(
+            "() => { document.querySelector('select').removeAttribute('disabled'); }"
+        );
         await tap;
-        Assert.That(await Browser.EvaluateAsync<bool>("__CLICKED"), Is.True);
+        Assert.That(await WebContext.EvaluateAsync<bool>("__CLICKED"), Is.True);
     }
 
     [Test]
     public async Task Should_click_disabled_div()
     {
-        await Browser.GotoAsync(Content("<div onclick=\"window.__CLICKED=true\" disabled>Click target</div>"));
+        await WebContext.GotoAsync(Content("<div onclick=\"window.__CLICKED=true\" disabled>Click target</div>"));
         await Screen.GetByText("Click target").TapAsync();
-        Assert.That(await Browser.EvaluateAsync<bool>("__CLICKED"), Is.True);
+        Assert.That(await WebContext.EvaluateAsync<bool>("__CLICKED"), Is.True);
     }
 
     [Test]
     public async Task Should_wait_for_BUTTON_to_be_clickable_when_it_has_pointer_events_none()
     {
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync(
             Content(
                 "<button onclick=\"window.__CLICKED=true\" style=\"pointer-events:none\"><span>Click target</span></button>"
             )
@@ -600,20 +610,20 @@ public sealed class PageClickTests : PlaywrightTest
             await Screen.GetByText("Click target").TapAsync(Ten);
             done = true;
         });
-        await Browser.EvaluateAsync<object>(GiveItAChanceToClick);
-        Assert.That(await Browser.EvaluateAsync<object>("() => window.__CLICKED"), Is.Null);
+        await WebContext.EvaluateAsync<object>(GiveItAChanceToClick);
+        Assert.That(await WebContext.EvaluateAsync<object>("() => window.__CLICKED"), Is.Null);
         Assert.That(done, Is.False);
-        await Browser.EvaluateAsync<object>(
+        await WebContext.EvaluateAsync<object>(
             "() => { document.querySelector('button').style.removeProperty('pointer-events'); }"
         );
         await tap;
-        Assert.That(await Browser.EvaluateAsync<bool>("__CLICKED"), Is.True);
+        Assert.That(await WebContext.EvaluateAsync<bool>("__CLICKED"), Is.True);
     }
 
     [Test]
     public async Task Should_wait_for_LABEL_to_be_clickable_when_it_has_pointer_events_none()
     {
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync(
             Content(
                 "<label onclick=\"window.__CLICKED=true\" style=\"pointer-events:none\"><span>Click target</span></label>"
             )
@@ -621,64 +631,64 @@ public sealed class PageClickTests : PlaywrightTest
         var tap = Screen.GetByText("Click target").TapAsync(Ten);
         for (var index = 0; index < 5; ++index)
         {
-            Assert.That(await Browser.EvaluateAsync<object>("() => window.__CLICKED"), Is.Null);
+            Assert.That(await WebContext.EvaluateAsync<object>("() => window.__CLICKED"), Is.Null);
         }
 
-        await Browser.EvaluateAsync<object>(
+        await WebContext.EvaluateAsync<object>(
             "() => { document.querySelector('label').style.removeProperty('pointer-events'); }"
         );
         await tap;
-        Assert.That(await Browser.EvaluateAsync<bool>("__CLICKED"), Is.True);
+        Assert.That(await WebContext.EvaluateAsync<bool>("__CLICKED"), Is.True);
     }
 
     [Test]
     public async Task Should_update_modifiers_correctly()
     {
-        await Browser.GotoAsync("/input/button.html");
-        var button = Browser.Locator("button");
+        await WebContext.GotoAsync("/input/button.html");
+        var button = WebContext.Locator("button");
         await button.TapAsync(new ClickOptions { Modifiers = [KeyModifier.Shift] });
-        Assert.That(await Browser.EvaluateAsync<bool>("shiftKey"), Is.True);
+        Assert.That(await WebContext.EvaluateAsync<bool>("shiftKey"), Is.True);
         await button.TapAsync();
-        Assert.That(await Browser.EvaluateAsync<bool>("shiftKey"), Is.False);
-        await Browser.Keyboard.DownAsync("Shift");
+        Assert.That(await WebContext.EvaluateAsync<bool>("shiftKey"), Is.False);
+        await WebContext.Keyboard.DownAsync("Shift");
         await button.TapAsync();
-        Assert.That(await Browser.EvaluateAsync<bool>("shiftKey"), Is.True);
-        await Browser.Keyboard.UpAsync("Shift");
+        Assert.That(await WebContext.EvaluateAsync<bool>("shiftKey"), Is.True);
+        await WebContext.Keyboard.UpAsync("Shift");
         await button.TapAsync();
-        Assert.That(await Browser.EvaluateAsync<bool>("shiftKey"), Is.False);
+        Assert.That(await WebContext.EvaluateAsync<bool>("shiftKey"), Is.False);
     }
 
     [Test]
     public async Task Should_retry_when_element_detaches_after_animation()
     {
-        await Browser.GotoAsync("/input/animating-button.html");
-        await Browser.EvaluateAsync<object>("addButton()");
+        await WebContext.GotoAsync("/input/animating-button.html");
+        await WebContext.EvaluateAsync<object>("addButton()");
         var clicked = false;
         var tap = Task.Run(async () =>
         {
-            await Browser.Locator("button").TapAsync(Ten);
+            await WebContext.Locator("button").TapAsync(Ten);
             clicked = true;
         });
         Assert.That(clicked, Is.False);
-        Assert.That(await Browser.EvaluateAsync<object>("window.clicked"), Is.Null);
-        await Browser.EvaluateAsync<object>("stopButton(true)");
-        await Browser.EvaluateAsync<object>("addButton()");
+        Assert.That(await WebContext.EvaluateAsync<object>("window.clicked"), Is.Null);
+        await WebContext.EvaluateAsync<object>("stopButton(true)");
+        await WebContext.EvaluateAsync<object>("addButton()");
         Assert.That(clicked, Is.False);
-        Assert.That(await Browser.EvaluateAsync<object>("window.clicked"), Is.Null);
-        await Browser.EvaluateAsync<object>("stopButton(true)");
-        await Browser.EvaluateAsync<object>("addButton()");
+        Assert.That(await WebContext.EvaluateAsync<object>("window.clicked"), Is.Null);
+        await WebContext.EvaluateAsync<object>("stopButton(true)");
+        await WebContext.EvaluateAsync<object>("addButton()");
         Assert.That(clicked, Is.False);
-        Assert.That(await Browser.EvaluateAsync<object>("window.clicked"), Is.Null);
-        await Browser.EvaluateAsync<object>("stopButton(false)");
+        Assert.That(await WebContext.EvaluateAsync<object>("window.clicked"), Is.Null);
+        await WebContext.EvaluateAsync<object>("stopButton(false)");
         await tap;
         Assert.That(clicked, Is.True);
-        Assert.That(await Browser.EvaluateAsync<bool>("clicked"), Is.True);
+        Assert.That(await WebContext.EvaluateAsync<bool>("clicked"), Is.True);
     }
 
     [Test]
     public async Task Should_retry_when_element_is_animating_from_outside_the_viewport()
     {
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync(
             Content(
                 """
                 <style>
@@ -692,16 +702,16 @@ public sealed class PageClickTests : PlaywrightTest
                 """
             )
         );
-        var tap = Browser.Locator("button").TapAsync(Ten);
-        await Browser.EvaluateAsync<object>("() => { document.querySelector('button').className = 'animated'; }");
+        var tap = WebContext.Locator("button").TapAsync(Ten);
+        await WebContext.EvaluateAsync<object>("() => { document.querySelector('button').className = 'animated'; }");
         await tap;
-        Assert.That(await Browser.EvaluateAsync<bool>("clicked"), Is.True);
+        Assert.That(await WebContext.EvaluateAsync<bool>("clicked"), Is.True);
     }
 
     [Test]
     public async Task Should_dispatch_microtasks_in_order()
     {
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync(
             Content(
                 """
                 <button id=button>Click me</button>
@@ -722,14 +732,14 @@ public sealed class PageClickTests : PlaywrightTest
                 """
             )
         );
-        await Browser.Locator("button").TapAsync();
-        Assert.That(await Browser.EvaluateAsync<int>("() => window.result"), Is.EqualTo(1));
+        await WebContext.Locator("button").TapAsync();
+        Assert.That(await WebContext.EvaluateAsync<int>("() => window.result"), Is.EqualTo(1));
     }
 
     [Test]
     public async Task Should_click_an_offscreen_element_when_scroll_behavior_is_smooth()
     {
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync(
             Content(
                 """
                 <div style="border: 1px solid black; height: 500px; overflow: auto; width: 500px; scroll-behavior: smooth">
@@ -738,23 +748,23 @@ public sealed class PageClickTests : PlaywrightTest
                 """
             )
         );
-        await Browser.Locator("button").TapAsync();
-        Assert.That(await Browser.EvaluateAsync<bool>("window.clicked"), Is.True);
+        await WebContext.Locator("button").TapAsync();
+        Assert.That(await WebContext.EvaluateAsync<bool>("window.clicked"), Is.True);
     }
 
     [Test]
     public async Task Should_click_the_button_when_window_innerWidth_is_corrupted()
     {
-        await Browser.GotoAsync("/input/button.html");
-        await Browser.EvaluateAsync<object>("() => { Object.defineProperty(window, 'innerWidth', { value: 0 }); }");
-        await Browser.Locator("button").TapAsync();
+        await WebContext.GotoAsync("/input/button.html");
+        await WebContext.EvaluateAsync<object>("() => { Object.defineProperty(window, 'innerWidth', { value: 0 }); }");
+        await WebContext.Locator("button").TapAsync();
         Assert.That(await ResultAsync(), Is.EqualTo("Clicked"));
     }
 
     [Test]
     public async Task Should_click_zero_sized_input_by_label()
     {
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync(
             Content(
                 """
                 <label>
@@ -765,61 +775,61 @@ public sealed class PageClickTests : PlaywrightTest
             )
         );
         await Screen.GetByText("Click me").TapAsync();
-        Assert.That(await Browser.EvaluateAsync<bool>("window.__clicked"), Is.True);
+        Assert.That(await WebContext.EvaluateAsync<bool>("window.__clicked"), Is.True);
     }
 
     [Test]
     public async Task Should_climb_dom_for_inner_label_with_pointer_events_none()
     {
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync(
             Content(
                 "<button onclick=\"window.__CLICKED=true;\"><label style=\"pointer-events:none\">Click target</label></button>"
             )
         );
         await Screen.GetByText("Click target").TapAsync();
-        Assert.That(await Browser.EvaluateAsync<bool>("__CLICKED"), Is.True);
+        Assert.That(await WebContext.EvaluateAsync<bool>("__CLICKED"), Is.True);
     }
 
     [Test]
     public async Task Should_climb_up_to_role_button()
     {
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync(
             Content(
                 "<div role=button onclick=\"window.__CLICKED=true;\"><div style=\"pointer-events:none\"><span><div>Click target</div></span></div>"
             )
         );
         await Screen.GetByText("Click target").TapAsync();
-        Assert.That(await Browser.EvaluateAsync<bool>("__CLICKED"), Is.True);
+        Assert.That(await WebContext.EvaluateAsync<bool>("__CLICKED"), Is.True);
     }
 
     [Test]
     public async Task Should_climb_up_to_a_anchor()
     {
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync(
             Content(
                 "<a href=\"#\" onclick=\"window.__CLICKED=true\" id=\"outer\"><div id=\"intermediate\"><div id=\"inner\" style=\"pointer-events: none\">Inner</div></div></a>"
             )
         );
-        await Browser.Locator("#inner").TapAsync();
-        Assert.That(await Browser.EvaluateAsync<bool>("__CLICKED"), Is.True);
+        await WebContext.Locator("#inner").TapAsync();
+        Assert.That(await WebContext.EvaluateAsync<bool>("__CLICKED"), Is.True);
     }
 
     [Test]
     public async Task Should_climb_up_to_a_role_link()
     {
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync(
             Content(
                 "<div role=link onclick=\"window.__CLICKED=true\" id=\"outer\"><div id=\"inner\" style=\"pointer-events: none\">Inner</div></div>"
             )
         );
-        await Browser.Locator("#inner").TapAsync();
-        Assert.That(await Browser.EvaluateAsync<bool>("__CLICKED"), Is.True);
+        await WebContext.Locator("#inner").TapAsync();
+        Assert.That(await WebContext.EvaluateAsync<bool>("__CLICKED"), Is.True);
     }
 
     [Test]
     public async Task Should_click_in_an_iframe_with_border()
     {
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync(
             Content(
                 """
                 <style>
@@ -839,14 +849,14 @@ public sealed class PageClickTests : PlaywrightTest
                 """
             )
         );
-        await Browser.FrameLocator("iframe").Locator("div").TapAsync();
-        Assert.That(await Browser.EvaluateAsync<bool>("window._clicked"), Is.True);
+        await WebContext.FrameLocator("iframe").Locator("div").TapAsync();
+        Assert.That(await WebContext.EvaluateAsync<bool>("window._clicked"), Is.True);
     }
 
     [Test]
     public async Task Should_click_in_an_iframe_with_border_2()
     {
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync(
             Content(
                 """
                 <style>
@@ -866,14 +876,14 @@ public sealed class PageClickTests : PlaywrightTest
                 """
             )
         );
-        await Browser.FrameLocator("iframe").Locator("div").TapAsync();
-        Assert.That(await Browser.EvaluateAsync<bool>("window._clicked"), Is.True);
+        await WebContext.FrameLocator("iframe").Locator("div").TapAsync();
+        Assert.That(await WebContext.EvaluateAsync<bool>("window._clicked"), Is.True);
     }
 
     [Test]
     public async Task Should_click_in_a_transformed_iframe()
     {
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync(
             Content(
                 """
                 <style>
@@ -896,14 +906,14 @@ public sealed class PageClickTests : PlaywrightTest
                 """
             )
         );
-        await Browser.FrameLocator("iframe").Locator("div").TapAsync();
-        Assert.That(await Browser.EvaluateAsync<bool>("window._clicked"), Is.True);
+        await WebContext.FrameLocator("iframe").Locator("div").TapAsync();
+        Assert.That(await WebContext.EvaluateAsync<bool>("window._clicked"), Is.True);
     }
 
     [Test]
     public async Task Should_click_in_a_nested_transformed_iframe()
     {
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync(
             Content(
                 """
                 <style>
@@ -925,14 +935,14 @@ public sealed class PageClickTests : PlaywrightTest
                 """
             )
         );
-        await Browser.FrameLocator("iframe").FrameLocator("iframe").Locator("div").TapAsync();
-        Assert.That(await Browser.EvaluateAsync<bool>("window._clicked"), Is.True);
+        await WebContext.FrameLocator("iframe").FrameLocator("iframe").Locator("div").TapAsync();
+        Assert.That(await WebContext.EvaluateAsync<bool>("window._clicked"), Is.True);
     }
 
     [Test]
     public async Task Should_click_if_opened_select_covers_the_button()
     {
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync(
             Content(
                 """
                 <div>
@@ -945,16 +955,16 @@ public sealed class PageClickTests : PlaywrightTest
                 """
             )
         );
-        await Browser.Locator("select").TapAsync();
-        await Browser.Locator("button").TapAsync();
-        Assert.That(await Browser.EvaluateAsync<int>("window.__CLICKED"), Is.EqualTo(42));
+        await WebContext.Locator("select").TapAsync();
+        await WebContext.Locator("button").TapAsync();
+        Assert.That(await WebContext.EvaluateAsync<int>("window.__CLICKED"), Is.EqualTo(42));
     }
 
     [Test]
     public async Task Should_fire_contextmenu_event_on_right_click_in_correct_order()
     {
-        await Browser.GotoAsync(Content("<button id=\"target\">Click me</button>"));
-        await Browser.EvaluateAsync<object>(
+        await WebContext.GotoAsync(Content("<button id=\"target\">Click me</button>"));
+        await WebContext.EvaluateAsync<object>(
             "() => { window.entries = []; const log = (event) => window.entries.push(event.type); for (const type of ['mousedown', 'mouseup', 'contextmenu']) document.addEventListener(type, log); }"
         );
         await Screen.GetByRole("button", "Click me").SecondaryTapAsync();
@@ -963,13 +973,13 @@ public sealed class PageClickTests : PlaywrightTest
         string[] expected = OperatingSystem.IsWindows()
             ? ["mousedown", "mouseup", "contextmenu"]
             : ["mousedown", "contextmenu", "mouseup"];
-        await Expect.Poll(() => Browser.EvaluateAsync<string[]>("entries")).ToMatchAsync(Is.EqualTo(expected));
+        await Expect.Poll(() => WebContext.EvaluateAsync<string[]>("entries")).ToMatchAsync(Is.EqualTo(expected));
     }
 
     [Test]
     public async Task Should_click_after_a_right_click()
     {
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync(
             Content(
                 """
                 <button>Click me</button>
@@ -988,7 +998,7 @@ public sealed class PageClickTests : PlaywrightTest
     [Test]
     public async Task Should_click_into_shadow_root_with_slotted_div()
     {
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync(
             Content(
                 """
                 <my-button>
@@ -999,13 +1009,13 @@ public sealed class PageClickTests : PlaywrightTest
             )
         );
         await Screen.GetByRole("button", "Foo").TapAsync();
-        Assert.That(await Browser.EvaluateAsync<bool>("window.__clicked"), Is.True);
+        Assert.That(await WebContext.EvaluateAsync<bool>("window.__clicked"), Is.True);
     }
 
     [Test]
     public async Task Should_click_shadow_root_button()
     {
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync(
             Content(
                 """
                 <my-button>
@@ -1015,15 +1025,15 @@ public sealed class PageClickTests : PlaywrightTest
                 """
             )
         );
-        await Browser.Locator("my-button").TapAsync();
-        Assert.That(await Browser.EvaluateAsync<bool>("window.__clicked"), Is.True);
+        await WebContext.Locator("my-button").TapAsync();
+        Assert.That(await WebContext.EvaluateAsync<bool>("window.__clicked"), Is.True);
     }
 
     [Test]
     public async Task Should_click_a_button_that_is_overlaid_by_a_permission_popup()
     {
-        await Browser.SetViewportAsync(500, 500);
-        await Browser.GotoAsync(
+        await WebContext.SetViewportAsync(500, 500);
+        await WebContext.GotoAsync(
             Content(
                 """
                 <style>body, html { padding: 0; margin: 0; }</style>
@@ -1041,7 +1051,7 @@ public sealed class PageClickTests : PlaywrightTest
                 """
             )
         );
-        await Browser.EvaluateAsync<object>("() => { navigator.geolocation.getCurrentPosition(() => {}); }");
+        await WebContext.EvaluateAsync<object>("() => { navigator.geolocation.getCurrentPosition(() => {}); }");
         for (var index = 0; index < 30; ++index)
         {
             await Screen
@@ -1053,7 +1063,7 @@ public sealed class PageClickTests : PlaywrightTest
     [Test]
     public async Task Should_set_PointerEvent_pressure_on_pointerdown()
     {
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync(
             Content(
                 """
                 <button id="target">Click me</button>
@@ -1065,8 +1075,8 @@ public sealed class PageClickTests : PlaywrightTest
                 """
             )
         );
-        await Browser.Locator("button").TapAsync();
-        var pressures = await Browser.EvaluateAsync<string[]>(
+        await WebContext.Locator("button").TapAsync();
+        var pressures = await WebContext.EvaluateAsync<string[]>(
             "() => window.pressures.map(([type, pressure]) => type + ':' + pressure)"
         );
         Assert.That(pressures, Is.SupersetOf(new[] { "pointerdown:0.5", "pointerup:0" }));
@@ -1075,7 +1085,7 @@ public sealed class PageClickTests : PlaywrightTest
     [Test]
     public async Task Should_set_PointerEvent_pressure_on_pointermove()
     {
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync(
             Content(
                 """
                 <body style="margin: 0; padding: 0;">
@@ -1088,13 +1098,13 @@ public sealed class PageClickTests : PlaywrightTest
                 """
             )
         );
-        await Browser.Locator("div#target").TapAsync();
-        await Browser.Mouse.MoveAsync(10, 10);
-        await Browser.Mouse.DownAsync();
-        await Browser.Mouse.MoveAsync(250, 250);
-        await Browser.Mouse.UpAsync();
-        await Browser.Mouse.MoveAsync(50, 50);
-        var pressures = await Browser.EvaluateAsync<string[]>(
+        await WebContext.Locator("div#target").TapAsync();
+        await WebContext.Mouse.MoveAsync(10, 10);
+        await WebContext.Mouse.DownAsync();
+        await WebContext.Mouse.MoveAsync(250, 250);
+        await WebContext.Mouse.UpAsync();
+        await WebContext.Mouse.MoveAsync(50, 50);
+        var pressures = await WebContext.EvaluateAsync<string[]>(
             "() => window.pressures.map(([pressure, x, y]) => pressure + ':' + x + ':' + y)"
         );
         Assert.That(pressures, Is.SupersetOf(new[] { "0:250:250", "0:10:10", "0.5:250:250", "0:50:50" }));

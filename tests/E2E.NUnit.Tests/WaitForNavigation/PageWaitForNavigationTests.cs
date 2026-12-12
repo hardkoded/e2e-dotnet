@@ -22,20 +22,22 @@ public sealed class PageWaitForNavigationTests : PlaywrightTest
     [Test]
     public async Task Should_work()
     {
-        await Browser.GotoAsync(EmptyPage);
-        var navigation = Browser.WaitForURLAsync("/grid.html");
-        await Browser.EvaluateAsync<object>("(url) => { window.location.href = url; }", $"{PREFIX}/grid.html");
+        await WebContext.GotoAsync(EmptyPage);
+        var navigation = WebContext.WaitForURLAsync("/grid.html");
+        await WebContext.EvaluateAsync<object>("(url) => { window.location.href = url; }", $"{PREFIX}/grid.html");
         await navigation;
-        Assert.That(await Browser.UrlAsync(), Does.Contain("grid.html"));
+        Assert.That(await WebContext.UrlAsync(), Does.Contain("grid.html"));
     }
 
     [Test]
     public async Task Should_respect_timeout()
     {
         // e2e opens no page before the first goto, where Playwright starts on about:blank.
-        await Browser.GotoAsync("/one-style.html");
-        var promise = Assert.CatchAsync(() => Browser.WaitForURLAsync("/frame.html", TimeSpan.FromMilliseconds(5000)));
-        await Browser.GotoAsync(EmptyPage);
+        await WebContext.GotoAsync("/one-style.html");
+        var promise = Assert.CatchAsync(() =>
+            WebContext.WaitForURLAsync("/frame.html", TimeSpan.FromMilliseconds(5000))
+        );
+        await WebContext.GotoAsync(EmptyPage);
         var error = await promise;
         Assert.That(error!.Message, Does.Contain("/frame.html"));
         Assert.That(error.Message, Does.Contain(EmptyPage));
@@ -44,20 +46,20 @@ public sealed class PageWaitForNavigationTests : PlaywrightTest
     [Test]
     public async Task Should_work_with_clicking_on_anchor_links()
     {
-        await Browser.GotoAsync(EmptyPage);
+        await WebContext.GotoAsync(EmptyPage);
         var page = Content("<a href='#foobar'>foobar</a>");
-        await Browser.GotoAsync(page);
-        var navigation = Browser.WaitForURLAsync($"{page}#foobar");
-        await Browser.Locator("a").TapAsync();
+        await WebContext.GotoAsync(page);
+        var navigation = WebContext.WaitForURLAsync($"{page}#foobar");
+        await WebContext.Locator("a").TapAsync();
         await navigation;
-        Assert.That(await Browser.UrlAsync(), Is.EqualTo($"{PREFIX}{page}#foobar"));
+        Assert.That(await WebContext.UrlAsync(), Is.EqualTo($"{PREFIX}{page}#foobar"));
     }
 
     [Test]
     public async Task Should_work_with_history_pushState()
     {
-        await Browser.GotoAsync(EmptyPage);
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync(EmptyPage);
+        await WebContext.GotoAsync(
             Content(
                 """
                 <a onclick='javascript:pushState()'>SPA</a>
@@ -67,17 +69,17 @@ public sealed class PageWaitForNavigationTests : PlaywrightTest
                 """
             )
         );
-        var navigation = Browser.WaitForURLAsync("/wow.html");
-        await Browser.Locator("a").TapAsync();
+        var navigation = WebContext.WaitForURLAsync("/wow.html");
+        await WebContext.Locator("a").TapAsync();
         await navigation;
-        Assert.That(await Browser.UrlAsync(), Is.EqualTo($"{PREFIX}/wow.html"));
+        Assert.That(await WebContext.UrlAsync(), Is.EqualTo($"{PREFIX}/wow.html"));
     }
 
     [Test]
     public async Task Should_work_with_history_replaceState()
     {
-        await Browser.GotoAsync(EmptyPage);
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync(EmptyPage);
+        await WebContext.GotoAsync(
             Content(
                 """
                 <a onclick='javascript:replaceState()'>SPA</a>
@@ -87,17 +89,17 @@ public sealed class PageWaitForNavigationTests : PlaywrightTest
                 """
             )
         );
-        var navigation = Browser.WaitForURLAsync("/replaced.html");
-        await Browser.Locator("a").TapAsync();
+        var navigation = WebContext.WaitForURLAsync("/replaced.html");
+        await WebContext.Locator("a").TapAsync();
         await navigation;
-        Assert.That(await Browser.UrlAsync(), Is.EqualTo($"{PREFIX}/replaced.html"));
+        Assert.That(await WebContext.UrlAsync(), Is.EqualTo($"{PREFIX}/replaced.html"));
     }
 
     [Test]
     public async Task Should_work_with_DOM_history_back_history_forward()
     {
-        await Browser.GotoAsync(EmptyPage);
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync(EmptyPage);
+        await WebContext.GotoAsync(
             Content(
                 """
                 <a id=back onclick='javascript:goBack()'>back</a>
@@ -111,81 +113,81 @@ public sealed class PageWaitForNavigationTests : PlaywrightTest
                 """
             )
         );
-        Assert.That(await Browser.UrlAsync(), Is.EqualTo($"{PREFIX}/second.html"));
-        var back = Browser.WaitForURLAsync("/first.html");
-        await Browser.Locator("a#back").TapAsync();
+        Assert.That(await WebContext.UrlAsync(), Is.EqualTo($"{PREFIX}/second.html"));
+        var back = WebContext.WaitForURLAsync("/first.html");
+        await WebContext.Locator("a#back").TapAsync();
         await back;
-        Assert.That(await Browser.UrlAsync(), Is.EqualTo($"{PREFIX}/first.html"));
-        var forward = Browser.WaitForURLAsync("/second.html");
-        await Browser.Locator("a#forward").TapAsync();
+        Assert.That(await WebContext.UrlAsync(), Is.EqualTo($"{PREFIX}/first.html"));
+        var forward = WebContext.WaitForURLAsync("/second.html");
+        await WebContext.Locator("a#forward").TapAsync();
         await forward;
-        Assert.That(await Browser.UrlAsync(), Is.EqualTo($"{PREFIX}/second.html"));
+        Assert.That(await WebContext.UrlAsync(), Is.EqualTo($"{PREFIX}/second.html"));
     }
 
     [Test]
     public async Task Should_work_with_url_match()
     {
         // e2e opens no page before the first goto, where Playwright starts on about:blank.
-        await Browser.GotoAsync(Content("<p>blank</p>"));
+        await WebContext.GotoAsync(Content("<p>blank</p>"));
         var response1 = false;
         var response1Promise = Task.Run(async () =>
         {
-            await Browser.WaitForURLAsync(new Regex(@"one-style\.html"));
+            await WebContext.WaitForURLAsync(new Regex(@"one-style\.html"));
             response1 = true;
         });
         var response2 = false;
         var response2Promise = Task.Run(async () =>
         {
-            await Browser.WaitForURLAsync(new Regex(@"/frame.html"));
+            await WebContext.WaitForURLAsync(new Regex(@"/frame.html"));
             response2 = true;
         });
         var response3 = false;
         var response3Promise = Task.Run(async () =>
         {
-            await Browser.WaitForURLAsync(new Regex(@"[?&]foo=bar"));
+            await WebContext.WaitForURLAsync(new Regex(@"[?&]foo=bar"));
             response3 = true;
         });
         Assert.That(response1, Is.False);
         Assert.That(response2, Is.False);
         Assert.That(response3, Is.False);
-        await Browser.GotoAsync(EmptyPage);
+        await WebContext.GotoAsync(EmptyPage);
         Assert.That(response1, Is.False);
         Assert.That(response2, Is.False);
         Assert.That(response3, Is.False);
-        await Browser.GotoAsync("/frame.html");
+        await WebContext.GotoAsync("/frame.html");
         Assert.That(response1, Is.False);
         await response2Promise;
         Assert.That(response2, Is.True);
         Assert.That(response3, Is.False);
-        await Browser.GotoAsync("/one-style.html");
+        await WebContext.GotoAsync("/one-style.html");
         await response1Promise;
         Assert.That(response1, Is.True);
         Assert.That(response2, Is.True);
         Assert.That(response3, Is.False);
-        await Browser.GotoAsync("/frame.html?foo=bar");
+        await WebContext.GotoAsync("/frame.html?foo=bar");
         await response3Promise;
         Assert.That(response1, Is.True);
         Assert.That(response2, Is.True);
         Assert.That(response3, Is.True);
-        await Browser.GotoAsync("/empty.html");
+        await WebContext.GotoAsync("/empty.html");
     }
 
     [Test]
     public async Task Should_work_with_url_match_for_same_document_navigations()
     {
-        await Browser.GotoAsync(EmptyPage);
+        await WebContext.GotoAsync(EmptyPage);
         var resolved = false;
         var waitPromise = Task.Run(async () =>
         {
-            await Browser.WaitForURLAsync(new Regex(@"third\.html"));
+            await WebContext.WaitForURLAsync(new Regex(@"third\.html"));
             resolved = true;
         });
         Assert.That(resolved, Is.False);
-        await Browser.EvaluateAsync<object>("() => { history.pushState({}, '', '/first.html'); }");
+        await WebContext.EvaluateAsync<object>("() => { history.pushState({}, '', '/first.html'); }");
         Assert.That(resolved, Is.False);
-        await Browser.EvaluateAsync<object>("() => { history.pushState({}, '', '/second.html'); }");
+        await WebContext.EvaluateAsync<object>("() => { history.pushState({}, '', '/second.html'); }");
         Assert.That(resolved, Is.False);
-        await Browser.EvaluateAsync<object>("() => { history.pushState({}, '', '/third.html'); }");
+        await WebContext.EvaluateAsync<object>("() => { history.pushState({}, '', '/third.html'); }");
         await waitPromise;
         Assert.That(resolved, Is.True);
     }
@@ -193,13 +195,13 @@ public sealed class PageWaitForNavigationTests : PlaywrightTest
     [Test]
     public async Task Should_work_for_cross_process_navigations()
     {
-        await Browser.GotoAsync(EmptyPage);
+        await WebContext.GotoAsync(EmptyPage);
         var url = $"{CROSS}/empty.html";
-        var waitPromise = Browser.WaitForURLAsync(url);
-        var gotoPromise = Browser.GotoAsync(url, new GotoOptions { WaitUntil = GotoWaitUntil.DomContentLoaded });
+        var waitPromise = WebContext.WaitForURLAsync(url);
+        var gotoPromise = WebContext.GotoAsync(url, new GotoOptions { WaitUntil = GotoWaitUntil.DomContentLoaded });
         await waitPromise;
-        Assert.That(await Browser.UrlAsync(), Is.EqualTo(url));
-        Assert.That(await Browser.EvaluateAsync<string>("document.location.href"), Is.EqualTo(url));
+        Assert.That(await WebContext.UrlAsync(), Is.EqualTo(url));
+        Assert.That(await WebContext.EvaluateAsync<string>("document.location.href"), Is.EqualTo(url));
         await gotoPromise;
     }
 }

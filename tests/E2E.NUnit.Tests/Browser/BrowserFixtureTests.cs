@@ -31,25 +31,25 @@ public sealed class BrowserFixtureTests : E2ETest
     [Test]
     public async Task Navigation_verbs_and_the_URL_and_title_matchers()
     {
-        await Expect.That(Browser).ToHaveTitleAsync("Browser");
+        await Expect.That(WebContext).ToHaveTitleAsync("Browser");
 
-        await Browser.GotoAsync("/about");
-        await Expect.That(Browser).ToHaveURLAsync("/about");
-        await Expect.That(Browser).ToHaveTitleAsync("About page");
-        Assert.That(await Browser.UrlAsync(), Does.Match("/about$"));
-        Assert.That(await Browser.TitleAsync(), Is.EqualTo("About page"));
+        await WebContext.GotoAsync("/about");
+        await Expect.That(WebContext).ToHaveURLAsync("/about");
+        await Expect.That(WebContext).ToHaveTitleAsync("About page");
+        Assert.That(await WebContext.UrlAsync(), Does.Match("/about$"));
+        Assert.That(await WebContext.TitleAsync(), Is.EqualTo("About page"));
 
-        await Browser.BackAsync();
-        await Expect.That(Browser).ToHaveURLAsync("/browser");
-        await Browser.ForwardAsync();
-        await Expect.That(Browser).ToHaveURLAsync(new Regex("about$"));
+        await WebContext.BackAsync();
+        await Expect.That(WebContext).ToHaveURLAsync("/browser");
+        await WebContext.ForwardAsync();
+        await Expect.That(WebContext).ToHaveURLAsync(new Regex("about$"));
     }
 
     [Test]
     public async Task A_negated_matcher_passes_on_the_first_read_that_sees_the_negation()
     {
         // Each save hides the banner and renames the page for 900 ms, then puts both back.
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync(
             Content(
                 """
                 <title>Idle</title>
@@ -64,15 +64,15 @@ public sealed class BrowserFixtureTests : E2ETest
         await Expect.That(banner).ToBeVisibleAsync();
 
         await Screen.GetByRole("button", "Save").TapAsync();
-        await Expect.That(Browser).Not.ToHaveTitleAsync("Idle");
-        await Expect.That(Browser).ToHaveTitleAsync("Idle");
+        await Expect.That(WebContext).Not.ToHaveTitleAsync("Idle");
+        await Expect.That(WebContext).ToHaveTitleAsync("Idle");
     }
 
     [Test]
     public async Task WaitForURL_waits_out_a_delayed_navigation()
     {
         await Screen.GetByRole("button", "Go to about, soon").TapAsync();
-        await Browser.WaitForURLAsync("/about");
+        await WebContext.WaitForURLAsync("/about");
         await Expect.That(Screen.GetByRole("heading", "About")).ToBeVisibleAsync();
     }
 
@@ -80,7 +80,7 @@ public sealed class BrowserFixtureTests : E2ETest
     public async Task Reload_runs_the_page_again()
     {
         await Expect.That(Screen.GetByLabel("Loads")).ToHaveTextAsync("loads: 1");
-        await Browser.ReloadAsync();
+        await WebContext.ReloadAsync();
         await Expect.That(Screen.GetByLabel("Loads")).ToHaveTextAsync("loads: 2");
     }
 
@@ -88,17 +88,20 @@ public sealed class BrowserFixtureTests : E2ETest
     public async Task An_init_script_runs_before_the_page_reads_it_from_the_next_load_on()
     {
         await Expect.That(Screen.GetByLabel("Random")).ToHaveTextAsync("random: unseeded");
-        await Browser.AddInitScriptAsync(WebInitScript.FromFunction("(value) => { Math.random = () => value; }"), 0.5);
-        await Browser.ReloadAsync();
+        await WebContext.AddInitScriptAsync(
+            WebInitScript.FromFunction("(value) => { Math.random = () => value; }"),
+            0.5
+        );
+        await WebContext.ReloadAsync();
         await Expect.That(Screen.GetByLabel("Random")).ToHaveTextAsync("random: seeded");
     }
 
     [Test]
     public async Task The_viewport_size_is_what_the_page_measures()
     {
-        await Browser.SetViewportAsync(500, 700);
+        await WebContext.SetViewportAsync(500, 700);
         await Expect.That(Screen.GetByLabel("Viewport")).ToHaveTextAsync("500x700");
-        await Browser.SetViewportAsync(1024, 640);
+        await WebContext.SetViewportAsync(1024, 640);
         await Expect.That(Screen.GetByLabel("Viewport")).ToHaveTextAsync("1024x640");
     }
 
@@ -107,17 +110,17 @@ public sealed class BrowserFixtureTests : E2ETest
     {
         await Expect.That(Screen.GetByLabel("Cookies")).ToHaveTextAsync("no cookies");
 
-        await Browser.SetCookiesAsync([
+        await WebContext.SetCookiesAsync([
             new BrowserCookie
             {
                 Name = "theme",
                 Value = "dark",
-                Url = await Browser.UrlAsync(),
+                Url = await WebContext.UrlAsync(),
             },
         ]);
-        await Browser.ReloadAsync();
+        await WebContext.ReloadAsync();
         await Expect.That(Screen.GetByLabel("Cookies")).ToContainTextAsync("theme=dark");
-        var theme = (await Browser.CookiesAsync()).FirstOrDefault(cookie => cookie.Name == "theme");
+        var theme = (await WebContext.CookiesAsync()).FirstOrDefault(cookie => cookie.Name == "theme");
         Assert.That(theme?.Value, Is.EqualTo("dark"));
     }
 
@@ -126,7 +129,7 @@ public sealed class BrowserFixtureTests : E2ETest
     {
         var hostname = new Uri(E2E.Playground.Testbed.Url).Host;
         var baseUrl = E2E.Playground.Testbed.Url;
-        await Browser.SetCookiesAsync([
+        await WebContext.SetCookiesAsync([
             new BrowserCookie
             {
                 Name = "everywhere",
@@ -165,7 +168,7 @@ public sealed class BrowserFixtureTests : E2ETest
         ]);
 
         async Task<string[]> Names(IReadOnlyList<string>? urls = null) =>
-            (await Browser.CookiesAsync(urls)).Select(cookie => cookie.Name).Order(StringComparer.Ordinal).ToArray();
+            (await WebContext.CookiesAsync(urls)).Select(cookie => cookie.Name).Order(StringComparer.Ordinal).ToArray();
 
         Assert.That(await Names([baseUrl]), Is.EqualTo(new[] { "everywhere" }));
         Assert.That(await Names(["/browser"]), Is.EqualTo(new[] { "everywhere", "scoped" }));

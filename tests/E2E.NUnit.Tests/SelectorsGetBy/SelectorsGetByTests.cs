@@ -20,57 +20,59 @@ public sealed class SelectorsGetByTests : PlaywrightTest
     [Test]
     public async Task GetByTestId_should_work()
     {
-        await Browser.GotoAsync(Content("""<div><div data-testid="Hello">Hello world</div></div>"""));
+        await WebContext.GotoAsync(Content("""<div><div data-testid="Hello">Hello world</div></div>"""));
         await Expect.That(Screen.GetByTestId("Hello")).ToHaveTextAsync("Hello world");
-        await Expect.That(Browser.Locator("div").GetByTestId("Hello")).ToHaveTextAsync("Hello world");
+        await Expect.That(WebContext.Locator("div").GetByTestId("Hello")).ToHaveTextAsync("Hello world");
     }
 
     [Test]
     public async Task GetByTestId_should_escape_id()
     {
-        await Browser.GotoAsync(Content("""<div><div data-testid='He"llo'>Hello world</div></div>"""));
+        await WebContext.GotoAsync(Content("""<div><div data-testid='He"llo'>Hello world</div></div>"""));
         await Expect.That(Screen.GetByTestId("He\"llo")).ToHaveTextAsync("Hello world");
     }
 
     [Test]
     public async Task GetByTestId_should_work_for_regex()
     {
-        await Browser.GotoAsync(Content("""<div><div data-testid="Hello">Hello world</div></div>"""));
+        await WebContext.GotoAsync(Content("""<div><div data-testid="Hello">Hello world</div></div>"""));
         await Expect.That(Screen.GetByTestId(new Regex("He[l]*o"))).ToHaveTextAsync("Hello world");
-        await Expect.That(Browser.Locator("div").GetByTestId("Hello")).ToHaveTextAsync("Hello world");
+        await Expect.That(WebContext.Locator("div").GetByTestId("Hello")).ToHaveTextAsync("Hello world");
     }
 
     [Test]
     public async Task GetByText_should_work()
     {
-        await Browser.GotoAsync(Content("<div>yo</div><div>ya</div><div>\nye  </div>"));
+        await WebContext.GotoAsync(Content("<div>yo</div><div>ya</div><div>\nye  </div>"));
         Assert.That(await Screen.GetByText("ye", exact: false).TextContentAsync(), Is.EqualTo("ye"));
         Assert.That(await Screen.GetByText(new Regex("ye")).TextContentAsync(), Is.EqualTo("ye"));
         Assert.That(await Screen.GetByText(new Regex("e")).TextContentAsync(), Is.EqualTo("ye"));
 
-        await Browser.GotoAsync(Content("<div> ye </div><div>ye</div>"));
+        await WebContext.GotoAsync(Content("<div> ye </div><div>ye</div>"));
         Assert.That(
             await Screen.GetByText("ye").First().BoundingBoxAsync(),
-            Is.EqualTo(await Browser.Locator("div").First().BoundingBoxAsync())
+            Is.EqualTo(await WebContext.Locator("div").First().BoundingBoxAsync())
         );
 
-        await Browser.GotoAsync(Content("<div>Hello world</div><div>Hello</div>"));
+        await WebContext.GotoAsync(Content("<div>Hello world</div><div>Hello</div>"));
         Assert.That(await Screen.GetByText("Hello").TextContentAsync(), Is.EqualTo("Hello"));
     }
 
     [Test]
     public async Task GetByLabel_should_work()
     {
-        await Browser.GotoAsync(Content("<div><label for=target>Name</label><input id=target type=text></div>"));
+        await WebContext.GotoAsync(Content("<div><label for=target>Name</label><input id=target type=text></div>"));
         Equal("target", await Screen.GetByText("Name", exact: false).GetAttributeAsync("for"));
         Equal("target", await Screen.GetByLabel("Name", exact: false).GetAttributeAsync("id"));
-        Equal("target", await Browser.Locator("div").GetByLabel("Name", exact: false).GetAttributeAsync("id"));
+        Equal("target", await WebContext.Locator("div").GetByLabel("Name", exact: false).GetAttributeAsync("id"));
     }
 
     [Test]
     public async Task GetByLabel_should_work_with_nested_elements()
     {
-        await Browser.GotoAsync(Content("<label for=target>Last <span>Name</span></label><input id=target type=text>"));
+        await WebContext.GotoAsync(
+            Content("<label for=target>Last <span>Name</span></label><input id=target type=text>")
+        );
 
         await Expect.That(Screen.GetByLabel("last name", exact: false)).ToHaveAttributeAsync("id", "target");
         await Expect.That(Screen.GetByLabel("st na", exact: false)).ToHaveAttributeAsync("id", "target");
@@ -90,7 +92,7 @@ public sealed class SelectorsGetByTests : PlaywrightTest
     [Test]
     public async Task GetByLabel_should_work_with_multiply_labelled_input()
     {
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync(
             Content("<label for=target>Name</label><input id=target type=text><label for=target>First or Last</label>")
         );
         Assert.That(await Screen.GetByLabel("Name", exact: false).GetAttributeAsync("id"), Is.EqualTo("target"));
@@ -103,14 +105,14 @@ public sealed class SelectorsGetByTests : PlaywrightTest
     [Test]
     public async Task GetByLabel_should_work_with_ancestor_label_and_multiple_controls()
     {
-        await Browser.GotoAsync(Content("<label>Name<button id=target>Click me</button><input type=text></label>"));
+        await WebContext.GotoAsync(Content("<label>Name<button id=target>Click me</button><input type=text></label>"));
         Assert.That(await Screen.GetByLabel("Name", exact: false).GetAttributeAsync("id"), Is.EqualTo("target"));
     }
 
     [Test]
     public async Task GetByLabel_should_work_with_ancestor_label_and_for()
     {
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync(
             Content(
                 """
                 <label for=target>Name<input type=text id=nontarget></label>
@@ -124,7 +126,7 @@ public sealed class SelectorsGetByTests : PlaywrightTest
     [Test]
     public async Task GetByLabel_should_work_with_aria_labelledby()
     {
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync(
             Content("<label id=name-label>Name</label><button aria-labelledby=name-label>Click me</button>")
         );
         Assert.That(await Screen.GetByLabel("Name", exact: false).TextContentAsync(), Is.EqualTo("Click me"));
@@ -133,7 +135,7 @@ public sealed class SelectorsGetByTests : PlaywrightTest
     [Test]
     public async Task GetByLabel_should_prioritize_aria_labelledby_over_native_label()
     {
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync(
             Content(
                 """
                 <label id=name-label>Name</label>
@@ -147,21 +149,23 @@ public sealed class SelectorsGetByTests : PlaywrightTest
     [Test]
     public async Task GetByLabel_should_work_with_aria_label()
     {
-        await Browser.GotoAsync(Content("""<input id=target aria-label="Name">"""));
+        await WebContext.GotoAsync(Content("""<input id=target aria-label="Name">"""));
         Assert.That(await Screen.GetByLabel("Name", exact: false).GetAttributeAsync("id"), Is.EqualTo("target"));
     }
 
     [Test]
     public async Task GetByLabel_should_ignore_empty_aria_label()
     {
-        await Browser.GotoAsync(Content("<label for=target>Last Name</label><input id=target type=text aria-label>"));
+        await WebContext.GotoAsync(
+            Content("<label for=target>Last Name</label><input id=target type=text aria-label>")
+        );
         Assert.That(await Screen.GetByLabel("Last Name", exact: false).GetAttributeAsync("id"), Is.EqualTo("target"));
     }
 
     [Test]
     public async Task GetByLabel_should_prioritize_aria_labelledby_over_aria_label()
     {
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync(
             Content(
                 """<label id=other-label>Other</label><input id=target aria-label="Name" aria-labelledby=other-label>"""
             )
@@ -172,7 +176,7 @@ public sealed class SelectorsGetByTests : PlaywrightTest
     [Test]
     public async Task GetByPlaceholder_should_work()
     {
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync(
             Content(
                 """
                 <div>
@@ -186,7 +190,7 @@ public sealed class SelectorsGetByTests : PlaywrightTest
         await Expect.That(Screen.GetByPlaceholder("Hello")).ToHaveCountAsync(1);
         await Expect.That(Screen.GetByPlaceholder(new Regex("wor", RegexOptions.IgnoreCase))).ToHaveCountAsync(1);
 
-        await Expect.That(Browser.Locator("div").GetByPlaceholder("hello", exact: false)).ToHaveCountAsync(2);
+        await Expect.That(WebContext.Locator("div").GetByPlaceholder("hello", exact: false)).ToHaveCountAsync(2);
     }
 
     [Test]
@@ -195,8 +199,10 @@ public sealed class SelectorsGetByTests : PlaywrightTest
         const string SetAttributes =
             "(value) => { const input = document.querySelector('input'); for (const name of ['placeholder', 'title', 'alt']) input.setAttribute(name, value); }";
 
-        await Browser.GotoAsync(Content("<label id=label for=control>Hello my\nwo\"rld</label><input id=control />"));
-        await Browser.EvaluateAsync<object>(SetAttributes, "hello my\nwo\"rld");
+        await WebContext.GotoAsync(
+            Content("<label id=label for=control>Hello my\nwo\"rld</label><input id=control />")
+        );
+        await WebContext.EvaluateAsync<object>(SetAttributes, "hello my\nwo\"rld");
         await Expect.Soft(Screen.GetByText("hello my\nwo\"rld", exact: false)).ToHaveAttributeAsync("id", "label");
         await Expect
             .Soft(Screen.GetByText("hello       my     wo\"rld", exact: false))
@@ -206,8 +212,8 @@ public sealed class SelectorsGetByTests : PlaywrightTest
             .Soft(Screen.GetByPlaceholder("hello my\nwo\"rld", exact: false))
             .ToHaveAttributeAsync("id", "control");
 
-        await Browser.GotoAsync(Content("<label id=label for=control>Hello my\nworld</label><input id=control />"));
-        await Browser.EvaluateAsync<object>(SetAttributes, "hello my\nworld");
+        await WebContext.GotoAsync(Content("<label id=label for=control>Hello my\nworld</label><input id=control />"));
+        await WebContext.EvaluateAsync<object>(SetAttributes, "hello my\nworld");
         await Expect.Soft(Screen.GetByText("hello my\nworld", exact: false)).ToHaveAttributeAsync("id", "label");
         await Expect
             .Soft(Screen.GetByText("hello        my    world", exact: false))
@@ -217,10 +223,10 @@ public sealed class SelectorsGetByTests : PlaywrightTest
             .Soft(Screen.GetByPlaceholder("hello my\nworld", exact: false))
             .ToHaveAttributeAsync("id", "control");
 
-        await Browser.GotoAsync(Content("<label for=target>foo &gt;&gt; bar</label><input id=target>"));
-        await Browser.EvaluateAsync<object>(SetAttributes, "foo >> bar");
+        await WebContext.GotoAsync(Content("<label for=target>foo &gt;&gt; bar</label><input id=target>"));
+        await WebContext.EvaluateAsync<object>(SetAttributes, "foo >> bar");
         Assert.That(await Screen.GetByText("foo >> bar", exact: false).TextContentAsync(), Is.EqualTo("foo >> bar"));
-        await Expect.Soft(Browser.Locator("label")).ToHaveTextAsync("foo >> bar");
+        await Expect.Soft(WebContext.Locator("label")).ToHaveTextAsync("foo >> bar");
         await Expect.Soft(Screen.GetByText("foo >> bar", exact: false)).ToHaveTextAsync("foo >> bar");
         Assert.That(await Screen.GetByText(new Regex("foo >> bar")).TextContentAsync(), Is.EqualTo("foo >> bar"));
         await Expect.Soft(Screen.GetByLabel("foo >> bar", exact: false)).ToHaveAttributeAsync("id", "target");
@@ -232,7 +238,7 @@ public sealed class SelectorsGetByTests : PlaywrightTest
     [Test]
     public async Task GetByRole_escaping()
     {
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync(
             Content(
                 """
                 <a href="https://playwright.dev">issues 123</a>
@@ -278,7 +284,7 @@ public sealed class SelectorsGetByTests : PlaywrightTest
     [Test]
     public async Task GetByRole_should_accept_regexp_with_v_flag()
     {
-        await Browser.GotoAsync(Content("<button>Click me</button><button>Submit</button>"));
+        await WebContext.GotoAsync(Content("<button>Click me</button><button>Submit</button>"));
         await Expect.That(Screen.GetByRole("button", new Regex("Click me"))).ToHaveCountAsync(1);
         await Expect
             .That(Screen.GetByRole("button", new Regex("click me", RegexOptions.IgnoreCase)))
@@ -291,7 +297,7 @@ public sealed class SelectorsGetByTests : PlaywrightTest
     [Test]
     public async Task Locators_should_not_be_affected_by_global_and_sticky_regex_flags()
     {
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync(
             Content(
                 """
                 <div>foo</div><div>foo</div><div>foo</div>

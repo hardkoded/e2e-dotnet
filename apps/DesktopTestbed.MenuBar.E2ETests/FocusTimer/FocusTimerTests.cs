@@ -6,6 +6,8 @@ using DesktopTestbed.E2ETests.Fixtures;
 using E2E;
 using E2E.Engine;
 
+#pragma warning disable CS0618 // The window members stay on the deprecated alias only (tester-army/e2e#2830).
+
 namespace DesktopTestbed.MenuBar.E2ETests.FocusTimer;
 
 /// <summary>
@@ -119,3 +121,5 @@ public sealed class FocusTimerTests : TestbedTest
         await note.TapAsync();
     }
 }
+
+#pragma warning restore CS0618

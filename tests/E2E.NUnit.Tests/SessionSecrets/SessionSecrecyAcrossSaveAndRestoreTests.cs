@@ -6,6 +6,8 @@ using E2E.Engine;
 using E2E.NUnit.Tests.EngineContract;
 using NUnit.Framework.Interfaces;
 
+#pragma warning disable CS0618 // These fixtures run on an engine behind a wrapper, which has a browser but no web context.
+
 namespace E2E.NUnit.Tests.SessionSecrets;
 
 /// <summary>
@@ -58,16 +60,16 @@ public abstract class StoredSecretFixture : SessionFixtureBase
     protected async Task StoreAsync(Secret secret)
     {
         await App.OpenAsync("/browser");
-        await Browser.EvaluateAsync<string?>(
+        await Browser!.EvaluateAsync<string?>(
             "() => { document.body.innerHTML = '<input type=text aria-label=Token>'; return null; }"
         );
         await Screen.GetByLabel("Token").FillAsync(secret);
-        await Browser.SetCookiesAsync([
+        await Browser!.SetCookiesAsync([
             new BrowserCookie
             {
                 Name = "stored",
                 Value = SessionSecrecyAcrossSaveAndRestoreTests.Sentinel,
-                Url = await Browser.UrlAsync(),
+                Url = await Browser!.UrlAsync(),
             },
         ]);
         await SaveSessionAsync("acct");
@@ -76,8 +78,8 @@ public abstract class StoredSecretFixture : SessionFixtureBase
     protected async Task MeetAgainAsync()
     {
         await App.OpenAsync("/browser");
-        var stored = (await Browser.CookiesAsync()).First(cookie => cookie.Name == "stored").Value;
-        await Browser.EvaluateAsync<string?>(
+        var stored = (await Browser!.CookiesAsync()).First(cookie => cookie.Name == "stored").Value;
+        await Browser!.EvaluateAsync<string?>(
             "v => { document.body.innerHTML = '<p aria-label=Echo></p>'; document.querySelector('p').textContent = v; return null; }",
             stored
         );
@@ -118,3 +120,5 @@ public sealed class ConfigSecretFixture : StoredSecretFixture
     [E2ESession("acct")]
     public Task Meets_the_stored_token_again() => MeetAgainAsync();
 }
+
+#pragma warning restore CS0618

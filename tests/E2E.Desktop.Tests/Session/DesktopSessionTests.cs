@@ -5,6 +5,8 @@
 using E2E.Desktop;
 using E2E.Engine;
 
+#pragma warning disable CS0618 // The window members stay on the deprecated alias only (tester-army/e2e#2830).
+
 namespace E2E.Desktop.Tests.Session;
 
 /// <summary>.NET-only: <see cref="DesktopSession"/> is the <see cref="IEngineSession"/> over a <c>DesktopSurface</c>, where upstream's engine hands the harness the surface's methods.</summary>
@@ -121,3 +123,5 @@ public sealed class DesktopSessionTests : SurfaceTestBase
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 }
+
+#pragma warning restore CS0618

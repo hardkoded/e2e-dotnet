@@ -17,7 +17,7 @@ public sealed partial class SelectorsTextTests : PlaywrightTest
     [Test]
     public async Task Text_is_should_ignore_comments()
     {
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync(
             Content(
                 """
                 <div id=me>hel<!-- comment -->lo
@@ -27,7 +27,7 @@ public sealed partial class SelectorsTextTests : PlaywrightTest
             )
         );
         Assert.That(
-            await Browser.Locator("div").Filter(hasText: "hello world").GetAttributeAsync("id"),
+            await WebContext.Locator("div").Filter(hasText: "hello world").GetAttributeAsync("id"),
             Is.EqualTo("me")
         );
         Assert.That(await Screen.GetByText("hello world").GetAttributeAsync("id"), Is.EqualTo("me"));
@@ -36,7 +36,7 @@ public sealed partial class SelectorsTextTests : PlaywrightTest
     [Test]
     public async Task HasText_and_internal_text_should_match_full_node_text_in_strict_mode()
     {
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync(
             Content(
                 """
                 <div id=div1>hello<span>world</span></div>
@@ -46,10 +46,10 @@ public sealed partial class SelectorsTextTests : PlaywrightTest
         );
         await Expect.That(Screen.GetByText("helloworld")).ToHaveAttributeAsync("id", "div1");
         await Expect.That(Screen.GetByText("hello")).ToHaveAttributeAsync("id", "div2");
-        await Expect.That(Browser.Locator("div").Filter(hasText: HelloWorld())).ToHaveAttributeAsync("id", "div1");
-        await Expect.That(Browser.Locator("div").Filter(hasText: Hello())).ToHaveAttributeAsync("id", "div2");
+        await Expect.That(WebContext.Locator("div").Filter(hasText: HelloWorld())).ToHaveAttributeAsync("id", "div1");
+        await Expect.That(WebContext.Locator("div").Filter(hasText: Hello())).ToHaveAttributeAsync("id", "div2");
 
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync(
             Content(
                 """
                 <div id=div1><span id=span1>hello</span>world</div>
@@ -61,8 +61,8 @@ public sealed partial class SelectorsTextTests : PlaywrightTest
         Assert.That(await Screen.GetByText("hello").Nth(0).GetAttributeAsync("id"), Is.EqualTo("span1"));
         Assert.That(await Screen.GetByText("hello").Nth(1).GetAttributeAsync("id"), Is.EqualTo("span2"));
         await Expect.That(Screen.GetByText("hello")).ToHaveCountAsync(2);
-        await Expect.That(Browser.Locator("div").Filter(hasText: HelloWorld())).ToHaveAttributeAsync("id", "div1");
-        await Expect.That(Browser.Locator("div").Filter(hasText: Hello())).ToHaveAttributeAsync("id", "div2");
+        await Expect.That(WebContext.Locator("div").Filter(hasText: HelloWorld())).ToHaveAttributeAsync("id", "div1");
+        await Expect.That(WebContext.Locator("div").Filter(hasText: Hello())).ToHaveAttributeAsync("id", "div2");
     }
 
     [GeneratedRegex(@"^helloworld$")]

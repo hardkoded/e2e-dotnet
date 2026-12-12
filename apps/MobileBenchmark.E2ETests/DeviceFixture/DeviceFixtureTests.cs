@@ -32,12 +32,12 @@ public sealed class DeviceFixtureTests : BenchmarkTest
         await Expect.That(scheme).ToHaveTextAsync("scheme: light");
         try
         {
-            await Device.SetAppearanceAsync(Appearance.Dark);
+            await MobileContext.SetAppearanceAsync(Appearance.Dark);
             await Expect.That(scheme).ToHaveTextAsync("scheme: dark");
         }
         finally
         {
-            await Device.SetAppearanceAsync(Appearance.Light);
+            await MobileContext.SetAppearanceAsync(Appearance.Light);
         }
 
         await Expect.That(scheme).ToHaveTextAsync("scheme: light");
@@ -48,24 +48,27 @@ public sealed class DeviceFixtureTests : BenchmarkTest
     {
         var orientation = Screen.GetByTestId("orientation");
         await Expect.That(orientation).ToHaveTextAsync("orientation: portrait");
-        var portrait = await Device.ViewportAsync();
+        var portrait = await MobileContext.ViewportAsync();
         Assert.That(double.IsFinite(portrait.Width), Is.True);
         Assert.That(double.IsFinite(portrait.Height), Is.True);
         Assert.That(portrait.Width, Is.GreaterThan(0));
         Assert.That(portrait.Height, Is.GreaterThan(portrait.Width));
         try
         {
-            await Device.SetOrientationAsync(DeviceOrientation.LandscapeLeft);
+            await MobileContext.SetOrientationAsync(DeviceOrientation.LandscapeLeft);
             await Expect.That(orientation).ToHaveTextAsync("orientation: landscape");
-            Assert.That(await Device.ViewportAsync(), Is.EqualTo(new ViewportSize(portrait.Height, portrait.Width)));
+            Assert.That(
+                await MobileContext.ViewportAsync(),
+                Is.EqualTo(new ViewportSize(portrait.Height, portrait.Width))
+            );
         }
         finally
         {
-            await Device.SetOrientationAsync(DeviceOrientation.Portrait);
+            await MobileContext.SetOrientationAsync(DeviceOrientation.Portrait);
         }
 
         await Expect.That(orientation).ToHaveTextAsync("orientation: portrait");
-        Assert.That(await Device.ViewportAsync(), Is.EqualTo(portrait));
+        Assert.That(await MobileContext.ViewportAsync(), Is.EqualTo(portrait));
     }
 
     // Android 14 and later ship no shell command for the clipboard service, so agent-device refuses both calls on the
@@ -75,17 +78,17 @@ public sealed class DeviceFixtureTests : BenchmarkTest
     {
         Assume.That(Platform, Is.EqualTo(MobilePlatform.Ios), "Android 14 and later have no clipboard shell command");
         var text = $"e2e clipboard {DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}";
-        await Device.SetClipboardAsync(text);
-        Assert.That(await Device.ClipboardAsync(), Is.EqualTo(text));
+        await MobileContext.SetClipboardAsync(text);
+        Assert.That(await MobileContext.ClipboardAsync(), Is.EqualTo(text));
     }
 
     [Test]
     public async Task Home_leaves_the_app_openApp_brings_it_back_where_it_was()
     {
-        Assert.That((await Device.ForegroundAppAsync()).BundleId, Is.EqualTo(AppId));
-        await Device.HomeAsync();
-        await Device.OpenAppAsync(AppId);
-        Assert.That((await Device.ForegroundAppAsync()).BundleId, Is.EqualTo(AppId));
+        Assert.That((await MobileContext.ForegroundAppAsync()).BundleId, Is.EqualTo(AppId));
+        await MobileContext.HomeAsync();
+        await MobileContext.OpenAppAsync(AppId);
+        Assert.That((await MobileContext.ForegroundAppAsync()).BundleId, Is.EqualTo(AppId));
         await Expect.That(Screen.GetByTestId("inventory-header")).ToBeVisibleAsync();
     }
 
@@ -95,8 +98,8 @@ public sealed class DeviceFixtureTests : BenchmarkTest
     public async Task ForegroundApp_sees_the_home_screen_after_home()
     {
         Assume.That(Platform, Is.EqualTo(MobilePlatform.Android), "iOS answers from the session");
-        await Device.HomeAsync();
-        Assert.That((await Device.ForegroundAppAsync()).BundleId, Is.Not.EqualTo(AppId));
+        await MobileContext.HomeAsync();
+        Assert.That((await MobileContext.ForegroundAppAsync()).BundleId, Is.Not.EqualTo(AppId));
     }
 
     // The close names the app, so agent-device terminates it before ending the session; a bare close would leave it
@@ -104,9 +107,9 @@ public sealed class DeviceFixtureTests : BenchmarkTest
     [Test]
     public async Task CloseApp_then_openApp_relaunches_on_the_home_list()
     {
-        await Device.CloseAppAsync();
-        await Device.OpenAppAsync(AppId);
-        Assert.That((await Device.ForegroundAppAsync()).BundleId, Is.EqualTo(AppId));
+        await MobileContext.CloseAppAsync();
+        await MobileContext.OpenAppAsync(AppId);
+        Assert.That((await MobileContext.ForegroundAppAsync()).BundleId, Is.EqualTo(AppId));
         await Expect.That(Screen.GetByTestId("Login Form")).ToBeVisibleAsync();
         await Expect.That(Screen.GetByTestId("inventory-header")).ToBeHiddenAsync();
     }
@@ -116,14 +119,14 @@ public sealed class DeviceFixtureTests : BenchmarkTest
     [Test]
     public async Task CloseApp_leaves_the_next_commands_on_the_same_device()
     {
-        await Device.CloseAppAsync();
+        await MobileContext.CloseAppAsync();
         if (Platform == MobilePlatform.Ios)
         {
-            await Device.ClearKeychainAsync();
+            await MobileContext.ClearKeychainAsync();
         }
 
         await App.ClearStateAsync();
-        Assert.That((await Device.ForegroundAppAsync()).BundleId, Is.EqualTo(AppId));
+        Assert.That((await MobileContext.ForegroundAppAsync()).BundleId, Is.EqualTo(AppId));
         await Expect.That(Screen.GetByTestId("Login Form")).ToBeVisibleAsync();
     }
 
@@ -131,8 +134,8 @@ public sealed class DeviceFixtureTests : BenchmarkTest
     [Test]
     public async Task ForegroundApp_after_closeApp_reports_the_closed_session_as_APP_NOT_OPEN()
     {
-        await Device.CloseAppAsync();
-        var lost = await Assert.ThrowsAsync<TestException>(async () => await Device.ForegroundAppAsync());
+        await MobileContext.CloseAppAsync();
+        var lost = await Assert.ThrowsAsync<TestException>(async () => await MobileContext.ForegroundAppAsync());
         Assert.That(lost?.Code, Is.EqualTo("APP_NOT_OPEN"));
     }
 
@@ -142,7 +145,7 @@ public sealed class DeviceFixtureTests : BenchmarkTest
     [Test]
     public async Task OpenLink_opens_the_scenario_a_deep_link_names()
     {
-        await Device.OpenLinkAsync("e2e-benchmark://login-form");
+        await MobileContext.OpenLinkAsync("e2e-benchmark://login-form");
         var prompt = Screen.GetByRole("button", "Open");
         var email = Screen.GetByTestId("email-input");
         await Expect
@@ -159,7 +162,7 @@ public sealed class DeviceFixtureTests : BenchmarkTest
                 new PollOptions { Timeout = TimeSpan.FromSeconds(10) }
             )
             .ToBeAsync(true);
-        Assert.That((await Device.ForegroundAppAsync()).BundleId, Is.EqualTo(AppId));
+        Assert.That((await MobileContext.ForegroundAppAsync()).BundleId, Is.EqualTo(AppId));
         await Expect.That(Screen.GetByTestId("inventory-header")).ToBeHiddenAsync();
     }
 
@@ -180,7 +183,7 @@ public sealed class DeviceFixtureTests : BenchmarkTest
     public async Task OpenApp_hands_named_launch_arguments_to_the_app_as_user_defaults()
     {
         Assume.That(Platform, Is.EqualTo(MobilePlatform.Ios), "named launch arguments are user defaults on iOS");
-        await OpenScenarioAsync("Control Inventory", () => Device.OpenAppAsync(
+        await OpenScenarioAsync("Control Inventory", () => MobileContext.OpenAppAsync(
                 AppId,
                 new OpenAppOptions
                 {
@@ -202,10 +205,10 @@ public sealed class DeviceFixtureTests : BenchmarkTest
     [Test]
     public async Task IsAppInstalled_finds_the_app_under_test_and_no_app_that_is_absent()
     {
-        Assert.That(await Device.IsAppInstalledAsync(), Is.True);
-        Assert.That(await Device.IsAppInstalledAsync(AppId), Is.True);
-        Assert.That(await Device.IsAppInstalledAsync(MissingId), Is.False);
-        Assert.That(await Device.UninstallAppAsync(MissingId), Is.False);
+        Assert.That(await MobileContext.IsAppInstalledAsync(), Is.True);
+        Assert.That(await MobileContext.IsAppInstalledAsync(AppId), Is.True);
+        Assert.That(await MobileContext.IsAppInstalledAsync(MissingId), Is.False);
+        Assert.That(await MobileContext.UninstallAppAsync(MissingId), Is.False);
     }
 
     // Removing the app under test needs its build to put it back, which only a run that names one has (CI always does);
@@ -217,24 +220,24 @@ public sealed class DeviceFixtureTests : BenchmarkTest
         // The reinstall runs whatever fails, so the tests after this one still find the app.
         try
         {
-            Assert.That(await Device.UninstallAppAsync(), Is.True);
-            Assert.That(await Device.IsAppInstalledAsync(), Is.False);
+            Assert.That(await MobileContext.UninstallAppAsync(), Is.True);
+            Assert.That(await MobileContext.IsAppInstalledAsync(), Is.False);
         }
         finally
         {
-            await Device.InstallAppAsync();
+            await MobileContext.InstallAppAsync();
         }
 
-        Assert.That(await Device.IsAppInstalledAsync(), Is.True);
-        await Device.OpenAppAsync(AppId, new OpenAppOptions { Relaunch = true });
-        Assert.That((await Device.ForegroundAppAsync()).BundleId, Is.EqualTo(AppId));
+        Assert.That(await MobileContext.IsAppInstalledAsync(), Is.True);
+        await MobileContext.OpenAppAsync(AppId, new OpenAppOptions { Relaunch = true });
+        Assert.That((await MobileContext.ForegroundAppAsync()).BundleId, Is.EqualTo(AppId));
         await Expect.That(Screen.GetByTestId("Login Form")).ToBeVisibleAsync();
     }
 
     [Test]
     public async Task Device_back_pops_the_scenario()
     {
-        await Device.BackAsync();
+        await MobileContext.BackAsync();
         await Expect.That(Screen.GetByTestId("Control Inventory")).ToBeVisibleAsync();
         await Expect.That(Screen.GetByTestId("inventory-header")).ToBeHiddenAsync();
     }
@@ -244,7 +247,7 @@ public sealed class DeviceFixtureTests : BenchmarkTest
     [Test]
     public async Task UnstableRaw_reaches_the_test_session_through_the_raw_driver()
     {
-        var raw = Device.UnstableRaw;
+        var raw = MobileContext.UnstableRaw;
         Assert.That(Platform, Is.EqualTo(raw.Platform));
         var sessions = (JsonArray)(await raw.Client.CallAsync(DeviceMethods.SessionsList, new JsonObject(), default))!;
         var own = sessions.OfType<JsonObject>().FirstOrDefault(entry => (string?)entry["name"] == raw.Session);
@@ -275,17 +278,17 @@ public sealed class DeviceFixtureTests : BenchmarkTest
         await Expect.That(type).ToHaveTextAsync("network type: wifi", timeout: reconnect);
         try
         {
-            await Device.SetNetworkAsync(NetworkState.Offline);
+            await MobileContext.SetNetworkAsync(NetworkState.Offline);
             await Expect.That(type).ToHaveTextAsync(new Regex("^network type: (cellular|none)$"));
-            await Device.SetNetworkAsync(NetworkState.Online);
+            await MobileContext.SetNetworkAsync(NetworkState.Online);
             await Expect.That(type).ToHaveTextAsync("network type: wifi", timeout: reconnect);
-            await Device.SetAirplaneModeAsync(true);
+            await MobileContext.SetAirplaneModeAsync(true);
             await Expect.That(network).ToHaveTextAsync("network: disconnected");
         }
         finally
         {
-            await Device.SetAirplaneModeAsync(false);
-            await Device.SetNetworkAsync(NetworkState.Online);
+            await MobileContext.SetAirplaneModeAsync(false);
+            await MobileContext.SetNetworkAsync(NetworkState.Online);
         }
 
         await Expect.That(type).ToHaveTextAsync("network type: wifi", timeout: reconnect);
@@ -299,7 +302,7 @@ public sealed class DeviceFixtureTests : BenchmarkTest
     {
         await Screen.GetByTestId("tab-device").TapAsync();
         // Granted up front, so the read never waits on the system's permission dialog.
-        await Device.SetPermissionAsync(DevicePermission.Location, PermissionState.Grant);
+        await MobileContext.SetPermissionAsync(DevicePermission.Location, PermissionState.Grant);
         var read = Screen.GetByTestId("read-location");
         var status = Screen.GetByTestId("location-status");
         // Switching device location off can make Play services put its "No location access" warning (Find My Device)
@@ -332,14 +335,14 @@ public sealed class DeviceFixtureTests : BenchmarkTest
 
         try
         {
-            await Device.SetLocationAsync(new Coordinates(52.2297, 21.0122));
+            await MobileContext.SetLocationAsync(new Coordinates(52.2297, 21.0122));
             await ReadsBackAsync(new Regex(@"^location: 52\.2297, 21\.0122$"));
-            await Device.SetLocationAsync(new Coordinates(37.7749, -122.4194));
+            await MobileContext.SetLocationAsync(new Coordinates(37.7749, -122.4194));
             await ReadsBackAsync(new Regex(@"^location: 37\.7749, -122\.4194$"));
         }
         finally
         {
-            await Device.ClearLocationAsync();
+            await MobileContext.ClearLocationAsync();
         }
 
         // Android has no provider left and errors; iOS clears the simulated fix together with the app's authorization.
@@ -355,7 +358,7 @@ public sealed class DeviceFixtureTests : BenchmarkTest
         Assume.That(Platform, Is.EqualTo(MobilePlatform.Ios), "only the simulator's Face ID runs");
         await Screen.GetByTestId("tab-device").TapAsync();
         var status = Screen.GetByTestId("biometrics-status");
-        await Device.EnrollBiometricsAsync(BiometricSensor.FaceId, true);
+        await MobileContext.EnrollBiometricsAsync(BiometricSensor.FaceId, true);
         try
         {
             await Screen.GetByTestId("unlock-biometrics").TapAsync();
@@ -364,7 +367,7 @@ public sealed class DeviceFixtureTests : BenchmarkTest
                 .Poll(
                     async () =>
                     {
-                        await Device.SetBiometricsAsync(BiometricSensor.FaceId, BiometricResult.Match);
+                        await MobileContext.SetBiometricsAsync(BiometricSensor.FaceId, BiometricResult.Match);
                         return await status.TextContentAsync();
                     },
                     new PollOptions { Timeout = TimeSpan.FromSeconds(10) }
@@ -373,7 +376,7 @@ public sealed class DeviceFixtureTests : BenchmarkTest
         }
         finally
         {
-            await Device.EnrollBiometricsAsync(BiometricSensor.FaceId, false);
+            await MobileContext.EnrollBiometricsAsync(BiometricSensor.FaceId, false);
         }
     }
 
@@ -385,9 +388,9 @@ public sealed class DeviceFixtureTests : BenchmarkTest
     {
         Assume.That(Platform, Is.EqualTo(MobilePlatform.Android), "only Android has a volume panel");
         var media = Screen.GetByRole("slider", "Media");
-        await Device.PressButtonAsync(HardwareButton.VolumeUp);
+        await MobileContext.PressButtonAsync(HardwareButton.VolumeUp);
         await Expect.That(media).ToBeVisibleAsync();
-        await Device.PressButtonAsync(HardwareButton.VolumeDown);
+        await MobileContext.PressButtonAsync(HardwareButton.VolumeDown);
         await Expect.That(media).ToBeHiddenAsync(TimeSpan.FromSeconds(10));
     }
 
@@ -397,7 +400,7 @@ public sealed class DeviceFixtureTests : BenchmarkTest
     {
         Assume.That(Platform, Is.EqualTo(MobilePlatform.Ios), "only an iOS simulator refuses the press");
         var refused = await Assert.ThrowsAsync<TestException>(async () =>
-            await Device.PressButtonAsync(HardwareButton.VolumeUp)
+            await MobileContext.PressButtonAsync(HardwareButton.VolumeUp)
         );
         Assert.That(refused?.Code, Is.EqualTo("UNSUPPORTED_CAPABILITY"));
     }

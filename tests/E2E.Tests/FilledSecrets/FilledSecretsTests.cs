@@ -284,15 +284,11 @@ public sealed class FilledSecretsRun : IAsyncLifetime
             case "downloads after a fill":
                 await app.OpenAsync("/exports");
                 await screen.GetByLabel("Export key").FillAsync(password);
-                await session.Browser.WaitForDownloadAsync(() =>
-                    screen.GetByRole("link", "Download export").TapAsync()
-                );
+                await session.Web().WaitForDownloadAsync(() => screen.GetByRole("link", "Download export").TapAsync());
                 break;
             case "downloads without a fill":
                 await app.OpenAsync("/downloads");
-                await session.Browser.WaitForDownloadAsync(() =>
-                    screen.GetByRole("link", "Download report").TapAsync()
-                );
+                await session.Web().WaitForDownloadAsync(() => screen.GetByRole("link", "Download report").TapAsync());
                 break;
             case "fills a visible field":
                 await app.OpenAsync();

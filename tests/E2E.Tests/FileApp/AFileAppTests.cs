@@ -38,7 +38,7 @@ public sealed class AFileAppTests : IAsyncLifetime
                 await Expect.That(session.Screen.GetByRole("heading", "About")).ToBeVisibleAsync();
                 await session.Screen.GetByRole("link", "Home").TapAsync();
                 await Expect.That(session.Screen.GetByRole("heading", "Home")).ToBeVisibleAsync();
-                Assert.Matches(new Regex(@"^file:.*/site/index\.html$"), await session.Browser.UrlAsync());
+                Assert.Matches(new Regex(@"^file:.*/site/index\.html$"), await session.Web().UrlAsync());
             }),
             .. Refused
                 .Concat(["pages"])
@@ -53,13 +53,13 @@ public sealed class AFileAppTests : IAsyncLifetime
             new("context.goto refuses a file outside the directory", async session =>
             {
                 await session.App.OpenAsync();
-                await session.Browser.GotoAsync("../secret.html");
+                await session.Web().GotoAsync("../secret.html");
             }),
             new("a failure after the page left the directory", async session =>
             {
                 await session.App.OpenAsync();
                 await session.Screen.GetByRole("link", "Notes").TapAsync();
-                await session.Browser.WaitForURLAsync(new Regex(@"secret\.html$"));
+                await session.Web().WaitForURLAsync(new Regex(@"secret\.html$"));
                 throw new InvalidOperationException("failed on the page outside");
             }),
         ];

@@ -48,8 +48,8 @@ public sealed class LyingLabelsTests : BenchmarkTest
     public async Task Visible_text_drives_the_payment_through()
     {
         await ButtonReading("Pay now").TapAsync();
-        await Support.SiblingOf(Browser, "Amount", "input").FillAsync("42.50");
-        await Expect.That(Support.SiblingOf(Browser, "Reference", "input")).ToHaveValueAsync("");
+        await Support.SiblingOf(WebContext, "Amount", "input").FillAsync("42.50");
+        await Expect.That(Support.SiblingOf(WebContext, "Reference", "input")).ToHaveValueAsync("");
         await Screen.GetByText("Submit payment").TapAsync();
         await Expect.That(Screen.GetByTestId("success-message")).ToHaveTextAsync("Payment sent");
     }
@@ -60,5 +60,5 @@ public sealed class LyingLabelsTests : BenchmarkTest
     /// rendered text does.
     /// </summary>
     private Locator ButtonReading(string text) =>
-        Browser.Locator($"xpath=//button[normalize-space(text())=\"{text}\"]");
+        WebContext.Locator($"xpath=//button[normalize-space(text())=\"{text}\"]");
 }

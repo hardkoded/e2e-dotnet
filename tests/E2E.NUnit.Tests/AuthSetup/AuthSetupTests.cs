@@ -35,7 +35,7 @@ public sealed class AuthSetupTests : E2ETest
         await Screen.GetByLabel("Password").FillAsync(admin.Password);
         await Screen.GetByRole("button", "Sign in").TapAsync();
 
-        await Expect.That(Browser).ToHaveURLAsync("/dashboard");
+        await Expect.That(WebContext).ToHaveURLAsync("/dashboard");
         await Expect.That(Screen.GetByRole("status", "Greeting")).ToContainTextAsync("admin");
 
         await SaveSessionAsync("admin");
@@ -45,18 +45,18 @@ public sealed class AuthSetupTests : E2ETest
     public async Task Authenticate_as_admin_with_a_cookie()
     {
         await App.OpenAsync("/");
-        await Browser.SetCookiesAsync([
+        await WebContext.SetCookiesAsync([
             new BrowserCookie
             {
                 Name = "session",
                 Value = "admin",
-                Url = await Browser.UrlAsync(),
+                Url = await WebContext.UrlAsync(),
                 HttpOnly = true,
             },
         ]);
         await App.OpenAsync("/dashboard");
 
-        await Expect.That(Browser).ToHaveURLAsync("/dashboard");
+        await Expect.That(WebContext).ToHaveURLAsync("/dashboard");
         await Expect.That(Screen.GetByRole("status", "Greeting")).ToContainTextAsync("admin");
 
         await SaveSessionAsync("admin-cookie");

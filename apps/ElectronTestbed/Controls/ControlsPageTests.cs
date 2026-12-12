@@ -7,6 +7,8 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using ElectronTestbed.E2ETests.Fixtures;
 
+#pragma warning disable CS0618 // The window members stay on the deprecated alias only (tester-army/e2e#2830).
+
 namespace ElectronTestbed.E2ETests.Controls;
 
 /// <summary>Upstream's <c>describe('controls page')</c> of <c>apps/electron-testbed/tests/controls.e2e.ts</c>.</summary>
@@ -32,7 +34,7 @@ public sealed class ControlsPageTests : TestbedTest
     {
         await base.InitializeAsync();
         await App.OpenAsync();
-        await Electron.EvaluateAsync("() => globalThis.testbedOpen('controls.html')");
+        await ElectronContext.EvaluateAsync("() => globalThis.testbedOpen('controls.html')");
         await Expect.That(Screen.GetByRole("heading", "Controls")).ToBeVisibleAsync();
     }
 
@@ -94,7 +96,7 @@ public sealed class ControlsPageTests : TestbedTest
     [Fact]
     public async Task Leaves_prefers_color_scheme_to_the_apps_nativeTheme()
     {
-        await Electron.EvaluateAsync("({ nativeTheme }) => { nativeTheme.themeSource = 'dark'; }");
+        await ElectronContext.EvaluateAsync("({ nativeTheme }) => { nativeTheme.themeSource = 'dark'; }");
         await Expect.That(Screen.GetByTestId("scheme")).ToHaveTextAsync("dark");
     }
 
@@ -143,9 +145,17 @@ public sealed class ControlsPageTests : TestbedTest
     {
         await Expect.That(Screen.GetByTestId("ada-row")).ToHaveTextAsync("Ada 36");
         await Expect.That(Screen.GetByText("SHOUTY TEXT")).ToHaveTextAsync("SHOUTY TEXT");
-        await Expect.That(Electron.Locator("[data-testid=\"size\"] option[value=\"s\"]")).ToHaveTextAsync("Small");
+        await Expect
+            .That(
+                ElectronContext
+                    .Screen.Members<ElectronScreenMembers>()
+                    .Locator("[data-testid=\"size\"] option[value=\"s\"]")
+            )
+            .ToHaveTextAsync("Small");
         await Expect.That(Screen.GetByTestId("invisible")).ToBeHiddenAsync();
-        await Expect.That(Electron.Locator("[data-testid=\"invisible\"]")).ToBeHiddenAsync();
+        await Expect
+            .That(ElectronContext.Screen.Members<ElectronScreenMembers>().Locator("[data-testid=\"invisible\"]"))
+            .ToBeHiddenAsync();
     }
 
     [Fact]
@@ -155,7 +165,14 @@ public sealed class ControlsPageTests : TestbedTest
             "ACTION_FAILED",
             (await RefusedAsync(() => Screen.GetByTestId("not-rendered").ScrollIntoViewAsync(Within(1000)))).Code
         );
-        Assert.Equal("INVALID_LOCATOR", (await RefusedAsync(() => Electron.Locator("div[[").CountAsync())).Code);
+        Assert.Equal(
+            "INVALID_LOCATOR",
+            (
+                await RefusedAsync(() =>
+                    ElectronContext.Screen.Members<ElectronScreenMembers>().Locator("div[[").CountAsync()
+                )
+            ).Code
+        );
     }
 
     [Fact]
@@ -222,8 +239,8 @@ public sealed class ControlsPageTests : TestbedTest
     [Fact]
     public async Task Saves_a_download_in_the_attempts_own_directory_never_the_users()
     {
-        var downloads = Text(await Electron.EvaluateAsync("({ app: main }) => main.getPath('downloads')"))!;
-        var userData = Text(await Electron.EvaluateAsync("({ app: main }) => main.getPath('userData')"))!;
+        var downloads = Text(await ElectronContext.EvaluateAsync("({ app: main }) => main.getPath('downloads')"))!;
+        var userData = Text(await ElectronContext.EvaluateAsync("({ app: main }) => main.getPath('userData')"))!;
         Assert.Equal(
             Path.GetFullPath(new DirectoryInfo(userData).ResolveLinkTarget(true)?.FullName ?? userData),
             Path.GetFullPath(
@@ -238,11 +255,11 @@ public sealed class ControlsPageTests : TestbedTest
         await Expect.Poll(() => File.Exists(Path.Combine(downloads, "note (1).txt"))).ToBeAsync(true);
         // Names are compared without case, as macOS and Windows store them: NOTE.txt is note.txt.
         // Waited to its end: its name is taken as it starts, and the restart below would lose a download still on its way.
-        await Electron.WaitForDownloadAsync(() => Screen.GetByRole("link", "Download shouting note").TapAsync());
+        await ElectronContext.WaitForDownloadAsync(() => Screen.GetByRole("link", "Download shouting note").TapAsync());
         Assert.Contains("NOTE (2).txt", Names(downloads));
         // A relaunch in the same attempt keeps what the last launch saved, and numbers past it.
         await App.RestartAsync();
-        await Electron.EvaluateAsync("() => globalThis.testbedOpen('controls.html')");
+        await ElectronContext.EvaluateAsync("() => globalThis.testbedOpen('controls.html')");
         await Screen.GetByRole("link", "Download note").TapAsync();
         await Expect
             .Poll(() => Names(downloads))
@@ -300,7 +317,7 @@ public sealed class ControlsPageTests : TestbedTest
         await File.WriteAllTextAsync(outside, "outside the app");
         try
         {
-            await Electron.EvaluateAsync(
+            await ElectronContext.EvaluateAsync(
                 "({ BrowserWindow }, file) => BrowserWindow.getAllWindows()[0]?.loadFile(file)",
                 outside
             );
@@ -379,7 +396,7 @@ public sealed class ControlsPageTests : TestbedTest
     public async Task Refuses_a_secret_as_electron_evaluates_argument()
     {
         var refused = await RefusedAsync(() =>
-            Electron.EvaluateAsync(
+            ElectronContext.EvaluateAsync(
                 "(_main, arg) => JSON.stringify(arg)",
                 new Dictionary<string, object?> { ["password"] = Credentials.User("ada").Password }
             )
@@ -390,7 +407,7 @@ public sealed class ControlsPageTests : TestbedTest
     [Fact]
     public async Task Says_a_windows_renderer_crashed_and_reads_it_again_once_the_app_reloads_it()
     {
-        await Electron.EvaluateAsync(
+        await ElectronContext.EvaluateAsync(
             "({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.webContents.forcefullyCrashRenderer()"
         );
         // The crash is known once the OS lets go of the renderer, which a core dump handler holds for over a second.
@@ -404,14 +421,16 @@ public sealed class ControlsPageTests : TestbedTest
         var crashedWindow = Assert.Single(windows);
         Assert.True(crashedWindow.IsActive);
         Assert.Equal("Controls", await crashedWindow.TitleAsync());
-        await Electron.EvaluateAsync("({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.webContents.reload()");
+        await ElectronContext.EvaluateAsync(
+            "({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.webContents.reload()"
+        );
         await Expect.That(Screen.GetByRole("heading", "Controls")).ToBeVisibleAsync(timeout: Ms(5000));
     }
 
     [Fact]
     public async Task Restarts_promptly_through_a_beforeunload_guard_and_the_app_runs_its_quit_handlers()
     {
-        var userData = Text(await Electron.EvaluateAsync("({ app: main }) => main.getPath('userData')"))!;
+        var userData = Text(await ElectronContext.EvaluateAsync("({ app: main }) => main.getPath('userData')"))!;
         await Screen.GetByRole("button", "Guard unload").TapAsync();
         var started = Stopwatch.StartNew();
         await App.RestartAsync();
@@ -419,3 +438,5 @@ public sealed class ControlsPageTests : TestbedTest
         Assert.True(File.Exists(Path.Combine(userData, "quit-handled")));
     }
 }
+
+#pragma warning restore CS0618

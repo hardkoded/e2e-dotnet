@@ -856,7 +856,7 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
         );
         await WebEngineTests.RunAsync(session, async () =>
         {
-            var browser = session.Browser;
+            var browser = session.Web();
             await browser.SetCookiesAsync([
                 new BrowserCookie
                 {
@@ -919,8 +919,8 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
                 await session.App.OpenAsync("/");
                 site.Hits.Clear();
                 var attached = new List<string>();
-                var attach = session.Browser.Attach;
-                session.Browser.Attach = (kind, relative) =>
+                var attach = session.BrowserCore.Attach;
+                session.BrowserCore.Attach = (kind, relative) =>
                 {
                     attached.Add(relative);
                     attach(kind, relative);
@@ -930,7 +930,7 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
                         site,
                         unlisted,
                         listed,
-                        session.Browser,
+                        session.BrowserCore,
                         projectRoot,
                         WebEngine.SurfaceOf(session.Engine)!.Page(),
                         attached,

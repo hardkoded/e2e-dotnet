@@ -341,8 +341,14 @@ public sealed class Desktop
 /// </summary>
 public sealed class DesktopFixtures
 {
-    internal DesktopFixtures(Desktop desktop) => Desktop = desktop;
+    internal DesktopFixtures(Desktop desktop)
+    {
+#pragma warning disable CS0618 // The fixture holds the deprecated alias for the tests that still read it.
+        Desktop = desktop;
+#pragma warning restore CS0618
+    }
 
-    /// <summary>What a test asks of the desktop itself: its windows, a key into the app, quitting it.</summary>
+    /// <summary>The deprecated <c>desktop</c> fixture. Use the context, which has the same members flat on it; the window members stay on this alias only.</summary>
+    [Obsolete("Use the context, which has the same members flat on it. The window members stay on this alias only.")]
     public Desktop Desktop { get; }
 }

@@ -147,3 +147,5 @@ public sealed class StepAroundATestTimeoutFixture : TestStepFixtureBase
         await Task.Delay(TimeSpan.FromSeconds(5));
     }
 }
+
+#pragma warning restore CS0618

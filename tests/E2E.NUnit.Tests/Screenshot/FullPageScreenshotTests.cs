@@ -17,8 +17,8 @@ public sealed class FullPageScreenshotTests : ScreenshotTest
     [Test]
     public async Task Masks_a_password_field_below_the_viewport()
     {
-        await Browser.SetViewportAsync(500, 500);
-        await Browser.GotoAsync(
+        await WebContext.SetViewportAsync(500, 500);
+        await WebContext.GotoAsync(
             Content(
                 """
                 <style>body { margin: 0; } input { position: absolute; top: 900px; left: 0; width: 200px; height: 40px; background: white; border: 0; }</style>
@@ -36,11 +36,11 @@ public sealed class FullPageScreenshotTests : ScreenshotTest
     [Test]
     public async Task Compares_the_whole_page_masks_where_they_sit_on_it_however_far_it_is_scrolled()
     {
-        await Browser.SetViewportAsync(500, 500);
-        await Browser.GotoAsync("/grid.html");
+        await WebContext.SetViewportAsync(500, 500);
+        await WebContext.GotoAsync("/grid.html");
 
         // The boxes take the page's own coordinates, so the reference holds wherever the page is scrolled.
-        await Browser.EvaluateAsync<object>(
+        await WebContext.EvaluateAsync<object>(
             """
             () => {
               for (const index of [5, 144]) {
@@ -58,10 +58,10 @@ public sealed class FullPageScreenshotTests : ScreenshotTest
             """
         );
         await StoreReferenceAsync("full-page-masks", new AppScreenshotOptions { FullPage = true });
-        await Browser.EvaluateAsync<object>(
+        await WebContext.EvaluateAsync<object>(
             "() => { for (const box of document.querySelectorAll('[data-test-mask]')) box.remove(); }"
         );
-        await Browser.EvaluateAsync<object>("() => window.scrollTo(0, 300)");
+        await WebContext.EvaluateAsync<object>("() => window.scrollTo(0, 300)");
         await Expect
             .That(Screen)
             .ToHaveScreenshotAsync(
@@ -69,7 +69,7 @@ public sealed class FullPageScreenshotTests : ScreenshotTest
                 new ScreenScreenshotOptions
                 {
                     FullPage = true,
-                    Mask = [Browser.Locator(".box").Nth(5), Browser.Locator(".box").Nth(144)],
+                    Mask = [WebContext.Locator(".box").Nth(5), WebContext.Locator(".box").Nth(144)],
                 }
             );
     }
@@ -77,8 +77,8 @@ public sealed class FullPageScreenshotTests : ScreenshotTest
     [Test]
     public async Task Refuses_a_clip_past_the_end_of_the_page()
     {
-        await Browser.SetViewportAsync(500, 500);
-        await Browser.GotoAsync("/grid.html");
+        await WebContext.SetViewportAsync(500, 500);
+        await WebContext.GotoAsync("/grid.html");
         var error = await Assert.ThrowsAsync<TestException>(() =>
             App.ScreenshotAsync(
                 new AppScreenshotOptions { FullPage = true, Clip = new ScreenshotClip(0, 100_000, 10, 10) }
@@ -91,13 +91,13 @@ public sealed class FullPageScreenshotTests : ScreenshotTest
     [Test]
     public async Task Compares_a_clip_of_the_page_below_the_viewport()
     {
-        await Browser.SetViewportAsync(500, 500);
-        await Browser.GotoAsync("/grid.html");
+        await WebContext.SetViewportAsync(500, 500);
+        await WebContext.GotoAsync("/grid.html");
         var clip = new ScreenshotClip(50, 700, 200, 100);
         await StoreReferenceAsync("full-page-clip", new AppScreenshotOptions { FullPage = true, Clip = clip });
         await Expect
             .That(Screen)
             .ToHaveScreenshotAsync("full-page-clip", new ScreenScreenshotOptions { FullPage = true, Clip = clip });
-        Assert.That(await Browser.EvaluateAsync<int>("() => window.scrollY"), Is.EqualTo(0));
+        Assert.That(await WebContext.EvaluateAsync<int>("() => window.scrollY"), Is.EqualTo(0));
     }
 }

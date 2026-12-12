@@ -58,6 +58,9 @@ public sealed class ElectronContext : WindowContext
     /// <inheritdoc cref="E2E.Electron.Electron.Mouse"/>
     public ElectronMouse Mouse => Electron.Mouse;
 
+    /// <inheritdoc cref="E2E.Electron.Electron.Menu"/>
+    public ElectronMenu Menu => Electron.Menu;
+
     /// <inheritdoc cref="E2E.Electron.Electron.LaunchAsync"/>
     public Task LaunchAsync(ElectronLaunchOptions? options = null, CancellationToken cancellationToken = default) =>
         Electron.LaunchAsync(options, cancellationToken);

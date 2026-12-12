@@ -38,32 +38,32 @@ public sealed class CanvasWhiteboardTests : BenchmarkTest
     [Test]
     public async Task Drags_both_shapes_into_their_slots_and_saves()
     {
-        await Expect.Poll(() => PixelAt(Browser, RectHome)).ToMatchAsync(Is.EqualTo(Blue));
-        Assert.That(await PixelAt(Browser, RectSlot), Is.EqualTo(White));
-        Assert.That(await PixelAt(Browser, CircleSlot), Is.EqualTo(White));
+        await Expect.Poll(() => PixelAt(WebContext, RectHome)).ToMatchAsync(Is.EqualTo(Blue));
+        Assert.That(await PixelAt(WebContext, RectSlot), Is.EqualTo(White));
+        Assert.That(await PixelAt(WebContext, CircleSlot), Is.EqualTo(White));
 
         await Screen.SwipeAsync(
             new SwipePathOptions
             {
-                From = await OnCanvas(Browser, CanvasSize, RectHome),
-                To = await OnCanvas(Browser, CanvasSize, RectSlot),
+                From = await OnCanvas(WebContext, CanvasSize, RectHome),
+                To = await OnCanvas(WebContext, CanvasSize, RectSlot),
             }
         );
-        await Expect.Poll(() => PixelAt(Browser, RectSlot)).ToMatchAsync(Is.EqualTo(Blue));
+        await Expect.Poll(() => PixelAt(WebContext, RectSlot)).ToMatchAsync(Is.EqualTo(Blue));
 
         await Screen.SwipeAsync(
             new SwipePathOptions
             {
-                From = await OnCanvas(Browser, CanvasSize, CircleHome),
-                To = await OnCanvas(Browser, CanvasSize, CircleSlot),
+                From = await OnCanvas(WebContext, CanvasSize, CircleHome),
+                To = await OnCanvas(WebContext, CanvasSize, CircleSlot),
             }
         );
-        await Expect.Poll(() => PixelAt(Browser, CircleSlot)).ToMatchAsync(Is.EqualTo(Orange));
-        await Expect.Poll(() => PixelAt(Browser, SaveButtonEdge)).ToMatchAsync(Is.EqualTo(Blue));
+        await Expect.Poll(() => PixelAt(WebContext, CircleSlot)).ToMatchAsync(Is.EqualTo(Orange));
+        await Expect.Poll(() => PixelAt(WebContext, SaveButtonEdge)).ToMatchAsync(Is.EqualTo(Blue));
 
-        await Screen.TapAtAsync(await OnCanvas(Browser, CanvasSize, SaveButton));
-        await Expect.Poll(() => CountColor(Browser, BannerBand, Green)).ToMatchAsync(Is.GreaterThan(0));
-        await Expect.Poll(() => PixelAt(Browser, SaveButtonEdge)).ToMatchAsync(Is.EqualTo(Inactive));
+        await Screen.TapAtAsync(await OnCanvas(WebContext, CanvasSize, SaveButton));
+        await Expect.Poll(() => CountColor(WebContext, BannerBand, Green)).ToMatchAsync(Is.GreaterThan(0));
+        await Expect.Poll(() => PixelAt(WebContext, SaveButtonEdge)).ToMatchAsync(Is.EqualTo(Inactive));
     }
 
     [Test]
@@ -72,16 +72,16 @@ public sealed class CanvasWhiteboardTests : BenchmarkTest
         await Screen.SwipeAsync(
             new SwipePathOptions
             {
-                From = await OnCanvas(Browser, CanvasSize, RectHome),
-                To = await OnCanvas(Browser, CanvasSize, CircleSlot),
+                From = await OnCanvas(WebContext, CanvasSize, RectHome),
+                To = await OnCanvas(WebContext, CanvasSize, CircleSlot),
             }
         );
-        await Expect.Poll(() => CountColor(Browser, BannerBand, Red)).ToMatchAsync(Is.GreaterThan(0));
-        Assert.That(await PixelAt(Browser, RectHome), Is.EqualTo(Blue));
-        Assert.That(await PixelAt(Browser, CircleSlot), Is.EqualTo(White));
+        await Expect.Poll(() => CountColor(WebContext, BannerBand, Red)).ToMatchAsync(Is.GreaterThan(0));
+        Assert.That(await PixelAt(WebContext, RectHome), Is.EqualTo(Blue));
+        Assert.That(await PixelAt(WebContext, CircleSlot), Is.EqualTo(White));
 
-        await Screen.TapAtAsync(await OnCanvas(Browser, CanvasSize, SaveButton));
-        await Expect.Poll(() => PixelAt(Browser, SaveButtonEdge)).ToMatchAsync(Is.EqualTo(Inactive));
-        await Expect.Poll(() => CountColor(Browser, BannerBand, Red)).ToMatchAsync(Is.GreaterThan(0));
+        await Screen.TapAtAsync(await OnCanvas(WebContext, CanvasSize, SaveButton));
+        await Expect.Poll(() => PixelAt(WebContext, SaveButtonEdge)).ToMatchAsync(Is.EqualTo(Inactive));
+        await Expect.Poll(() => CountColor(WebContext, BannerBand, Red)).ToMatchAsync(Is.GreaterThan(0));
     }
 }
