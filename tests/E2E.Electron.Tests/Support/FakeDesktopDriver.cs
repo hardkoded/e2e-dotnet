@@ -50,6 +50,14 @@ internal sealed class FakeDesktopDriver : IDesktopDriver
     public Task<Envelope<IReadOnlyList<RunningCopy>>> RunningCopiesAsync(string? path, string? bundleId) =>
         throw new NotSupportedException();
 
+    public Task<Envelope<Reopened>> ReopenAsync(int pid, long? started, uint? inputId, int timeoutMs) =>
+        throw new NotSupportedException();
+
+    public Task<Envelope<RawSnapshot?>> StatusItemsAsync(StatusItemsRequest request) =>
+        throw new NotSupportedException();
+
+    public bool? InDock(int pid) => throw new NotSupportedException();
+
     public Task<Envelope<IReadOnlyList<RawWindow>>> ListWindowsAsync(int pid) => throw new NotSupportedException();
 
     public Task<Envelope<RawSnapshot>> SnapshotAsync(SnapshotRequest request) => throw new NotSupportedException();

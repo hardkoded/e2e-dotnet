@@ -58,7 +58,7 @@ public sealed class VisionThroughTheSdkModelTests
         );
         var text = ScriptedOutputs([new Dictionary<string, object?> { ["target"] = "the Add key" }]);
         var fixture = Context(
-            new ContextOptions
+            new FixtureOptions
             {
                 Tree = Buttons,
                 Observation = observation => observation with { Pixels = WhitePixels() },

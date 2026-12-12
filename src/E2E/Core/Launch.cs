@@ -317,7 +317,7 @@ public sealed class Host : IAsyncDisposable
     {
         // Decided now, when the call is made: a session a running test opens is that test's, however long the opening takes.
         var guest = SessionGuests.SessionGuest();
-        return OpenGuestSessionAsync(options, guest, cancellationToken);
+        return guest.Opening(OpenGuestSessionAsync(options, guest, cancellationToken));
     }
 
     /// <summary>Hands a test the host this seat was reserved for; false when the test gave the seat up, and the host is the caller's to close.</summary>

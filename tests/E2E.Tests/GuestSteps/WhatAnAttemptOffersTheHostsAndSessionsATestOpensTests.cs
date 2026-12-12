@@ -15,7 +15,11 @@ public sealed class WhatAnAttemptOffersTheHostsAndSessionsATestOpensTests : IDis
 
     public void Dispose() => Directory.Delete(_dir, recursive: true);
 
-    private (StepRecorder Steps, AttemptGuestSessions Guests) Attempt(IArtifactSink? artifacts = null)
+    private (StepRecorder Steps, AttemptGuestSessions Guests) Attempt(
+        IArtifactSink? artifacts = null,
+        TimeSpan? cleanup = null,
+        Keep? keep = null
+    )
     {
         var steps = new StepRecorder("test-attempt", new StepRecorderOptions { ProjectRoot = Root });
         var sink = artifacts ?? new Sink(_dir);
@@ -26,9 +30,9 @@ public sealed class WhatAnAttemptOffersTheHostsAndSessionsATestOpensTests : IDis
                 () => sink,
                 new AttemptGuestOptions
                 {
-                    Keep = null,
+                    Keep = keep,
                     VideoPrefix = "",
-                    CleanupTimeout = TimeSpan.FromSeconds(1),
+                    CleanupTimeout = cleanup ?? TimeSpan.FromSeconds(1),
                 }
             )
         );
@@ -78,6 +82,7 @@ public sealed class WhatAnAttemptOffersTheHostsAndSessionsATestOpensTests : IDis
         public int Closed;
         public int Abandoned;
         public Exception? CloseFailure { get; init; }
+        public Func<Task>? CloseWith { get; init; }
 
         public string Root => GuestRoot;
 
@@ -92,7 +97,9 @@ public sealed class WhatAnAttemptOffersTheHostsAndSessionsATestOpensTests : IDis
         public Task CloseAsync()
         {
             Interlocked.Increment(ref Closed);
-            return CloseFailure is null ? Task.CompletedTask : Task.FromException(CloseFailure);
+            return CloseWith is not null ? CloseWith()
+                : CloseFailure is null ? Task.CompletedTask
+                : Task.FromException(CloseFailure);
         }
 
         private static string GuestRoot => Path.GetFullPath("/projects/shop");
@@ -103,11 +110,14 @@ public sealed class WhatAnAttemptOffersTheHostsAndSessionsATestOpensTests : IDis
         public int Closed;
         public int Released;
         public Exception? CloseFailure { get; init; }
+        public Func<Task>? CloseWith { get; init; }
 
         public Task CloseAsync()
         {
             Interlocked.Increment(ref Closed);
-            return CloseFailure is null ? Task.CompletedTask : Task.FromException(CloseFailure);
+            return CloseWith is not null ? CloseWith()
+                : CloseFailure is null ? Task.CompletedTask
+                : Task.FromException(CloseFailure);
         }
 
         public void Release() => Interlocked.Increment(ref Released);
@@ -198,6 +208,124 @@ public sealed class WhatAnAttemptOffersTheHostsAndSessionsATestOpensTests : IDis
         var late = guests.Offer.Host();
         Assert.True(late.Signal.IsCancellationRequested);
         Assert.False(late.Take(new FakeHost()));
+    }
+
+    [Fact]
+    public async Task Tells_a_session_opened_under_a_name_under_that_name_and_leaves_the_launch_N_count_to_the_others()
+    {
+        var (steps, guests) = Attempt();
+        var named = guests.Offer.Session(new MadeGuest("reviewer", "reviewer")).Take(new FakeSession())!;
+        var launched = guests.Offer.Session().Take(new FakeSession())!;
+        await new StepRecorder("reviewer-attempt", new StepRecorderOptions { Mirror = named.Progress }).RunAsync(
+            StepKind.App,
+            "app.open",
+            "/r",
+            () => Task.CompletedTask
+        );
+        await new StepRecorder("launch-attempt", new StepRecorderOptions { Mirror = launched.Progress }).RunAsync(
+            StepKind.App,
+            "app.open",
+            "/l",
+            () => Task.CompletedTask
+        );
+
+        Assert.Equal([("reviewer", "/r"), ("launch-1", "/l")], steps.All().Select(step => (step.Actor, step.Label)));
+    }
+
+    [Fact]
+    public async Task Waits_for_an_opening_it_cancelled_until_that_has_closed_what_it_opened()
+    {
+        var (_, guests) = Attempt();
+        var seat = guests.Offer.Session(new MadeGuest("late", "late"));
+        var opening = new TaskCompletionSource();
+        seat.Wait(opening.Task);
+        var settling = guests.SettleAsync(AttemptStatus.Passed);
+        await Task.Delay(30);
+
+        Assert.Equal([true, false], [seat.Signal.IsCancellationRequested, settling.IsCompleted]);
+
+        // The opening rejects as cancelled once its own cleanup is over: only then is the attempt's.
+        opening.SetException(new InvalidOperationException("opening the e2e session was cancelled"));
+        Assert.Empty(await settling);
+    }
+
+    [Fact]
+    public async Task Gives_a_cancelled_opening_the_cleanup_budget_and_names_the_call_that_outlasts_it()
+    {
+        var (_, guests) = Attempt(cleanup: TimeSpan.FromMilliseconds(20));
+        guests.Offer.Session(new MadeGuest("late", "late")).Wait(new TaskCompletionSource().Task);
+        guests.Offer.Host().Wait(new TaskCompletionSource().Task);
+
+        // An opening that ended in time is not waited for again.
+        guests.Offer.Session().Wait(Task.CompletedTask);
+
+        var errors = await guests.SettleAsync(AttemptStatus.Passed);
+
+        Assert.Equal(
+            [
+                (
+                    "CLEANUP_TIMEOUT",
+                    "context.CreateAsync() was cancelled when the test ended, and did not finish closing what it had opened"
+                ),
+                (
+                    "CLEANUP_TIMEOUT",
+                    "launch() was cancelled when the test ended, and did not finish closing what it had opened"
+                ),
+            ],
+            errors.Select(error => (((E2EException)error).Code, error.Message))
+        );
+    }
+
+    [Fact]
+    public async Task Names_what_did_not_close_in_time_by_the_call_that_opened_it()
+    {
+        var (_, guests) = Attempt(cleanup: TimeSpan.FromMilliseconds(20));
+        Func<Task> stuck = () => new TaskCompletionSource().Task;
+        guests.Offer.Session(new MadeGuest("guest", "guest~2")).Take(new FakeSession { CloseWith = stuck });
+        guests.Offer.Session().Take(new FakeSession { CloseWith = stuck });
+        guests.Offer.Host().Take(new FakeHost { CloseWith = stuck });
+
+        var errors = await guests.SettleAsync(AttemptStatus.Passed);
+
+        Assert.Equal(
+            [
+                ("CLEANUP_TIMEOUT", "the context \"guest\" the test made with context.CreateAsync() did not close"),
+                ("CLEANUP_TIMEOUT", "the session the test opened with host.NewSessionAsync() did not close"),
+                ("CLEANUP_TIMEOUT", "the host the test opened with launch() did not close"),
+            ],
+            errors.Select(error => (((E2EException)error).Code, error.Message))
+        );
+    }
+
+    [Fact]
+    public async Task Names_a_video_after_its_contexts_key_so_one_made_again_under_a_closed_ones_name_is_no_later_part_of_it()
+    {
+        var recorded = Path.Combine(_dir, "recorded.webm");
+        await File.WriteAllTextAsync(recorded, "video");
+        var sink = new RecordingSink(_dir);
+        var (_, guests) = Attempt(sink, keep: Keep.Always);
+        var first = guests.Offer.Session(new MadeGuest("guest", "guest")).Take(new FakeSession())!;
+        var again = guests.Offer.Session(new MadeGuest("guest", "guest~2")).Take(new FakeSession())!;
+
+        // A name a part's file had before parts were told apart by `~`.
+        var other = guests.Offer.Session(new MadeGuest("guest-part2", "guest-part2")).Take(new FakeSession())!;
+        var video = new SessionVideoFile(recorded);
+        await first.VideoAsync(video);
+        await again.VideoAsync(video);
+        await other.VideoAsync(video);
+        await first.VideoAsync(video);
+
+        Assert.Empty(await guests.SettleAsync(AttemptStatus.Passed));
+        Assert.Equal(
+            [
+                ("video/guest.webm", "guest"),
+                ("video/guest~2.webm", "guest"),
+                ("video/guest-part2.webm", "guest-part2"),
+                ("video/guest~part2.webm", "guest"),
+            ],
+            sink.Registered.Select(each => (each.RelativePath, each.Actor))
+        );
+        Assert.All(sink.Registered, each => Assert.True(File.Exists(Path.Combine(_dir, each.RelativePath))));
     }
 
     [Fact]

@@ -50,6 +50,9 @@ internal sealed record FakeEngineBehavior
 
     /// <summary>Overrides locate; default resolves one stable node.</summary>
     public Func<LocatorExpression, IReadOnlyList<SemanticNode>>? Locate { get; init; }
+
+    /// <summary>Runs when an attempt starts, before it is handed out (upstream's <c>onStartAttempt</c>).</summary>
+    public Func<Task>? OnStartAttempt { get; init; }
 }
 
 /// <summary>What the test's actions asked the engine to do, with their payloads (upstream's <c>RecordedCall</c>).</summary>
@@ -159,6 +162,20 @@ internal sealed class FakeScreensEngine
     private SemanticNode ShownOn(OperationContext operation) =>
         Windows is null ? Node : Node with { Text = Windows.Resolve(operation.Screen).Title };
 
+    /// <summary>The ids of the attempts (handles) the engine started, in order: one per context a test made, and one for the test's own (upstream's <c>opens</c>).</summary>
+    public IReadOnlyList<string> AttemptIds
+    {
+        get
+        {
+            lock (_attemptIds)
+            {
+                return [.. _attemptIds];
+            }
+        }
+    }
+
+    private readonly List<string> _attemptIds = [];
+
     private EngineSpec Spec()
     {
         var spec = new EngineSpec
@@ -166,6 +183,19 @@ internal sealed class FakeScreensEngine
             Name = "fake",
             Version = "1.0.0",
             Platform = "fake",
+            StartAttempt = async started =>
+            {
+                lock (_attemptIds)
+                {
+                    _attemptIds.Add(started.AttemptId);
+                }
+
+                if (_behavior.OnStartAttempt is { } onStart)
+                {
+                    await onStart().ConfigureAwait(false);
+                }
+            },
+
             Observe = (operation, _) =>
             {
                 Record("observe", operation);

@@ -26,7 +26,7 @@ public sealed class AskTextTests
     public async Task Returns_the_model_value_and_records_usage()
     {
         var text = ScriptedText("Ada");
-        var fixture = Context(new ContextOptions { Model = text });
+        var fixture = Context(new FixtureOptions { Model = text });
         var value = await global::E2E.Decision.Text.AskTextAsync(
             fixture.Ctx,
             text,
@@ -43,7 +43,7 @@ public sealed class AskTextTests
     {
         var text = ScriptedText("Ada");
         await global::E2E.Decision.Text.AskTextAsync(
-            Context(new ContextOptions { Model = text }).Ctx,
+            Context(new FixtureOptions { Model = text }).Ctx,
             text,
             global::E2E.Decision.Text.TextAsk,
             Input()
@@ -57,7 +57,7 @@ public sealed class AskTextTests
     public async Task Passes_null_and_empty_through_for_the_caller_to_read_as_no_value(string? queued)
     {
         var text = ScriptedText(queued);
-        var fixture = Context(new ContextOptions { Model = text });
+        var fixture = Context(new FixtureOptions { Model = text });
         Assert.Equal(
             new TextAnswer(queued),
             await global::E2E.Decision.Text.AskTextAsync(fixture.Ctx, text, global::E2E.Decision.Text.TextAsk, Input())
@@ -69,7 +69,7 @@ public sealed class AskTextTests
     {
         var broken = ScriptedText("Ada");
         broken.Throws = new InvalidOperationException("upstream detail");
-        var fixture = Context(new ContextOptions { Model = broken });
+        var fixture = Context(new FixtureOptions { Model = broken });
         var first = await Assert.ThrowsAsync<AgentException>(() =>
             global::E2E.Decision.Text.AskTextAsync(fixture.Ctx, broken, global::E2E.Decision.Text.TextAsk, Input())
         );
@@ -92,7 +92,7 @@ public sealed class AskTextTests
         malformed.Throws = new InvalidResponseDataException("bad");
         var unavailable = await Assert.ThrowsAsync<AgentException>(() =>
             global::E2E.Decision.Text.AskTextAsync(
-                Context(new ContextOptions { Model = missing }).Ctx,
+                Context(new FixtureOptions { Model = missing }).Ctx,
                 missing,
                 global::E2E.Decision.Text.TextAsk,
                 Input()
@@ -102,7 +102,7 @@ public sealed class AskTextTests
         Assert.Equal("Set OPENROUTER_API_KEY to the field-text model API key.", unavailable.Message);
         var invalid = await Assert.ThrowsAsync<AgentException>(() =>
             global::E2E.Decision.Text.AskTextAsync(
-                Context(new ContextOptions { Model = malformed }).Ctx,
+                Context(new FixtureOptions { Model = malformed }).Ctx,
                 malformed,
                 global::E2E.Decision.Text.TextAsk,
                 Input()
@@ -117,7 +117,7 @@ public sealed class AskTextTests
         using var controller = new CancellationTokenSource();
         await controller.CancelAsync();
         var text = ScriptedText("Ada");
-        var fixture = Context(new ContextOptions { Model = text, Signal = controller.Token });
+        var fixture = Context(new FixtureOptions { Model = text, Signal = controller.Token });
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
             global::E2E.Decision.Text.AskTextAsync(fixture.Ctx, text, global::E2E.Decision.Text.TextAsk, Input())
         );

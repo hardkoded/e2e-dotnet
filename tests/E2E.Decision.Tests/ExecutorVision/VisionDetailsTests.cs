@@ -43,7 +43,7 @@ public sealed class VisionDetailsTests
         );
         var text = Targets(1);
         var fixture = Context(
-            new ContextOptions
+            new FixtureOptions
             {
                 Tree = Buttons,
                 Observation = WithPixels(WhitePixels()),
@@ -100,7 +100,7 @@ public sealed class VisionDetailsTests
     {
         var (model, requests) = ScriptedDecision((_, _, _) => new ScriptedAnswer("holds"));
         var fixture = Context(
-            new ContextOptions
+            new FixtureOptions
             {
                 Kind = ExecutorStepKind.Assert,
                 Observation = o => o with { TreeUnavailable = true, Tree = null, Pixels = WhitePixels() },
@@ -114,7 +114,7 @@ public sealed class VisionDetailsTests
         Assert.Equal(0, Prop(requests[0].State, "elements").GetArrayLength());
         Assert.Equal("", Prop(requests[0].State, "page", "text").GetString());
         var noPixels = Context(
-            new ContextOptions
+            new FixtureOptions
             {
                 Kind = ExecutorStepKind.Assert,
                 Observation = o => o with { TreeUnavailable = true, Tree = null },
@@ -141,7 +141,7 @@ public sealed class VisionDetailsTests
         );
         var text = Targets(1);
         var fixture = Context(
-            new ContextOptions
+            new FixtureOptions
             {
                 Tree = Buttons,
                 Observation = WithPixels(WhitePixels()),
@@ -199,7 +199,7 @@ public sealed class VisionDetailsTests
         );
         var text = ScriptedOutputs([new Dictionary<string, object?> { ["target"] = "the 3 key on the keypad" }]);
         var fixture = Context(
-            new ContextOptions
+            new FixtureOptions
             {
                 Tree = Buttons,
                 Observation = WithPixels(WhitePixels()),
@@ -239,7 +239,7 @@ public sealed class VisionDetailsTests
         );
         var text = Targets(12, "the 1 key");
         var fixture = Context(
-            new ContextOptions
+            new FixtureOptions
             {
                 Tree = Buttons,
                 Observation = WithPixels(FramePixels(false)),
@@ -281,7 +281,7 @@ public sealed class VisionDetailsTests
                 .Range(0, 9)
                 .Select(index => (object?)new Dictionary<string, object?> { ["target"] = $"the {index} key" })
         );
-        var fixture = Context(new ContextOptions { Tree = Buttons, Model = text });
+        var fixture = Context(new FixtureOptions { Tree = Buttons, Model = text });
         var looks = 0;
         Func<int, ExecutorObservation> observe = _ =>
         {
@@ -301,7 +301,7 @@ public sealed class VisionDetailsTests
         Assert.Equal(StepVerdictStatus.Blocked, verdict.Status);
         Assert.Equal("The decision model cannot make progress.", verdict.Summary);
         Assert.Equal(3, fixture.Actions.Count("tapAt"));
-        var noVision = Context(new ContextOptions { Tree = Buttons });
+        var noVision = Context(new FixtureOptions { Tree = Buttons });
         noVision.ObserveWith = observe;
         var (plain, _) = ScriptedDecision(
             (id, keys, call) =>
@@ -331,7 +331,7 @@ public sealed class VisionDetailsTests
         );
         var text = Targets(25);
         var fixture = Context(
-            new ContextOptions
+            new FixtureOptions
             {
                 Tree = Buttons,
                 Observation = WithPixels(WhitePixels()),
@@ -359,7 +359,7 @@ public sealed class VisionDetailsTests
         );
         var wideText = Targets(25);
         var wide = Context(
-            new ContextOptions
+            new FixtureOptions
             {
                 Tree = Buttons,
                 Observation = WithPixels(WhitePixels()),
@@ -390,7 +390,7 @@ public sealed class VisionDetailsTests
             );
         var text = Targets(25);
         var fixture = Context(
-            new ContextOptions
+            new FixtureOptions
             {
                 Tree = Buttons,
                 Observation = WithPixels(WhitePixels()),
@@ -403,7 +403,7 @@ public sealed class VisionDetailsTests
         Assert.True(fixture.Actions.Count("tapAt") > 0);
         var gatedText = Targets(25);
         var gated = Context(
-            new ContextOptions
+            new FixtureOptions
             {
                 Tree = Buttons,
                 Observation = WithPixels(WhitePixels()),

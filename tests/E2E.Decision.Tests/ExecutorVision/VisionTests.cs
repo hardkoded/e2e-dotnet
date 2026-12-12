@@ -30,7 +30,7 @@ public sealed class VisionTests
         );
         var text = Targets(1);
         var fixture = Context(
-            new ContextOptions
+            new FixtureOptions
             {
                 Tree = Buttons,
                 Observation = WithPixels(Undecodable),
@@ -79,7 +79,7 @@ public sealed class VisionTests
             new Dictionary<string, object?> { ["target"] = "the Name field", ["text"] = "Ada" },
         ]);
         var fixture = Context(
-            new ContextOptions
+            new FixtureOptions
             {
                 Tree = Buttons,
                 Observation = WithPixels(Undecodable),
@@ -112,7 +112,7 @@ public sealed class VisionTests
             new Dictionary<string, object?> { ["target"] = "the City field", ["text"] = null },
         ]);
         var fixture = Context(
-            new ContextOptions
+            new FixtureOptions
             {
                 Tree = Buttons,
                 Observation = WithPixels(Undecodable),
@@ -135,7 +135,7 @@ public sealed class VisionTests
         );
         var text = ScriptedOutputs([]);
         var fixture = Context(
-            new ContextOptions
+            new FixtureOptions
             {
                 Tree = Buttons,
                 Observation = WithPixels(Undecodable),
@@ -157,7 +157,7 @@ public sealed class VisionTests
         var (model, requests) = ScriptedDecision(
             (id, keys, _) => new ScriptedAnswer(id == "operation" ? "blocked" : keys.FirstOrDefault() ?? "")
         );
-        var fixture = Context(new ContextOptions { Tree = Buttons, Observation = WithPixels(Undecodable) });
+        var fixture = Context(new FixtureOptions { Tree = Buttons, Observation = WithPixels(Undecodable) });
 
         await Run(Build(model), fixture);
 
@@ -171,7 +171,7 @@ public sealed class VisionTests
             (id, keys, _) => new ScriptedAnswer(id == "operation" ? "blocked" : keys.FirstOrDefault() ?? ""),
             Both
         );
-        var fixture = Context(new ContextOptions { Tree = Buttons, Observation = WithPixels(Undecodable) });
+        var fixture = Context(new FixtureOptions { Tree = Buttons, Observation = WithPixels(Undecodable) });
 
         await Run(Build(model), fixture);
 
@@ -184,7 +184,7 @@ public sealed class VisionTests
         var (model, requests) = ScriptedDecision(
             (id, keys, _) => new ScriptedAnswer(id == "operation" ? "blocked" : keys.FirstOrDefault() ?? "")
         );
-        var fixture = Context(new ContextOptions { Tree = Buttons, Observation = WithPixels(Undecodable) });
+        var fixture = Context(new FixtureOptions { Tree = Buttons, Observation = WithPixels(Undecodable) });
         Assert.False(Build(model, vision: false).Vision);
 
         await Run(Build(model, vision: false), fixture);
@@ -198,7 +198,7 @@ public sealed class VisionTests
     {
         var (model, requests) = ScriptedDecision((_, _, _) => new ScriptedAnswer("holds"));
         var fixture = Context(
-            new ContextOptions
+            new FixtureOptions
             {
                 Kind = ExecutorStepKind.Assert,
                 Tree = Buttons,

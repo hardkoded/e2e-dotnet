@@ -25,7 +25,7 @@ public sealed class TextModelHistoryTests
                     : new ScriptedAnswer(keys[0])
         );
         var text = ScriptedText("Ada");
-        var fixture = Context(new ContextOptions { Tree = Field, Model = text });
+        var fixture = Context(new FixtureOptions { Tree = Field, Model = text });
         fixture.ObserveWith = look => Obs(Ticking(Field, look), look);
         await Run(model, fixture, textModel: text);
         var raw = text.Requests[0].Messages.Single(message => message.Role == "user").Content!;

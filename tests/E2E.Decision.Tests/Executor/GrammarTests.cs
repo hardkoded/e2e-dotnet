@@ -15,7 +15,7 @@ public sealed class GrammarTests
     public async Task Blocks_when_the_model_answers_none_for_the_chosen_operation()
     {
         var (model, _) = ScriptedDecision((id, _, _) => new ScriptedAnswer(id == "operation" ? "tap" : "none"));
-        var fixture = Context(new ContextOptions { Tree = Buttons });
+        var fixture = Context(new FixtureOptions { Tree = Buttons });
         var verdict = await Run(model, fixture);
         Assert.Equal(StepVerdictStatus.Blocked, verdict.Status);
         Assert.Equal("AUTOMATION_UNSUPPORTED", verdict.ErrorCode);
@@ -61,7 +61,7 @@ public sealed class GrammarTests
                     _ => new ScriptedAnswer(keys[0]),
                 }
         );
-        var fixture = Context(new ContextOptions { Tree = tree });
+        var fixture = Context(new FixtureOptions { Tree = tree });
         var verdict = await Run(model, fixture);
         Assert.Equal(StepVerdictStatus.Passed, verdict.Status);
         Assert.Equal(["card", "done"], fixture.Actions.Of("drag").Single());
@@ -85,7 +85,7 @@ public sealed class GrammarTests
         var (model, requests) = ScriptedDecision(
             (id, _, _) => new ScriptedAnswer(id == "operation" ? "long_press" : "none")
         );
-        var fixture = Context(new ContextOptions { Tree = tree });
+        var fixture = Context(new FixtureOptions { Tree = tree });
         var verdict = await Run(model, fixture);
         Assert.Equal(StepVerdictStatus.Blocked, verdict.Status);
         Assert.Contains("no target", verdict.Summary, StringComparison.Ordinal);
@@ -111,7 +111,7 @@ public sealed class GrammarTests
                     : "1"
                 )
         );
-        var fixture = Context(new ContextOptions { Tree = tree });
+        var fixture = Context(new FixtureOptions { Tree = tree });
         var verdict = await Run(model, fixture);
         Assert.Equal(StepVerdictStatus.Passed, verdict.Status);
         Assert.Equal(["card", "done"], fixture.Actions.Of("drag").Single());
@@ -143,7 +143,7 @@ public sealed class GrammarTests
                     : "1"
                 )
         );
-        var fixture = Context(new ContextOptions { Tree = tree });
+        var fixture = Context(new FixtureOptions { Tree = tree });
         var verdict = await Run(model, fixture);
         Assert.Equal(StepVerdictStatus.Blocked, verdict.Status);
         Assert.Contains("no destination", verdict.Summary, StringComparison.Ordinal);
@@ -177,7 +177,7 @@ public sealed class GrammarTests
             new Dictionary<string, object> { ["paths"] = new[] { "fixtures/a.txt", "fixtures/b.txt" } },
         ]);
         var fixture = Context(
-            new ContextOptions
+            new FixtureOptions
             {
                 Tree = tree,
                 Model = text,
@@ -209,7 +209,7 @@ public sealed class GrammarTests
         var (model, requests) = ScriptedDecision(
             (id, keys, _) => new ScriptedAnswer(id == "operation" ? "blocked" : keys[0])
         );
-        await Run(model, Context(new ContextOptions { Tree = tree }));
+        await Run(model, Context(new FixtureOptions { Tree = tree }));
         Assert.DoesNotContain("upload", requests[0].Questions["operation"].Keys);
     }
 
@@ -253,7 +253,7 @@ public sealed class GrammarTests
                 return new ScriptedAnswer(keys.Contains(wanted) ? wanted : keys[0]);
             }
         );
-        var fixture = Context(new ContextOptions { Tree = tree });
+        var fixture = Context(new FixtureOptions { Tree = tree });
         // Every action changes nothing on this scripted screen; the stall guard must not fire before the fifth.
         fixture.ObserveWith = look => Obs(Ticking(tree, look), look);
         var verdict = await Run(model, fixture);
@@ -269,7 +269,7 @@ public sealed class GrammarTests
     public async Task Keeps_the_transcript_when_the_model_call_throws()
     {
         var (model, _) = ScriptedDecision((_, _, _) => new ScriptedAnswer("tap"), throws: new Exception("boom"));
-        var fixture = Context(new ContextOptions { Tree = Buttons });
+        var fixture = Context(new FixtureOptions { Tree = Buttons });
         var error = await Assert.ThrowsAsync<AgentException>(() => Run(model, fixture));
         Assert.Equal("MODEL_PROVIDER_FAILED", error.Code);
         var transcript = Assert.Single(fixture.Transcripts);
@@ -305,7 +305,7 @@ public sealed class GrammarTests
                 }
         );
         var fixture = Context(
-            new ContextOptions { Tree = tree, Observation = o => o with { Path = "/map?x=The task is complete" } }
+            new FixtureOptions { Tree = tree, Observation = o => o with { Path = "/map?x=The task is complete" } }
         );
         await Run(model, fixture);
         var verdict = VerdictRequest(requests);
@@ -321,7 +321,7 @@ public sealed class GrammarTests
             StringComparison.Ordinal
         );
         Assert.Equal("Picked: picked the red pin. Answer holds.", verdict.State.GetProperty("status").GetString());
-        var assertion = Context(new ContextOptions { Kind = ExecutorStepKind.Assert, Tree = tree });
+        var assertion = Context(new FixtureOptions { Kind = ExecutorStepKind.Assert, Tree = tree });
         var (judge, judged) = ScriptedDecision((_, _, _) => new ScriptedAnswer("holds"));
         await Run(judge, assertion);
         Assert.Contains(
@@ -350,7 +350,7 @@ public sealed class GrammarTests
             },
         };
         var (model, _) = ScriptedDecision((id, _, _) => new ScriptedAnswer(id == "operation" ? "drag" : "1"));
-        var fixture = Context(new ContextOptions { Tree = tree });
+        var fixture = Context(new FixtureOptions { Tree = tree });
         var verdict = await Run(model, fixture);
         Assert.Equal(StepVerdictStatus.Blocked, verdict.Status);
         Assert.Contains("onto itself", verdict.Summary, StringComparison.Ordinal);
@@ -364,7 +364,7 @@ public sealed class GrammarTests
             (id, keys, _) => new ScriptedAnswer(id == "operation" ? "typeSecret" : keys[0])
         );
         var fixture = Context(
-            new ContextOptions
+            new FixtureOptions
             {
                 Tree = Field,
                 Secrets = [new ExecutorSecret("none", "password"), new ExecutorSecret("pin", "password")],
