@@ -2,7 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
-using E2E.Electron.InPage;
+using E2E.Engine;
 using static E2E.Electron.Tests.NodeOps.NodeOpsWindow;
 
 namespace E2E.Electron.Tests.NodeOps;
