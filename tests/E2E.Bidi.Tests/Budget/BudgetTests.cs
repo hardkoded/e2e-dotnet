@@ -9,17 +9,20 @@ using Microsoft.Extensions.Time.Testing;
 namespace E2E.Bidi.Tests.Budget;
 
 /// <summary>
-/// Ported from <c>describe('Budget')</c> in upstream's <c>packages/bidi/tests/unit/budget.test.ts</c>. Not ported: <c>reads a timeout abort of
-/// its call as OPERATION_TIMEOUT, and one with input sent as ACTION_MAY_HAVE_COMMITTED</c>. Upstream's call carries an abort reason that
-/// tells a budget that ran out (<c>isTimeoutReason</c>) from a cancel; a <see cref="CancellationToken"/> carries none, and
-/// <c>Budget</c> reads every abort as <c>CANCELLED</c>.
+/// Ported from <c>describe('Budget')</c> in upstream's <c>packages/bidi/tests/unit/budget.test.ts</c>. Upstream's abort reason
+/// (<c>isTimeoutReason</c>) is <see cref="OperationContext.TimeoutSignal"/> here: a <see cref="CancellationToken"/> carries no reason.
 /// </summary>
 public sealed class BudgetTests
 {
-    private static OperationContext Operation(int timeoutMs, CancellationToken signal = default) =>
+    private static OperationContext Operation(
+        int timeoutMs,
+        CancellationToken signal = default,
+        CancellationToken timeoutSignal = default
+    ) =>
         OperationContext.Test with
         {
             Signal = signal,
+            TimeoutSignal = timeoutSignal,
             Timeout = TimeSpan.FromMilliseconds(timeoutMs),
             RunId = "run",
             AttemptId = "attempt",
@@ -55,6 +58,24 @@ public sealed class BudgetTests
         });
         Assert.Matches(new Regex("timed out after 20ms"), error.Message);
         Assert.False(sent);
+    }
+
+    [Fact]
+    public async Task Reads_a_timeout_abort_of_its_call_as_OPERATION_TIMEOUT_and_one_with_input_sent_as_ACTION_MAY_HAVE_COMMITTED()
+    {
+        using var quiet = new CancellationTokenSource();
+        var waiting = new global::E2E.Bidi.Budget(Operation(5_000, quiet.Token, quiet.Token), "read").RunAsync(() =>
+            Task.Delay(1_000)
+        );
+        await quiet.CancelAsync();
+        Assert.Equal("OPERATION_TIMEOUT", await CodeOf(waiting));
+
+        using var typing = new CancellationTokenSource();
+        var budget = new global::E2E.Bidi.Budget(Operation(5_000, typing.Token, typing.Token), "type");
+        var sent = budget.RunAsync(() => budget.SendAsync(() => Task.Delay(1_000)));
+        await typing.CancelAsync();
+        Assert.Equal("ACTION_MAY_HAVE_COMMITTED", await CodeOf(sent));
+        Assert.Matches(new Regex("timed out"), Assert.Throws<EngineException>(() => budget.Check()).Message);
     }
 
     [Fact]

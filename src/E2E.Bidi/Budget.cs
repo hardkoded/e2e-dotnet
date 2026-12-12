@@ -69,6 +69,11 @@ internal sealed class Budget
     {
         if (Call.Signal.IsCancellationRequested)
         {
+            if (Call.TimeoutSignal.IsCancellationRequested)
+            {
+                throw TimedOut();
+            }
+
             throw new EngineException(EngineErrorCodes.Cancelled, $"{Label} was cancelled", retryable: false);
         }
 
@@ -141,7 +146,7 @@ internal sealed class Budget
         }
         catch (Exception cause)
         {
-            throw BidiErrors.Translate(cause, Label, _sent);
+            throw BidiErrors.Translate(AbortReason(cause), Label, _sent);
         }
     }
 
@@ -171,6 +176,17 @@ internal sealed class Budget
         );
         return work;
     }
+
+    /// <summary>
+    /// What an abort of the call stands for: <c>OPERATION_TIMEOUT</c> when its budget ran out (<see cref="OperationContext.TimeoutSignal"/>),
+    /// <c>CANCELLED</c> otherwise. Upstream's <c>callAborted</c>, which reads the abort reason.
+    /// </summary>
+    private Exception AbortReason(Exception cause) =>
+        cause is EngineException { Code: EngineErrorCodes.Cancelled }
+        && Call.Signal.IsCancellationRequested
+        && Call.TimeoutSignal.IsCancellationRequested
+            ? TimedOut()
+            : cause;
 
     private static TimeSpan Max(TimeSpan first, TimeSpan second) => first >= second ? first : second;
 
