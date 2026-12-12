@@ -10,8 +10,11 @@ using static E2E.Mobile.Tests.Screens;
 namespace E2E.Mobile.Tests.Engine;
 
 /// <remarks>
-/// Upstream's <c>describe('video')</c> of <c>engine.test.ts</c>. The port's session is one attempt, so the harness's
-/// <c>endAttempt</c> is the session's <c>DisposeAsync</c>, and an upstream "next attempt" is a session booted again.
+/// Upstream's <c>describe('video')</c> of <c>engine-video.test.ts</c>. The port's session is one attempt, so the harness's
+/// <c>endAttempt</c> is the session's <c>DisposeAsync</c>, and an upstream "next attempt" is a session booted again. The engine's own
+/// directory is <c>&lt;artifacts&gt;/engine</c> where upstream's handle makes a temp directory, so a recording's file is
+/// <c>engine/&lt;8 hex&gt;/video.mp4</c> where upstream's is <c>e2e-agent-device-video-*/video-&lt;8 hex&gt;.mp4</c>. Not ported:
+/// the three "after %s, refs are stale only when the start made a record-only session" cases (a follow-up issue).
 /// </remarks>
 public sealed class VideoTests : IDisposable
 {
@@ -19,7 +22,15 @@ public sealed class VideoTests : IDisposable
 
     public void Dispose() => Directory.Delete(_artifactsDir, recursive: true);
 
-    private string VideoPath => Path.Combine(_artifactsDir, "engine", "video", "video.mp4");
+    /// <summary>The file the last recording start asked the device to write.</summary>
+    private static string Requested(Harness h) =>
+        h
+            .Fake.Calls.FindLast(call =>
+                call.Method == DeviceMethods.RecordingRecord && call.Args!["action"]!.GetValue<string>() == "start"
+            )!
+            .Args!["path"]!.GetValue<string>();
+
+    private string EngineDir => Path.Combine(_artifactsDir, "engine");
 
     private static JsonObject Selection(string json) => (JsonObject)JsonNode.Parse(json)!;
 
@@ -59,7 +70,7 @@ public sealed class VideoTests : IDisposable
     {
         var expected = Selection(selection);
         expected["action"] = "start";
-        expected["path"] = VideoPath;
+        expected["path"] = Requested(h);
         expected["quality"] = "medium";
         expected["recordingScope"] = "device";
         if (hideTouches)
@@ -70,6 +81,12 @@ public sealed class VideoTests : IDisposable
         Assert.True(
             JsonNode.DeepEquals(expected, h.Fake.LastArgs(DeviceMethods.RecordingRecord)),
             h.Fake.LastArgs(DeviceMethods.RecordingRecord)?.ToJsonString()
+        );
+
+        // A file of the recording's own, in a directory of its own below the engine's.
+        Assert.Matches(
+            @"[\\/]engine[\\/][0-9a-f]{8}[\\/]video\.mp4\z",
+            h.Fake.LastArgs(DeviceMethods.RecordingRecord)!["path"]!.GetValue<string>()
         );
     }
 
@@ -84,7 +101,7 @@ public sealed class VideoTests : IDisposable
     }
 
     [Fact]
-    public async Task Starts_and_stops_the_device_recorder_into_the_attempt_directory_and_reports_one_segment()
+    public async Task Starts_and_stops_the_device_recorder_into_a_file_of_the_handles_own_returns_it_as_a_Blob_and_removes_it_with_the_handle()
     {
         var h = Harness.Create();
         Recorder(h);
@@ -102,18 +119,23 @@ public sealed class VideoTests : IDisposable
         Assert.True(
             DateTime.TryParse(segment.StartedAt, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out _)
         );
-        Assert.True(File.Exists(VideoPath));
+        Assert.Equal("mp4 bytes", await ReadAsync(segment));
+
+        // The file stays for the session to stream out until the attempt ends, and goes with the recording's directory.
+        Assert.True(File.Exists(Requested(h)));
         await session.DisposeAsync();
         Assert.Equal(2, Records(h));
+        Assert.False(Directory.Exists(Path.GetDirectoryName(Requested(h))));
     }
 
     [Fact]
-    public async Task Records_again_in_the_same_attempt_once_the_runner_moved_the_previous_file_away()
+    public async Task Records_again_on_the_same_handle_into_a_file_of_its_own()
     {
         var h = Harness.Create();
         Recorder(h);
         var session = await OpenAttempt(h, _artifactsDir);
-        foreach (var moved in new[] { "first.mp4", "second.mp4" })
+        var files = new List<string>();
+        for (var recording = 0; recording < 2; recording++)
         {
             await session.StartVideoAsync(CancellationToken.None);
             var segment = Assert.IsType<VideoFile>(Assert.Single(await session.StopVideoAsync(CancellationToken.None)));
@@ -121,9 +143,16 @@ public sealed class VideoTests : IDisposable
             Assert.True(
                 DateTime.TryParse(segment.StartedAt, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out _)
             );
-            File.Move(VideoPath, Path.Combine(_artifactsDir, moved));
+            files.Add(Requested(h));
         }
 
+        // Each recording gets a file of its own, in a directory of its own below the engine's.
+        Assert.Equal(2, files.Distinct().Count());
+        Assert.Equal(
+            files.Select(file => Path.GetDirectoryName(file)!).Order(StringComparer.Ordinal),
+            Directory.GetDirectories(EngineDir).Order(StringComparer.Ordinal)
+        );
+        Assert.All(files, file => Assert.True(File.Exists(file)));
         Assert.Equal(4, Records(h));
 
         // Nothing is left recording for the attempt's end to stop.
@@ -168,7 +197,7 @@ public sealed class VideoTests : IDisposable
     }
 
     [Fact]
-    public async Task Moves_a_recording_the_device_finalized_elsewhere_into_place_and_stops_a_dangling_one_at_attempt_end()
+    public async Task Moves_a_recording_the_device_finalized_elsewhere_into_place_and_stops_a_dangling_one_when_the_handle_closes()
     {
         var h = Harness.Create();
         var elsewhere = Path.Combine(_artifactsDir, "elsewhere.mp4");
@@ -177,7 +206,7 @@ public sealed class VideoTests : IDisposable
         await session.StartVideoAsync(CancellationToken.None);
         var segments = await session.StopVideoAsync(CancellationToken.None);
         Assert.Equal("video/mp4", Assert.IsType<VideoFile>(Assert.Single(segments)).Data.Type);
-        Assert.True(File.Exists(VideoPath));
+        Assert.True(File.Exists(Requested(h)));
         Assert.False(File.Exists(elsewhere));
         await session.DisposeAsync();
 
@@ -191,7 +220,7 @@ public sealed class VideoTests : IDisposable
     }
 
     [Fact]
-    public async Task Shares_a_pending_recording_stop_with_another_caller_and_attempt_cleanup_after_cancellation()
+    public async Task Shares_a_pending_recording_stop_with_another_caller_and_the_handles_close_after_cancellation()
     {
         var h = Harness.Create();
         var finalizing = new TaskCompletionSource<JsonNode?>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -211,8 +240,7 @@ public sealed class VideoTests : IDisposable
 
         var second = session.StopVideoAsync(CancellationToken.None);
         var ending = session.DisposeAsync().AsTask();
-        Directory.CreateDirectory(Path.GetDirectoryName(VideoPath)!);
-        File.WriteAllText(VideoPath, "mp4 bytes");
+        File.WriteAllText(Requested(h), "mp4 bytes");
         finalizing.SetResult(new JsonObject { ["recording"] = "stopped", ["recordOnlySession"] = true });
         var segment = Assert.IsType<VideoFile>(Assert.Single(await second));
         Assert.Equal("video/mp4", segment.Data.Type);
@@ -284,6 +312,148 @@ public sealed class VideoTests : IDisposable
         Assert.Equal(2, Records(h));
     }
 
+    [Fact]
+    public async Task Removes_the_file_of_a_stop_every_caller_gave_up_on_once_it_settles_after_the_handle_closed()
+    {
+        var h = Harness.Create();
+        var release = new TaskCompletionSource<JsonNode?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var stopRequested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        h.Fake.RespondAsync(DeviceMethods.RecordingRecord, (options, _) =>
+        {
+            // The recorder writes its file as it records, so the directory is not empty when the handle closes.
+            if (options!["action"]!.GetValue<string>() == "start")
+            {
+                File.WriteAllText(options["path"]!.GetValue<string>(), "mp4 header");
+                return Task.FromResult<JsonNode?>(new JsonObject { ["recording"] = "started" });
+            }
+
+            stopRequested.TrySetResult();
+            return release.Task;
+        });
+        var session = await OpenAttempt(h, _artifactsDir);
+        await session.StartVideoAsync(CancellationToken.None);
+        using var budget = new CancellationTokenSource();
+        var stopping = session.StopVideoAsync(budget.Token);
+        await stopRequested.Task;
+        await budget.CancelAsync();
+        Assert.Equal(EngineErrorCodes.Cancelled, (await Assert.ThrowsAsync<EngineException>(() => stopping)).Code);
+
+        // The cleanup budget expires while the stop is still finalizing.
+        await session.Surface.CloseAsync(TimeSpan.FromMilliseconds(50), CancellationToken.None);
+        File.AppendAllText(Requested(h), "mp4 bytes");
+        release.SetResult(new JsonObject { ["recording"] = "stopped" });
+        await WaitFor(() => !Directory.Exists(Path.GetDirectoryName(Requested(h))));
+    }
+
+    [Fact]
+    public async Task Keeps_the_files_for_a_second_caller_that_reads_the_Blob_after_the_cleanup_budget_expired()
+    {
+        var h = Harness.Create();
+        var release = new TaskCompletionSource<JsonNode?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var stopRequested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        h.Fake.RespondAsync(DeviceMethods.RecordingRecord, (options, _) =>
+        {
+            if (options!["action"]!.GetValue<string>() == "start")
+            {
+                return Task.FromResult<JsonNode?>(new JsonObject { ["recording"] = "started" });
+            }
+
+            stopRequested.TrySetResult();
+            return release.Task;
+        });
+        var session = await OpenAttempt(h, _artifactsDir);
+        await session.StartVideoAsync(CancellationToken.None);
+        using var budget = new CancellationTokenSource();
+        var first = session.StopVideoAsync(budget.Token);
+        await stopRequested.Task;
+        await budget.CancelAsync();
+        Assert.Equal(EngineErrorCodes.Cancelled, (await Assert.ThrowsAsync<EngineException>(() => first)).Code);
+
+        // The attempt ends and its cleanup budget runs out while the stop is still finalizing.
+        var second = session.StopVideoAsync(CancellationToken.None);
+        await session.Surface.CloseAsync(TimeSpan.FromMilliseconds(50), CancellationToken.None);
+        File.WriteAllText(Requested(h), "mp4 bytes");
+        release.SetResult(new JsonObject { ["recording"] = "stopped" });
+        var segment = Assert.IsType<VideoFile>(Assert.Single(await second));
+        Assert.Equal("mp4 bytes", await ReadAsync(segment));
+    }
+
+    [Fact]
+    public async Task Removes_a_delivered_file_and_the_dangling_one_beside_it_when_the_handle_closes()
+    {
+        var h = Harness.Create();
+        Recorder(h);
+        var session = await OpenAttempt(h, _artifactsDir);
+        await session.StartVideoAsync(CancellationToken.None);
+        await session.StopVideoAsync(CancellationToken.None);
+        var delivered = Requested(h);
+        await session.StartVideoAsync(CancellationToken.None);
+        var dangling = Requested(h);
+        await session.DisposeAsync();
+        Assert.False(File.Exists(delivered));
+        Assert.False(File.Exists(dangling));
+    }
+
+    [Fact]
+    public async Task Removes_the_file_of_a_recording_whose_stop_failed_on_the_device_once_the_handles_close_stops_it()
+    {
+        var h = Harness.Create();
+        var failNextStop = true;
+        h.Fake.Respond(DeviceMethods.RecordingRecord, options =>
+        {
+            if (options!["action"]!.GetValue<string>() == "start")
+            {
+                File.WriteAllText(options["path"]!.GetValue<string>(), "mp4 header");
+                return new JsonObject { ["recording"] = "started" };
+            }
+
+            if (failNextStop)
+            {
+                failNextStop = false;
+                throw new InvalidOperationException("recorder busy");
+            }
+
+            File.AppendAllText(Requested(h), "mp4 bytes");
+            return new JsonObject { ["recording"] = "stopped" };
+        });
+        var session = await OpenAttempt(h, _artifactsDir);
+        await session.StartVideoAsync(CancellationToken.None);
+
+        // The call fails while its token is still live: it takes no file.
+        await Assert.ThrowsAnyAsync<Exception>(() => session.StopVideoAsync(CancellationToken.None));
+        await session.DisposeAsync();
+        Assert.Equal(3, Records(h));
+        Assert.False(Directory.Exists(Path.GetDirectoryName(Requested(h))));
+    }
+
+    [Fact]
+    public async Task Closes_the_handle_and_leaves_alone_a_file_the_device_wrote_outside_the_handles_directory()
+    {
+        var h = Harness.Create();
+
+        // The device names a directory of its own as the file it wrote.
+        var unremovable = Directory.CreateTempSubdirectory("e2e-written-").FullName;
+        try
+        {
+            h.Fake.Respond(DeviceMethods.RecordingRecord, options =>
+                options!["action"]!.GetValue<string>() == "start"
+                    ? new JsonObject { ["recording"] = "started" }
+                    : new JsonObject { ["recording"] = "stopped", ["outPath"] = unremovable }
+            );
+            var session = await OpenAttempt(h, _artifactsDir);
+            await session.StartVideoAsync(CancellationToken.None);
+            await session.DisposeAsync();
+            Assert.True(Directory.Exists(unremovable));
+        }
+        finally
+        {
+            Directory.Delete(unremovable, recursive: true);
+        }
+    }
+
+    private static async Task<string> ReadAsync(VideoFile segment) =>
+        System.Text.Encoding.UTF8.GetString(await segment.Data.ToArrayAsync(CancellationToken.None));
+
     private static async Task WaitFor(Func<bool> condition)
     {
         var deadline = DateTime.UtcNow.AddSeconds(10);
@@ -295,7 +465,7 @@ public sealed class VideoTests : IDisposable
     }
 
     [Fact]
-    public async Task Stops_a_start_that_outlived_its_budget_and_keeps_a_recording_whose_stop_failed_for_endAttempt()
+    public async Task Stops_a_start_that_outlived_its_budget_and_keeps_a_recording_whose_stop_failed_for_the_handles_close()
     {
         var h = Harness.Create();
         var release = new TaskCompletionSource<JsonNode?>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -339,7 +509,7 @@ public sealed class VideoTests : IDisposable
             new JsonObject
             {
                 ["recording"] = "started",
-                ["outPath"] = VideoPath,
+                ["outPath"] = Requested(h),
                 ["sessionStateDir"] = "/tmp",
                 ["showTouches"] = true,
             }

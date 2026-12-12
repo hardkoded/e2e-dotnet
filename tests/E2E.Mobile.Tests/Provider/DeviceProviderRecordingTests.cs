@@ -27,9 +27,27 @@ public sealed class DeviceProviderRecordingTests : IDisposable
 
     private Dictionary<string, string?> _workerEnv = [];
 
-    private string VideoDir => Path.Combine(_artifactsDir, "engine", "video");
+    /// <summary>The path the last recording start asked the device to write: a file of the recording's own, in a directory of its own below the engine's.</summary>
+    private static string StartedPath(FakeDeviceClient fake) =>
+        fake
+            .Calls.FindLast(call =>
+                call.Method == DeviceMethods.RecordingRecord && call.Args!["action"]!.GetValue<string>() == "start"
+            )!
+            .Args!["path"]!.GetValue<string>();
 
-    private string VideoPath => Path.Combine(VideoDir, "video.mp4");
+    /// <summary>
+    /// <paramref name="count"/> stops, all of one recording, in a directory of its own below <paramref name="root"/>'s engine directory (upstream
+    /// gives each recording a <c>randomUUID().slice(0, 8)</c> directory below the handle's).
+    /// </summary>
+    private string AssertOneRecordingDir(IEnumerable<string> dirs, int count, string? root = null)
+    {
+        var all = dirs.ToList();
+        Assert.Equal(count, all.Count);
+        var dir = Assert.Single(all.Distinct());
+        Assert.Equal(Path.Combine(root ?? _artifactsDir, "engine"), Path.GetDirectoryName(dir));
+        Assert.Matches("^[0-9a-f]{8}$", Path.GetFileName(dir));
+        return dir;
+    }
 
     /// <summary>A lease with a field of the provider's own: it stays behind, and a recording gets only the declared ones.</summary>
     private sealed class KeptLease : DeviceLease
@@ -215,8 +233,8 @@ public sealed class DeviceProviderRecordingTests : IDisposable
         var replayed = Assert.IsType<VideoFile>(Assert.Single(segments));
         Assert.Equal("video/mp4", replayed.Data.Type);
         Assert.Equal("2026-09-28T10:00:00.000Z", replayed.StartedAt);
-        Assert.Equal([VideoDir], cloud.Stopped.Select(stop => stop.Dir));
-        Assert.True(File.Exists(Path.Combine(VideoDir, "replay.mp4")));
+        var videoDir = AssertOneRecordingDir(cloud.Stopped.Select(stop => stop.Dir), 1);
+        Assert.True(File.Exists(Path.Combine(videoDir, "replay.mp4")));
         await session.DisposeAsync();
 
         // agent-device recorded nothing, and nothing is left for the end of the attempt to stop.
@@ -253,7 +271,7 @@ public sealed class DeviceProviderRecordingTests : IDisposable
         var (worker, session) = await LeasedWorker(new PlainCloud());
         await session.StartVideoAsync(CancellationToken.None);
         JsonAssert.Args(
-            $$"""{"platform":"ios","device":"sim-0","action":"start","path":{{JsonValue.Create(Path.Combine(VideoDir, "video.mp4"))!.ToJsonString()}},"quality":"medium","recordingScope":"device","hideTouches":true}""",
+            $$"""{"platform":"ios","device":"sim-0","action":"start","path":{{JsonValue.Create(StartedPath(worker.Fake))!.ToJsonString()}},"quality":"medium","recordingScope":"device","hideTouches":true}""",
             worker.Fake.LastArgs(DeviceMethods.RecordingRecord)
         );
         await session.StopVideoAsync(CancellationToken.None);
@@ -337,7 +355,7 @@ public sealed class DeviceProviderRecordingTests : IDisposable
         await session.StartVideoAsync(CancellationToken.None);
         using var reuse = new CancellationTokenSource();
         await worker.Engine.DisposeAsync(Budget, reuse.Token, CancellationToken.None);
-        Assert.Equal([VideoDir], Dirs(cloud));
+        AssertOneRecordingDir(Dirs(cloud), 1);
         Assert.Equal([DeviceMethods.DevicesBoot], worker.Fake.Methods());
     }
 
@@ -352,7 +370,7 @@ public sealed class DeviceProviderRecordingTests : IDisposable
         await worker.Engine.EndAttemptAsync(Budget, CancellationToken.None);
         using var reuse = new CancellationTokenSource();
         await worker.Engine.DisposeAsync(Budget, reuse.Token, CancellationToken.None);
-        Assert.Equal(Enumerable.Repeat(VideoDir, 3), Dirs(cloud));
+        AssertOneRecordingDir(Dirs(cloud), 3);
         Assert.Equal([DeviceMethods.DevicesBoot], worker.Fake.Methods());
     }
 
@@ -425,7 +443,7 @@ public sealed class DeviceProviderRecordingTests : IDisposable
             await reached.Task.WaitAsync(TimeSpan.FromSeconds(10));
 
             // The next attempt does not start until the retained recording is stopped.
-            Assert.Equal(Enumerable.Repeat(VideoDir, 3), Dirs(cloud));
+            AssertOneRecordingDir(Dirs(cloud), 3);
             Assert.Single(cloud.Recorded);
             Assert.False(starting.IsCompleted);
         }
@@ -438,7 +456,7 @@ public sealed class DeviceProviderRecordingTests : IDisposable
         await next.StartVideoAsync(CancellationToken.None);
         Assert.Equal(["record", "stopped", "record"], events);
         await next.StopVideoAsync(CancellationToken.None);
-        Assert.Equal(Path.Combine(nextDir, "engine", "video"), cloud.Stopped[^1].Dir);
+        AssertOneRecordingDir([cloud.Stopped[^1].Dir], 1, nextDir);
         Assert.Equal(0, Records(worker));
     }
 
@@ -461,11 +479,11 @@ public sealed class DeviceProviderRecordingTests : IDisposable
         );
         Assert.Contains("stop unavailable", blocked.Message, StringComparison.Ordinal);
         Assert.Single(cloud.Recorded);
-        Assert.Equal(Enumerable.Repeat(VideoDir, 3), Dirs(cloud));
+        AssertOneRecordingDir(Dirs(cloud), 3);
 
         unavailable = false;
         var next = await worker.Boot("ios", 0, _workerEnv, nextDir, attemptId: "a2");
-        Assert.Equal(Enumerable.Repeat(VideoDir, 4), Dirs(cloud));
+        AssertOneRecordingDir(Dirs(cloud), 4);
         await next.StartVideoAsync(CancellationToken.None);
         await next.StopVideoAsync(CancellationToken.None);
         Assert.Equal(["a1", "a2"], cloud.Recorded.Select(recorded => recorded.Context.AttemptId));
@@ -507,7 +525,7 @@ public sealed class DeviceProviderRecordingTests : IDisposable
             var cancelled = await Assert.ThrowsAsync<EngineException>(() => starting);
             Assert.Equal(EngineErrorCodes.Cancelled, cancelled.Code);
             Assert.Single(cloud.Recorded);
-            Assert.Equal(Enumerable.Repeat(VideoDir, 3), Dirs(cloud));
+            AssertOneRecordingDir(Dirs(cloud), 3);
         }
         finally
         {
@@ -649,7 +667,7 @@ public sealed class DeviceProviderRecordingTests : IDisposable
             }
 
             File.WriteAllText(elsewhere, "video");
-            Directory.CreateDirectory(VideoPath);
+            Directory.CreateDirectory(StartedPath(worker.Fake));
             return new JsonObject { ["outPath"] = elsewhere };
         });
         await session.StartVideoAsync(CancellationToken.None);
@@ -713,7 +731,7 @@ public sealed class DeviceProviderRecordingTests : IDisposable
         await worker.Engine.EndAttemptAsync(Budget, CancellationToken.None);
         using var reuse = new CancellationTokenSource();
         await worker.Engine.DisposeAsync(Budget, reuse.Token, CancellationToken.None);
-        Assert.Equal(Enumerable.Repeat(VideoDir, 3), Dirs(cloud));
+        AssertOneRecordingDir(Dirs(cloud), 3);
         Assert.Equal([DeviceMethods.DevicesBoot], worker.Fake.Methods());
     }
 
@@ -743,7 +761,7 @@ public sealed class DeviceProviderRecordingTests : IDisposable
             // Revoked before the stop resolves: the session closes at once, and the stop is not sent a second time.
             reuse.Cancel();
             Assert.Equal(DeviceMethods.SessionsClose, worker.Fake.Methods()[^1]);
-            Assert.Equal([VideoDir], Dirs(cloud));
+            AssertOneRecordingDir(Dirs(cloud), 1);
         }
         finally
         {
