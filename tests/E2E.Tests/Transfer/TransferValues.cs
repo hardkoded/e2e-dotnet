@@ -26,14 +26,19 @@ internal static class TransferValues
     /// web engine's integration tests cover. Upstream's <c>encodeInRealm</c>; the answer is its JSON text, and null when the realm answered
     /// the value as it is (the realm's own object, which has no text).
     /// </summary>
-    public static string? EncodeInRealm(string json, bool base64, string patch = "")
+    public static string? EncodeInRealm(string json, bool base64, string patch = "") =>
+        EncodeInRealm(json, base64, patch, out _);
+
+    /// <summary>The same, and whether the answer is the very object the realm encoded (<c>toBe(VALUE)</c>).</summary>
+    public static string? EncodeInRealm(string json, bool base64, string patch, out bool sameObject)
     {
         using var realm = new Jint.Engine();
         realm.Execute(patch);
         realm.Execute($"globalThis.encode = {Codec.EncodeJsonTransfer};");
         realm.Execute(
-            $"globalThis.sent = encode(JSON.parse({JsonSerializer.Serialize(json)}), {(base64 ? "true" : "false")});"
+            $"globalThis.input = JSON.parse({JsonSerializer.Serialize(json)}); globalThis.sent = encode(input, {(base64 ? "true" : "false")});"
         );
+        sameObject = realm.Evaluate("sent === input").AsBoolean();
         return realm.Evaluate("typeof sent === 'string'").AsBoolean() ? realm.Evaluate("sent").AsString() : null;
     }
 }

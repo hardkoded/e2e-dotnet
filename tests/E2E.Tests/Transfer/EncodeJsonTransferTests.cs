@@ -47,6 +47,7 @@ public sealed class EncodeJsonTransferTests
     public void Answers_the_value_as_it_is_when_the_page_changes_its_serializer(string label, string patch)
     {
         GC.KeepAlive(label);
-        Assert.Null(TransferValues.EncodeInRealm(TransferValues.ValueJson, true, patch));
+        Assert.Null(TransferValues.EncodeInRealm(TransferValues.ValueJson, true, patch, out var sameObject));
+        Assert.True(sameObject);
     }
 }

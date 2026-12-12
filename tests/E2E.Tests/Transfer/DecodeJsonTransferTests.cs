@@ -26,29 +26,29 @@ public sealed class DecodeJsonTransferTests
     public void Decodes_base64_of_JSON(string label, string json, string? name)
     {
         GC.KeepAlive(label);
-        var decoded = Codec.DecodeJsonTransfer<Dictionary<string, JsonElement>>(TransferValues.BrowserEncoded(json));
+        var decoded = Codec.DecodeJsonTransfer<JsonElement>(TransferValues.BrowserEncoded(json));
         using var original = JsonDocument.Parse(json);
-        Assert.Equal(original.RootElement.GetProperty("name").GetRawText(), decoded!["name"].GetRawText());
+        Assert.Equal(original.RootElement.GetRawText(), decoded.GetRawText());
         if (name is not null)
         {
-            Assert.Equal(name, decoded["name"].GetString());
+            Assert.Equal(name, decoded.GetProperty("name").GetString());
         }
     }
 
     [Fact]
     public void Parses_JSON_text()
     {
-        var decoded = Codec.DecodeJsonTransfer<Dictionary<string, JsonElement>>(TransferValues.ValueJson);
-        Assert.Equal("https://example.com/?q=ä", decoded!["href"].GetString());
-        Assert.Single(decoded["ids"].EnumerateArray());
+        using var original = JsonDocument.Parse(TransferValues.ValueJson);
+        var decoded = Codec.DecodeJsonTransfer<JsonElement>(TransferValues.ValueJson);
+        Assert.Equal(original.RootElement.GetRawText(), decoded.GetRawText());
     }
 
     [Fact]
     public void Hands_back_a_structured_answer_as_it_is()
     {
         using var value = JsonDocument.Parse(TransferValues.ValueJson);
-        var decoded = Codec.DecodeJsonTransfer<Dictionary<string, JsonElement>>(value.RootElement);
-        Assert.Equal(value.RootElement.GetProperty("href").GetString(), decoded!["href"].GetString());
+        var decoded = Codec.DecodeJsonTransfer<JsonElement>(value.RootElement);
+        Assert.Equal(value.RootElement.GetRawText(), decoded.GetRawText());
     }
 
     [Fact]
