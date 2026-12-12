@@ -25,7 +25,11 @@ public sealed class DesktopWorkerAndHandlesTests : SurfaceTestBase
         var fake = NewFake(
             new Scenario { ["releaseClipboard"] = [Ok(new ReleasedClipboard(true)) with { SleepMs = 5_000 }] }
         );
-        var engine = DesktopEngine.Create(new DesktopOptions { Settle = false }, () => fake, new DesktopHost(true, "macOS"));
+        var engine = DesktopEngine.Create(
+            new DesktopOptions { Settle = false },
+            () => fake,
+            new DesktopHost(true, "macOS")
+        );
         await engine.Init!(
             new EngineInitInfo
             {
