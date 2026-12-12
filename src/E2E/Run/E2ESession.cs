@@ -187,6 +187,8 @@ public sealed class E2ESession : IAsyncDisposable
     /// here rather than when the session launched, because both are born after the launch that hands the engine this callback
     /// (.NET-only: upstream's <c>routeDownloads</c> runs once the session and its sink exist).
     /// </summary>
+    private const int MaxUnsettled = 16;
+
     private static Task KeepEngineDownloadAsync(AttemptScope? scope, EngineDownload download)
     {
         if (scope?.Artifacts?.Sink is not { } sink)
@@ -446,6 +448,15 @@ public sealed class E2ESession : IAsyncDisposable
         );
         var environment = new EnvironmentFacts();
         var appLog = new AppLogRoute();
+        var unsettled = new System.Collections.Concurrent.ConcurrentQueue<Exception>();
+        // A download reported before the scope exists waits here; one that cannot be kept fails the attempt when it settles.
+        var downloads = new DownloadRoute(cause =>
+        {
+            if (unsettled.Count < MaxUnsettled)
+            {
+                unsettled.Enqueue(cause);
+            }
+        });
         // The values the engine registers while it starts, before the attempt's scope exists to take them.
         var ledger = new List<(string Name, string Value)>();
         // What a program hears of the app: redacted by the session's ledger once it exists, and by the process's before.
@@ -531,7 +542,7 @@ public sealed class E2ESession : IAsyncDisposable
                                 AppLog = appLog.Push,
                                 Navigation = appLog.Navigated,
                                 Environment = environment.Push,
-                                Download = download => KeepEngineDownloadAsync(Volatile.Read(ref hearing[0]), download),
+                                Download = downloads.Push,
                                 Screen = screens.Push,
                                 Ledger = ledger,
                             },
@@ -605,6 +616,8 @@ public sealed class E2ESession : IAsyncDisposable
                 Target = target,
                 Screens = screens,
                 Environment = environment,
+                Downloads = downloads,
+                UnsettledDownloads = unsettled,
                 Debug = debug,
                 AiTrace = options.AiTrace
                     ? new AiTraceRecorder(text => created is null ? text : created.Redactor.Redact(text))
@@ -713,6 +726,8 @@ public sealed class E2ESession : IAsyncDisposable
 
             // What the app did on its own while the engine launched waits here, and goes under the step it happened in.
             appLog.Route((appEvent, at) => scope.Steps.RecordAppEvent(appEvent, at));
+            // What the engine downloaded while it launched waits here too, and is kept in the order it arrived.
+            downloads.Route(download => KeepEngineDownloadAsync(scope, download));
 
             var app = new App(
                 target,
@@ -1734,6 +1749,26 @@ public sealed class E2ESession : IAsyncDisposable
             timedOut ?? soft ?? abandoned ?? interrupted ?? stepFailure,
             _hostedClose is not null ? _openToken : default
         );
+        // Every download the engine reported is on disk, or among the failures, before the engine is released and deletes its copies.
+        try
+        {
+            if (_scope.Downloads is { } downloads)
+            {
+                await downloads.SettledAsync().ConfigureAwait(false);
+            }
+        }
+#pragma warning disable CA1031 // The close result is cached, so a failure here is one of the failures it returns.
+        catch (Exception cause)
+#pragma warning restore CA1031
+        {
+            errors.Add(cause);
+        }
+
+        while (_scope.UnsettledDownloads.TryDequeue(out var unkept))
+        {
+            errors.Add(unkept);
+        }
+
         try
         {
             await DisposeCoreAsync().ConfigureAwait(false);
