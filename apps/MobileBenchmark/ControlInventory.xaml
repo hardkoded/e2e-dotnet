@@ -38,23 +38,54 @@
 
       <!-- Text fields: a labeled field with a placeholder and a default value, and the echo of what it holds. -->
       <VerticalStackLayout x:Name="FieldsSection" Spacing="12">
-        <Entry
-          AutomationId="name-input"
-          SemanticProperties.Description="Name field"
-          Placeholder="Type your name"
-          Text="Ada Lovelace"
-          TextChanged="OnNameChanged"
-        />
-        <Label x:Name="NameEcho" AutomationId="name-echo" Text="name: Ada Lovelace" />
-        <!-- The key echo field: a field the keyboard tests type into, and the last key the soft keyboard sent that it reports. -->
-        <Entry
-          AutomationId="key-input"
-          SemanticProperties.Description="Key echo field"
-          Placeholder="Key echo"
-          Keyboard="Plain"
-          Completed="OnKeyInputCompleted"
-        />
-        <Label x:Name="KeyStatus" AutomationId="key-status" Text="key:" />
+        <VerticalStackLayout x:Name="PlainFields" Spacing="12">
+          <Entry
+            AutomationId="name-input"
+            SemanticProperties.Description="Name field"
+            Placeholder="Type your name"
+            Text="Ada Lovelace"
+            TextChanged="OnNameChanged"
+          />
+          <Label x:Name="NameEcho" AutomationId="name-echo" Text="name: Ada Lovelace" />
+          <!-- The key echo field: a field the keyboard tests type into, and the last key the soft keyboard sent that it reports. -->
+          <Entry
+            AutomationId="key-input"
+            SemanticProperties.Description="Key echo field"
+            Placeholder="Key echo"
+            Keyboard="Plain"
+            Completed="OnKeyInputCompleted"
+          />
+          <Label x:Name="KeyStatus" AutomationId="key-status" Text="key:" />
+          <Button
+            AutomationId="show-focus-fields"
+            Text="Show focus fields"
+            SemanticProperties.Description="Show focus fields"
+            Clicked="OnShowFocusFieldsClicked"
+          />
+        </VerticalStackLayout>
+        <!-- The focus fields swap in for the plain ones: a field that takes the focus when it shows, a second field, and a disabled one. -->
+        <VerticalStackLayout x:Name="FocusFields" Spacing="12" IsVisible="False">
+          <Entry
+            x:Name="AutofocusField"
+            AutomationId="autofocus-input"
+            SemanticProperties.Description="Autofocus field"
+            Focused="OnAutofocusFocused"
+            Unfocused="OnAutofocusUnfocused"
+          />
+          <Entry
+            AutomationId="second-input"
+            SemanticProperties.Description="Second field"
+            Focused="OnSecondFocused"
+            Unfocused="OnSecondUnfocused"
+          />
+          <Entry
+            AutomationId="locked-input"
+            SemanticProperties.Description="Locked field"
+            Text="Locked"
+            IsReadOnly="True"
+          />
+          <Label x:Name="FocusStatus" AutomationId="focus-status" Text="focus: none" />
+        </VerticalStackLayout>
       </VerticalStackLayout>
 
       <!-- Pointer surfaces: a long-press target and a double-tap target that echo the gesture. -->

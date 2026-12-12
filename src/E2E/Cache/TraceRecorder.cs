@@ -560,15 +560,22 @@ internal sealed class TraceRecorder(
         var testId = redact(step.Test ?? "");
         var targetId = redact(step.TargetId ?? "");
         var agent = step.Agent is null ? null : redact(step.Agent);
-        var ambiguous = new[] { testId, targetId, agent ?? "" }.Any(text =>
+        var actor = step.Actor is null ? null : redact(step.Actor);
+        var ambiguous = new[] { testId, targetId, agent ?? "", actor ?? "" }.Any(text =>
             TextRules.BoundIsAmbiguous(text, Trace.MaxTraceDescriptorChars)
         );
         var recorded = step.Copy();
         recorded.Test = step.Test is null ? null : Trace.BoundDescriptor(testId);
         recorded.TargetId = step.TargetId is null ? null : Trace.BoundDescriptor(targetId);
         recorded.Agent = Trace.BoundDescriptor(agent);
+        recorded.Actor = actor is null ? null : Trace.BoundDescriptor(actor);
         recorded.IdentityDigest = ambiguous
-            ? Ids.Sha256Hex(JsonSerializer.Serialize(new[] { testId, targetId, agent }, IdentityJson))
+            ? Ids.Sha256Hex(
+                JsonSerializer.Serialize(
+                    actor is null ? new[] { testId, targetId, agent } : new[] { testId, targetId, agent, actor },
+                    IdentityJson
+                )
+            )
             : null;
         return recorded;
     }

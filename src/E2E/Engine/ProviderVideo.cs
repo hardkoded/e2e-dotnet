@@ -9,7 +9,7 @@ namespace E2E.Engine;
 /// <summary>
 /// The attempt's video as its browser provider records it: one recording of the browser for the whole attempt, whichever
 /// pages open and close in it, ended by <see cref="ProviderRecordings.StopProviderRecordingAsync"/> into the attempt's one
-/// segment, a file in its <c>video</c> directory or a link. Upstream's <c>ProviderVideo</c>.
+/// segment, a file in a directory of its own below the handle's or a link. Upstream's <c>ProviderVideo</c>.
 /// </summary>
 internal sealed class ProviderVideo(Func<CancellationToken, Task<LeaseRecording?>> record, string artifactsDir)
     : IAttemptVideo
@@ -21,6 +21,9 @@ internal sealed class ProviderVideo(Func<CancellationToken, Task<LeaseRecording?
 
     /// <summary>The stop in flight, shared: a close that retries while a timed-out stop is still running waits for it instead of stopping twice.</summary>
     private Task<IReadOnlyList<VideoSegment>>? _stopping;
+
+    /// <summary>Set by <see cref="AbandonAsync"/>, as the handle closes: a start that lands after it is never kept.</summary>
+    private bool _abandoned;
 
     /// <summary>The recording covers the browser, so no page starts a segment of its own.</summary>
     public bool IsArmed => false;
@@ -40,7 +43,7 @@ internal sealed class ProviderVideo(Func<CancellationToken, Task<LeaseRecording?
     public async Task ArmAsync(IPage page, CancellationToken cancellationToken)
     {
         var started = await record(cancellationToken).ConfigureAwait(false);
-        if (!cancellationToken.IsCancellationRequested)
+        if (!cancellationToken.IsCancellationRequested && !_abandoned)
         {
             _started = started;
             return;
@@ -48,11 +51,16 @@ internal sealed class ProviderVideo(Func<CancellationToken, Task<LeaseRecording?
 
         if (started is not null)
         {
-            using var late = new CancellationTokenSource(LateStop);
-            await ((Task)StopLeaseAsync(started, late.Token)).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            await DiscardAsync(started).ConfigureAwait(false);
         }
 
-        throw new EngineException(EngineErrorCodes.Cancelled, "video cancelled", retryable: false);
+        throw cancellationToken.IsCancellationRequested
+            ? new EngineException(EngineErrorCodes.Cancelled, "video cancelled", retryable: false)
+            : new EngineException(
+                EngineErrorCodes.InvalidState,
+                "the video started after its handle closed",
+                retryable: false
+            );
     }
 
     /// <summary>Pages come and go under one recording of the browser.</summary>
@@ -81,7 +89,7 @@ internal sealed class ProviderVideo(Func<CancellationToken, Task<LeaseRecording?
             return running;
         }
 
-        var stopping = StopSharedAsync(started, cancellationToken);
+        var stopping = StopSharedAsync(started, RecordingDir(), cancellationToken);
         _stopping = stopping;
 
         // Cleared once settled, after the field holds the task, so a stop that finishes at once cannot leave a stale one.
@@ -104,15 +112,19 @@ internal sealed class ProviderVideo(Func<CancellationToken, Task<LeaseRecording?
     /// Stops a recording the attempt never collected, best effort: the attempt keeps nothing of it. A stop that fails keeps
     /// the handle, so the recording is never marked stopped while it may still run.
     /// </summary>
-    public async Task AbandonAsync(CancellationToken cancellationToken) =>
+    public async Task AbandonAsync(CancellationToken cancellationToken)
+    {
+        _abandoned = true;
         await ((Task)StopAsync(cancellationToken)).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+    }
 
     private async Task<IReadOnlyList<VideoSegment>> StopSharedAsync(
         LeaseRecording started,
+        string dir,
         CancellationToken cancellationToken
     )
     {
-        var segment = await StopLeaseAsync(started, cancellationToken).ConfigureAwait(false);
+        var segment = await StopLeaseAsync(started, dir, cancellationToken).ConfigureAwait(false);
         if (_started == started)
         {
             _started = null;
@@ -121,16 +133,56 @@ internal sealed class ProviderVideo(Func<CancellationToken, Task<LeaseRecording?
         return [segment];
     }
 
-    /// <summary>Ends one of the provider's recordings as a segment of the attempt.</summary>
-    private Task<VideoSegment> StopLeaseAsync(LeaseRecording started, CancellationToken cancellationToken) =>
+    /// <summary>
+    /// Stops a recording nobody collects and removes what its stop wrote. Once the handle closed its directory may be gone, and the
+    /// stop made it again: it goes too, unless the handle still keeps something in it.
+    /// </summary>
+    private async Task DiscardAsync(LeaseRecording started)
+    {
+        var dir = RecordingDir();
+        using var late = new CancellationTokenSource(LateStop);
+        await ((Task)StopLeaseAsync(started, dir, late.Token)).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        TryDelete(dir, recursive: true);
+        if (_abandoned)
+        {
+            // Only an empty directory goes.
+            TryDelete(artifactsDir, recursive: false);
+        }
+    }
+
+    private static void TryDelete(string dir, bool recursive)
+    {
+        try
+        {
+            Directory.Delete(dir, recursive);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Left to the handle's own removal.
+            System.Diagnostics.Debug.WriteLine(ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// Ends one of the provider's recordings as a segment of the attempt, in <paramref name="dir"/>, a directory of its own below the
+    /// handle's (<see cref="RecordingDir"/>), removed with the handle: a provider names every file alike, and a later recording on the
+    /// handle must not overwrite the file an earlier segment's <see cref="Blob"/> reads.
+    /// </summary>
+    private static Task<VideoSegment> StopLeaseAsync(
+        LeaseRecording started,
+        string dir,
+        CancellationToken cancellationToken
+    ) =>
         ProviderRecordings.StopProviderRecordingAsync(
             started.Recording,
             new ProviderRecordingTarget
             {
-                Dir = Path.Combine(artifactsDir, "video"),
+                Dir = dir,
                 Provider = started.Provider,
                 LeaseId = started.LeaseId,
             },
             cancellationToken
         );
+
+    private string RecordingDir() => Path.Combine(artifactsDir, Guid.NewGuid().ToString("N").Substring(0, 8));
 }

@@ -134,6 +134,121 @@ public sealed class DesktopSurfaceKeysTests : SurfaceTestBase
         );
     }
 
+    /// <summary>Upstream's <c>vi.waitFor</c>: polls until the check holds, and fails after five seconds.</summary>
+    private static async Task WaitFor(Func<bool> check)
+    {
+        var started = Stopwatch.StartNew();
+        while (!check())
+        {
+            Assert.True(started.Elapsed < TimeSpan.FromSeconds(5), "the condition never held");
+            await Task.Delay(10);
+        }
+    }
+
+    private static string? Paste(FakeDriver fake) => Last<PressRequest>(fake, "press")?.Paste;
+
+    [Fact]
+    public async Task Keeps_the_text_a_background_Copy_took_for_the_next_Paste_never_past_the_handle()
+    {
+        var (surface, fake, _) = await Launched(
+            new Scenario
+            {
+                ["press"] =
+                [
+                    Ok(new Pressed()),
+                    Ok(new Pressed("hello")),
+                    Ok(new Pressed()),
+                    Failure("ACTION_FAILED", "not_delivered", "no text is selected"),
+                    Ok(new Pressed()),
+                ],
+            }
+        );
+        StartAttempt(surface);
+        await surface.PressKeyAsync("ControlOrMeta+v", Operation());
+        Assert.Null(Paste(fake));
+        await surface.PressKeyAsync("ControlOrMeta+c", Operation());
+        await surface.PressKeyAsync("ControlOrMeta+v", Operation());
+        Assert.Equal("hello", Paste(fake));
+        // Only this engine keeps the text a Copy takes, so only it asks the driver for the edits.
+        Assert.True(LastPress(fake).BackgroundEdits);
+        // A Copy that failed took nothing: the text copied before it stays.
+        await Rejects(surface.PressKeyAsync("ControlOrMeta+c", Operation()), "NOT_ACTIONABLE");
+        await surface.PressKeyAsync("ControlOrMeta+v", Operation());
+        Assert.Equal("hello", Paste(fake));
+        await surface.EndAttemptAsync(CancellationToken.None, 5_000);
+        StartAttempt(surface);
+        await surface.RestartAsync(Operation());
+        await surface.PressKeyAsync("ControlOrMeta+v", Operation());
+        Assert.Null(Paste(fake));
+    }
+
+    [Fact]
+    public async Task Drops_the_text_of_a_Copy_that_answers_after_its_handle_closed_so_the_next_handle_cannot_paste_it()
+    {
+        var held = new TaskCompletionSource();
+        var (surface, fake, _) = await Launched(
+            new Scenario { ["press"] = [Ok(new Pressed("late")) with { Until = held.Task }, Ok(new Pressed())] }
+        );
+        StartAttempt(surface);
+        var copy = surface.PressKeyAsync("ControlOrMeta+c", Operation());
+        // Closed once the Copy reached the driver: a press whose handle closed before that sends nothing at all.
+        await WaitFor(() => fake.Of("press").Count == 1);
+        await surface.EndAttemptAsync(CancellationToken.None, 5_000);
+        StartAttempt(surface);
+        await surface.RestartAsync(Operation());
+        // The Copy answers only now, after the next handle opened.
+        held.SetResult();
+        await copy;
+        await surface.PressKeyAsync("ControlOrMeta+v", Operation());
+        Assert.Null(Paste(fake));
+    }
+
+    [Fact]
+    public async Task Sends_no_key_for_a_press_whose_handle_closed_and_reopened_while_it_read_the_windows()
+    {
+        TaskCompletionSource? held = null;
+        // The one read after `held` is set waits until the test answers it; every other answers at once.
+        var heldOnce = Scripted.From(
+            (driver, _) =>
+            {
+                var until = held;
+                held = null;
+                return new Answer
+                {
+                    Ok = true,
+                    Data = new object[]
+                    {
+                        new
+                        {
+                            id = "w-mine",
+                            title = "Spike Form",
+                            pid = driver.Pid,
+                            is_focused = true,
+                        },
+                    },
+                    Until = until?.Task,
+                };
+            }
+        );
+        var (surface, fake, _) = await Launched(
+            new Scenario { ["listWindows"] = [heldOnce], ["press"] = [Ok(new Pressed("late")), Ok(new Pressed())] },
+            new LaunchOptions { Observe = false }
+        );
+        StartAttempt(surface);
+        held = new TaskCompletionSource();
+        var answer = held;
+        var reads = fake.Of("listWindows").Count;
+        var copy = surface.PressKeyAsync("ControlOrMeta+c", Operation());
+        // Closed once the press reached its window read, which is the one held.
+        await WaitFor(() => fake.Of("listWindows").Count > reads);
+        await surface.EndAttemptAsync(CancellationToken.None, 5_000);
+        StartAttempt(surface);
+        await surface.RestartAsync(Operation());
+        answer.SetResult();
+        await Rejects(copy, "INVALID_STATE", "closed before the key went to the driver; nothing was sent");
+        Assert.Empty(fake.Of("press"));
+    }
+
     [Fact]
     public async Task Gives_the_clipboard_at_most_half_the_cleanup_so_the_app_still_quits_when_the_release_waits_on_another_Copy()
     {

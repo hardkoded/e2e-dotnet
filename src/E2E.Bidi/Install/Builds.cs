@@ -13,7 +13,7 @@ using System.Text;
 namespace E2E.Bidi.Install;
 
 /// <summary>A browser the engine installs a pinned build of. Upstream's <c>BrowserName</c>.</summary>
-internal enum BrowserName
+public enum BrowserName
 {
     Chromium,
     Firefox,

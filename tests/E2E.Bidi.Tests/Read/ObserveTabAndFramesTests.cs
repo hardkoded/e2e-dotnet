@@ -12,7 +12,11 @@ namespace E2E.Bidi.Tests.Read;
 public sealed class ObserveTabAndFramesTests
 {
     private static Task<EngineSnapshot> ObserveAsync(FakeBrowser browser) =>
-        BidiRead.ObserveTabAsync(new Tab(browser.Driver, "top"), ReadContext(), DateTimeOffset.UtcNow.AddSeconds(5));
+        BidiRead.ObserveTabAsync(
+            new E2E.Bidi.Tab(browser.Driver, "top"),
+            ReadContext(),
+            DateTimeOffset.UtcNow.AddSeconds(5)
+        );
 
     [Fact]
     public async Task Leaves_out_a_frame_document_that_turned_off_site_between_the_URL_check_and_the_read()

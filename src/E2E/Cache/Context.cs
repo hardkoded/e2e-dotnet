@@ -81,7 +81,8 @@ internal static class CacheContexts
         int attemptIndex,
         string projectId = "",
         string testId = "",
-        CacheTargetIdentity? target = null
+        CacheTargetIdentity? target = null,
+        string? actor = null
     )
     {
         ArgumentNullException.ThrowIfNull(cache);
@@ -119,7 +120,7 @@ internal static class CacheContexts
             TestId = testId,
             ClaimKey = target is null
                 ? static (_, _, _) => throw new InvalidOperationException("the context claims no keys")
-                : KeyClaimer(projectId, testId, target),
+                : KeyClaimer(projectId, testId, target, actor),
             Staged = target is null ? null : [],
         };
     }
@@ -131,7 +132,8 @@ internal static class CacheContexts
     internal static Func<string, IReadOnlyDictionary<string, object?>?, CacheAgentIdentity, ClaimedTraceKey> KeyClaimer(
         string projectId,
         string testId,
-        CacheTargetIdentity target
+        CacheTargetIdentity target,
+        string? actor = null
     )
     {
         var project = Identity.ProjectIdentity(projectId);
@@ -158,7 +160,8 @@ internal static class CacheContexts
                         signature,
                         callIndex,
                         agent,
-                        CacheKeys.ReplayPolicyVersion
+                        CacheKeys.ReplayPolicyVersion,
+                        actor
                     )
                 );
                 return new ClaimedTraceKey(Identity.TraceCacheKeyHash(key), callIndex, Identity.KeyContext(key));
@@ -170,14 +173,20 @@ internal static class CacheContexts
     /// Upstream's <c>settleStagedTraces</c>, for a context a program created: writes the acts the context staged that a check confirmed, and
     /// evicts the ones a failure found unconfirmed. An act is confirmed when it ran before the last verification and no surviving failure covers
     /// it. An unconfirmed one is evicted only when the failure covering it implicates the recording, or the settlement does; otherwise it is left
-    /// exactly as it was. Nothing settles in a read-only context, or without a settlement.
+    /// exactly as it was. Nothing settles in a read-only context, or without a settlement. For a context a test made, <paramref name="placed"/> says where
+    /// each of the context's steps stands in the test's record, which the settlement and the returned writes are read by: the writes' keys are the test's step
+    /// indexes.
     /// </summary>
-    public static void SettleStagedTraces(AgentCacheContext context, AttemptSettlement? settlement)
+    public static IReadOnlyDictionary<int, CacheWrite> SettleStagedTraces(
+        AgentCacheContext context,
+        AttemptSettlement? settlement,
+        Func<int, int?>? placed = null
+    )
     {
         var staged = context.Staged;
         if (staged is null)
         {
-            return;
+            return new Dictionary<int, CacheWrite>();
         }
 
         List<PendingAct> acts;
@@ -189,20 +198,46 @@ internal static class CacheContexts
 
         if (settlement is null || context.Mode != CacheMode.ReadWrite)
         {
-            return;
+            return new Dictionary<int, CacheWrite>();
         }
+
+        // Where an act stands in the record the settlement reads: its own session's, or the test's for a made context.
+        int? Stands(PendingAct act) =>
+            act.StepIndex is { } own
+                ? placed is null
+                    ? own
+                    : placed(own)
+                : null;
 
         var covers = new Dictionary<PendingAct, SurvivedFailure?>();
         foreach (var act in acts)
         {
-            var failure = act.StepIndex is { } index
+            var stands = Stands(act);
+            var failure = stands is { } index
                 ? settlement.Survived.FirstOrDefault(survived => index >= survived.From && index <= survived.Through)
                 : null;
             covers[act] = failure;
-            act.Verified = failure is null && act.StepIndex is { } at && at < settlement.LastVerifiedStepIndex;
+            act.Verified = failure is null && stands is { } at && at < settlement.LastVerifiedStepIndex;
         }
 
-        E2ESession.Flush(context.Store, acts, act => !(covers[act]?.Implicates ?? settlement.ImplicatesUnconfirmed));
+        var writes = E2ESession.Flush(context.Store, acts, act =>
+            !(covers[act]?.Implicates ?? settlement.ImplicatesUnconfirmed)
+        );
+        if (placed is null)
+        {
+            return writes;
+        }
+
+        var placedWrites = new Dictionary<int, CacheWrite>();
+        foreach (var (own, write) in writes)
+        {
+            if (placed(own) is { } index)
+            {
+                placedWrites[index] = write;
+            }
+        }
+
+        return placedWrites;
     }
 
     /// <summary>

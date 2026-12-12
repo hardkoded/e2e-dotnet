@@ -6,10 +6,10 @@ using System.Text.Json.Nodes;
 using E2E.Engine;
 using static E2E.Mobile.Tests.Screens;
 
-namespace E2E.Mobile.Tests.Engine;
+namespace E2E.Mobile.Tests.EngineDevice;
 
-/// <summary>Upstream's <c>describe('unstable_raw')</c> inside <c>describe('device fixture')</c> of <c>packages/mobile/tests/unit/engine.test.ts</c>.</summary>
-public sealed class DeviceFixtureUnstableRawTests
+/// <summary>Upstream's <c>describe('unstable_raw')</c> inside <c>describe('context device members')</c> of <c>packages/mobile/tests/unit/engine-device.test.ts</c>.</summary>
+public sealed class ContextDeviceMembersUnstableRawTests
 {
     private static readonly JsonObject Booted = new()
     {

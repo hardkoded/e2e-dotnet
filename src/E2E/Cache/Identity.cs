@@ -25,12 +25,14 @@ internal sealed record TraceCacheKey(
     string AppIdentity,
     string Agent,
     string AgentContextDigest,
-    string PolicyVersion
+    string PolicyVersion,
+    string? Actor = null
 )
 {
     /// <summary>The key as the JSON object that is hashed.</summary>
-    internal JsonObject ToJson() =>
-        new()
+    internal JsonObject ToJson()
+    {
+        var json = new JsonObject
         {
             ["specVersion"] = SpecVersion,
             ["cacheSchema"] = CacheSchema,
@@ -48,6 +50,15 @@ internal sealed record TraceCacheKey(
             ["agentContextDigest"] = AgentContextDigest,
             ["policyVersion"] = PolicyVersion,
         };
+
+        // Absent for the test's own context, so its keys are the ones they were before a test could make a context.
+        if (Actor is not null)
+        {
+            json["actor"] = Actor;
+        }
+
+        return json;
+    }
 }
 
 /// <summary>Upstream's <c>CacheAgentIdentity</c>: the agent a step runs with, as the key sees it. The context is already redacted.</summary>
@@ -67,7 +78,8 @@ internal sealed record TraceCacheKeyParts(
     TraceCallSignature Signature,
     int CallIndex,
     CacheAgentIdentity Agent,
-    string PolicyVersion
+    string PolicyVersion,
+    string? Actor = null
 );
 
 /// <summary>
@@ -151,7 +163,8 @@ internal static class Identity
             parts.Target.AppIdentity,
             parts.Agent.Name,
             Ids.Sha256Hex(parts.Agent.Context ?? ""),
-            parts.PolicyVersion
+            parts.PolicyVersion,
+            parts.Actor
         );
 
     /// <summary>SHA-256/JCS of one key, used as both the entry digest and its file name.</summary>

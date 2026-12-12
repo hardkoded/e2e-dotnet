@@ -367,7 +367,8 @@ public sealed partial class Agent
                                 spec.Params,
                                 claimed.CallIndex,
                                 agent.Name,
-                                claimed.Context
+                                claimed.Context,
+                                _scope.Actor
                             )
                         ),
                         StepIndex = _scope.Steps.CurrentStepIndex,
@@ -870,7 +871,8 @@ public sealed partial class Agent
         IReadOnlyDictionary<string, object?>? parameters,
         int callIndex,
         string agent,
-        TraceKeyContext keyContext
+        TraceKeyContext keyContext,
+        string? actor
     )
     {
         return new CacheEntry
@@ -883,6 +885,7 @@ public sealed partial class Agent
             ParamsDigest = CacheKeys.ParamsDigest(parameters),
             CallIndex = callIndex,
             Agent = agent,
+            Actor = actor is null ? null : _scope.Redactor.Redact(actor),
             KeyedBy = keyContext,
         };
     }

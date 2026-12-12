@@ -110,6 +110,12 @@ internal sealed partial class DesktopSurface
     /// <summary>The worker's progress line, which tells an <c>e2e mcp</c> session it attached to the user's copy rather than launched one. Upstream's <c>log</c>.</summary>
     private Action<string> _log = static _ => { };
 
+    /// <summary>
+    /// The text the attempt last copied or cut from an app in the background, which the driver does through accessibility and keeps off the
+    /// system clipboard; a Paste into an app in the background inserts it. Never logged or reported. Upstream's <c>copied</c>.
+    /// </summary>
+    private string? _copied;
+
     /// <summary>Names this engine to the driver's clipboard keeper: a Copy or Cut it presses saves the user's clipboard, and <see cref="ReleaseClipboardAsync"/> puts it back. Upstream's <c>clipboardHolder</c>.</summary>
     private uint? _clipboardHolder;
 
@@ -231,6 +237,7 @@ internal sealed partial class DesktopSurface
         }
 
         _attempt = new Attempt(context.ArtifactsDir, context.Screen);
+        _copied = null;
         Forget();
         context.Environment?.Invoke(
             new Dictionary<string, string> { ["platform"] = Platform, ["desktop-driver"] = _driverVersion }
@@ -244,6 +251,7 @@ internal sealed partial class DesktopSurface
     public async Task EndAttemptAsync(CancellationToken signal, int timeoutMs)
     {
         _attempt = null;
+        _copied = null;
         Forget();
         await ReleaseClipboardAsync(signal, timeoutMs).ConfigureAwait(false);
         await _appProcess.QuitAsync(signal, timeoutMs).ConfigureAwait(false);
@@ -264,6 +272,7 @@ internal sealed partial class DesktopSurface
             await _appProcess.CloseAsync(quit).ConfigureAwait(false);
             _driver = null;
             _attempt = null;
+            _copied = null;
             Forget();
         }
     }

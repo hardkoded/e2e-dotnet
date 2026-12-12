@@ -291,6 +291,10 @@ public static class EngineSessionFactory
         private readonly string _targetName;
         private readonly string? _artifactsDir;
         private int _videos;
+
+        /// <summary>What the engine's stop handed over when writing it failed, kept for the next stop; .NET-only, since a write that fails after the engine cleared its recorder would lose the video.</summary>
+        private IReadOnlyList<VideoSegment>? _unwrittenVideos;
+
         private int _screenshots;
         private readonly Func<string, string>? _redact;
         private readonly TimeProvider _clock;
@@ -1202,18 +1206,31 @@ public static class EngineSessionFactory
             }
 
             public Func<OperationContext, Task>? StartVideo =>
-                session._engine?.Artifacts?.StartVideo is { } start
-                    ? operation => session.Call("video recording", () => start(operation))
-                    : null;
+                session._engine?.Artifacts?.StartVideo is { } start ? operation => session.Call("video recording", () =>
+                        {
+                            // A new recording ends the retry window of the one whose write failed: a later stop belongs to this one.
+                            session._unwrittenVideos = null;
+                            return start(operation);
+                        }) : null;
 
             public Func<OperationContext, Task<IReadOnlyList<SessionVideoSegment>>>? StopVideo =>
                 session._engine?.Artifacts?.StopVideo is { } stop
-                    ? operation =>
-                        session.Call("video recording", async () =>
-                            await session
-                                .WriteVideosAsync(await stop(operation).ConfigureAwait(false), operation)
-                                .ConfigureAwait(false)
-                        )
+                    ? operation => session.Call("video recording", async () =>
+                        {
+                            // A retry after a write that failed writes the segments the engine already finalized: its recorder has
+                            // handed them over and holds nothing a second stop could return.
+                            var segments = Interlocked.Exchange(ref session._unwrittenVideos, null)
+                                ?? await stop(operation).ConfigureAwait(false);
+                            try
+                            {
+                                return await session.WriteVideosAsync(segments, operation).ConfigureAwait(false);
+                            }
+                            catch
+                            {
+                                session._unwrittenVideos = segments;
+                                throw;
+                            }
+                        })
                     : null;
         }
     }

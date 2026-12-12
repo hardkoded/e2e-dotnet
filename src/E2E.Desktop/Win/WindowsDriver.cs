@@ -208,7 +208,7 @@ public sealed class WindowsDriver : IDesktopDriver
         });
 
     /// <inheritdoc />
-    public Task<Envelope<Nothing>> PressAsync(PressRequest request)
+    public Task<Envelope<Pressed>> PressAsync(PressRequest request)
     {
         var deadline = Deadline(request.TimeoutMs);
         return Blocking(() =>
@@ -222,7 +222,8 @@ public sealed class WindowsDriver : IDesktopDriver
                 request.InputId,
                 deadline
             );
-            return Nothing.Value;
+            // A Copy here goes through the keyboard, so no text comes back; `Paste` is for macOS.
+            return new Pressed();
         });
     }
 

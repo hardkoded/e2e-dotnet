@@ -72,7 +72,7 @@ public sealed class LocateInTabTests
 
     private static Task<TabLocated> LocateAsync(FakeBrowser browser, LocatorExpression expression) =>
         BidiRead.LocateInTabAsync(
-            new Tab(browser.Driver, "top"),
+            new E2E.Bidi.Tab(browser.Driver, "top"),
             ReadContext(),
             expression,
             DateTimeOffset.UtcNow.AddSeconds(5)

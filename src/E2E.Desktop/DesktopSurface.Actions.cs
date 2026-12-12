@@ -44,6 +44,8 @@ internal sealed partial class DesktopSurface
     {
         ArgumentNullException.ThrowIfNull(action);
         var operation = context.WithDeadline();
+        // Taken before the first wait: a key this call sends belongs to the attempt open when it began.
+        var owner = _attempt;
         var kind = EngineActionKinds.Of(action);
         // Only a call that names a window lists them here: one that names none acts on the node's own window, as read.
         var listed = operation.Screen is null
@@ -242,7 +244,7 @@ internal sealed partial class DesktopSurface
                         );
                     }
 
-                    await SendKeyAsync(combo, window, $"press {press.Key}", operation, binding.Ref)
+                    await SendKeyAsync(combo, window, $"press {press.Key}", operation, owner, binding.Ref)
                         .ConfigureAwait(false);
                 }
                 catch (EngineException cause) when (cause.Retryable)
@@ -702,6 +704,7 @@ internal sealed partial class DesktopSurface
         }
 
         var operation = context.WithDeadline();
+        var owner = _attempt;
         // A call that names a window types into that one: it is made the key window before its focused field is read.
         var where = await KeyWindowAsync("type", operation).ConfigureAwait(false);
         if (where is CallWindow.PendingFirstWindow)
@@ -752,7 +755,7 @@ internal sealed partial class DesktopSurface
             // Cleared as on a keyboard, select all and then delete: the app's key handlers see the delete, and a field that takes keys but refuses
             // an accessibility write is cleared too.
             var window = focused.WindowId;
-            await SelectAllAsync(focused, window, operation).ConfigureAwait(false);
+            await SelectAllAsync(focused, window, operation, owner).ConfigureAwait(false);
             // The app may move focus on select all: the delete goes only to the field that still holds it.
             await AfterChangeAsync("delete the selection", async () =>
                 {
@@ -761,7 +764,7 @@ internal sealed partial class DesktopSurface
                         throw NotActionable("the field lost keyboard focus after select all, so no delete was sent");
                     }
 
-                    await SendKeyAsync("backspace", window, "delete the selection", operation, focused.Ref)
+                    await SendKeyAsync("backspace", window, "delete the selection", operation, owner, focused.Ref)
                         .ConfigureAwait(false);
                 })
                 .ConfigureAwait(false);
@@ -798,7 +801,7 @@ internal sealed partial class DesktopSurface
     /// field, and selects nothing, so the delete after it would remove one character. A field whose selection cannot be set gets the key only with
     /// <c>physicalInput</c>, through the real keyboard; without it, nothing is sent.
     /// </summary>
-    private async Task SelectAllAsync(NodeBinding focused, string window, DesktopOperation operation)
+    private async Task SelectAllAsync(NodeBinding focused, string window, DesktopOperation operation, object? owner)
     {
         try
         {
@@ -823,6 +826,7 @@ internal sealed partial class DesktopSurface
                     window,
                     "select all",
                     operation,
+                    owner,
                     focused.Ref
                 )
                 .ConfigureAwait(false);
@@ -833,6 +837,7 @@ internal sealed partial class DesktopSurface
     public async Task PressKeyAsync(string key, DesktopOperation context)
     {
         var operation = context.WithDeadline();
+        var owner = _attempt;
         var combo = DesktopKeys.ToCombo(key, Platform);
         var where = await KeyWindowAsync($"press {key}", operation).ConfigureAwait(false);
         var window = where switch
@@ -847,7 +852,7 @@ internal sealed partial class DesktopSurface
         }
         else
         {
-            await SendKeyAsync(combo, window, $"press {key}", operation, null).ConfigureAwait(false);
+            await SendKeyAsync(combo, window, $"press {key}", operation, owner, null).ConfigureAwait(false);
         }
 
         // As after every other agent action: the app reacts to the key before the agent reads the screen again.
@@ -955,13 +960,22 @@ internal sealed partial class DesktopSurface
     /// Sends one key combo to the launched process's window; with <paramref name="focusedRef"/>, only while that control still holds the app's
     /// focus, checked by the driver right before the key goes. Without <c>physicalInput</c> the key goes into the process's event queue, which hands it to
     /// its key window, so the driver sends it only while the window named is that one. With <c>physicalInput</c>, the driver brings the window forward and
-    /// presses the key on the real keyboard. A Copy or Cut sent as a key first saves the user's clipboard, which <see cref="ReleaseClipboardAsync"/> puts back.
+    /// presses the key on the real keyboard.
+    /// <para>
+    /// On macOS without <c>physicalInput</c>, Select All, Copy, Cut, and Paste into an app in the background are done on its focused text through
+    /// accessibility: the text a Copy or Cut takes is kept in <c>_copied</c>, and a Paste inserts it. A Copy or Cut sent as a key first saves the
+    /// user's clipboard, which <see cref="ReleaseClipboardAsync"/> puts back.
+    /// </para>
+    /// <para>
+    /// <paramref name="owner"/> is the attempt open when the call began, taken before its first wait: once another attempt took its place, nothing is sent.
+    /// </para>
     /// </summary>
     private async Task SendKeyAsync(
         string combo,
         string window,
         string label,
         DesktopOperation operation,
+        object? owner,
         string? focusedRef
     )
     {
@@ -970,9 +984,19 @@ internal sealed partial class DesktopSurface
         // As for `TryRefAsync`: a key still unsent once the call is given up is never sent.
         var inputId = RequireDriver().InputId();
         var holder = _clipboardHolder;
+        // The attempt the call began under ended during its reads: its key, and a Paste of its text, must not reach the app the next attempt
+        // uses, nor a Copy fill that attempt's buffer.
+        if (!ReferenceEquals(_attempt, owner))
+        {
+            throw InvalidState(
+                $"{label}: the context that asked for the key closed before the key went to the driver; nothing was sent"
+            );
+        }
+
+        var paste = _copied;
         try
         {
-            await InputAsync(
+            var pressed = await InputAsync(
                     (driver, timeoutMs) =>
                         driver.PressAsync(
                             new PressRequest
@@ -981,6 +1005,8 @@ internal sealed partial class DesktopSurface
                                 WindowId = window,
                                 Combo = combo,
                                 Physical = physical,
+                                BackgroundEdits = true,
+                                Paste = paste,
                                 InputId = inputId,
                                 ClipboardHolder = holder,
                                 TimeoutMs = timeoutMs,
@@ -997,6 +1023,10 @@ internal sealed partial class DesktopSurface
                     }
                 )
                 .ConfigureAwait(false);
+            if (pressed.Copied is not null && ReferenceEquals(_attempt, owner))
+            {
+                _copied = pressed.Copied;
+            }
         }
         catch (DriverFailure cause)
             when (cause.NotDelivered && AppProcess.DetailIs(cause, "cause", "exact_window_focus_unconfirmed"))

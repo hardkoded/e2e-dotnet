@@ -29,6 +29,22 @@ The options of [PressAsync(PressRequest)](/api/E2E.Desktop/IDesktopDriver/#E2E_D
 
 ## Properties
 
+<a id="E2E_Desktop_PressRequest_BackgroundEdits_"></a>
+<a id="E2E_Desktop_PressRequest_BackgroundEdits"></a>
+
+### BackgroundEdits
+
+
+```csharp
+public bool? BackgroundEdits { get; init; }
+```
+
+
+Whether Select All, Copy, Cut, and Paste into an app in the background are done on its focused text through accessibility, without
+physical input on macOS. The press then answers the text a Copy or Cut took as [Copied](/api/E2E.Desktop/Pressed/#E2E_Desktop_Pressed_Copied), which the caller keeps for a later [Paste](/api/E2E.Desktop/PressRequest/#E2E_Desktop_PressRequest_Paste). Off unless set: a caller that keeps no copied text gets the key. Upstream's `backgroundEdits`.
+
+**Value:** [bool?](https://learn.microsoft.com/dotnet/api/system.boolean)
+
 <a id="E2E_Desktop_PressRequest_ClipboardHolder_"></a>
 <a id="E2E_Desktop_PressRequest_ClipboardHolder"></a>
 
@@ -84,6 +100,21 @@ public uint? InputId { get; init; }
 
 
 **Value:** [uint?](https://learn.microsoft.com/dotnet/api/system.uint32)
+
+<a id="E2E_Desktop_PressRequest_Paste_"></a>
+<a id="E2E_Desktop_PressRequest_Paste"></a>
+
+### Paste
+
+
+```csharp
+public string? Paste { get; init; }
+```
+
+
+The text a Paste into an app in the background inserts: what the session copied last. The system clipboard is never read.
+
+**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
 <a id="E2E_Desktop_PressRequest_Physical_"></a>
 <a id="E2E_Desktop_PressRequest_Physical"></a>

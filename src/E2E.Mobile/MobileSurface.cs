@@ -136,7 +136,10 @@ internal sealed partial class MobileSurface
     private DeviceSession? _view;
 
     /// <summary>The device fixture of this session: deterministic device management for a test.</summary>
-    public Device Device => _device ??= new Device(this);
+    public Device Device => _device ??= new Device(this, Held);
+
+    /// <summary>The revocable handle the attempt's scope drives this surface through, or null for a surface no scope started.</summary>
+    internal RevocableHandle<MobileSurface>? Held { get; set; }
 
     private Device? _device;
 
