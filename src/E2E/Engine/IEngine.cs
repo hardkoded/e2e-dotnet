@@ -891,6 +891,17 @@ public interface IEngineSession : IAsyncDisposable
         );
 
     /// <summary>
+    /// The redacted screenshot as a PNG <see cref="Blob"/>, for the session to number, name, and write: upstream's <c>artifacts.screenshot(options, call)</c>.
+    /// .NET-only member beside the path-returning overloads; null (the default) says the engine has only those, and the handle adapter reads the file
+    /// they write instead.
+    /// </summary>
+    Task<Blob?> ScreenshotBlobAsync(
+        EngineScreenshotOptions? options,
+        OperationContext context,
+        CancellationToken cancellationToken
+    ) => Task.FromResult<Blob?>(null);
+
+    /// <summary>
     /// Starts recording the surface, once its page can be recorded. Engines that declare
     /// <see cref="EngineCapabilities.Video"/> implement it. An attempt may start and stop more than once, never overlapping: the
     /// runner calls it for the attempt's video and for each <c>app.StartRecordingAsync()</c>, and moves the files a stop returns

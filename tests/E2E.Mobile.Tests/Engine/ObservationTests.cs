@@ -319,7 +319,14 @@ public sealed class ObservationTests
                 Assert.Null(observation.Pixels);
                 Assert.Single(observation.Roots[0].Children!);
                 var withheld = await Assert.ThrowsAsync<EngineException>(() =>
-                    session.ScreenshotArtifactAsync("password", TimeSpan.FromSeconds(30), CancellationToken.None)
+                    session.ScreenshotBlobAsync(
+                        null,
+                        OperationContext.Test with
+                        {
+                            Timeout = TimeSpan.FromSeconds(30),
+                        },
+                        CancellationToken.None
+                    )
                 );
                 Assert.Equal("ENGINE_FAILURE", withheld.Code);
             }
@@ -343,7 +350,14 @@ public sealed class ObservationTests
             Assert.Null(unbounded.Pixels);
             Assert.Equal(0, unbounded.MaskedRegionCount);
             var denied = await Assert.ThrowsAsync<ConfigurationException>(() =>
-                session.ScreenshotArtifactAsync("password", TimeSpan.FromSeconds(30), CancellationToken.None)
+                session.ScreenshotBlobAsync(
+                    null,
+                    OperationContext.Test with
+                    {
+                        Timeout = TimeSpan.FromSeconds(30),
+                    },
+                    CancellationToken.None
+                )
             );
             Assert.Equal("POLICY_DENIED", denied.Code);
             Assert.Equal(screenshots, h.Fake.Methods().Count(method => method == "capture.screenshot"));
@@ -843,7 +857,14 @@ public sealed class ObservationTests
             var session = await Screens.OpenAttempt(h, artifactsDir.FullName);
             h.Fake.RespondAsync(DeviceMethods.CaptureScreenshot, (_, _) => Never());
             var failure = await Assert.ThrowsAsync<EngineException>(() =>
-                session.ScreenshotArtifactAsync("hung shot", TimeSpan.FromMilliseconds(300), CancellationToken.None)
+                session.ScreenshotBlobAsync(
+                    null,
+                    OperationContext.Test with
+                    {
+                        Timeout = TimeSpan.FromMilliseconds(300),
+                    },
+                    CancellationToken.None
+                )
             );
             Assert.Equal("OPERATION_TIMEOUT", failure.Code);
         }

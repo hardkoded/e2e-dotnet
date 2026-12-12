@@ -56,19 +56,18 @@ public sealed class DesktopSurfacePixelsTests : SurfaceTestBase
             }
         );
         StartAttempt(surface);
-        Assert.Equal("screenshots/001-shot.png", await surface.ScreenshotAsync("shot", Operation()));
+        Assert.NotEqual(0, (await surface.ScreenshotAsync(Operation())).Size);
     }
 
     [Fact]
-    public async Task Captures_the_window_with_every_secure_field_painted_over_into_the_attempts_screenshots()
+    public async Task Captures_the_window_as_PNG_bytes_with_every_secure_field_painted_over()
     {
         var shot = Form();
         var (surface, fake, _) = await Launched(
             new Scenario { ["snapshot"] = [shot], ["screenshot"] = [CaptureOf(shot)] }
         );
         StartAttempt(surface);
-        var relative = await surface.ScreenshotAsync("shot", Operation());
-        Assert.Equal("screenshots/001-shot.png", relative);
+        Assert.NotEqual(0, (await surface.ScreenshotAsync(Operation())).Size);
         // The unmasked capture goes to the worker's private directory, and is removed.
         var file = Last<ScreenshotRequest>(fake, "screenshot")!;
         Assert.Equal("w-mine", file.WindowId);
@@ -86,11 +85,7 @@ public sealed class DesktopSurfacePixelsTests : SurfaceTestBase
         var partial = Merged(Form(), new { complete = false });
         var (surface, _, _) = await Launched(new Scenario { ["snapshot"] = [partial] });
         StartAttempt(surface);
-        await Rejects(
-            surface.ScreenshotAsync("partial", Operation()),
-            "POLICY_DENIED",
-            "did not read the whole window"
-        );
+        await Rejects(surface.ScreenshotAsync(Operation()), "POLICY_DENIED", "did not read the whole window");
         var observed = await surface.ObserveAsync(Operation(), WithPixels);
         Assert.Null(observed.Pixels);
         // Withheld pixels still report the regions masked, none, so the harness reads unproven masking, not a missing screenshot.
@@ -138,7 +133,7 @@ public sealed class DesktopSurfacePixelsTests : SurfaceTestBase
         );
         StartAttempt(surface);
         await Rejects(
-            surface.ScreenshotAsync("deep", Operation()),
+            surface.ScreenshotAsync(Operation()),
             "POLICY_DENIED",
             @"deeper than desktop\(\{ maxDepth \}\) reads \(24 levels\)"
         );
@@ -155,7 +150,7 @@ public sealed class DesktopSurfacePixelsTests : SurfaceTestBase
         );
         var (surface, _, _) = await Launched(new Scenario { ["snapshot"] = [Form()], ["screenshot"] = [denied] });
         StartAttempt(surface);
-        await Rejects(surface.ScreenshotAsync("denied", Operation()), message: "Screen Recording permission");
+        await Rejects(surface.ScreenshotAsync(Operation()), message: "Screen Recording permission");
         var observed = await surface.ObserveAsync(Operation(), WithPixels);
         Assert.Null(observed.Pixels);
         Assert.Null(observed.MaskedRegionCount);
@@ -188,7 +183,7 @@ public sealed class DesktopSurfacePixelsTests : SurfaceTestBase
         // The AppKit form's password field was captured with no bounds.
         var (surface, _, _) = await Launched();
         StartAttempt(surface);
-        await Rejects(surface.ScreenshotAsync("unmaskable", Operation()), "POLICY_DENIED");
+        await Rejects(surface.ScreenshotAsync(Operation()), "POLICY_DENIED");
         var observed = await surface.ObserveAsync(Operation(), WithPixels);
         Assert.Null(observed.Pixels);
         Assert.Equal(0, observed.MaskedRegionCount);
@@ -201,20 +196,12 @@ public sealed class DesktopSurfacePixelsTests : SurfaceTestBase
         var moved = Replaced(shot, "\"y\":675", "\"y\":700", all: false);
         var steady = await Launched(new Scenario { ["screenshot"] = [CaptureOf(shot)], ["snapshot"] = [shot] });
         StartAttempt(steady.Surface);
-        Assert.EndsWith(
-            "steady.png",
-            await steady.Surface.ScreenshotAsync("steady", Operation()),
-            StringComparison.Ordinal
-        );
+        Assert.NotEqual(0, (await steady.Surface.ScreenshotAsync(Operation())).Size);
         var (surface, _, _) = await Launched(
             new Scenario { ["screenshot"] = [CaptureOf(shot)], ["snapshot"] = [shot, shot, shot, moved] }
         );
         StartAttempt(surface);
-        await Rejects(
-            surface.ScreenshotAsync("moved", Operation()),
-            "POLICY_DENIED",
-            "window changed while it was captured"
-        );
+        await Rejects(surface.ScreenshotAsync(Operation()), "POLICY_DENIED", "window changed while it was captured");
     }
 
     [Fact]
@@ -243,7 +230,7 @@ public sealed class DesktopSurfacePixelsTests : SurfaceTestBase
             new Scenario { ["screenshot"] = [Capture(width + 10, height)], ["snapshot"] = [shot] }
         );
         StartAttempt(surface);
-        await Rejects(surface.ScreenshotAsync("wrong-size", Operation()), "POLICY_DENIED", "does not match the window");
+        await Rejects(surface.ScreenshotAsync(Operation()), "POLICY_DENIED", "does not match the window");
         var observed = await surface.ObserveAsync(Operation(), WithPixels);
         Assert.Null(observed.Pixels);
         Assert.Equal(0, observed.MaskedRegionCount);
@@ -259,7 +246,7 @@ public sealed class DesktopSurfacePixelsTests : SurfaceTestBase
         );
         StartAttempt(shot.Surface);
         await Rejects(
-            shot.Surface.ScreenshotAsync("grown", Operation()),
+            shot.Surface.ScreenshotAsync(Operation()),
             "ENGINE_FAILURE",
             "changed size while it was captured"
         );
@@ -317,7 +304,7 @@ public sealed class DesktopSurfacePixelsTests : SurfaceTestBase
         StartAttempt(surface);
         try
         {
-            await surface.ScreenshotAsync("shot", Operation());
+            await surface.ScreenshotAsync(Operation());
         }
         catch (Exception)
         {
@@ -380,13 +367,13 @@ public sealed class DesktopSurfacePixelsTests : SurfaceTestBase
         );
         StartAttempt(surface);
         var before = await surface.ObserveAsync(Operation(), null);
-        await surface.ScreenshotAsync("shot", Operation());
+        await surface.ScreenshotAsync(Operation());
         var after = await surface.ObserveAsync(Operation(), null);
         Assert.Equal(before.Roots[0].Children![0].Ref, after.Roots[0].Children![0].Ref);
     }
 
     [Fact]
-    public async Task Refuses_a_screenshot_outside_an_attempt_and_of_an_app_that_runs_on_with_no_window_naming_no_quit()
+    public async Task Refuses_a_screenshot_of_an_app_that_runs_on_with_no_window_naming_no_quit()
     {
         var (surface, _, _) = await Launched(
             new Scenario
@@ -395,12 +382,21 @@ public sealed class DesktopSurfacePixelsTests : SurfaceTestBase
             },
             new LaunchOptions { Observe = false }
         );
-        await Rejects(surface.ScreenshotAsync("outside", Operation()), "INVALID_STATE");
         StartAttempt(surface);
-        await Rejects(
-            surface.ScreenshotAsync("none", Operation()),
-            "NOT_ACTIONABLE",
-            "runs but has no window to capture"
+        await Rejects(surface.ScreenshotAsync(Operation()), "NOT_ACTIONABLE", "runs but has no window to capture");
+    }
+
+    /// <summary>.NET-only: the port's surface refuses a screenshot taken before an attempt starts; upstream's surface has no such state.</summary>
+    [Fact]
+    public async Task Refuses_a_screenshot_outside_an_attempt()
+    {
+        var (surface, _, _) = await Launched(
+            new Scenario
+            {
+                ["listWindows"] = [Windows(_ => [new { id = "w-mine", is_focused = true }]), Ok(Array.Empty<object>())],
+            },
+            new LaunchOptions { Observe = false }
         );
+        await Rejects(surface.ScreenshotAsync(Operation()), "INVALID_STATE");
     }
 }

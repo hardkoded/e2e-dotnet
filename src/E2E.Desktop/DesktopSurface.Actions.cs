@@ -1013,11 +1013,11 @@ internal sealed partial class DesktopSurface
 
     // --- pixels ---
 
-    /// <summary>Upstream's <c>screenshot</c>: a redacted screenshot artifact; its artifact-relative path.</summary>
-    public async Task<string> ScreenshotAsync(string? label, DesktopOperation context)
+    /// <summary>Upstream's <c>screenshot</c>: the redacted screenshot, as a PNG <see cref="Blob"/> the session writes.</summary>
+    public async Task<Blob> ScreenshotAsync(DesktopOperation context)
     {
         var operation = context.WithDeadline();
-        var attempt = _attempt ?? throw InvalidState("screenshot outside an attempt");
+        _ = _attempt ?? throw InvalidState("screenshot outside an attempt");
         // `CaptureAsync` already refused an app that quit and a locked screen, so with a launched process, the app runs with no window.
         var screen = await CaptureAsync(operation).ConfigureAwait(false)
             ?? throw (
@@ -1026,24 +1026,7 @@ internal sealed partial class DesktopSurface
                     : NotActionable($"{_appProcess.AppName ?? "the app"} runs but has no window to capture")
             );
         var (pixels, _) = await PixelsForAsync(screen, operation).ConfigureAwait(false);
-        var relative = Path.Combine(
-            "screenshots",
-            $"{(++attempt.Screenshots).ToString("D3", CultureInfo.InvariantCulture)}-{SanitizeFilename(label ?? "screenshot")}.png"
-        );
-        Directory.CreateDirectory(Path.Combine(attempt.ArtifactsDir, "screenshots"));
-        var absolute = Path.Combine(attempt.ArtifactsDir, relative);
-        var temporary = $"{absolute}.{Guid.NewGuid():N}.tmp";
-        try
-        {
-            await File.WriteAllBytesAsync(temporary, pixels.Png, operation.Signal).ConfigureAwait(false);
-            File.Move(temporary, absolute, overwrite: true);
-        }
-        finally
-        {
-            File.Delete(temporary);
-        }
-
-        return relative.Replace('\\', '/');
+        return Blob.FromBytes(pixels.Png, "image/png");
     }
 
     /// <summary>The masked window capture of the screen now, for <c>toHaveScreenshot</c>. Upstream gets it from <c>observe</c> with pixels.</summary>
@@ -1053,18 +1036,6 @@ internal sealed partial class DesktopSurface
         var screen = await CaptureAsync(operation).ConfigureAwait(false)
             ?? throw InvalidState("the app has no window to capture; open it with app.open()");
         return (await PixelsForAsync(screen, operation).ConfigureAwait(false)).Pixels;
-    }
-
-    /// <summary>Constrains a caller-supplied artifact label to a safe filename.</summary>
-    private static string SanitizeFilename(string name)
-    {
-        var safe = new string([
-            .. name.Select(character =>
-                char.IsAsciiLetterOrDigit(character) || character is '.' or '_' or '-' ? character : '_'
-            ),
-        ]);
-        safe = safe.Length > 64 ? safe[..64] : safe;
-        return safe.Length == 0 ? "artifact" : safe;
     }
 
     /// <summary>

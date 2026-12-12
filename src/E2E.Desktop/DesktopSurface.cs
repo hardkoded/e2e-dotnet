@@ -142,8 +142,6 @@ internal sealed partial class DesktopSurface
     {
         public string ArtifactsDir { get; } = artifactsDir;
 
-        public int Screenshots;
-
         public Action<Observation>? Screen { get; } = screen;
     }
 

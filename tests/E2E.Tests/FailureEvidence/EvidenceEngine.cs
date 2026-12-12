@@ -78,15 +78,11 @@ internal sealed class EvidenceEngine
                 Artifacts = CapturesPixels
                     ? new EngineArtifactsSpec
                     {
-                        Screenshot = async (label, context, _) =>
+                        Screenshot = (_, _) =>
                         {
                             Note("screenshot");
                             var png = ImageOps.EncodePng(new RgbaImage(80, 40, new byte[80 * 40 * 4]));
-                            var relative = $"screenshots/{label}.png";
-                            var file = Path.Combine(_artifactsDir!, relative);
-                            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-                            await File.WriteAllBytesAsync(file, png, context.Signal).ConfigureAwait(false);
-                            return relative;
+                            return Task.FromResult(Blob.FromBytes(png, "image/png"));
                         },
                     }
                     : null,

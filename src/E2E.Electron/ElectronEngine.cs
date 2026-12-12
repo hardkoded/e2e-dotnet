@@ -79,8 +79,8 @@ public static class ElectronEngine
                 },
                 Artifacts = new EngineArtifactsSpec
                 {
-                    Screenshot = (label, operation, screenshotOptions) =>
-                        surface.ScreenshotAsync(label, operation, screenshotOptions),
+                    Screenshot = (screenshotOptions, operation) =>
+                        surface.ScreenshotAsync(operation, screenshotOptions),
                     StartVideo = surface.StartVideoAsync,
                     StopVideo = _ => surface.StopVideoAsync(),
                 },

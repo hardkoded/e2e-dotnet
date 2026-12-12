@@ -271,8 +271,8 @@ internal sealed class FakeEngine
                 Artifacts = Capabilities.HasFlag(EngineCapabilities.Screenshot)
                     ? new EngineArtifactsSpec
                     {
-                        Screenshot = (label, context, _) =>
-                            Task.FromException<string>(
+                        Screenshot = (_, context) =>
+                            Task.FromException<Blob>(
                                 new EngineException(
                                     "UNSUPPORTED_CAPABILITY",
                                     "screenshots is not supported by this engine."

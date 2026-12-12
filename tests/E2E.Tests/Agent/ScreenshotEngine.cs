@@ -17,7 +17,6 @@ internal sealed class ScreenshotEngine
     private readonly EngineHandle _inner;
     private readonly Func<int, byte[]>? _shot;
     private int _screenshots;
-    private int _files;
     private int _secure;
     private string? _artifactsDir;
 
@@ -43,7 +42,7 @@ internal sealed class ScreenshotEngine
                     return snapshot;
                 }, Artifacts = new EngineArtifactsSpec
                 {
-                    Screenshot = async (label, context, _) =>
+                    Screenshot = (_, _) =>
                     {
                         if (_shot is null || _artifactsDir is null)
                         {
@@ -53,16 +52,11 @@ internal sealed class ScreenshotEngine
                             );
                         }
 
-                        var relative = $"screenshots/{Interlocked.Increment(ref _files):000}-{label}.png";
-                        var file = Path.Combine(_artifactsDir, relative);
-                        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-                        await File.WriteAllBytesAsync(file, Capture(), context.Signal).ConfigureAwait(false);
-                        return relative;
+                        return Task.FromResult(Blob.FromBytes(Capture(), "image/png"));
                     },
                 }, StartAttempt = context =>
                 {
                     _artifactsDir = context.ArtifactsDir;
-                    _files = 0;
                     EngineHandleWrap.BindStart(_inner, context);
                     return _inner.StartAttempt!(context);
                 } });

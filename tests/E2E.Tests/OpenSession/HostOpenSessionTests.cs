@@ -72,7 +72,7 @@ public sealed class HostOpenSessionTests : IDisposable
         Assert.True(Path.IsPathRooted(session.TracePath));
 
         var shotPath = await session.Fixtures.App.ScreenshotAsync("home");
-        Assert.Equal(Path.Combine(session.ArtifactsDir, "screenshots", "fake.png"), shotPath);
+        Assert.Equal(Path.Combine(session.ArtifactsDir, "screenshots", "001-home.png"), shotPath);
         Assert.True(File.Exists(shotPath));
         Assert.Single(progress, step => step.Phase == Reports.StepProgressPhase.Start);
         Assert.Single(progress, step => step.Phase == Reports.StepProgressPhase.End);

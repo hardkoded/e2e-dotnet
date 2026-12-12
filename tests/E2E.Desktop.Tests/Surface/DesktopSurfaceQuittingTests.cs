@@ -91,7 +91,7 @@ public sealed class DesktopSurfaceQuittingTests : SurfaceTestBase
         fake.Locked = true;
         await Rejects(surface.PressKeyAsync("ControlOrMeta+n", Operation()), "ENGINE_FAILURE", LockedMessage, false);
         StartAttempt(surface);
-        await Rejects(surface.ScreenshotAsync("locked", Operation()), "ENGINE_FAILURE", LockedMessage, false);
+        await Rejects(surface.ScreenshotAsync(Operation()), "ENGINE_FAILURE", LockedMessage, false);
     }
 
     [Fact]

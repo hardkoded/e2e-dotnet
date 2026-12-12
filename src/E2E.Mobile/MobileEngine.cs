@@ -125,11 +125,10 @@ public static class MobileEngine
                 },
                 Artifacts = new EngineArtifactsSpec
                 {
-                    Screenshot = (label, operation, options) =>
+                    Screenshot = (options, operation) =>
                         options is null
-                            ? Surface()
-                                .ScreenshotArtifactAsync(label, operation.Timeout ?? Time.Unbounded, operation.Signal)
-                            : Task.FromException<string>(
+                            ? Surface().ScreenshotArtifactAsync(operation.Timeout ?? Time.Unbounded, operation.Signal)
+                            : Task.FromException<Blob>(
                                 new EngineException(
                                     "UNSUPPORTED_CAPABILITY",
                                     "full-page screenshots are not supported by this engine."

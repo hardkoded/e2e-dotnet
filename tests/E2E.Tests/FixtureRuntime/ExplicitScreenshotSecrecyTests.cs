@@ -39,23 +39,28 @@ public sealed class ExplicitScreenshotSecrecyTests : IDisposable
         string source
     )
     {
-        var engine = new ScreenshotArtifactEngine("screenshots/evidence.png");
+        var engine = new ScreenshotArtifactEngine();
         var session = await StartAsync(
             engine,
             MemberConfig(source == "static" ? Sentinel : null, _ => Task.FromResult(Sentinel))
         );
         try
         {
-            var expected = Path.Combine(AttemptDir(), "screenshots", "evidence.png");
-            Assert.Equal(expected, await session.App.ScreenshotAsync("before-fill"));
-            Assert.Equal(["before-fill"], engine.Labels);
+            Assert.Equal(
+                Path.Combine(AttemptDir(), "screenshots", "001-before-fill.png"),
+                await session.App.ScreenshotAsync("before-fill")
+            );
+            Assert.Equal(1, engine.Screenshots);
             Assert.Single(session.StepRecords[^1].Artifacts);
-            engine.Labels.Clear();
+            engine.ClearScreenshots();
 
             await session.Screen.GetByRole("textbox").FillAsync(E2E.Credentials.User("member").Password);
             Assert.Equal(Sentinel, engine.Filled);
-            Assert.Equal(expected, await session.App.ScreenshotAsync("after-fill"));
-            Assert.Equal(["after-fill"], engine.Labels);
+            Assert.Equal(
+                Path.Combine(AttemptDir(), "screenshots", "002-after-fill.png"),
+                await session.App.ScreenshotAsync("after-fill")
+            );
+            Assert.Equal(1, engine.Screenshots);
             Assert.Single(session.StepRecords[^1].Artifacts);
             var last = session.StepRecords[^1];
             Assert.Equal("app.screenshot", last.Api);
@@ -81,11 +86,7 @@ public sealed class ExplicitScreenshotSecrecyTests : IDisposable
             Assert.All(artifacts, artifact =>
             {
                 Assert.Equal(E2E.Reports.ArtifactKind.Screenshot, artifact.Kind);
-                Assert.EndsWith(
-                    "screenshots/evidence.png",
-                    artifact.Path!.Replace('\\', '/'),
-                    StringComparison.Ordinal
-                );
+                Assert.Matches(@"screenshots/00[12]-(before|after)-fill\.png\z", artifact.Path!.Replace('\\', '/'));
             });
         }
         finally
@@ -97,7 +98,7 @@ public sealed class ExplicitScreenshotSecrecyTests : IDisposable
     [Fact]
     public async Task Still_captures_when_a_credential_provider_fails_before_supplying_a_secret()
     {
-        var engine = new ScreenshotArtifactEngine("screenshots/evidence.png");
+        var engine = new ScreenshotArtifactEngine();
         var session = await StartAsync(engine, MemberConfig(null, _ => Task.FromResult(string.Empty)));
         try
         {
@@ -107,8 +108,11 @@ public sealed class ExplicitScreenshotSecrecyTests : IDisposable
             Assert.Equal("AUTH_CREDENTIAL_UNAVAILABLE", error.Code);
             Assert.Null(engine.Filled);
 
-            await session.App.ScreenshotAsync();
-            Assert.Single(engine.Labels);
+            Assert.Equal(
+                Path.Combine(AttemptDir(), "screenshots", "001-screenshot.png"),
+                await session.App.ScreenshotAsync()
+            );
+            Assert.Equal(1, engine.Screenshots);
             Assert.Single(session.StepRecords[^1].Artifacts);
             session.Complete();
         }
@@ -123,7 +127,7 @@ public sealed class ExplicitScreenshotSecrecyTests : IDisposable
     [InlineData("🔐🔐🔐")]
     public async Task Refuses_a_provider_value_under_6_code_points_at_fill_time_with_the_unavailable_code(string value)
     {
-        var engine = new ScreenshotArtifactEngine("screenshots/evidence.png");
+        var engine = new ScreenshotArtifactEngine();
         var session = await StartAsync(engine, MemberConfig(null, _ => Task.FromResult(value)));
         try
         {
@@ -136,7 +140,7 @@ public sealed class ExplicitScreenshotSecrecyTests : IDisposable
             Assert.Null(engine.Filled);
 
             await session.App.ScreenshotAsync();
-            Assert.Single(engine.Labels);
+            Assert.Equal(1, engine.Screenshots);
             session.Complete();
         }
         finally
@@ -147,23 +151,22 @@ public sealed class ExplicitScreenshotSecrecyTests : IDisposable
 
     /// <summary>
     /// .NET-only: no upstream <c>it</c> puts a secret in a screenshot label. The step record redacts its label, as upstream's
-    /// <c>StepRecorder.run</c> does. The port also redacts the label before the engine names the file (upstream passes it as given),
-    /// so a secret never reaches the file name or the artifact path.
+    /// <c>StepRecorder.run</c> does. The session redacts the label before it names the file, so a secret never reaches the file name or the artifact path.
     /// </summary>
     [Fact]
     public async Task Keeps_a_secret_spelled_into_the_label_out_of_the_step_and_the_file_name()
     {
-        var engine = new ScreenshotArtifactEngine("screenshots/evidence.png");
+        var engine = new ScreenshotArtifactEngine();
         var session = await StartAsync(engine);
         try
         {
             session.Remember([Secret.Create("member-password", Sentinel)]);
-            await session.App.ScreenshotAsync("after-" + Sentinel);
+            var artifact = await session.App.ScreenshotAsync("after-" + Sentinel);
 
             var step = session.StepRecords[^1];
             Assert.Equal("app.screenshot", step.Api);
             Assert.DoesNotContain(Sentinel, step.Label, StringComparison.Ordinal);
-            Assert.DoesNotContain(Sentinel, Assert.Single(engine.Labels)!, StringComparison.Ordinal);
+            Assert.DoesNotContain(Sentinel, artifact, StringComparison.Ordinal);
             session.Complete();
         }
         finally
