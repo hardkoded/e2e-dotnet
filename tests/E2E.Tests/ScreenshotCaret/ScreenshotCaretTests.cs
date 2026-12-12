@@ -330,7 +330,7 @@ public sealed class ScreenshotCaretTests
                 page,
                 new OperationBudget(TimeSpan.FromSeconds(5), "observe", CancellationToken.None),
                 new ViewportSize { Width = Width, Height = Height },
-                capture: (_, _) => throw new InvalidOperationException("capture failed")
+                capture: (_, _) => Task.FromException<byte[]>(new InvalidOperationException("capture failed"))
             )
         );
 
