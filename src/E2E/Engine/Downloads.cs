@@ -155,7 +155,9 @@ internal static class Downloads
             downloads.Dir.TrimEnd('/', '\\')
             + separator
             + Path.GetFileName(await download.PathAsync().ConfigureAwait(false));
-        var bytes = await downloads.ReadAsync(saved, download.SuggestedFilename, cancellationToken).ConfigureAwait(false);
+        var bytes = await downloads
+            .ReadAsync(saved, download.SuggestedFilename, cancellationToken)
+            .ConfigureAwait(false);
         await File.WriteAllBytesAsync(file, bytes, cancellationToken).ConfigureAwait(false);
     }
 
