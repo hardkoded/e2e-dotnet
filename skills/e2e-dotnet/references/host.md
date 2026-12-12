@@ -81,7 +81,7 @@ trace mode. The page stands alone: it has no `report.json` to point at.
 ## Limits
 
 - The engine starts and is disposed once for each session, not once for the host.
-- There is no `extend`, so `Fixtures` has no extra members.
+- `E2EHost<TFixtures>.OpenAsync(engine, options)` takes an engine that contributes fixtures (`IEngine<TFixtures>`): its sessions are `E2ESession<TFixtures>`, whose `Fixtures` holds what the engine contributes and whose `Session` is the hosted session. A plain `E2EHost` has no `extend`, so its `Fixtures` has no extra members.
 
 ## Launch without a config or a runner
 

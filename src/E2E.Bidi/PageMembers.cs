@@ -68,7 +68,9 @@ internal sealed class BidiSteps(Func<EngineFixtureContext?> context, TimeSpan ac
                 .ConfigureAwait(false);
         }
 
-        return fixture is null ? Run() : fixture.RunOperationAsync(kind, api, label, Run, verifies);
+        return fixture is null
+            ? Run()
+            : fixture.RunOperationAsync(kind, api, label, Run, verifies, EngineStepBudget.None);
     }
 
     /// <summary>The operation of one call: the call's own timeout (0 is none), else the harness's, else the fallback of the call.</summary>

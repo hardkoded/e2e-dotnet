@@ -330,7 +330,9 @@ internal sealed class Desktop
             return body(DesktopOperation.Of(withBudget, _actionTimeout, cancellationToken));
         }
 
-        return context is null ? Run() : context.RunOperationAsync(StepKind.Resource, api, label, Run);
+        return context is null
+            ? Run()
+            : context.RunOperationAsync(StepKind.Resource, api, label, Run, null, EngineStepBudget.None);
     }
 }
 
