@@ -73,9 +73,23 @@ internal static class Transfer
     /// <exception cref="JsonException">The answer is JSON text that does not parse.</exception>
     public static T? DecodeJsonTransfer<T>(string answer, JsonSerializerOptions? options = null)
     {
-        var json = answer.StartsWith("b:", StringComparison.Ordinal)
-            ? Encoding.UTF8.GetString(Convert.FromBase64String(answer[2..]))
-            : answer;
+        string json;
+        if (answer.StartsWith("b:", StringComparison.Ordinal))
+        {
+            try
+            {
+                json = Encoding.UTF8.GetString(Convert.FromBase64String(answer[2..]));
+            }
+            catch (FormatException cause)
+            {
+                throw new JsonException("the page's base64 answer is not base64", cause);
+            }
+        }
+        else
+        {
+            json = answer;
+        }
+
         return JsonSerializer.Deserialize<T>(json, options);
     }
 
