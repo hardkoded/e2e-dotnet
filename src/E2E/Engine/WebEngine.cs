@@ -5937,13 +5937,15 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             try
             {
                 // The metadata is data and the elements are handles: reading them apart keeps a property handle from outliving the result.
-                var json = await budget
+                var sent = await budget
                     .WithinAsync(
                         result.EvaluateAsync<System.Text.Json.JsonElement>(
-                            "(read) => ({ ...read, elements: undefined })"
+                            ReadNode.TransferDocumentMetadataFunction,
+                            JsonTransfer.PrefersBase64Transfer(_options.BrowserName)
                         )
                     )
                     .ConfigureAwait(false);
+                var json = JsonTransfer.DecodeJsonTransfer(sent);
                 var dto = System.Text.Json.JsonSerializer.Deserialize<WebObservation>(json, JsonDefaults.Options);
                 if (dto is null || !walk.Publish)
                 {

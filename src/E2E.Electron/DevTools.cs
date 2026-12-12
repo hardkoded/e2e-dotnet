@@ -93,12 +93,14 @@ internal class DevTools
     };
 
     /// <summary>
-    /// The read, as one function expression of <c>(options, selectors, screen)</c>. Its answer is one JSON string, which crosses the protocol
-    /// in one piece; a page that replaced the serializer gets the protocol's own structured copy instead. Upstream's <c>PAGE_READ</c>.
+    /// The read, as one function expression of <c>(options, selectors, screen)</c>. Its answer is encoded for transfer
+    /// (<see cref="JsonTransfer.EncodeJsonTransfer"/>), one string that crosses the protocol in one piece; Electron is Chromium, which takes
+    /// non-ASCII text faster as base64. Upstream's <c>PAGE_READ</c>.
     /// </summary>
     private static readonly string s_pageRead = $$"""
         (options, selectors, screen) => {
           const readSemantics = {{ReadSemantics.Function}};
+          const encodeJsonTransfer = {{JsonTransfer.EncodeJsonTransfer}};
           const queryAll = {{NodeOps.QueryAll}};
           const REF_KEY = Symbol.for('e2e.observation.ref');
           // No prototype: __proto__ is a selector too, and an entry like any other.
@@ -121,12 +123,7 @@ internal class DevTools
           const part = (read) => ({ nodes: read.nodes, ids: read.ids, truncated: read.truncated });
           const data = { ...part(read), title: document.title, viewport: { width: innerWidth, height: innerHeight }, selected, invalid };
           if (screen !== null) data.screen = part(readSemantics(document.documentElement, { ...options, mode: screen, registry }));
-          try {
-            if (/^function stringify\(\)\s*\{\s*\[native code\]\s*\}$/.test(Function.prototype.toString.call(JSON.stringify)) && !('toJSON' in Object.prototype) && !('toJSON' in Array.prototype)) return JSON.stringify(data);
-          } catch {
-            // A page can also replace the intrinsics that tell its serializer apart.
-          }
-          return data;
+          return encodeJsonTransfer(data, true);
         }
         """;
 
@@ -391,10 +388,7 @@ internal class DevTools
             throw ElectronErrors.Stale("the window answered no read");
         }
 
-        var answer =
-            value.ValueKind == JsonValueKind.String
-                ? JsonSerializer.Deserialize<PageRead>(value.GetString()!, s_wire)
-                : value.Deserialize<PageRead>(s_wire);
+        var answer = JsonTransfer.DecodeJsonTransfer(value).Deserialize<PageRead>(s_wire);
         return answer ?? throw ElectronErrors.Stale("the window answered no read");
     }
 

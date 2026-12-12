@@ -2,8 +2,10 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Reflection;
 using System.Text.Json;
 using E2E.Engine;
+using Microsoft.Playwright;
 
 namespace E2E.Tests.ObservationMetadata;
 
@@ -15,38 +17,126 @@ namespace E2E.Tests.ObservationMetadata;
 [Collection(BrowserCollection.Name)]
 public sealed class ObservationMetadataTests
 {
-    private const string Page = """
-        <!doctype html><button onclick="this.textContent = 'Clicked'">Preserved "quoted" name</button>
+    private const string Name = "Zażółć \"gęślą\" jaźń \\ 🙂 日本語";
+
+    internal static readonly string s_page = $$"""
+        <!doctype html><button onclick="this.textContent = 'Clicked'">{{System.Net.WebUtility.HtmlEncode(
+            Name
+        )}}</button>
         <input type="password" aria-label="Password" value="withheld-secret">
         """;
 
-    [Theory]
-    [InlineData("""JSON.stringify = () => '{"nodes":[],"ids":[],"truncated":false}';""")]
-    [InlineData("JSON.stringify = (() => 'not JSON').bind(null);")]
-    [InlineData(
-        "Object.defineProperty(Object.prototype, 'toJSON', { value: () => 'not metadata', configurable: true });"
-    )]
-    [InlineData(
-        "Object.defineProperty(Array.prototype, 'toJSON', { value: () => 'not metadata', configurable: true });"
-    )]
-    [InlineData("Function.prototype.toString = () => { throw new Error('disabled'); };")]
-    public async Task Captures_live_refs_when_the_page_overrides(string script)
+    /// <summary>
+    /// A handle that records what each metadata read of it answered across the protocol, as upstream's <c>recordingHost</c> wraps
+    /// <c>handle.evaluate</c>. .NET-only: the port reads the handle a <see cref="WebEngine.ReadFrame"/> returns, so a proxy records there.
+    /// </summary>
+    private class RecordingHandle : DispatchProxy
     {
-        using var site = await TinySite.StartAsync(Page);
-        await using var session = await new WebEngine(headless: true).StartAsync(
-            new EngineStartOptions(),
-            CancellationToken.None
-        );
+        private static readonly MethodInfo s_record = typeof(RecordingHandle).GetMethod(
+            nameof(Record),
+            BindingFlags.NonPublic | BindingFlags.Static
+        )!;
+
+        public IJSHandle Inner { get; set; } = null!;
+
+        public List<JsonElement> Answers { get; set; } = null!;
+
+        public static IJSHandle Wrap(IJSHandle inner, List<JsonElement> answers)
+        {
+            var proxy = Create<IJSHandle, RecordingHandle>();
+            var handle = (RecordingHandle)(object)proxy;
+            handle.Inner = inner;
+            handle.Answers = answers;
+            return proxy;
+        }
+
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
+        {
+            try
+            {
+                var result = targetMethod!.Invoke(Inner, args);
+                return
+                    targetMethod.Name == nameof(IJSHandle.EvaluateAsync)
+                    && targetMethod.IsGenericMethod
+                    && targetMethod.GetGenericArguments()[0] == typeof(JsonElement)
+                    ? s_record.Invoke(null, [result, Answers])
+                    : result;
+            }
+            catch (TargetInvocationException ex) when (ex.InnerException is not null)
+            {
+                throw ex.InnerException;
+            }
+        }
+
+        private static async Task<JsonElement> Record(Task<JsonElement> pending, List<JsonElement> answers)
+        {
+            var answer = await pending.ConfigureAwait(false);
+            lock (answers)
+            {
+                answers.Add(answer.Clone());
+            }
+
+            return answer;
+        }
+    }
+
+    internal static WebEngine RecordingEngine(List<JsonElement> answers, BrowserName browser) =>
+        new(new WebEngineOptions { Headless = true, BrowserName = browser })
+        {
+            ReadFrame = async (frame, arguments) =>
+                RecordingHandle.Wrap(await frame.EvaluateHandleAsync(PageScript.Collect, arguments), answers),
+        };
+
+    internal static string? Prefix(JsonElement answer) =>
+        answer.ValueKind == JsonValueKind.String ? answer.GetString()![..2] : null;
+
+    [Theory]
+    [InlineData("", "base64")]
+    [InlineData("""JSON.stringify = () => '{"nodes":[],"ids":[],"truncated":false}';""", "structured")]
+    [InlineData("JSON.stringify = (() => 'not JSON').bind(null);", "structured")]
+    [InlineData(
+        "Object.defineProperty(Object.prototype, 'toJSON', { value: () => 'not metadata', configurable: true });",
+        "structured"
+    )]
+    [InlineData(
+        "Object.defineProperty(Array.prototype, 'toJSON', { value: () => 'not metadata', configurable: true });",
+        "structured"
+    )]
+    [InlineData("Function.prototype.toString = () => { throw new Error('disabled'); };", "structured")]
+    [InlineData("delete Uint8Array.prototype.toBase64;", "json")]
+    [InlineData("Uint8Array.prototype.toBase64 = function toBase64() { return 'forged'; };", "json")]
+    [InlineData("globalThis.TextEncoder = class { encode() { return new Uint8Array([1]); } };", "json")]
+    [InlineData("TextEncoder.prototype.encode = function encode() { return new Uint8Array([1]); };", "json")]
+    [InlineData(
+        "Object.defineProperty(Uint8Array.prototype, 'toBase64', { get() { throw new Error('disabled'); }, configurable: true });",
+        "json"
+    )]
+    public async Task Captures_live_refs_when_the_page_overrides(string script, string sent)
+    {
+        var answers = new List<JsonElement>();
+        using var site = await TinySite.StartAsync(s_page);
+        await using var session = await RecordingEngine(answers, BrowserName.Chromium)
+            .StartAsync(new EngineStartOptions(), CancellationToken.None);
         await session.OpenAsync(site.Url, CancellationToken.None);
         await WebEngine.SurfaceOf(session)!.Page().EvaluateAsync($"() => {{ {script} }}");
 
         var observation = await session.ObserveAsync(CancellationToken.None);
 
+        var answer = Assert.Single(answers);
+        if (sent == "structured")
+        {
+            Assert.Equal(JsonValueKind.Object, answer.ValueKind);
+        }
+        else
+        {
+            Assert.Equal(sent == "base64" ? "b:" : "{\"", Prefix(answer));
+        }
+
         Assert.Equal(2, observation.Roots.Count);
         Assert.False(observation.Truncated);
         var button = observation.Roots[0];
         Assert.Equal("button", button.Role);
-        Assert.Equal("Preserved \"quoted\" name", button.Name);
+        Assert.Equal(Name, button.Name);
         Assert.True(observation.Roots[1].States?.Secure == true);
         Assert.Equal("Password", observation.Roots[1].Name);
         Assert.DoesNotContain("withheld-secret", JsonSerializer.Serialize(observation.Roots), StringComparison.Ordinal);
@@ -57,5 +147,18 @@ public sealed class ObservationMetadataTests
                 .Single((await session.ObserveAsync(CancellationToken.None)).Roots, node => node.Role == "button")
                 .Name
         );
+    }
+
+    [Fact]
+    public async Task Sends_pure_ASCII_metadata_as_JSON_text()
+    {
+        var answers = new List<JsonElement>();
+        using var site = await TinySite.StartAsync("""<!doctype html><button>Sign in "now" \ ok</button>""");
+        await using var session = await RecordingEngine(answers, BrowserName.Chromium)
+            .StartAsync(new EngineStartOptions(), CancellationToken.None);
+        await session.OpenAsync(site.Url, CancellationToken.None);
+        await session.ObserveAsync(CancellationToken.None);
+
+        Assert.Equal("{\"", Prefix(Assert.Single(answers)));
     }
 }

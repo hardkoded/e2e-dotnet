@@ -914,15 +914,25 @@ internal sealed class BidiSurface
 
     // --- reading ---
 
-    private ReadContext ReadContext() => new(_worker.Options.TestIdAttribute, _worker.App.Site, count =>
-        {
-            lock (_gate)
+    private ReadContext ReadContext() =>
+        new(
+            _worker.Options.TestIdAttribute,
+            _worker.App.Site,
+            E2E.Engine.JsonTransfer.PrefersBase64Transfer(
+                _worker.Options.Browser == E2E.Bidi.Install.BrowserName.Firefox
+                    ? E2E.Engine.BrowserName.Firefox
+                    : E2E.Engine.BrowserName.Chromium
+            ),
+            count =>
             {
-                var first = _nextId;
-                _nextId += count;
-                return first;
+                lock (_gate)
+                {
+                    var first = _nextId;
+                    _nextId += count;
+                    return first;
+                }
             }
-        });
+        );
 
     /// <summary>The tab a read goes to: the one its call names, else the shown one, which may be none. Upstream's <c>readTab</c>.</summary>
     private Tab? ReadTab(OperationContext call)
