@@ -3,7 +3,7 @@ using System.Diagnostics;
 namespace MobileBenchmark;
 
 /// <summary>
-/// Upstream's Control Inventory scenario: the Fields section's name field and key echo field, the Gestures section (a long-press target and a double-tap target that echo the
+/// Upstream's Control Inventory scenario: the Fields section's name field, key echo field and focus fields (an autofocused field, a second field, a locked one and the focus status), the Gestures section (a long-press target and a double-tap target that echo the
 /// gesture, and the count of taps that arrived with the gap between the last two) and the Device section (the system color scheme, the orientation, the network state,
 /// a position read on demand, and the outcome of a biometric prompt).
 /// </summary>
@@ -41,6 +41,31 @@ public partial class ControlInventory : ContentPage
 
     private void OnNameChanged(object? sender, TextChangedEventArgs e) =>
         NameEcho.Text = string.IsNullOrEmpty(e.NewTextValue) ? "name:" : $"name: {e.NewTextValue}";
+
+    /// <summary>Swaps the plain fields for the focus fields and focuses the first one once it is on screen.</summary>
+    private void OnShowFocusFieldsClicked(object? sender, EventArgs e)
+    {
+        PlainFields.IsVisible = false;
+        FocusFields.IsVisible = true;
+        Dispatcher.Dispatch(() => AutofocusField.Focus());
+    }
+
+    private void OnAutofocusFocused(object? sender, FocusEventArgs e) => FocusStatus.Text = "focus: Autofocus field";
+
+    private void OnSecondFocused(object? sender, FocusEventArgs e) => FocusStatus.Text = "focus: Second field";
+
+    private void OnAutofocusUnfocused(object? sender, FocusEventArgs e) => Blurred("focus: Autofocus field");
+
+    private void OnSecondUnfocused(object? sender, FocusEventArgs e) => Blurred("focus: Second field");
+
+    /// <summary>Clears the focus status only when the field losing focus still owns it, whichever order the platform fires blur and focus in.</summary>
+    private void Blurred(string owner)
+    {
+        if (FocusStatus.Text == owner)
+        {
+            FocusStatus.Text = "focus: none";
+        }
+    }
 
     private void OnKeyInputCompleted(object? sender, EventArgs e) => KeyStatus.Text = "key: Enter";
 
