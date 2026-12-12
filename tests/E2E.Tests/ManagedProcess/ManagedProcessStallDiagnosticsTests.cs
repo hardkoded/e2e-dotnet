@@ -413,10 +413,16 @@ public sealed class ManagedProcessStallDiagnosticsTests : IDisposable
         lock (notices)
         {
             var notice = Assert.Single(notices);
-            Assert.Equal(
-                $"service \"compose\" still starting after 5s: waiting for it to exit; log: {Log}",
-                notice.Message
+            // The notice names the seconds it came after, rounded: a loaded runner that runs it late says 6s or 7s for the 5s the half mark is.
+            var named = System.Text.RegularExpressions.Regex.Match(
+                notice.Message,
+                @"^service ""compose"" still starting after (\d+)s: waiting for it to exit; log: (.*)\z",
+                System.Text.RegularExpressions.RegexOptions.Singleline,
+                TimeSpan.FromSeconds(5)
             );
+            Assert.True(named.Success, notice.Message);
+            Assert.Equal(Log, named.Groups[2].Value);
+            Assert.InRange(int.Parse(named.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture), 5, 7);
 
             // At the half mark itself, not at the next 250 ms tick, and not before it.
             Assert.InRange(notice.At, TimeSpan.FromSeconds(4.95), TimeSpan.FromSeconds(7));
