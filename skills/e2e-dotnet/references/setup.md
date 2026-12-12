@@ -357,12 +357,14 @@ Full reference: docs/get-started/windows.mdx.
 ## macOS targets
 
 Native macOS apps are driven by `DesktopEngine` in the `E2E.Desktop` project,
-through the macOS Accessibility API. Install `E2E.Desktop.NUnit`,
+through the macOS Accessibility API. The same engine drives Windows apps from
+code (`"platform": "windows"`, `app.appPath` an `.exe`), see
+[macos.md](macos.md#on-windows). Install `E2E.Desktop.NUnit`,
 `E2E.Desktop.XUnit.V3`, or `E2E.Desktop.TUnit`, declare the app as `"targets":
 [{ "platform": "macos", "app": { "appPath": "build/MyApp.app" } }]`
 (`bundleId` names an installed app instead), and derive from its
-`DesktopTest`. It runs on macOS only, and the app that starts the tests needs
-the Accessibility permission (and Screen Recording, for screenshots). For the
+`DesktopTest`. A `macos` target runs on macOS only, and the app that starts the
+tests needs the Accessibility permission (and Screen Recording, for screenshots). For the
 `DesktopContext`, the options, and known limits, read [macos.md](macos.md).
 
 Full reference: docs/get-started/macos.mdx.

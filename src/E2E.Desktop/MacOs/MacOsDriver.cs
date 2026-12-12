@@ -2,9 +2,9 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
-using System.Globalization;
 using System.Reflection;
 using E2E.Desktop.MacOs;
+using static E2E.Desktop.NativeCalls;
 
 namespace E2E.Desktop;
 
@@ -49,45 +49,17 @@ public sealed class MacOsDriver : IDesktopDriver
 
     private static void Init() => _ = s_initialized.Value;
 
-    private static Instant Deadline(double timeoutMs) =>
-        Instant.After(TimeSpan.FromMilliseconds(Math.Max(timeoutMs, 0.0)));
-
     /// <summary>
     /// Runs <paramref name="work"/> on a thread of its own and answers its envelope. The work runs in an autorelease pool: such a thread has
     /// none, and the AppKit and Foundation calls a launch makes would otherwise leak what they autorelease for as long as the worker
     /// lives.
     /// </summary>
     private static Task<Envelope<T>> Blocking<T>(Func<T> work) =>
-        // A thread of its own, as Rust's blocking pool gives: a call sleeps and polls the app for a second or more, and a pool of
-        // few threads would starve under the engine's concurrent calls.
-        Task.Factory.StartNew(
-            () =>
-            {
-                Init();
-                try
-                {
-                    return Envelope<T>.Success(ObjC.InAutoreleasePool(work));
-                }
-                catch (Failure failure)
-                {
-                    return Envelope<T>.Failure(failure.ToError());
-                }
-                catch (Exception error)
-                {
-                    return Envelope<T>.Failure(
-                        Failure.Unconfirmed(Codes.Internal, $"the native call failed: {error.Message}").ToError()
-                    );
-                }
-            },
-            CancellationToken.None,
-            TaskCreationOptions.LongRunning,
-            TaskScheduler.Default
-        );
-
-    private static uint WindowId(string id) =>
-        uint.TryParse(id, NumberStyles.None, CultureInfo.InvariantCulture, out var window)
-            ? window
-            : throw Failure.Refused(Codes.WindowNotFound, $"\"{id}\" is not a window id");
+        NativeCalls.Blocking(() =>
+        {
+            Init();
+            return ObjC.InAutoreleasePool(work);
+        });
 
     /// <inheritdoc />
     /// <remarks>The permissions this process holds.</remarks>
@@ -235,10 +207,10 @@ public sealed class MacOsDriver : IDesktopDriver
 
     /// <inheritdoc />
     /// <remarks>Unique across every worker of the process, which share the driver's cancel marks.</remarks>
-    public uint InputId() => Input.NextInputId();
+    public uint InputId() => Runs.NextInputId();
 
     /// <inheritdoc />
-    public void CancelInput(uint inputId) => Input.CancelInput(inputId);
+    public void CancelInput(uint inputId) => Runs.CancelInput(inputId);
 
     /// <inheritdoc />
     public Task<Envelope<Nothing>> CheckComboAsync(string combo) =>

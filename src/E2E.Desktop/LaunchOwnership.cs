@@ -613,7 +613,9 @@ internal static partial class LaunchOwnership
     }
 
     /// <summary>Whether a process still runs: it answers signal 0, or exists but belongs to another user. Upstream's <c>alive</c>.</summary>
-    public static bool Alive(int pid) => Posix.Kill(pid, 0) == 0 || Marshal.GetLastPInvokeError() == Posix.NotPermitted;
+    public static bool Alive(int pid) =>
+        Posix.Kill(pid, 0) == 0
+        || (!OperatingSystem.IsWindows() && Marshal.GetLastPInvokeError() == Posix.NotPermitted);
 
     private static async Task<string> ReadTextAsync(string file)
     {
@@ -742,14 +744,46 @@ internal static partial class Posix
         }
     }
 
-    /// <summary>Sends <paramref name="signal"/> to <paramref name="pid"/>; 0 on success. Never throws: a platform without libc answers -1.</summary>
+    /// <summary>
+    /// Sends <paramref name="signal"/> to <paramref name="pid"/>; 0 on success. Never throws. Windows has no signals: 0 asks whether the process
+    /// runs and any other one ends it, as Node's <c>process.kill</c> does there.
+    /// </summary>
     public static int Kill(int pid, int signal)
     {
+        if (OperatingSystem.IsWindows())
+        {
+            return KillWindows(pid, signal);
+        }
+
         try
         {
             return KillNative(pid, signal);
         }
         catch (Exception cause) when (cause is DllNotFoundException or EntryPointNotFoundException)
+        {
+            return -1;
+        }
+    }
+
+    private static int KillWindows(int pid, int signal)
+    {
+        if (pid <= 0)
+        {
+            return -1;
+        }
+
+        try
+        {
+            using var process = System.Diagnostics.Process.GetProcessById(pid);
+            if (signal != 0)
+            {
+                process.Kill();
+            }
+
+            return 0;
+        }
+        catch (Exception cause)
+            when (cause is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
         {
             return -1;
         }

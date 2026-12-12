@@ -4217,13 +4217,31 @@
       "baselinedAt": "2026-12-03T23:53:42.4763799+00:00"
     },
     {
-      "hash": "5c8ef39be2bed304",
+      "hash": "d45bc550dfa3efae",
       "ruleId": "SW003",
       "filePath": "src/E2E.Desktop/DesktopSurface.Screen.cs",
-      "lineNumber": 456,
+      "lineNumber": 536,
       "codeSnippet": "catch (Exception)\n            {\n                // The trace is evidence; a sink that throws never fails the step.\n            }",
       "message": "Empty catch block swallows exceptions without handling",
-      "baselinedAt": "2026-12-03T23:53:42.4763841+00:00"
+      "baselinedAt": "2026-12-12T13:13:08.3554385+00:00"
+    },
+    {
+      "hash": "6c993945b6071172",
+      "ruleId": "SW003",
+      "filePath": "src/E2E.Desktop/Win/Actions/Mod.cs",
+      "lineNumber": 169,
+      "codeSnippet": "catch (ComError)\n        {\n            // The action's own outcome is what counts.\n        }",
+      "message": "Empty catch block swallows exceptions without handling",
+      "baselinedAt": "2026-12-12T13:13:08.3554905+00:00"
+    },
+    {
+      "hash": "eb8676fdfe7e8c4e",
+      "ruleId": "SW003",
+      "filePath": "src/E2E.Desktop/Win/Actions/Mod.cs",
+      "lineNumber": 1402,
+      "codeSnippet": "catch (Exception error) when (error is ComError or Failure)\n            {\n                // The check below says whether the window came forward.\n            }",
+      "message": "Empty catch block swallows exceptions without handling",
+      "baselinedAt": "2026-12-12T13:13:08.355499+00:00"
     },
     {
       "hash": "099cf3dd978b5c58",

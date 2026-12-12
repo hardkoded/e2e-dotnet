@@ -13,6 +13,9 @@ namespace DesktopTestbed.Windows.E2ETests.TestsWindows.SignIn;
 /// </summary>
 public sealed class SignInFormOnWindowsTests : TestbedTest
 {
+    [SetUp]
+    public Task OpenTheForm() => App.OpenAsync();
+
     [Test]
     public async Task Signs_in_with_every_control_set()
     {
@@ -48,8 +51,7 @@ public sealed class SignInFormOnWindowsTests : TestbedTest
         await Screen.GetByRole("textbox", "Username").TapAsync();
         await Screen.GetByRole("textbox", "Password").TapAsync();
         await Expect.That(Screen.GetByRole("textbox", "Password")).ToBeFocusedAsync();
-        // Upstream's desktop.keyboard.press: the window session presses a key into the focused control.
-        await Session.PressAsync("x", CancellationToken.None);
+        await DesktopContext.Keyboard.PressAsync("x");
         await Expect.That(Screen.GetByRole("textbox", "Username")).ToHaveValueAsync("");
         await Screen.GetByRole("button", "Sign in").TapAsync();
         await Expect
@@ -85,18 +87,28 @@ public sealed class SignInFormOnWindowsTests : TestbedTest
     [Test]
     public async Task Starts_every_test_from_a_fresh_launch()
     {
-        Assert.That(Config.Target.Platform, Is.EqualTo("windows"));
+        Assert.That(DesktopContext.Platform, Is.EqualTo("windows"));
         await Expect.That(Screen.GetByTestId("username")).ToHaveValueAsync("");
         await Expect.That(Screen.GetByRole("checkbox", "Remember me")).Not.ToBeCheckedAsync();
         await Expect.That(Screen.GetByRole("combobox", "Plan")).ToHaveValueAsync("Pro");
-        var windows = await Window.ListWindowsAsync();
-        Assert.That(windows.Select(window => window.Title), Is.EqualTo(new[] { "Sign In" }));
+        var windows = await DesktopContext.ScreensAsync();
+        var titles = new List<string>();
+        foreach (var window in windows)
+        {
+            titles.Add(await window.TitleAsync());
+        }
+
+        Assert.That(titles, Is.EqualTo(new[] { "Sign In" }));
     }
 
     [Test]
+    [SlopwatchSuppress(
+        "SW004",
+        "Upstream's 500 ms wait: it gives a tap that wrongly went through the dialog time to show"
+    )]
     public async Task Reads_the_form_as_disabled_while_a_dialog_is_open_over_it_and_taps_it_only_once_the_dialog_closes()
     {
-        await Screen.GetByRole("button", "Confirm…").TapAsync();
+        var dialog = await ScreenContext.WaitForScreenAsync(() => Screen.GetByRole("button", "Confirm…").TapAsync());
         var signIn = Screen.GetByRole("button", "Sign in");
         await Expect.That(signIn).ToBeDisabledAsync();
         var refused = await RefusedAsync(() =>
@@ -112,8 +124,7 @@ public sealed class SignInFormOnWindowsTests : TestbedTest
         var tap = signIn.TapAsync();
         await Task.Delay(500);
         await Expect.That(Screen.GetByTestId("status")).ToHaveTextAsync("Not signed in");
-        // The port has no screen per window: the dialog shows on the same screen, nested in the form's window.
-        await Screen.GetByRole("dialog", "Confirm").GetByRole("button", "OK").TapAsync();
+        await dialog.GetByRole("button", "OK").TapAsync();
         await tap;
         await Expect.That(Screen.GetByTestId("status")).ToHaveTextAsync("Password is required");
     }

@@ -23,7 +23,7 @@ public sealed class InputTests
     {
         var threads = Enumerable
             .Range(0, 4)
-            .Select(_ => Task.Run(() => Enumerable.Range(0, 1000).Select(_ => Input.NextInputId()).ToList()))
+            .Select(_ => Task.Run(() => Enumerable.Range(0, 1000).Select(_ => Runs.NextInputId()).ToList()))
             .ToList();
         var ids = threads.SelectMany(thread => thread.Result).ToList();
         Assert.Equal(ids.Count, ids.Distinct().Count());
@@ -112,9 +112,9 @@ public sealed class InputTests
     [Fact]
     public void Keeps_a_cancel_that_came_before_its_run_while_an_older_run_starts()
     {
-        Input.CancelInput(1_000_021);
-        using var older = Input.TypingRun.Start(1_000_020);
-        using var cancelled = Input.TypingRun.Start(1_000_021);
+        Runs.CancelInput(1_000_021);
+        using var older = Runs.TypingRun.Start(1_000_020);
+        using var cancelled = Runs.TypingRun.Start(1_000_021);
         Assert.False(older.Cancelled());
         Assert.True(cancelled.Cancelled());
     }
@@ -126,7 +126,7 @@ public sealed class InputTests
 
         // A pid no process has: nothing below may reach it.
         var route = Route.Process(-1);
-        using var first = Input.TypingRun.Start(null);
+        using var first = Runs.TypingRun.Start(null);
         var lost = Assert.Throws<Failure>(() =>
             Input.TypeText(
                 "ab",
@@ -138,8 +138,8 @@ public sealed class InputTests
             )
         );
         Assert.Equal(Delivery.NotDelivered, lost.Delivery);
-        Input.CancelInput(1_000_041);
-        using var run = Input.TypingRun.Start(1_000_041);
+        Runs.CancelInput(1_000_041);
+        using var run = Runs.TypingRun.Start(1_000_041);
         var cancelled = Assert.Throws<Failure>(() => Input.TypeText("ab", route, run, later, () => { }, () => { }));
         Assert.Equal(Delivery.NotDelivered, cancelled.Delivery);
     }
@@ -151,7 +151,7 @@ public sealed class InputTests
         var finished = 0;
 
         // No text sends no key, and still answers once the wait for the last one ran.
-        using var run = Input.TypingRun.Start(null);
+        using var run = Runs.TypingRun.Start(null);
         Input.TypeText("", Route.Process(-1), run, later, () => { }, () => finished++);
         Assert.Equal(1, finished);
     }

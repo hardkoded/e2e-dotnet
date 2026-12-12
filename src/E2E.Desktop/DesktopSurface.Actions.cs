@@ -814,7 +814,7 @@ internal sealed partial class DesktopSurface
             if (!Options.PhysicalInput)
             {
                 throw NotActionable(
-                    "the focused field's text cannot be selected through accessibility, and Cmd+A sent to an app in the background selects nothing; use fill(), or set desktop({ physicalInput: true })"
+                    "the focused field's text cannot be selected through accessibility, and Select All sent to an app in the background selects nothing; use fill(), or set desktop({ physicalInput: true })"
                 );
             }
 

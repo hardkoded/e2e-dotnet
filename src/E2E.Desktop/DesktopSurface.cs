@@ -161,7 +161,7 @@ internal sealed partial class DesktopSurface
     {
         ArgumentNullException.ThrowIfNull(info);
         // The Windows driver cannot yet tell a copy the user started from one another run launched, so it never attaches.
-        if (Options.Attach && Platform != DesktopOptionsResolver.Platform)
+        if (Options.Attach && Platform != "macos")
         {
             throw new ConfigurationException(
                 "INVALID_CONFIG",
@@ -333,7 +333,7 @@ internal sealed partial class DesktopSurface
                 new EngineDoctorCheck("desktop-driver", EngineDoctorStatus.Pass, $"desktop driver {driver.Version}")
             );
             // Windows asks for neither permission: UI Automation and window capture need none.
-            if (Platform == DesktopOptionsResolver.Platform)
+            if (Platform == "macos")
             {
                 checks.Add(
                     status.Accessibility
@@ -440,7 +440,7 @@ internal sealed partial class DesktopSurface
                 target,
                 new LaunchSpec(
                     DesktopLaunchArguments.LaunchArgumentList(_app, Platform),
-                    Platform == DesktopOptionsResolver.Platform,
+                    Platform == "macos",
                     _appEnv,
                     _foreground
                 ),

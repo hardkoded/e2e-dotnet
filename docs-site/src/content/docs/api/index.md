@@ -39,6 +39,7 @@ Generated from the XML documentation of `E2E`, `E2E.NUnit`, `E2E.XUnit.V3`, and 
 ## E2E.Desktop
 
 - [E2E.Desktop](/api/E2E.Desktop/) — Public types in the `E2E.Desktop` namespace.
+- [E2E.Desktop.Win](/api/E2E.Desktop.Win/) — Public types in the `E2E.Desktop.Win` namespace.
 
 ## E2E.Electron
 

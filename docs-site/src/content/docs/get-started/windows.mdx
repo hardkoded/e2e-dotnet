@@ -5,6 +5,8 @@ description: "Test a WinUI, WPF, WinForms, or Win32 Windows app from C# with e2e
 
 `WinAppEngine` drives a Windows app through Windows UI Automation. WinUI 3, WPF, WinForms, and Win32 apps all expose it. The engine runs on Windows only and needs no other tool installed.
 
+There is a second choice: `DesktopEngine`, the port of upstream's `@e2e-dev/desktop`, also [drives Windows apps](#use-the-desktop-engine). This page covers `WinAppEngine` up to that section.
+
 ## Prerequisites
 
 - Windows 10 or 11 and the .NET 10 or 11 SDK.
@@ -123,6 +125,42 @@ protected override WinAppOptions CreateWinAppOptions() => base.CreateWinAppOptio
 ```
 
 In `e2e mcp`, pass `options: {platform: "windows", physicalInput: true}` to the `@e2e-dev/desktop` engine of `open_session`.
+
+## Use the desktop engine
+
+`DesktopEngine` (project `E2E.Desktop`) is the engine for native macOS and Windows apps, ported from upstream. **Desktop support is experimental**: pin the `E2E.Desktop` package to an exact version. It runs on Windows 10 or later on x64, asks for no permission, and needs a signed-in desktop session.
+
+Use it from code, with `DesktopTest` (`E2E.Desktop.NUnit`, `E2E.Desktop.XUnit.V3`, or `E2E.Desktop.TUnit`), `DesktopEngine.Create`, or `DesktopEngineAdapter`. The `e2e` tool (`e2e doctor`, `e2e explore`, and `e2e mcp`) still builds `WinAppEngine` for a `windows` target.
+
+```bash
+dotnet add package E2E.Desktop.NUnit
+```
+
+`app.appPath` names an `.exe`. Or set `app.bundleId` to an installed app's executable name, such as `mspaint`, found through the registry's App Paths and then `PATH`. With both, `bundleId` must name the `appPath` executable. `app.launchArguments` takes a list only.
+
+```json
+{ "targets": [{ "name": "windows", "platform": "windows", "app": { "appPath": "build/MyApp.exe" } }] }
+```
+
+A test launches the app with `App.OpenAsync()`, and every test ends with the app quit:
+
+```csharp
+using E2E.Desktop.NUnit;
+
+public sealed class SignInTests : DesktopTest
+{
+    [Test]
+    public async Task Signs_in()
+    {
+        await App.OpenAsync();
+        await Screen.GetByRole("textbox", new() { Name = "Username" }).FillAsync("ada");
+        await Screen.GetByRole("button", new() { Name = "Sign in" }).TapAsync();
+        await Expect.That(Screen.GetByTestId("status")).ToContainTextAsync("Signed in as ada");
+    }
+}
+```
+
+`GetByTestId` finds the control's `AutomationId` (a control's `Name` in Windows Forms). The app stays in the background, but some actions can bring it forward, as in WPF and WinUI apps and in an app that runs as administrator. A shortcut with a modifier needs `PhysicalInput`. There is no `Attach` on Windows. See the [desktop reference](/reference/desktop/) for [input](/reference/desktop/#input), [keys](/reference/desktop/#keys), and [roles](/reference/desktop/#roles-and-names).
 
 ## Known limits
 

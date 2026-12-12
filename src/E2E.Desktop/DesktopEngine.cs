@@ -9,10 +9,10 @@ using E2E.Reports;
 namespace E2E.Desktop;
 
 /// <summary>
-/// The desktop engine for e2e: a macOS app's body built with the public <see cref="EngineManifest.DefineEngine"/>, validated by the same rules
-/// and graded by the same capabilities as any other engine. It drives the target's macOS app on this machine, one worker at a time. A test
+/// The desktop engine for e2e: a desktop app's body built with the public <see cref="EngineManifest.DefineEngine"/>, validated by the same rules
+/// and graded by the same capabilities as any other engine. It drives the target's macOS or Windows app on this machine, one worker at a time. A test
 /// launches the app with <c>app.open()</c>; every test ends with the app quit. A run that includes this target stops before any test starts on
-/// any OS but macOS. Port of upstream's <c>desktop()</c> in <c>@e2e-dev/desktop</c> (<c>engine.ts</c>). .NET-only holder name: C# has no free
+/// any OS but macOS and Windows. Port of upstream's <c>desktop()</c> in <c>@e2e-dev/desktop</c> (<c>engine.ts</c>). .NET-only holder name: C# has no free
 /// functions, and a method cannot take the name of its namespace.
 /// </summary>
 public static partial class DesktopEngine
@@ -26,7 +26,11 @@ public static partial class DesktopEngine
     /// <summary>The version of the engine. Upstream's <c>version</c>, read from its <c>package.json</c>.</summary>
     public const string EngineVersion = "0.0.1";
 
-    /// <summary>What <c>perform</c> honors without physical input, on macOS: the accessibility API, and keys sent into the app's own event queue, which reach its key window while it stays in the background.</summary>
+    /// <summary>
+    /// What <c>perform</c> honors without physical input: the accessibility API (UI Automation on Windows), and keys sent into the app's own event queue
+    /// (its window's message queue on Windows), which reach its key window while it stays in the background. On Windows a key combo with a modifier
+    /// (other than Shift with a letter) needs the real keyboard, so the driver refuses it without physical input.
+    /// </summary>
     private static readonly string[] s_actions =
     [
         "tap",
@@ -48,7 +52,8 @@ public static partial class DesktopEngine
     private static readonly string[] s_physicalPointerActions = ["tap", "doubleTap", "secondaryTap", "hover"];
 
     /// <summary>
-    /// Creates one desktop engine. A test launches the app with <c>app.open()</c>; every test ends with the app quit. Upstream's <c>desktop()</c>.
+    /// Creates one desktop engine. Its platform label is the OS it runs on (<c>macos</c> or <c>windows</c>). A test launches the app with
+    /// <c>app.open()</c>; every test ends with the app quit. Upstream's <c>desktop()</c>.
     /// </summary>
     /// <param name="options">The engine's options.</param>
     public static EngineHandle Create(DesktopOptions? options = null) => Create(options, null, DesktopHost.Current);
@@ -57,7 +62,8 @@ public static partial class DesktopEngine
     internal static EngineHandle Create(DesktopOptions? options, Func<IDesktopDriver>? loadDriver, DesktopHost host)
     {
         var resolved = DesktopOptionsResolver.Resolve(options);
-        var platform = DesktopOptionsResolver.Platform;
+        // Off macOS and Windows the label is never used: the run stops in `prepare`.
+        var platform = DesktopOptionsResolver.HostPlatform(host.Description) ?? "macos";
         var surface = new DesktopSurface(resolved, platform, loadDriver);
         var physical = resolved.PhysicalInput;
         var cleanup = (int)Math.Min(E2EDefaults.CleanupTimeout.TotalMilliseconds, int.MaxValue);
@@ -73,11 +79,11 @@ public static partial class DesktopEngine
                 Workers = 1,
                 // The desktop engine reads the object form of `app.launchArguments`, spelling it as Apple user defaults.
                 LaunchArgumentValues = true,
-                Validate = Validate,
+                Validate = (app, options) => Validate(app, options, platform),
                 Prepare = info =>
                 {
                     ArgumentNullException.ThrowIfNull(info);
-                    DesktopOptionsResolver.RequireMacOS(host.IsMacOS, host.Description);
+                    DesktopOptionsResolver.RequireSupportedOS(host.Description);
                     return Task.FromResult<EnginePrepareResult?>(
                         new EnginePrepareResult { Workers = surface.Prepare() }
                     );
@@ -85,7 +91,7 @@ public static partial class DesktopEngine
                 Doctor = async info =>
                 {
                     ArgumentNullException.ThrowIfNull(info);
-                    return host.IsMacOS
+                    return DesktopOptionsResolver.HostPlatform(host.Description) is not null
                         ? await surface.DoctorAsync(info).ConfigureAwait(false)
                         :
                         [
@@ -99,7 +105,7 @@ public static partial class DesktopEngine
                 Init = info =>
                 {
                     ArgumentNullException.ThrowIfNull(info);
-                    DesktopOptionsResolver.RequireMacOS(host.IsMacOS, host.Description);
+                    DesktopOptionsResolver.RequireSupportedOS(host.Description);
                     return surface.InitAsync(
                         new DesktopInitInfo
                         {
@@ -188,11 +194,19 @@ public static partial class DesktopEngine
         physicalInput ? s_physicalPointerActions : [];
 
     /// <summary>
-    /// A desktop target launches an app: <c>bundleId</c> names an installed one (a bundle id or an app name), or <c>appPath</c> names a built
-    /// <c>.app</c> bundle or <c>.exe</c>. Either extension passes here, since a config loads on any OS; <c>init</c> refuses the other OS's.
-    /// Upstream's <c>validate</c>.
+    /// A desktop target launches an app: <c>bundleId</c> names an installed one (a bundle id or an app name on macOS, an executable's name on
+    /// Windows), or <c>appPath</c> names a built <c>.app</c> bundle or <c>.exe</c>. Either extension passes here, since a config loads on any OS;
+    /// <c>init</c> refuses the other OS's. The identity that binds saved sessions is the bundle id, else the build path. Upstream's
+    /// <c>validateDesktopApp</c> in <c>app.ts</c>.
     /// </summary>
-    public static EngineValidateResult? Validate(EngineAppDeclaration app, EngineValidateOptions options)
+    /// <param name="app">The target's declared <c>app</c>.</param>
+    /// <param name="options">The engine contract's validate options.</param>
+    /// <param name="platform">The OS the engine drives: <c>macos</c> or <c>windows</c>.</param>
+    public static EngineValidateResult? Validate(
+        EngineAppDeclaration app,
+        EngineValidateOptions options,
+        string platform
+    )
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(options);
@@ -246,6 +260,14 @@ public static partial class DesktopEngine
             throw new ConfigurationException(
                 "INVALID_CONFIG",
                 $"app.appPath must name a macOS .app bundle or a Windows .exe, got {System.Text.Json.JsonSerializer.Serialize(app.AppPath)}"
+            );
+        }
+
+        if (platform == "windows" && app.LaunchArgumentValues is not null)
+        {
+            throw new ConfigurationException(
+                "INVALID_CONFIG",
+                "app.launchArguments is an object, which only a macOS app reads, as user defaults; a Windows desktop() target takes a list of command-line arguments, such as ['--profile', 'test']"
             );
         }
 

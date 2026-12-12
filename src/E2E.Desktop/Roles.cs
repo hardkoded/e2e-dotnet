@@ -2,11 +2,12 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
-namespace E2E.Desktop.MacOs;
+namespace E2E.Desktop;
 
 /// <summary>
-/// macOS accessibility roles in the engine's raw role vocabulary, which the node projection maps onto ARIA names. The vocabulary is
-/// agent-desktop's (Apache-2.0), kept so the snapshots it was tested on still project.
+/// The engine's raw role vocabulary, which the node projection maps onto ARIA names, and what each role does; on macOS, the
+/// accessibility roles each reads as. The vocabulary is agent-desktop's (Apache-2.0), kept so the snapshots it was tested on still
+/// project. The Windows driver reads its UI Automation control types into the same vocabulary (<c>Win.Roles</c>). Rust's <c>roles.rs</c>.
 /// </summary>
 internal static class Roles
 {

@@ -5,13 +5,13 @@ description: "Test a native macOS app from C# with e2e DesktopEngine, which driv
 
 import { Aside } from '@astrojs/starlight/components';
 
-`DesktopEngine` runs tests on native macOS apps. It reads and drives the app through the macOS accessibility tree, with a driver that runs in the test process. Tests use the same `Screen`, `Expect`, and agent APIs as web tests. It is the port of upstream's `@e2e-dev/desktop`.
+`DesktopEngine` runs tests on native macOS apps. It reads and drives the app through the macOS accessibility tree, with a driver that runs in the test process. Tests use the same `Screen`, `Expect`, and agent APIs as web tests. It is the port of upstream's `@e2e-dev/desktop`. The same engine also [drives Windows apps](/get-started/windows/#use-the-desktop-engine).
 
 <Aside type="caution">
 **Desktop support is experimental.** The `DesktopOptions`, the `DesktopContext`, and how the engine behaves can change in any release, including a patch, until it's stable. Pin the `E2E.Desktop` package to an exact version in your project file, with no floating version, and read the [release notes](https://github.com/hardkoded/e2e-dotnet/releases) before you upgrade.
 </Aside>
 
-The engine runs on macOS 13 or later only. A config with a `macos` target still loads on Windows and Linux, and its other targets run there when you pick them with `Target`. A run that includes the `macos` target stops with `UNSUPPORTED_CAPABILITY` before any test starts.
+A `macos` target runs on macOS 13 or later only. A config with one still loads on Windows and Linux, and its other targets run there when you pick them with `Target`. A run that includes a desktop target on Linux stops with `UNSUPPORTED_CAPABILITY` before any test starts. On Windows the engine drives Windows apps, so a target whose app is a `.app` bundle fails at start.
 
 ## Prerequisites
 
@@ -89,7 +89,7 @@ Roles use the names the web uses: `textbox`, `checkbox`, `combobox`, `button`. T
 | `Keyboard.PressAsync(key)` | Presses a key or a combo such as `ControlOrMeta+2` into the active window, for an app with no control that takes keyboard focus |
 | `Keyboard.TypeAsync(text)` | Types text into the focused field |
 | `CloseAppAsync()` | Quits the app. `App.OpenAsync()` launches it again |
-| `Platform` | The OS the app runs on, `macos` |
+| `Platform` | The OS the app runs on: `macos` here, `windows` on Windows |
 
 ## Work with several windows
 

@@ -24,7 +24,7 @@ This repo is a community .NET port of [tester-army/e2e](https://github.com/teste
 | `src/E2E.XUnit.V3` | xUnit v3 fixture `E2ETest` |
 | `src/E2E.TUnit` | TUnit fixture `E2ETest`. No upstream counterpart |
 | `src/E2E.Mobile.TUnit` | `MobileAppTest` for TUnit, packed as `E2E.Mobile.TUnit`. No upstream counterpart |
-| `src/E2E.Desktop` | macOS desktop engine: the port of upstream's `packages/desktop`, with `MacOsDriver` (the port of its `crates/e2e-desktop-napi` Rust crate) under `MacOs/`, packed as `E2E.Desktop` |
+| `src/E2E.Desktop` | macOS and Windows desktop engine: the port of upstream's `packages/desktop`, with the drivers (the port of its `crates/e2e-desktop-napi` Rust crate) under `MacOs/` and `Win/`, packed as `E2E.Desktop` |
 | `src/E2E.Desktop.NUnit` | `DesktopTest` for NUnit, packed as `E2E.Desktop.NUnit`. `E2E.Desktop.XUnit.V3` and `E2E.Desktop.TUnit` are its twins. No upstream counterpart |
 | `src/E2E.WinApp.TUnit` | TUnit `WinAppTest`, the twin of `E2E.WinApp.XUnit.V3`. No upstream counterpart |
 | `tests/E2E.Tests` | Unit tests. No API key. The Chromium tests install the browser on the first launch |
@@ -41,7 +41,7 @@ This repo is a community .NET port of [tester-army/e2e](https://github.com/teste
 | `tests/E2E.TestMu.Mobile.Tests` | Unit tests of `src/E2E.TestMu.Mobile`. `Testmu/`, `Recording/`, `Entries/`, and `Plugin/` port upstream's `testmu.test.ts`, `recording.test.ts`, `entries.test.ts`, and `plugin.test.ts` (the last needs Node and the npm registry); the Appium client's tests use a fake hub. No device, no account, no key |
 | `tests/E2E.Mobile.DevFlow.Tests` | Unit tests of `src/E2E.Mobile.DevFlow`, with a fake DevFlow agent and broker. No device, no app |
 | `tests/E2E.TestMu.Tests` | Unit tests of `src/E2E.TestMu`: the endpoint, the capabilities, and the credentials. No API key. One live test attaches to the real grid and is skipped unless `LT_USERNAME` and `LT_ACCESS_KEY` are set. All are .NET-only |
-| `tests/E2E.Desktop.Tests` | Unit tests of `src/E2E.Desktop`, with snapshots captured from a real macOS app and a scripted driver whose launches start real stand-in processes. No Mac, no API key. Ported from upstream's `packages/desktop/tests`. The tests that need a Mac are skipped elsewhere |
+| `tests/E2E.Desktop.Tests` | Unit tests of `src/E2E.Desktop`, with snapshots captured from a real macOS app and a scripted driver whose launches start real stand-in processes. No Mac, no Windows desktop, no API key. Ported from upstream's `packages/desktop/tests`. The tests that need a Mac are skipped elsewhere |
 | `tests/E2E.Mobile.Tests` | Unit tests of `src/E2E.Mobile`, with snapshots captured from a real iOS simulator and Android emulator, and a scripted agent-device client. No device, no API key |
 | `tests/E2E.Agent.Tests` | Agent tests against a real model, ported from upstream's `apps/testbed/tests-agent`. They serve upstream's playground pages on a loopback port. All are in the `RealModel` category and need a GitHub Copilot login |
 | `skills/e2e-dotnet` | The agent skill bundled in `E2E.Cli` and printed by `e2e guide` |

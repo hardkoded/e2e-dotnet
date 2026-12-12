@@ -76,14 +76,11 @@ public sealed record ResolvedDesktopOptions(
 );
 
 /// <summary>
-/// .NET-only holder name (C# has no free functions): upstream's <c>resolveOptions</c>, <c>unsupportedPlatform</c> and <c>requireMacOS</c> in
-/// <c>options.ts</c>, and the <c>DesktopPlatform</c> label.
+/// .NET-only holder name (C# has no free functions): upstream's <c>resolveOptions</c>, <c>hostPlatform</c>, <c>unsupportedPlatform</c> and
+/// <c>requireSupportedOS</c> in <c>options.ts</c>. Upstream's <c>DesktopPlatform</c> union is the strings <c>macos</c> and <c>windows</c>.
 /// </summary>
 public static class DesktopOptionsResolver
 {
-    /// <summary>The desktop operating system the engine drives, as its platform label: macOS only for now. Upstream's <c>DesktopPlatform</c>.</summary>
-    public const string Platform = "macos";
-
     /// <summary>Checks the option bag the way every config option is checked: a wrong value fails the config load. Upstream's <c>resolveOptions</c>.</summary>
     public static ResolvedDesktopOptions Resolve(DesktopOptions? options)
     {
@@ -122,7 +119,19 @@ public static class DesktopOptionsResolver
         );
     }
 
-    /// <summary>Why the engine refuses this machine: it drives macOS only, and the native driver is built for nothing else. Upstream's <c>unsupportedPlatform</c>.</summary>
+    /// <summary>The OS the engine drives on this machine, or <c>null</c> on one the native driver is not built for. Upstream's <c>hostPlatform</c>.</summary>
+    public static string? HostPlatform() => HostPlatform(ProcessPlatform());
+
+    /// <summary><see cref="HostPlatform()"/> for a host the caller names (.NET-only: tests answer for either OS).</summary>
+    internal static string? HostPlatform(string os) =>
+        os switch
+        {
+            "darwin" => "macos",
+            "win32" => "windows",
+            _ => null,
+        };
+
+    /// <summary>Why the engine refuses this machine: the native driver is built for macOS and Windows only. Upstream's <c>unsupportedPlatform</c>.</summary>
     public static string UnsupportedPlatform() => UnsupportedPlatform(ProcessPlatform());
 
     /// <summary>
@@ -149,20 +158,17 @@ public static class DesktopOptionsResolver
 
     /// <summary><see cref="UnsupportedPlatform()"/> for a host the caller names (.NET-only: tests answer for either OS).</summary>
     internal static string UnsupportedPlatform(string os) =>
-        $"desktop() is not supported on {os}: it drives macOS apps only";
+        $"desktop() is not supported on {os}: it drives macOS and Windows apps only";
 
-    /// <summary>Fails with <c>UNSUPPORTED_CAPABILITY</c> on any OS but macOS, the only one the native driver is built for. Upstream's <c>requireMacOS</c>.</summary>
-    public static void RequireMacOS() => RequireMacOS(OperatingSystem.IsMacOS());
+    /// <summary>Fails with <c>UNSUPPORTED_CAPABILITY</c> on any OS but macOS and Windows, the ones the native driver is built for. Upstream's <c>requireSupportedOS</c>.</summary>
+    public static void RequireSupportedOS() => RequireSupportedOS(ProcessPlatform());
 
-    /// <summary><see cref="RequireMacOS()"/> for a host the caller has already asked (.NET-only: tests answer for either OS).</summary>
-    internal static void RequireMacOS(bool isMacOS, string? os = null)
+    /// <summary><see cref="RequireSupportedOS()"/> for a host the caller names (.NET-only: tests answer for either OS).</summary>
+    internal static void RequireSupportedOS(string os)
     {
-        if (!isMacOS)
+        if (HostPlatform(os) is null)
         {
-            throw new ConfigurationException(
-                "UNSUPPORTED_CAPABILITY",
-                os is null ? UnsupportedPlatform() : UnsupportedPlatform(os)
-            );
+            throw new ConfigurationException("UNSUPPORTED_CAPABILITY", UnsupportedPlatform(os));
         }
     }
 }

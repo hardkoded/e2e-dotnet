@@ -29,6 +29,23 @@ The options of [PressAsync(PressRequest)](/api/E2E.Desktop/IDesktopDriver/#E2E_D
 
 ## Properties
 
+<a id="E2E_Desktop_PressRequest_ClipboardHolder_"></a>
+<a id="E2E_Desktop_PressRequest_ClipboardHolder"></a>
+
+### ClipboardHolder
+
+
+```csharp
+public uint? ClipboardHolder { get; init; }
+```
+
+
+Names the session pressing, an id from [InputId()](/api/E2E.Desktop/IDesktopDriver/#E2E_Desktop_IDesktopDriver_InputId): before a Copy or Cut the general pasteboard is saved, and
+[ReleaseClipboardAsync(uint)](/api/E2E.Desktop/IDesktopDriver/#E2E_Desktop_IDesktopDriver_ReleaseClipboardAsync_System_UInt32_) with the same id ends the session's hold, which puts it back when no other session
+holds it and nothing but a session's key wrote it since.
+
+**Value:** [uint?](https://learn.microsoft.com/dotnet/api/system.uint32)
+
 <a id="E2E_Desktop_PressRequest_Combo_"></a>
 <a id="E2E_Desktop_PressRequest_Combo"></a>
 
