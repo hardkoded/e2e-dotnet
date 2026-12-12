@@ -82,8 +82,9 @@ public sealed class WebIntake : IIntake
         private static SemanticNode WithoutReferenceTags(SemanticNode node) =>
             node with
             {
-                Attributes = node
-                    .Attributes?.Where(pair => pair.Key != "$id")
+                // A node with none lists an empty record, as it did when the `$id` tag was the one it carried.
+                Attributes = (node.Attributes ?? new Dictionary<string, string>())
+                    .Where(pair => pair.Key != "$id")
                     .ToDictionary(pair => pair.Key, pair => pair.Value),
                 Children = node.Children?.Select(WithoutReferenceTags).ToList(),
             };
