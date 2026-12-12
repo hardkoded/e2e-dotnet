@@ -171,6 +171,32 @@ public sealed class ARunTestFiltersNarrowedTests
     }
 
     [Fact]
+    public void Escapes_a_pipe_in_a_code_span_in_a_filter_rows_file_test_and_reason_cells()
+    {
+        var result = LeftOut("pays @p|q", "billing", "owned by @o|w") with { File = "tests/@f|g.e2e.ts" };
+
+        var body = Render(
+            Page(results: [result], filters: [Record("billing", candidates: 1, excluded: 1)])
+        );
+
+        Assert.Contains("| `tests/@f\\|g.e2e.ts` › pays `@p\\|q` | `billing` | owned by `@o\\|w` |", body);
+    }
+
+    [Fact]
+    public void Keeps_a_pipe_in_a_filter_name_as_written_on_its_line_and_escapes_it_in_the_table()
+    {
+        var body = Render(
+            Page(
+                results: [LeftOut("pays", "a|b", "unaffected")],
+                filters: [Record("a|b", candidates: 1, excluded: 1)]
+            )
+        );
+
+        Assert.Contains("**Filter** `a|b` left out all 1 test\n", body);
+        Assert.Contains("| tests/billing.e2e.ts › pays | `a\\|b` | unaffected |", body);
+    }
+
+    [Fact]
     public void Names_the_change_the_filters_judged_above_their_lines()
     {
         var body = Render(

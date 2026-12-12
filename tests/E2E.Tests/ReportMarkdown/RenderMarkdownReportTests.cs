@@ -512,9 +512,9 @@ public sealed class RenderMarkdownReportTests
         Assert.Contains("a \\| b &lt;img src=x onerror=alert(1)&gt; \\*c\\*", body);
         // The canonical sanitizer drops color sequences and marks a control character, as the terminal does.
         Assert.Contains("line one line two red �\\`tick\\`", body);
-        // A backtick in a label lengthens the code span's delimiter instead of vanishing.
+        // A backtick in a label lengthens the code span's delimiter instead of vanishing. Out of a table, the pipe in it stays as written.
         Assert.Contains(
-            "at step 1 of 2: `` screen.`tap` tap `x` \\| y ``, after 900ms\n\n> line one line two red �\\`tick\\`\n> saw &lt;b&gt;bold&lt;/b&gt; and more",
+            "at step 1 of 2: `` screen.`tap` tap `x` | y ``, after 900ms\n\n> line one line two red �\\`tick\\`\n> saw &lt;b&gt;bold&lt;/b&gt; and more",
             body
         );
         Assert.Contains("| 🔴 | **tests/we\\|rd.e2e.ts** · 1 failed | 1.2s |", body);
@@ -569,6 +569,81 @@ public sealed class RenderMarkdownReportTests
     }
 
     [Fact]
+    public void Escapes_a_pipe_in_a_code_span_only_inside_a_table_where_GFM_drops_the_backslash_elsewhere_it_would_show()
+    {
+        var tapped = Named(
+            "signs in",
+            ResultStatus.Failed,
+            attempts:
+            [
+                Attempt(
+                    AttemptStatus.Failed,
+                    error: new ReportError("LOCATOR_NOT_FOUND", "no element matched"),
+                    steps:
+                    [
+                        Step(
+                            0,
+                            "getByText(/Sign in|Log in/)",
+                            StepKind.Locator,
+                            "locator.tap",
+                            StepStatus.Failed,
+                            error: ReportBuilders.Error("LOCATOR_NOT_FOUND")
+                        ),
+                    ]
+                ),
+            ]
+        );
+
+        var body = Render(
+            Page(ReportRunStatus.Failed, [tapped]),
+            new MarkdownReportOptions
+            {
+                Traces = new Dictionary<string, string> { [tapped.Id] = "results/a|b/trace.md" },
+            }
+        );
+
+        Assert.Contains(
+            "**LOCATOR_NOT_FOUND** at step 1 of 1: `locator.tap getByText(/Sign in|Log in/)`, after 900ms",
+            body
+        );
+        Assert.Contains("Trace: `results/a|b/trace.md`", body);
+        Assert.DoesNotContain("\\|", body, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Escapes_a_pipe_in_a_code_span_in_every_cell_of_the_results_table()
+    {
+        var file = "tests/@a|b.e2e.ts";
+        var skippedRow = Named(
+            "later @s|t",
+            ResultStatus.Skipped,
+            file: file,
+            skip: new ReportSkip("explicit", "blocked on @r|s")
+        );
+        var expected = Named(
+            "known gap",
+            ResultStatus.Passed,
+            file: file,
+            attempts:
+            [
+                Attempt(AttemptStatus.Passed) with
+                {
+                    ExpectedFailure = new ExpectedFailureInfo(
+                        "tracked in @x|y",
+                        new ReportError("CODE_@c|d", "saw @m|n")
+                    ),
+                },
+            ]
+        );
+
+        var body = Render(Page(results: [skippedRow, expected]));
+
+        Assert.Contains("**`tests/@a\\|b.e2e.ts`** · ", body);
+        Assert.Contains("later `@s\\|t` (skipped: blocked on `@r\\|s`)", body);
+        Assert.Contains("known gap (failed as expected: tracked in `@x\\|y`, `CODE_@c\\|d`: saw `@m\\|n`)", body);
+    }
+
+    [Fact]
     public void Keeps_an_entity_from_decoding_into_a_mention_or_an_issue_link_and_leaves_an_ampersand_inside_a_code_span_alone()
     {
         // `&#64;alice` holds `#6`, so it is a linkable token and already goes out as code; the hex and named spellings are plain text.
@@ -616,8 +691,13 @@ public sealed class RenderMarkdownReportTests
 
         var body = Render(Page(ReportRunStatus.Failed, [hostile]));
 
+        // The title is a paragraph above the failure, where a code span keeps its pipe, and a cell of the table, where the pipe is escaped.
         Assert.Contains(
-            "ping `@octocat` `@org/team,` see `#123` `GH-7,` open `https://evil.example/p` `(www.evil.example)` `` <https://e.example/`x`\\|y> ``",
+            "**🔴 ping `@octocat` `@org/team,` see `#123` `GH-7,` open `https://evil.example/p` `(www.evil.example)` `` <https://e.example/`x`|y> ``**",
+            body
+        );
+        Assert.Contains(
+            "| 🔴 | ping `@octocat` `@org/team,` see `#123` `GH-7,` open `https://evil.example/p` `(www.evil.example)` `` <https://e.example/`x`\\|y> `` |",
             body
         );
         Assert.Contains("\n\n> \\# Heading - item\n> 1\\. numbered mail `a@b.example,` `color:#123456,` `x#1`\n", body);

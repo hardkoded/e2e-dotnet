@@ -58,6 +58,9 @@ public static class MarkdownReport
     private const int MaxAssessmentChars = 2_000;
     private const int MaxGoalChars = 400;
     private const int MaxLeftOutRows = 50;
+
+    /// <summary>Text written into a table row, where a code span escapes its pipes (upstream's <c>IN_TABLE</c>).</summary>
+    private static readonly MarkdownPlace InTable = new(Table: true);
     private const string SiteUrl = "https://e2e.com";
     private const string TruncatedNote =
         "_Truncated to fit a pull request comment; the full report is in `report.json`._";
@@ -240,9 +243,9 @@ public static class MarkdownReport
         {
             lines.Add(
                 Row([
-                    FileLabel(result.File, result.TargetId, withTarget) + " › " + TestName(result),
-                    Code(result.Skip?.Filter ?? "", MaxIdChars),
-                    Cell(result.Skip?.Reason ?? ""),
+                    FileLabel(result.File, result.TargetId, withTarget, InTable) + " › " + TestName(result, InTable),
+                    Code(result.Skip?.Filter ?? "", MaxIdChars, InTable),
+                    Cell(result.Skip?.Reason ?? "", MaxCellChars, InTable),
                 ])
             );
         }
@@ -514,12 +517,16 @@ public static class MarkdownReport
     }
 
     /// <summary><c>file (target)</c>, the target named only when the run has several.</summary>
-    private static string FileLabel(string file, string target, bool manyTargets) =>
-        Cell(file, MaxPathChars) + (manyTargets ? " (" + Cell(target, MaxIdChars) + ")" : "");
+    private static string FileLabel(
+        string file,
+        string target,
+        bool manyTargets,
+        MarkdownPlace place = default
+    ) => Cell(file, MaxPathChars, place) + (manyTargets ? " (" + Cell(target, MaxIdChars, place) + ")" : "");
 
     /// <summary><c>suite › title</c>.</summary>
-    private static string TestName(ReportResult result) =>
-        string.Join(" › ", result.TitlePath.Select(part => Cell(part, MaxTitleChars)))
+    private static string TestName(ReportResult result, MarkdownPlace place = default) =>
+        string.Join(" › ", result.TitlePath.Select(part => Cell(part, MaxTitleChars, place)))
         + ReportFormat.RepeatSuffix(result.Repeat);
 
     /// <summary>The tests that were flaky, folded: the headline counts them and the run is green, so their blocks are there for the reader who asks, not in the way.</summary>
@@ -666,7 +673,7 @@ public static class MarkdownReport
         return string.Join(" · ", parts);
     }
 
-    /// <summary>One table row; every cell has already escaped the separator.</summary>
+    /// <summary>One table row; every cell has already escaped the separator, its text written <see cref="InTable"/>.</summary>
     private static string Row(IEnumerable<string> cells) => "| " + string.Join(" | ", cells) + " |";
 
     /// <summary><c>⚠️ | title (1 failed attempt first) | 1 step · 4 calls | 3.4s</c>: one test's row, how it ended noted when it did not simply pass or failed as <c>test.fail</c> expected. The file's row above names the target.</summary>
@@ -676,12 +683,12 @@ public static class MarkdownReport
         var skipped = result.Status == ResultStatus.Skipped;
         var expected = result.Attempts.LastOrDefault()?.ExpectedFailure;
         var note =
-            skipped ? "skipped: " + Cell(result.Skip?.Reason ?? "skipped")
+            skipped ? "skipped: " + Cell(result.Skip?.Reason ?? "skipped", MaxCellChars, InTable)
             : expected?.Error is { } covered
-                ? $"failed as expected: {Cell(expected.Reason)}, {Cell(covered.Code)}: {Cell(covered.Message)}"
+                ? $"failed as expected: {Cell(expected.Reason, MaxCellChars, InTable)}, {Cell(covered.Code, MaxCellChars, InTable)}: {Cell(covered.Message, MaxCellChars, InTable)}"
             : result.Status == ResultStatus.Flaky ? Plural(final.FailedAttempts, "failed attempt") + " first"
             : "";
-        var name = TestName(result) + (note.Length == 0 ? "" : " (" + note + ")");
+        var name = TestName(result, InTable) + (note.Length == 0 ? "" : " (" + note + ")");
         return Row([
             Icon(ReportFormat.StatusBucket(result.Status)),
             name,
@@ -699,7 +706,7 @@ public static class MarkdownReport
         return Row([
             Icon(WorstBucket(results)),
             "**"
-                + FileLabel(group.File, group.Target, manyTargets)
+                + FileLabel(group.File, group.Target, manyTargets, InTable)
                 + "** · "
                 + CountText(ReportFormat.Tally(results.Select(result => result.Status))),
             .. agent,

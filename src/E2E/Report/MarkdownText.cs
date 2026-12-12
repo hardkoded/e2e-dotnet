@@ -60,21 +60,27 @@ internal static partial class MarkdownText
     private static partial Regex DestinationBreak();
 
     /// <summary>
+    /// Where the text goes (upstream's <c>MarkdownPlace</c>). <see cref="Table"/> is a table cell, where a code span's <c>|</c> has to be
+    /// escaped (GFM splits the row before it reads code spans, then drops the backslash). Anywhere else that backslash shows, so it is left out.
+    /// </summary>
+    public readonly record struct MarkdownPlace(bool Table = false);
+
+    /// <summary>
     /// Text safe inside a table cell, a list item, or at the start of a line: one line, clipped by code point so an emoji at the
     /// cut survives whole, markdown that could open a construct escaped, ampersands and angle brackets as entities so no HTML or entity
-    /// gets through, and the cell separator escaped. A token GitHub would link on its own (a mention, an issue number, a URL) is shown as code, so screen
+    /// gets through, and the cell separator escaped (inside a code span, only <c>place.Table</c>). A token GitHub would link on its own (a mention, an issue number, a URL) is shown as code, so screen
     /// text from the app under test cannot notify anyone or plant a link in a pull request comment. An underscore inside a word stays:
     /// GitHub never reads it as emphasis there, and error codes are full of them. One at the edge of a word is escaped, so
     /// <c>__proto__</c> or <c>_id_</c> is not bold or italic.
     /// </summary>
-    public static string Cell(string text, int max = MaxCellChars)
+    public static string Cell(string text, int max = MaxCellChars, MarkdownPlace place = default)
     {
         var line = string.Join(
             ' ',
             ReportFormat
                 .Ellipsize(Collapse(text), max)
                 .Split(' ')
-                .Select(token => LinkableToken().IsMatch(token) ? CodeSpan(token) : EscapeInline(token))
+                .Select(token => LinkableToken().IsMatch(token) ? CodeSpan(token, place) : EscapeInline(token))
         );
         return BlockOpener()
             .Replace(
@@ -85,9 +91,9 @@ internal static partial class MarkdownText
             );
     }
 
-    /// <summary>A path or label inside backticks: only the cell separator is escaped; a backtick inside lengthens the delimiter.</summary>
-    public static string Code(string text, int max = MaxCellChars) =>
-        CodeSpan(ReportFormat.Ellipsize(Collapse(text), max));
+    /// <summary>A path or label inside backticks: only the cell separator is escaped, in a table; a backtick inside lengthens the delimiter.</summary>
+    public static string Code(string text, int max = MaxCellChars, MarkdownPlace place = default) =>
+        CodeSpan(ReportFormat.Ellipsize(Collapse(text), max), place);
 
     /// <summary>A markdown link. A character in the URL that closes the destination or breaks it is percent-encoded.</summary>
     public static string Link(string text, string url) =>
@@ -153,12 +159,13 @@ internal static partial class MarkdownText
     }
 
     // A code span around text that may hold backticks: the delimiter is one backtick longer than the longest run inside and, when
-    // longer than one, padded with a space GFM strips, so no character of the text is lost. The cell separator is escaped.
-    private static string CodeSpan(string text)
+    // longer than one, padded with a space GFM strips, so no character of the text is lost. In a table the cell separator is escaped,
+    // which GFM honours inside a span there; outside one a backslash in a code span is literal, so the text goes as is.
+    private static string CodeSpan(string text, MarkdownPlace place)
     {
         var longest = BacktickRun().Matches(text).Select(run => run.Length).DefaultIfEmpty(0).Max();
         var fence = new string('`', longest + 1);
-        var inner = text.Replace("|", "\\|", StringComparison.Ordinal);
+        var inner = place.Table ? text.Replace("|", "\\|", StringComparison.Ordinal) : text;
         return longest == 0 ? fence + inner + fence : fence + " " + inner + " " + fence;
     }
 }
