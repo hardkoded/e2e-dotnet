@@ -226,9 +226,6 @@ public sealed record EngineOpenOptions
     /// <summary>The handle keeps a trace: the engine may emit <c>snapshot</c> events.</summary>
     public bool Traced { get; init; }
 
-    /// <summary>Records one completed phase in milliseconds, with <c>E2E_DEBUG</c>. Use a fixed name such as <c>mobile.snapshot</c>; keep arguments and app content out of phase names.</summary>
-    public Action<string, double>? OnTiming { get; init; }
-
     /// <summary>Aborts with the attempt, and when <see cref="EngineWorker.Open"/> exceeds the launch timeout. Upstream's <c>signal</c>.</summary>
     public CancellationToken Signal { get; init; }
 }
