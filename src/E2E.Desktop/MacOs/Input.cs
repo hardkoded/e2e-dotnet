@@ -198,6 +198,12 @@ internal static unsafe class Input
 
             return (AsciiLower(character), modifiers);
         }
+
+        /// <summary>
+        /// Whether the combo is Copy or Cut, Command-C or Command-X with no other modifier, which an app answers by writing the general
+        /// pasteboard. Upstream's <c>writes_clipboard</c>.
+        /// </summary>
+        public bool WritesClipboard => MenuEquivalent() is ({ Value: 'c' or 'x' }, 0);
     }
 
     private static ushort? NamedKey(string name) =>

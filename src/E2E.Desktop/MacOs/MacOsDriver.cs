@@ -254,18 +254,35 @@ public sealed class MacOsDriver : IDesktopDriver
         var deadline = Deadline(request.TimeoutMs);
         return Blocking(() =>
         {
-            Actions.Press(
-                request.Pid,
-                WindowId(request.WindowId),
-                request.Combo,
-                request.Physical,
-                request.FocusedRef,
-                request.InputId,
-                deadline
-            );
+            var window = WindowId(request.WindowId);
+            void Send(Action beforeSend) =>
+                Actions.Press(
+                    request.Pid,
+                    window,
+                    request.Combo,
+                    request.Physical,
+                    request.FocusedRef,
+                    request.InputId,
+                    deadline,
+                    beforeSend
+                );
+
+            if (request.ClipboardHolder is { } holder && Input.ParseCombo(request.Combo).WritesClipboard)
+            {
+                Clipboard.AroundPress(holder, deadline, Send);
+            }
+            else
+            {
+                Send(static () => { });
+            }
+
             return Nothing.Value;
         });
     }
+
+    /// <inheritdoc />
+    public Task<Envelope<ReleasedClipboard>> ReleaseClipboardAsync(uint holder) =>
+        Blocking(() => new ReleasedClipboard(Clipboard.Release(holder) == Released.Restored));
 
     /// <inheritdoc />
     /// <remarks>Brings a window and its app forward. <paramref name="inputId"/> names it, so <see cref="CancelInput"/> stops it before it changes the focus.</remarks>

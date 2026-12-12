@@ -31,6 +31,21 @@ public sealed class InputTests
     }
 
     [Fact]
+    public void Tells_Copy_and_Cut_from_other_shortcuts()
+    {
+        // Built by hand, as above: parsing a Command combo reads this Mac's keyboard layout.
+        static Input.Combo Combo(char @base, ulong flags) =>
+            new(new Input.Key(0, new Rune(@base), new Rune(@base)), flags);
+
+        Assert.True(Combo('c', FlagCommand).WritesClipboard);
+        Assert.True(Combo('x', FlagCommand).WritesClipboard);
+        Assert.False(Combo('v', FlagCommand).WritesClipboard);
+        // Copy Style and a Control-C are other commands.
+        Assert.False(Combo('c', FlagCommand | FlagAlternate).WritesClipboard);
+        Assert.False(Combo('c', FlagControl).WritesClipboard);
+    }
+
+    [Fact]
     public void Gives_a_typed_character_the_key_that_types_it_on_the_layout()
     {
         // A US layout's a and b keys, and their Shift layer; no key types an emoji.
