@@ -105,4 +105,7 @@ internal sealed class FakeDesktopDriver : IDesktopDriver
         throw new NotSupportedException();
 
     public bool? InDock(int pid) => throw new NotSupportedException();
+
+    public Task<Envelope<Reopened>> ReopenAsync(int pid, long? started, uint? inputId, int timeoutMs) =>
+        throw new NotSupportedException();
 }
