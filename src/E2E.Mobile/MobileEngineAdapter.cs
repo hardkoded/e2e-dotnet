@@ -101,6 +101,9 @@ public sealed record MobileStartInfo
     /// <summary>Takes the facts about what the attempt runs on. Upstream's <c>EngineAttemptContext.environment</c>.</summary>
     public Action<IReadOnlyDictionary<string, string>>? Environment { get; init; }
 
+    /// <summary>Takes one completed phase in milliseconds, named <c>mobile.*</c>, with <c>E2E_DEBUG</c>. Upstream's <c>EngineOpenOptions.onTiming</c>.</summary>
+    public Action<string, double>? OnTiming { get; init; }
+
     /// <summary>The budget of one input. Upstream reads it per call, from <c>operation.timeoutMs</c>; see <see cref="MobileSurface.ActionTimeout"/>.</summary>
     public TimeSpan ActionTimeout { get; init; } = E2EDefaults.ActionTimeout;
 }
@@ -409,6 +412,7 @@ public sealed partial class MobileEngineAdapter
                     ArtifactsDir = options.ArtifactsDir,
                     Screen = options.Screen,
                     Environment = options.Environment,
+                    OnTiming = options.OnTiming,
                     ActionTimeout = options.ActionTimeout,
                 },
                 cancellationToken

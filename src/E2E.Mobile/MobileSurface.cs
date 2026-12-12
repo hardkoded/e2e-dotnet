@@ -44,6 +44,7 @@ internal sealed partial class MobileSurface
     private readonly string _projectRoot;
     private readonly string? _artifactsDir;
     private readonly Action<Observation>? _screenSink;
+    private readonly Action<string, double>? _timing;
     private readonly InflightCommands _inflight;
 
     /// <summary>The device this attempt runs on: the client, the booted session and device, and the recording marked on it. The runtime keeps it across the attempts of its slot (upstream's surface fields).</summary>
@@ -74,6 +75,7 @@ internal sealed partial class MobileSurface
         _projectRoot = info.ProjectRoot;
         _artifactsDir = info.ArtifactsDir;
         _screenSink = info.Screen;
+        _timing = info.OnTiming;
         ActionTimeout = info.ActionTimeout;
         _binding = binding;
         _where = where;
@@ -349,7 +351,49 @@ internal sealed partial class MobileSurface
 
     /// <summary>The budget of one operation on <paramref name="timeout"/>, such as the <c>timeout</c> a locate gets. Upstream's <c>inputBudget(label, timeoutMs)</c>.</summary>
     internal InputBudget InputBudget(string label, TimeSpan timeout, CancellationToken signal) =>
-        new(label, timeout, pending => Track(pending), _runtime.Clock, signal);
+        new(label, timeout, pending => Track(pending), _runtime.Clock, signal, _timing);
+
+    /// <summary>
+    /// Runs <paramref name="work"/> and reports how long it took under <c>mobile.{phase}</c>, whether it succeeds, fails or is cancelled. A
+    /// listener that throws never fails the work it observes. Upstream's <c>timed</c>.
+    /// </summary>
+    internal async Task<T> TimedAsync<T>(string phase, Func<Task<T>> work)
+    {
+        ArgumentNullException.ThrowIfNull(work);
+        if (_timing is null)
+        {
+            return await work().ConfigureAwait(false);
+        }
+
+        var started = _runtime.Clock.GetUtcNow();
+        try
+        {
+            return await work().ConfigureAwait(false);
+        }
+        finally
+        {
+            try
+            {
+                _timing("mobile." + phase, (_runtime.Clock.GetUtcNow() - started).TotalMilliseconds);
+            }
+            catch (Exception)
+            {
+                // A diagnostic callback cannot fail the action it observes.
+            }
+        }
+    }
+
+    /// <summary><see cref="TimedAsync{T}(string, Func{Task{T}})"/> over work that returns nothing.</summary>
+    internal async Task TimedAsync(string phase, Func<Task> work)
+    {
+        ArgumentNullException.ThrowIfNull(work);
+        await TimedAsync<object?>(phase, async () =>
+            {
+                await work().ConfigureAwait(false);
+                return null;
+            })
+            .ConfigureAwait(false);
+    }
 
     /// <summary>Registers one device command as in flight until it settles. Upstream's <c>track</c>.</summary>
     internal Task<T> Track<T>(Task<T> pending)
@@ -373,8 +417,12 @@ internal sealed partial class MobileSurface
         InputBudget? input,
         Func<Task<T>> dispatch,
         CancellationToken cancellationToken,
-        TimeSpan? hold = null
-    ) => input is null ? dispatch() : input.SendAsync(_ => dispatch(), cancellationToken, hold);
+        TimeSpan? hold = null,
+        bool swipe = false
+    ) =>
+        input is null ? dispatch()
+        : swipe ? input.SwipeAsync(_ => dispatch(), cancellationToken, hold)
+        : input.SendAsync(_ => dispatch(), cancellationToken, hold);
 
     public Task<JsonNode?> CommandAsync(
         string label,
@@ -964,11 +1012,13 @@ internal sealed partial class MobileSurface
     )
     {
         Task<JsonNode?> Command() =>
-            CommandAsync(
-                "snapshot",
-                DeviceMethods.CaptureSnapshot,
-                DeviceArgs.Of(("interactiveOnly", JsonValue.Create(interactiveOnly))),
-                cancellationToken
+            TimedAsync("snapshot", () =>
+                CommandAsync(
+                    "snapshot",
+                    DeviceMethods.CaptureSnapshot,
+                    DeviceArgs.Of(("interactiveOnly", JsonValue.Create(interactiveOnly))),
+                    cancellationToken
+                )
             );
 
         async Task<RawSnapshot> Take() =>

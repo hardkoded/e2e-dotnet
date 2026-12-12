@@ -13,10 +13,11 @@ internal static class Screens
     public static async Task<DeviceSession> OpenAttempt(
         Harness h,
         string? artifactsDir = null,
-        TimeSpan? actionTimeout = null
+        TimeSpan? actionTimeout = null,
+        Action<string, double>? onTiming = null
     )
     {
-        var session = await h.Boot(artifactsDir: artifactsDir, actionTimeout: actionTimeout);
+        var session = await h.Boot(artifactsDir: artifactsDir, actionTimeout: actionTimeout, onTiming: onTiming);
         if (h.App.BundleId is not null || h.App.AppPath is not null)
         {
             await session.RestartAsync(CancellationToken.None);

@@ -329,6 +329,21 @@ Upstream's `EngineAttemptContext.navigation`. A navigation the engine started it
 
 **Value:** [Action&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.action-1)
 
+<a id="E2E_Engine_EngineStartOptions_OnTiming_"></a>
+<a id="E2E_Engine_EngineStartOptions_OnTiming"></a>
+
+### OnTiming
+
+
+```csharp
+public Action<string, double>? OnTiming { get; init; }
+```
+
+
+Takes one completed phase in milliseconds, named with a fixed `mobile.*`-style label, when the run is debugging (`E2E_DEBUG`, the port's `--debug`). Null otherwise. Upstream's `EngineOpenOptions.onTiming`. Keep arguments and app content out of phase names.
+
+**Value:** [Action&lt;string, double&gt;](https://learn.microsoft.com/dotnet/api/system.action-2)
+
 <a id="E2E_Engine_EngineStartOptions_Permissions_"></a>
 <a id="E2E_Engine_EngineStartOptions_Permissions"></a>
 

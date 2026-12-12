@@ -453,7 +453,8 @@ internal sealed class DeviceActions : IDeviceActions
                         ),
                         cancellationToken
                     ),
-                cancellationToken
+                cancellationToken,
+                swipe: true
             )
             .ConfigureAwait(false);
     }
@@ -489,7 +490,8 @@ internal sealed class DeviceActions : IDeviceActions
                                 ),
                                 token
                             ),
-                        token
+                        token,
+                        swipe: true
                     ),
                 cancellationToken
             )
@@ -782,7 +784,7 @@ internal sealed class DeviceActions : IDeviceActions
                     held
                 );
             case PointerAction.SwipeTo { Duration: { } duration } swipe:
-                return input.SendAsync(
+                return input.SwipeAsync(
                     token =>
                         client.CallAsync(
                             DeviceMethods.InteractionsPan,
@@ -799,7 +801,7 @@ internal sealed class DeviceActions : IDeviceActions
                     duration
                 );
             case PointerAction.SwipeTo swipe:
-                return input.SendAsync(
+                return input.SwipeAsync(
                     token =>
                         client.CallAsync(
                             DeviceMethods.InteractionsSwipe,

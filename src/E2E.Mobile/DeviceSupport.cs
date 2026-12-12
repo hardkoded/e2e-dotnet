@@ -155,7 +155,8 @@ internal sealed class InputBudget(
     TimeSpan timeout,
     Action<Task> track,
     TimeProvider? time = null,
-    CancellationToken signal = default
+    CancellationToken signal = default,
+    Action<string, double>? timing = null
 )
 {
     /// <summary>The least time an input gets to answer once sent, however little budget was left: a tap that lands is then not reported as cut off.</summary>
@@ -185,10 +186,24 @@ internal sealed class InputBudget(
     /// unsent. An input that does not answer in time may have landed, so it is <c>ACTION_MAY_HAVE_COMMITTED</c> and the
     /// runner never repeats it.
     /// </summary>
-    public async Task<T> SendAsync<T>(
+    public Task<T> SendAsync<T>(
         Func<CancellationToken, Task<T>> dispatch,
         CancellationToken cancellationToken,
         TimeSpan? hold = null
+    ) => SendCoreAsync(dispatch, cancellationToken, hold, "input");
+
+    /// <summary>One swipe command, including a timed pan or a batch of drags toward an edge. Upstream's <c>swipe</c>.</summary>
+    public Task<T> SwipeAsync<T>(
+        Func<CancellationToken, Task<T>> dispatch,
+        CancellationToken cancellationToken,
+        TimeSpan? hold = null
+    ) => SendCoreAsync(dispatch, cancellationToken, hold, "swipe");
+
+    private async Task<T> SendCoreAsync<T>(
+        Func<CancellationToken, Task<T>> dispatch,
+        CancellationToken cancellationToken,
+        TimeSpan? hold,
+        string kind
     )
     {
         ArgumentNullException.ThrowIfNull(dispatch);
@@ -212,6 +227,7 @@ internal sealed class InputBudget(
         using var request = CancellationTokenSource.CreateLinkedTokenSource(signal, cancellationToken, deadline.Token);
         var pending = dispatch(request.Token);
         track(pending);
+        Observe(kind, pending);
 
         // An input counts as sent only once its command was dispatched, so one that throws first is not.
         _sent = true;
@@ -241,6 +257,37 @@ internal sealed class InputBudget(
 
             throw;
         }
+    }
+
+    /// <summary>
+    /// Reports how long <paramref name="pending"/> took under <c>mobile.{phase}</c>. It observes the command without awaiting it, so timing
+    /// cannot change an input's deadline or hide a device failure, and a listener that throws never fails the action it observes.
+    /// Upstream's <c>timed</c> in <c>surface.ts</c>.
+    /// </summary>
+    private void Observe(string phase, Task pending)
+    {
+        if (timing is null)
+        {
+            return;
+        }
+
+        var started = _time.GetTimestamp();
+        _ = pending.ContinueWith(
+            _ =>
+            {
+                try
+                {
+                    timing("mobile." + phase, _time.GetElapsedTime(started).TotalMilliseconds);
+                }
+                catch (Exception)
+                {
+                    // A diagnostic callback cannot fail the action it observes.
+                }
+            },
+            CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default
+        );
     }
 
     /// <summary>The budget left, zero or less once it is spent. Upstream's <c>remainingMs</c>.</summary>

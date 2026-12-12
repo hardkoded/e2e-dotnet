@@ -59,6 +59,21 @@ Resolved HTTP Basic credentials for the app's origin, when the target's app decl
 
 **Value:** [EngineBasicAuth](/api/E2E.Engine/EngineBasicAuth/)
 
+<a id="E2E_Engine_EngineOpenOptions_OnTiming_"></a>
+<a id="E2E_Engine_EngineOpenOptions_OnTiming"></a>
+
+### OnTiming
+
+
+```csharp
+public Action<string, double>? OnTiming { get; init; }
+```
+
+
+Records one completed phase in milliseconds, with `E2E_DEBUG`. Use a fixed name such as `mobile.snapshot`; keep arguments and app content out of phase names.
+
+**Value:** [Action&lt;string, double&gt;](https://learn.microsoft.com/dotnet/api/system.action-2)
+
 <a id="E2E_Engine_EngineOpenOptions_Signal_"></a>
 <a id="E2E_Engine_EngineOpenOptions_Signal"></a>
 

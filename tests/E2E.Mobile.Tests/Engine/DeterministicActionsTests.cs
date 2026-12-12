@@ -592,6 +592,53 @@ public sealed class DeterministicActionsTests
     private static int Scrolls(Harness h) => h.Fake.Calls.Count(call => call.Method == "interactions.scroll");
 
     [Fact]
+    public async Task Reports_mobile_debug_phases_without_device_arguments_counting_only_actual_waits_and_dispatches()
+    {
+        var h = WithTransition(120);
+        var timings = new List<(string Phase, double Ms)>();
+        var session = await OpenAttempt(h, onTiming: (phase, ms) => timings.Add((phase, ms)));
+        var root = await RootOf(session);
+        await session.PerformAsync(root, Swipe(), OperationContext.Test, CancellationToken.None);
+        h.Clock.Advance(TimeSpan.FromSeconds(2));
+        var field = await Observed(session, "Search");
+        await session.PerformAsync(
+            field,
+            new LocatorAction.Fill("private-value", Sensitive: true),
+            OperationContext.Test,
+            CancellationToken.None
+        );
+
+        Assert.Equal([("mobile.wait.transition", 120d)], timings.Where(t => t.Phase == "mobile.wait.transition"));
+        Assert.Equal(Snapshots(h), timings.Count(t => t.Phase == "mobile.snapshot"));
+        Assert.Equal(
+            ["mobile.launch", "mobile.wait.transition", "mobile.swipe", "mobile.relocate", "mobile.input"],
+            timings.Where(t => t.Phase != "mobile.snapshot").Select(t => t.Phase)
+        );
+    }
+
+    [Fact]
+    public async Task Keeps_device_errors_intact_when_the_timing_listener_throws()
+    {
+        var h = Harness.Create();
+        var calls = 0;
+        var session = await OpenAttempt(h, onTiming: (_, _) =>
+        {
+            calls++;
+            throw new InvalidOperationException("diagnostic failure");
+        });
+        var root = await RootOf(session);
+        h.Fake.Respond(DeviceMethods.InteractionsScroll, _ => throw new InvalidOperationException("scroll failed"));
+
+        var failure = await Record.ExceptionAsync(() =>
+            session.PerformAsync(root, Swipe(), OperationContext.Test, CancellationToken.None)
+        );
+
+        Assert.NotNull(failure);
+        Assert.Contains("scroll failed", failure.ToString());
+        Assert.True(calls > 0);
+    }
+
+    [Fact]
     public async Task Keeps_agent_origin_screen_swipes_immediate_with_driver_settling()
     {
         var h = WithTransition(120);

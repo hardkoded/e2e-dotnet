@@ -49,6 +49,13 @@ public sealed class EngineAttemptContext
     /// .NET-only shape: a function the engine awaits, so the copy is made before the step that waited for the download returns.
     /// </summary>
     public Func<EngineDownload, Task>? Download { get; init; }
+
+    /// <summary>
+    /// Takes one completed phase in milliseconds, named with a fixed <c>mobile.*</c>-style label, when the run is debugging
+    /// (<c>E2E_DEBUG</c>, the port's <c>--debug</c>). Null otherwise. Upstream's <c>EngineOpenOptions.onTiming</c>. Keep arguments and
+    /// app content out of phase names.
+    /// </summary>
+    public Action<string, double>? OnTiming { get; init; }
 }
 
 /// <summary>

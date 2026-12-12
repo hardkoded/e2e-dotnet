@@ -566,7 +566,8 @@ internal sealed partial class MobileSurface
 
             try
             {
-                await _runtime.Delay(GestureSteadyPoll, cancellationToken).ConfigureAwait(false);
+                await TimedAsync("wait.stability", () => _runtime.Delay(GestureSteadyPoll, cancellationToken))
+                    .ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
@@ -644,8 +645,9 @@ internal sealed partial class MobileSurface
         {
             try
             {
-                await _runtime
-                    .Delay(available < remaining ? available : remaining, cancellationToken)
+                await TimedAsync("wait.transition", () =>
+                        _runtime.Delay(available < remaining ? available : remaining, cancellationToken)
+                    )
                     .ConfigureAwait(false);
             }
             catch (OperationCanceledException)
@@ -674,11 +676,19 @@ internal sealed partial class MobileSurface
     /// The same control in a fresh snapshot. A snapshot that no longer lists it is a retryable <c>NODE_STALE</c>, so the locator resolves again.
     /// An input mutation (<paramref name="forInput"/>) also refuses an incomplete capture and changed security facts, so the field is observed and authorized again.
     /// </summary>
-    internal async Task<NodeBinding> RelocatedAsync(
+    internal Task<NodeBinding> RelocatedAsync(
         NodeBinding entry,
         InputBudget input,
         CancellationToken cancellationToken,
         bool forInput = false
+    ) => TimedAsync("relocate", () => RefreshBindingAsync(entry, input, cancellationToken, forInput));
+
+    /// <summary>Resolves the binding against a fresh device snapshot, including the checks before mutation. Upstream's <c>refreshBinding</c>.</summary>
+    private async Task<NodeBinding> RefreshBindingAsync(
+        NodeBinding entry,
+        InputBudget input,
+        CancellationToken cancellationToken,
+        bool forInput
     )
     {
         var raw = await SnapshotOrEmptyAsync(false, input, cancellationToken).ConfigureAwait(false);
@@ -783,7 +793,8 @@ internal sealed partial class MobileSurface
                                         ),
                                         cancellationToken
                                     ),
-                                cancellationToken
+                                cancellationToken,
+                                swipe: true
                             )
                             .ConfigureAwait(false);
                     },
@@ -1050,7 +1061,8 @@ internal sealed partial class MobileSurface
                                     DeviceArgs.Of(("from", PointNode(from)), ("to", PointNode(to))),
                                     token
                                 ),
-                            token
+                            token,
+                            swipe: true
                         ),
                     cancellationToken
                 )

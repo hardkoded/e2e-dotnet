@@ -483,6 +483,7 @@ public static class EngineHandleAdapter
                     AppLog = context.AppLog,
                     Navigation = context.Navigation,
                     Environment = context.Environment,
+                    OnTiming = context.OnTiming,
                     // The raw observation the caller's trace takes: a snapshot would drop what the trace reads.
                     Screen = Screen,
                     Download = context.Download,

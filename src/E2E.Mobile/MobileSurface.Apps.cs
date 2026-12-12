@@ -133,7 +133,8 @@ internal sealed partial class MobileSurface
             }
         }
 
-        await LaunchAsync(app, relaunch, launchArguments, cancellationToken).ConfigureAwait(false);
+        await TimedAsync("launch", () => LaunchAsync(app, relaunch, launchArguments, cancellationToken))
+            .ConfigureAwait(false);
     }
 
     /// <summary>One <c>open</c> of an app, remembered as the session's app and as the screen's replacement.</summary>

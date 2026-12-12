@@ -114,6 +114,12 @@ cache, and cost (`-` when the provider does not report them; only an
 OpenAI-compatible endpoint that sends `cost` in its usage, such as OpenRouter,
 does).
 
+On mobile, compare `mobile.wait.transition` and `mobile.wait.stability` with
+`mobile.launch`, `mobile.snapshot`, `mobile.swipe` and other inputs
+(`mobile.input`). The swipe count measures dispatched swipe commands.
+`mobile.relocate` includes the snapshot used to find a control again, so
+adding these rows would count some time twice.
+
 ```console
 [e2e debug] agent steps (execution order, model openai/gpt-5)
   step                                        total  model  observe  action  calls  tokens in/out  cached  cost
