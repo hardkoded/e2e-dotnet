@@ -484,9 +484,8 @@ params. A setup's run-unique value in a goal's `Params` goes in as
   time. A tab the app opens (`target="_blank"`) opens in the background, and
   is a screen of the test's context (`WaitForScreenAsync`, `ScreensAsync`,
   `NewScreenAsync`): `Screen` and `App` stay on the first tab.
-  `WaitForPopupAsync(() => trigger)` makes it the active tab the `Browser`
-  and the agent act on and returns it, and `Tabs()` and `NewTabAsync()` list
-  and open others.
+  `ActivateAsync()` on the screen makes it the active tab the context's
+  calls and the agent act on.
 - **`Name` and `Version`:** `BrowserName.Chromium`, `Firefox`, or `Webkit`
   (always `Chromium` over CDP). Skip on a browser in the body with
   `Assert.Ignore(reason)`.

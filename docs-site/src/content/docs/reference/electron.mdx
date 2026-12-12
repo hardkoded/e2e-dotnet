@@ -5,10 +5,10 @@ description: "Reference for ElectronEngine, the experimental engine for Electron
 
 import { Aside } from '@astrojs/starlight/components';
 
-`ElectronEngine` is the engine for Electron apps. It starts the app, reads each window's page the way the web engine reads one, and drives it with trusted input. It contributes the `Electron` fixture. `Agent`, `App`, `Screen`, and `Expect` work as they do everywhere; this page covers what is specific to an Electron target. This page ports upstream's `docs/reference/electron.mdx`. For setup and a first test, see [Electron](/get-started/electron/).
+`ElectronEngine` is the engine for Electron apps. It starts the app, reads each window's page the way the web engine reads one, and drives it with trusted input. Its members are flat on `ElectronContext`. `Agent`, `App`, `Screen`, and `Expect` work as they do everywhere; this page covers what is specific to an Electron target. This page ports upstream's `docs/reference/electron.mdx`. For setup and a first test, see [Electron](/get-started/electron/).
 
 <Aside type="caution">
-**Electron support is experimental.** The `ElectronOptions`, the `Electron` fixture, and how the engine behaves can change in any release, including a patch, until it's stable. Pin the `E2E.Electron` package to an exact version in your project file, with no floating version, and read the [release notes](https://github.com/hardkoded/e2e-dotnet/releases) before you upgrade.
+**Electron support is experimental.** The `ElectronOptions`, the `ElectronContext`, and how the engine behaves can change in any release, including a patch, until it's stable. Pin the `E2E.Electron` package to an exact version in your project file, with no floating version, and read the [release notes](https://github.com/hardkoded/e2e-dotnet/releases) before you upgrade.
 </Aside>
 
 ```csharp
@@ -184,9 +184,9 @@ Neither layer can set `ELECTRON_RUN_AS_NODE` or `NODE_OPTIONS`.
 | Artifacts | Screenshots of the window, or with `FullPage` of the whole page, with password fields painted black, and video as `video/video.webm`. A recording a test starts later in the same attempt is `video/video-part<n>.webm`. |
 | State | Not declared. A saved-session test is refused when tests are collected. |
 
-### The `Electron` fixture
+### The Electron context
 
-An Electron target's `Context` is an `ElectronContext` (`E2E.Electron`, upstream's `ElectronContext`): the `Electron` fixture's members are flat on it (`context.LaunchAsync`, `context.EvaluateAsync`, `context.Keyboard`, `context.Mouse`, `context.WaitForDownloadAsync`, `context.OnDialogAsync`, `context.WaitForUrlAsync`, `context.Expect`, `context.UserDataDir`), each a `context.<method>` step. The window calls and `Locator` stay on the deprecated `Electron` alias only: `ScreensAsync` and `WaitForScreenAsync` replace the windows, and `screen.Members<ElectronScreenMembers>().Locator` queries one window. `context.Metadata` is `ElectronMetadata`: `Version` (the Electron version) and `Chromium`, which the app's last launch reported, else the installed binary's version (`Chromium` is `null` before the first launch). `Electron` is the deprecated alias of the same members.
+An Electron target's `Context` is an `ElectronContext` (`E2E.Electron`, upstream's `ElectronContext`): the app's members are flat on it (`context.LaunchAsync`, `context.EvaluateAsync`, `context.Keyboard`, `context.Mouse`, `context.WaitForDownloadAsync`, `context.OnDialogAsync`, `context.WaitForUrlAsync`, `context.Expect`, `context.UserDataDir`), each a `context.<method>` step. The window calls and `Locator` stay on the deprecated `Electron` alias only: `ScreensAsync` and `WaitForScreenAsync` replace the windows, and `screen.Members<ElectronScreenMembers>().Locator` queries one window. `context.Metadata` is `ElectronMetadata`: `Version` (the Electron version) and `Chromium`, which the app's last launch reported, else the installed binary's version (`Chromium` is `null` before the first launch). `Electron` is the deprecated alias of the same members.
 
 
 `Electron` is what a test asks of the app itself, not of a control in a window.
@@ -213,10 +213,10 @@ public async Task Opens_on_saved_settings()
 | [`WaitForUrlAsync`](#waitforurlasync) | `Task` |
 | [`ElectronContext.Expect`](#window-matchers) | `IElectronExpectation`, `ElectronExpectOptions`, `ElectronUrlExpectOptions` |
 
-Every async member is a recorded step named `electron.<method>`. The [config](/reference/config/) sets each member's budget:
+Every async member is a recorded step named `context.<method>`. The [config](/reference/config/) sets each member's budget:
 
 - `LaunchAsync`: the test's timeout, or its own `Timeout`.
-- `WaitForWindowAsync`, `WindowAsync`, `WaitForDownloadAsync`, and `Menu.ClickAsync`: the action timeout, or their own `timeout`.
+- `WaitForDownloadAsync` and `Menu.ClickAsync`: the action timeout, or their own `timeout`.
 - `Keyboard.TypeAsync`: the action timeout plus `delay` for each character.
 - `WaitForUrlAsync`: the assertion timeout, or its own `timeout`.
 - Every other async member: the action timeout.

@@ -1,13 +1,13 @@
 # macOS desktop app tests
 
-Native macOS apps run on `DesktopEngine` (project `E2E.Desktop`), the port of upstream's `@e2e-dev/desktop`. The engine reads and drives the app through the macOS Accessibility tree, with a managed driver over the system frameworks that runs in the test process. Tests use the same `Screen`, `Expect`, and agent APIs as web tests. **Desktop support is experimental.** The `DesktopOptions`, the `Desktop` fixture, and how the engine behaves can change in any release, including a patch, until it's stable. Pin the `E2E.Desktop` package to an exact version, with no floating version, and read the release notes before you upgrade. The engine runs on macOS 13 or later only. A config with a `macos` target still loads on Windows and Linux, and its other targets run there when you pick them with `Target`. A run that includes the `macos` target stops with `UNSUPPORTED_CAPABILITY` before any test starts.
+Native macOS apps run on `DesktopEngine` (project `E2E.Desktop`), the port of upstream's `@e2e-dev/desktop`. The engine reads and drives the app through the macOS Accessibility tree, with a managed driver over the system frameworks that runs in the test process. Tests use the same `Screen`, `Expect`, and agent APIs as web tests. **Desktop support is experimental.** The `DesktopOptions`, the `DesktopContext`, and how the engine behaves can change in any release, including a patch, until it's stable. Pin the `E2E.Desktop` package to an exact version, with no floating version, and read the release notes before you upgrade. The engine runs on macOS 13 or later only. A config with a `macos` target still loads on Windows and Linux, and its other targets run there when you pick them with `Target`. A run that includes the `macos` target stops with `UNSUPPORTED_CAPABILITY` before any test starts.
 
 ## Contents
 
 - Set up
 - Point at your app
 - A test
-- The `Desktop` fixture
+- The desktop context
 - What differs from the web
 - Options
 - `e2e explore` and `e2e mcp`
@@ -54,7 +54,7 @@ public sealed class SignInTests : DesktopTest
 
 Roles use the names the web uses: `textbox`, `checkbox`, `combobox`, `button`. Static text is `text`, which is not a `GetByRole` role: find it with `GetByText`. A toolbar search field with no room to show collapses into a `button`, named by macOS (`Search` in English): tap it to open the `textbox`. A control's name is the one macOS accessibility gives it: its title, or its accessibility label. On the desktop engine `GetByText` matches the text a node shows, and its name only when it shows none (a field has no text of its own, so it answers by its name). A row or a cell reads the text inside it as its text, without the text scrolled out of it while the row itself is on screen. `GetByPlaceholder` is not supported: find a field with no label with `GetByRole("textbox", name)`. `GetByTestId` finds the control's `AXIdentifier`.
 
-## The `Desktop` fixture
+## The desktop context
 
 | Method | What it does |
 | --- | --- |
