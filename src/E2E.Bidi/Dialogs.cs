@@ -7,7 +7,7 @@ using DialogType = E2E.Engine.DialogType;
 namespace E2E.Bidi;
 
 /// <summary>A native dialog as a test's handler sees it. Upstream's <c>Dialog</c> in <c>dialogs.ts</c>.</summary>
-internal sealed class Dialog
+public sealed class Dialog
 {
     private readonly Func<string?, Task> _accept;
     private readonly Func<Task> _dismiss;
@@ -44,7 +44,7 @@ internal sealed class Dialog
 }
 
 /// <summary>What answers dialogs: always accept, always dismiss, or a function that decides. Upstream's <c>DialogHandler</c>.</summary>
-internal sealed class DialogHandler
+public sealed class DialogHandler
 {
     private DialogHandler(bool? accept, Func<Dialog, Task>? function)
     {

@@ -14,7 +14,7 @@ namespace E2E.Bidi;
 /// these options only say which browser the engine launches and how it reads pages. Port of upstream's <c>BidiOptions</c> in
 /// <c>packages/bidi/src/options.ts</c>. Every optional value is null when left out, which stands for upstream's <c>undefined</c>.
 /// </summary>
-internal sealed record BidiOptions
+public sealed record BidiOptions
 {
     /// <summary>The browser to launch: Chromium (Chrome for Testing, through the chromium-bidi mapper) or Firefox. Default Chromium.</summary>
     public BrowserName? Browser { get; init; }

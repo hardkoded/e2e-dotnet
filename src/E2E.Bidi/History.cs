@@ -63,7 +63,10 @@ internal static class History
         }
         catch (Exception cause)
             when (cause is not OperationCanceledException
-                && cause.Message.Contains("no such history entry", StringComparison.OrdinalIgnoreCase)
+                && (
+                    cause is WebDriverBiDiErrorResponseException { ErrorCode: ErrorCode.NoSuchHistoryEntry }
+                    || cause.Message.Contains("no such history entry", StringComparison.OrdinalIgnoreCase)
+                )
             )
         {
             throw BidiErrors.NotActionable($"the tab has no page to go {(delta < 0 ? "back" : "forward")} to");
