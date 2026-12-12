@@ -49,6 +49,12 @@ public sealed class CacheEntry
     public string? Agent { get; set; }
 
     /// <summary>
+    /// Upstream's <c>recordedFor.actor</c>: the name of the context the step ran on, when it is one <c>context.create()</c> made. Part of the key,
+    /// so two contexts given the same instruction record apart. Null for the test's own.
+    /// </summary>
+    public string? Actor { get; set; }
+
+    /// <summary>
     /// Upstream's <c>recordedFor.identityDigest</c>: SHA-256 of the whole redacted test id, target id, and agent name, only when one of them
     /// is longer than an entry keeps or ends like a cut (<c>TextRules.BoundIsAmbiguous</c>): two steps whose stored text is the same
     /// share the digest only when their names differ in a secret value alone. Null on an entry recorded before it was stored, or whose names are kept whole.
@@ -134,6 +140,7 @@ public sealed class CacheEntry
         IsDescriptor(Test)
         && IsDescriptor(TargetId)
         && IsDescriptor(Agent)
+        && IsDescriptor(Actor)
         && IsOptionalDigest(ParamsDigest)
         && IsOptionalDigest(IdentityDigest)
         && CallIndex is null or >= 0;
@@ -165,6 +172,7 @@ public sealed class CacheEntry
         ParamsDigest = step.ParamsDigest;
         CallIndex = step.CallIndex;
         Agent = step.Agent;
+        Actor = step.Actor;
         IdentityDigest = step.IdentityDigest;
         KeyedBy = step.KeyedBy;
     }
@@ -949,6 +957,7 @@ public sealed class FileStepCache : IStepCache
                 step.CallIndex.Value,
                 step.Agent,
                 step.IdentityDigest,
+                step.Actor,
             }
         );
     }

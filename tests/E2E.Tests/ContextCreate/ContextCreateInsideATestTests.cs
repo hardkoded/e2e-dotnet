@@ -3,7 +3,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using E2E.Engine;
+using E2E.Tests.AgentAct;
 using E2E.Tests.ScreenPinning;
+using E2E.Tests.TraceCacheReplay;
 using R = E2E.Reports;
 
 namespace E2E.Tests.ContextCreate;
@@ -11,8 +13,8 @@ namespace E2E.Tests.ContextCreate;
 /// <summary>
 /// Upstream: packages/e2e/tests/integration/context-create.test.ts, describe('context.create() inside a test'): a second context of the test's target, on a
 /// fresh handle of its engine. Its steps are in the test's record under its name, its video among the test's artifacts, and it closes with the test or through
-/// its own <c>CloseAsync()</c>. Not ported yet: the made context's video among the test's artifacts (the fake engine declares no video), and 'closes every context a test made, whether the test closed it or not' (the fake engine counts no handle closes). Partial: the saved sessions the made context starts from (<c>session</c> and <c>sessions</c>, whose setup tests an in-memory run
-/// does not schedule), a context a `beforeEach` hook makes (an in-memory hook reads no fixture of the attempt), the counter the fake engine's scene keeps per handle, the agent's replay cache keyed by the context, and the unknown-option refusal a C#
+/// its own <c>CloseAsync()</c>. Partial: 'runs the made context's agent...' and 'replays each context's recordings...' check the agent's recordings and replay, but not the counter each handle's scene keeps (the fake engine's calls carry no handle: the counter is shared). Not ported yet: the made context's video among the test's artifacts (the fake engine declares no video), and 'closes every context a test made, whether the test closed it or not' (the fake engine counts no handle closes). Partial: the saved sessions the made context starts from (<c>session</c> and <c>sessions</c>, whose setup tests an in-memory run
+/// does not schedule), a context a `beforeEach` hook makes (an in-memory hook reads no fixture of the attempt), the counter the fake engine's scene keeps per handle, and the unknown-option refusal a C#
 /// record cannot make are not ported yet.
 /// </summary>
 [Collection(E2E.Tests.SessionSecrecy.SharedSecretsCollection.Name)]
@@ -48,9 +50,9 @@ public sealed class ContextCreateInsideATestTests(ContextCreateInsideATestTests.
                 _facts = (reviewer.Name, reviewer.Target, context.Name);
                 await session.App.OpenAsync();
                 await reviewer.App.OpenAsync("/review");
-                await session.Screen.GetByRole("button", "Submit").TapAsync();
-                await reviewer.Screen.GetByRole("button", "Submit").TapAsync();
-                await reviewer.Screen.GetByRole("button", "Submit").TapAsync();
+                await session.Screen.GetByRole("button", "Increment").TapAsync();
+                await reviewer.Screen.GetByRole("button", "Increment").TapAsync();
+                await reviewer.Screen.GetByRole("button", "Increment").TapAsync();
             }), new InMemoryTest("closes a context early and names another like it", async session =>
             {
                 await session.App.OpenAsync();
@@ -95,7 +97,7 @@ public sealed class ContextCreateInsideATestTests(ContextCreateInsideATestTests.
                     ["closeOwn"] = await Refusal(() => context.CloseAsync()),
                     ["fromMade"] = await Refusal(() => open.CreateAsync(new ContextOptions { Name = "open" })),
                 };
-            }), new InMemoryTest("fails on the made context", async session =>
+            }), BothUsersAskTheAgent, new InMemoryTest("fails on the made context", async session =>
             {
                 await session.App.OpenAsync();
                 var reviewer = await ContextOf(session).CreateAsync(new ContextOptions { Name = "reviewer" });
@@ -107,7 +109,23 @@ public sealed class ContextCreateInsideATestTests(ContextCreateInsideATestTests.
                 _ = ContextOf(session).CreateAsync(new ContextOptions { Name = "late" });
             })];
 
-    private R.ReportAttempt AttemptOf(string title) => RunProject.ResultByTitle(run.Outcome, title).Attempts[0];
+    private const string BothUsersAskTheAgentTitle = "both users ask the agent the same thing";
+
+    /// <summary>The test whose agent steps each context records apart.</summary>
+    private static readonly InMemoryTest BothUsersAskTheAgent = new(BothUsersAskTheAgentTitle, async session =>
+    {
+        var reviewer = await ContextOf(session).CreateAsync(new ContextOptions { Name = "reviewer" });
+        await session.App.OpenAsync();
+        await reviewer.App.OpenAsync();
+        await session.Agent.ActAsync("increment the counter");
+        await reviewer.Agent.ActAsync("increment the counter");
+        await reviewer.Agent.ActAsync("increment the counter");
+        await Expect.That(session.Screen.GetByRole("status", "Count")).ToBeVisibleAsync();
+        await Expect.That(reviewer.Screen.GetByRole("status", "Count")).ToBeVisibleAsync();
+    });
+
+    private R.ReportAttempt AttemptOf(string title, RunOutcome? of = null) =>
+        RunProject.ResultByTitle(of ?? run.Outcome, title).Attempts[0];
 
     [Fact]
     public void Partial_Records_the_made_contexts_steps_in_the_tests_record_under_its_name_and_in_the_order_they_began()
@@ -126,6 +144,49 @@ public sealed class ContextCreateInsideATestTests(ContextCreateInsideATestTests.
             attempt.Steps.Select(step => ((string?)step.Actor, step.Api, step.Status))
         );
         Assert.Equal([0, 1, 2, 3, 4], attempt.Steps.Select(step => step.Index));
+    }
+
+    [Fact]
+    public void Partial_Runs_the_made_contexts_agent_with_the_tests_agent_and_records_each_contexts_steps_apart()
+    {
+        var attempt = AttemptOf(BothUsersAskTheAgentTitle);
+
+        Assert.True(attempt.Status == R.AttemptStatus.Passed, attempt.Error?.Code + ": " + attempt.Error?.Message);
+        var acts = attempt.Steps.Where(step => step.Api == "agent.act").ToList();
+        Assert.Equal(
+            [
+                (null, "default", R.CacheMode.Missed, R.CacheWrite.Saved),
+                ("reviewer", "default", R.CacheMode.Missed, R.CacheWrite.Saved),
+                ("reviewer", "default", R.CacheMode.Missed, R.CacheWrite.Saved),
+            ],
+            acts.Select(step => ((string?)step.Actor, step.Agent, step.Cache?.Mode, step.Cache?.Write))
+        );
+        Assert.Equal(3, run.CallsOfFirstRun);
+        var recorded = TraceCacheFlows
+            .ReadEntries(run.CacheDirectory)
+            .Select(item => (item.Entry.Actor, item.Entry.CallIndex))
+            .OrderBy(entry => entry.Actor, StringComparer.Ordinal)
+            .ThenBy(entry => entry.CallIndex)
+            .ToList();
+        Assert.Equal([(null, 0), ("reviewer", 0), ("reviewer", 1)], recorded);
+    }
+
+    [Fact]
+    public void Partial_Replays_each_contexts_recordings_on_the_next_run_with_no_executor_call()
+    {
+        var attempt = AttemptOf(BothUsersAskTheAgentTitle, run.Replayed);
+
+        Assert.True(attempt.Status == R.AttemptStatus.Passed, attempt.Error?.Code + ": " + attempt.Error?.Message);
+        var acts = attempt.Steps.Where(step => step.Api == "agent.act").ToList();
+        Assert.Equal(
+            [
+                (null, R.CacheMode.SelfFinalized),
+                ("reviewer", R.CacheMode.SelfFinalized),
+                ("reviewer", R.CacheMode.SelfFinalized),
+            ],
+            acts.Select(step => ((string?)step.Actor, step.Cache?.Mode))
+        );
+        Assert.Equal(run.CallsOfFirstRun, run.Calls.Count);
     }
 
     [Fact]
@@ -241,6 +302,16 @@ public sealed class ContextCreateInsideATestTests(ContextCreateInsideATestTests.
 
         internal RunOutcome Outcome { get; private set; } = null!;
 
+        /// <summary>The run of only the agent test, over what the first run recorded (upstream's <c>replayed</c>).</summary>
+        internal RunOutcome Replayed { get; private set; } = null!;
+
+        /// <summary>What the executor was asked, over both runs.</summary>
+        internal ExecutorCalls Calls { get; } = new();
+
+        internal int CallsOfFirstRun { get; private set; }
+
+        internal string CacheDirectory => Path.Combine(_project.Dir, ".e2e", "cache");
+
         public async Task InitializeAsync()
         {
             Engine = new FakeScreensEngine(
@@ -249,23 +320,28 @@ public sealed class ContextCreateInsideATestTests(ContextCreateInsideATestTests.
                     Navigation = true,
                     // A handle takes a moment to open, so a test that never awaits create() leaves its opening in flight.
                     OnStartAttempt = () => Task.Delay(OpeningDelay),
+                    Counter = true,
                     Locate = expression =>
                         expression.Value?.ToString()?.Contains("Never there", StringComparison.Ordinal) == true
                             ? []
-                            : [new SemanticNode(new NodeRef("node-1", ""), Role: "button", Name: "Submit")],
+                            : null,
                 }
             );
             _project = RunProject.CreateProject();
-            Outcome = await RunProject.RunExistingAsync(
-                _project,
-                new RunProjectOptions
+            var options = new RunProjectOptions
+            {
+                Tests = Suite(),
+                EngineHandle = Engine.Handle,
+                Config =
+                    """{ "video": "on", "actionTimeout": 300, "assertionTimeout": 300, "cleanupTimeout": 2000, "cache": { "mode": "read-write" } }""",
+                Agents = new Dictionary<string, AgentOptions>
                 {
-                    Tests = Suite(),
-                    EngineHandle = Engine.Handle,
-                    Config =
-                        """{ "video": "on", "actionTimeout": 300, "assertionTimeout": 300, "cleanupTimeout": 2000 }""",
-                }
-            );
+                    ["default"] = new AgentOptions { Executor = IncrementExecutor.Create(Calls) },
+                },
+            };
+            Outcome = await RunProject.RunExistingAsync(_project, options);
+            CallsOfFirstRun = Calls.Count;
+            Replayed = await RunProject.RunExistingAsync(_project, options with { Tests = [BothUsersAskTheAgent] });
         }
 
         public Task DisposeAsync()

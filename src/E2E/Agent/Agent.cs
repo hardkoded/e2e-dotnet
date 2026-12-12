@@ -2409,9 +2409,19 @@ internal sealed class AttemptScope : ISecretFillRuntime
             )
         )!;
 
-    /// <summary>The cache context of one act of this attempt, or null when its cache is off: the store and mode the attempt resolved, and its key claims.</summary>
+    /// <summary>
+    /// The name of the context this scope's session is, when a test made it with <c>context.create()</c>: the key its recordings are told apart by
+    /// (upstream's <c>actor</c> of <c>createAgentCacheContext</c>). Null for the test's own and for any other session.
+    /// </summary>
+    public string? Actor { get; init; }
+
+    /// <summary>The replay cache of a made context's agent steps, given by the test that made it (upstream's <c>environment.cache</c>); null when its cache is off.</summary>
+    public AgentCacheContext? AgentCache { get; init; }
+
+    /// <summary>The cache context of one act of this attempt, or null when its cache is off: the store and mode the attempt resolved, and its key claims. A made context's is the test's.</summary>
     internal AgentCacheContext? ActCache() =>
-        CacheEnabled && Cache is { } store
+        Actor is not null ? AgentCache
+        : CacheEnabled && Cache is { } store
             ? new AgentCacheContext(
                 CacheWrite ? CacheMode.ReadWrite : CacheMode.ReadOnly,
                 store,
@@ -2422,7 +2432,7 @@ internal sealed class AttemptScope : ISecretFillRuntime
                 TestId = TestTitle,
                 ClaimKey = Claimer(),
             }
-            : null;
+        : null;
 
     /// <summary>
     /// Upstream's <c>strict.advice</c> of <c>AgentCacheContext</c> (<c>cache/context.ts</c>), built by <c>CacheContexts.CreateAgentCacheContext</c>:

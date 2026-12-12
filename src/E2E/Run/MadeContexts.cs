@@ -12,18 +12,23 @@ namespace E2E;
 
 /// <summary>
 /// What the attempt a test runs in gives the contexts the test makes. Upstream's <c>ContextHosting</c> (<c>run/made-contexts.ts</c>). Its <c>restore</c> is the
-/// attempt's <see cref="AttemptSessions"/>: the worker loads the saved session when the context's handle opens. Its <c>cache</c> (the replay cache of a
-/// context's agent steps) and <c>notice</c> are not ported yet.
+/// attempt's <see cref="AttemptSessions"/>: the worker loads the saved session when the context's handle opens. Its <c>cache</c> is the replay cache of a
+/// context's agent steps. Its <c>notice</c> is not ported yet.
 /// </summary>
 /// <param name="Guests">What the attempt offers the sessions opened in it: the seat a made context takes.</param>
 /// <param name="Sessions">The saved sessions the test listed, in its <c>[E2ESession]</c> and <c>[E2ESessions]</c> attributes: the ones a context may start from.</param>
 /// <param name="Worker">The test's engine worker: each context opens its handle there, beside the test's.</param>
 /// <param name="Env">The environment the worker was started with.</param>
+/// <param name="Cache">
+/// The replay cache of the agent steps of the context whose key is <c>key</c>; <c>placed</c> says where a step of the context's own record stands in the
+/// test's. Null when the attempt's cache is off.
+/// </param>
 internal sealed record ContextHosting(
     IAttemptGuests Guests,
     IReadOnlyList<string> Sessions,
     EngineSessions Worker,
-    IReadOnlyDictionary<string, string?>? Env
+    IReadOnlyDictionary<string, string?>? Env,
+    Func<string, Func<int, int?>, AgentCacheContext?> Cache
 );
 
 /// <summary>
@@ -391,10 +396,11 @@ internal sealed class MadeContexts : IContextMaker
             RerunDir = null,
             Trace = new ResolvedRecording(RecordingMode.Off, RecordingSource.Default),
             Video = new ResolvedRecording(RecordingMode.Off, RecordingSource.Default),
-            // The replay cache of a context's agent steps is keyed by the context's key, which the port does not do yet.
+            // The context's agent steps replay and record through the cache the test gives it, keyed by the context's key and settled by the test's record.
             Cache = null,
             CacheEnabled = false,
             CacheMode = CacheMode.Off,
+            AgentCache = _hosting.Cache(key, guest.Placed),
             // No session deadline of its own: the test's ends it, through the seat's signal.
             TestTimeout = Timeout.InfiniteTimeSpan,
             // A check that passed here confirms what the test's other contexts did before it, as one of the test's own does.
