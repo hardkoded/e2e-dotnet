@@ -234,7 +234,8 @@ Off-screen state (a database row) can land after `ActAsync` returns; use
 
 A redacted text snapshot of the screen (roles, names, text, states), and
 your `context`. Never raw HTML, cookies, headers, environment values, or a
-`Secret`'s value; password fields are masked. A line lists a node's `testid`,
+`Secret`'s value; password fields are masked, and a secure field's line reads
+`value=<secure>` with the `[secure]` state. A line lists a node's `testid`,
 a link's `href`, and the `placeholder` of a field with no name. An `href` on
 the app's origin shows as its path, any other as the whole URL reduced to
 origin and path (`?…`, `#…`, `data:…` for what was dropped), so a token in a
