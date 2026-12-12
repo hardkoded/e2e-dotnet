@@ -11,7 +11,7 @@ namespace E2E.Electron.Tests.NodeOps;
 /// <summary>
 /// The window and the helpers at the top of upstream's <c>tests/integration/node-ops.test.ts</c>: one hidden Electron window per test class
 /// (upstream's <c>beforeAll</c> and <c>afterAll</c>), <c>run</c>, and <c>element</c>. The page functions upstream imports are the
-/// <see cref="InPage.NodeOps"/> and <see cref="InPage.Masks"/> source constants here.
+/// <see cref="InPage.NodeOps"/> and <see cref="E2E.Engine.Masks"/> source constants here.
 /// </summary>
 public sealed class NodeOpsWindow : IAsyncLifetime
 {

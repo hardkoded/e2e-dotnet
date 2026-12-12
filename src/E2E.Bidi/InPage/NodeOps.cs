@@ -1,0 +1,689 @@
+// Copyright 2026 TesterArmy.
+// Modified by Dario Kondratiuk.
+// SPDX-License-Identifier: Apache-2.0
+
+using System.Text.Json.Serialization;
+
+namespace E2E.Bidi.InPage;
+
+/// <summary>
+/// Whether a node can take an action now. Upstream's <c>Readiness</c> in <c>in-page/node-ops.ts</c>: ok, or why the node cannot take the
+/// action yet; <see cref="Final"/> marks a refusal no wait changes, such as the wrong kind of element.
+/// </summary>
+internal sealed record Readiness
+{
+    /// <summary>Whether the node can take the action.</summary>
+    [JsonPropertyName("ok")]
+    public bool Ok { get; init; }
+
+    /// <summary>Why it cannot, when <see cref="Ok"/> is false.</summary>
+    [JsonPropertyName("reason")]
+    public string? Reason { get; init; }
+
+    /// <summary>Whether no wait changes the refusal.</summary>
+    [JsonPropertyName("final")]
+    public bool? Final { get; init; }
+}
+
+/// <summary>The option <c>selectOption</c> names: by label (the default), value, or position. Upstream's <c>WantedOption</c>.</summary>
+internal sealed record WantedOption
+{
+    /// <summary>The option's label.</summary>
+    [JsonPropertyName("label")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Label { get; init; }
+
+    /// <summary>The option's value.</summary>
+    [JsonPropertyName("value")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Value { get; init; }
+
+    /// <summary>The option's position.</summary>
+    [JsonPropertyName("index")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? Index { get; init; }
+}
+
+/// <summary>What <c>viewportIntersection</c> answers.</summary>
+internal sealed record NodeIntersection
+{
+    /// <summary>Whether any of the box is inside the window.</summary>
+    [JsonPropertyName("intersects")]
+    public bool Intersects { get; init; }
+
+    /// <summary>How much of the box is inside the window, 0 to 1.</summary>
+    [JsonPropertyName("ratio")]
+    public double Ratio { get; init; }
+}
+
+/// <summary>A box in its document's viewport, as <c>box</c> answers it.</summary>
+internal sealed record NodeBox
+{
+    /// <summary>Left.</summary>
+    [JsonPropertyName("x")]
+    public double X { get; init; }
+
+    /// <summary>Top.</summary>
+    [JsonPropertyName("y")]
+    public double Y { get; init; }
+
+    /// <summary>Width.</summary>
+    [JsonPropertyName("width")]
+    public double Width { get; init; }
+
+    /// <summary>Height.</summary>
+    [JsonPropertyName("height")]
+    public double Height { get; init; }
+}
+
+/// <summary>What <c>stableBox</c> answers: the box a pointer action aims at, and whether it moved between two frames.</summary>
+internal sealed record StableBoxResult
+{
+    /// <summary>The box, or null when the element and its label lay out none.</summary>
+    [JsonPropertyName("box")]
+    public NodeBox? Box { get; init; }
+
+    /// <summary>Whether the box differed between two consecutive frames.</summary>
+    [JsonPropertyName("moving")]
+    public bool Moving { get; init; }
+}
+
+/// <summary>What <c>scrollBy</c> answers.</summary>
+internal sealed record ScrollMoved
+{
+    /// <summary>Whether anything moved.</summary>
+    [JsonPropertyName("moved")]
+    public bool Moved { get; init; }
+}
+
+/// <summary>What <c>scrollToEdge</c> answers.</summary>
+internal sealed record ScrollAtEdge
+{
+    /// <summary>Whether the container is at the edge now.</summary>
+    [JsonPropertyName("atEdge")]
+    public bool AtEdge { get; init; }
+}
+
+/// <summary>
+/// The engine's page-side work on one node, with the node as its first argument: <c>@e2e-dev/electron</c>'s set (<c>packages/electron/src/in-page/node-ops.ts</c>), which reads the DOM alone, plus the boxes and scrolling the DevTools protocol answered there and WebDriver BiDi
+/// has no command for. Port of upstream's <c>packages/bidi/src/in-page/node-ops.ts</c>. .NET-only holder: the page-side functions stay
+/// JavaScript, sent as source text (upstream sends <c>fn.toString()</c>), each self-contained. The operation names (upstream's
+/// <c>keyof NodeOps</c>) are the constants below.
+/// </summary>
+internal static class NodeOps
+{
+    /// <summary>In the document.</summary>
+    public const string CheckConnected = "checkConnected";
+
+    /// <summary>In the document, visible, and enabled when the argument asks. Takes <c>enabled: bool</c>; answers <see cref="Readiness"/>.</summary>
+    public const string CheckEnabled = "checkEnabled";
+
+    /// <summary>Whether a click at the viewport point lands on the element, a node inside it, or a label for it. Takes <c>x, y</c>; answers <see cref="Readiness"/>.</summary>
+    public const string HitTest = "hitTest";
+
+    /// <summary>Scrolls the element to the viewport's centre, or the label that draws it (see <c>stableBox</c>).</summary>
+    public const string ScrollIntoView = "scrollIntoView";
+
+    /// <summary>Focuses the element: <c>held</c> when it holds focus after, <c>moved</c> when the app sent focus elsewhere, <c>none</c> when it cannot take focus and focus stayed where it was.</summary>
+    public const string Focus = "focus";
+
+    /// <summary>Blurs the element.</summary>
+    public const string Blur = "blur";
+
+    /// <summary>A text field or editing host that is enabled and not read-only. Answers <see cref="Readiness"/>.</summary>
+    public const string CheckEditable = "checkEditable";
+
+    /// <summary>Sets the value of an input that takes no typed text, with its input and change events; null when the value is to be typed instead. Takes <c>value: string</c>; answers <see cref="Readiness"/> or null.</summary>
+    public const string SetValue = "setValue";
+
+    /// <summary>Focuses the element and selects its whole content; false when the app moved focus away.</summary>
+    public const string SelectContents = "selectContents";
+
+    /// <summary>Replaces the selection in the focused node with <c>text</c> the way an IME or a paste does: <c>beforeinput</c> and <c>input</c>, no key events. False when the browser refused, so the caller types the text instead.</summary>
+    public const string InsertText = "insertText";
+
+    /// <summary>A checkbox's or radio's checked state, or <c>aria-checked</c> on a role that has one; null when it has none.</summary>
+    public const string ReadChecked = "readChecked";
+
+    /// <summary>A <c>&lt;select&gt;</c> that is enabled and holds the option, enabled. Takes a <see cref="WantedOption"/>; answers <see cref="Readiness"/>.</summary>
+    public const string CheckSelect = "checkSelect";
+
+    /// <summary>Selects the option. Takes a <see cref="WantedOption"/>; answers <see cref="Readiness"/>.</summary>
+    public const string SelectOption = "selectOption";
+
+    /// <summary>An enabled file input. Answers <see cref="Readiness"/>.</summary>
+    public const string CheckFileInput = "checkFileInput";
+
+    /// <summary>Whether the file input takes <c>count</c> files: more than one needs <c>multiple</c>. Answers <see cref="Readiness"/>.</summary>
+    public const string TakesFiles = "takesFiles";
+
+    /// <summary>Empties a file input, with its input and change events.</summary>
+    public const string ClearFiles = "clearFiles";
+
+    /// <summary>A native radio: one a click never clears. A custom one clears if its app says so.</summary>
+    public const string IsNativeRadio = "isNativeRadio";
+
+    /// <summary>Whether the node is a file input, which takes files itself.</summary>
+    public const string IsFileInput = "isFileInput";
+
+    /// <summary>Whether the node, the focused element, takes typed text, typed keys as a widget's typeahead, or keys the app handles itself.</summary>
+    public const string TakesText = "takesText";
+
+    /// <summary>The element's computed value of each named CSS property.</summary>
+    public const string ReadStyle = "readStyle";
+
+    /// <summary>How much of the element's box is inside the window, past what its scrolling ancestors clip. Answers a <see cref="NodeIntersection"/>.</summary>
+    public const string ViewportIntersection = "viewportIntersection";
+
+    /// <summary>The element's first box with an area, in its document's viewport; null when it lays out none. Answers a <see cref="NodeBox"/> or null.</summary>
+    public const string Box = "box";
+
+    /// <summary>The box a pointer action aims at: the element's <c>box</c>, else, for a checkbox or radio with no box that a label of its own draws, the one-pixel box at that label's centre, which a click reaches the control through; null when it has neither. <c>moving</c> when, between two consecutive frames, the bounding rect of the element or of that label differs, or the element's <c>box</c> does, as in a transition or animation. The box is the second frame's. Reads only: it scrolls nothing. Answers a <see cref="StableBoxResult"/>.</summary>
+    public const string StableBox = "stableBox";
+
+    /// <summary>Scrolls the element to the viewport's centre unless its whole box is in view already. Whether the element lays out a box, one of no size included; an element that lays out none (<c>display: none</c>) is not scrolled. With <c>label</c>, a checkbox or radio a label draws scrolls that label into view instead.</summary>
+    public const string ScrollIntoViewIfNeeded = "scrollIntoViewIfNeeded";
+
+    /// <summary>Selects the whole content of the element, which holds focus: a field's value, or an editing host's text. False, with nothing selected, when the element takes no text (focus fell back to the page) or is a frame, whose content is another document's.</summary>
+    public const string SelectAll = "selectAll";
+
+    /// <summary>Scrolls by a distance the element's scroll container along that axis: the element when it scrolls, else its nearest ancestor that does, else the document. Answers whether anything moved, as a <see cref="ScrollMoved"/>.</summary>
+    public const string ScrollBy = "scrollBy";
+
+    /// <summary>Scrolls the element's container to an edge, as far as it goes; whether it is there now, as a <see cref="ScrollAtEdge"/>.</summary>
+    public const string ScrollToEdge = "scrollToEdge";
+
+    /// <summary>Upstream's <c>nodeOp</c>: runs one of the operations on <c>node</c>. A text node acts through its element.</summary>
+    public const string NodeOp = """
+        function nodeOp(node, name, args) {
+          const owner = node instanceof Element ? node : node.parentElement;
+          const TEXT_INPUT_TYPES = new Set(['', 'text', 'password', 'email', 'search', 'tel', 'url', 'number']);
+          /** Input types whose value is set rather than typed. */
+          const SET_VALUE_TYPES = new Set(['date', 'time', 'datetime-local', 'month', 'week', 'color', 'range']);
+          /** Roles whose `aria-checked` is a checked state, as the web reads them. */
+          const CHECKED_ROLES = new Set(['checkbox', 'menuitemcheckbox', 'menuitemradio', 'option', 'radio', 'switch', 'treeitem']);
+          /** Widgets that take typed keys as typeahead: a key moves to the item it starts. */
+          const TYPEAHEAD_ROLES = new Set(['listbox', 'option', 'tree', 'treeitem', 'menu', 'menubar', 'menuitem', 'combobox', 'grid', 'gridcell', 'radiogroup', 'tablist', 'tab']);
+          /** Of those, the ones that also take typed text: digits a key at a time. */
+          const TYPED_PICKER_TYPES = new Set(['date', 'time', 'datetime-local', 'month', 'week']);
+          /** What a click inside a label presses instead of the label's own control. */
+          const INTERACTIVE = 'a,button,input,select,textarea,summary,[contenteditable],[role="button"],[role="link"]';
+          /** The node's element. A node the document dropped fails as one: the harness locates it again, where a reason would only wait out the deadline. */
+          const live = () => {
+            if (owner?.isConnected !== true) throw new Error('Node is detached: it is no longer in the document');
+            return owner;
+          };
+          /** An input's type as the browser reads it (an unknown type is `text`); another element's type attribute. */
+          const typeOf = (target) => (target instanceof HTMLInputElement ? target.type : (target.getAttribute('type') ?? '').toLowerCase());
+          /**
+           * The nearest element matching `selector`, from `target` up the tree it is
+           * drawn in, as Chromium's tree reads it: a slotted element's slot, and the
+           * host of each shadow root (`closest` stops at a root and skips the slot).
+           */
+          const above = (target, selector) => {
+            for (let at = target; at !== null; at = at.assignedSlot ?? at.parentElement ?? (at.getRootNode()).host ?? null) {
+              if (at.matches(selector)) return at;
+            }
+            return null;
+          };
+          /**
+           * Whether the element is disabled, as Chromium's tree and Playwright read
+           * it: its nearest form control's :disabled (a disabled fieldset disables its
+           * controls, not a link in it), or the nearest aria-disabled attribute above
+           * it saying true (a nearer aria-disabled="false" enables it again).
+           */
+          const isDisabled = (target) => {
+            const control = target.closest('button, input, select, textarea, option, optgroup');
+            if (control?.matches(':disabled') === true) return true;
+            return above(target, '[aria-disabled]')?.getAttribute('aria-disabled')?.toLowerCase() === 'true';
+          };
+          /**
+           * Whether an `inert` element holds the element in the tree as rendered:
+           * through the slot it is assigned to and the shadow host of each root it
+           * sits in. An open modal dialog is in the top layer, out of reach of an
+           * `inert` above it, though not of its own. What a modal dialog makes inert
+           * has no attribute to show it, and only Chromium orders the top layer:
+           * `waitReady` asks it.
+           */
+          const isInert = (target) => {
+            for (let at = target; at !== null;) {
+              if (at.hasAttribute('inert')) return true;
+              if (at.matches('dialog:modal')) return false;
+              const root = at.getRootNode();
+              at = at.assignedSlot ?? at.parentElement ?? (root instanceof ShadowRoot ? root.host : null);
+            }
+            return false;
+          };
+          /** Whether the element holds focus within its own document or shadow root. */
+          const holdsFocus = (target) => {
+            const root = target.getRootNode();
+            return (root instanceof Document || root instanceof ShadowRoot) && root.activeElement === target;
+          };
+          /**
+           * The index of the option `wanted` names, or a reason it cannot be chosen. A
+           * label matches an option's label, which is its text unless it has a label
+           * attribute: then its text never matches, as on the web.
+           */
+          const findOption = (select, wanted) => {
+            const options = [...select.options];
+            const byLabel = options.findIndex((option) => option.label === wanted.label);
+            let index;
+            if (wanted.index !== undefined) index = wanted.index >= 0 && wanted.index < options.length ? wanted.index : -1;
+            else if (wanted.value !== undefined) index = options.findIndex((option) => option.value === wanted.value);
+            else index = byLabel >= 0 ? byLabel : options.findIndex((option) => !option.hasAttribute('label') && option.text.trim() === wanted.label);
+            const option = options[index];
+            if (option === undefined) {
+              const byValue = wanted.label !== undefined && options.some((each) => each.value === wanted.label) ? `; an option has the value ${JSON.stringify(wanted.label)}: pass { value: ${JSON.stringify(wanted.label)} }` : '';
+              return { ok: false, reason: `no option matches ${JSON.stringify(wanted)}; the options are ${options.map((each) => JSON.stringify(each.label)).join(', ')}${byValue}` };
+            }
+            // :disabled covers an option a disabled group holds.
+            if (option.matches(':disabled')) return { ok: false, reason: `option being selected is not enabled: ${JSON.stringify(option.label)} is disabled` };
+            return { index };
+          };
+          /** The editing host an element in a contenteditable sits in, which takes focus for it: the element itself otherwise. */
+          const editingHost = (target) => {
+            let host = target;
+            if (target instanceof HTMLElement && target.isContentEditable) while (host.parentElement?.isContentEditable === true) host = host.parentElement;
+            return host;
+          };
+          const fire = (target) => {
+            target.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+            target.dispatchEvent(new Event('change', { bubbles: true }));
+          };
+
+          /** The label that draws a checkbox or radio with no box of its own: the first of its labels shown with a box. */
+          const drawingLabel = (element) => {
+            if (!(element instanceof HTMLInputElement) || (element.type !== 'checkbox' && element.type !== 'radio')) return null;
+            const own = element.getBoundingClientRect();
+            if (own.width > 0 && own.height > 0) return null;
+            for (const label of element.labels ?? []) {
+              if (!label.checkVisibility({ visibilityProperty: true })) continue;
+              const box = label.getBoundingClientRect();
+              if (box.width > 0 && box.height > 0) return label;
+            }
+            return null;
+          };
+          /** How much of `target`'s box is inside the window, past what its scrolling ancestors clip. */
+          const intersection = (target) => {
+            const box = target.getBoundingClientRect();
+            if (box.width <= 0 || box.height <= 0) return { intersects: false, ratio: 0 };
+            let { left, top, right, bottom } = box;
+            const clip = (by, x, y) => {
+              if (x) [left, right] = [Math.max(left, by.left), Math.min(right, by.right)];
+              if (y) [top, bottom] = [Math.max(top, by.top), Math.min(bottom, by.bottom)];
+            };
+            // A fixed box is clipped by the window alone; an absolute one by the scrollers that position it.
+            let position = getComputedStyle(target).position;
+            for (let parent = target.parentElement ?? (target.getRootNode()).host ?? null; parent !== null && position !== 'fixed'; parent = parent.parentElement ?? (parent.getRootNode()).host ?? null) {
+              const style = getComputedStyle(parent);
+              if (position !== 'absolute' || style.position !== 'static') {
+                const inner = parent.getBoundingClientRect();
+                const edge = { left: inner.left + parent.clientLeft, top: inner.top + parent.clientTop, right: inner.left + parent.clientLeft + parent.clientWidth, bottom: inner.top + parent.clientTop + parent.clientHeight };
+                if (parent !== document.documentElement && parent !== document.body) clip(edge, style.overflowX !== 'visible', style.overflowY !== 'visible');
+                position = style.position;
+              }
+            }
+            clip({ left: 0, top: 0, right: innerWidth, bottom: innerHeight }, true, true);
+            const inside = Math.max(0, right - left) * Math.max(0, bottom - top);
+            const ratio = Math.min(1, inside / (box.width * box.height));
+            return { intersects: inside > 0, ratio };
+          };
+          const ops = {
+            checkConnected() {
+              live();
+              return { ok: true };
+            },
+            checkEnabled(enabled) {
+              const element = live();
+              if (enabled && isDisabled(element)) return { ok: false, reason: 'it is disabled' };
+              if (isInert(element)) return { ok: false, reason: 'it is inert (a modal or the app blocks it)' };
+              if (getComputedStyle(element).visibility !== 'visible') return { ok: false, reason: 'it is not visible' };
+              return { ok: true };
+            },
+            hitTest(x, y) {
+              const element = live();
+              const root = element.getRootNode();
+              const hit = (root instanceof ShadowRoot ? root : document).elementFromPoint(x, y);
+              if (hit === null) return { ok: false, reason: 'its centre is outside the window' };
+              // A part of a button or link is pressed through it, as Playwright retargets one: a hit on the control (its
+              // part may have pointer-events: none) reaches the part too. A field is never retargeted.
+              const control = element.matches('input, textarea, select') ? element : (element.closest('button, [role=button], a, [role=link]') ?? element);
+              // Walk up from the hit through slots, parents, and shadow hosts: Node.contains stops at a slot and a shadow root.
+              for (let at = hit; at !== null; at = at instanceof Element && at.assignedSlot !== null ? at.assignedSlot : (at.parentNode ?? (at instanceof ShadowRoot ? at.host : null))) {
+                if (at === element || at === control) return { ok: true };
+              }
+              // A click inside the label of the element reaches it, unless it presses another control the label holds. Only
+              // the control the label activates: a link in the same label, covered, is not what the click would press.
+              const label = hit.closest('label');
+              if (label !== null && label.control === element && !label.contains(hit.closest(INTERACTIVE))) return { ok: true };
+              return { ok: false, reason: `another element (${hit.tagName.toLowerCase()}${hit.id === '' ? '' : `#${hit.id}`}) would receive the click` };
+            },
+            scrollIntoView() {
+              const element = live();
+              const target = drawingLabel(element) ?? element;
+              target.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+            },
+            focus() {
+              const target = live();
+              // Whether the element took focus at all, even for a moment: an app's focus handler can send it on at once.
+              let took = false;
+              const onFocus = () => {
+                took = true;
+              };
+              target.addEventListener('focus', onFocus, { once: true });
+              if (target instanceof HTMLElement || target instanceof SVGElement) target.focus();
+              target.removeEventListener('focus', onFocus);
+              if (holdsFocus(target)) return 'held';
+              // A composite widget hands focus to a part of itself (a grid row to its editor): the element holds it through
+              // that part, and what is typed next goes where a person who tabbed here would type.
+              const root = target.getRootNode();
+              const active = root instanceof Document || root instanceof ShadowRoot ? root.activeElement : null;
+              if (took && active !== null && target.contains(active)) return 'held';
+              return took ? 'moved' : 'none';
+            },
+            blur() {
+              const target = live();
+              // The prototype's blur, so an override on the element (or a missing method on MathML) cannot skip it.
+              if (target instanceof HTMLElement) HTMLElement.prototype.blur.call(target);
+              else if (target instanceof SVGElement) SVGElement.prototype.blur.call(target);
+              else if (typeof MathMLElement === 'function' && target instanceof MathMLElement) MathMLElement.prototype.blur.call(target);
+            },
+            checkEditable() {
+              const element = live();
+              const type = typeOf(element);
+              const field = element instanceof HTMLTextAreaElement || (element instanceof HTMLInputElement && (TEXT_INPUT_TYPES.has(type) || SET_VALUE_TYPES.has(type))) ? element : undefined;
+              // Playwright's wording, which tests written against it match on.
+              if (element instanceof HTMLInputElement && field === undefined) return { ok: false, reason: `Input of type ${JSON.stringify(type)} cannot be filled`, final: true };
+              if (field === undefined && !(element instanceof HTMLElement && element.isContentEditable)) return { ok: false, reason: 'Element is not an <input>, <textarea> or [contenteditable] element', final: true };
+              if (isDisabled(element)) return { ok: false, reason: 'it is disabled' };
+              if (isInert(element)) return { ok: false, reason: 'it is inert (a modal or the app blocks it)' };
+              // An editing host says so itself: it has no readOnly of its own.
+              if (field?.readOnly === true || (field === undefined && element.getAttribute('aria-readonly')?.toLowerCase() === 'true')) return { ok: false, reason: 'it is read-only' };
+              // A value can be set on a field no user reaches; typing into one would fail on its own.
+              if (!element.checkVisibility({ visibilityProperty: true })) return { ok: false, reason: 'it is not visible' };
+              return { ok: true };
+            },
+            setValue(value) {
+              const element = live();
+              if (!(element instanceof HTMLInputElement)) return null;
+              const type = typeOf(element);
+              const refused = { ok: false, reason: `the ${type} input does not take ${JSON.stringify(value)}` };
+              if (type === 'number' && value.trim() !== '' && Number.isNaN(Number(value))) return { ok: false, reason: `Cannot type text into input[type=number]: the number input does not take ${JSON.stringify(value)}` };
+              if (!SET_VALUE_TYPES.has(type)) return null;
+              // As Playwright's fill: the value trimmed, a color in the lower case the input keeps, a range clamped by the input.
+              const set = type === 'color' ? value.trim().toLowerCase() : value.trim();
+              if (type !== 'range') {
+                // Tried on a detached input of the same type first: the field would sanitize a malformed value to "" and lose what it held.
+                const probe = element.ownerDocument.createElement('input');
+                probe.type = type;
+                probe.value = set;
+                // A malformed value sanitizes to "" (a color to black); a well-formed one may come back normalized, such as seconds of :00 dropped.
+                if (type === 'color' ? probe.value !== set : set !== '' && probe.value === '') return refused;
+              }
+              element.focus();
+              // A focus handler that rendered a new input leaves this one detached, and no value is set on it.
+              live();
+              element.value = set;
+              fire(element);
+              return { ok: true };
+            },
+            selectContents() {
+              const target = live();
+              // An element inside an editing host takes no focus of its own: the host does, and the target's contents are selected in it.
+              const host = editingHost(target);
+              if (host instanceof HTMLElement) host.focus();
+              live();
+              if (!holdsFocus(host)) return false;
+              if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) {
+                target.select();
+                return true;
+              }
+              const range = target.ownerDocument.createRange();
+              range.selectNodeContents(target);
+              const selection = target.ownerDocument.getSelection();
+              selection?.removeAllRanges();
+              selection?.addRange(range);
+              return true;
+            },
+            insertText(text) {
+              const target = live();
+              if (!holdsFocus(editingHost(target))) return false;
+              const doc = target.ownerDocument;
+              const before = target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement ? target.value : target.textContent;
+              // An empty value deletes the selection; deleting nothing from an empty field changes nothing, which is the fill asked for.
+              if (text === '') return doc.execCommand('delete', false) || before === '';
+              return doc.execCommand('insertText', false, text);
+            },
+            readChecked() {
+              const target = live();
+              if (target instanceof HTMLInputElement && (target.type === 'checkbox' || target.type === 'radio')) return target.checked;
+              // A role list names the role first and a fallback after it; ARIA's values are read in any case.
+              if (!CHECKED_ROLES.has(target.getAttribute('role')?.trim().split(/\s+/)[0]?.toLowerCase() ?? '')) return null;
+              const aria = target.getAttribute('aria-checked')?.toLowerCase();
+              // A mixed checkbox is not checked, and neither is one with no aria-checked (ARIA's default): check() clicks it.
+              return aria === 'true';
+            },
+            checkSelect(wanted) {
+              const element = live();
+              if (!(element instanceof HTMLSelectElement)) return { ok: false, reason: 'Element is not a <select> element', final: true };
+              if (isDisabled(element)) return { ok: false, reason: 'it is disabled' };
+              if (isInert(element)) return { ok: false, reason: 'it is inert (a modal or the app blocks it)' };
+              if (!element.checkVisibility({ visibilityProperty: true })) return { ok: false, reason: 'it is not visible' };
+              const found = findOption(element, wanted);
+              return 'index' in found ? { ok: true } : found;
+            },
+            selectOption(wanted) {
+              const element = live();
+              if (!(element instanceof HTMLSelectElement)) return { ok: false, reason: 'Element is not a <select> element', final: true };
+              // Focused first: a focus handler can reorder the options, and the option is the one there after it. One that
+              // replaced the select leaves this one detached, and nothing is selected.
+              element.focus();
+              live();
+              const found = findOption(element, wanted);
+              if (!('index' in found)) return found;
+              element.selectedIndex = found.index;
+              fire(element);
+              return { ok: true };
+            },
+            checkFileInput() {
+              const element = live();
+              if (!(element instanceof HTMLInputElement) || element.type !== 'file') return { ok: false, reason: 'it is not a file input' };
+              if (isDisabled(element)) return { ok: false, reason: 'it is disabled' };
+              if (isInert(element)) return { ok: false, reason: 'it is inert (a modal or the app blocks it)' };
+              return { ok: true };
+            },
+            takesFiles(count) {
+              const input = live();
+              if (count > 1 && input instanceof HTMLInputElement && !input.multiple) return { ok: false, reason: `the file input takes one file, not ${count}: it has no multiple attribute` };
+              return { ok: true };
+            },
+            clearFiles() {
+              const input = live();
+              if (!(input instanceof HTMLInputElement) || input.files === null || input.files.length === 0) return;
+              input.value = '';
+              fire(input);
+            },
+            isNativeRadio() {
+              const target = live();
+              return target instanceof HTMLInputElement && target.type === 'radio';
+            },
+            isFileInput() {
+              const target = live();
+              return target instanceof HTMLInputElement && target.type === 'file';
+            },
+            readStyle(names) {
+              const computed = getComputedStyle(live());
+              return Object.fromEntries(names.map((property) => [property, computed.getPropertyValue(property)]));
+            },
+            // Measured from the boxes rather than with an IntersectionObserver, which answers at the page's next frame: a
+            // window the app keeps hidden draws none.
+            viewportIntersection() {
+              return intersection(live());
+            },
+            box() {
+              const element = live();
+              for (const rect of Array.from(element.getClientRects())) {
+                if (rect.width > 0 && rect.height > 0) return { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
+              }
+              return null;
+            },
+            async stableBox() {
+              const element = live();
+              // Picked again in each frame: a checkbox can lay out a box of its own as it scrolls in, and its label can hide or leave.
+              const read = () => {
+                const own = ops.box();
+                const drawn = own === null ? drawingLabel(element) : element;
+                if (drawn === null) return null;
+                const { left, top, width, height } = drawn.getBoundingClientRect();
+                return { own, left, top, width, height };
+              };
+              if (read() === null) return { box: null, moving: false };
+              // Read in two consecutive frames, as Playwright's stable check does: a transition started since the last frame has its
+              // start time set by the next one, so a read now and one a frame later both see where it starts. A hidden window renders
+              // no frame, and reads twice at once. Chromium renders no frame either in a cross-origin frame scrolled out of view,
+              // until the probe's hit test finds it covered and scrolls it in, so a frame that does not come in 100 ms is not waited for.
+              const frame = () => {
+                if (document.visibilityState === 'hidden') return Promise.resolve();
+                return new Promise ((resolve) => {
+                  const timer = setTimeout(() => {
+                    cancelAnimationFrame(request);
+                    resolve();
+                  }, 100);
+                  const request = requestAnimationFrame(() => {
+                    clearTimeout(timer);
+                    resolve();
+                  });
+                });
+              };
+              await frame();
+              const before = read();
+              await frame();
+              const after = read();
+              if (after === null) return { box: null, moving: false };
+              // The box aimed at is compared too: a wrapped link can move its first line while its bounding rect holds.
+              const moving =
+                before === null ||
+                before.left !== after.left ||
+                before.top !== after.top ||
+                before.width !== after.width ||
+                before.height !== after.height ||
+                before.own?.x !== after.own?.x ||
+                before.own?.y !== after.own?.y ||
+                before.own?.width !== after.own?.width ||
+                before.own?.height !== after.own?.height;
+              if (after.own !== null) return { box: after.own, moving };
+              return { box: { x: Math.round(after.left + after.width / 2) - 0.5, y: Math.round(after.top + after.height / 2) - 0.5, width: 1, height: 1 }, moving };
+            },
+            scrollIntoViewIfNeeded(label = false) {
+              const element = live();
+              const target = (label ? drawingLabel(element) : null) ?? element;
+              if (target.getClientRects().length === 0) return false;
+              const rect = target.getBoundingClientRect();
+              const inside = rect.top >= 0 && rect.left >= 0 && rect.bottom <= innerHeight && rect.right <= innerWidth;
+              // A box the window holds whole can still sit past the visible part of a scrolling ancestor.
+              const clipped = rect.width > 0 && rect.height > 0 && intersection(target).ratio < 1;
+              if (!inside || clipped) target.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+              return true;
+            },
+            selectAll() {
+              const target = live();
+              // A frame takes the keys, but its content is another document's to select: a selection here would leave the Delete nothing to remove there.
+              if (!ops.takesText() || ['IFRAME', 'FRAME', 'WEBVIEW'].includes(target.tagName)) return false;
+              if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) {
+                try {
+                  target.select();
+                } catch {
+                  // An input type with no selection (a number in some browsers) is replaced as a whole by the keys that follow.
+                }
+                return true;
+              }
+              const range = target.ownerDocument.createRange();
+              range.selectNodeContents(target);
+              const selection = target.ownerDocument.getSelection();
+              selection?.removeAllRanges();
+              selection?.addRange(range);
+              return true;
+            },
+            scrollBy(dx, dy) {
+              const scrolls = (at, horizontal) => {
+                const style = getComputedStyle(at);
+                const overflow = horizontal ? style.overflowX : style.overflowY;
+                const room = horizontal ? at.scrollWidth - at.clientWidth : at.scrollHeight - at.clientHeight;
+                const page = at === at.ownerDocument.scrollingElement;
+                return room > 1 && (page ? overflow !== 'hidden' : overflow === 'auto' || overflow === 'scroll' || overflow === 'overlay');
+              };
+              const horizontal = dx !== 0;
+              let container = live();
+              while (container !== null && !scrolls(container, horizontal)) container = container.parentElement ?? ((container.getRootNode()).host ?? null);
+              const target = container ?? document.scrollingElement ?? document.documentElement;
+              const before = [target.scrollLeft, target.scrollTop];
+              target.scrollBy({ left: dx, top: dy, behavior: 'instant' });
+              return { moved: target.scrollLeft !== before[0] || target.scrollTop !== before[1] };
+            },
+            scrollToEdge(edge) {
+              const horizontal = edge === 'left' || edge === 'right';
+              const scrolls = (at) => {
+                const style = getComputedStyle(at);
+                const overflow = horizontal ? style.overflowX : style.overflowY;
+                const room = horizontal ? at.scrollWidth - at.clientWidth : at.scrollHeight - at.clientHeight;
+                const page = at === at.ownerDocument.scrollingElement;
+                return room > 1 && (page ? overflow !== 'hidden' : overflow === 'auto' || overflow === 'scroll' || overflow === 'overlay');
+              };
+              let container = live();
+              while (container !== null && !scrolls(container)) container = container.parentElement ?? ((container.getRootNode()).host ?? null);
+              if (container === null) return { atEdge: true };
+              const max = horizontal ? container.scrollWidth - container.clientWidth : container.scrollHeight - container.clientHeight;
+              // Content that overflows leftward or upward (right-to-left text, a reversed flex column) scrolls over [-max, 0], not
+              // [0, max]. The scroll asks for a point past either range, the browser stops it at the edge, and where it stopped
+              // says which range it is. Instant, so a smooth-scrolling container is at the edge when it is read.
+              const toward = edge === 'top' || edge === 'left' ? -1 : 1;
+              const past = toward * 2 * (max + 1);
+              container.scrollTo(horizontal ? { left: past, behavior: 'instant' } : { top: past, behavior: 'instant' });
+              const now = horizontal ? container.scrollLeft : container.scrollTop;
+              const goal = toward < 0 ? (now < -1 ? -max : 0) : now > 1 ? max : 0;
+              return { atEdge: Math.abs(now - goal) <= 1 };
+            },
+            takesText() {
+              const active = live();
+              if (active.tagName === 'IFRAME' || active.tagName === 'WEBVIEW') return true;
+              if (active instanceof HTMLElement && active.isContentEditable) return true;
+              if (active instanceof HTMLTextAreaElement) return !active.readOnly && !active.disabled;
+              if (TYPEAHEAD_ROLES.has(active.getAttribute('role') ?? '')) return true;
+              // A date or time input takes typed digits; a range or color picker takes none.
+              if (active instanceof HTMLInputElement) return (TEXT_INPUT_TYPES.has(typeOf(active)) || TYPED_PICKER_TYPES.has(typeOf(active))) && !active.readOnly && !active.disabled;
+              // Keys to the page itself, a select, a button, or a link (HTML or SVG) are lost or click. Any other element the app made
+              // focusable (a canvas, a widget with a tabindex and key handlers of its own) opted into keys, as on the web.
+              if (active === active.ownerDocument.body || active === active.ownerDocument.documentElement) return false;
+              return !(active instanceof HTMLSelectElement || active instanceof HTMLButtonElement || active instanceof HTMLAnchorElement || active instanceof SVGAElement);
+            },
+          };
+          // TypeScript cannot tie `args` to the method `name` picks; `NodeOps` holds the two together for callers.
+          const run = ops[name];
+          return run.apply(ops, args);
+        }
+        """;
+
+    /// <summary>
+    /// Upstream's <c>activeUnder</c>: the focused element under a document or shadow root, through every open shadow root and every closed
+    /// one the preload's map records, keyed by host. Its answer is a handle, which only the protocol can hold, so it is no operation.
+    /// </summary>
+    public const string ActiveUnder = """
+        function activeUnder(root, closed) {
+          let active = root instanceof Document || root instanceof ShadowRoot ? root.activeElement : null;
+          while (active !== null) {
+            const inner = (active.shadowRoot ?? closed?.get(active) ?? null)?.activeElement ?? null;
+            if (inner === null) break;
+            active = inner;
+          }
+          return active;
+        }
+        """;
+
+    /// <summary>Upstream's <c>nextFrame</c>: resolves after the next frame renders, or at once in a hidden window, which renders none.</summary>
+    public const string NextFrame = """
+        function nextFrame() {
+          if (document.visibilityState === 'hidden') return Promise.resolve();
+          return new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
+        }
+        """;
+}

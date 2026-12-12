@@ -4,10 +4,10 @@
 
 using System.Text.Json.Serialization;
 
-namespace E2E.Electron.InPage;
+namespace E2E.Engine;
 
 /// <summary>What the masks cover: how many elements, and where each one is. Upstream's <c>MaskState</c>.</summary>
-public sealed record MaskState
+internal sealed record MaskState
 {
     /// <summary>How many elements the masks cover.</summary>
     [JsonPropertyName("count")]
@@ -26,10 +26,10 @@ public sealed record MaskState
 
 /// <summary>
 /// Page-side halves of a masked screenshot: a black box painted over every element a selector matches, with the caret hidden and
-/// animations stopped, and the cleanup that takes it all away again. Port of upstream's <c>in-page/masks.ts</c>. .NET-only holder: the
+/// animations stopped, and the cleanup that takes it all away again. Port of upstream's <c>dom/src/in-page/masks.ts</c>, shared by the engines as upstream's <c>@e2e-dev/dom</c> shares it. .NET-only holder: the
 /// functions stay JavaScript, sent as source text, each self-contained.
 /// </summary>
-public static class Masks
+internal static class Masks
 {
     /// <summary>
     /// Upstream's <c>placeMasks</c>: paints a black box over every element the selector matches in the document and in each open shadow
