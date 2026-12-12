@@ -301,7 +301,12 @@ internal sealed class MadeContexts : IContextMaker
     }
 
     /// <summary>Opens the context's one session on a handle of its own, and hands both to the attempt. Closes them itself when it fails.</summary>
-    private async Task<Context> OpenSessionAsync(NamedContext made, HostOutput output, string? session, IOwnedGuest guest)
+    private async Task<Context> OpenSessionAsync(
+        NamedContext made,
+        HostOutput output,
+        string? session,
+        IOwnedGuest guest
+    )
     {
         var (name, key) = (made.Name, made.Key);
         var environment = _environment;
