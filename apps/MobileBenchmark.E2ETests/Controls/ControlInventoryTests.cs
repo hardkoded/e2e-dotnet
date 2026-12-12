@@ -8,7 +8,7 @@ using MobileBenchmark.E2ETests.Fixtures;
 namespace MobileBenchmark.E2ETests.Controls;
 
 /// <summary>
-/// Upstream's <c>test.describe('control inventory')</c> of <c>controls.e2e.ts</c>, the Fields section's name field and the
+/// Upstream's <c>test.describe('control inventory')</c> of <c>controls.e2e.ts</c>, the Fields section's name field and focus fields and the
 /// Gestures section: the app is a MAUI app with those sections so far.
 /// </summary>
 public sealed class ControlInventoryTests : BenchmarkTest
@@ -51,6 +51,53 @@ public sealed class ControlInventoryTests : BenchmarkTest
         await Expect.That(key).ToHaveValueAsync("a");
         await MobileContext.Keyboard.PressAsync("Enter");
         await Expect.That(Screen.GetByTestId("key-status")).ToHaveTextAsync("key: Enter");
+    }
+
+    [Test]
+    public async Task A_field_autofocuses_on_mount_and_focus_moves_the_focus()
+    {
+        await Screen.GetByRole("button", "Show focus fields").TapAsync();
+        var status = Screen.GetByTestId("focus-status");
+        await Expect.That(status).ToHaveTextAsync("focus: Autofocus field");
+
+        await Screen.GetByRole("textbox", "Second field").FocusAsync();
+        await Expect.That(status).ToHaveTextAsync("focus: Second field");
+
+        await Screen.GetByRole("textbox", "Autofocus field").FocusAsync();
+        await Expect.That(status).ToHaveTextAsync("focus: Autofocus field");
+
+        await Screen.GetByRole("textbox", "Autofocus field").PressAsync("Enter");
+        await Expect.That(status).ToHaveTextAsync("focus: none");
+    }
+
+    [Test]
+    public async Task Press_on_a_disabled_field_sends_no_key_to_the_field_that_kept_focus()
+    {
+        await Screen.GetByRole("button", "Show focus fields").TapAsync();
+        var first = Screen.GetByRole("textbox", "Autofocus field");
+        await Expect.That(first).ToBeFocusedAsync();
+        foreach (var key in new[] { "x", "Enter" })
+        {
+            var refused = await Assert.ThrowsAsync<TestException>(async () =>
+                await Screen.GetByTestId("locked-input").PressAsync(key)
+            );
+            Assert.That(refused?.Code, Is.EqualTo("ACTION_FAILED"));
+        }
+
+        await Expect.That(first).ToHaveValueAsync("");
+        await Expect.That(Screen.GetByTestId("focus-status")).ToHaveTextAsync("focus: Autofocus field");
+    }
+
+    [Test]
+    public async Task ToBeFocused_follows_the_focus()
+    {
+        await Screen.GetByRole("button", "Show focus fields").TapAsync();
+        var first = Screen.GetByRole("textbox", "Autofocus field");
+        var second = Screen.GetByRole("textbox", "Second field");
+        await Expect.That(first).ToBeFocusedAsync();
+        await second.FocusAsync();
+        await Expect.That(second).ToBeFocusedAsync();
+        await Expect.That(first).Not.ToBeFocusedAsync();
     }
 
     [Test]
