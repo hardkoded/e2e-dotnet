@@ -116,16 +116,6 @@ internal sealed class DownloadRoute(Action<Exception> onFailure)
         }
     }
 
-    // A write the caller awaits reports its own failure to the caller; the chain only waits for it to end.
-    private static async Task Swallow(Task write)
-    {
-        try
-        {
-            await write.ConfigureAwait(false);
-        }
-#pragma warning disable CA1031 // The caller of the download's own write sees its failure.
-        catch (Exception)
-#pragma warning restore CA1031
-        { }
-    }
+    // A write the caller awaits reports its own failure to the caller; the chain only waits for it to end, which WhenAny does without throwing.
+    private static Task Swallow(Task write) => Task.WhenAny(write);
 }
