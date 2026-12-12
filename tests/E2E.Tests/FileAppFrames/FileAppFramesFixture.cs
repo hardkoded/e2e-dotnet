@@ -80,9 +80,9 @@ internal sealed class FileAppFramesFixture : IDisposable
     {
         var engine = new WebEngine(new WebEngineOptions { Headless = true, BrowserName = browser })
         {
-            ReadFrame = async (frame, arguments) =>
+            ReadFrame = async (frame, reader, arguments) =>
             {
-                var handle = await frame.EvaluateHandleAsync(PageScript.Collect, arguments);
+                var handle = await reader.EvaluateHandleAsync(DocumentReader.ReadExpression, arguments);
                 if (_forged.TryGetValue(frame, out var url))
                 {
                     await handle.EvaluateAsync("(read, href) => { read.href = href; }", url);

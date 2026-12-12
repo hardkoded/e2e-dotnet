@@ -27,10 +27,10 @@ public sealed class MaskedFallbackAfterAStalledSemanticReaderTests
         using var site = await TinySite.StartAsync("<!doctype html><title>Fallback</title>");
         var engine = new WebEngine(new WebEngineOptions { Headless = true, Viewport = new WebViewport(320, 200) })
         {
-            ReadFrame = (frame, arguments) =>
+            ReadFrame = (_, reader, arguments) =>
                 stalled
                     ? new TaskCompletionSource<IJSHandle>().Task
-                    : frame.EvaluateHandleAsync(PageScript.Collect, arguments),
+                    : reader.EvaluateHandleAsync(DocumentReader.ReadExpression, arguments),
         };
         await using var session = await engine.StartAsync(
             new EngineStartOptions { ActionTimeout = operation },
@@ -82,9 +82,9 @@ public sealed class MaskedFallbackAfterAStalledSemanticReaderTests
         var engine = new WebEngine(headless: true)
         {
             // The real reader stamped B already; only its protocol reply is delayed.
-            ReadFrame = async (frame, arguments) =>
+            ReadFrame = async (_, reader, arguments) =>
             {
-                var captured = await frame.EvaluateHandleAsync(PageScript.Collect, arguments);
+                var captured = await reader.EvaluateHandleAsync(DocumentReader.ReadExpression, arguments);
                 if (spy)
                 {
                     await delayed.Task;

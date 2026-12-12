@@ -112,7 +112,7 @@ public sealed class WebIntake : IIntake
             }
         }
 
-        private async Task<IJSHandle> ReadAndCaptureAsync(IFrame frame, object arguments)
+        private async Task<IJSHandle> ReadAndCaptureAsync(IFrame frame, IJSHandle reader, object arguments)
         {
             // A document's place is taken when its read starts, so the list keeps the order the engine walked in.
             List<JsonObject> slot = [];
@@ -121,7 +121,22 @@ public sealed class WebIntake : IIntake
                 _documents.Add(slot);
             }
 
-            var handle = await frame.EvaluateHandleAsync(PageScript.Collect, arguments);
+            IJSHandle handle;
+            try
+            {
+                handle = await reader.EvaluateHandleAsync(DocumentReader.ReadExpression, arguments);
+            }
+            catch
+            {
+                // A read on a reader the page outlived is made again on a new one (the reader is cached per frame): only the read that answered is a document.
+                lock (_gate)
+                {
+                    _documents.Remove(slot);
+                }
+
+                throw;
+            }
+
             // As text: Playwright for .NET tags each object it returns with a reference id (`$id`), which differs on every read.
             var read = await handle.EvaluateAsync<string>("(read) => JSON.stringify({ roots: read.roots })");
             using var document = JsonDocument.Parse(read);
