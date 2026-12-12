@@ -118,6 +118,11 @@ const mainServer = createServer(async (request, response) => {
     return;
   }
 
+  // A page made of the HTML a test passes, as upstream's testbed serves for `content(html)`.
+  if (url.pathname === '/content') {
+    html(Buffer.from(url.searchParams.get('html') ?? '', 'base64url').toString('utf8'));
+    return;
+  }
   if (url.pathname === '/frames/inner') {
     html(renderInnerFrame());
     return;
