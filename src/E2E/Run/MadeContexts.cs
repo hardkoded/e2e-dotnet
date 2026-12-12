@@ -317,7 +317,7 @@ internal sealed class MadeContexts : IContextMaker
                 )
                 .ConfigureAwait(false);
             attempt = await host.OpenAttemptAsync(
-                    SessionOptions(made, output, session, guest, () => Close()),
+                    SessionOptions(made, output, session, guest, () => Close(), () => attempt),
                     guest.Signal,
                     hosted: true
                 )
@@ -365,7 +365,8 @@ internal sealed class MadeContexts : IContextMaker
         HostOutput output,
         string? session,
         IOwnedGuest guest,
-        Func<Task> close
+        Func<Task> close,
+        Func<StandaloneAttempt?> attempt
     )
     {
         var (name, key) = (made.Name, made.Key);
@@ -396,8 +397,19 @@ internal sealed class MadeContexts : IContextMaker
             CacheMode = CacheMode.Off,
             // No session deadline of its own: the test's ends it, through the seat's signal.
             TestTimeout = Timeout.InfiniteTimeSpan,
-            Mirror = guest.Mirror,
+            // A check that passed here confirms what the test's other contexts did before it, as one of the test's own does.
+            Mirror = (progress, record) =>
+            {
+                guest.Mirror(progress, record);
+                if (progress.Phase == StepProgressPhase.End && attempt() is { } opened)
+                {
+                    guest.Verified(opened.Session.Recorder.LastVerifiedStepIndex);
+                }
+            },
             OnScreenshot = guest.Screenshot,
+            OnRecording = guest.Recording,
+            OnRecordingLink = guest.RecordingLink,
+            OnDownload = guest.Download,
             VideoRecording = guest.RecordsVideo ? new VideoRecording(Keep.Always, VideoPolicy.BestEffort) : null,
             CancelsOnClose = new CancelsOnClose(
                 () => new EngineException(EngineErrorCodes.Cancelled, $"context \"{name}\" is closed"),

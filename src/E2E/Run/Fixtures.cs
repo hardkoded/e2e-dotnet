@@ -26,10 +26,24 @@ internal sealed record ArtifactRegistration
     /// not read the file again. Upstream's <c>redaction</c> of <c>ArtifactRegistration</c>.
     /// </summary>
     public ArtifactRedaction? Redaction { get; init; }
+
+    /// <summary>A video <c>app.StartRecordingAsync</c> recorded, which the sink tells its owner of (<c>OnRecording</c>). Upstream's <c>recording</c>.</summary>
+    public bool Recording { get; init; }
 }
 
-/// <summary>A provider-hosted recording (upstream's <c>ArtifactSink.link</c> argument).</summary>
-internal sealed record ArtifactLink(string MediaType, DateTimeOffset StartedAt, string? Actor = null);
+/// <summary>A provider-hosted recording (upstream's <c>ArtifactSink.link</c> argument, <c>ArtifactLink</c>).</summary>
+/// <param name="MediaType">Its media type.</param>
+/// <param name="StartedAt">When the recording began.</param>
+/// <param name="Actor">The session that produced it when it is not the test's own; see <see cref="StepRecord.Actor"/>.</param>
+/// <param name="StepId">The step that produced it, when not the recorder's currently running own step.</param>
+/// <param name="Recording">A video <c>app.StartRecordingAsync</c> recorded, which the sink tells its owner of (<c>OnRecordingLink</c>).</param>
+internal sealed record ArtifactLink(
+    string MediaType,
+    DateTimeOffset StartedAt,
+    string? Actor = null,
+    string? StepId = null,
+    bool Recording = false
+);
 
 /// <summary>
 /// Where an attempt registers the files and links it produced (upstream's <c>ArtifactSink</c>, <c>run/fixtures.ts</c>). Registration is

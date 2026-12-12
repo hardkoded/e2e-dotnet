@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Globalization;
+using E2E.Engine;
 using E2E.Internal;
 
 namespace E2E;
@@ -33,6 +34,12 @@ internal sealed class AttemptGuestSessions
     // Where an attempt's screenshots go, beside its own; a report path, so POSIX.
     private const string ScreenshotDir = "screenshots";
 
+    // Where a session's `app.startRecording` recordings go, as the test's own do.
+    private const string RecordingDir = "recordings";
+
+    // Where a session's downloads go, as the test's own do.
+    private const string DownloadDir = "downloads";
+
     private readonly StepRecorder _steps;
     private readonly Func<IArtifactSink?> _sinkOf;
     private readonly AttemptGuestOptions _options;
@@ -58,8 +65,8 @@ internal sealed class AttemptGuestSessions
     private readonly Dictionary<object, Task> _closing = new(ReferenceEqualityComparer.Instance);
     private readonly List<HeldVideo> _videos = [];
 
-    // Screenshot paths reserved under the attempt's artifacts so concurrent or repeated captures never collide.
-    private readonly HashSet<string> _screenshots = [];
+    // Screenshot, recording, and download paths reserved under the attempt's artifacts so concurrent or repeated captures never collide.
+    private readonly HashSet<string> _reserved = [];
 
     // Serializes guest screenshot copies so report artifact order matches capture order.
     private Task _screenshotQueue = Task.CompletedTask;
@@ -397,7 +404,10 @@ internal sealed class AttemptGuestSessions
         return new Steps(
             mirror,
             recording => HoldAsync(actor, key, recording),
-            capture => HoldScreenshotAsync(actor, key, mirror, capture)
+            capture => HoldScreenshotAsync(actor, key, mirror, capture),
+            capture => HoldRecordingAsync(actor, key, mirror, capture),
+            capture => HoldDownloadAsync(actor, key, mirror, capture),
+            link => HoldRecordingLinkAsync(actor, mirror, link)
         );
     }
 
@@ -567,8 +577,104 @@ internal sealed class AttemptGuestSessions
     }
 
     // Takes a screenshot a session captured. The file is copied under the attempt's artifacts first (its host removes the original on close unless
-    // `artifactsDir` was set), then registered on the attempt's sink and attached to the mirrored step that captured it.
-    private Task HoldScreenshotAsync(string actor, string key, GuestMirror mirror, SessionScreenshot capture)
+    // `artifactsDir` was set), then registered on the attempt's sink and attached to the mirrored step that captured it. Copies run one after the other,
+    // so the report's artifact order matches the capture order.
+    private Task HoldScreenshotAsync(string actor, string key, GuestMirror mirror, SessionScreenshot capture) =>
+        HoldFileAsync(
+            new Held(
+                E2E.Reports.ArtifactKind.Screenshot,
+                ScreenshotDir,
+                ("screenshot", ".png"),
+                capture.Path,
+                capture.RelativePath,
+                capture.StepId,
+                null,
+                true
+            ),
+            actor,
+            key,
+            mirror
+        );
+
+    // Takes a recording `app.startRecording` made in a session, whatever the test's `video` says: the test asked for this one by name. Copied for the
+    // reason a screenshot is, and filed as the test's own recordings are.
+    private Task HoldRecordingAsync(string actor, string key, GuestMirror mirror, SessionRecording capture) =>
+        HoldFileAsync(
+            new Held(
+                E2E.Reports.ArtifactKind.Video,
+                RecordingDir,
+                ("recording", ".webm"),
+                capture.Path,
+                capture.RelativePath,
+                capture.StepId,
+                capture.StartedAt,
+                false
+            ),
+            actor,
+            key,
+            mirror
+        );
+
+    // Takes a file the app downloaded in a session. Copied for the reason a screenshot is, then registered on the attempt's sink, which scans a text
+    // download against the test's secret ledger, and attached to the mirrored step it came in.
+    private Task HoldDownloadAsync(string actor, string key, GuestMirror mirror, SessionDownload capture) =>
+        HoldFileAsync(
+            new Held(
+                E2E.Reports.ArtifactKind.Download,
+                DownloadDir,
+                ("download", ""),
+                capture.Path,
+                capture.RelativePath,
+                capture.StepId,
+                null,
+                false
+            ),
+            actor,
+            key,
+            mirror
+        );
+
+    // Takes a recording `app.startRecording` made in a session that a hosted service keeps, whatever the test's `video` says, as HoldRecordingAsync
+    // takes a file: linked on the attempt's sink under the session's actor and attached to the mirrored step that stopped it. Nothing is copied,
+    // since the service keeps the video; a link that is not `http(s)` is refused.
+    private Task HoldRecordingLinkAsync(string actor, GuestMirror mirror, SessionRecordingLink link)
+    {
+        if (_sinkOf() is not { } sink)
+        {
+            return Task.CompletedTask;
+        }
+
+        lock (_gate)
+        {
+            if (!_holding)
+            {
+                return Task.CompletedTask;
+            }
+
+            var url = ProviderRecordings.HostedVideoUrl(link.Url);
+            if (url is null)
+            {
+                _failures.Add(
+                    (
+                        Interlocked.Increment(ref _ticket),
+                        new EngineException(
+                            EngineErrorCodes.EngineFailure,
+                            $"session \"{actor}\" handed on a recording link that is not an http(s) URL"
+                        )
+                    )
+                );
+                return Task.CompletedTask;
+            }
+
+            var step = mirror.Step(link.StepId);
+            var id = sink.Link(url, new ArtifactLink(link.MediaType, link.StartedAt, actor, step?.Id));
+            step?.AttachArtifact(id);
+        }
+
+        return Task.CompletedTask;
+    }
+
+    private Task HoldFileAsync(Held held, string actor, string key, GuestMirror mirror)
     {
         if (_sinkOf() is not { } sink)
         {
@@ -583,10 +689,14 @@ internal sealed class AttemptGuestSessions
                 return Task.CompletedTask;
             }
 
-            var step = mirror.Step(capture.StepId);
-            var file = ReserveScreenshotPath(sink.Dir, key, capture);
-            copying = CopyScreenshotAsync(_screenshotQueue, sink, step, file, capture, actor);
-            _screenshotQueue = copying;
+            var step = mirror.Step(held.StepId);
+            var file = ReservePath(sink.Dir, held, key);
+            copying = CopyFileAsync(held.Queued ? _screenshotQueue : Task.CompletedTask, sink, step, file, held, actor);
+            if (held.Queued)
+            {
+                _screenshotQueue = copying;
+            }
+
             _copying.Add(copying);
         }
 
@@ -605,22 +715,22 @@ internal sealed class AttemptGuestSessions
         return copying;
     }
 
-    private async Task CopyScreenshotAsync(
+    private async Task CopyFileAsync(
         Task previous,
         IArtifactSink sink,
         GuestRecord? step,
         string file,
-        SessionScreenshot capture,
+        Held held,
         string actor
     )
     {
         await previous.ConfigureAwait(false);
         try
         {
-            Directory.CreateDirectory(Path.Combine(sink.Dir, ScreenshotDir));
+            Directory.CreateDirectory(Path.Combine(sink.Dir, held.Dir));
             await using (
                 var source = new FileStream(
-                    capture.Path,
+                    held.Path,
                     FileMode.Open,
                     FileAccess.Read,
                     FileShare.ReadWrite | FileShare.Delete,
@@ -643,13 +753,18 @@ internal sealed class AttemptGuestSessions
             }
 
             var id = sink.Register(
-                E2E.Reports.ArtifactKind.Screenshot,
+                held.Kind,
                 file,
-                new ArtifactRegistration { Actor = actor, StepId = step?.Id }
+                new ArtifactRegistration
+                {
+                    Actor = actor,
+                    StepId = step?.Id,
+                    StartedAt = held.StartedAt,
+                }
             );
             step?.AttachArtifact(id);
         }
-#pragma warning disable CA1031 // A copy that fails is the attempt's cleanup failure, and its screenshot is dropped.
+#pragma warning disable CA1031 // A copy that fails is the attempt's cleanup failure, and its file is dropped.
         catch (Exception cause)
 #pragma warning restore CA1031
         {
@@ -660,34 +775,50 @@ internal sealed class AttemptGuestSessions
         }
     }
 
-    // Reserves a report-relative path under `screenshots/` for one guest screenshot, deduplicating collisions. Called with the gate held.
-    private string ReserveScreenshotPath(string dir, string key, SessionScreenshot capture)
+    // Reserves a report-relative path under `dir` for one file a guest hands on, deduplicating collisions; the fallback names one that has no usable name.
+    // Called with the gate held.
+    private string ReservePath(string root, Held held, string key)
     {
-        var rawBase = capture.RelativePath.Replace('\\', '/');
+        var rawBase = held.RelativePath.Replace('\\', '/');
         rawBase = rawBase[(rawBase.LastIndexOf('/') + 1)..];
-        var safeBase = rawBase is "" or "." or ".." ? "screenshot.png" : rawBase;
+        var safeBase = rawBase is "" or "." or ".." ? held.Fallback.Name + held.Fallback.Ext : rawBase;
         var extension = Path.GetExtension(safeBase);
         if (extension.Length == 0)
         {
-            extension = Path.GetExtension(capture.Path);
+            extension = Path.GetExtension(held.Path);
         }
 
         if (extension.Length == 0)
         {
-            extension = ".png";
+            extension = held.Fallback.Ext;
         }
 
-        var stem = safeBase.EndsWith(extension, StringComparison.Ordinal) ? safeBase[..^extension.Length] : safeBase;
+        var stem =
+            extension.Length > 0 && safeBase.EndsWith(extension, StringComparison.Ordinal)
+                ? safeBase[..^extension.Length]
+                : safeBase;
         var prefix = _options.VideoPrefix + key + "-" + stem;
-        var file = ScreenshotDir + "/" + prefix + extension;
-        for (var n = 2; _screenshots.Contains(file) || File.Exists(Path.Combine(dir, file)); n++)
+        var file = held.Dir + "/" + prefix + extension;
+        for (var n = 2; _reserved.Contains(file) || File.Exists(Path.Combine(root, file)); n++)
         {
-            file = ScreenshotDir + "/" + prefix + "-" + n.ToString(CultureInfo.InvariantCulture) + extension;
+            file = held.Dir + "/" + prefix + "-" + n.ToString(CultureInfo.InvariantCulture) + extension;
         }
 
-        _screenshots.Add(file);
+        _reserved.Add(file);
         return file;
     }
+
+    // One file a guest hands on, with where it is kept and how it is filed.
+    private sealed record Held(
+        E2E.Reports.ArtifactKind Kind,
+        string Dir,
+        (string Name, string Ext) Fallback,
+        string Path,
+        string RelativePath,
+        string? StepId,
+        DateTimeOffset? StartedAt,
+        bool Queued
+    );
 
     // A video a session handed over: the attempt's own copy of a file, or a hosted link.
     private sealed record HeldVideo(
@@ -721,10 +852,23 @@ internal sealed class AttemptGuestSessions
     private sealed class Steps(
         GuestMirror mirror,
         Func<SessionVideo, Task> video,
-        Func<SessionScreenshot, Task> screenshot
+        Func<SessionScreenshot, Task> screenshot,
+        Func<SessionRecording, Task> recording,
+        Func<SessionDownload, Task> download,
+        Func<SessionRecordingLink, Task> recordingLink
     ) : IGuestSteps
     {
         public Task ScreenshotAsync(SessionScreenshot capture) => screenshot(capture);
+
+        public Task RecordingAsync(SessionRecording capture) => recording(capture);
+
+        public Task DownloadAsync(SessionDownload capture) => download(capture);
+
+        public Task RecordingLinkAsync(SessionRecordingLink link) => recordingLink(link);
+
+        public void Verified(int index) => mirror.Verified(index);
+
+        public int? Placed(int index) => mirror.Placed(index);
 
         public void Progress(StepProgress progress, StepRecord record) => mirror.Progress(progress, record);
 

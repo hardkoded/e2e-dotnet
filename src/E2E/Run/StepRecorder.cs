@@ -194,6 +194,8 @@ internal sealed class StepRecorder
     {
         StepRecord record;
         var group = EnclosingGroup();
+        // The test's own call the session's step began inside, such as an `agent.act` whose `onAction` drives the session.
+        var enclosing = Current();
         var ended = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         lock (_gate)
         {
@@ -214,6 +216,15 @@ internal sealed class StepRecorder
         );
         return new GuestRecord(
             record.Id,
+            record.Index,
+            () =>
+            {
+                // As a check nested in one of the test's own calls: it confirms what came before that call, never the call.
+                InterlockedMax(
+                    ref _lastVerified,
+                    enclosing is not null && enclosing.Kind != StepKind.Step ? enclosing.Index : record.Index
+                );
+            },
             artifactId =>
             {
                 lock (_gate)

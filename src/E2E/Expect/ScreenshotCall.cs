@@ -149,11 +149,16 @@ internal static partial class ScreenshotAssertion
     /// <summary>
     /// A name for an unnamed call: the test's title, lowercase so titles that differ only in case never share a
     /// file on a case-insensitive disk, and a count, <c>checkout-pays-by-card-1</c>. A title cut to fit keeps a hash of the whole.
+    /// A context <c>context.CreateAsync()</c> made adds its key: <c>checkout-pays-by-card--alice-1</c>, and <c>checkout-pays-by-card--alice~2-1</c> for the
+    /// second context of the name.
     /// </summary>
     private static string UnnamedStem(ScreenshotContext store)
     {
         var count = store.NextUnnamed();
-        return Slug(store.Title, MaxTitleNameBytes, "screenshot") + "-" + Number(count);
+        // A dashed title holds no `--` (only one cut right before a dash does, ahead of its hash), so a made context's key after one is no name the test's
+        // own context, or another test, gives.
+        var context = store.Context is null ? "" : "--" + store.Context.ToLowerInvariant();
+        return Slug(store.Title, MaxTitleNameBytes, "screenshot") + context + "-" + Number(count);
     }
 
     /// <summary>A lowercase, dash-separated form of <paramref name="text"/> within <paramref name="maxBytes"/>; a cut one ends in a hash of the whole.</summary>

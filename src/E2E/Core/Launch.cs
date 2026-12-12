@@ -525,6 +525,9 @@ public sealed class Host : IAsyncDisposable
             OnProgress = failures.OnProgress,
             Mirror = guest.Mirror,
             OnScreenshot = guest.Screenshot,
+            OnRecording = guest.Recording,
+            OnRecordingLink = guest.RecordingLink,
+            OnDownload = guest.Download,
             // A test that keeps videos keeps one of each session it opens too, when the engine can record it; a program's own session records none.
             VideoRecording = guest.RecordsVideo ? new VideoRecording(Keep.Always, VideoPolicy.BestEffort) : null,
             State = restored,
