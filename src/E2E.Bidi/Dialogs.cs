@@ -338,7 +338,12 @@ internal sealed class DialogRouter
             retryable: false
         );
         Latch(refused);
-        return Task.FromException(refused);
+        var failed = Task.FromException(refused);
+
+        // The router reports this refusal itself, so a handler that drops the task (_ = dialog.AcceptAsync()) must not also raise it as an
+        // unobserved task exception, where upstream's void promise rejection is not one either.
+        _ = failed.Exception;
+        return failed;
     }
 
     /// <summary>Sends the answer to the browser. A failure that is thrown before the first await is the answer's, not the caller's.</summary>

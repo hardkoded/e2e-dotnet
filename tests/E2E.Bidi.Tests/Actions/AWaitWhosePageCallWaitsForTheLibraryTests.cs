@@ -36,11 +36,12 @@ public sealed class AWaitWhosePageCallWaitsForTheLibraryTests
     }
 
     /// <summary>Runs <c>scrollIntoView</c> on a node of <paramref name="tab"/> within <paramref name="timeout"/>. Upstream's <c>scrollIntoViewOn</c>.</summary>
-    private static Task ScrollIntoViewOn(E2E.Bidi.Tab tab, TimeSpan timeout)
+    private static Task ScrollIntoViewOn(E2E.Bidi.Tab tab, TimeSpan timeout, TimeProvider? clock = null)
     {
         var budget = new global::E2E.Bidi.Budget(
             new OperationContext(OperationOrigin.Test) { Timeout = timeout },
-            "locator.scrollIntoView"
+            "locator.scrollIntoView",
+            clock
         );
         var home = new NodeHome(tab, "top", "n1");
         return budget.RunAsync(() =>
@@ -53,32 +54,21 @@ public sealed class AWaitWhosePageCallWaitsForTheLibraryTests
         );
     }
 
-    /// <summary>
-    /// .NET-only: runs one whole scroll that the install does not hold up, so the code the timed scrolls below run is compiled before their
-    /// clocks start. Upstream's scrolls run on a warm runtime; a cold one spends more than the 25 ms the second test leaves between the end of
-    /// the wait and the end of the operation.
-    /// </summary>
-    private static async Task WarmUp()
-    {
-        var (browser, tab, _) = await HeldInstall(Task.CompletedTask);
-        await using var disposable = browser;
-        await ScrollIntoViewOn(tab, TimeSpan.FromSeconds(10));
-    }
-
     // The first call into a document waits for the page library's install; a reply after the wait ended must send no scroll.
     [Fact]
     public async Task Sends_no_scroll_of_scrollIntoView_once_its_operation_ended_during_the_install()
     {
-        await WarmUp();
         var held = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var (browser, tab, calls) = await HeldInstall(held.Task);
         await using var disposable = browser;
-        var failure = await Assert.ThrowsAsync<EngineException>(() =>
-            ScrollIntoViewOn(tab, TimeSpan.FromMilliseconds(50))
-        );
+        // .NET-only: a fake clock stands for upstream's vi.useFakeTimers, so no real timing decides the outcome.
+        var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider();
+        var scrolled = ScrollIntoViewOn(tab, TimeSpan.FromMilliseconds(50), clock);
+        clock.Advance(TimeSpan.FromMilliseconds(50));
+        var failure = await Assert.ThrowsAsync<EngineException>(() => scrolled);
         Assert.Equal("OPERATION_TIMEOUT", failure.Code);
         held.SetResult();
-        await Task.Delay(20);
+        await Task.Yield();
         lock (calls)
         {
             Assert.Empty(calls);
@@ -89,14 +79,15 @@ public sealed class AWaitWhosePageCallWaitsForTheLibraryTests
     [Fact]
     public async Task Ends_the_wait_as_its_own_timeout_when_the_install_comes_after_the_wait_gave_up_but_before_the_operation_did()
     {
-        await WarmUp();
         var held = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var (browser, tab, calls) = await HeldInstall(held.Task);
         await using var disposable = browser;
 
         // 400 ms: the wait gives up 40 ms before the operation.
-        var scrolled = ScrollIntoViewOn(tab, TimeSpan.FromMilliseconds(400));
-        _ = Task.Delay(375).ContinueWith(_ => held.SetResult(), TaskScheduler.Default);
+        var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider();
+        var scrolled = ScrollIntoViewOn(tab, TimeSpan.FromMilliseconds(400), clock);
+        clock.Advance(TimeSpan.FromMilliseconds(375));
+        held.SetResult();
         var failure = await Assert.ThrowsAsync<EngineException>(() => scrolled);
         Assert.Equal("NOT_ACTIONABLE", failure.Code);
         lock (calls)
