@@ -33,7 +33,7 @@ Either resolver can return a `CdpTarget` (`new CdpTarget { Endpoint = ..., Heade
 
 A recovery after the attempt used [`Browser.Clock`](#clock) fails the attempt with `ENGINE_FAILURE`: the open pages keep their clock, but the reconnected browser cannot restore it.
 
-Persistent recovery does not support `Headers`, `BasicAuth`, `UserAgent`, `Locale`, or `TimezoneId` (`INVALID_CONFIG`), or `App.ClearStateAsync` (`UNSUPPORTED_CAPABILITY`). `App.RestartAsync` remains available. `ColorScheme` and `ReducedMotion` work in this mode: the engine sets them on each page it opens. Omit `ReconnectEndpoint` to keep a new, isolated context per attempt.
+Persistent recovery does not support `Headers`, `BasicAuth`, `UserAgent`, `Locale`, or `TimezoneId` (`INVALID_CONFIG`), or `App.ClearStateAsync` (`UNSUPPORTED_CAPABILITY`). With `ReconnectEndpoint` the engine drives one persistent browser per worker, so `context.CreateAsync()` while a handle is open fails with `UNSUPPORTED_CAPABILITY`; a provider with `Scope = BrowserProviderScope.Attempt` leases a fresh browser for each context instead. `App.RestartAsync` remains available. `ColorScheme` and `ReducedMotion` work in this mode: the engine sets them on each page it opens. Omit `ReconnectEndpoint` to keep a new, isolated context per attempt.
 
 ### The Browser fixture
 
@@ -277,7 +277,8 @@ Locators still find inert content, and `ToBeVisibleAsync` still passes, as in Pl
   together are `INVALID_CONFIG`.
 - `Connect` with `ReconnectEndpoint` rides one persistent context and does not
   take `Headers`, `BasicAuth`, `UserAgent`, `Locale`, or `TimezoneId`
-  (`INVALID_CONFIG`), or `App.ClearStateAsync`. After a reconnect, observe
+  (`INVALID_CONFIG`), or `App.ClearStateAsync`. `Context.CreateAsync` is
+  `UNSUPPORTED_CAPABILITY` with `ReconnectEndpoint`. After a reconnect, observe
   again before acting on an observed node: a stale ref is a retryable
   `NODE_STALE`.
 - `Browser` takes an `IBrowserProvider` that leases a hosted Chromium and
