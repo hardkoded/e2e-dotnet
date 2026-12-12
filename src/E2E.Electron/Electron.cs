@@ -441,11 +441,20 @@ internal sealed class Electron
 
     /// <summary>Runs one matcher of <c>expect(electron)</c> as a recorded assertion step. Upstream's <c>EXPECTATION_OPERATIONS</c>, each of kind <c>assertion</c> with its own deadline.</summary>
     internal Task RunAssertionAsync(string api, string label, Func<Task> body) =>
-        Context is { } context ? context.RunOperationAsync(StepKind.Assertion, api, label, async () =>
-            {
-                await body().ConfigureAwait(false);
-                return true;
-            }) : body();
+        Context is { } context
+            ? context.RunOperationAsync(
+                StepKind.Assertion,
+                api,
+                label,
+                async () =>
+                {
+                    await body().ConfigureAwait(false);
+                    return true;
+                },
+                null,
+                EngineStepBudget.None
+            )
+            : body();
 
     internal TimeSpan ActionTimeout { get; }
 
@@ -701,7 +710,9 @@ internal sealed class Electron
                 .ConfigureAwait(false);
         }
 
-        return context is null ? Run() : context.RunOperationAsync(StepKind.Resource, name, label, Run, verifies);
+        return context is null
+            ? Run()
+            : context.RunOperationAsync(StepKind.Resource, name, label, Run, verifies, EngineStepBudget.None);
     }
 
     /// <summary>The operation of one fixture call: the call's own timeout (0 is none), else the harness's, else the fallback of the call.</summary>

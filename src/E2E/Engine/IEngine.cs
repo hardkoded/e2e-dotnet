@@ -127,22 +127,50 @@ public sealed class EngineFixtureContext
     /// Runs one fixture call as a recorded step of the attempt (upstream's <c>FixtureRecorder.run</c>, which wraps each operation a fixture
     /// declares through <c>fixture</c>), mapping the engine error the call throws onto the runner taxonomy. .NET-only: the port's fixtures call it themselves instead of declaring their operations.
     /// <paramref name="verifies"/> is upstream's <c>operation.verifies</c>: whether a pass verifies the previous <c>agent.act</c>; it defaults to
-    /// whether the operation is an <see cref="StepKind.Assertion"/>.
+    /// whether the operation is an <see cref="StepKind.Assertion"/>. <paramref name="timeout"/> is upstream's <c>operation.timeout</c>: the action
+    /// timeout by default, <see cref="EngineStepBudget.None"/> (upstream's <c>false</c>) when the operation owns its deadline. The session's
+    /// deadline cuts the call either way. <paramref name="label"/> is upstream's <c>operation.label</c>.
     /// </summary>
     internal Task<T> RunOperationAsync<T>(
         StepKind kind,
         string api,
         string label,
         Func<Task<T>> body,
-        bool? verifies = null
+        bool? verifies = null,
+        EngineStepBudget? timeout = null
     ) =>
         _screen.RunStepAsync(
             kind,
             api,
             label,
-            () => FixtureRecording.Translated(api, label, body),
+            () =>
+            {
+                var bound = BoundOf(timeout ?? EngineStepBudget.Action);
+                var call = FixtureRecording.Translated(api, label, body);
+                return bound is { } limit
+                    ? Time.WithTimeout(call, limit, () =>
+                        new TestException(
+                            "ACTION_FAILED",
+                            $"{api} exceeded its timeout of {(long)limit.TotalMilliseconds}ms"
+                        )
+                    )
+                    : call;
+            },
             verifies ?? kind == StepKind.Assertion
         );
+
+    /// <summary>
+    /// What a budget bounds one operation by, or null when only the session's deadline bounds it (upstream's <c>resolvedBudget</c>, <c>run/engine-steps.ts</c>):
+    /// the action or assertion timeout the harness holds now, the test's own (which the session's deadline already enforces), or a fixed time.
+    /// </summary>
+    private TimeSpan? BoundOf(EngineStepBudget budget) =>
+        budget switch
+        {
+            EngineStepBudget.HarnessBudget { Name: "action" } => _screen.Engine.ActionTimeout,
+            EngineStepBudget.HarnessBudget { Name: "assertion" } => _screen.Engine.AssertionTimeout,
+            EngineStepBudget.FixedBudget fixedBudget => fixedBudget.Timeout,
+            _ => null,
+        };
 
     /// <summary>Mints a public locator from a raw expression (a platform selector, say). Upstream's <c>locator</c>.</summary>
     public Locator Locator(LocatorExpression expression)
