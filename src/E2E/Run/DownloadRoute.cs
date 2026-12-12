@@ -126,7 +126,6 @@ internal sealed class DownloadRoute(Action<Exception> onFailure)
 #pragma warning disable CA1031 // The caller of the download's own write sees its failure.
         catch (Exception)
 #pragma warning restore CA1031
-        {
-        }
+        { }
     }
 }
