@@ -30,33 +30,48 @@ public sealed class DesktopWorkerAndHandlesTests : SurfaceTestBase
             () => fake,
             new DesktopHost(true, "macOS")
         );
-        await engine.Init!(
-            new EngineInitInfo
+        var disposed = false;
+        Stopwatch started;
+        try
+        {
+            await engine.Init!(
+                new EngineInitInfo
+                {
+                    RunId = "run",
+                    TargetName = "desktop",
+                    WorkerSlot = 0,
+                    Env = new Dictionary<string, string?> { ["PATH"] = "/usr/bin:/bin" },
+                    ProjectRoot = Directory.GetCurrentDirectory(),
+                    App = new EngineAppInfo { BundleId = "dev.e2e.spike.form" },
+                    Log = Logs.Add,
+                }
+            );
+            await engine.StartAttempt!(
+                new EngineAttemptContext
+                {
+                    AttemptId = "attempt",
+                    ArtifactsDir = Artifacts(),
+                    ResolveSecret = (_, _) => Task.FromResult(""),
+                    AppLog = _ => { },
+                    Navigation = _ => { },
+                    Environment = _ => { },
+                }
+            );
+            await engine.Session!.Restart!(OperationContext.Test);
+            await engine.Keyboard!.Press!("ControlOrMeta+c", OperationContext.Test);
+            started = Stopwatch.StartNew();
+            disposed = true;
+            await engine.Dispose!(new EngineDisposeContext { CleanupTimeout = TimeSpan.FromSeconds(2) });
+        }
+        finally
+        {
+            // A setup that threw leaves the engine's state directory and app behind: dispose it once, here, on that path only.
+            if (!disposed)
             {
-                RunId = "run",
-                TargetName = "desktop",
-                WorkerSlot = 0,
-                Env = new Dictionary<string, string?> { ["PATH"] = "/usr/bin:/bin" },
-                ProjectRoot = Directory.GetCurrentDirectory(),
-                App = new EngineAppInfo { BundleId = "dev.e2e.spike.form" },
-                Log = Logs.Add,
+                await engine.Dispose!(new EngineDisposeContext { CleanupTimeout = TimeSpan.FromSeconds(2) });
             }
-        );
-        await engine.StartAttempt!(
-            new EngineAttemptContext
-            {
-                AttemptId = "attempt",
-                ArtifactsDir = Artifacts(),
-                ResolveSecret = (_, _) => Task.FromResult(""),
-                AppLog = _ => { },
-                Navigation = _ => { },
-                Environment = _ => { },
-            }
-        );
-        await engine.Session!.Restart!(OperationContext.Test);
-        await engine.Keyboard!.Press!("ControlOrMeta+c", OperationContext.Test);
-        var started = Stopwatch.StartNew();
-        await engine.Dispose!(new EngineDisposeContext { CleanupTimeout = TimeSpan.FromSeconds(2) });
+        }
+
         Assert.True(started.ElapsedMilliseconds < 2_000);
         Assert.Matches("could not be put back.*timed out", string.Join('\n', Logs));
         Assert.True(await Gone(fake.Pid));
