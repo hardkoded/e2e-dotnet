@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Text.RegularExpressions;
 using E2E.Mobile;
 using MobileBenchmark.E2ETests.Fixtures;
 
@@ -20,6 +21,45 @@ public sealed class ControlInventoryTests : BenchmarkTest
     private async Task ShowSectionAsync(string name) =>
         await Screen.GetByTestId($"tab-{name.ToLowerInvariant()}").TapAsync();
 
+    // Upstream's note: iOS reports a text input twice, as a host view and the field inside it, both carrying the label; a
+    // label query answers with the field, the innermost match, as a text query does.
+    [Test]
+    public async Task A_label_query_resolves_a_labeled_text_field()
+    {
+        await Expect.That(Screen.GetByLabel("Name field")).ToHaveValueAsync("Ada Lovelace");
+        await Expect.That(Screen.GetByLabel(new Regex("^Name"))).ToHaveAccessibleNameAsync("Name field");
+    }
+
+    [Test]
+    public async Task A_labeled_field_answers_name_display_value_value_reads_fill_and_clear()
+    {
+        var name = Screen.GetByRole("textbox", "Name field");
+        await Expect.That(name).ToHaveValueAsync("Ada Lovelace");
+        await Expect.That(Screen.GetByDisplayValue("Ada Lovelace")).ToHaveAccessibleNameAsync("Name field");
+        Assert.That(await name.InputValueAsync(), Is.EqualTo("Ada Lovelace"));
+
+        await name.FillAsync("Grace Hopper");
+        await Expect.That(name).ToHaveValueAsync("Grace Hopper");
+        await Expect.That(Screen.GetByTestId("name-echo")).ToHaveTextAsync("name: Grace Hopper");
+
+        await name.ClearAsync();
+        // XCTest reports an empty field's placeholder as its value and flags nothing, so on a host without the simulator's
+        // accessibility bridge the echo is what says the field is empty.
+        await Expect.That(Screen.GetByTestId("name-echo")).ToHaveTextAsync("name:");
+        await name.PressAsync("Enter");
+    }
+
+    [Test]
+    public async Task A_placeholder_query_and_attribute_reads_find_the_field()
+    {
+        await Expect.That(Screen.GetByPlaceholder("Type your name")).ToHaveValueAsync("Ada Lovelace");
+        await Expect.That(Screen.GetByTestId("name-input")).ToHaveAttributeAsync("placeholder", "Type your name");
+        Assert.That(
+            await Screen.GetByTestId("name-input").GetAttributeAsync("placeholder"),
+            Is.EqualTo("Type your name")
+        );
+    }
+
     [Test]
     public async Task GetAttribute_reads_the_label_resource_id_and_class_an_Appium_suite_asks_for()
     {
@@ -36,6 +76,31 @@ public sealed class ControlInventoryTests : BenchmarkTest
             await Expect.That(field).ToHaveAttributeAsync("class", "android.widget.EditText");
             await Expect.That(field).ToHaveAttributeAsync("content-desc", "Name field");
         }
+    }
+
+    // The keyboard stays up on purpose: Return on a secure field makes iOS offer to save the password, a sheet the next test
+    // never sees because every attempt relaunches the app.
+    [Test]
+    public async Task A_secure_field_takes_a_fill_and_denies_value_reads()
+    {
+        var passphrase = Screen.GetByTestId("passphrase-input");
+        await passphrase.FillAsync("correct horse");
+        await Expect.That(Screen.GetByTestId("passphrase-length")).ToHaveTextAsync("passphrase length: 13");
+        var denied = await Assert.ThrowsAsync<TestException>(async () => await passphrase.InputValueAsync());
+        Assert.That(denied!.Code, Is.EqualTo("POLICY_DENIED"));
+        var deniedTexts = await Assert.ThrowsAsync<TestException>(async () => await passphrase.AllTextContentsAsync());
+        Assert.That(deniedTexts!.Code, Is.EqualTo("POLICY_DENIED"));
+    }
+
+    [Test]
+    public async Task Press_sends_a_character_and_Enter_through_the_soft_keyboard()
+    {
+        var key = Screen.GetByTestId("key-input");
+        await key.PressAsync("a");
+        await Expect.That(Screen.GetByTestId("key-status")).ToHaveTextAsync("key: a");
+        await Expect.That(key).ToHaveValueAsync("a");
+        await key.PressAsync("Enter");
+        await Expect.That(Screen.GetByTestId("key-status")).ToHaveTextAsync("key: Enter");
     }
 
     [Test]

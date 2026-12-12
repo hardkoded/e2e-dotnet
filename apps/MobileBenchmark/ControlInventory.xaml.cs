@@ -3,7 +3,7 @@ using System.Diagnostics;
 namespace MobileBenchmark;
 
 /// <summary>
-/// Upstream's Control Inventory scenario: the Fields section's name field, key echo field and focus fields (an autofocused field, a second field, a locked one and the focus status), the Gestures section (a long-press target and a double-tap target that echo the
+/// Upstream's Control Inventory scenario: the Fields section's name field, secure passphrase field, key echo field and focus fields (an autofocused field, a second field, a locked one and the focus status), the Gestures section (a long-press target and a double-tap target that echo the
 /// gesture, and the count of taps that arrived with the gap between the last two) and the Device section (the system color scheme, the orientation, the network state,
 /// a position read on demand, and the outcome of a biometric prompt).
 /// </summary>
@@ -64,6 +64,18 @@ public partial class ControlInventory : ContentPage
         if (FocusStatus.Text == owner)
         {
             FocusStatus.Text = "focus: none";
+        }
+    }
+
+    private void OnPassphraseChanged(object? sender, TextChangedEventArgs e) =>
+        PassphraseLength.Text = $"passphrase length: {e.NewTextValue?.Length ?? 0}";
+
+    /// <summary>Echoes the character the soft keyboard typed last; a deletion sends no character, so it leaves the echo as it was.</summary>
+    private void OnKeyInputChanged(object? sender, TextChangedEventArgs e)
+    {
+        if (e.NewTextValue is { Length: > 0 } text && text.Length > (e.OldTextValue?.Length ?? 0))
+        {
+            KeyStatus.Text = $"key: {text[^1]}";
         }
     }
 
