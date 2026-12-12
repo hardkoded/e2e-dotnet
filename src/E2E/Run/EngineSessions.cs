@@ -551,6 +551,17 @@ internal sealed class EngineSessions
                 await end(new EngineCleanupContext(CancellationToken.None, CleanupBudget())).ConfigureAwait(false);
             }
         }
+#pragma warning disable CA1031 // Normalized as the session adapter normalizes an attempt end, and reported once the target's close has had its say.
+        catch (Exception ex) when (ex is not (OperationCanceledException or E2EException))
+#pragma warning restore CA1031
+        {
+            failure ??= new EngineException(
+                EngineErrorCodes.EngineFailure,
+                $"attempt end failed: {ex.Message}",
+                retryable: false,
+                ex
+            );
+        }
 #pragma warning disable CA1031 // The target's own failure, when there is one, is the first to report.
         catch (Exception ex)
 #pragma warning restore CA1031
@@ -863,9 +874,13 @@ internal sealed class EngineSessions
             Timeout = timeout is { } bounded && Bounded(bounded) ? bounded : null,
         };
 
-    /// <summary>What a failed <see cref="EndAttemptAsync(LaunchedSession, string)"/> is reported as: the port's own error stays, anything else is an engine failure "while ending the attempt".</summary>
+    /// <summary>
+    /// What a failed <see cref="EndAttemptAsync(LaunchedSession, string)"/> is reported as: the port's own error stays, and an
+    /// <c>ENGINE_FAILURE</c> the attempt end already named (the session adapter's <c>attempt end failed: ...</c>) stays as it is; anything
+    /// else is an engine failure "while ending the attempt".
+    /// </summary>
     internal static Exception CleanupError(Exception cause) =>
-        cause is EngineException { Code: "ENVIRONMENT_UNAVAILABLE" }
+        cause is EngineException { Code: EngineErrorCodes.EngineFailure or "ENVIRONMENT_UNAVAILABLE" }
             ? cause
             : ErrorSerializer.TranslateProvisioningError(cause, " while ending the attempt", CancellationToken.None);
 
