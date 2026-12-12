@@ -18,7 +18,7 @@ import { Aside } from '@astrojs/starlight/components';
 
 ## Drive a browser
 
-`Launch.LaunchAsync` prepares an engine and returns a `Host`. A `Session` is one isolated browser context on that host, and it holds `Screen`, `App`, and `Platform`. An engine that contributes fixtures (`IEngine<TFixtures>`, such as `MobileEngineAdapter` with `MobileFixtures`) makes `LaunchAsync` return a `Host<TFixtures>` whose sessions are `Session<TFixtures>`. `WebEngine` is one too (`WebFixtures`): `session.Fixtures.App` is a `WebApp`, the `App` with `BaseUrl` always set, since a web target always declares `app.url`. The Electron and desktop fixtures hold nothing of their own, and `MobileFixtures` holds the session's `Context` (a `MobileContext`, with the device's members flat on it) and `Screen`: their members are flat on the context of a test (see [Context](/reference/context/)).
+`Launch.LaunchAsync` prepares an engine and returns a `Host`. A `Session` is one isolated browser context on that host, and it holds `Screen`, `App`, and `Platform`. An engine that contributes fixtures (`IEngine<TFixtures>`, such as `MobileEngineAdapter` with `MobileFixtures`) makes `LaunchAsync` return a `Host<TFixtures>` whose sessions are `Session<TFixtures>`. `WebEngine` is one too (`WebFixtures`): `session.Fixtures.App` is a `WebApp`, the `App` with `BaseUrl` always set, since a web target always declares `app.url`. `MobileFixtures` holds the session's `Context` (a `MobileContext`, with the device's members flat on it) and `Screen`. The Electron and desktop fixtures hold nothing of their own: their members are flat on the context of a test (see [Context](/reference/context/)).
 
 ```csharp
 using E2E;
