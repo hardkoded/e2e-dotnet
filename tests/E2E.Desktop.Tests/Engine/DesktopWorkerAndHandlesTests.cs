@@ -1,0 +1,60 @@
+// Copyright 2026 TesterArmy.
+// Modified by Dario Kondratiuk.
+// SPDX-License-Identifier: Apache-2.0
+
+using System.Diagnostics;
+using E2E.Desktop;
+using E2E.Engine;
+
+namespace E2E.Desktop.Tests.Engine;
+
+/// <summary>
+/// Ported from <c>describe('desktop(): worker and handles')</c> in upstream's <c>packages/desktop/tests/unit/engine.test.ts</c>. Only the
+/// <c>it</c> of tester-army/e2e#2885 is here: the port has no worker or revocable handle (#3372), so the engine's own dispose is the one
+/// that closes the app.
+/// </summary>
+public sealed class DesktopWorkerAndHandlesTests : SurfaceTestBase
+{
+    /// <summary>
+    /// Partial: upstream spies on the driver call and on <c>AppProcess.quit</c> and reads their budgets (500 and 1 000). The port reads them
+    /// off the clock: a restore that waits on another session's Copy for 5 s is cut off at half of the 2 s cleanup, and the app still quits.
+    /// </summary>
+    [Fact]
+    public async Task Partial_Gives_clipboard_restoration_half_the_handle_disposal_budget_and_app_quit_the_full_budget()
+    {
+        var fake = NewFake(
+            new Scenario { ["releaseClipboard"] = [Ok(new ReleasedClipboard(true)) with { SleepMs = 5_000 }] }
+        );
+        var engine = DesktopEngine.Create(new DesktopOptions { Settle = false }, () => fake, new DesktopHost(true, "macOS"));
+        await engine.Init!(
+            new EngineInitInfo
+            {
+                RunId = "run",
+                TargetName = "desktop",
+                WorkerSlot = 0,
+                Env = new Dictionary<string, string?> { ["PATH"] = "/usr/bin:/bin" },
+                ProjectRoot = Directory.GetCurrentDirectory(),
+                App = new EngineAppInfo { BundleId = "dev.e2e.spike.form" },
+                Log = Logs.Add,
+            }
+        );
+        await engine.StartAttempt!(
+            new EngineAttemptContext
+            {
+                AttemptId = "attempt",
+                ArtifactsDir = Artifacts(),
+                ResolveSecret = (_, _) => Task.FromResult(""),
+                AppLog = _ => { },
+                Navigation = _ => { },
+                Environment = _ => { },
+            }
+        );
+        await engine.Session!.Restart!(OperationContext.Test);
+        await engine.Keyboard!.Press!("ControlOrMeta+c", OperationContext.Test);
+        var started = Stopwatch.StartNew();
+        await engine.Dispose!(new EngineDisposeContext { CleanupTimeout = TimeSpan.FromSeconds(2) });
+        Assert.True(started.ElapsedMilliseconds < 2_000);
+        Assert.Matches("could not be put back.*timed out", string.Join('\n', Logs));
+        Assert.True(await Gone(fake.Pid));
+    }
+}
