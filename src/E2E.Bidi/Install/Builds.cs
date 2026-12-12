@@ -491,6 +491,7 @@ internal static class Builds
         catch (InfrastructureException)
         {
             // Not attached, or no hdiutil here.
+            return;
         }
 
         try
@@ -500,6 +501,7 @@ internal static class Builds
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
             // Still attached, or gone already.
+            return;
         }
     }
 
@@ -749,6 +751,7 @@ internal static class Builds
         catch (Exception error) when (error is not OutOfMemoryException)
         {
             // Exited already, or no signal to send: the tool is killed when its grace ends.
+            return;
         }
     }
 

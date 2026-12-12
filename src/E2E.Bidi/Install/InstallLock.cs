@@ -164,6 +164,7 @@ internal static partial class InstallLock
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
             // Gone already, or held open by a waiter reading it.
+            return;
         }
     }
 

@@ -59,6 +59,7 @@ internal sealed class LocalServer : IDisposable
         catch (AggregateException)
         {
             // The loop ends with the listener.
+            return;
         }
     }
 
@@ -124,6 +125,7 @@ internal sealed class LocalServer : IDisposable
         catch (Exception error) when (error is HttpListenerException or IOException or ObjectDisposedException)
         {
             // The client went away.
+            return;
         }
     }
 }

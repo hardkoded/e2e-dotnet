@@ -192,6 +192,7 @@ public sealed class DownloadAndExtractTests : IDisposable
             catch (Exception)
             {
                 // Detached already.
+                return;
             }
         }
     }
