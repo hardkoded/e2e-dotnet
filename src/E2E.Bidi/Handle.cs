@@ -31,7 +31,6 @@ internal sealed class BidiHandle(ResolvedBidiOptions options)
     private BidiWorker? _worker;
     private BidiSurface? _surface;
     private EngineAttemptContext? _attempt;
-    private int _artifacts;
 
     /// <summary>The surface of the attempt that runs. Upstream's <c>surface</c>.</summary>
     internal BidiSurface Surface =>
@@ -98,7 +97,6 @@ internal sealed class BidiHandle(ResolvedBidiOptions options)
         }
 
         _attempt = context;
-        _artifacts = 0;
         _failures.Clear();
         var surface = await Worker
             .OpenSurfaceAsync(new SurfaceOpenOptions(context.Signal, Route, context.Screen is not null))
@@ -301,55 +299,12 @@ internal sealed class BidiHandle(ResolvedBidiOptions options)
             : Surface.CloseOneAsync(tabs[index], call);
     }
 
-    /// <summary>The screenshot of the call's tab, written under the attempt's artifacts. Upstream's <c>artifacts.screenshot</c>, which hands core a Blob.</summary>
-    internal async Task<string> ScreenshotAsync(string? label, OperationContext call, EngineScreenshotOptions? region)
+    /// <summary>The screenshot of the call's tab as a PNG blob; core writes the file. Upstream's <c>artifacts.screenshot</c>.</summary>
+    internal async Task<Blob> ScreenshotAsync(EngineScreenshotOptions? region, OperationContext call)
     {
-        var attempt = _attempt ?? throw BidiErrors.InvalidState("a screenshot is taken inside a test");
+        _ = _attempt ?? throw BidiErrors.InvalidState("a screenshot is taken inside a test");
         var png = await Surface.ScreenshotAsync(region, call).ConfigureAwait(false);
-        var name = ScreenshotName(Interlocked.Increment(ref _artifacts), label);
-        var relative = $"screenshots/{name}";
-        var absolute = Path.Combine(attempt.ArtifactsDir, "screenshots", name);
-        Directory.CreateDirectory(Path.GetDirectoryName(absolute)!);
-
-        // Written through a unique temporary name, then moved, so a failed write leaves no partial PNG at the final path.
-        var temporary = $"{absolute}.{Guid.NewGuid():N}.tmp";
-        try
-        {
-            await File.WriteAllBytesAsync(temporary, png, call.Signal).ConfigureAwait(false);
-            File.Move(temporary, absolute, overwrite: true);
-        }
-        finally
-        {
-            File.Delete(temporary);
-        }
-
-        return relative;
-    }
-
-    /// <summary>A screenshot's file name: its number in the attempt and a label that cannot turn into a path (letters, digits, dashes).</summary>
-    private static string ScreenshotName(int counter, string? label)
-    {
-        var safe = "";
-        if (label is not null)
-        {
-            safe = System.Text.RegularExpressions.Regex.Replace(
-                label,
-                "[^A-Za-z0-9._-]+",
-                "-",
-                System.Text.RegularExpressions.RegexOptions.CultureInvariant,
-                TimeSpan.FromSeconds(2)
-            );
-            safe = System.Text.RegularExpressions.Regex.Replace(
-                safe,
-                "^[-.]+|[-.]+$",
-                "",
-                System.Text.RegularExpressions.RegexOptions.CultureInvariant,
-                TimeSpan.FromSeconds(2)
-            );
-            safe = safe.Length > 60 ? safe[..60] : safe;
-        }
-
-        return string.Create(CultureInfo.InvariantCulture, $"{counter:D3}") + (safe == "" ? "" : $"-{safe}") + ".png";
+        return Blob.FromBytes(png, "image/png");
     }
 
     /// <summary>The browser's name and version, as the context's metadata reads them.</summary>
