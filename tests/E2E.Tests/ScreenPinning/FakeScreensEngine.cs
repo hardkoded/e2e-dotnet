@@ -260,7 +260,13 @@ internal sealed class FakeScreensEngine
     {
         lock (_attemptIds)
         {
-            if (!_attemptIds.Contains(attemptId) || !_ended.Add(attemptId))
+            if (!_attemptIds.Contains(attemptId))
+            {
+                return;
+            }
+
+            // A handle is released once. The port calls an engine's EndAttempt twice for one attempt (the target session's close and the worker's end, #3447), so a second call is not a second close.
+            if (!_ended.Add(attemptId))
             {
                 return;
             }
