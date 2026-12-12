@@ -41,6 +41,15 @@ internal sealed record InMemoryTest(string Title, Func<E2ESession, Task> Body)
 
     /// <summary>The scopes the test sits in, outermost first (upstream's describe chain, for the suite hooks).</summary>
     public IReadOnlyList<InMemoryScope> Scopes { get; init; } = [];
+
+    /// <summary>The saved session the test restores (upstream's <c>session</c> option of <c>test</c>; <see cref="E2ESessionAttribute"/>).</summary>
+    public string? Session { get; init; }
+
+    /// <summary>The saved sessions the test starts more contexts from (upstream's <c>sessions</c> option of <c>test</c>; <see cref="E2ESessionsAttribute"/>).</summary>
+    public IReadOnlyList<string> Sessions { get; init; } = [];
+
+    /// <summary>The sessions the test saves, when it is a setup test (upstream's <c>test.setup(title, { sessions }, fn)</c>); null for an ordinary test.</summary>
+    public IReadOnlyList<string>? Saves { get; init; }
 }
 
 /// <summary>
@@ -536,10 +545,33 @@ internal static partial class Runner
                 exitCodes.Add(ExitCodeOf(factoryFailure));
             }
 
-            for (var index = 0; factoryFailure is null && index < options.Tests.Tests.Count; index++)
+            // The setup tests the tests list the sessions of run first, in declaration order, and the setup tests nothing lists do not run (upstream schedules a
+            // `test.setup` ahead of the tests that declare its session).
+            var order = ScheduleSetups(options.Tests.Tests);
+            // The sessions whose setup test did not pass, with that test's id, for the skip of the tests that list them (upstream's `setupFailedSkip`).
+            var failedSetups = new Dictionary<string, string>(StringComparer.Ordinal);
+            void SkipForSetup(InMemoryTest test, int index, string session)
             {
+                // The session its setup test was to save is not there: the test is left out, as one that starts from that session is.
+                var skip = Units.SetupFailedSkip(session, failedSetups[session]);
+                AddSkipped(
+                    new ReportResult
+                    {
+                        Id = Guid.CreateVersion7().ToString(),
+                        File = test.File ?? options.Tests.File,
+                        TitlePath = [test.Title],
+                        DeclarationIndex = index,
+                        Status = ResultStatus.Skipped,
+                        Skip = new ReportSkip(skip.Cause, skip.Reason, null, skip.RelatedId),
+                    }
+                );
+            }
+
+            for (var turn = 0; factoryFailure is null && turn < order.Count; turn++)
+            {
+                var index = order[turn];
                 var test = options.Tests.Tests[index];
-                var following = registeredTests.Skip(index + 1).ToList();
+                var following = order.Skip(turn + 1).Select(next => registeredTests[next]).ToList();
                 cancellationToken.ThrowIfCancellationRequested();
                 if (serialOf.TryGetValue(index, out var serialId) && ranUnits.Contains(serialId))
                 {
@@ -554,6 +586,23 @@ internal static partial class Runner
                 )
                 {
                     ranUnits.Add(serialOf[index]);
+                    var members = serialUnits[serialOf[index]].Select(pair => pair.Test.DeclarationIndex).ToList();
+                    if (
+                        members
+                            .SelectMany(member => ConsumedBy(options.Tests.Tests[member]))
+                            .FirstOrDefault(failedSetups.ContainsKey) is
+                        { } failedForUnit
+                    )
+                    {
+                        // A group runs as one unit: a member that lists a session whose setup failed leaves the whole group out.
+                        foreach (var member in members)
+                        {
+                            SkipForSetup(options.Tests.Tests[member], member, failedForUnit);
+                        }
+
+                        continue;
+                    }
+
                     var unitErrors = new List<Exception>();
                     var host = new InMemorySerialHost(
                         config,
@@ -668,6 +717,24 @@ internal static partial class Runner
                         }
                     );
                     continue;
+                }
+
+                if (
+                    test.Saves is null
+                    && ConsumedBy(test).FirstOrDefault(failedSetups.ContainsKey) is { } failedSession
+                )
+                {
+                    SkipForSetup(test, index, failedSession);
+                    continue;
+                }
+
+                // Until the setup test passes, the sessions it saves are not there (a hook that skips it or a plan that fails it leaves no result to read).
+                if (test.Saves is { } setupSaves)
+                {
+                    foreach (var name in setupSaves)
+                    {
+                        failedSetups[name] = Ids.SetupTestId(test.File ?? options.Tests.File, [test.Title]);
+                    }
                 }
 
                 // A test that fails is run again while the config allows retries; the last attempt's error is the test's, and every attempt's cleanup failure is the run's.
@@ -829,6 +896,18 @@ internal static partial class Runner
                         }
                     ) ?? []
                 );
+                if (
+                    test.Saves is { } saved
+                    && report is { Run.Results: [{ Status: ResultStatus.Passed or ResultStatus.Flaky }] }
+                )
+                {
+                    // A setup that passed, on a retry too, left its sessions in the store.
+                    foreach (var name in saved)
+                    {
+                        failedSetups.Remove(name);
+                    }
+                }
+
                 if (report is { Run.Results: [var kept] } && attemptNodes.Count > 0)
                 {
                     // The result's node is the last attempt's, with every attempt the test had and the verdict over them.
@@ -1324,6 +1403,13 @@ internal static partial class Runner
 
         internal override PreparedEngines Prepared => prepared;
 
+        // The sessions of a test registered in memory are the ones it says; the run schedules their setup tests itself.
+        internal override (string? Restore, IReadOnlyList<string>? Saves, IReadOnlyList<string> Consumed) SessionNames(
+            System.Reflection.MethodBase? testMethod
+        ) => (registered.Session, registered.Saves, ConsumedBy(registered));
+
+        internal override bool SetupsRunAheadOfTests => false;
+
         protected override IReadOnlyDictionary<string, string?> RunEnvironment =>
             options.Env ?? PreparedEngines.ProcessEnvironment();
 
@@ -1412,6 +1498,7 @@ internal static partial class Runner
                 engine.TryGetValue(name, out var value) ? value
                 : session is not null && name == "app" ? session.App
                 : session is not null && name == "screen" ? session.Screen
+                : session is not null && name == "context" ? session.Context.Context
                 : attemptless.NeedsAttempt(name)
                     ? throw new ConfigurationException(
                         "UNSUPPORTED_CAPABILITY",
@@ -1505,7 +1592,7 @@ internal static partial class Runner
                     .ConfigureAwait(false);
                 current = TakeSession();
                 attemptFixtures = plan.Open(
-                    AttemptBuiltIns(workerTarget, "this test's fixtures"),
+                    AttemptBuiltIns(workerTarget, "this test's fixtures", current),
                     workers,
                     cancellationToken
                 );
@@ -1647,6 +1734,25 @@ internal static partial class Runner
                     error ??= notAwaited;
                 }
 
+                // A setup test that passed saves the sessions it staged, after its hooks and its soft failures (upstream's `finishSetup`); a failed one saves nothing.
+                if (test.Saves is not null)
+                {
+                    error ??= session.CloseSoftFailures();
+                }
+
+                if (test.Saves is not null && error is null)
+                {
+                    try
+                    {
+                        await session.FinishSetupAsync(true, cancellationToken).ConfigureAwait(false);
+                    }
+                    catch (Exception ex)
+                        when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+                    {
+                        error = ex;
+                    }
+                }
+
                 session.Complete(error, cancellationToken);
             }
             finally
@@ -1692,6 +1798,56 @@ internal static partial class Runner
         _ = running.ContinueWith(static task => _ = task.Exception, TaskContinuationOptions.OnlyOnFaulted);
         caller.ThrowIfCancellationRequested();
         throw cutBy();
+    }
+
+    /// <summary>The sessions a test restores or starts contexts from (upstream's <c>consumedSessions</c>).</summary>
+    private static IReadOnlyList<string> ConsumedBy(InMemoryTest test) =>
+        [
+            .. (test.Session is { } restored ? [restored] : (IEnumerable<string>)[])
+                .Concat(test.Sessions)
+                .Distinct(StringComparer.Ordinal),
+        ];
+
+    /// <summary>
+    /// The order the tests run in: the setup tests that save a session a test lists, or a setup test that runs lists, each after the setup tests that save the sessions
+    /// it restores, then the other tests, each in declaration order. A setup test whose sessions nothing lists does not run.
+    /// </summary>
+    private static IReadOnlyList<int> ScheduleSetups(IReadOnlyList<InMemoryTest> tests)
+    {
+        var needed = tests.Where(test => test.Saves is null).SelectMany(ConsumedBy).ToHashSet(StringComparer.Ordinal);
+        var chosen = new HashSet<int>();
+        for (var grew = true; grew; )
+        {
+            grew = false;
+            for (var index = 0; index < tests.Count; index++)
+            {
+                if (tests[index].Saves is { } saves && !chosen.Contains(index) && saves.Any(needed.Contains))
+                {
+                    chosen.Add(index);
+                    grew |= ConsumedBy(tests[index]).Aggregate(false, (added, name) => needed.Add(name) | added);
+                    grew = true;
+                }
+            }
+        }
+
+        // A producer runs before the setup tests that restore what it saves; a cycle keeps declaration order.
+        var order = new List<int>();
+        var pending = chosen.Order().ToList();
+        while (pending.Count > 0)
+        {
+            var next = pending.FirstOrDefault(
+                index =>
+                    ConsumedBy(tests[index])
+                        .All(name =>
+                            !pending.Any(other => other != index && tests[other].Saves?.Contains(name) == true)
+                        ),
+                pending[0]
+            );
+            order.Add(next);
+            pending.Remove(next);
+        }
+
+        return [.. order, .. Enumerable.Range(0, tests.Count).Where(index => tests[index].Saves is null)];
     }
 
     private static int AgentCodeExit(string code) =>

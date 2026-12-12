@@ -469,7 +469,8 @@ internal sealed class MadeContexts : IContextMaker
             OnDownload = guest.Download,
             VideoRecording = guest.RecordsVideo ? new VideoRecording(Keep.Always, VideoPolicy.BestEffort) : null,
             CancelsOnClose = new CancelsOnClose(
-                () => new EngineException(EngineErrorCodes.Cancelled, $"context \"{name}\" is closed"),
+                () =>
+                    new EngineException(EngineErrorCodes.Cancelled, $"context \"{name}\" is closed") { Mapped = true },
                 call => new EngineException(
                     EngineErrorCodes.Cancelled,
                     $"context \"{name}\" closed while {call} was running"

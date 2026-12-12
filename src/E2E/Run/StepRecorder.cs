@@ -367,11 +367,38 @@ internal sealed class StepRecorder
             options
         );
 
+    // The running phase's signal. A phase that ended for a reason of its own (a closed session) has no signal to give: it reads as cancelled, and the step the
+    // body starts fails with that reason when it reads the signal itself, recorded as cancelled (upstream's closed-session signal is an aborted one).
+    private CancellationToken ReadSignal()
+    {
+        try
+        {
+            return _signal?.Invoke() ?? default;
+        }
+        catch (E2EException) when (_closeReason is not null)
+        {
+            return new CancellationToken(canceled: true);
+        }
+    }
+
     // The rejection of a step started after the running phase's signal cut, or null when the step may start: the attempt has ended by then, so the
     // timeline keeps the steps that ran.
     private Task<T>? Refused<T>()
     {
-        if (_signal?.Invoke() is not { IsCancellationRequested: true } cut)
+        CancellationToken token;
+        try
+        {
+            token = _signal?.Invoke() ?? default;
+        }
+        catch (E2EException) when (_closeReason is not null)
+        {
+            // A session that was closed has no signal to give: the step starts all the same, fails at once with the close's reason, and is recorded as cancelled
+            // (upstream refuses only a step called in an expect.poll read or a toPass block that already ended).
+            Secrecy.RegisterProviderKeys();
+            return null;
+        }
+
+        if (token is not { IsCancellationRequested: true } cut)
         {
             // Upstream's refuseInAbortedRead ends with registerProviderKeys(process.env) when the step may start.
             Secrecy.RegisterProviderKeys();
@@ -664,7 +691,7 @@ internal sealed class StepRecorder
     )
     {
         // The signal is read once, before the step registers for close: a session that closes after that has its named error win in CutAsync.
-        var signal = _signal?.Invoke() ?? default;
+        var signal = ReadSignal();
         var record = Open(kind, api, label, stack, options, group);
         var task = ExecuteAsync(record, body, options, signal, group);
         RunsInside(group, task);
