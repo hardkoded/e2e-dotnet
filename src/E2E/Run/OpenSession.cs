@@ -268,7 +268,12 @@ public sealed class E2EHost : IAsyncDisposable
                     await attempt.CloseAsync().ConfigureAwait(false);
                 }
 #pragma warning disable CA1031 // The build failure is the error to report; a teardown failure must not replace it.
-                catch (Exception) { }
+                catch (Exception cleanup)
+                {
+                    System.Diagnostics.Trace.TraceWarning(
+                        "closing the attempt after a failed build also failed: " + cleanup.GetType().Name
+                    );
+                }
 #pragma warning restore CA1031
 
                 throw;
