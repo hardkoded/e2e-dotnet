@@ -1190,9 +1190,12 @@ public static class EngineSessionFactory
             }
 
             public Func<OperationContext, Task>? StartVideo =>
-                session._engine?.Artifacts?.StartVideo is { } start
-                    ? operation => session.Call("video recording", () => start(operation))
-                    : null;
+                session._engine?.Artifacts?.StartVideo is { } start ? operation => session.Call("video recording", () =>
+                        {
+                            // A new recording ends the retry window of the one whose write failed: a later stop belongs to this one.
+                            session._unwrittenVideos = null;
+                            return start(operation);
+                        }) : null;
 
             public Func<OperationContext, Task<IReadOnlyList<SessionVideoSegment>>>? StopVideo =>
                 session._engine?.Artifacts?.StopVideo is { } stop

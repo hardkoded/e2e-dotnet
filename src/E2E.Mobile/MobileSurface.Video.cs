@@ -44,82 +44,110 @@ internal sealed partial class MobileSurface
     /// <summary>Every recording started in this attempt, whose stops the removal of the engine's directory waits for (upstream's <c>handle.recordings</c>).</summary>
     private readonly List<Recording> _recordings = [];
 
+    /// <summary>Guards <see cref="_stopCallers"/> and the flags that decide when the recordings' files go.</summary>
+    private readonly object _scratchGate = new();
+
     /// <summary>The <see cref="StopVideoAsync"/> calls in flight: the recordings' files stay for them.</summary>
     private int _stopCallers;
 
-    /// <summary>Set when the removal of the engine's directory waited for a stop caller.</summary>
-    private int _scratchDeferred;
+    /// <summary>Set when the attempt's cleanup began while a stop caller waited: that caller reads its <see cref="Blob"/> before the files go.</summary>
+    private bool _graceOwed;
+
+    /// <summary>Set when the stops settled while a stop caller still waited: the last one to leave schedules the removal.</summary>
+    private bool _deleteWhenIdle;
 
     /// <summary>How long the files of a recording stay after the last caller waiting on its stop left, for that caller to read its <see cref="Blob"/>.</summary>
     private static readonly TimeSpan BlobReadGrace = TimeSpan.FromSeconds(30);
 
     /// <summary>
-    /// Removes the engine's own directory once every recording's stop still running has settled and no <see cref="StopVideoAsync"/> caller
-    /// waits on one (upstream's <c>discardVideos</c>). A cleanup budget that expired leaves a stop finalizing into the directory, so the
-    /// removal waits for it without extending the caller's budget; a caller still waiting for that stop reads its <see cref="Blob"/> first.
+    /// Removes this attempt's recording directories once every recording's stop still running has settled and no <see cref="StopVideoAsync"/>
+    /// caller waits on one (upstream's <c>discardVideos</c>). A cleanup budget that expired leaves a stop finalizing into the directory, so
+    /// the removal waits for it without extending the caller's budget; a caller still waiting for that stop reads its <see cref="Blob"/> first.
     /// </summary>
     private void DeleteVideoScratchOnceStopsSettle()
     {
         Task[] pending;
-        lock (_recordings)
+        lock (_scratchGate)
         {
+            _graceOwed = _stopCallers > 0;
             pending = [.. _recordings.Select(recording => recording.Pending).OfType<Task>().Where(t => !t.IsCompleted)];
         }
 
         if (pending.Length == 0)
         {
-            DeleteVideoScratchUnlessCallersWait();
+            StopsSettled();
             return;
         }
 
         _ = Task.WhenAll(pending)
             .ContinueWith(
-                _ => DeleteVideoScratchUnlessCallersWait(),
+                _ => StopsSettled(),
                 CancellationToken.None,
                 TaskContinuationOptions.ExecuteSynchronously,
                 TaskScheduler.Default
             );
     }
 
-    private void DeleteVideoScratchUnlessCallersWait()
+    private void StopsSettled()
     {
-        if (Volatile.Read(ref _stopCallers) == 0)
+        bool grace;
+        lock (_scratchGate)
         {
-            DeleteVideoScratch();
+            if (_stopCallers > 0)
+            {
+                _deleteWhenIdle = true;
+                return;
+            }
+
+            grace = _graceOwed;
+        }
+
+        if (grace)
+        {
+            DeleteAfterGrace();
             return;
         }
 
-        Volatile.Write(ref _scratchDeferred, 1);
+        DeleteVideoScratch();
     }
 
-    /// <summary>The last stop caller left after the removal was deferred for it: the files go once it had time to read them.</summary>
+    /// <summary>A stop caller left: the last one, with the removal waiting for it, leaves the files for the grace.</summary>
     private void ReleaseStopCaller()
     {
-        if (Interlocked.Decrement(ref _stopCallers) != 0 || Interlocked.Exchange(ref _scratchDeferred, 0) == 0)
+        lock (_scratchGate)
         {
-            return;
+            if (--_stopCallers != 0 || !_deleteWhenIdle)
+            {
+                return;
+            }
+
+            _deleteWhenIdle = false;
         }
 
+        DeleteAfterGrace();
+    }
+
+    private void DeleteAfterGrace() =>
         _ = Task.Delay(BlobReadGrace)
             .ContinueWith(
                 _ =>
                 {
-                    if (Volatile.Read(ref _stopCallers) == 0)
+                    lock (_scratchGate)
                     {
-                        DeleteVideoScratch();
+                        _graceOwed = false;
                     }
-                    else
-                    {
-                        Volatile.Write(ref _scratchDeferred, 1);
-                    }
+
+                    StopsSettled();
                 },
                 CancellationToken.None,
                 TaskContinuationOptions.None,
                 TaskScheduler.Default
             );
-    }
 
-    /// <summary>Removes what the engine recorded into its own directory; the session has copied it by now.</summary>
+    /// <summary>
+    /// Removes what this attempt's recordings wrote into their own directories; the session has copied it by now. The engine's directory
+    /// is shared with the attempts after this one, so it goes only once empty.
+    /// </summary>
     private void DeleteVideoScratch()
     {
         if (_artifactsDir is null)
@@ -127,9 +155,25 @@ internal sealed partial class MobileSurface
             return;
         }
 
+        Recording[] mine;
+        lock (_scratchGate)
+        {
+            mine = [.. _recordings];
+        }
+
+        foreach (var recording in mine)
+        {
+            TryDelete(recording.Dir, recursive: true);
+        }
+
+        TryDelete(Path.Combine(_artifactsDir, VideoScratch), recursive: false);
+    }
+
+    private static void TryDelete(string dir, bool recursive)
+    {
         try
         {
-            Directory.Delete(Path.Combine(_artifactsDir, VideoScratch), recursive: true);
+            Directory.Delete(dir, recursive);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -243,7 +287,7 @@ internal sealed partial class MobileSurface
 
     private void Track(Recording recording)
     {
-        lock (_recordings)
+        lock (_scratchGate)
         {
             _recordings.Add(recording);
         }
@@ -252,7 +296,11 @@ internal sealed partial class MobileSurface
     /// <summary>Stops the recording and returns its one segment, or none when the device wrote nothing.</summary>
     public async Task<IReadOnlyList<VideoSegment>> StopVideoAsync(CancellationToken cancellationToken)
     {
-        Interlocked.Increment(ref _stopCallers);
+        lock (_scratchGate)
+        {
+            _stopCallers++;
+        }
+
         try
         {
             return await StopRecordingAsync(cancellationToken).ConfigureAwait(false);

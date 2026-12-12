@@ -197,7 +197,7 @@ public sealed class VideoTests : IDisposable
     }
 
     [Fact]
-    public async Task Moves_a_recording_the_device_finalized_elsewhere_into_place_and_stops_a_dangling_one_at_attempt_end()
+    public async Task Moves_a_recording_the_device_finalized_elsewhere_into_place_and_stops_a_dangling_one_when_the_handle_closes()
     {
         var h = Harness.Create();
         var elsewhere = Path.Combine(_artifactsDir, "elsewhere.mp4");
@@ -220,7 +220,7 @@ public sealed class VideoTests : IDisposable
     }
 
     [Fact]
-    public async Task Shares_a_pending_recording_stop_with_another_caller_and_attempt_cleanup_after_cancellation()
+    public async Task Shares_a_pending_recording_stop_with_another_caller_and_the_handles_close_after_cancellation()
     {
         var h = Harness.Create();
         var finalizing = new TaskCompletionSource<JsonNode?>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -465,7 +465,7 @@ public sealed class VideoTests : IDisposable
     }
 
     [Fact]
-    public async Task Stops_a_start_that_outlived_its_budget_and_keeps_a_recording_whose_stop_failed_for_endAttempt()
+    public async Task Stops_a_start_that_outlived_its_budget_and_keeps_a_recording_whose_stop_failed_for_the_handles_close()
     {
         var h = Harness.Create();
         var release = new TaskCompletionSource<JsonNode?>(TaskCreationOptions.RunContinuationsAsynchronously);
