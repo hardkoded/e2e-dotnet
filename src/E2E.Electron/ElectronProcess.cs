@@ -112,6 +112,9 @@ public sealed partial class ElectronProcess
     /// <summary>Whether the main process printed its inspector's address.</summary>
     public bool InspectorSeen { get; private set; }
 
+    /// <summary>The id of the process the binary started, the app's main process; null for a binary that could not be started. Upstream's <c>pid</c>.</summary>
+    public int? Pid => _child.Pid;
+
     /// <summary>How the process ended, or null while it runs. Upstream's <c>ended</c>.</summary>
     public ProcessExit? Ended
     {
@@ -175,7 +178,7 @@ public sealed partial class ElectronProcess
     /// <summary>The switches the engine starts every app with, before the caller's own. Upstream's <c>engineArguments</c>.</summary>
     private static List<string> EngineArguments(IReadOnlyList<string> args, string platform) =>
         [
-            // The main process's inspector, on a port of its own choosing, for electron.evaluate.
+            // The main process's inspector, on a port of its own choosing, for context.evaluate.
             "--inspect=0",
             // The windows' DevTools protocol on a pipe: no port, so no other process can connect.
             "--remote-debugging-pipe",
@@ -428,6 +431,8 @@ public sealed partial class ElectronProcess
     /// <summary>The child of a process that never started. .NET-only.</summary>
     private sealed class ClosedChild : IElectronChild
     {
+        public int? Pid => null;
+
         public Stream StandardInput => Stream.Null;
 
         public Stream StandardOutput => Stream.Null;
@@ -446,6 +451,11 @@ public sealed partial class ElectronProcess
     /// <summary>A <see cref="Process"/> as the child of the app, on Linux and macOS. .NET-only.</summary>
     private sealed class ProcessChild(Process process) : IElectronChild
     {
+        // Read now, while the process is known: a disposed process no longer names its id, and the id could be another process's by then.
+        private readonly int _pid = process.Id;
+
+        public int? Pid => _pid;
+
         public Stream StandardInput => process.StandardInput.BaseStream;
 
         public Stream StandardOutput => process.StandardOutput.BaseStream;
@@ -524,6 +534,9 @@ internal interface IElectronChild : IDisposable
 
     /// <summary>The exit code, or null while the process runs or when it is not known.</summary>
     int? ExitCode { get; }
+
+    /// <summary>The id of the process the app started as, or null when no process started.</summary>
+    int? Pid { get; }
 
     /// <summary>Whether the process ended.</summary>
     bool HasExited { get; }

@@ -7,7 +7,7 @@ using ElectronTestbed.E2ETests.Fixtures;
 
 namespace ElectronTestbed.E2ETests.Fixture;
 
-/// <summary>Upstream's <c>describe('electron.launch')</c> of <c>apps/electron-testbed/tests/fixture.e2e.ts</c>.</summary>
+/// <summary>Upstream's <c>describe('context.launch')</c> of <c>apps/electron-testbed/tests/fixture.e2e.ts</c>.</summary>
 [Trait("TestCategory", "RealModel")]
 [Trait("TestCategory", "Electron")]
 public sealed class ElectronLaunchTests : TestbedTest
@@ -90,7 +90,7 @@ public sealed class ElectronLaunchTests : TestbedTest
         await Refused(
             new() { LaunchArguments = ["--user-data-dir=/tmp/elsewhere"] },
             "INVALID_ARGUMENT",
-            "electron.launch({ launchArguments })"
+            "context.launch({ launchArguments })"
         );
         await Refused(
             new() { LaunchArguments = ["-user-data-dir=/tmp/elsewhere"] },

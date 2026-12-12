@@ -21,6 +21,7 @@ public sealed class LoadNativeDriverTests
         "ForgetProcess",
         "LaunchAsync",
         "RunningCopiesAsync",
+        "ReopenAsync",
         "ListWindowsAsync",
         "SnapshotAsync",
         "StatusItemsAsync",
@@ -34,6 +35,9 @@ public sealed class LoadNativeDriverTests
         "CloseWindowAsync",
         "PointerAsync",
         "ScreenshotAsync",
+        "MenuBarAsync",
+        "MenuLevelAsync",
+        "MenuClickAsync",
     ];
 
     [Fact]

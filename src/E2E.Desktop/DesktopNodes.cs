@@ -617,6 +617,11 @@ public static partial class DesktopNodes
                 Collect(child, Hiding.None);
             }
 
+            // A row read without its content (`unread`) has lost the name its content gives it, so it could take the identity another row held
+            // while that one was the scrolled-out row: it gets none. It still counts toward its siblings' look-alikes, so a sibling it shares an
+            // identity with does not take that identity over while it is unread.
+            static bool Unread(RawNode child) => HasState(child, "unread");
+
             Dictionary<string, int> Tally(bool named)
             {
                 var counts = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -641,7 +646,8 @@ public static partial class DesktopNodes
                 var plainKey = IdentityOf(child);
                 var namedKey = IdentityOf(child, true);
                 var seen =
-                    plain.GetValueOrDefault(plainKey) == 1 ? plainKey
+                    Unread(child) ? null
+                    : plain.GetValueOrDefault(plainKey) == 1 ? plainKey
                     : namedTally.GetValueOrDefault(namedKey) == 1 ? namedKey
                     : null;
                 var identity = cut ? null : seen;

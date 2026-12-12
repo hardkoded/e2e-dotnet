@@ -114,13 +114,13 @@ Inserts text as an input method's commit would: input events and no key events. 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
 <a id="E2E_Electron_ElectronKeyboard_PressAsync_"></a>
-<a id="E2E_Electron_ElectronKeyboard_PressAsync_E2E_Secret_System_Threading_CancellationToken_"></a>
+<a id="E2E_Electron_ElectronKeyboard_PressAsync_E2E_Secret_System_Boolean_System_Threading_CancellationToken_"></a>
 
-### PressAsync(Secret, CancellationToken)
+### PressAsync(Secret, bool, CancellationToken)
 
 
 ```csharp
-public Task PressAsync(Secret key, CancellationToken cancellationToken = default)
+public Task PressAsync(Secret key, bool native = false, CancellationToken cancellationToken = default)
 ```
 
 
@@ -131,27 +131,33 @@ Refused: a secret never reaches the keyboard. Fill it into a field with `locator
 | Name | Type | Description |
 | --- | --- | --- |
 | `key` | [Secret](/api/E2E/Secret/) |  |
+| `native` | [bool](https://learn.microsoft.com/dotnet/api/system.boolean) |  |
 | `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
-<a id="E2E_Electron_ElectronKeyboard_PressAsync_System_String_System_Threading_CancellationToken_"></a>
+<a id="E2E_Electron_ElectronKeyboard_PressAsync_System_String_System_Boolean_System_Threading_CancellationToken_"></a>
 
-### PressAsync(string, CancellationToken)
+### PressAsync(string, bool, CancellationToken)
 
 
 ```csharp
-public Task PressAsync(string key, CancellationToken cancellationToken = default)
+public Task PressAsync(string key, bool native = false, CancellationToken cancellationToken = default)
 ```
 
 
-Presses one key, with its modifiers: `Escape`, `ControlOrMeta+A`, `Shift+Tab`. Upstream's `press`.
+Presses one key, with its modifiers: `Escape`, `ControlOrMeta+A`, `Shift+Tab`. With
+`native`, the key goes through macOS to the active window's OS window, as a keyboard's would, so the
+app's menu takes its accelerators and `before-input-event` sees it; macOS only, with Accessibility permission, and
+the window must be shown. Upstream's `press(key, { native })`, whose option bag is this parameter, as
+`TypeAsync` takes `delay`.
 
 **Parameters**
 
 | Name | Type | Description |
 | --- | --- | --- |
 | `key` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
+| `native` | [bool](https://learn.microsoft.com/dotnet/api/system.boolean) |  |
 | `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)

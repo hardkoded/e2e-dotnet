@@ -24,6 +24,17 @@ public static partial class ElectronExecutable
 
     private static readonly AsyncLocal<Func<string, bool>?> s_exists = new();
 
+    /// <summary>The version of the project's installed Electron, or null for a packaged app or one not downloaded yet. Upstream's <c>installedVersion</c>.</summary>
+    public static string? InstalledVersion(
+        string projectRoot,
+        string? executablePath,
+        IReadOnlyDictionary<string, string?> env,
+        string? platform = null
+    ) =>
+        LocateExecutable(projectRoot, executablePath, env, platform ?? NodePlatform.Current) is Installed installed
+            ? installed.Version
+            : null;
+
     /// <summary>The executable a launch starts, checked: an <c>executablePath</c> that runs, or the project's downloaded Electron binary. Upstream's <c>resolveExecutable</c>.</summary>
     public static string ResolveExecutable(
         string projectRoot,

@@ -134,6 +134,9 @@ internal sealed partial class DesktopSurface
 
     public string Platform { get; }
 
+    /// <summary>The version of the package the native driver came from; <c>unknown</c> before the driver is loaded. Upstream's <c>driverVersion</c>.</summary>
+    internal string DriverVersion => _driverVersion;
+
     /// <summary>One attempt's bookkeeping.</summary>
     private sealed class Attempt(string artifactsDir, Action<Observation>? screen)
     {
@@ -426,6 +429,7 @@ internal sealed partial class DesktopSurface
                 _log(
                     $"attached to the copy of {_appProcess.AppName ?? target.Label} the user already runs (process {copy.Pid}), with the user's own documents and accounts; closing the session leaves it open"
                 );
+                await ReopenAttachedAsync(copy, operation).ConfigureAwait(false);
                 await WaitReadableAsync(operation, target.Label, attached: true, []).ConfigureAwait(false);
                 return;
             }
@@ -457,6 +461,63 @@ internal sealed partial class DesktopSurface
         {
             _openWindows.Launched(shown);
         }
+    }
+
+    /// <summary>
+    /// Sends an attached copy that shows no window the reopen event a click on its Dock icon sends, in the background, so the session opens
+    /// on a window it can use: Finder, and an app that runs on with its last window closed, open one. One that opens none (a menu bar app)
+    /// opens on the empty screen, as before. A reopen the driver could not send, or could not confirm, opens on what the app shows and says
+    /// which in the progress line; running out of time or being cancelled fails the open. On a locked screen nothing is sent: the open fails
+    /// there anyway. Upstream's <c>reopenAttached</c>.
+    /// </summary>
+    private async Task ReopenAttachedAsync(RunningCopy copy, DesktopOperation operation)
+    {
+        // A locked screen lists no window of any app: the read after this fails on it, and the app is sent nothing first.
+        if (RequireDriver().ScreenLocked() == true)
+        {
+            return;
+        }
+
+        var app = _appProcess.AppName ?? "the app";
+        Reopened reopened;
+        try
+        {
+            var inputId = RequireDriver().InputId();
+            reopened = await InputAsync(
+                    (driver, timeoutMs) => driver.ReopenAsync(copy.Pid, copy.Started, inputId, timeoutMs),
+                    new DriverCall
+                    {
+                        Label = $"reopen {app}",
+                        Input = true,
+                        Signal = operation.Signal,
+                        TimeoutMs = operation.TimeoutMs,
+                        // A cut-off reopen whose `open` has not run yet sends the app nothing.
+                        OnCutOff = () => _driver?.CancelInput(inputId),
+                    }
+                )
+                .ConfigureAwait(false);
+        }
+        catch (DriverFailure cause)
+        {
+            // A call that ended after `open` ran may have delivered the event, so the line never claims it did not.
+            _log(
+                cause.NotDelivered
+                    ? $"{app} shows no window, and the session could not send it the reopen event that opens one ({cause.Message}); it opens on an empty screen"
+                    : $"{app} shows no window, and the reopen event the session sent may or may not have reached it ({cause.Message}); it opens on the screen it shows now"
+            );
+            return;
+        }
+
+        if (!reopened.Sent)
+        {
+            return;
+        }
+
+        _log(
+            reopened.Window
+                ? $"{app} showed no window, so the session sent it the reopen event a click on its Dock icon sends, and it opened one in the background"
+                : $"{app} showed no window and opened none on the reopen event a click on its Dock icon sends; the session opens on an empty screen"
+        );
     }
 
     /// <summary>Waits until the window of the app the engine launched or attached to can be read, as <see cref="LaunchWait.WindowReadableAsync"/> says. Upstream's <c>waitReadable</c>.</summary>

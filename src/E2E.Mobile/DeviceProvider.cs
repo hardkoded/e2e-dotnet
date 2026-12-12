@@ -326,7 +326,7 @@ internal sealed class LeasedDevices(IDeviceProvider provider, MobilePlatform pla
                                 );
                             }
 
-                            // The pool opens this on the device in prepare. agent-device would open a link as a URL.
+                            // app.open() launches this by bundle id or package. agent-device would open a link as a URL.
                             if (lease.InstalledApp is not null && DeviceLinks.IsLink(lease.InstalledApp))
                             {
                                 throw new InvalidOperationException(

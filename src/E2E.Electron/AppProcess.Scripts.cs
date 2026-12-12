@@ -61,6 +61,20 @@ internal sealed partial class AppProcess
         }
         """;
 
+    /// <summary>
+    /// Runs in the main process: the media source id of the <c>BrowserWindow</c> whose own page a DevTools target is
+    /// (<c>window:&lt;id&gt;:0</c>), undefined for a view. <c>fromWebContents</c> also answers the window a <c>WebContentsView</c> sits
+    /// in, where an OS key goes to whichever page has focus, not to the view. Upstream's <c>mediaSourceId</c>.
+    /// </summary>
+    private const string MediaSourceId = """
+        ({ BrowserWindow, webContents }, targetId) => {
+          const contents = webContents.fromDevToolsTargetId(targetId);
+          if (contents === undefined) return undefined;
+          const window = BrowserWindow.fromWebContents(contents);
+          return window?.webContents.id === contents.id ? window.getMediaSourceId() : undefined;
+        }
+        """;
+
     /// <summary>Closes the web contents of a target past any <c>beforeunload</c> guard. Upstream's function in <c>closeWindow</c>.</summary>
     private const string CloseContents = """
         ({ webContents }, targetId) => {
@@ -115,7 +129,7 @@ internal sealed partial class AppProcess
               if (chosen === '') item.setSavePath(`${downloads}/${unique(item.getFilename())}`);
               // A path the app chose in the downloads folder is taken, so a later download is not given it.
               else if (folderOf(chosen) === folderOf(`${downloads}/-`)) taken.add((chosen.split(/[\\/]/).pop() ?? '').toLowerCase());
-              // What `electron.waitForDownload` reads: each download the app started, and how it ended.
+              // What `context.waitForDownload` reads: each download the app started, and how it ended.
               const entry = { filename: item.getFilename(), path: item.getSavePath(), state: 'progressing' };
               const log = (globalThis.e2eDownloads ??= []);
               log.push(entry);

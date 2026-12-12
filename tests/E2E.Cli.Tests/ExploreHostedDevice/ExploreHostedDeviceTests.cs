@@ -77,7 +77,7 @@ public sealed class ExploreHostedDeviceTests : IDisposable
         var cloud = new FakeCloud
         {
             OnOpen = (count, _) =>
-                count == 2 ? throw new InvalidOperationException("the app would not launch") : Task.CompletedTask,
+                count == 1 ? throw new InvalidOperationException("the app would not launch") : Task.CompletedTask,
         };
         var outcome = await Explore.ExploreAsync(Options(cloud, Finishing()));
         Assert.NotNull(outcome.Error);

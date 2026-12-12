@@ -88,6 +88,25 @@ public sealed class Budget
         return input();
     }
 
+    /// <summary>
+    /// Sends one input as <see cref="SendAsync{T}(Func{Task{T}})"/> does, but when <paramref name="refused"/> says its answer is a
+    /// refusal that reached nothing, leaves the budget as it was before, so a later timeout in a retry is not reported as one that
+    /// may have committed. Upstream's <c>sendUnlessRefused</c>.
+    /// </summary>
+    public async Task<T> SendUnlessRefusedAsync<T>(Func<Task<T>> input, Func<T, bool> refused)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        ArgumentNullException.ThrowIfNull(refused);
+        var before = _sent;
+        var answer = await SendAsync(input).ConfigureAwait(false);
+        if (refused(answer))
+        {
+            _sent = before;
+        }
+
+        return answer;
+    }
+
     /// <summary>Runs <paramref name="work"/> within the budget and the operation's signal, its failures translated into engine errors.</summary>
     public async Task<T> RunAsync<T>(Func<Task<T>> work)
     {

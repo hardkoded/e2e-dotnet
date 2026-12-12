@@ -154,6 +154,13 @@ public sealed class MacOsDriver : IDesktopDriver
         Blocking<IReadOnlyList<RunningCopy>>(() => MacOs.Launch.Running(path, bundleId));
 
     /// <inheritdoc />
+    public Task<Envelope<Reopened>> ReopenAsync(int pid, long? started, uint? inputId, int timeoutMs)
+    {
+        var deadline = Deadline(timeoutMs);
+        return Blocking(() => MacOs.Launch.Reopen(pid, started, inputId, deadline));
+    }
+
+    /// <inheritdoc />
     public Task<Envelope<IReadOnlyList<RawWindow>>> ListWindowsAsync(int pid) =>
         Blocking<IReadOnlyList<RawWindow>>(() => Windows.List(pid));
 
@@ -342,6 +349,31 @@ public sealed class MacOsDriver : IDesktopDriver
             }
 
             Actions.PointerAt(x, y, kind, inputId, deadline, point);
+            return Nothing.Value;
+        });
+    }
+
+    /// <inheritdoc />
+    public Task<Envelope<IReadOnlyList<RawMenuItem>>> MenuBarAsync(int pid, int timeoutMs)
+    {
+        var deadline = Deadline(timeoutMs);
+        return Blocking<IReadOnlyList<RawMenuItem>>(() => MacOs.Menu.Read(pid, deadline));
+    }
+
+    /// <inheritdoc />
+    public Task<Envelope<IReadOnlyList<RawMenuLevelItem>>> MenuLevelAsync(MenuLevelRequest request)
+    {
+        var deadline = Deadline(request.TimeoutMs);
+        return Blocking<IReadOnlyList<RawMenuLevelItem>>(() => MacOs.Menu.Level(request.Pid, request.Path, deadline));
+    }
+
+    /// <inheritdoc />
+    public Task<Envelope<Nothing>> MenuClickAsync(MenuClickRequest request)
+    {
+        var deadline = Deadline(request.TimeoutMs);
+        return Blocking(() =>
+        {
+            MacOs.Menu.Click(request.Pid, request.Path, request.Titles, request.InputId, deadline);
             return Nothing.Value;
         });
     }

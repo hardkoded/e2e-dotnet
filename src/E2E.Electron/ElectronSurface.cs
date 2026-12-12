@@ -6,6 +6,7 @@ using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using E2E.Desktop;
 using E2E.Engine;
 using E2E.Internal;
 using E2E.Reports;
@@ -55,10 +56,11 @@ internal sealed partial class ElectronSurface
     private EngineAppInfo _appInfo = new();
     private IReadOnlyDictionary<string, string?> _runEnv = new Dictionary<string, string?>();
     private string? _executable;
+    private string? _installed;
     private EngineAttemptContext? _attempt;
     private string? _userDataDir;
 
-    /// <summary>What <c>electron.launch()</c> added to this attempt's launches.</summary>
+    /// <summary>What <c>context.launch()</c> added to this attempt's launches.</summary>
     private LaunchExtra _launchExtra = s_noExtra;
 
     private int _artifactCounter;
@@ -180,6 +182,7 @@ internal sealed partial class ElectronSurface
         _appInfo = info.App ?? new EngineAppInfo();
         _runEnv = info.Env;
         _executable = ElectronExecutable.ResolveExecutable(_projectRoot, _options.ExecutablePath, info.Env);
+        _installed = ElectronExecutable.InstalledVersion(_projectRoot, _options.ExecutablePath, info.Env);
         // Checked once here, so a wrong path is one error rather than every test's launch failing.
         var problem = _appInfo.AppPath is null
             ? null
@@ -193,6 +196,15 @@ internal sealed partial class ElectronSurface
         ElectronOptionsResolver.CheckCwd("electron({ cwd })", _projectRoot, _options.Cwd, false);
         return Task.CompletedTask;
     }
+
+    /// <summary>Facts about what the handle runs on: the versions of its last launch, else the installed binary's. Upstream's <c>info()</c>.</summary>
+    internal IReadOnlyDictionary<string, string> Info() =>
+        _app.Versions
+        ?? (
+            _installed is null
+                ? new Dictionary<string, string>()
+                : new Dictionary<string, string> { ["electron"] = _installed }
+        );
 
     /// <summary>Starts an attempt: its own user-data directory, where the app's data lives. Upstream's <c>startAttempt</c>.</summary>
     public Task StartAttemptAsync(EngineAttemptContext context)
@@ -331,11 +343,11 @@ internal sealed partial class ElectronSurface
         _userDataDir
         ?? throw ElectronErrors.InvalidState("electron.userDataDir is read inside a test: no attempt is running");
 
-    /// <summary><c>electron.launch()</c>: a fresh launch as <c>app.open()</c> does, with <paramref name="extra"/> added to this and every later launch of the attempt. Upstream's <c>launchWith</c>.</summary>
+    /// <summary><c>context.launch()</c>: a fresh launch as <c>app.open()</c> does, with <paramref name="extra"/> added to this and every later launch of the attempt. Upstream's <c>launchWith</c>.</summary>
     public async Task LaunchWithAsync(LaunchExtra extra, OperationContext operation)
     {
         FailOnDialog();
-        var budget = new Budget(operation, "electron.launch");
+        var budget = new Budget(operation, "context.launch");
         await _app.SerializedAsync(async () =>
             {
                 budget.Check();
@@ -616,10 +628,100 @@ internal sealed partial class ElectronSurface
             .ConfigureAwait(false);
     }
 
+    /// <summary>The desktop engine's native driver, with the permission it needs to read and drive another app. Upstream's <c>nativeDriver</c>.</summary>
+    private static IDesktopDriver NativeDriver(string what)
+    {
+        var driver = DesktopDriverCalls.Load(what);
+        DesktopDriverCalls.RequireAccessibility(driver, what);
+        return driver;
+    }
+
+    /// <summary>
+    /// <c>electron.keyboard.press(key, native: true)</c>: the key goes through the operating system to the active window's OS
+    /// window, as a keyboard's would, so the app's menu takes its accelerators and <c>before-input-event</c> sees it. macOS only;
+    /// the window must be shown and be the app's key window. Upstream's <c>pressNativeKey</c>.
+    /// </summary>
+    public async Task PressNativeKeyAsync(string key, OperationContext operation)
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        var window = RequireWindow(operation);
+        // Refused before it waits its turn; the modifiers held when the turn comes are added then.
+        _ = NativeKeys.NativeCombo(key);
+        var driver = NativeDriver("a native key press");
+        await ActAsync(operation, "keyboard.press", window, async budget =>
+            {
+                var combo = NativeKeys.NativeCombo(key, window.Page.Keyboard.Modifiers());
+                var windowId = await _app.OsWindowIdAsync(window.Page).ConfigureAwait(false);
+                if (windowId is null)
+                {
+                    throw ElectronErrors.NotActionable(
+                        "a native key goes to an OS window, and the active window is a view inside one: activate the window that holds it"
+                    );
+                }
+
+                var pid = _app.Pid();
+                await DesktopDriverCalls
+                    .DriverCallAsync(driver, budget, true, call => driver.PressAsync(
+                            new PressRequest
+                            {
+                                Pid = pid,
+                                WindowId = windowId,
+                                Combo = combo,
+                                Physical = false,
+                                InputId = call.InputId,
+                                TimeoutMs = call.TimeoutMs,
+                            }
+                        ))
+                    .ConfigureAwait(false);
+                // The key went down and up through the OS: a hold of it by `keyboard.down` ended, as a page press ends it.
+                if (KeyGrammar.ParseKey(key) is { } pressed)
+                {
+                    window.Page.Keyboard.Forget(pressed.Name ?? pressed.Character!);
+                }
+            })
+            .ConfigureAwait(false);
+    }
+
+    // --- the app's menu bar ---
+
+    /// <summary><c>electron.menu.items()</c>: the app's menu bar, read through macOS accessibility with the menus closed. Upstream's <c>menuItems</c>.</summary>
+    public async Task<IReadOnlyList<ElectronMenuItem>> MenuItemsAsync(OperationContext operation)
+    {
+        FailOnDialog();
+        var driver = NativeDriver("electron.menu");
+        var pid = _app.Pid();
+        return await Budgets
+            .WithBudgetAsync(operation, "menu.items", async budget =>
+            {
+                var raw = await DesktopDriverCalls
+                    .DriverCallAsync(driver, budget, false, call => driver.MenuBarAsync(pid, call.TimeoutMs))
+                    .ConfigureAwait(false);
+                return Menu.MenuItems(raw);
+            })
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// <c>electron.menu.click(path)</c>: waits for the item the path names to be there and enabled, then presses it as choosing it
+    /// from the open menu does, with the menus closed and the app where it is (<see cref="Menu.PressMenuPathAsync"/>). Upstream's
+    /// <c>clickMenu</c>.
+    /// </summary>
+    public async Task ClickMenuAsync(IReadOnlyList<TextMatch> path, OperationContext operation)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        FailOnDialog();
+        var driver = NativeDriver("electron.menu");
+        var pid = _app.Pid();
+        await Budgets
+            .WithBudgetAsync(operation, "menu.click", budget => Menu.PressMenuPathAsync(driver, budget, pid, path))
+            .ConfigureAwait(false);
+        await TraceScreenAsync(operation.Screen).ConfigureAwait(false);
+    }
+
     // --- the fixture's keyboard and mouse ---
 
     /// <summary>
-    /// <c>electron.keyboard.*</c> and <c>electron.mouse.*</c>: input to the window the operation goes to, the shown one for the fixture, wherever its
+    /// <c>context.keyboard.*</c> and <c>context.mouse.*</c>: input to the window the operation goes to, the shown one for the fixture, wherever its
     /// focus and pointer are, taking its turn after the gestures before it as every action does. Upstream's <c>input</c>.
     /// </summary>
     public async Task InputAsync(string label, Func<AppWindow, Budget, Task> send, OperationContext operation)
@@ -947,7 +1049,7 @@ internal sealed partial class ElectronSurface
             .ConfigureAwait(false);
     }
 
-    /// <summary><c>electron.onDialog()</c>: answers the app's dialogs from now on, until what it returns is called. Upstream's <c>onDialog</c>.</summary>
+    /// <summary><c>context.onDialog()</c>: answers the app's dialogs from now on, until what it returns is called. Upstream's <c>onDialog</c>.</summary>
     public Action OnDialog(DialogHandler handler) => _dialogs.Add(handler);
 
     /// <summary>Runs a function in the app's main process. <paramref name="function"/> is the source of a function expression taking the <c>electron</c> module and <paramref name="arg"/>. Upstream's <c>evaluate</c>.</summary>
@@ -960,7 +1062,7 @@ internal sealed partial class ElectronSurface
         // A cancelled step never awaits it.
         Absorb(run);
         // Not input: a timeout is the function's, and nothing the engine sent may have committed.
-        return await Budgets.WithBudgetAsync(operation, "electron.evaluate", _ => run).ConfigureAwait(false);
+        return await Budgets.WithBudgetAsync(operation, "context.evaluate", _ => run).ConfigureAwait(false);
     }
 
     // --- reads of one node ---
@@ -1105,7 +1207,7 @@ internal sealed partial class ElectronSurface
         EngineException ReadTimedOut() =>
             new(
                 EngineErrorCodes.OperationTimeout,
-                "electron.waitForDownload: the app's main process did not answer",
+                "context.waitForDownload: the app's main process did not answer",
                 retryable: false
             );
 
@@ -1119,7 +1221,7 @@ internal sealed partial class ElectronSurface
                         ReadTimedOut
                     ),
                 operation.Signal,
-                "electron.waitForDownload"
+                "context.waitForDownload"
             );
 
         // Any other read that timed out had time to answer in: the main process did not.
@@ -1142,7 +1244,7 @@ internal sealed partial class ElectronSurface
         {
             throw new EngineException(
                 EngineErrorCodes.Cancelled,
-                "electron.waitForDownload cancelled",
+                "context.waitForDownload cancelled",
                 retryable: false
             );
         }
@@ -1152,7 +1254,7 @@ internal sealed partial class ElectronSurface
             throw Unanswered();
         }
 
-        var triggerTime = await RunTriggerAsync(trigger, deadline, "electron.waitForDownload", operation)
+        var triggerTime = await RunTriggerAsync(trigger, deadline, "context.waitForDownload", operation)
             .ConfigureAwait(false);
         TestException TimedOut() =>
             new(
@@ -1234,7 +1336,7 @@ internal sealed partial class ElectronSurface
         {
             throw new EngineException(
                 EngineErrorCodes.Cancelled,
-                "electron.waitForDownload cancelled",
+                "context.waitForDownload cancelled",
                 retryable: false
             );
         }
@@ -1345,7 +1447,7 @@ internal sealed partial class ElectronSurface
 
     private static Exception Crashed() =>
         ElectronErrors.InvalidState(
-            "the window's renderer crashed: reload it from the main process with electron.evaluate, or restart the app"
+            "the window's renderer crashed: reload it from the main process with context.evaluate, or restart the app"
         );
 
     private static EngineDoctorStatus DoctorStatus(string status) =>

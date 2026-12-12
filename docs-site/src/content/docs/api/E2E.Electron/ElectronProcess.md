@@ -126,6 +126,21 @@ Whether the main process printed its inspector's address.
 
 **Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
 
+<a id="E2E_Electron_ElectronProcess_Pid_"></a>
+<a id="E2E_Electron_ElectronProcess_Pid"></a>
+
+### Pid
+
+
+```csharp
+public int? Pid { get; }
+```
+
+
+The id of the process the binary started, the app's main process; null for a binary that could not be started. Upstream's `pid`.
+
+**Value:** [int?](https://learn.microsoft.com/dotnet/api/system.int32)
+
 <a id="E2E_Electron_ElectronProcess_SpawnError_"></a>
 <a id="E2E_Electron_ElectronProcess_SpawnError"></a>
 

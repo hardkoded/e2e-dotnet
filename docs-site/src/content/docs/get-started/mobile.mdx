@@ -301,18 +301,15 @@ Set `E2E_DEVICE` in the run's environment to drive one device in place of the ta
 
 Without `MobileOptions.Device`, a booted simulator or emulator that another tool holds through its own agent-device session is skipped, and the run drives the free ones. When every booted device is held, the run fails at `prepare` with `ENGINE_FAILURE`, naming the holding sessions. A booted device nothing holds, such as one you are using by hand, is still in the pool: name the device to keep the run off it. A pooled device that another agent-device session claims while the run prepares is swapped for the next free one. With none free, a run with several workers goes on with one worker fewer. A device a short-lived agent-device command refused after the boot stays with its slot when none other is free, since that claim ends with the command. A leased device is never swapped.
 
-`prepare` boots each device, starts the iOS automation runner (iOS only), and opens the target's `BundleId` once per device, so a cold boot on CI is never charged against the launch timeout. A build the suite installs itself is not opened here: call `Device.InstallAppAsync` once per device, and `App.OpenAsync` then launches it (`MobileAppTest` installs and opens the build for you). Each device logs one line of how long those steps took, a failed step included. A cold iOS simulator:
+`prepare` boots each device, and starts the iOS automation runner (iOS only), so a cold boot on CI is never charged against the launch timeout. It doesn't open the app: the first `App.OpenAsync()` launches it, once, with the target's launch arguments and permissions. Before that first `App.OpenAsync()`, a screen read fails with `APP_NOT_OPEN` on iOS and reads whatever is on screen on Android, so start each test with `App.OpenAsync()`. On a reused device, automatic video can show the previous foreground app until `App.OpenAsync()` runs. A build the suite installs itself comes up with `Device.InstallAppAsync` once per device, and `App.OpenAsync` then launches it (`MobileAppTest` installs and opens the build for you). Each device logs one line of how long those steps took, a failed step included. A cold iOS simulator:
 
 ```text
 ℹ booting E93FA5E5-1592-43C7-9149-F1B5FE0AD5F5 (1 of 1)
-ℹ E93FA5E5-1592-43C7-9149-F1B5FE0AD5F5: boot 36.3s, iOS runner 61.6s, open dev.e2e.benchmark 9.2s
+ℹ E93FA5E5-1592-43C7-9149-F1B5FE0AD5F5: boot 36.3s, iOS runner 61.6s
 ```
 
 - `boot` is the device boot, a few seconds on a device that is already up.
 - `iOS runner` is the automation runner's start, on iOS only.
-- `open <app>` brings the app to the foreground, launching it on a cold device. It is missing where the open is skipped.
-
-An ordinary app-open failure is logged on a line of its own, and the run goes on. That line prints before the device's timing line, which still lists the failed `open <app>` step.
 
 Tag device tests, for example `[assembly: Category("Device")]`, so a machine without a device can skip them.
 

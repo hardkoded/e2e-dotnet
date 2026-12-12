@@ -30,7 +30,7 @@ internal sealed class FakeCloud : IDeviceProvider, IDeviceClientSource
 
     public int Released => Volatile.Read(ref _released);
 
-    /// <summary>Runs on the nth <c>apps.open</c> (1 is the warm-up in prepare, 2 the session's first launch); a throw fails it.</summary>
+    /// <summary>Runs on the nth <c>apps.open</c> (1 is the session's first launch: prepare opens no app); a throw fails it.</summary>
     public Func<int, CancellationToken, Task>? OnOpen { get; set; }
 
     public Func<Task>? OnAcquire { get; set; }

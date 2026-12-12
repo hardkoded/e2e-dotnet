@@ -158,7 +158,6 @@ public sealed class ADeviceAnotherAgentDeviceSessionHoldsTests
             _engine = new MobileEngineAdapter(options, (session, _) =>
             {
                 var fake = new FakeDeviceClient();
-                fake.Respond(DeviceMethods.AppsOpen, _ => Opened(session));
                 script(fake, session);
                 lock (_clients)
                 {
@@ -351,20 +350,19 @@ public sealed class ADeviceAnotherAgentDeviceSessionHoldsTests
     }
 
     [Fact]
-    public async Task Moves_a_local_slot_refused_at_the_boot_the_runner_start_or_the_open_to_a_free_device_and_closes_every_session_it_warmed()
+    public async Task Moves_a_local_slot_refused_at_the_boot_or_the_runner_start_to_a_free_device_and_closes_every_session_it_warmed()
     {
         foreach (
             var (method, refusal) in new (string, Func<string, AgentDeviceError>)[]
             {
                 (DeviceMethods.DevicesBoot, id => Claimed(id)),
                 (DeviceMethods.CommandPrepare, InSession),
-                (DeviceMethods.AppsOpen, InSession),
-                (DeviceMethods.AppsOpen, InWorkspace),
+                (DeviceMethods.CommandPrepare, InWorkspace),
             }
         )
         {
             var pool = new Pool(
-                (fake, session) =>
+                (fake, _) =>
                 {
                     // B is claimed by another session, so the slot passes over it to C without trying it.
                     fake.Respond(DeviceMethods.DevicesList, _ => new JsonArray(
@@ -372,10 +370,7 @@ public sealed class ADeviceAnotherAgentDeviceSessionHoldsTests
                         Device("B", claimedBy: "e2e-elsewhere-0"),
                         Device("C")
                     ));
-                    fake.Respond(
-                        method,
-                        Refuse(refusal, ["A"], method == DeviceMethods.AppsOpen ? () => Opened(session) : null)
-                    );
+                    fake.Respond(method, Refuse(refusal, ["A"]));
                 }
             );
             Assert.Equal(Ids("C"), await pool.PrepareAsync());
@@ -404,7 +399,6 @@ public sealed class ADeviceAnotherAgentDeviceSessionHoldsTests
         var cases = new (string Method, JsonArray Devices, int MaxWorkers, string Expected)[]
         {
             (DeviceMethods.CommandPrepare, [Device("A")], 1, Ids("A")),
-            (DeviceMethods.AppsOpen, [Device("A")], 1, Ids("A")),
             (DeviceMethods.CommandPrepare, [Device("A"), Device("B")], 1, Ids("B")),
             (DeviceMethods.CommandPrepare, [Device("A"), Device("B")], 2, Ids("A", "B")),
             (DeviceMethods.DevicesBoot, [Device("A"), Device("B")], 1, Ids("B")),
@@ -423,10 +417,7 @@ public sealed class ADeviceAnotherAgentDeviceSessionHoldsTests
                 (fake, _) =>
                 {
                     fake.Respond(DeviceMethods.DevicesList, _ => devices.DeepClone());
-                    fake.Respond(
-                        method,
-                        Refuse(Transient, ["A"], method == DeviceMethods.AppsOpen ? () => Opened() : null)
-                    );
+                    fake.Respond(method, Refuse(Transient, ["A"]));
                 }
             );
             var label =
@@ -452,27 +443,18 @@ public sealed class ADeviceAnotherAgentDeviceSessionHoldsTests
         );
         Assert.Matches("^boot failed: ios device A is owned by session", failure.Message);
 
-        // No inventory to learn an id from: a refused open or runner start is left to the first test.
-        foreach (
-            var (method, left) in new[]
-            {
-                (DeviceMethods.AppsOpen, "did not open (open Settings failed: Device is already in use"),
-                (DeviceMethods.CommandPrepare, "automation runner not prepared ("),
-            }
-        )
-        {
-            var h = Harness.Create(options => options with { Device = "A" });
-            h.Fake.Respond(DeviceMethods.DevicesList, _ => new JsonArray());
-            h.Fake.Respond(method, _ => throw InSession("A"));
-            var lines = new List<string>();
-            var result = await h.Engine.PrepareAsync(h.PrepareInfo(log: lines.Add), CancellationToken.None);
-            var bound = DeviceBindings.Decode(result.Env[DeviceBindings.Variable("ios")]);
-            Assert.Equal(["A"], bound!.Select(binding => binding.DeviceId ?? binding.Device));
-            Assert.True(
-                lines.Any(line => line.Contains(left, StringComparison.Ordinal)),
-                $"{method}: {string.Join(" | ", lines)}"
-            );
-        }
+        // No inventory to learn an id from: a refused runner start is left to the first test.
+        var unlisted = Harness.Create(options => options with { Device = "A" });
+        unlisted.Fake.Respond(DeviceMethods.DevicesList, _ => new JsonArray());
+        unlisted.Fake.Respond(DeviceMethods.CommandPrepare, _ => throw InSession("A"));
+        var lines = new List<string>();
+        var result = await unlisted.Engine.PrepareAsync(unlisted.PrepareInfo(log: lines.Add), CancellationToken.None);
+        var bound = DeviceBindings.Decode(result.Env[DeviceBindings.Variable("ios")]);
+        Assert.Equal(["A"], bound!.Select(binding => binding.DeviceId ?? binding.Device));
+        Assert.True(
+            lines.Any(line => Regex.IsMatch(line, @"automation runner not prepared \(.*Device is already in use")),
+            string.Join(" | ", lines)
+        );
 
         // A claim awaiting recovery or one agent-device cannot verify, and any other boot failure, keep their own error.
         var failures = new AgentDeviceError[]
@@ -517,14 +499,14 @@ public sealed class ADeviceAnotherAgentDeviceSessionHoldsTests
     {
         var inventories = 0;
         var blind = new Pool(
-            (fake, session) =>
+            (fake, _) =>
             {
                 fake.Respond(DeviceMethods.DevicesList, _ =>
                     Interlocked.Increment(ref inventories) > 1
                         ? throw new AgentDeviceError("COMMAND_FAILED", "simctl list failed")
                         : new JsonArray(Device("A"), Device("B"))
                 );
-                fake.Respond(DeviceMethods.AppsOpen, Refuse(InSession, ["A"], () => Opened(session)));
+                fake.Respond(DeviceMethods.CommandPrepare, Refuse(InSession, ["A"]));
             }
         );
         Assert.Matches("^rejected: .*simctl list failed", await blind.PrepareAsync(2));
@@ -534,11 +516,11 @@ public sealed class ADeviceAnotherAgentDeviceSessionHoldsTests
             (fake, _) =>
             {
                 fake.Respond(DeviceMethods.DevicesList, _ => Free.DeepClone());
-                fake.Respond(DeviceMethods.AppsOpen, Refuse(InSession, ["A"], () => Opened()));
+                fake.Respond(DeviceMethods.CommandPrepare, Refuse(InSession, ["A"]));
             }
         );
         Assert.Equal(
-            $"rejected: open Settings failed: Device is already in use by session \"e2e-other\"; {NoneFree}",
+            $"rejected: prepare ios-runner failed: Device is already in use by session \"e2e-other\"; {NoneFree}",
             await pinned.PrepareAsync(env: new Dictionary<string, string?> { ["E2E_DEVICE"] = "A" })
         );
 

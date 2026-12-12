@@ -83,7 +83,7 @@ internal sealed class OpenDialog
 }
 
 /// <summary>
-/// The <c>alert</c> and <c>confirm</c> dialogs of one attempt: each goes to the handler <c>electron.onDialog</c> registered last. One nothing
+/// The <c>alert</c> and <c>confirm</c> dialogs of one attempt: each goes to the handler <c>context.onDialog</c> registered last. One nothing
 /// answers is dismissed, so the app goes on, and is held as the failure of the test's next step. Upstream's <c>DialogRouter</c>.
 /// </summary>
 internal sealed class DialogRouter
@@ -225,7 +225,7 @@ internal sealed class DialogRouter
         {
             Fail(
                 ElectronErrors.InvalidState(
-                    $"unhandled {kind} dialog: {dialog.Message}; answer it with electron.onDialog(DialogHandler.Accept), DialogHandler.Dismiss, or a handler"
+                    $"unhandled {kind} dialog: {dialog.Message}; answer it with context.onDialog(DialogHandler.Accept), DialogHandler.Dismiss, or a handler"
                 )
             );
             await QuietlyAsync(dialog.Answer, false).ConfigureAwait(false);

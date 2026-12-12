@@ -73,18 +73,18 @@ public sealed class AutomationRunnerFailuresThroughTheEngineTests
         ];
 
     [Fact]
-    public async Task Fails_prepare_when_the_runner_is_busy_at_warm_up_with_the_session_and_device_in_the_message_any_other_open_failure_is_still_logged()
+    public async Task Fails_prepare_when_the_runner_is_busy_at_warm_up_with_the_session_and_device_in_the_message_any_other_runner_failure_is_still_logged()
     {
         var h = Harness.Create(options => options with { Device = "iPhone 17 Pro" });
         h.Fake.Respond(DeviceMethods.DevicesList, _ => Booted(("U-17P", "iPhone 17 Pro")));
-        h.Fake.Respond(DeviceMethods.AppsOpen, _ => throw RunnerBusy());
+        h.Fake.Respond(DeviceMethods.CommandPrepare, _ => throw RunnerBusy());
         var lines = new List<string>();
         var busy = await Assert.ThrowsAsync<EngineException>(() =>
             h.Engine.PrepareAsync(h.PrepareInfo(log: lines.Add), CancellationToken.None)
         );
         Assert.Equal("ENGINE_FAILURE", busy.Code);
         Assert.Contains(
-            $"open Settings failed: the iOS automation runner is still finishing a command that overran its watchdog (session {Harness.SessionFor("ios", 0)} on U-17P)",
+            $"prepare ios-runner failed: the iOS automation runner is still finishing a command that overran its watchdog (session {Harness.SessionFor("ios", 0)} on U-17P)",
             busy.Message,
             StringComparison.Ordinal
         );
@@ -92,17 +92,19 @@ public sealed class AutomationRunnerFailuresThroughTheEngineTests
             h.Engine.PrepareAsync(h.PrepareInfo(log: lines.Add), CancellationToken.None)
         );
         Assert.Contains("npx agent-device daemon stop", again.Message, StringComparison.Ordinal);
-        // A failed open is timed too: the step times are logged as the error propagates.
-        const string stepTimes = @"^U-17P: boot \d+\.\ds, iOS runner \d+\.\ds, open Settings \d+\.\ds$";
+        // A failed runner start is timed too: the step times are logged as the error propagates.
+        const string stepTimes = @"^U-17P: boot \d+\.\ds, iOS runner \d+\.\ds$";
         Assert.Equal(4, lines.Count);
         Assert.Equal("booting U-17P (1 of 1)", lines[0]);
         Assert.Matches(stepTimes, lines[1]);
         Assert.Equal("booting U-17P (1 of 1)", lines[2]);
         Assert.Matches(stepTimes, lines[3]);
 
-        h.Fake.Respond(DeviceMethods.AppsOpen, _ => throw new InvalidOperationException("runner still installing"));
+        h.Fake.Respond(DeviceMethods.CommandPrepare, _ =>
+            throw new InvalidOperationException("runner still installing")
+        );
         await h.Engine.PrepareAsync(h.PrepareInfo(log: lines.Add), CancellationToken.None);
-        Assert.Matches(@"Settings did not open.*runner still installing", lines[5]);
+        Assert.Matches(@"automation runner not prepared.*runner still installing", lines[5]);
     }
 
     [Fact]
@@ -110,7 +112,7 @@ public sealed class AutomationRunnerFailuresThroughTheEngineTests
     {
         var cloud = new ToyCloud();
         var h = Harness.Create(options => options with { Provider = cloud });
-        h.Fake.Respond(DeviceMethods.AppsOpen, args =>
+        h.Fake.Respond(DeviceMethods.CommandPrepare, args =>
             args?["device"]?.GetValue<string>() == "sim-1" ? throw RunnerBusy() : new JsonObject()
         );
         int Closes() => h.Fake.Methods().Count(method => method == "sessions.close");
@@ -159,7 +161,7 @@ public sealed class AutomationRunnerFailuresThroughTheEngineTests
     public async Task Fails_prepare_when_the_runner_is_wedged_at_warm_up()
     {
         var h = Harness.Create(options => options with { Device = "iPhone 17 Pro" });
-        h.Fake.Respond(DeviceMethods.AppsOpen, _ =>
+        h.Fake.Respond(DeviceMethods.CommandPrepare, _ =>
             throw new AgentDeviceError(
                 "RUNNER_WEDGED",
                 "The iOS runner main thread has been stuck in abandoned work for 120 seconds and cannot recover on its own."
