@@ -391,9 +391,13 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
     internal Func<IPage, PageScreenshotOptions, Task<byte[]>> CapturePage { get; init; } =
         static (page, options) => page.ScreenshotAsync(options);
 
-    /// <summary>What runs the page's reader in a frame (upstream's <c>captureDocument</c> on the page's <c>evaluateHandle</c>); .NET-only seam, so tests that stall or fail the semantic read replace it as upstream's spy on <c>page.evaluateHandle</c>.</summary>
-    internal Func<IFrame, object, Task<IJSHandle>> ReadFrame { get; init; } =
-        static (frame, arguments) => frame.EvaluateHandleAsync(PageScript.Collect, arguments);
+    /// <summary>What compiles the page's reader in a frame (upstream's <c>host.evaluateHandle(readerSource)</c> in <c>document-reader.ts</c>); .NET-only seam, so tests that count or fail a compilation replace it as upstream's spy on <c>page.evaluateHandle</c>.</summary>
+    internal Func<IFrame, Task<IJSHandle>> CompileReader { get; init; } =
+        static frame => frame.EvaluateHandleAsync(DocumentReader.ReaderSource);
+
+    /// <summary>What runs a frame's compiled reader on its document (upstream's <c>reader.evaluateHandle</c>, which its tests intercept per host with <c>interceptDocumentReads</c>); .NET-only seam, so tests that stall or fail the semantic read replace it.</summary>
+    internal Func<IFrame, IJSHandle, object, Task<IJSHandle>> ReadFrame { get; init; } =
+        static (_, reader, arguments) => reader.EvaluateHandleAsync(DocumentReader.ReadExpression, arguments);
 
     /// <summary>What names the URL the browser shows for a frame (upstream's <c>frame.url()</c>); .NET-only seam, so tests make a frame show another URL as upstream's tests replace <c>frame.url</c>.</summary>
     internal Func<IFrame, string> FrameUrl { get; init; } = static frame => frame.Url;
@@ -699,6 +703,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 RegisterCdpSelectors,
                 FetchRoute,
                 CapturePage,
+                CompileReader,
                 ReadFrame,
                 FrameUrl
             );
@@ -5356,8 +5361,15 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             {
                 (dto, list) = await ReadDocumentAsync(frame, walk, seed, budget).ConfigureAwait(false);
             }
-            catch (PlaywrightException) when (frame != _page?.MainFrame)
+            catch (Exception cause)
+                when (framePath.Count > 0
+                    && (cause is PlaywrightException || cause is EngineException { Code: EngineErrorCodes.NodeStale })
+                )
             {
+                // A page that crashed or closed fails the capture; only a frame that is gone, or whose reader was lost twice, is left empty
+                // (upstream's checkReaderPage in the child capture's catch).
+                DocumentReader.CheckReaderPage(frame.Page, cause);
+                walk.Truncated = true;
                 return [];
             }
 
@@ -5912,26 +5924,23 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             OperationBudget budget
         )
         {
-            var pending = _seams.ReadFrame(
-                frame,
-                new
-                {
-                    seed,
-                    max = walk.Remaining,
-                    testIdAttribute = _testIdAttribute,
-                    publish = walk.Publish,
-                }
-            );
-            IJSHandle result;
-            try
-            {
-                result = await budget.WithinAsync(pending).ConfigureAwait(false);
-            }
-            catch
-            {
-                WebSupport.DisposeWhenSettled(pending);
-                throw;
-            }
+            // The compilation and the read are each bounded by the budget inside, and a handle either abandons is released when it arrives.
+            var result = await DocumentReader
+                .ReadDocumentAsync(
+                    frame,
+                    new
+                    {
+                        seed,
+                        max = walk.Remaining,
+                        testIdAttribute = _testIdAttribute,
+                        publish = walk.Publish,
+                    },
+                    budget,
+                    _seams.CompileReader,
+                    _seams.ReadFrame,
+                    () => _scope.Value?.Check()
+                )
+                .ConfigureAwait(false);
 
             IJSHandle? elements = null;
             try
@@ -7335,7 +7344,8 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         Func<IBrowserContext, TimeSpan, CancellationToken, Task> RegisterCdpSelectors,
         Func<IRoute, RouteFetchOptions, Task<IAPIResponse>> FetchRoute,
         Func<IPage, PageScreenshotOptions, Task<byte[]>> CapturePage,
-        Func<IFrame, object, Task<IJSHandle>> ReadFrame,
+        Func<IFrame, Task<IJSHandle>> CompileReader,
+        Func<IFrame, IJSHandle, object, Task<IJSHandle>> ReadFrame,
         Func<IFrame, string> FrameUrl
     );
 
