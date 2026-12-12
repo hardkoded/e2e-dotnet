@@ -31,7 +31,7 @@ internal sealed class FakeDesktopDriver : IDesktopDriver
     public Func<MenuClickRequest, Task<Envelope<Nothing>>>? MenuClickHandler { get; set; }
 
     /// <summary>Answers <c>press</c>, when set.</summary>
-    public Func<PressRequest, Task<Envelope<Nothing>>>? PressHandler { get; set; }
+    public Func<PressRequest, Task<Envelope<Pressed>>>? PressHandler { get; set; }
 
     public string Version => "0.0.0-test";
 
@@ -68,8 +68,8 @@ internal sealed class FakeDesktopDriver : IDesktopDriver
 
     public void CancelInput(uint inputId) => Cancelled.Add(inputId);
 
-    public Task<Envelope<Nothing>> PressAsync(PressRequest request) =>
-        PressHandler?.Invoke(request) ?? Task.FromResult(Envelope<Nothing>.Success(Nothing.Value));
+    public Task<Envelope<Pressed>> PressAsync(PressRequest request) =>
+        PressHandler?.Invoke(request) ?? Task.FromResult(Envelope<Pressed>.Success(new Pressed()));
 
     public Task<Envelope<ReleasedClipboard>> ReleaseClipboardAsync(uint holder) => throw new NotSupportedException();
 

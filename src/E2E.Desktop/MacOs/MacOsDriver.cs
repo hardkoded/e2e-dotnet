@@ -221,34 +221,34 @@ public sealed class MacOsDriver : IDesktopDriver
         });
 
     /// <inheritdoc />
-    public Task<Envelope<Nothing>> PressAsync(PressRequest request)
+    public Task<Envelope<Pressed>> PressAsync(PressRequest request)
     {
         var deadline = Deadline(request.TimeoutMs);
         return Blocking(() =>
         {
             var window = WindowId(request.WindowId);
-            void Send(Action beforeSend) =>
+            var edits =
+                request.BackgroundEdits == true
+                    ? (BackgroundEdits)new BackgroundEdits.On(request.Paste)
+                    : new BackgroundEdits.Off();
+            string? Send(Action beforeSend) =>
                 Actions.Press(
                     request.Pid,
                     window,
                     request.Combo,
                     request.Physical,
                     request.FocusedRef,
+                    edits,
                     request.InputId,
                     deadline,
                     beforeSend
                 );
 
-            if (request.ClipboardHolder is { } holder && Input.ParseCombo(request.Combo).WritesClipboard)
-            {
-                Clipboard.AroundPress(holder, deadline, Send);
-            }
-            else
-            {
-                Send(static () => { });
-            }
-
-            return Nothing.Value;
+            var copied =
+                request.ClipboardHolder is { } holder && Input.ParseCombo(request.Combo).WritesClipboard
+                    ? Clipboard.AroundPress(holder, deadline, Send)
+                    : Send(static () => { });
+            return new Pressed(copied);
         });
     }
 

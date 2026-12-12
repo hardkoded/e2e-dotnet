@@ -23,6 +23,9 @@ internal sealed record Answer
     /// <summary>How long the call takes before it answers.</summary>
     public int? SleepMs { get; init; }
 
+    /// <summary>Holds the answer until this settles, so a test decides when a call ends.</summary>
+    public Task? Until { get; init; }
+
     /// <summary>For <c>snapshot</c>: the answer to the same call made with <c>interactive: true</c>.</summary>
     public Answer? Interactive { get; init; }
 
@@ -310,8 +313,8 @@ internal sealed class FakeDriver : IDesktopDriver
                 : Envelope<Nothing>.Success(Nothing.Value)
         );
 
-    public Task<Envelope<Nothing>> PressAsync(PressRequest request) =>
-        AnswerAsync<Nothing>("press", [request], Answer.Of(null));
+    public Task<Envelope<Pressed>> PressAsync(PressRequest request) =>
+        AnswerAsync<Pressed>("press", [request], Answer.Of(new Pressed()));
 
     public Task<Envelope<ReleasedClipboard>> ReleaseClipboardAsync(uint holder) =>
         AnswerAsync<ReleasedClipboard>("releaseClipboard", [holder], Answer.Of(new ReleasedClipboard(false)));
@@ -383,6 +386,11 @@ internal sealed class FakeDriver : IDesktopDriver
         if (answer.SleepMs is { } sleep)
         {
             await Task.Delay(sleep);
+        }
+
+        if (answer.Until is { } until)
+        {
+            await until;
         }
 
         return answer.Ok

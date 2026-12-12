@@ -204,16 +204,17 @@ internal static class Clipboard
     /// have landed went out, the app's write is watched; a key refused after the save takes back the hold it added. A press that never calls
     /// <c>beforeSend</c> saves and watches nothing. Upstream's <c>around_press</c>.
     /// </summary>
-    public static void AroundPress(uint holder, Instant deadline, Action<Action> press)
+    public static T AroundPress<T>(uint holder, Instant deadline, Func<Action, T> press)
     {
         Turn(deadline);
         try
         {
             Hold? hold = null;
             Exception? failed = null;
+            T? pressed = default;
             try
             {
-                press(() =>
+                pressed = press(() =>
                 {
                     if (hold is { } saved)
                     {
@@ -261,6 +262,8 @@ internal static class Clipboard
             {
                 ExceptionDispatchInfo.Capture(failed).Throw();
             }
+
+            return pressed!;
         }
         finally
         {

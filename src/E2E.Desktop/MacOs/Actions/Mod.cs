@@ -894,25 +894,39 @@ internal static partial class Actions
     /// only while the element that ref names holds the app's focus: a window that came forward can open a sheet that takes it, and a
     /// locator's key must reach its own control.
     /// <para>
+    /// Without physical input and with <paramref name="edits"/> on, Select All, Copy, Cut, and Paste into an app in the background are done on
+    /// its focused text through accessibility (<see cref="InBackground"/>), since AppKit disables their menu items there. Paste inserts the text
+    /// <paramref name="edits"/> names, what the session copied last. Answers the text a Copy or Cut took that way. An edit done so sends no key
+    /// and never calls <paramref name="beforeSend"/>, so it leaves the clipboard alone.
+    /// </para>
+    /// <para>
     /// <paramref name="beforeSend"/> runs once the menu scan passed, before the last checks on the app, and again after them, before the key;
     /// either call can refuse the key.
     /// </para>
     /// </summary>
-    public static void Press(
+    public static string? Press(
         int pid,
         uint window,
         string combo,
         bool physical,
         string? focused,
+        BackgroundEdits edits,
         uint? inputId,
         Instant deadline,
         Action beforeSend
     )
     {
         var parsed = Input.ParseCombo(combo);
-        Guarded(inputId, deadline, () =>
+        return Guarded(inputId, deadline, () =>
         {
             var element = Windows.Find(pid, window);
+            Entry? control = null;
+            if (focused is not null)
+            {
+                control = Refs.Get<Entry>(focused)
+                    ?? throw Failure.Refused(Codes.StaleRef, $"{focused} names no element of a recent snapshot");
+            }
+
             Route route;
             if (physical)
             {
@@ -921,17 +935,20 @@ internal static partial class Actions
             }
             else
             {
+                if (edits is BackgroundEdits.On on && EditOf(parsed) is { } edit && !Frontmost(pid))
+                {
+                    // The edit acts on the focused text, which must be in the window the key is for.
+                    KeyWindow(pid, element);
+                    if (InBackground(pid, element, edit, control?.Element, on.Paste, deadline, out var copied))
+                    {
+                        return copied;
+                    }
+                }
+
                 // Before the focus checks: the menu scan takes time, in which a sheet can open and take the key.
                 BackgroundShortcut(pid, parsed, deadline);
                 KeyWindow(pid, element);
                 route = Route.Process(pid);
-            }
-
-            Entry? control = null;
-            if (focused is not null)
-            {
-                control = Refs.Get<Entry>(focused)
-                    ?? throw Failure.Refused(Codes.StaleRef, $"{focused} names no element of a recent snapshot");
             }
 
             // After the menu scan, which can take a second, and before the window, focus, and frontmost reads, so the last check on
@@ -985,7 +1002,7 @@ internal static partial class Actions
                 throw failure.Delivered();
             }
 
-            return 0;
+            return (string?)null;
         });
     }
 
