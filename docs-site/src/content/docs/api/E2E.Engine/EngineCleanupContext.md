@@ -51,6 +51,21 @@ Upstream's `EngineCleanupContext`: the signal and the cleanup budget the harness
 
 ## Properties
 
+<a id="E2E_Engine_EngineCleanupContext_AttemptId_"></a>
+<a id="E2E_Engine_EngineCleanupContext_AttemptId"></a>
+
+### AttemptId
+
+
+```csharp
+public string? AttemptId { get; init; }
+```
+
+
+The attempt the hook ends or settles, when the harness knows it. .NET-only: upstream's `dispose` belongs to one handle, while an engine's [EngineSpec.EndAttempt](/api/E2E.Engine/EngineSpec/) is one hook for every attempt it hosts.
+
+**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
+
 <a id="E2E_Engine_EngineCleanupContext_Signal_"></a>
 <a id="E2E_Engine_EngineCleanupContext_Signal"></a>
 
