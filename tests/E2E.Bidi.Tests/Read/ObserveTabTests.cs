@@ -26,7 +26,7 @@ public sealed class ObserveTabTests
         );
         var tab = new E2E.Bidi.Tab(browser.Driver, "top");
         long next = 1;
-        var context = new ReadContext("data-testid", "http://localhost", count =>
+        var context = new ReadContext("data-testid", "http://localhost", false, count =>
         {
             var first = next;
             next += count;

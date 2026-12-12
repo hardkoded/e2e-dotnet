@@ -914,7 +914,15 @@ internal sealed class BidiSurface
 
     // --- reading ---
 
-    private ReadContext ReadContext() => new(_worker.Options.TestIdAttribute, _worker.App.Site, count =>
+    private ReadContext ReadContext() => new(
+        _worker.Options.TestIdAttribute,
+        _worker.App.Site,
+        Transfer.PrefersBase64Transfer(
+            _worker.Options.Browser == E2E.Bidi.Install.BrowserName.Firefox
+                ? E2E.Engine.BrowserName.Firefox
+                : E2E.Engine.BrowserName.Chromium
+        ),
+        count =>
         {
             lock (_gate)
             {

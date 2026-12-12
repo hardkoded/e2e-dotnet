@@ -184,6 +184,7 @@ internal static class PageLib
         $$"""
             (() => {
               const readSemantics = {{ReadSemantics.Function}};
+              const encodeJsonTransfer = {{Transfer.EncodeJsonTransfer}};
               const nodeOp = {{NodeOps.NodeOp}};
               const activeUnder = {{NodeOps.ActiveUnder}};
               const placeMasks = {{Masks.PlaceMasks}};
@@ -242,7 +243,7 @@ internal static class PageLib
               };
               const REF_KEY = Symbol.for('e2e.observation.ref');
               return {
-                read(options, selectors) {
+                read(options, selectors, base64) {
                   // No prototype: __proto__ is a selector too, and an entry like any other.
                   const matched = Object.create(null);
                   const invalid = Object.create(null);
@@ -272,7 +273,9 @@ internal static class PageLib
                     selected,
                     invalid,
                   };
-                  return [JSON.stringify(meta), ...read.frames];
+                  const sent = encodeJsonTransfer(meta, base64);
+                  // The engine takes no structured read here: a page that replaced the serializer answers through its own.
+                  return [typeof sent === 'string' ? sent : JSON.stringify(meta), ...read.frames];
                 },
                 op(id, name, args) {
                   return nodeOp(element(id), name, args);
@@ -433,10 +436,11 @@ internal static class PageLib
         string context,
         ReadOptions options,
         IReadOnlyList<string> selectors,
+        bool base64,
         CancellationToken cancellationToken = default
     )
     {
-        var result = await CallFunctionAsync(driver, context, "read", [options, selectors], cancellationToken)
+        var result = await CallFunctionAsync(driver, context, "read", [options, selectors, base64], cancellationToken)
             .ConfigureAwait(false);
         var items = result is CollectionRemoteValue { Value: { } list } ? list.Select(item => item).ToList() : [];
         if (items.FirstOrDefault() is not StringRemoteValue { Value: { } text })
@@ -445,7 +449,7 @@ internal static class PageLib
         }
 
         // The reader's own answer; the ids and nodes alignment is checked by the caller.
-        var answer = JsonSerializer.Deserialize<ReadAnswer>(text, WireOptions) ?? new ReadAnswer();
+        var answer = Transfer.DecodeJsonTransfer<ReadAnswer>(text, WireOptions) ?? new ReadAnswer();
         answer.Frames = items
             .Skip(1)
             .Select(item => item is WindowProxyRemoteValue window ? window.Value.BrowsingContextId : null)
