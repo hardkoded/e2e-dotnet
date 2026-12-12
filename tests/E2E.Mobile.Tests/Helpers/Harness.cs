@@ -150,7 +150,8 @@ internal sealed class Harness
         TimeSpan? actionTimeout = null,
         CancellationToken cancellationToken = default,
         string? attemptId = null,
-        string? hostId = null
+        string? hostId = null,
+        Action<string, double>? onTiming = null
     ) =>
         Engine.StartAsync(
             new MobileStartInfo
@@ -164,6 +165,7 @@ internal sealed class Harness
                 Env = env ?? new Dictionary<string, string?>(),
                 ArtifactsDir = artifactsDir,
                 ActionTimeout = actionTimeout ?? E2EDefaults.ActionTimeout,
+                OnTiming = onTiming,
             },
             cancellationToken
         );

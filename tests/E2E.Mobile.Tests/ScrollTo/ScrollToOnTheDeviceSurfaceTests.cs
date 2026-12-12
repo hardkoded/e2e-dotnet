@@ -49,6 +49,32 @@ public sealed class ScrollToOnTheDeviceSurfaceTests
             .Select(call => call.Args!);
 
     [Fact]
+    public async Task Counts_coordinate_swipes_and_batched_edge_drags_by_dispatched_command_in_debug_output()
+    {
+        var h = Harness.Create(options => options with { TransitionMilliseconds = 0 });
+        var phases = new List<string>();
+        var session = await OpenAttempt(h, onTiming: (phase, _) => phases.Add(phase));
+        var point = new Point(100, 300);
+        var swipeTo = new PointerAction.SwipeTo(new Point(100, 100));
+        await session.PerformAtAsync(point, swipeTo, Test, CancellationToken.None);
+        await session.PerformAtAsync(
+            point,
+            swipeTo with
+            {
+                Duration = TimeSpan.FromMilliseconds(400),
+            },
+            Test,
+            CancellationToken.None
+        );
+        var root = await RootOf(session);
+        Screens(h, Scrolled(0), Scrolled(300), Scrolled(600), Scrolled(600));
+        await session.PerformAsync(root, new LocatorAction.ScrollTo(ScrollEdge.Bottom), Test, CancellationToken.None);
+
+        Assert.Equal(5, phases.Count(phase => phase == "mobile.swipe"));
+        Assert.DoesNotContain("mobile.input", phases);
+    }
+
+    [Fact]
     public async Task Drags_the_screen_until_a_drag_moves_nothing_sending_more_drags_per_read_while_it_moves()
     {
         var (h, session) = await OpenedAsync();

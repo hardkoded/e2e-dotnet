@@ -397,6 +397,7 @@ internal sealed class EngineSessions
                                 AppLog = sinks.AppLog,
                                 Navigation = sinks.Navigation,
                                 Environment = sinks.Environment,
+                                OnTiming = _debug.Enabled ? _debug.Record : null,
                                 Download = sinks.Download,
                                 // A handle's screens go to the target's route, which exists once the attempt has started; an in-tree engine's go through its own sink.
                                 Screen =

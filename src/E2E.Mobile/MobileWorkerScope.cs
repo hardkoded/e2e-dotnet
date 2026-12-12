@@ -314,6 +314,7 @@ internal sealed class MobileWorkerScope(MobileRuntime runtime, MobileWorkerScope
                         ? observation => screen(EngineHandleAdapter.ToSnapshot(observation, node => node.Ref.Id))
                         : null,
                     Environment = context.Environment,
+                    OnTiming = context.OnTiming,
                 },
                 cancellationToken
             )
