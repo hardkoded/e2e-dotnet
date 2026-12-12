@@ -121,68 +121,74 @@ public sealed class ElectronTests
     {
         // A session over the running host's binary, as upstream's worker runs over `process.execPath`; the app never launches.
         var root = Directory.CreateTempSubdirectory("e2e-electron-worker-");
-        var engine = new ElectronEngineAdapter(new ElectronOptions { ExecutablePath = Environment.ProcessPath });
-        await using var session = (ElectronSession)
-            await engine.StartAsync(
-                new EngineStartOptions
-                {
-                    ProjectRoot = root.FullName,
-                    ArtifactsDir = Path.Combine(root.FullName, "artifacts"),
-                },
-                CancellationToken.None
-            );
         try
         {
-            // What the harness builds around the session: a screen over its own calls, the context's members, and the context the engine's factory makes.
-            var windowEngine = new LocatorEngine(
-                new LocatorEngineOptions
-                {
-                    Observe = session.ObserveAsync,
-                    Locate = async (expression, timeout, token) =>
-                        (await session.LocateAsync(expression, timeout, token)).ToArray(),
-                    Perform = (node, action, _, token) => session.PerformAsync(node, action, token),
-                    Cancellation = () => CancellationToken.None,
-                    ActionTimeout = TimeSpan.FromSeconds(5),
-                    AssertionTimeout = TimeSpan.FromSeconds(5),
-                }
-            );
-            var screen = new WindowScreen(windowEngine, () => { }, null, windowEngine.Swipe);
-            var fixture = new EngineFixtureContext(screen);
-            var init = new ContextInit(
-                "default",
-                "electron",
-                null!,
-                screen,
-                () => null!,
-                new EngineMembers(
-                    "the context",
-                    new Func<EngineFixtureContext, object>(c => ((IEngine)engine).ContextMembers!(session, c)),
-                    () => fixture
-                ),
-                windowEngine
-            );
-            var context = Assert.IsType<ElectronContext>(((IEngine)engine).ContextFactory!(init));
-
-            // The deprecated alias keeps the window members and the locator; the context leaves them out.
-            var names = typeof(ElectronContext)
-                .GetMembers(
-                    System.Reflection.BindingFlags.Public
-                        | System.Reflection.BindingFlags.Instance
-                        | System.Reflection.BindingFlags.DeclaredOnly
-                )
-                .Select(m => m.Name)
-                .ToHashSet(StringComparer.Ordinal);
-            Assert.Contains("LaunchAsync", names);
-            foreach (var deprecated in new[] { "Windows", "Locator" })
+            var engine = new ElectronEngineAdapter(new ElectronOptions { ExecutablePath = Environment.ProcessPath });
+            await using var session = (ElectronSession)
+                await engine.StartAsync(
+                    new EngineStartOptions
+                    {
+                        ProjectRoot = root.FullName,
+                        ArtifactsDir = Path.Combine(root.FullName, "artifacts"),
+                    },
+                    CancellationToken.None
+                );
+            // The block ends before the directory goes, so the session is disposed first.
             {
-                Assert.DoesNotContain(deprecated, names);
-                Assert.Contains(deprecated, typeof(Electron).GetMembers().Select(m => m.Name));
-            }
+                // What the harness builds around the session: a screen over its own calls, the context's members, and the context the engine's factory makes.
+                var windowEngine = new LocatorEngine(
+                    new LocatorEngineOptions
+                    {
+                        Observe = session.ObserveAsync,
+                        Locate = async (expression, timeout, token) =>
+                            (await session.LocateAsync(expression, timeout, token)).ToArray(),
+                        Perform = (node, action, _, token) => session.PerformAsync(node, action, token),
+                        Cancellation = () => CancellationToken.None,
+                        ActionTimeout = TimeSpan.FromSeconds(5),
+                        AssertionTimeout = TimeSpan.FromSeconds(5),
+                    }
+                );
+                var screen = new WindowScreen(windowEngine, () => { }, null, windowEngine.Swipe);
+                var fixture = new EngineFixtureContext(screen);
+                var init = new ContextInit(
+                    "default",
+                    "electron",
+                    null!,
+                    screen,
+                    () => null!,
+                    new EngineMembers(
+                        "the context",
+                        new Func<EngineFixtureContext, object>(c => ((IEngine)engine).ContextMembers!(session, c)),
+                        () => fixture
+                    ),
+                    windowEngine
+                );
+                var context = Assert.IsType<ElectronContext>(((IEngine)engine).ContextFactory!(init));
 
-            // Before the app first launched, only an installed binary's version is known, and the Chromium version is not.
-            var metadata = context.Metadata;
-            Assert.Null(metadata.Chromium);
-            Assert.Equal(["Chromium", "Version"], typeof(ElectronMetadata).GetProperties().Select(p => p.Name).Order());
+                // The deprecated alias keeps the window members and the locator; the context leaves them out.
+                var names = typeof(ElectronContext)
+                    .GetMembers(
+                        System.Reflection.BindingFlags.Public
+                            | System.Reflection.BindingFlags.Instance
+                            | System.Reflection.BindingFlags.DeclaredOnly
+                    )
+                    .Select(m => m.Name)
+                    .ToHashSet(StringComparer.Ordinal);
+                Assert.Contains("LaunchAsync", names);
+                foreach (var deprecated in new[] { "Windows", "Locator" })
+                {
+                    Assert.DoesNotContain(deprecated, names);
+                    Assert.Contains(deprecated, typeof(Electron).GetMembers().Select(m => m.Name));
+                }
+
+                // Before the app first launched, only an installed binary's version is known, and the Chromium version is not.
+                var metadata = context.Metadata;
+                Assert.Null(metadata.Chromium);
+                Assert.Equal(
+                    ["Chromium", "Version"],
+                    typeof(ElectronMetadata).GetProperties().Select(p => p.Name).Order()
+                );
+            }
         }
         finally
         {
