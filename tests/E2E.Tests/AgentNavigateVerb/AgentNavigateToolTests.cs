@@ -34,6 +34,7 @@ public sealed class AgentNavigateToolTests
     private static async Task<Navigated> RunNavigateAsync(
         string? appUrl = null,
         string? bundleId = null,
+        string? linkBase = null,
         bool pinned = false,
         string? navigateUrl = null,
         Func<string, string>? resolve = null
@@ -70,6 +71,7 @@ public sealed class AgentNavigateToolTests
                 Model = loop.Model,
                 BaseUrl = appUrl,
                 BundleId = bundleId,
+                LinkBase = linkBase,
                 CacheEnabled = false,
                 TestTitle = "navigate",
                 AssertionTimeout = TimeSpan.FromSeconds(2),
@@ -92,16 +94,25 @@ public sealed class AgentNavigateToolTests
     }
 
     [Fact]
-    public async Task Partial_Is_offered_on_both_browser_targets_and_device_targets_that_declare_navigate()
+    public async Task Is_offered_on_both_browser_targets_and_device_targets_that_declare_navigate()
     {
         Assert.Contains("navigate", (await RunNavigateAsync(appUrl: "http://127.0.0.1:9")).ToolNames);
         Assert.Contains("navigate", (await RunNavigateAsync(pinned: true, bundleId: "com.example.app")).ToolNames);
+        Assert.Contains(
+            "navigate",
+            (await RunNavigateAsync(pinned: true, bundleId: "com.example.app", linkBase: "myapp://")).ToolNames
+        );
     }
 
     [Fact]
     public async Task Hands_a_device_engine_the_URL_as_written_trimmed_and_records_it_as_given()
     {
-        var relative = await RunNavigateAsync(pinned: true, bundleId: "com.example.app", navigateUrl: " /orders/42 ");
+        var relative = await RunNavigateAsync(
+            pinned: true,
+            bundleId: "com.example.app",
+            linkBase: "myapp://",
+            navigateUrl: " /orders/42 "
+        );
         Assert.Equal(["/orders/42"], relative.Opened);
         Assert.Equal(StepEventKind.Engine, relative.Action?.Kind);
         Assert.Equal("navigate to \"/orders/42\"", relative.Action?.Detail);
@@ -109,6 +120,7 @@ public sealed class AgentNavigateToolTests
         var absolute = await RunNavigateAsync(
             pinned: true,
             bundleId: "com.example.app",
+            linkBase: "myapp://",
             navigateUrl: "myapp://orders/42?tab=items"
         );
         Assert.Equal(["myapp://orders/42?tab=items"], absolute.Opened);
@@ -161,16 +173,20 @@ public sealed class AgentNavigateToolTests
     }
 
     [Fact]
-    public async Task Partial_Refuses_a_URL_with_credentials_before_the_engine_so_they_never_reach_the_step_log_or_the_cache()
+    public async Task Refuses_a_URL_with_credentials_before_the_engine_so_they_never_reach_the_step_log_or_the_cache()
     {
-        var device = await RunNavigateAsync(
-            pinned: true,
-            bundleId: "com.example.app",
-            navigateUrl: "https://user:hunter22@shop.example.com/a"
-        );
-        Assert.Empty(device.Opened);
-        Assert.Contains("POLICY_DENIED", device.ToolResult, StringComparison.Ordinal);
-        Assert.DoesNotContain("hunter22", device.Action?.Detail ?? "", StringComparison.Ordinal);
+        foreach (var linkBase in new string?[] { "https://shop.example.com", null })
+        {
+            var device = await RunNavigateAsync(
+                pinned: true,
+                bundleId: "com.example.app",
+                linkBase: linkBase,
+                navigateUrl: "https://user:hunter22@shop.example.com/a"
+            );
+            Assert.Empty(device.Opened);
+            Assert.Contains("POLICY_DENIED", device.ToolResult, StringComparison.Ordinal);
+            Assert.DoesNotContain("hunter22", device.Action?.Detail ?? "", StringComparison.Ordinal);
+        }
 
         var web = await RunNavigateAsync(
             appUrl: "http://127.0.0.1:9",
@@ -181,7 +197,7 @@ public sealed class AgentNavigateToolTests
     }
 
     [Fact]
-    public async Task Partial_Refuses_scheme_relative_credentials_too_whatever_base_the_app_has()
+    public async Task Refuses_scheme_relative_credentials_too_whatever_base_the_app_has()
     {
         const string appUrl = "http://127.0.0.1:9/app/";
         var runs = new[]
@@ -195,6 +211,7 @@ public sealed class AgentNavigateToolTests
             await RunNavigateAsync(
                 pinned: true,
                 bundleId: "com.example.app",
+                linkBase: "https://shop.example.com",
                 navigateUrl: " //user:hunter22@shop.example.com/a "
             ),
         };

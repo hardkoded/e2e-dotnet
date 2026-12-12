@@ -468,6 +468,7 @@ public static class EngineHandleAdapter
                     Headed = template.Headed,
                     BundleId = template.BundleId,
                     AppPath = template.AppPath,
+                    LinkBase = template.LinkBase,
                     LaunchArguments = template.LaunchArguments,
                     LaunchArgumentValues = template.LaunchArgumentValues,
                     Permissions = template.Permissions,
