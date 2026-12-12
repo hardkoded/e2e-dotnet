@@ -804,7 +804,8 @@ public sealed class E2ESession : IAsyncDisposable
                 {
                     Timeout = options.ActionTimeout,
                     Signal = budget.Token,
-                }
+                },
+                scope.AttemptId
             );
             // What the engine adds to the context and to each screen (`Engine.members`), built over a context whose operations name the screen.
             EngineFixtureContext MembersContext(Screen root, string? screenId) =>
@@ -814,7 +815,8 @@ public sealed class E2ESession : IAsyncDisposable
                         Timeout = options.ActionTimeout,
                         Signal = budget.Token,
                         Screen = screenId,
-                    }
+                    },
+                    scope.AttemptId
                 );
             var memberSpec = launched.Starter.Members;
             EngineMembers? ScreenMembersOf(WindowScreen windowScreen, string id) =>

@@ -21,6 +21,7 @@ internal sealed class MobileWorkerScope(MobileRuntime runtime, MobileWorkerScope
     private string _target = "";
     private EngineInitInfo? _init;
     private MobileSurface? _surface;
+    private RevocableHandle<MobileSurface>? _held;
     private Task? _disposal;
     private volatile bool _disposed;
     private readonly CancellationTokenSource _closing = new();
@@ -36,6 +37,45 @@ internal sealed class MobileWorkerScope(MobileRuntime runtime, MobileWorkerScope
     /// <summary>The surface the handle drives, or <c>ENGINE_FAILURE</c> when no attempt is running on this worker.</summary>
     internal MobileSurface Require() =>
         _surface ?? throw new EngineException("ENGINE_FAILURE", "the engine has no attempt started.");
+
+    /// <summary>
+    /// The device of the attempt <paramref name="context"/> was made for, read through that attempt's handle: a context kept past its attempt, and first
+    /// read after the next one started, fails with <c>INVALID_STATE</c> instead of driving the next attempt's surface. Upstream binds the members to
+    /// the handle's <c>RevocableHandle</c> when the handle is made (<c>extend</c>); the members here are built on first read, so the context names its attempt.
+    /// </summary>
+    internal Device DeviceOf(EngineFixtureContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        MobileSurface surface;
+        if (context.AttemptId is null)
+        {
+            // A bare fixture names no attempt: the live one's surface.
+            surface = Require();
+        }
+        else if (_held is { } held && held.AttemptId == context.AttemptId)
+        {
+            surface = held.Value;
+        }
+        else
+        {
+            throw new EngineException("INVALID_STATE", "this mobile handle was disposed", retryable: false);
+        }
+
+        surface.SetFixtureContext(context);
+        return surface.Device;
+    }
+
+    /// <summary>Hands the attempt's surface to a handle that revokes it once the attempt ends, and that closes the surface once.</summary>
+    private void Bind(MobileSurface surface, string attemptId)
+    {
+        _surface = surface;
+        _held = surface.Held = new RevocableHandle<MobileSurface>(
+            surface,
+            () => surface.DisposeAsync().AsTask(),
+            "mobile handle",
+            attemptId
+        );
+    }
 
     /// <summary>Starts the attempt's surface on this worker's slot: its device from <c>prepare</c>, or the first free one.</summary>
     internal async Task StartAttemptAsync(EngineAttemptContext context)
@@ -59,12 +99,15 @@ internal sealed class MobileWorkerScope(MobileRuntime runtime, MobileWorkerScope
         if (parent is null)
         {
             _slot = _init?.WorkerSlot ?? 0;
-            _surface = await StartSurfaceAsync(
-                    context,
-                    await UnpreparedAsync(context).ConfigureAwait(false),
-                    context.Signal
-                )
-                .ConfigureAwait(false);
+            Bind(
+                await StartSurfaceAsync(
+                        context,
+                        await UnpreparedAsync(context).ConfigureAwait(false),
+                        context.Signal
+                    )
+                    .ConfigureAwait(false),
+                context.AttemptId
+            );
             return;
         }
 
@@ -200,7 +243,7 @@ internal sealed class MobileWorkerScope(MobileRuntime runtime, MobileWorkerScope
                 }
             }
 
-            _surface = surface;
+            Bind(surface, context.AttemptId);
         }
         finally
         {
@@ -298,7 +341,7 @@ internal sealed class MobileWorkerScope(MobileRuntime runtime, MobileWorkerScope
             return;
         }
 
-        _disposal ??= surface.DisposeAsync().AsTask();
+        _disposal ??= (_held ?? throw new InvalidOperationException()).DisposeAsync();
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(context.Signal);
         var finished = await Task.WhenAny(_disposal, Task.Delay(context.Timeout, budget.Token)).ConfigureAwait(false);
         budget.Cancel();

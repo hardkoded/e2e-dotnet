@@ -100,11 +100,18 @@ public sealed class EngineFixtureContext
     private readonly Screen _screen;
     private readonly Func<OperationContext>? _operation;
 
-    internal EngineFixtureContext(Screen screen, Func<OperationContext>? operation = null)
+    internal EngineFixtureContext(Screen screen, Func<OperationContext>? operation = null, string? attemptId = null)
     {
         _screen = screen;
         _operation = operation;
+        AttemptId = attemptId;
     }
+
+    /// <summary>
+    /// The id of the attempt this context was made for, or null for a bare fixture. .NET-only: an engine's members are built on first read, so an
+    /// engine that binds them to the attempt's handle (upstream's <c>extend</c> does, when the handle is made) checks a context kept past its attempt against it.
+    /// </summary>
+    public string? AttemptId { get; }
 
     /// <summary>
     /// The operation context of one fixture call, read fresh on each call so a fixture follows the harness from the test body into its
