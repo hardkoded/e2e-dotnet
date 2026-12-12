@@ -130,7 +130,7 @@ internal sealed class Budget
                 .RaceAbortAsync(
                     () =>
                         Time.WithTimeout(
-                            work(),
+                            Observed(work()),
                             Max(TimeSpan.FromMilliseconds(1), Deadline.Remaining(Clock.GetUtcNow())),
                             End
                         ),
@@ -157,6 +157,21 @@ internal sealed class Budget
             .ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// <paramref name="work"/> itself, with a failure it has after the budget gave up on it read, so it is never an unobserved task
+    /// exception. .NET-only: JavaScript reports an unhandled rejection only when nothing handles it, and a timed-out race handles it.
+    /// </summary>
+    private static Task<T> Observed<T>(Task<T> work)
+    {
+        _ = work.ContinueWith(
+            static task => _ = task.Exception,
+            CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted,
+            TaskScheduler.Default
+        );
+        return work;
+    }
+
     private static TimeSpan Max(TimeSpan first, TimeSpan second) => first >= second ? first : second;
 
     private EngineException End()
@@ -181,7 +196,7 @@ internal sealed class Budget
 }
 
 /// <summary>
-/// The free functions of <c>budget.ts</c> (<c>withBudget</c>, <c>answerOr</c>, <c>answerWithin</c>). .NET-only holder name: C# has no free
+/// The free functions of <c>budget.ts</c> (<c>withBudget</c>; <c>answerOr</c> and <c>answerWithin</c> come with the input port, #3330). .NET-only holder name: C# has no free
 /// functions.
 /// </summary>
 internal static class Budgets

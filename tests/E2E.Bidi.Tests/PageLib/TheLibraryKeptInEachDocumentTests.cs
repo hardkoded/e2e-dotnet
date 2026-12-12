@@ -157,7 +157,10 @@ public sealed class TheLibraryKeptInEachDocumentTests
     {
         var held = new TaskCompletionSource();
         await using var browser = BrowserWithDocuments.Start(holdCall: held.Task);
-        var budget = BudgetOf(20);
+
+        // .NET-only: a budget of 500 ms where upstream's is 20 ms. The first call of a process compiles the call path, and a test run in
+        // parallel with others is slower still, so 20 ms can pass before the call goes out; the call is held, so it ends the budget all the same.
+        var budget = BudgetOf(500);
         var error = await Assert.ThrowsAsync<EngineException>(() =>
             budget.RunAsync(() => budget.SendAsync(() => Drag(browser)))
         );

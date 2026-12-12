@@ -454,8 +454,9 @@ internal static class PageLib
 
                     // An install that failed leaves nothing behind for the next call to reuse.
                     _ = made.ContinueWith(
-                        _ =>
+                        failed =>
                         {
+                            _ = failed.Exception;
                             lock (kept)
                             {
                                 if (kept.TryGetValue(context, out var current) && current == made)
