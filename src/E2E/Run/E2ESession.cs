@@ -69,6 +69,9 @@ public sealed class E2ESession : IAsyncDisposable
     private Func<Task<IReadOnlyList<Exception>>>? _hostedClose;
     private SessionEvents? _events;
     private AttemptGuestSessions? _guests;
+
+    /// <summary>The replay caches of the contexts the test made (upstream's <c>ContextRecordings</c>); null when the attempt's cache is off or it offers no contexts.</summary>
+    private ContextRecordings? _contextRecordings;
     private IDisposable? _published;
     private PublishedAttempt? _publishedAttempt;
     private int _bodyEnded;
@@ -584,22 +587,19 @@ public sealed class E2ESession : IAsyncDisposable
             // Strict mode treats the store as the reviewed source of truth: every attempt replays, and nothing is written or evicted.
             var cacheOn = options.CacheEnabled && options.CacheMode != CacheMode.Off && options.Cache is not null;
             // Upstream's createAgentCacheContext: the store's mode and replay eligibility, and the advice a stale strict replay carries.
+            var cacheConfig = new CacheConfig
+            {
+                Mode = options.CacheMode,
+                Directory = (options.Cache as FileStepCache)?.CacheDirectory
+                    ?? Path.Combine(projectRoot, ".e2e", "cache"),
+                Strict = options.CacheStrict,
+                StrictSource = options.CacheStrict
+                    ? options.CacheStrictSource ?? new CacheStrictSource(true, false)
+                    : null,
+                Store = options.Cache is FileStepCache ? null : options.Cache,
+            };
             var cache = cacheOn
-                ? CacheContexts.CreateAgentCacheContext(
-                    new CacheConfig
-                    {
-                        Mode = options.CacheMode,
-                        Directory = (options.Cache as FileStepCache)?.CacheDirectory
-                            ?? Path.Combine(projectRoot, ".e2e", "cache"),
-                        Strict = options.CacheStrict,
-                        StrictSource = options.CacheStrict
-                            ? options.CacheStrictSource ?? new CacheStrictSource(true, false)
-                            : null,
-                        Store = options.Cache is FileStepCache ? null : options.Cache,
-                    },
-                    projectRoot,
-                    options.Attempt - 1
-                )
+                ? CacheContexts.CreateAgentCacheContext(cacheConfig, projectRoot, options.Attempt - 1)
                 : null;
             var softFailures = new SoftFailures(options.OnSoftFailure);
             var testFailed = options.TestFailed ?? (static () => false);
@@ -651,6 +651,8 @@ public sealed class E2ESession : IAsyncDisposable
                 AgentName = options.Agent ?? "default",
                 Cache = options.Cache,
                 CacheEnabled = cacheOn,
+                Actor = options.ContextOwner?.Key,
+                AgentCache = options.AgentCache,
                 AppIdentity = options.AppIdentity!,
                 CacheWrite = cache?.Mode == CacheMode.ReadWrite,
                 ReplayEligible = cache?.ReplayEligible ?? false,
@@ -1079,11 +1081,36 @@ public sealed class E2ESession : IAsyncDisposable
                         );
                         session._guests = guests;
 
+                        // The replay cache of each context's agent steps, keyed by the context's key, which settles with this attempt's own recordings.
+                        if (cacheOn)
+                        {
+                            session._contextRecordings = new ContextRecordings(
+                                new AttemptCacheIdentity(
+                                    cacheConfig,
+                                    projectRoot,
+                                    options.Attempt - 1,
+                                    scope.TestTitle,
+                                    new CacheTargetIdentity(
+                                        scope.TargetName,
+                                        scope.EnginePlatform,
+                                        scope.EngineName,
+                                        scope.AppIdentity
+                                    )
+                                )
+                            );
+                        }
+
                         // The contexts the test makes beside its own are opened on its worker, as seats of these guests.
                         context.Context!.Owner = new ContextOwner(
                             new MadeContexts(
                                 options,
-                                new ContextHosting(guests.Offer, options.Sessions?.Listed ?? [], engineSessions, env)
+                                new ContextHosting(
+                                    guests.Offer,
+                                    options.Sessions?.Listed ?? [],
+                                    engineSessions,
+                                    env,
+                                    (key, placed) => session._contextRecordings?.Cache(key, placed)
+                                )
                             )
                         );
                     }
@@ -2578,6 +2605,13 @@ public sealed class E2ESession : IAsyncDisposable
 
         // The cache below still settles on what the attempt did, read off `error`.
         SettleMark();
+
+        // A made context's agent steps settle with the test that made it (ContextRecordings), by the test's record.
+        if (_scope.Actor is not null)
+        {
+            return;
+        }
+
         if (!_scope.CacheWrite || _scope.Cache is null || cancellationToken.IsCancellationRequested)
         {
             return;
@@ -2586,7 +2620,24 @@ public sealed class E2ESession : IAsyncDisposable
         // A model outage says nothing about the recording, so it stays, unless a failure on the app implicated it too.
         // Strict mode never reaches here: it writes nothing.
         var preserve = (AttemptScope.KeepsCache(error) || _scope.KeepCache) && !_scope.ImplicatesUnconfirmed;
-        var writes = Flush(_scope.Cache, _scope.Acts, preserve);
+        var writes = new Dictionary<int, CacheWrite>(Flush(_scope.Cache, _scope.Acts, preserve));
+
+        // What each made context's agent steps recorded settles by the test's record, where every context's steps stand in the order they began: a check
+        // that passed on any context confirms what another did before it. A failed test confirms nothing the contexts recorded: the port does not keep
+        // upstream's last verified index at the failure.
+        if (_contextRecordings is { } recordings)
+        {
+            var settlement = new AttemptSettlement(
+                error is null ? _scope.Steps.LastVerifiedStepIndex : -1,
+                !preserve,
+                []
+            );
+            foreach (var (index, write) in recordings.Settle(settlement))
+            {
+                writes[index] = write;
+            }
+        }
+
         foreach (var step in _scope.Steps.All())
         {
             if (step.Cache is not null && writes.TryGetValue(step.Index, out var write))
@@ -2746,6 +2797,9 @@ public sealed record E2ESessionOptions
 
     /// <summary>What owns the <see cref="Context"/> of this session: the contexts it makes beside it, and for a made context its end. Null where nothing does.</summary>
     internal ContextOwner? ContextOwner { get; init; }
+
+    /// <summary>The replay cache of the agent steps of a context a test made, which the test's attempt gives it (upstream's <c>environment.cache</c>). Null for any other session.</summary>
+    internal AgentCacheContext? AgentCache { get; init; }
 
     /// <summary>The values of the config's services for <see cref="TestContext.Services"/>.</summary>
     public ServiceValues Services { get; init; } = ServiceValues.Empty;

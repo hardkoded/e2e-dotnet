@@ -49,8 +49,8 @@ internal sealed record FakeEngineBehavior
     /// <summary>The action kinds <c>perform</c> honors; default every kind but <c>swipe</c>, so the scroll verb and <c>screen.swipe()</c> stay absent unless declared.</summary>
     public IReadOnlyList<string>? Actions { get; init; }
 
-    /// <summary>Overrides locate; default resolves one stable node.</summary>
-    public Func<LocatorExpression, IReadOnlyList<SemanticNode>>? Locate { get; init; }
+    /// <summary>Overrides locate; default resolves one stable node. Answering null leaves the expression to the default.</summary>
+    public Func<LocatorExpression, IReadOnlyList<SemanticNode>?>? Locate { get; init; }
 
     /// <summary>Declares video: <c>StopVideo</c> hands back a file of its own, and a link beside it for each of <see cref="VideoLinks"/> (upstream's <c>video</c> and <c>videoLinks</c>).</summary>
     public bool Video { get; init; }
@@ -60,6 +60,16 @@ internal sealed record FakeEngineBehavior
 
     /// <summary>Observe hands back a white 1280 by 720 image when pixels are asked for (upstream's <c>pixels</c>), and the artifacts capability is declared.</summary>
     public bool Pixels { get; init; }
+
+    /// <summary>
+    /// The scene of upstream's context-create tests: a <c>status</c> named Count and a <c>button</c> named Increment, with a counter that a tap on the button
+    /// raises (upstream's <c>scene</c> of <c>context-create.test.ts</c>). A locate finds the nodes the expression names, and an observe lists both. The counter
+    /// is the engine's, not each handle's: a call carries no handle, so the contexts of a test share it, and opening a page starts it over.
+    /// </summary>
+    public bool Counter { get; init; }
+
+    /// <summary>Runs when a handle opens, with its zero-based position among the handles the engine opened; a throw fails that opening (upstream's <c>onOpen</c>).</summary>
+    public Action<int>? OnOpen { get; init; }
 
     /// <summary>Runs when an attempt starts, before it is handed out (upstream's <c>onStartAttempt</c>).</summary>
     public Func<Task>? OnStartAttempt { get; init; }
@@ -81,6 +91,7 @@ internal sealed class FakeScreensEngine
         States: new SemanticNodeStates(Hidden: false)
     );
 
+    private int _count;
     private readonly List<FakeOperation> _operations = [];
     private readonly List<FakeCall> _calls = [];
     private readonly FakeEngineBehavior _behavior;
@@ -169,6 +180,31 @@ internal sealed class FakeScreensEngine
     }
 
     /// <summary><see cref="Node"/> as the screen an operation goes to shows it: its text is that screen's title, so a read says which screen it came from.</summary>
+    private IReadOnlyList<SemanticNode> CounterNodes()
+    {
+        var count = Volatile.Read(ref _count);
+        return
+        [
+            new SemanticNode(
+                new NodeRef("counter", ""),
+                Role: "status",
+                Name: "Count",
+                Text: count.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                States: new SemanticNodeStates(Hidden: false)
+            ),
+            new SemanticNode(
+                new NodeRef("increment", ""),
+                Role: "button",
+                Name: "Increment",
+                States: new SemanticNodeStates(Hidden: false)
+            ),
+        ];
+    }
+
+    private static bool Names(LocatorExpression expression, SemanticNode node) =>
+        (expression.Role is null || expression.Role == node.Role)
+        && (expression.Value?.Text is not { } name || name == node.Name);
+
     private SemanticNode ShownOn(OperationContext operation) =>
         Windows is null ? Node : Node with { Text = Windows.Resolve(operation.Screen).Title };
 
@@ -218,10 +254,14 @@ internal sealed class FakeScreensEngine
             Platform = "fake",
             StartAttempt = async started =>
             {
+                int position;
                 lock (_attemptIds)
                 {
+                    position = _attemptIds.Count;
                     _attemptIds.Add(started.AttemptId);
                 }
+
+                _behavior.OnOpen?.Invoke(position);
 
                 lock (_started)
                 {
@@ -239,11 +279,16 @@ internal sealed class FakeScreensEngine
                 Record("observe", operation);
                 return Task.FromResult(
                     new EngineSnapshot(
-                        new SemanticNode(new NodeRef("root", ""), Role: "document", Children: [ShownOn(operation)]),
+                        new SemanticNode(
+                            new NodeRef("root", ""),
+                            Role: "document",
+                            Children: _behavior.Counter ? [.. CounterNodes()] : [ShownOn(operation)]
+                        ),
                         new ViewportSize { Width = 1280, Height = 720 }
                     )
                     {
-                        Location = "http://127.0.0.1:4599/",
+                        // The counter scene sits on the app's own origin, so a recording keeps its route as a path, as a replay reads it.
+                        Location = _behavior.Counter ? "https://counter.test/" : "http://127.0.0.1:4599/",
                         Pixels =
                             _behavior.Pixels && options?.Pixels == true
                                 ? new ObservationPixels(WhitePng, "image/png", 1280, 720, 1)
@@ -255,12 +300,22 @@ internal sealed class FakeScreensEngine
             {
                 Record("locate", operation);
                 return Task.FromResult<IReadOnlyList<SemanticNode>>(
-                    _behavior.Locate is { } locate ? locate(expression) : [ShownOn(operation)]
+                    _behavior.Locate?.Invoke(expression)
+                        ?? (
+                            _behavior.Counter
+                                ? [.. CounterNodes().Where(node => Names(expression, node))]
+                                : [ShownOn(operation)]
+                        )
                 );
             },
             Perform = (reference, action, operation) =>
             {
                 Record($"perform({reference.Id},{EngineActionKinds.Of(action)})", operation);
+                if (_behavior.Counter && reference.Id == "increment" && EngineActionKinds.Of(action) == "tap")
+                {
+                    Interlocked.Increment(ref _count);
+                }
+
                 return Task.CompletedTask;
             },
             Actions = _behavior.Actions
@@ -322,6 +377,13 @@ internal sealed class FakeScreensEngine
                     Open = (url, operation) =>
                     {
                         Record($"session.open({url})", operation);
+
+                        // A page opened starts its counter over.
+                        if (_behavior.Counter)
+                        {
+                            Volatile.Write(ref _count, 0);
+                        }
+
                         return Task.CompletedTask;
                     },
                     Back = operation =>
