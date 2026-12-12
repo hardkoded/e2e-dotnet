@@ -30,6 +30,31 @@ Upstream's `core/launch.ts`.
 ## Methods
 
 <a id="E2E_Launch_LaunchAsync_"></a>
+<a id="E2E_Launch_LaunchAsync_E2E_Engine_EngineHandle_E2E_LaunchOptions_System_Threading_CancellationToken_"></a>
+
+### LaunchAsync(EngineHandle, LaunchOptions?, CancellationToken)
+
+
+```csharp
+public static Task<Host> LaunchAsync(EngineHandle engine, LaunchOptions? options = null, CancellationToken cancellationToken = default)
+```
+
+
+Launches an engine handle ([DefineEngine(EngineSpec)](/api/E2E.Engine/EngineManifest/#E2E_Engine_EngineManifest_DefineEngine_E2E_Engine_EngineSpec_)), as upstream's `launch` takes the handle `defineEngine`
+returns: prepares it, initializes one worker, and returns the host that opens sessions on it. The handle's own hooks run, its
+[StartAttempt](/api/E2E.Engine/EngineHandle/#E2E_Engine_EngineHandle_StartAttempt) and [EndAttempt](/api/E2E.Engine/EngineHandle/#E2E_Engine_EngineHandle_EndAttempt) own each attempt, and a failed start still ends its
+attempt. Hosts may share one handle: each starts a worker of its own.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `engine` | [EngineHandle](/api/E2E.Engine/EngineHandle/) |  |
+| `options` | [LaunchOptions](/api/E2E/LaunchOptions/) |  |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task&lt;Host&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+
 <a id="E2E_Launch_LaunchAsync_E2E_Engine_IEngine_E2E_LaunchOptions_System_Threading_CancellationToken_"></a>
 
 ### LaunchAsync(IEngine, LaunchOptions?, CancellationToken)

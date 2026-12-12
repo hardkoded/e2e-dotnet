@@ -25,11 +25,11 @@ internal static class ReadNode
 
     /// <summary>
     /// Picks a read's JSON data (everything but its live elements), called on the handle to that answer, and encodes it for transfer
-    /// (<see cref="JsonTransfer.EncodeJsonTransfer"/>, with <c>base64</c> as its own): one string instead of every field of every node
+    /// (<see cref="Transfer.EncodeJsonTransfer"/>, with <c>base64</c> as its own): one string instead of every field of every node
     /// encoded on its own across the protocol. Upstream's <c>transferDocumentMetadataFunction</c>.
     /// </summary>
     public const string TransferDocumentMetadataFunction = $$"""
-        (observation, base64) => ({{JsonTransfer.EncodeJsonTransfer}})({ ...observation, elements: undefined }, base64)
+        (observation, base64) => ({{Transfer.EncodeJsonTransfer}})({ ...observation, elements: undefined }, base64)
         """;
 }
 

@@ -49,7 +49,7 @@ public sealed class PageLibraryTests
 
     // The library is sent as source text: plain JavaScript a type checker never sees, so a TypeScript cast there fails only in the page.
     [Fact]
-    public async Task Partial_Sends_source_the_page_can_parse_for_a_call_and_a_read()
+    public async Task Sends_source_the_page_can_parse_for_a_call_and_a_read()
     {
         var options = new ReadOptions
         {

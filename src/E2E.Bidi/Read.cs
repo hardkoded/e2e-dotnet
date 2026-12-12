@@ -13,7 +13,7 @@ namespace E2E.Bidi;
 /// <summary>What a read needs beside the tab. Upstream's <c>ReadContext</c>.</summary>
 /// <param name="TestIdAttribute">The attribute a test id is read from.</param>
 /// <param name="Site">The app's site; a frame off it stays a boundary node in an observation. Null admits no child frame but blank ones.</param>
-/// <param name="Base64Transfer">Whether a read with non-ASCII text crosses the protocol as base64 (<see cref="E2E.Engine.JsonTransfer.PrefersBase64Transfer"/>).</param>
+/// <param name="Base64Transfer">Whether a read with non-ASCII text crosses the protocol as base64 (<c>prefersBase64Transfer</c>).</param>
 /// <param name="ReserveIds">Reserves <c>count</c> ids for a read and returns the first.</param>
 internal sealed record ReadContext(
     string TestIdAttribute,

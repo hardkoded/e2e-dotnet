@@ -184,7 +184,7 @@ internal static class PageLib
         $$"""
             (() => {
               const readSemantics = {{ReadSemantics.Function}};
-              const encodeJsonTransfer = {{JsonTransfer.EncodeJsonTransfer}};
+              const encodeJsonTransfer = {{Transfer.EncodeJsonTransfer}};
               const nodeOp = {{NodeOps.NodeOp}};
               const activeUnder = {{NodeOps.ActiveUnder}};
               const placeMasks = {{Masks.PlaceMasks}};
@@ -449,7 +449,7 @@ internal static class PageLib
         }
 
         // The reader's own answer; the ids and nodes alignment is checked by the caller.
-        var answer = JsonSerializer.Deserialize<ReadAnswer>(JsonTransfer.JsonOf(text), WireOptions) ?? new ReadAnswer();
+        var answer = Transfer.DecodeJsonTransfer<ReadAnswer>(text, WireOptions) ?? new ReadAnswer();
         answer.Frames = items
             .Skip(1)
             .Select(item => item is WindowProxyRemoteValue window ? window.Value.BrowsingContextId : null)

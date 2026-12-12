@@ -918,7 +918,7 @@ internal sealed class BidiSurface
         new(
             _worker.Options.TestIdAttribute,
             _worker.App.Site,
-            E2E.Engine.JsonTransfer.PrefersBase64Transfer(
+            Transfer.PrefersBase64Transfer(
                 _worker.Options.Browser == E2E.Bidi.Install.BrowserName.Firefox
                     ? E2E.Engine.BrowserName.Firefox
                     : E2E.Engine.BrowserName.Chromium

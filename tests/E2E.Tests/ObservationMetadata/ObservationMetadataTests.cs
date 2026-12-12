@@ -83,8 +83,11 @@ public sealed class ObservationMetadataTests
     internal static WebEngine RecordingEngine(List<JsonElement> answers, BrowserName browser) =>
         new(new WebEngineOptions { Headless = true, BrowserName = browser })
         {
-            ReadFrame = async (frame, arguments) =>
-                RecordingHandle.Wrap(await frame.EvaluateHandleAsync(PageScript.Collect, arguments), answers),
+            ReadFrame = async (_, reader, arguments) =>
+                RecordingHandle.Wrap(
+                    await reader.EvaluateHandleAsync(DocumentReader.ReadExpression, arguments),
+                    answers
+                ),
         };
 
     internal static string? Prefix(JsonElement answer) =>

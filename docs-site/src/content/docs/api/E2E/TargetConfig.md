@@ -54,7 +54,7 @@ public EngineHandle? EngineHandle { get; init; }
 The engine handle this target runs (upstream's `engine` of a target, `defineEngine(...)`); null for a JSON
 target, whose engine its platform chooses. `WithTarget` sets it. The runner,
 `E2EFixture`, and `E2EHost.OpenAsync` run it as it is. Explore, mcp, and doctor drive it as it is (doctor runs its
-[Doctor](/api/E2E.Engine/EngineHandle/#E2E_Engine_EngineHandle_Doctor)); `Launch.LaunchAsync` has no handle overload.
+[Doctor](/api/E2E.Engine/EngineHandle/#E2E_Engine_EngineHandle_Doctor)); `Launch.LaunchAsync` takes it as its first argument too.
 .NET-only name: `Engine` is also the namespace of the engine types.
 
 **Value:** [EngineHandle](/api/E2E.Engine/EngineHandle/)
