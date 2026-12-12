@@ -234,7 +234,7 @@ internal sealed partial class SessionRecordings
                         retryable: false
                     );
                 var startedAt = ParseStartedAt(link.StartedAt) ?? DateTimeOffset.UtcNow;
-                ids.Add(sink.Link(url, new ArtifactLink(link.MediaType, startedAt)));
+                ids.Add(sink.Link(url, new ArtifactLink(link.MediaType, startedAt, Recording: true)));
                 videos.Add(
                     new RecordedVideoLink
                     {
@@ -259,7 +259,7 @@ internal sealed partial class SessionRecordings
                 sink.Register(
                     ArtifactKind.Video,
                     relative,
-                    new ArtifactRegistration { StartedAt = ParseStartedAt(file.StartedAt) }
+                    new ArtifactRegistration { StartedAt = ParseStartedAt(file.StartedAt), Recording = true }
                 )
             );
             videos.Add(new RecordedVideoFile { Path = absolute, StartedAt = file.StartedAt });

@@ -108,7 +108,16 @@ internal interface ISessionGuest
     /// <summary>Hands on a screenshot the session captured while its file is still on disk.</summary>
     void Screenshot(SessionScreenshot capture);
 
-    /// <summary>Waits for in-flight screenshot handoffs before the session's host removes its output directory.</summary>
+    /// <summary>Hands on a recording <c>app.StartRecordingAsync</c> made in the session while its file is still on disk.</summary>
+    void Recording(SessionRecording capture);
+
+    /// <summary>Hands on a recording <c>app.StartRecordingAsync</c> made in the session that a hosted service keeps.</summary>
+    void RecordingLink(SessionRecordingLink link);
+
+    /// <summary>Hands on a file the app downloaded in the session while it is still on disk.</summary>
+    void Download(SessionDownload capture);
+
+    /// <summary>Waits for in-flight screenshot, recording, and download handoffs before the session's host removes its output directory.</summary>
     Task SettleScreenshotsAsync();
 
     /// <summary>Hands on the videos the session recorded.</summary>
@@ -120,6 +129,12 @@ internal interface IOwnedGuest : ISessionGuest
 {
     /// <summary>Whether the test took the open session (<see cref="ISessionGuest.Attach"/>).</summary>
     bool Attached { get; }
+
+    /// <summary>See <see cref="IGuestSteps.Verified"/>. Nothing before the session is attached.</summary>
+    void Verified(int index);
+
+    /// <summary>See <see cref="IGuestSteps.Placed"/>. Null before the session is attached.</summary>
+    int? Placed(int index);
 }
 
 /// <summary>What <see cref="Launch"/> asks of the test around it. Upstream's <c>currentGuests</c> and <c>sessionGuest</c> (<c>core/internals.ts</c>).</summary>
@@ -250,6 +265,19 @@ internal static class SessionGuests
         public void Screenshot(SessionScreenshot capture) =>
             _screenshots.Track(Volatile.Read(ref _steps)?.ScreenshotAsync(capture));
 
+        public void Recording(SessionRecording capture) =>
+            _screenshots.Track(Volatile.Read(ref _steps)?.RecordingAsync(capture));
+
+        public void RecordingLink(SessionRecordingLink link) =>
+            _screenshots.Track(Volatile.Read(ref _steps)?.RecordingLinkAsync(link));
+
+        public void Download(SessionDownload capture) =>
+            _screenshots.Track(Volatile.Read(ref _steps)?.DownloadAsync(capture));
+
+        public void Verified(int index) => Volatile.Read(ref _steps)?.Verified(index);
+
+        public int? Placed(int index) => Volatile.Read(ref _steps)?.Placed(index);
+
         public Task SettleScreenshotsAsync() => _screenshots.SettleAsync();
 
         public async Task VideosAsync(IReadOnlyList<SessionVideo> recordings)
@@ -310,6 +338,21 @@ internal static class SessionGuests
             }
 
             _screenshots.Track(steps?.ScreenshotAsync(capture));
+        }
+
+        public void Recording(SessionRecording capture) => _screenshots.Track(VisitedSteps()?.RecordingAsync(capture));
+
+        public void RecordingLink(SessionRecordingLink link) =>
+            _screenshots.Track(VisitedSteps()?.RecordingLinkAsync(link));
+
+        public void Download(SessionDownload capture) => _screenshots.Track(VisitedSteps()?.DownloadAsync(capture));
+
+        private IGuestSteps? VisitedSteps()
+        {
+            lock (_gate)
+            {
+                return _visited.Steps;
+            }
         }
 
         public Task SettleScreenshotsAsync() => _screenshots.SettleAsync();

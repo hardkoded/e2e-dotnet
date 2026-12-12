@@ -115,6 +115,10 @@ Cypress, Detox, Maestro, or TesterArmy suite to e2e one slice at a time.
   `default`, `video`, or `launch-<n>`. It closes with the test, or with
   `CloseAsync()` (the test's own context throws there). Await it: a test that
   returns first fails with `STEP_NOT_AWAITED` (topic `writing-tests`).
+  Its steps, `App.StartRecordingAsync` recordings (and hosted links), and
+  downloads are in the test's report under its name, kept whatever `video`
+  says. A name made again after its context closed is keyed `<name>~2`, and an
+  unnamed `ToHaveScreenshotAsync` on it is stored as `<title>--<name>-<n>`.
 - **Web context:** on a web target `Context.Context` is a `WebContext` (cast it: `var context = (WebContext)session.Context.Context!`), with
   what the browser does flat on it (`GotoAsync`, `CookiesAsync`,
   `WaitForDownloadAsync`, `Expect.That(context)`), `Platform` (`"web"`), and

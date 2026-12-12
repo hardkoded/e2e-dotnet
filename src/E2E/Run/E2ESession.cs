@@ -598,6 +598,8 @@ public sealed class E2ESession : IAsyncDisposable
                 OnProgress = events is null ? options.OnProgress : events.Progress(options.OnProgress),
                 Mirror = options.Mirror,
                 OnScreenshot = options.OnScreenshot,
+                OnRecording = options.OnRecording,
+                OnRecordingLink = options.OnRecordingLink,
                 OnDownload = options.OnDownload,
                 ArtifactStore = options.ArtifactStore,
                 Target = target,
@@ -881,6 +883,7 @@ public sealed class E2ESession : IAsyncDisposable
                     : options.TargetName,
                 PathTemplate = options.SnapshotPathTemplate,
                 Title = options.TestTitle,
+                Context = options.ContextOwner?.Key,
                 ResultsDirectory = attemptDir,
                 Update = options.UpdateSnapshots,
                 Tolerance = options.Config?.ToHaveScreenshot ?? ScreenshotTolerance.Default,
@@ -2765,6 +2768,12 @@ public sealed record E2ESessionOptions
 
     /// <summary>Called when a screenshot artifact is registered in this session, while its file is on disk. Upstream's <c>onScreenshot</c> of <c>StandaloneSessionOptions</c>.</summary>
     internal Action<SessionScreenshot>? OnScreenshot { get; init; }
+
+    /// <summary>Called when a recording of <c>app.StartRecordingAsync</c> is registered in this session, while its file is on disk. Upstream's <c>onRecording</c> of <c>StandaloneSessionOptions</c>.</summary>
+    internal Action<SessionRecording>? OnRecording { get; init; }
+
+    /// <summary>Called when a recording of <c>app.StartRecordingAsync</c> that a hosted service keeps is linked in this session. Upstream's <c>onRecordingLink</c> of <c>StandaloneSessionOptions</c>.</summary>
+    internal Action<SessionRecordingLink>? OnRecordingLink { get; init; }
 
     /// <summary>Called when a download artifact is registered in this session, while its file is on disk. Upstream's <c>onDownload</c> of <c>StandaloneSessionOptions</c>.</summary>
     internal Action<SessionDownload>? OnDownload { get; init; }

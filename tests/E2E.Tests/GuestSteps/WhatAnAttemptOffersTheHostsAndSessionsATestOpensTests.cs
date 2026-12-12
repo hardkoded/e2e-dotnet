@@ -233,6 +233,32 @@ public sealed class WhatAnAttemptOffersTheHostsAndSessionsATestOpensTests : IDis
     }
 
     [Fact]
+    public async Task Says_where_a_sessions_step_stands_in_the_tests_record_and_lets_its_checks_confirm_what_came_before()
+    {
+        var (steps, guests) = Attempt();
+        var guest = guests.Offer.Session(new MadeGuest("reviewer", "reviewer")).Take(new FakeSession())!;
+        var theirs = new StepRecorder("reviewer-attempt", new StepRecorderOptions { Mirror = guest.Progress });
+        await steps.RunAsync(StepKind.App, "app.open", "/", () => Task.CompletedTask);
+        await theirs.RunAsync(StepKind.Agent, "agent.act", "post a note", () => Task.CompletedTask);
+        await steps.RunAsync(StepKind.Locator, "locator.tap", "Send", () => Task.CompletedTask);
+        await theirs.RunAsync(
+            StepKind.Assertion,
+            "expect.toBeVisible",
+            "note",
+            () => Task.CompletedTask,
+            new StepRunOptions { Verifies = true }
+        );
+
+        Assert.Equal([1, 3, null], new[] { guest.Placed(0), guest.Placed(1), guest.Placed(2) });
+        Assert.Equal(-1, steps.LastVerifiedStepIndex);
+        guest.Verified(theirs.LastVerifiedStepIndex);
+        // The check is the session's second step and the test's fourth: everything before it is confirmed.
+        Assert.Equal(3, steps.LastVerifiedStepIndex);
+        guest.Verified(7);
+        Assert.Equal(3, steps.LastVerifiedStepIndex);
+    }
+
+    [Fact]
     public async Task Waits_for_an_opening_it_cancelled_until_that_has_closed_what_it_opened()
     {
         var (_, guests) = Attempt();

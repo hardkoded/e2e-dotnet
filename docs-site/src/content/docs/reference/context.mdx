@@ -61,7 +61,9 @@ public async Task Two_users()
 - The context opens its own handle on the engine worker of the test, beside the test's. It uses the target's app as configured and starts no app command.
 - It has its own `App`, `Screen`, `Agent`, and engine members. Called on a made context, `CreateAsync` makes another sibling of the test's own.
 - The report lists its steps under `Name`. When the test records video, its video is kept as `video/<name>.webm`, with later parts as `video/<name>~part<n>.webm`.
-- A name used again after its context closed keeps its files apart, under `<name>~2`, then `<name>~3`. No name can hold `~`, so no key is another's.
+- What the context records is the test's own, whatever the test's `video` says: a recording from `App.StartRecordingAsync` is kept as `recordings/<name>-<n>-<recording>.webm`, a hosted recording as a link beside it, and a file the app downloads as `downloads/<name>-<n>.<ext>`. Each is listed under `Name` and attached to the step that produced it, and stays in the report after the context closed.
+- A name used again after its context closed keeps its files apart, under `<name>~2`, then `<name>~3`. No name can hold `~`, so no key is another's. An unnamed `ToHaveScreenshotAsync` on the context is stored as `<test title>--<name>-<n>`, and `<test title>--<name>~2-<n>` for the second context of the name, so none is a file of the test's own context.
+- A check that passes on the context confirms what every context of the test did before it, as one of the test's own checks does.
 - It closes with the test, or earlier with [`CloseAsync`](#closeasync). A test that never awaits `CreateAsync` fails with `STEP_NOT_AWAITED`, and the opening is cancelled.
 
 | Throws | When |
@@ -135,6 +137,6 @@ Both throw `UNSUPPORTED_CAPABILITY` on an engine that declares no keyboard. A `L
 
 | Upstream | Where |
 | --- | --- |
-| A made context's agent recordings and unnamed screenshots keyed by its name, and `CreateAsync` on the engines that host one context (bidi, Electron) | [#3236](https://github.com/hardkoded/e2e-dotnet/issues/3236), [#3237](https://github.com/hardkoded/e2e-dotnet/issues/3237) |
+| A made context's agent recordings keyed by its name (its agent runs with the replay cache off), and `CreateAsync` on the engines that host one context (bidi, Electron) | [#3379](https://github.com/hardkoded/e2e-dotnet/issues/3379), [#3237](https://github.com/hardkoded/e2e-dotnet/issues/3237) |
 | Members an engine adds to `context` and each screen (`url`, `goto`, `newPage`) copied onto them | A C# object takes none at run time: read them with `Members<T>()`. On a web target the context's is `PageMembers` (`UrlAsync`, `GotoAsync`, `EvaluateAsync<T>`, on the tab shown) and each screen's is `WebScreenMembers`, which adds `Locator(selector, { Within })` and `FrameLocator(selector)`: `context.Members<PageMembers>()`, `screen.Members<WebScreenMembers>()`. A screen's members stay on its own tab whichever tab is active. |
 | The deprecation of `Browser.Tabs`, `Electron.Windows`, and `Desktop.Windows` | [#3150](https://github.com/hardkoded/e2e-dotnet/issues/3150) |
