@@ -54,7 +54,10 @@ public sealed class ControlInventoryTests : BenchmarkTest
     {
         await Expect.That(Screen.GetByPlaceholder("Type your name")).ToHaveValueAsync("Ada Lovelace");
         await Expect.That(Screen.GetByTestId("name-input")).ToHaveAttributeAsync("placeholder", "Type your name");
-        Assert.That(await Screen.GetByTestId("name-input").GetAttributeAsync("placeholder"), Is.EqualTo("Type your name"));
+        Assert.That(
+            await Screen.GetByTestId("name-input").GetAttributeAsync("placeholder"),
+            Is.EqualTo("Type your name")
+        );
     }
 
     [Test]
