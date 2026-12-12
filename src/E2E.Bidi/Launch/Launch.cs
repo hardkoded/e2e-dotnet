@@ -180,6 +180,7 @@ internal static partial class BrowserLauncher
                 catch (Exception e) when (e is not OutOfMemoryException)
                 {
                     // Closed already.
+                    Debug.WriteLine(e.Message);
                 }
             }
 
@@ -283,9 +284,10 @@ internal static partial class BrowserLauncher
                         null
                     );
                 }
-                catch (InvalidOperationException)
+                catch (InvalidOperationException e)
                 {
                     // Disposed already.
+                    Debug.WriteLine(e.Message);
                 }
             };
             driver.OnConnectionLost.AddObserver(args =>
@@ -323,6 +325,7 @@ internal static partial class BrowserLauncher
                     catch (Exception e) when (e is not OutOfMemoryException)
                     {
                         // Killed below.
+                        Debug.WriteLine(e.Message);
                     }
 
                     try
@@ -335,6 +338,7 @@ internal static partial class BrowserLauncher
                     catch (Exception e) when (e is not OutOfMemoryException)
                     {
                         // Killed below.
+                        Debug.WriteLine(e.Message);
                     }
 
                     await KillAsync().ConfigureAwait(false);
@@ -479,6 +483,7 @@ internal static partial class BrowserLauncher
         catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception)
         {
             // Gone already.
+            Debug.WriteLine(e.Message);
         }
     }
 
@@ -727,6 +732,7 @@ internal static partial class BrowserLauncher
             catch (Exception e) when (e is IOException or ObjectDisposedException)
             {
                 // The exit handler reports it.
+                Debug.WriteLine(e.Message);
             }
         });
         try

@@ -289,6 +289,7 @@ internal sealed class MapperConnection(Process child, StreamReader output) : Con
         catch (Exception e) when (e is IOException or InvalidOperationException)
         {
             // Gone already.
+            Debug.WriteLine(e.Message);
         }
 
         return Task.CompletedTask;

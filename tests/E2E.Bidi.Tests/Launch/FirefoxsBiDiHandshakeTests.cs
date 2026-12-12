@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using E2E.Bidi.Install;
@@ -102,13 +103,19 @@ public sealed class FirefoxsBiDiHandshakeTests : IDisposable
                         {
                             while (await socket.GetStream().ReadAsync(buffer) > 0) { }
                         }
-                        catch (IOException) { }
+                        catch (IOException e)
+                        {
+                            Debug.WriteLine(e.Message);
+                        }
 
                         _ = Interlocked.Increment(ref closed);
                     });
                 }
             }
-            catch (OperationCanceledException) { }
+            catch (OperationCanceledException e)
+            {
+                Debug.WriteLine(e.Message);
+            }
         });
         try
         {

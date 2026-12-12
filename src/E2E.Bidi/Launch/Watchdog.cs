@@ -93,6 +93,7 @@ internal sealed class Watchdog : IWatchdog
         catch (Exception e) when (e is IOException or InvalidOperationException)
         {
             // Gone already.
+            Debug.WriteLine(e.Message);
         }
     }
 
@@ -106,6 +107,7 @@ internal sealed class Watchdog : IWatchdog
         catch (Exception e) when (e is IOException or InvalidOperationException or ObjectDisposedException)
         {
             // The watchdog is gone.
+            Debug.WriteLine(e.Message);
         }
     }
 }
