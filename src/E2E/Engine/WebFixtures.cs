@@ -15,19 +15,15 @@ public sealed class WebApp : App
 }
 
 /// <summary>
-/// What a session on a <see cref="WebEngine"/> holds beside <c>Screen</c>: the <see cref="Browser"/> fixture, and <see cref="App"/> with its
+/// What a session on a <see cref="WebEngine"/> holds beside <c>Screen</c>: <see cref="App"/> with its
 /// <see cref="WebApp.BaseUrl"/> always set. Read it from <see cref="Session{TFixtures}.Fixtures"/>. Upstream's <c>WebFixtures</c> (<c>web/fixtures.ts</c>).
 /// </summary>
 public sealed class WebFixtures
 {
-    internal WebFixtures(Browser browser, WebApp app)
+    internal WebFixtures(WebApp app)
     {
-        Browser = browser;
         App = app;
     }
-
-    /// <summary>The browser fixture.</summary>
-    public Browser Browser { get; }
 
     /// <summary>The app, with its base URL always set.</summary>
     public WebApp App { get; }

@@ -489,9 +489,6 @@ public sealed class TestContext
 {
     public required App App { get; init; }
 
-    /// <summary>The browser fixture. Its members fail with <c>UNSUPPORTED_CAPABILITY</c> on an engine without a browser.</summary>
-    public required Browser Browser { get; init; }
-
     /// <summary>The engine platform, such as <c>web</c> or <c>document</c>.</summary>
     public required string Platform { get; init; }
 

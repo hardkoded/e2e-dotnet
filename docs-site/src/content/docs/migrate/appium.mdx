@@ -37,12 +37,12 @@ Set up a target with the [mobile guide](/get-started/mobile/) and a model with t
 | --- | --- |
 | `platformName`, `appium:automationName` | `platform` on the target (`ios` or `android`), or `E2E_MOBILE_PLATFORM`. The port runs one device target, so the variable switches it. Nothing to set for the automation name |
 | `appium:deviceName`, `appium:udid` | `MobileOptions.Device`, or `E2E_MOBILE_DEVICE`: a name, a simulator UDID, or an `emulator-5554` serial. A phone goes by its name, or by the id `agent-device devices` lists: its UDID on iOS, its adb serial on Android. `MobileOptions.Devices` is a pool, one worker per device |
-| `appium:app` | `app.appPath` on the target. `MobileAppTest` installs the build once per run with `Device.InstallAppAsync()`, see [Point at your app](/get-started/mobile/#2-point-at-your-app) |
+| `appium:app` | `app.appPath` on the target. `MobileAppTest` installs the build once per run with `MobileContext.InstallAppAsync()`, see [Point at your app](/get-started/mobile/#2-point-at-your-app) |
 | `appium:bundleId`, `appium:appPackage` | `app.bundleId` on the target, the app `App.OpenAsync()` launches |
 | `appium:processArguments`, `appium:optionalIntentArguments` | `app.launchArguments` on the target, or `OpenAppOptions.LaunchArguments` for one launch, a list of strings, or `LaunchArgumentValues` for an object of argument name to value |
 | `appium:permissions` | `app.permissions` on the target, `{ "camera": "grant" }`, set before every fresh launch. Each `DevicePermission` name takes `grant`, `deny`, or `reset` |
 | `appium:noReset` | `true` is the default, so nothing clears the app's data. For `false`, call `App.ClearStateAsync()` at the start of the test |
-| `appium:fullReset` | `Device.InstallAppAsync(options: new InstallAppOptions { Reinstall = true })` |
+| `appium:fullReset` | `MobileContext.InstallAppAsync(options: new InstallAppOptions { Reinstall = true })` |
 | `appium:newCommandTimeout`, WebDriverAgent timeouts | Not needed. Actions use `actionTimeout`, assertions `assertionTimeout`, and the test its own timeout |
 | `appium:platformVersion`, `appium:language`, `appium:locale` on a hosted device | `OsVersion`, `Language`, and `Locale` on `BrowserStackDevicesOptions`; `Android.OsVersion` on `LimrunSimulatorsOptions`. `E2E.TestMu.Mobile` has none of them |
 | `bstack:options`, `lt:options` | A device provider: `E2E.BrowserStack`, see [BrowserStack](/integrations/browserstack/), or `E2E.TestMu.Mobile` |
@@ -128,7 +128,7 @@ await Agent.ActAsync("sign in as {username}", new ActOptions
 | `-ios predicate string:label == "Sign in"`, `android=new UiSelector().text("Sign in")` | `Screen.GetByText("Sign in")` or `GetByLabel("Sign in")` |
 | `-ios class chain`, class names (`XCUIElementTypeButton`, `android.widget.Button`) | `Screen.GetByRole("button", "Sign in")` |
 | `$$(selector)[2]`, `FindElements(...)[2]` | `.Nth(2)`; `AllAsync()` returns every match |
-| A selector the queries can't express | `Device.Locator("role=text label=\"Total\"")`, agent-device's selector syntax |
+| A selector the queries can't express | `MobileContext.Locator("role=text label=\"Total\"")`, agent-device's selector syntax |
 
 - `GetByText`, `GetByLabel`, and `GetByTestId` match the whole string, case included. Pass a `Regex`, or `exact: false` for a case-insensitive substring of text or label.
 - Appium's `$()` and `FindElement` return the first match. An e2e action needs exactly one and fails with `LOCATOR_AMBIGUOUS` on several. Narrow it with `Filter(...)`, `First()`, or `Nth(n)`.
@@ -147,7 +147,7 @@ Calls on `Device` run only on a device. Calls on `Screen`, `App`, `Agent`, and `
 | `.setValue(t)`, `.clearValue()` | `.FillAsync(t)`, which replaces the content, and `.ClearAsync()` |
 | `.addValue(t)` | `.PressSequentiallyAsync(t)`, which types key by key at the cursor |
 | `driver.keys('Enter')`, `pressKeyCode(66)`, `driver.keys('Backspace')`, `pressKeyCode(67)` | `.PressAsync("Enter")`, `.PressAsync("Backspace")` on the field. On an Android device from BrowserStack, TestMu AI, or Revyl, and on Revyl iOS, Backspace is [`UNSUPPORTED_CAPABILITY`](/get-started/mobile/#type-into-the-focused-field): `FillAsync` the shorter text there |
-| `driver.keys(text)`, `mobile: type`, `driver.getActiveElement().sendKeys()` | `Device.Keyboard.TypeAsync(text)`, and `Device.Keyboard.PressAsync(key)` for one key, into the focused field. Not on Revyl, which enters text only at a point: use `.FillAsync()` on the field |
+| `driver.keys(text)`, `mobile: type`, `driver.getActiveElement().sendKeys()` | `MobileContext.Keyboard.TypeAsync(text)`, and `MobileContext.Keyboard.PressAsync(key)` for one key, into the focused field. Not on Revyl, which enters text only at a point: use `.FillAsync()` on the field |
 | `.getText()`, `.getValue()`, `.getAttribute('value')` | `.TextContentAsync()`, `.InputValueAsync()` |
 | `.isDisplayed()`, `.isEnabled()`, `.getAttribute('checked')` | `.IsVisibleAsync()`, `.IsEnabledAsync()`, `.IsCheckedAsync()` |
 | `.getAttribute('label')` | `.GetAttributeAsync("label")`. [`GetAttributeAsync`](/reference/engine/) lists what each attribute reads |
@@ -172,28 +172,28 @@ Calls on `Device` run only on a device. Calls on `Screen`, `App`, `Agent`, and `
 | Appium | e2e |
 | --- | --- |
 | The launch at session start | `MobileAppTest` launches the target's app fresh before each test; `App.OpenAsync()` launches it again |
-| `driver.activateApp(id)` | `Device.OpenAppAsync(id)`; `new OpenAppOptions { Relaunch = true }` restarts it |
-| `driver.terminateApp(id)` on the app under test | `Device.CloseAppAsync()`. It ends the session, so open an app next |
+| `driver.activateApp(id)` | `MobileContext.OpenAppAsync(id)`; `new OpenAppOptions { Relaunch = true }` restarts it |
+| `driver.terminateApp(id)` on the app under test | `MobileContext.CloseAppAsync()`. It ends the session, so open an app next |
 | `terminateApp`, then `activateApp` | `App.RestartAsync()` |
-| `mobile: clearApp`, `driver.installApp(path)` | `App.ClearStateAsync()`, `Device.InstallAppAsync(path)` |
-| `driver.removeApp(id)`, `driver.isAppInstalled(id)` | `Device.UninstallAppAsync(id)`, `Device.IsAppInstalledAsync(id)`. Both resolve to a `bool` |
-| `driver.background(seconds)` | `Device.HomeAsync()`, `await Task.Delay(TimeSpan.FromSeconds(seconds))` for a positive `seconds`, then `Device.OpenAppAsync(id)` |
-| `driver.url('myapp://x')`, `mobile: deepLink` | `Device.OpenLinkAsync("myapp://x")` |
-| `driver.back()`, `driver.hideKeyboard()`, `pressKeyCode` for Home | `App.BackAsync()`, `Device.DismissKeyboardAsync()`, `Device.HomeAsync()` |
-| `driver.isKeyboardShown()` | `Device.IsKeyboardShownAsync()`. It reads the screen as it is now: after an action that opens or closes the keyboard, poll it with `Expect.Poll` |
+| `mobile: clearApp`, `driver.installApp(path)` | `App.ClearStateAsync()`, `MobileContext.InstallAppAsync(path)` |
+| `driver.removeApp(id)`, `driver.isAppInstalled(id)` | `MobileContext.UninstallAppAsync(id)`, `MobileContext.IsAppInstalledAsync(id)`. Both resolve to a `bool` |
+| `driver.background(seconds)` | `MobileContext.HomeAsync()`, `await Task.Delay(TimeSpan.FromSeconds(seconds))` for a positive `seconds`, then `MobileContext.OpenAppAsync(id)` |
+| `driver.url('myapp://x')`, `mobile: deepLink` | `MobileContext.OpenLinkAsync("myapp://x")` |
+| `driver.back()`, `driver.hideKeyboard()`, `pressKeyCode` for Home | `App.BackAsync()`, `MobileContext.DismissKeyboardAsync()`, `MobileContext.HomeAsync()` |
+| `driver.isKeyboardShown()` | `MobileContext.IsKeyboardShownAsync()`. It reads the screen as it is now: after an action that opens or closes the keyboard, poll it with `Expect.Poll` |
 | `driver.getPageSource()` | `Screen.TreeAsync()`, or `Screen.DebugAsync()` to print it |
-| `driver.getWindowSize()` | `Device.ViewportAsync()`, `ViewportSize(Width, Height)` in CSS pixels |
+| `driver.getWindowSize()` | `MobileContext.ViewportAsync()`, `ViewportSize(Width, Height)` in CSS pixels |
 | `driver.takeScreenshot()` | `App.ScreenshotAsync("label")`, secure fields masked |
 | `startRecordingScreen()`, `stopRecordingScreen()` | `App.StartRecordingAsync()`, `App.StopRecordingAsync()`, or `E2E_VIDEO=on dotnet test` |
-| `mobile: setPermission`, `mobile: changePermissions` | `Device.SetPermissionAsync(DevicePermission.Camera, PermissionState.Grant)`, one per call, on the target's app, which need not be running; call it before the app launches |
-| `driver.acceptAlert()`, `driver.dismissAlert()` | `Device.AlertAsync(AlertAction.Accept)`, `Device.AlertAsync(AlertAction.Dismiss)` |
-| `driver.setGeoLocation({ latitude, longitude })` | `Device.SetLocationAsync(new Coordinates(latitude, longitude))` |
-| `driver.setOrientation('LANDSCAPE')`, `mobile: setAppearance` | `Device.SetOrientationAsync(DeviceOrientation.LandscapeLeft)`, `Device.SetAppearanceAsync(Appearance.Dark)` |
-| `driver.setClipboard(t)`, `driver.getClipboard()` | `Device.SetClipboardAsync(t)`, `Device.ClipboardAsync()`, plain text where Appium uses base64 |
-| `driver.toggleWiFi(false)`, `mobile: setConnectivity` with `wifi: false` | `Device.SetNetworkAsync(NetworkState.Offline)`, Wi-Fi only; Android only |
-| `driver.toggleAirplaneMode()`, `mobile: setConnectivity` with `airplaneMode: true` | `Device.SetAirplaneModeAsync(true)`, Wi-Fi and cellular; Android 11 or later |
-| `mobile: enrollBiometric`, `mobile: sendBiometricMatch`, `driver.fingerPrint(1)` | `Device.EnrollBiometricsAsync(BiometricSensor.FaceId, true)`, `Device.SetBiometricsAsync(BiometricSensor.FaceId, BiometricResult.Match)`, or `BiometricSensor.Fingerprint` |
-| `mobile: clearKeychains` | `Device.ClearKeychainAsync()`; iOS simulator only |
+| `mobile: setPermission`, `mobile: changePermissions` | `MobileContext.SetPermissionAsync(DevicePermission.Camera, PermissionState.Grant)`, one per call, on the target's app, which need not be running; call it before the app launches |
+| `driver.acceptAlert()`, `driver.dismissAlert()` | `MobileContext.AlertAsync(AlertAction.Accept)`, `MobileContext.AlertAsync(AlertAction.Dismiss)` |
+| `driver.setGeoLocation({ latitude, longitude })` | `MobileContext.SetLocationAsync(new Coordinates(latitude, longitude))` |
+| `driver.setOrientation('LANDSCAPE')`, `mobile: setAppearance` | `MobileContext.SetOrientationAsync(DeviceOrientation.LandscapeLeft)`, `MobileContext.SetAppearanceAsync(Appearance.Dark)` |
+| `driver.setClipboard(t)`, `driver.getClipboard()` | `MobileContext.SetClipboardAsync(t)`, `MobileContext.ClipboardAsync()`, plain text where Appium uses base64 |
+| `driver.toggleWiFi(false)`, `mobile: setConnectivity` with `wifi: false` | `MobileContext.SetNetworkAsync(NetworkState.Offline)`, Wi-Fi only; Android only |
+| `driver.toggleAirplaneMode()`, `mobile: setConnectivity` with `airplaneMode: true` | `MobileContext.SetAirplaneModeAsync(true)`, Wi-Fi and cellular; Android 11 or later |
+| `mobile: enrollBiometric`, `mobile: sendBiometricMatch`, `driver.fingerPrint(1)` | `MobileContext.EnrollBiometricsAsync(BiometricSensor.FaceId, true)`, `MobileContext.SetBiometricsAsync(BiometricSensor.FaceId, BiometricResult.Match)`, or `BiometricSensor.Fingerprint` |
+| `mobile: clearKeychains` | `MobileContext.ClearKeychainAsync()`; iOS simulator only |
 | `driver.isIOS`, `driver.isAndroid` | the `Platform` property of `MobileAppTest`, `MobilePlatform.Ios` or `Android`, with `Assume.That` (NUnit) |
 
 ### Assertions and runner
@@ -235,9 +235,9 @@ public sealed class OrderLinkTests : MobileAppTest
     [Test]
     public async Task Opens_an_order_from_a_link()
     {
-        await Device.SetPermissionAsync(DevicePermission.Location, PermissionState.Grant);
+        await MobileContext.SetPermissionAsync(DevicePermission.Location, PermissionState.Grant);
         await App.OpenAsync();
-        await Device.OpenLinkAsync("myapp://orders/42");
+        await MobileContext.OpenLinkAsync("myapp://orders/42");
         await Expect.That(Screen.GetByText("Order #42")).ToBeVisibleAsync();
     }
 }
@@ -259,7 +259,7 @@ Each platform needs its own job: iOS on macOS, Android on Linux with KVM. Boot e
 
 ## What e2e doesn't have yet
 
-Planned rows are on the roadmap, and Not yet rows have no date. Not planned rows are left out on purpose. A call through `Device.UnstableRaw` is not a step, so it skips the report and secret redaction, and it takes only the calls the engine makes, see [what the raw client takes](/get-started/mobile/#what-the-raw-client-takes).
+Planned rows are on the roadmap, and Not yet rows have no date. Not planned rows are left out on purpose. A call through `MobileContext.UnstableRaw` is not a step, so it skips the report and secret redaction, and it takes only the calls the engine makes, see [what the raw client takes](/get-started/mobile/#what-the-raw-client-takes).
 
 ### Planned
 
@@ -270,29 +270,29 @@ Planned rows are on the roadmap, and Not yet rows have no date. Not planned rows
 | `appium:autoGrantPermissions`, Android permissions off the list, iOS location `always` | List each permission in `app.permissions`, or run `adb shell pm grant` before the run. For iOS location `always`, tap the prompt's button |
 | Device settings and alerts on a BrowserStack or TestMu device | Tap the prompt as UI. Run those tests on a local device |
 | `bstack:options.local`, `lt:options.tunnel` | Point the app at a backend the hosted device can reach |
-| `appium:appActivity`, `appWaitActivity`, `startActivity()` | `Device.OpenLinkAsync(url)`, or `DeviceMethods.AppsOpen` through `Device.UnstableRaw` |
+| `appium:appActivity`, `appWaitActivity`, `startActivity()` | `MobileContext.OpenLinkAsync(url)`, or `DeviceMethods.AppsOpen` through `MobileContext.UnstableRaw` |
 | `appium:processArguments.env` | Pass a launch argument and read it in the app |
-| `appium:language`, `appium:locale`, `mobile: configureLocalization` on a local device | On an iOS simulator or Android device, `Device.SetLocaleAsync("fr-FR")` before `App.OpenAsync()`. On a physical iPhone, `LaunchArguments = ["-AppleLanguages", "(fr)", "-AppleLocale", "fr_FR"]`. See [Run the app in another language](/get-started/mobile/#run-the-app-in-another-language) |
-| `appium:disableWindowAnimation`, `reduceMotion` | On Android, `DeviceMethods.SettingsUpdate` with `setting` `animations` through `Device.UnstableRaw`, see [what the raw client takes](/get-started/mobile/#what-the-raw-client-takes) |
+| `appium:language`, `appium:locale`, `mobile: configureLocalization` on a local device | On an iOS simulator or Android device, `MobileContext.SetLocaleAsync("fr-FR")` before `App.OpenAsync()`. On a physical iPhone, `LaunchArguments = ["-AppleLanguages", "(fr)", "-AppleLocale", "fr_FR"]`. See [Run the app in another language](/get-started/mobile/#run-the-app-in-another-language) |
+| `appium:disableWindowAnimation`, `reduceMotion` | On Android, `DeviceMethods.SettingsUpdate` with `setting` `animations` through `MobileContext.UnstableRaw`, see [what the raw client takes](/get-started/mobile/#what-the-raw-client-takes) |
 
 #### Elements and gestures
 
 | Appium | Use today |
 | --- | --- |
 | `.isSelected()` | `ToBeSelectedAsync` for the selected state |
-| `pressKeyCode(code)` for a code other than 66 and 67, `longPressKeyCode()`, `mobile: pressKey` for any other key, such as Tab, DPAD, or SEARCH | `.PressAsync()` takes `Enter`, `Space`, `Backspace`, or one character. On a TV, `Device.PressRemoteAsync()` sends the D-pad |
-| `driver.getWindowRect()`, `mobile: deviceInfo` | `Device.ViewportAsync()` returns size only. Window position and full device information have no equivalent |
+| `pressKeyCode(code)` for a code other than 66 and 67, `longPressKeyCode()`, `mobile: pressKey` for any other key, such as Tab, DPAD, or SEARCH | `.PressAsync()` takes `Enter`, `Space`, `Backspace`, or one character. On a TV, `MobileContext.PressRemoteAsync()` sends the D-pad |
+| `driver.getWindowRect()`, `mobile: deviceInfo` | `MobileContext.ViewportAsync()` returns size only. Window position and full device information have no equivalent |
 | `mobile: selectPickerWheelValue`, date and time pickers, slider values | Swipe the wheel and read `.InputValueAsync()`, or use an `Agent.ActAsync` goal |
-| `mobile: dragGesture` to coordinates, `mobile: dragFromToForDuration` | `DeviceMethods.InteractionsDrag` through `Device.UnstableRaw`, see [what the raw client takes](/get-started/mobile/#what-the-raw-client-takes) |
+| `mobile: dragGesture` to coordinates, `mobile: dragFromToForDuration` | `DeviceMethods.InteractionsDrag` through `MobileContext.UnstableRaw`, see [what the raw client takes](/get-started/mobile/#what-the-raw-client-takes) |
 
 #### App, device, and runner
 
 | Appium | Use today |
 | --- | --- |
 | `driver.getLogs('logcat')`, `'syslog'`, `'crashlog'` | Run `adb logcat` or `xcrun simctl spawn <udid> log stream` from a `[SetUp]` with `System.Diagnostics.Process` |
-| `queryAppState(id)` | Partial: `Device.IsAppInstalledAsync(id)` for installed, `Device.ForegroundAppAsync()` for the app in front. Running in the background has no equivalent |
-| `driver.lock()`, `driver.unlock()`, `mobile: lock`, `mobile: unlock` | `Device.LockAsync()`, `Device.UnlockAsync()`; Android 11 or newer, or an iOS simulator. For `lock(seconds)`, wait between the two. `Device.UnlockAsync()` enters no PIN or passcode |
-| `mobile: pressButton` with `volumeUp` or `volumeDown`, `pressKeyCode` for power or volume | `Device.PressButtonAsync(HardwareButton.VolumeUp)`, `VolumeDown`, `Power`; not on an iOS simulator. See [Press a hardware button](/get-started/mobile/#press-a-hardware-button). Not on TestMu |
+| `queryAppState(id)` | Partial: `MobileContext.IsAppInstalledAsync(id)` for installed, `MobileContext.ForegroundAppAsync()` for the app in front. Running in the background has no equivalent |
+| `driver.lock()`, `driver.unlock()`, `mobile: lock`, `mobile: unlock` | `MobileContext.LockAsync()`, `MobileContext.UnlockAsync()`; Android 11 or newer, or an iOS simulator. For `lock(seconds)`, wait between the two. `MobileContext.UnlockAsync()` enters no PIN or passcode |
+| `mobile: pressButton` with `volumeUp` or `volumeDown`, `pressKeyCode` for power or volume | `MobileContext.PressButtonAsync(HardwareButton.VolumeUp)`, `VolumeDown`, `Power`; not on an iOS simulator. See [Press a hardware button](/get-started/mobile/#press-a-hardware-button). Not on TestMu |
 | `driver.openNotifications()`, `mobile: pushNotification` | `Screen.SwipeAsync(new SwipePathOptions { From = ..., To = ... })` from the top edge; `xcrun simctl push` from .NET |
 | `driver.pushFile()`, `pullFile()`, `pullFolder()` | `adb push`, `adb pull`, or `xcrun simctl addmedia` from .NET; local devices only |
 | `driver.getAlertText()` | `Screen.GetByRole("alert").TextContentAsync()` on iOS, `GetByText` on Android |
@@ -302,13 +302,13 @@ Planned rows are on the roadmap, and Not yet rows have no date. Not planned rows
 
 | Appium | Use today |
 | --- | --- |
-| `appium:autoAcceptAlerts`, `appium:autoDismissAlerts` | Set `app.permissions`, or call `Device.AlertAsync(AlertAction.Accept)` |
+| `appium:autoAcceptAlerts`, `appium:autoDismissAlerts` | Set `app.permissions`, or call `MobileContext.AlertAsync(AlertAction.Accept)` |
 | Webview contexts: `getContexts()`, `switchContext()`, CSS selectors, `execute(js)` | Query the webview's accessibility nodes with `GetByText` and `GetByRole` |
 | Mobile web: `browserName: 'Safari'` or `'Chrome'` | A `WebEngine` target with a phone `WebEngineOptions.Viewport`, layout only |
-| `appium:unlockType`, `unlockKey` | Keep the device unlocked. `Device.UnlockAsync()` enters no PIN or passcode |
-| `driver.getPageSource()` as XML | No XML export. `Screen.TreeAsync()` returns the tree as text, and `DeviceMethods.CaptureSnapshot` through `Device.UnstableRaw` returns its nodes. Keep XML consumers in Appium |
+| `appium:unlockType`, `unlockKey` | Keep the device unlocked. `MobileContext.UnlockAsync()` enters no PIN or passcode |
+| `driver.getPageSource()` as XML | No XML export. `Screen.TreeAsync()` returns the tree as text, and `DeviceMethods.CaptureSnapshot` through `MobileContext.UnstableRaw` returns its nodes. Keep XML consumers in Appium |
 | `mobile: pinchOpenGesture`, `mobile: pinch`, `performActions()` with several fingers or waypoints | Single gestures. The raw client takes no pinch or gesture call. Keep the test in Appium |
-| `mobile: shell`, `getPerformanceData()` | Run `adb` or `simctl` from .NET with `Device.DeviceId`; local devices only |
+| `mobile: shell`, `getPerformanceData()` | Run `adb` or `simctl` from .NET with `MobileContext.DeviceId`; local devices only |
 | `mobile: setSimulatedLocation`, `mobile: setAppearance`, `mobile: setPasteboard` on an iPhone | Run those tests on a simulator |
 | Other `bstack:options` keys, such as `gpsLocation` and `uploadMedia` | - |
 | `appium:platformVersion` on a local device, a phone's `appium:udid` | Name a simulator or emulator that runs the version. Put the phone's name in `MobileOptions.Device` |

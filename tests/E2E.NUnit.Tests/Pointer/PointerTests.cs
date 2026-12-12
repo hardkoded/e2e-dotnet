@@ -82,7 +82,7 @@ public sealed class PointerTests : E2ETest
     [Test]
     public async Task Screen_tapAt_and_screen_swipe_take_percentages_of_the_viewport()
     {
-        await Browser.SetViewportAsync(1000, 800);
+        await WebContext.SetViewportAsync(1000, 800);
         await App.OpenAsync("/pointer");
         var box = await BoxOf(Screen.GetByRole("image", "Pointer pad"));
         string OnPad(double x, double y) =>
@@ -117,7 +117,7 @@ public sealed class PointerTests : E2ETest
         await App.OpenAsync("/pointer");
         var label = Screen.GetByRole("textbox", "Edit label");
         var point = CenterOf(await BoxOf(label));
-        var hit = await Browser.EvaluateAsync<Dictionary<string, string?>>(
+        var hit = await WebContext.EvaluateAsync<Dictionary<string, string?>>(
             """
             ({ x, y }) => {
               const node = document.querySelector('#diagram-node');
@@ -137,7 +137,7 @@ public sealed class PointerTests : E2ETest
 
         await Screen.DoubleTapAtAsync(point);
 
-        var events = await Browser.EvaluateAsync<string>(
+        var events = await WebContext.EvaluateAsync<string>(
             "() => document.querySelector('#diagram-node').dataset.events ?? ''"
         );
         var at =

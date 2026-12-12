@@ -33,10 +33,10 @@ public sealed class RichTextEditorTests : BenchmarkTest
     private async Task TypeAndSelectTailAsync(int length)
     {
         await Screen.GetByTestId("editor").TapAsync();
-        await Browser.Keyboard.TypeAsync("release approved");
+        await WebContext.Keyboard.TypeAsync("release approved");
         for (var i = 0; i < length; i++)
         {
-            await Browser.Keyboard.PressAsync("Shift+ArrowLeft");
+            await WebContext.Keyboard.PressAsync("Shift+ArrowLeft");
         }
     }
 }

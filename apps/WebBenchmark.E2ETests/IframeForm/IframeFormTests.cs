@@ -19,7 +19,7 @@ public sealed class IframeFormTests : BenchmarkTest
     [Test]
     public async Task A_wrong_code_is_refused_by_the_host_page()
     {
-        var checkout = Browser.FrameLocator("iframe[title=\"checkout-frame\"]");
+        var checkout = WebContext.FrameLocator("iframe[title=\"checkout-frame\"]");
         await checkout.GetByPlaceholder("Coupon code").FillAsync("SAVE-0000");
         await checkout.GetByRole("button", "Apply").TapAsync();
         await Expect.That(Screen.GetByTestId("error-message")).ToHaveTextAsync("Invalid coupon code");
@@ -28,9 +28,9 @@ public sealed class IframeFormTests : BenchmarkTest
     [Test]
     public async Task The_code_read_from_one_frame_applies_through_the_other()
     {
-        var coupon = Browser.FrameLocator("iframe[title=\"coupon-frame\"]").GetByText(CouponCodeLabel);
+        var coupon = WebContext.FrameLocator("iframe[title=\"coupon-frame\"]").GetByText(CouponCodeLabel);
         var code = await Support.ReadCodeAsync(coupon, CouponCode);
-        var checkout = Browser.FrameLocator("iframe[title=\"checkout-frame\"]");
+        var checkout = WebContext.FrameLocator("iframe[title=\"checkout-frame\"]");
         await checkout.GetByPlaceholder("Coupon code").FillAsync(code);
         await checkout.GetByRole("button", "Apply").TapAsync();
         await Expect.That(Screen.GetByTestId("success-message")).ToHaveTextAsync("Coupon applied");

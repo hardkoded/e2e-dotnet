@@ -35,7 +35,7 @@ public sealed class SelectorsRoleTests : PlaywrightTest
     [Test]
     public async Task Should_detect_roles()
     {
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync(
             Content(
                 """
                 <button>Hello</button>
@@ -61,7 +61,7 @@ public sealed class SelectorsRoleTests : PlaywrightTest
     [Test]
     public async Task Should_support_selected()
     {
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync(
             Content(
                 """
                 <select>
@@ -88,7 +88,7 @@ public sealed class SelectorsRoleTests : PlaywrightTest
     [Test]
     public async Task Should_support_checked()
     {
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync(
             Content(
                 """
                 <input type=checkbox>
@@ -100,7 +100,7 @@ public sealed class SelectorsRoleTests : PlaywrightTest
                 """
             )
         );
-        await Browser.EvaluateAsync<object>(
+        await WebContext.EvaluateAsync<object>(
             "() => { document.querySelector('[indeterminate]').indeterminate = true; }"
         );
 
@@ -121,7 +121,7 @@ public sealed class SelectorsRoleTests : PlaywrightTest
     [Test]
     public async Task Should_support_pressed()
     {
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync(
             Content(
                 """
                 <button>Hi</button>
@@ -145,7 +145,7 @@ public sealed class SelectorsRoleTests : PlaywrightTest
     [Test]
     public async Task Should_support_expanded()
     {
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync(
             Content(
                 """
                 <div role="treeitem">Hi</div>
@@ -164,13 +164,13 @@ public sealed class SelectorsRoleTests : PlaywrightTest
             "Bye",
             Joined(await Screen.GetByRole("treeitem", new RoleOptions { Expanded = false }).AllTextContentsAsync())
         );
-        Equal("Hi", Joined(await Browser.Locator("[role=treeitem]:not([aria-expanded])").AllTextContentsAsync()));
+        Equal("Hi", Joined(await WebContext.Locator("[role=treeitem]:not([aria-expanded])").AllTextContentsAsync()));
     }
 
     [Test]
     public async Task Should_support_disabled()
     {
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync(
             Content(
                 """
                 <button>Hi</button>
@@ -217,7 +217,7 @@ public sealed class SelectorsRoleTests : PlaywrightTest
     [Test]
     public async Task Should_inherit_disabled_from_the_ancestor()
     {
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync(
             Content(
                 """
                 <span aria-disabled="true">
@@ -226,9 +226,9 @@ public sealed class SelectorsRoleTests : PlaywrightTest
                 """
             )
         );
-        await Expect.That(Browser.Locator("button")).ToBeDisabledAsync();
+        await Expect.That(WebContext.Locator("button")).ToBeDisabledAsync();
 
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync(
             Content(
                 """
                 <span aria-disabled="true">
@@ -237,13 +237,13 @@ public sealed class SelectorsRoleTests : PlaywrightTest
                 """
             )
         );
-        await Expect.That(Browser.Locator("h1")).Not.ToBeDisabledAsync();
+        await Expect.That(WebContext.Locator("h1")).Not.ToBeDisabledAsync();
     }
 
     [Test]
     public async Task Should_support_disabled_fieldset()
     {
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync(
             Content(
                 """
                 <fieldset disabled>
@@ -291,7 +291,7 @@ public sealed class SelectorsRoleTests : PlaywrightTest
     [Test]
     public async Task Should_support_level()
     {
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync(
             Content(
                 """
                 <h1>Hello</h1>
@@ -308,7 +308,7 @@ public sealed class SelectorsRoleTests : PlaywrightTest
     [Test]
     public async Task Should_filter_hidden_unless_explicitly_asked_for()
     {
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync(
             Content(
                 """
                 <button>Hi</button>
@@ -366,7 +366,7 @@ public sealed class SelectorsRoleTests : PlaywrightTest
     [Test]
     public async Task Should_support_name()
     {
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync(
             Content(
                 """
                 <div role="button" aria-label=" Hello "></div>
@@ -397,7 +397,7 @@ public sealed class SelectorsRoleTests : PlaywrightTest
     [Test]
     public async Task Should_support_option_name_with_html_whitespace()
     {
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync(
             Content(
                 """
                 <select>
@@ -412,7 +412,7 @@ public sealed class SelectorsRoleTests : PlaywrightTest
     [Test]
     public async Task Hidden_with_shadow_dom_slots()
     {
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync(
             Content(
                 """
                 <div make-hidden>
@@ -445,14 +445,14 @@ public sealed class SelectorsRoleTests : PlaywrightTest
     [Test]
     public async Task Should_support_output_accessible_name()
     {
-        await Browser.GotoAsync(Content("<label>Output1<output>output</output></label>"));
+        await WebContext.GotoAsync(Content("<label>Output1<output>output</output></label>"));
         await Expect.That(Screen.GetByRole("status", "Output1", exact: false)).ToBeVisibleAsync();
     }
 
     [Test]
     public async Task Should_not_match_scope_by_default()
     {
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync(
             Content(
                 """
                 <ul>

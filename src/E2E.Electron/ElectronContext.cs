@@ -29,8 +29,7 @@ public sealed class ElectronMetadata
 /// The context of an Electron target: the app, each of its windows as a screen, and what the app does, flat on it: <c>context.LaunchAsync()</c>,
 /// <c>context.EvaluateAsync()</c>, <c>context.Expect</c>. The window calls are left out, since <see cref="WindowContext.ScreensAsync"/> and
 /// <c>WaitForScreenAsync</c> replace them, and so is <c>Locator</c>: <c>screen.Locator()</c> queries one window. Each call is a
-/// <c>context.&lt;method&gt;</c> step. Upstream's <c>ElectronContext</c> (<c>electron/fixtures.ts</c>). The <see cref="Electron"/> fixture is the deprecated
-/// alias of the members here: the same object.
+/// <c>context.&lt;method&gt;</c> step. Upstream's <c>ElectronContext</c> (<c>electron/fixtures.ts</c>).
 /// </summary>
 public sealed class ElectronContext : WindowContext
 {
@@ -43,8 +42,7 @@ public sealed class ElectronContext : WindowContext
     /// <summary>The versions of the app: its last launch's, else the installed binary's. Read on each access.</summary>
     public override ElectronMetadata Metadata => new(Electron.Surface.Info);
 
-    /// <summary>The deprecated alias of this context's members: the same calls, kept for tests written before the members moved onto the context.</summary>
-    public Electron Electron => Members<Electron>();
+    internal Electron Electron => Members<Electron>();
 
     /// <inheritdoc cref="E2E.Electron.Electron.Expect"/>
     public IElectronExpectation Expect => Electron.Expect;
@@ -57,6 +55,9 @@ public sealed class ElectronContext : WindowContext
 
     /// <inheritdoc cref="E2E.Electron.Electron.Mouse"/>
     public ElectronMouse Mouse => Electron.Mouse;
+
+    /// <inheritdoc cref="E2E.Electron.Electron.Menu"/>
+    public ElectronMenu Menu => Electron.Menu;
 
     /// <inheritdoc cref="E2E.Electron.Electron.LaunchAsync"/>
     public Task LaunchAsync(ElectronLaunchOptions? options = null, CancellationToken cancellationToken = default) =>

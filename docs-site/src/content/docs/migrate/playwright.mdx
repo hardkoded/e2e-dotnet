@@ -42,7 +42,7 @@ Playwright .NET has no config file: a test class overrides `ContextOptions()`, a
 | the `BROWSER` environment variable, `Playwright.BrowserName` in `.runsettings` | `WebEngineOptions.BrowserName`: `BrowserName.Chromium`, `Firefox`, or `Webkit`. Two browsers on one app are two targets |
 | `ExpectTimeout` in `.runsettings`, `Expect.SetDefaultExpectTimeout` | `expect.timeout` in the config (`assertionTimeout` still works), or the `AssertionTimeout` override |
 | `Page.SetDefaultTimeout` | `actionTimeout` in the config, or the `ActionTimeout` override |
-| `Page.SetDefaultNavigationTimeout` | `timeout`, the test budget; `Browser.GotoAsync(url, new GotoOptions { Timeout })` overrides one call |
+| `Page.SetDefaultNavigationTimeout` | `timeout`, the test budget; `WebContext.GotoAsync(url, new GotoOptions { Timeout })` overrides one call |
 | changing a running test's timeout from its body | `SetTimeout(TimeSpan)` on `E2ETest` (upstream's `test.setTimeout`), from the body or a set-up (`[SetUp]` on NUnit). It counts from the start of the attempt and replaces the configured `timeout` for that attempt. It is refused from a teardown, and there is no value for no timeout: pass a large one. Pass `[Timeout]` or the config `timeout` to set it ahead of time |
 | `test.slow()`, `test.slow(condition, description)` | `Slow(bool condition = true, string? reason = null)` on `E2ETest`, from the body or a set-up: triples the test's timeout in force, once per attempt, as in Playwright. The reason is not reported. It is refused from a teardown |
 | `test.step(title, body)` | `Step(title, body)` on `E2ETest`, from the body or a set-up; not around a fixture's `use()`, and a failed soft assertion inside does not fail the step; no `box`, `location`, or `timeout` options, no step argument, and no `test.step.skip` |
@@ -59,7 +59,7 @@ Playwright .NET has no config file: a test class overrides `ContextOptions()`, a
 | `ExtraHTTPHeaders` | `WebEngineOptions.Headers`, sent on requests that start at the app's origin; `CredentialOrigins` adds more |
 | `BrowserType.ConnectOverCDPAsync(url)` | `WebEngineOptions.Connect = new WebConnectOptions { CdpEndpoint = ct => ... }`, Chromium only |
 | `StorageState`, a setup test that saves it | `[E2ESetup("title", Saves = ["admin"])]` with `SaveSessionAsync("admin")`, then `[E2ESession("admin")]` on a test; no file |
-| `StorageState` with fixed cookies | `Browser.SetCookiesAsync(cookies)` in a `[SetUp]` |
+| `StorageState` with fixed cookies | `WebContext.SetCookiesAsync(cookies)` in a `[SetUp]` |
 | `Tracing.StartAsync` and `StopAsync` | `trace`: `off`, `on`, `retain-on-failure`, `on-first-retry`, or `on-all-retries`, in the config, per target, or `E2E_TRACE`. A trace is a markdown page, `trace.md`, not a zip, with no viewer. No `retain-on-first-failure`, `retain-on-failure-and-retries`, or object form. The default differs, see [below](#defaults-that-differ) |
 | `RecordVideoDir` | `video`, with the modes of `trace` and `E2E_VIDEO`; no `RecordVideoSize` |
 | `Headless = false`, `HEADED=1` | `E2E_HEADLESS=0`, or `new WebEngineOptions { Headless = false }` |
@@ -171,11 +171,11 @@ Every row works today. For an API that is not here, check [What e2e doesn't have
 | `GetAttributeAsync()`, `IsVisibleAsync()`, `IsHiddenAsync()`, `IsEnabledAsync()`, `IsDisabledAsync()`, `IsCheckedAsync()`, `BoundingBoxAsync()` | the same |
 | `InputValueAsync()` | the same, and reads a `contenteditable` editor, where Playwright throws. A checkbox or radio reads its value attribute, `on` when it has none |
 | `WaitForAsync(new() { State = WaitForSelectorState.Visible })`, `Hidden`, `Attached`, `Detached` | `WaitForAsync` takes the same four states |
-| `Page.Keyboard.PressAsync`, `Keyboard.TypeAsync` | `Browser.Keyboard.PressAsync`, `Browser.Keyboard.TypeAsync`; plain text only, never a `Secret` |
-| `Keyboard.DownAsync`, `Keyboard.UpAsync` | `Browser.Keyboard.DownAsync`, `UpAsync`; keys and modifiers stay held until released |
+| `Page.Keyboard.PressAsync`, `Keyboard.TypeAsync` | `WebContext.Keyboard.PressAsync`, `WebContext.Keyboard.TypeAsync`; plain text only, never a `Secret` |
+| `Keyboard.DownAsync`, `Keyboard.UpAsync` | `WebContext.Keyboard.DownAsync`, `UpAsync`; keys and modifiers stay held until released |
 | `Page.Mouse.ClickAsync(x, y)` | `Screen.TapAtAsync(new Point(x, y))`, viewport coordinates |
 | `Page.Mouse.DblClickAsync(x, y)` | `Screen.DoubleTapAtAsync(new Point(x, y))`, viewport coordinates |
-| `Mouse.MoveAsync`, `DownAsync`, `UpAsync`, `WheelAsync` | `Browser.Mouse.*` |
+| `Mouse.MoveAsync`, `DownAsync`, `UpAsync`, `WheelAsync` | `WebContext.Mouse.*` |
 | `Page.DragAndDropAsync(source, target, new() { SourcePosition, TargetPosition })` | `source.DragToAsync(target)`, which takes no positions |
 
 ### Assertions
@@ -208,38 +208,38 @@ Every row works today. For an API that is not here, check [What e2e doesn't have
 
 | Playwright .NET | e2e |
 | --- | --- |
-| `Page.GotoAsync(path)` | `App.OpenAsync(path)`; `Browser.GotoAsync(url, new GotoOptions { WaitUntil, Timeout })` for the browser options |
-| `Page.GoBackAsync()` | `App.BackAsync()`, or `Browser.BackAsync()` |
-| `Page.GoForwardAsync()`, `Page.ReloadAsync()` | `Browser.ForwardAsync()`, `Browser.ReloadAsync()` |
-| `Page.Url`, `Page.TitleAsync()` | `await Browser.UrlAsync()`, `await Browser.TitleAsync()` |
-| `Page.WaitForURLAsync()` | `Browser.WaitForURLAsync()`. A string is a URL glob, as in Playwright: `*`, `**`, `{a,b}`, and a literal `?`. A relative one resolves against `app.url`, and a string with no wildcard matches that URL exactly. `Expect.That(Browser).ToHaveURLAsync` compares a string exactly and reads no glob |
-| `Page.SetViewportSizeAsync()` | `Browser.SetViewportAsync()`, before or after the first navigation |
+| `Page.GotoAsync(path)` | `App.OpenAsync(path)`; `WebContext.GotoAsync(url, new GotoOptions { WaitUntil, Timeout })` for the browser options |
+| `Page.GoBackAsync()` | `App.BackAsync()`, or `WebContext.BackAsync()` |
+| `Page.GoForwardAsync()`, `Page.ReloadAsync()` | `WebContext.ForwardAsync()`, `WebContext.ReloadAsync()` |
+| `Page.Url`, `Page.TitleAsync()` | `await WebContext.UrlAsync()`, `await WebContext.TitleAsync()` |
+| `Page.WaitForURLAsync()` | `WebContext.WaitForURLAsync()`. A string is a URL glob, as in Playwright: `*`, `**`, `{a,b}`, and a literal `?`. A relative one resolves against `app.url`, and a string with no wildcard matches that URL exactly. `Expect.That(Browser).ToHaveURLAsync` compares a string exactly and reads no glob |
+| `Page.SetViewportSizeAsync()` | `WebContext.SetViewportAsync()`, before or after the first navigation |
 | `Page.ScreenshotAsync(new() { FullPage, Clip })` | `App.ScreenshotAsync(label, new AppScreenshotOptions { FullPage, Clip })`: redacted, attached to the report; `FullPage` on the web engine only |
-| a fresh `IBrowserContext` per test | every test starts in a fresh context; `App.RestartAsync()` recreates it, `App.ClearStateAsync()` also clears storage. No page opens before the first `App.OpenAsync` or `Browser.GotoAsync`, where Playwright starts on `about:blank` |
+| a fresh `IBrowserContext` per test | every test starts in a fresh context; `App.RestartAsync()` recreates it, `App.ClearStateAsync()` also clears storage. No page opens before the first `App.OpenAsync` or `WebContext.GotoAsync`, where Playwright starts on `about:blank` |
 
 ### Network and browser
 
 | Playwright .NET | e2e |
 | --- | --- |
-| `Page.RouteAsync(pattern, handler)` | `Browser.RouteAsync(pattern, handler)`; a string or `Regex` pattern, or `new RouteMatcher { Method = "POST", Url = "**/api/orders" }` for one HTTP method, no predicate function; the handler decides exactly once. A string is Playwright's URL glob: `*`, `**`, `{a,b}`, and a literal `?`. A relative glob resolves against `app.url`, and a string with no wildcard matches that URL exactly |
+| `Page.RouteAsync(pattern, handler)` | `WebContext.RouteAsync(pattern, handler)`; a string or `Regex` pattern, or `new RouteMatcher { Method = "POST", Url = "**/api/orders" }` for one HTTP method, no predicate function; the handler decides exactly once. A string is Playwright's URL glob: `*`, `**`, `{a,b}`, and a literal `?`. A relative glob resolves against `app.url`, and a string with no wildcard matches that URL exactly |
 | `route.FulfillAsync(new() { Json, Body, Path, Status, Headers, ContentType })` | `route.FulfillAsync(new RouteFulfillResponse { ... })`; one of `Json`, `Body`, or `Path`, and `Path` is relative to the project root. `Body` is text and bytes are `BodyBytes`; a `\n`-joined `set-cookie` sets each cookie |
 | `route.ContinueAsync(new() { Url, Method, Headers, PostData })`, `route.FallbackAsync()` | `ContinueAsync(new RouteContinueOverrides { ... })`, `FallbackAsync()`; a `Url` resolves against `app.url` and keeps the request's `http` or `https` scheme. A header Playwright sets to `undefined` is named in `DropHeaders` |
 | `route.FetchAsync()` | argument-free: no options, and redirects return unfollowed; returns `{ Url, Status, Headers, BodyAsync(), TextAsync(), JsonAsync<T>() }` without deciding the route |
-| `Page.UnrouteAsync()` | `Browser.UnrouteAsync(pattern)`; it removes the routes registered with the same pattern, method included, rather than URL-matching them |
-| `Page.UnrouteAllAsync()` | `Browser.UnrouteAllAsync()`; configured headers stay |
-| `Page.WaitForResponseAsync(urlOrPredicate)`, `Page.WaitForRequestAsync(urlOrPredicate)`, `RunAndWaitForResponseAsync` | `Browser.WaitForResponseAsync` and `Browser.WaitForRequestAsync` with a glob string, `Regex`, `RouteMatcher` to filter on the request's method, or a predicate (`Func<PageResponse, bool>` or `Func<PageResponse, Task<bool>>`; `Func<WebRequest, ...>` for a request). A response has `Url`, `Status`, `Headers`, `Request`, `BodyAsync()`, `JsonAsync<T>()`, `TextAsync()`; `Url`, `Status`, `Headers`, and `Request` are properties, and only the body readers are methods. A `timeout` is the only option. A string is the glob of `Browser.RouteAsync`, tested against the whole URL, query included, and a relative one resolves against `app.url` as in Playwright. Start it before the step that sends the request, and await it after |
-| a `Timeout` of `0` for no timeout | the same: `TimeSpan.Zero` sets no deadline of its own on a locator action, `WaitForAsync`, a matcher, `ToHaveScreenshotAsync`, `Browser.GotoAsync`, `WaitForURLAsync`, `WaitForResponseAsync`, `WaitForRequestAsync`, `WaitForPopupAsync`, `WaitForDownloadAsync`, and `WaitForDownloadsAsync`; the test timeout still bounds it. A negative `TimeSpan` throws `TestException` with `INVALID_ARGUMENT`. `Expect.Poll` with `Timeout = TimeSpan.Zero` polls until the cancellation token you pass ends, and without one it throws `ConfigurationException` with `INVALID_CONFIG` |
-| `Page.Dialog += handler` | `await Browser.OnDialogAsync(DialogHandler.Accept)`, or a handler that calls `AcceptAsync` or `DismissAsync` |
-| `Page.RunAndWaitForDownloadAsync(...)` | `Browser.WaitForDownloadAsync(() => trigger)`, and `WaitForDownloadsAsync(trigger, count)` for several files |
-| `Page.WaitForPopupAsync()` | `Browser.WaitForPopupAsync(() => trigger)`, which also makes the tab active. Without it, a tab the app opens stays in the background, as in Playwright. When the active tab closes, its opener is active again, or the tab active most recently when the opener is gone |
-| `Context.Page +=`, `Context.Pages`, `Context.NewPageAsync()`, `Page.BringToFrontAsync()` | `Browser.Tabs()`, `Browser.NewTabAsync()`, `BrowserTab.ActivateAsync()`; no event per new page |
-| `Page.EvaluateAsync(fn, arg)` | `Browser.EvaluateAsync<T>(expression, arg)`; JSON in and out, no handles |
-| `Page.AddInitScriptAsync(script)`, `Context.AddInitScriptAsync()` | `Browser.AddInitScriptAsync(source)`, or `WebEngineOptions.InitScripts` for every test |
-| `Page.EmulateMediaAsync(new() { ColorScheme, ReducedMotion })` | `Browser.EmulateMediaAsync(new WebMedia { ... })`, for every open tab and every tab opened after it; `Media`, `ForcedColors`, and `Contrast` are not supported |
-| `Page.Clock.InstallAsync()`, `PauseAtAsync()`, `RunForAsync()`, `FastForwardAsync()`, `ResumeAsync()`, `SetFixedTimeAsync()`, `SetSystemTimeAsync()` | `Browser.Clock`, the same methods and arguments (`InstallAsync` takes a `BrowserClockInstallOptions`); it covers every tab, like `Context.Clock` |
-| `Browser.BrowserType.Name`, `Browser.Version` | [`Browser.Name`](/reference/web/#name-version), `Browser.Version`; `Assert.Ignore(reason)` in the body to skip on one browser |
-| `Context.AddCookiesAsync()`, `Context.CookiesAsync(urls)` | `Browser.SetCookiesAsync()`, `Browser.CookiesAsync(urls)` |
-| `Context.ClearCookiesAsync(options)` | `Browser.ClearCookiesAsync(new CookieFilter { ... })` |
+| `Page.UnrouteAsync()` | `WebContext.UnrouteAsync(pattern)`; it removes the routes registered with the same pattern, method included, rather than URL-matching them |
+| `Page.UnrouteAllAsync()` | `WebContext.UnrouteAllAsync()`; configured headers stay |
+| `Page.WaitForResponseAsync(urlOrPredicate)`, `Page.WaitForRequestAsync(urlOrPredicate)`, `RunAndWaitForResponseAsync` | `WebContext.WaitForResponseAsync` and `WebContext.WaitForRequestAsync` with a glob string, `Regex`, `RouteMatcher` to filter on the request's method, or a predicate (`Func<PageResponse, bool>` or `Func<PageResponse, Task<bool>>`; `Func<WebRequest, ...>` for a request). A response has `Url`, `Status`, `Headers`, `Request`, `BodyAsync()`, `JsonAsync<T>()`, `TextAsync()`; `Url`, `Status`, `Headers`, and `Request` are properties, and only the body readers are methods. A `timeout` is the only option. A string is the glob of `WebContext.RouteAsync`, tested against the whole URL, query included, and a relative one resolves against `app.url` as in Playwright. Start it before the step that sends the request, and await it after |
+| a `Timeout` of `0` for no timeout | the same: `TimeSpan.Zero` sets no deadline of its own on a locator action, `WaitForAsync`, a matcher, `ToHaveScreenshotAsync`, `WebContext.GotoAsync`, `WaitForURLAsync`, `WaitForResponseAsync`, `WaitForRequestAsync`, `WaitForScreenAsync`, `WaitForDownloadAsync`, and `WaitForDownloadsAsync`; the test timeout still bounds it. A negative `TimeSpan` throws `TestException` with `INVALID_ARGUMENT`. `Expect.Poll` with `Timeout = TimeSpan.Zero` polls until the cancellation token you pass ends, and without one it throws `ConfigurationException` with `INVALID_CONFIG` |
+| `Page.Dialog += handler` | `await WebContext.OnDialogAsync(DialogHandler.Accept)`, or a handler that calls `AcceptAsync` or `DismissAsync` |
+| `Page.RunAndWaitForDownloadAsync(...)` | `WebContext.WaitForDownloadAsync(() => trigger)`, and `WaitForDownloadsAsync(trigger, count)` for several files |
+| `Page.WaitForPopupAsync()` | `WebContext.WaitForScreenAsync(() => trigger)`, which returns the tab, and `ActivateAsync()` on it makes it active. Without that, a tab the app opens stays in the background, as in Playwright. When the active tab closes, its opener is active again, or the tab active most recently when the opener is gone |
+| `Context.Page +=`, `Context.Pages`, `Context.NewPageAsync()`, `Page.BringToFrontAsync()` | `WebContext.ScreensAsync()`, `WebContext.NewScreenAsync()`, `ActivateAsync()` on a tab; no event per new page |
+| `Page.EvaluateAsync(fn, arg)` | `WebContext.EvaluateAsync<T>(expression, arg)`; JSON in and out, no handles |
+| `Page.AddInitScriptAsync(script)`, `Context.AddInitScriptAsync()` | `WebContext.AddInitScriptAsync(source)`, or `WebEngineOptions.InitScripts` for every test |
+| `Page.EmulateMediaAsync(new() { ColorScheme, ReducedMotion })` | `WebContext.EmulateMediaAsync(new WebMedia { ... })`, for every open tab and every tab opened after it; `Media`, `ForcedColors`, and `Contrast` are not supported |
+| `Page.Clock.InstallAsync()`, `PauseAtAsync()`, `RunForAsync()`, `FastForwardAsync()`, `ResumeAsync()`, `SetFixedTimeAsync()`, `SetSystemTimeAsync()` | `WebContext.Clock`, the same methods and arguments (`InstallAsync` takes a `BrowserClockInstallOptions`); it covers every tab, like `Context.Clock` |
+| `WebContext.BrowserType.Name`, `WebContext.Metadata.Version` | [`WebContext.Metadata.Browser`](/reference/web/#name-version), `WebContext.Metadata.Version`; `Assert.Ignore(reason)` in the body to skip on one browser |
+| `Context.AddCookiesAsync()`, `Context.CookiesAsync(urls)` | `WebContext.SetCookiesAsync()`, `WebContext.CookiesAsync(urls)` |
+| `Context.ClearCookiesAsync(options)` | `WebContext.ClearCookiesAsync(new CookieFilter { ... })` |
 
 ### Test structure
 
@@ -255,7 +255,7 @@ Every row works today. For an API that is not here, check [What e2e doesn't have
 | `test.describe.configure({ mode: 'serial' })` (members share a page) | `[Serial]` on an NUnit test class: its members share one session, in the order of `[DependsOnTest]`, and a failure skips the rest. `[Serial]` on an xUnit v3 or TUnit `E2ETest` class does the same (xUnit: order with a `[TestMethodOrderer]`; TUnit: `[NotInParallel]` and `[DependsOn]`) |
 | `test.describe.only()`, `test.only()` | `[Only]` on a fixture class or a test method (NUnit, xUnit v3 and TUnit). The run executes the focused tests and reports every other test as `filtered`; a CI run refuses it with `ONLY_IN_CI` |
 | `[Retry(n)]` | the same on NUnit: the first attempt can replay the cache, and a retry runs every agent step live. xUnit has no retry attribute |
-| `ContextOptions()` override | per target in the config, or `CreateEngine()` on the test class; `Browser.SetViewportAsync` at runtime |
+| `ContextOptions()` override | per target in the config, or `CreateEngine()` on the test class; `WebContext.SetViewportAsync` at runtime |
 | a base class with fixtures | the same: a class that derives from `E2ETest` and adds protected members or helper methods |
 | `[SetUpFixture]` | the framework's own, with no session |
 
@@ -274,7 +274,7 @@ Every row works today. For an API that is not here, check [What e2e doesn't have
 
 ## Port page objects
 
-A page object takes `Screen` for queries and actions, and `Browser` for keyboard, mouse, CSS selectors, and `EvaluateAsync`. A page object's constructor takes the fixture members it needs, so a test builds it in a `[SetUp]` (NUnit) or in `InitializeAsync` (xUnit v3). Neither framework has a fixture-injection layer of e2e's own.
+A page object takes `Screen` for queries and actions, and `WebContext` for keyboard, mouse, CSS selectors, and `EvaluateAsync`. A page object's constructor takes the fixture members it needs, so a test builds it in a `[SetUp]` (NUnit) or in `InitializeAsync` (xUnit v3). Neither framework has a fixture-injection layer of e2e's own.
 
 ```csharp title="AccountPage.cs"
 public sealed class AccountPage(Screen screen, Browser browser)
@@ -319,18 +319,18 @@ Planned is on the roadmap. Not yet has no date. Not planned is left out on purpo
 | Playwright .NET | Use today |
 | --- | --- |
 | `Locator.And(other)` | One `screen.Locator` selector, such as `"css:not(.x)"`, or a `Screen` query inside the scope |
-| `EvaluateAsync(fn)`, `EvaluateAllAsync(fn)` on a locator, `DispatchEventAsync()`, `BlurAsync()`, `SelectTextAsync()`, `ToHaveCSSAsync()`, `ToHaveIdAsync()`, `ToHaveJSPropertyAsync()`, `ToContainClassAsync()`, `ToHaveValuesAsync()` | `Browser.EvaluateAsync<T>(expression, selector)` with a CSS selector in the argument and a value assert; `Expect.That(Browser).ToHaveClassAsync(locator, cls)` |
-| `SelectOptionAsync(new[] { "a", "b" })`, `ClickAsync(new() { ClickCount })`, `HoverAsync(new() { Position })` | `Browser.EvaluateAsync` for a multi-select; `Browser.Mouse` with `BoundingBoxAsync()` |
+| `EvaluateAsync(fn)`, `EvaluateAllAsync(fn)` on a locator, `DispatchEventAsync()`, `BlurAsync()`, `SelectTextAsync()`, `ToHaveCSSAsync()`, `ToHaveIdAsync()`, `ToHaveJSPropertyAsync()`, `ToContainClassAsync()`, `ToHaveValuesAsync()` | `WebContext.EvaluateAsync<T>(expression, selector)` with a CSS selector in the argument and a value assert; `Expect.That(Browser).ToHaveClassAsync(locator, cls)` |
+| `SelectOptionAsync(new[] { "a", "b" })`, `ClickAsync(new() { ClickCount })`, `HoverAsync(new() { Position })` | `WebContext.EvaluateAsync` for a multi-select; `WebContext.Mouse` with `BoundingBoxAsync()` |
 | `Expect(async () => { ... }).ToPassAsync()` with custom intervals | `PassOptions.Intervals`, a list of `TimeSpan` pauses whose last entry repeats. `PollOptions.Intervals` does the same for `Expect.Poll` |
 | `IsEditableAsync()`, `ToHaveAccessibleDescriptionAsync()`, `ToBeCheckedAsync(new() { Indeterminate })`, `UseInnerText` | `ToBeEditableAsync()` for `IsEditableAsync()`; a `GetByRole` query |
 | `ToHaveScreenshotAsync(new() { Animations, Caret, Scale, StylePath })` | The viewport, a clip, the whole page, or one locator in `ToHaveScreenshotAsync`; `App.ScreenshotAsync(label)` captures the viewport, the whole page, or a clip |
 | `Expect(locator, new() { Message })` | `Expect.That(locator, "message")`; the message opens the failure. `Timeout` on each call |
 | A custom matcher | An async helper that calls `Expect.That` |
 | `Playwright.Devices["iPhone 15"]`, `IsMobile`, `HasTouch`, `DeviceScaleFactor` | `WebEngineOptions.Viewport` and `UserAgent`; a mobile target for real touch |
-| `Page.WaitForFunctionAsync(fn)`, `Page.ViewportSize` | `Expect.Poll(() => Browser.EvaluateAsync<bool>(expression)).ToBeAsync(true)`; `Browser.EvaluateAsync<T>("() => ({ width: innerWidth, height: innerHeight })")` |
-| `Page.On("request")`, `response.Ok`, `route.AbortAsync(errorCode)` | Wait for one request with `Browser.WaitForRequestAsync` or `Browser.WaitForResponseAsync`. To observe every request, record `route.Request` in a `Browser.RouteAsync` handler and call `FallbackAsync()`. For `response.Ok`, check `Status` in the test. `request.PostDataJSON()`: read `PostData` on the `WebRequest` (`null` with no body) and parse it yourself |
-| `Page.Console +=`, `Page.PageError +=` | A `Browser.AddInitScriptAsync` that records to a `window` array; assert on what the page shows |
-| `Context.SetOfflineAsync()`, `SetGeolocationAsync()`, `Geolocation`, `Offline` | A route that aborts every request; a `Browser.AddInitScriptAsync` stub; `app.permissions` on the target for the permission |
+| `Page.WaitForFunctionAsync(fn)`, `Page.ViewportSize` | `Expect.Poll(() => WebContext.EvaluateAsync<bool>(expression)).ToBeAsync(true)`; `WebContext.EvaluateAsync<T>("() => ({ width: innerWidth, height: innerHeight })")` |
+| `Page.On("request")`, `response.Ok`, `route.AbortAsync(errorCode)` | Wait for one request with `WebContext.WaitForRequestAsync` or `WebContext.WaitForResponseAsync`. To observe every request, record `route.Request` in a `WebContext.RouteAsync` handler and call `FallbackAsync()`. For `response.Ok`, check `Status` in the test. `request.PostDataJSON()`: read `PostData` on the `WebRequest` (`null` with no body) and parse it yourself |
+| `Page.Console +=`, `Page.PageError +=` | A `WebContext.AddInitScriptAsync` that records to a `window` array; assert on what the page shows |
+| `Context.SetOfflineAsync()`, `SetGeolocationAsync()`, `Geolocation`, `Offline` | A route that aborts every request; a `WebContext.AddInitScriptAsync` stub; `app.permissions` on the target for the permission |
 | `IgnoreHTTPSErrors`, `BypassCSP`, `Proxy`, `LaunchOptions` | Serve the app over `http`; start the browser yourself and attach with `WebEngineOptions.Connect` |
 | `Playwright.APIRequest`, the `Request` fixture | `HttpClient` |
 | `TestContext.AddTestAttachment` | `App.ScreenshotAsync(label)` attaches a screenshot |
@@ -342,9 +342,9 @@ Planned is on the roadmap. Not yet has no date. Not planned is left out on purpo
 | --- | --- |
 | The HTML report, `playwright.ps1 show-report`, `playwright.ps1 show-trace` | `report.json`, and the `trace.md` that a failed test names under `.e2e/results/<result>/`. A trace is a markdown page, with no zip and no viewer |
 | `PWDEBUG=1`, the Inspector | `E2E_HEADLESS=0` to watch. `E2E_DEBUG=1` prints phase timings and the agent step table |
-| `var response = await Page.GotoAsync()` | Start `Browser.WaitForResponseAsync` before the navigation, and await it after |
-| `Page.ExposeFunctionAsync()`, `AddStyleTagAsync()`, `InnerHTMLAsync()` | `Browser.EvaluateAsync`; append a `<style>` once the page is open |
-| `RouteFromHARAsync()`, `RouteWebSocketAsync()`, `Page.SetExtraHTTPHeadersAsync()` | A `Browser.RouteAsync` for each endpoint or header; a `Browser.AddInitScriptAsync` that stubs `WebSocket` |
+| `var response = await Page.GotoAsync()` | Start `WebContext.WaitForResponseAsync` before the navigation, and await it after |
+| `Page.ExposeFunctionAsync()`, `AddStyleTagAsync()`, `InnerHTMLAsync()` | `WebContext.EvaluateAsync`; append a `<style>` once the page is open |
+| `RouteFromHARAsync()`, `RouteWebSocketAsync()`, `Page.SetExtraHTTPHeadersAsync()` | A `WebContext.RouteAsync` for each endpoint or header; a `WebContext.AddInitScriptAsync` that stubs `WebSocket` |
 | `EmulateMediaAsync(new() { Media, ForcedColors, Contrast })` | - |
 | `Context` for a second user | Drive the second user through the API with `HttpClient` |
 | `BrowserType.ConnectAsync(wsEndpoint)` | `WebEngineOptions.Connect` over CDP, Chromium only |
@@ -354,9 +354,9 @@ Planned is on the roadmap. Not yet has no date. Not planned is left out on purpo
 | Playwright .NET | Use instead |
 | --- | --- |
 | `StorageState` file, `Context.StorageStateAsync(new() { Path })` | `[E2ESetup]` and `[E2ESession]`. [Sessions last one run](#what-differs-on-purpose), so there is no file |
-| `Page.WaitForTimeoutAsync(ms)`, `Page.WaitForLoadStateAsync()` | A locator assertion on the state you wait for: `ToBeVisibleAsync()` on what appears, `ToBeHiddenAsync()` on what goes away; `Browser.GotoAsync(url, new GotoOptions { WaitUntil })` on the navigation itself |
-| `Page.QuerySelectorAsync()`, `EvalOnSelectorAsync()`, `ElementHandle`, non-JSON `EvaluateAsync` values, `Locator.Page` | Locators, and `Browser.EvaluateAsync<T>` with JSON in and out, which the report records and redacts. Pass `Browser` to a page object. A raw `ILocator` passed to `Expect.That` does not compile: rewrite the query on `Screen` |
-| A dialog with no handler, dismissed silently | `Browser.OnDialogAsync(DialogHandler.Dismiss)`. An unhandled dialog fails the next step |
+| `Page.WaitForTimeoutAsync(ms)`, `Page.WaitForLoadStateAsync()` | A locator assertion on the state you wait for: `ToBeVisibleAsync()` on what appears, `ToBeHiddenAsync()` on what goes away; `WebContext.GotoAsync(url, new GotoOptions { WaitUntil })` on the navigation itself |
+| `Page.QuerySelectorAsync()`, `EvalOnSelectorAsync()`, `ElementHandle`, non-JSON `EvaluateAsync` values, `Locator.Page` | Locators, and `WebContext.EvaluateAsync<T>` with JSON in and out, which the report records and redacts. Pass `Browser` to a page object. A raw `ILocator` passed to `Expect.That` does not compile: rewrite the query on `Screen` |
+| A dialog with no handler, dismissed silently | `WebContext.OnDialogAsync(DialogHandler.Dismiss)`. An unhandled dialog fails the next step |
 | `Page.GotoAsync("data:...")`, `"file://..."` | `route.FulfillAsync(new RouteFulfillResponse { Body = html, ContentType = "text/html" })` on an app URL. Only `http` and `https` open |
 | `GetByRole(role, new() { IncludeHidden = true })` | `screen.Locator("role=button[include-hidden=true]")`. A role query follows the accessibility tree |
 | `GetByTitle()` | `screen.Locator("[title=\"Close\"]")`. A title is a DOM attribute, so it has no `Screen` query |
@@ -377,13 +377,13 @@ Planned is on the roadmap. Not yet has no date. Not planned is left out on purpo
   Screen.GetByLabel("Email");                               // no match
   ```
 - `ToHaveRoleAsync` takes the `GetByRole` vocabulary as a string, and `img` reads as `image`. It compares the role the tree reads, where a `contenteditable` editor is a `textbox`.
-- Text reads are rendered text. On the web, `TextContentAsync()` and `ToHaveTextAsync` read what `innerText` returns, like Playwright's `UseInnerText = true`. Playwright reads the DOM's `textContent` by default. Queries still match the source text: `GetByText("Draft")` finds `<span style="text-transform: uppercase">Draft</span>`, and `ToHaveTextAsync("DRAFT")` passes on it. `Browser.EvaluateAsync` reads the raw DOM text.
+- Text reads are rendered text. On the web, `TextContentAsync()` and `ToHaveTextAsync` read what `innerText` returns, like Playwright's `UseInnerText = true`. Playwright reads the DOM's `textContent` by default. Queries still match the source text: `GetByText("Draft")` finds `<span style="text-transform: uppercase">Draft</span>`, and `ToHaveTextAsync("DRAFT")` passes on it. `WebContext.EvaluateAsync` reads the raw DOM text.
 - `.Not.ToBeCheckedAsync()` passes on a button or a heading, where Playwright throws, as `IsCheckedAsync()` does. Query a checkable control by role, so the query fails when the control changes kind.
 - A `Browser` call that times out fails with `ACTION_FAILED`, and the message names the call: `operation timed out in context.goto <url>` or `operation timed out in context.waitForResponse "foo.css"`. An `App` call does the same (`operation timed out in app.open /orders`). Playwright's message, `Timeout 30000ms exceeded.`, is in the `InnerException`.
 - `CheckAsync()` and `UncheckAsync()` read the state back until the action timeout, so a controlled checkbox that updates late passes. A click that removes the control passes too, where Playwright fails. Assert on what replaced it.
 - One match or `LOCATOR_AMBIGUOUS`, `IsVisibleAsync()` included, where Playwright reads the first match silently. Narrow with `Filter`, `First()`, or `Visible = true`.
-- Navigation opens `http`, `https`, and `about:blank` only. `data:`, `file:`, and every other scheme are `POLICY_DENIED` (a `file:` URL opens only on a target whose `app.url` is itself a file, for a file in that file's directory or below it), whether from `App.OpenAsync`, `Browser.GotoAsync`, or a route's `ContinueAsync` `Url`.
-- `Browser.EvaluateAsync<T>` takes and returns JSON only, so the report can record and redact the result. Pass values in through `arg`. A class instance, such as a `DOMRect` or an element, is `INVALID_ARGUMENT` instead of arriving as a partial object: return `rect.toJSON()` or the fields you need.
+- Navigation opens `http`, `https`, and `about:blank` only. `data:`, `file:`, and every other scheme are `POLICY_DENIED` (a `file:` URL opens only on a target whose `app.url` is itself a file, for a file in that file's directory or below it), whether from `App.OpenAsync`, `WebContext.GotoAsync`, or a route's `ContinueAsync` `Url`.
+- `WebContext.EvaluateAsync<T>` takes and returns JSON only, so the report can record and redact the result. Pass values in through `arg`. A class instance, such as a `DOMRect` or an element, is `INVALID_ARGUMENT` instead of arriving as a partial object: return `rect.toJSON()` or the fields you need.
 - A password is a `Secret` with no string value, and the model never sees it. See [Authentication](/features/signing-in/).
 - Sessions are per run. A `[E2ESetup]` test saves state under a name, and `[E2ESession]` restores it. The file is encrypted, kept under `.e2e/sessions/<run id>`, and deleted at cleanup, so there is no `.auth/user.json` to reuse across runs.
 - No raw `IPage` in tests. Nothing on a raw page is recorded, redacted, or masked.

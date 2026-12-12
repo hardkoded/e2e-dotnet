@@ -33,7 +33,7 @@ public sealed class DashboardTests : E2ETest
     public async Task Authenticated_session_reaches_the_dashboard_directly()
     {
         await App.OpenAsync("/dashboard");
-        await Expect.That(Browser).ToHaveURLAsync("/dashboard");
+        await Expect.That(WebContext).ToHaveURLAsync("/dashboard");
         await Expect.That(Screen.GetByRole("status", "Greeting")).ToHaveTextAsync("Welcome back, admin!");
     }
 
@@ -42,7 +42,7 @@ public sealed class DashboardTests : E2ETest
     public async Task A_session_saved_from_a_cookie_reaches_the_dashboard_directly()
     {
         await App.OpenAsync("/dashboard");
-        await Expect.That(Browser).ToHaveURLAsync("/dashboard");
+        await Expect.That(WebContext).ToHaveURLAsync("/dashboard");
         await Expect.That(Screen.GetByRole("status", "Greeting")).ToHaveTextAsync("Welcome back, admin!");
     }
 
@@ -52,16 +52,16 @@ public sealed class DashboardTests : E2ETest
     {
         await App.OpenAsync("/dashboard");
         await Screen.GetByRole("link", "Sign out").TapAsync();
-        await Expect.That(Browser).ToHaveURLAsync("/login");
+        await Expect.That(WebContext).ToHaveURLAsync("/login");
         await App.OpenAsync("/dashboard");
-        await Expect.That(Browser).ToHaveURLAsync("/login");
+        await Expect.That(WebContext).ToHaveURLAsync("/login");
     }
 
     [Test]
     public async Task Anonymous_visitors_are_redirected_to_login()
     {
         await App.OpenAsync("/dashboard");
-        await Expect.That(Browser).ToHaveURLAsync("/login");
+        await Expect.That(WebContext).ToHaveURLAsync("/login");
         await Expect.That(Screen.GetByRole("heading", "Sign in")).ToBeVisibleAsync();
     }
 

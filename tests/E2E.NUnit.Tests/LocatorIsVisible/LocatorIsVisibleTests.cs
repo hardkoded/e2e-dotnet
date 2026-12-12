@@ -17,38 +17,38 @@ public sealed class LocatorIsVisibleTests : PlaywrightTest
     [Test]
     public async Task IsVisible_and_isHidden_should_work()
     {
-        await Browser.GotoAsync(Content("<div>Hi</div><span></span>"));
+        await WebContext.GotoAsync(Content("<div>Hi</div><span></span>"));
 
-        var div = Browser.Locator("div");
+        var div = WebContext.Locator("div");
         Equal(true, await div.IsVisibleAsync());
         Equal(false, await div.IsHiddenAsync());
 
-        var span = Browser.Locator("span");
+        var span = WebContext.Locator("span");
         Equal(false, await span.IsVisibleAsync());
         Equal(true, await span.IsHiddenAsync());
 
-        Equal(false, await Browser.Locator("no-such-element").IsVisibleAsync());
-        Equal(true, await Browser.Locator("no-such-element").IsHiddenAsync());
+        Equal(false, await WebContext.Locator("no-such-element").IsVisibleAsync());
+        Equal(true, await WebContext.Locator("no-such-element").IsHiddenAsync());
     }
 
     [Test]
     public async Task IsVisible_should_be_true_for_opacity_0()
     {
-        await Browser.GotoAsync(Content("""<div style="opacity:0">Hi</div>"""));
-        await Expect.That(Browser.Locator("div")).ToBeVisibleAsync();
+        await WebContext.GotoAsync(Content("""<div style="opacity:0">Hi</div>"""));
+        await Expect.That(WebContext.Locator("div")).ToBeVisibleAsync();
     }
 
     [Test]
     public async Task IsVisible_should_be_true_for_element_outside_view()
     {
-        await Browser.GotoAsync(Content("""<div style="position: absolute; left: -1000px">Hi</div>"""));
-        await Expect.That(Browser.Locator("div")).ToBeVisibleAsync();
+        await WebContext.GotoAsync(Content("""<div style="position: absolute; left: -1000px">Hi</div>"""));
+        await Expect.That(WebContext.Locator("div")).ToBeVisibleAsync();
     }
 
     [Test]
     public async Task IsVisible_and_isHidden_should_work_with_details()
     {
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync(
             Content(
                 """
                 <details>
@@ -63,13 +63,13 @@ public sealed class LocatorIsVisibleTests : PlaywrightTest
             )
         );
 
-        await Expect.That(Browser.Locator("ul")).ToBeHiddenAsync();
+        await Expect.That(WebContext.Locator("ul")).ToBeHiddenAsync();
     }
 
     [Test]
     public async Task IsVisible_and_isHidden_should_work_with_nested_details()
     {
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync(
             Content(
                 """
                 <details>
@@ -83,16 +83,16 @@ public sealed class LocatorIsVisibleTests : PlaywrightTest
             )
         );
 
-        await Expect.That(Browser.Locator("summary").Filter(hasText: "outer")).ToBeVisibleAsync();
-        await Expect.That(Browser.Locator("summary").Filter(hasText: "inner")).ToBeHiddenAsync();
-        await Expect.That(Browser.Locator("button")).ToBeHiddenAsync();
+        await Expect.That(WebContext.Locator("summary").Filter(hasText: "outer")).ToBeVisibleAsync();
+        await Expect.That(WebContext.Locator("summary").Filter(hasText: "inner")).ToBeHiddenAsync();
+        await Expect.That(WebContext.Locator("button")).ToBeHiddenAsync();
         await Expect.That(Screen.GetByRole("button")).ToHaveCountAsync(0);
     }
 
     [Test]
     public async Task IsVisible_and_isHidden_should_work_with_unslotted_content()
     {
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync(
             Content(
                 """
                 <div id=unslotted><span>hidden 1</span><div><span>hidden 2</span></div></div>
@@ -105,15 +105,15 @@ public sealed class LocatorIsVisibleTests : PlaywrightTest
             )
         );
 
-        await Expect.That(Browser.Locator("span").Filter(hasText: "hidden 1")).ToBeHiddenAsync();
-        await Expect.That(Browser.Locator("span").Filter(hasText: "hidden 2")).ToBeHiddenAsync();
-        await Expect.That(Browser.Locator("span").Filter(hasText: "visible")).ToBeVisibleAsync();
+        await Expect.That(WebContext.Locator("span").Filter(hasText: "hidden 1")).ToBeHiddenAsync();
+        await Expect.That(WebContext.Locator("span").Filter(hasText: "hidden 2")).ToBeHiddenAsync();
+        await Expect.That(WebContext.Locator("span").Filter(hasText: "visible")).ToBeVisibleAsync();
     }
 
     [Test]
     public async Task IsVisible_and_isHidden_should_work_with_list_box_options()
     {
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync(
             Content(
                 """
                 <select multiple>
@@ -135,34 +135,36 @@ public sealed class LocatorIsVisibleTests : PlaywrightTest
 
         foreach (var text in new[] { "hidden 1", "hidden 2", "hidden 3" })
         {
-            await Expect.That(Browser.Locator("option").Filter(hasText: text)).ToBeHiddenAsync();
+            await Expect.That(WebContext.Locator("option").Filter(hasText: text)).ToBeHiddenAsync();
         }
     }
 
     [Test]
     public async Task IsVisible_inside_a_button()
     {
-        await Browser.GotoAsync(Content("<button><span></span>a button</button>"));
-        var span = Browser.Locator("span");
+        await WebContext.GotoAsync(Content("<button><span></span>a button</button>"));
+        var span = WebContext.Locator("span");
         Equal(false, await span.IsVisibleAsync());
         Equal(true, await span.IsHiddenAsync());
         await Expect.That(span).Not.ToBeVisibleAsync();
         await Expect.That(span).ToBeHiddenAsync();
         await span.WaitForAsync(new LocatorWaitForOptions { State = WaitForState.Hidden });
-        await Browser.Locator("button").WaitForAsync(new LocatorWaitForOptions { State = WaitForState.Visible });
+        await WebContext.Locator("button").WaitForAsync(new LocatorWaitForOptions { State = WaitForState.Visible });
     }
 
     [Test]
     public async Task IsVisible_inside_a_role_button()
     {
-        await Browser.GotoAsync(Content("<div role=button><span></span>a button</div>"));
-        var span = Browser.Locator("span");
+        await WebContext.GotoAsync(Content("<div role=button><span></span>a button</div>"));
+        var span = WebContext.Locator("span");
         Equal(false, await span.IsVisibleAsync());
         Equal(true, await span.IsHiddenAsync());
         await Expect.That(span).Not.ToBeVisibleAsync();
         await Expect.That(span).ToBeHiddenAsync();
         await span.WaitForAsync(new LocatorWaitForOptions { State = WaitForState.Hidden });
-        await Browser.Locator("[role=button]").WaitForAsync(new LocatorWaitForOptions { State = WaitForState.Visible });
+        await WebContext
+            .Locator("[role=button]")
+            .WaitForAsync(new LocatorWaitForOptions { State = WaitForState.Visible });
     }
 
     [Test]
@@ -172,7 +174,7 @@ public sealed class LocatorIsVisibleTests : PlaywrightTest
         {
             try
             {
-                await Browser.GotoAsync(
+                await WebContext.GotoAsync(
                     Content(
                         """
                         <script>
@@ -189,7 +191,7 @@ public sealed class LocatorIsVisibleTests : PlaywrightTest
                 // Upstream ignores a goto that the navigation interrupts.
             }
 
-            Assert.That(await Browser.Locator("div").IsVisibleAsync(), Is.False);
+            Assert.That(await WebContext.Locator("div").IsVisibleAsync(), Is.False);
         }
     }
 }

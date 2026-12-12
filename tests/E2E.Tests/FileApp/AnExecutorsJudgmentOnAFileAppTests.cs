@@ -38,7 +38,7 @@ public sealed class AnExecutorsJudgmentOnAFileAppTests : IAsyncLifetime
                     {
                         await session.App.OpenAsync();
                         await session.Screen.GetByRole("link", "Notes").TapAsync();
-                        await session.Browser.WaitForURLAsync(new Regex(@"secret\.html$"));
+                        await session.Web().WaitForURLAsync(new Regex(@"secret\.html$"));
                         await session.Agent.AssertAsync("the notes are shown");
                     }), new("an executor judgment on the app file", async session =>
                     {

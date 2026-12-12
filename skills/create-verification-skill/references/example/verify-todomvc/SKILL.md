@@ -51,7 +51,7 @@ The port writes no report or trace page. A proof drives the page
 the way a user does, the typed text, the checkbox, the footer filter, and
 pins the action and the state after it: the row, the `N items left`
 counter, the URL hash. Side effects: the list is the browser's local
-storage (read with `Browser.EvaluateAsync<string>`); the server keeps
+storage (read with `WebContext.EvaluateAsync<string>`); the server keeps
 nothing. `.e2e/cache` holds the replay of each verified step; do not edit
 it.
 

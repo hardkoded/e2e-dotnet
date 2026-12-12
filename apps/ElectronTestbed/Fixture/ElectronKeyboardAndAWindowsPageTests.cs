@@ -26,170 +26,203 @@ public sealed class ElectronKeyboardAndAWindowsPageTests : TestbedTest
     {
         var username = Screen.GetByRole("textbox", "Username");
         await username.FocusAsync();
-        await Electron.Keyboard.TypeAsync("ada", TimeSpan.FromMilliseconds(5));
+        await ElectronContext.Keyboard.TypeAsync("ada", TimeSpan.FromMilliseconds(5));
         await Expect.That(username).ToHaveValueAsync("ada");
-        await Electron.Keyboard.DownAsync("Shift");
-        await Electron.Keyboard.PressAsync("ArrowLeft");
-        await Electron.Keyboard.UpAsync("Shift");
-        await Electron.Keyboard.PressAsync("Backspace");
+        await ElectronContext.Keyboard.DownAsync("Shift");
+        await ElectronContext.Keyboard.PressAsync("ArrowLeft");
+        await ElectronContext.Keyboard.UpAsync("Shift");
+        await ElectronContext.Keyboard.PressAsync("Backspace");
         await Expect.That(username).ToHaveValueAsync("ad");
-        await Electron.Keyboard.PressAsync("ControlOrMeta+A");
-        await Electron.Keyboard.InsertTextAsync("grace");
+        await ElectronContext.Keyboard.PressAsync("ControlOrMeta+A");
+        await ElectronContext.Keyboard.InsertTextAsync("grace");
         await Expect.That(username).ToHaveValueAsync("grace");
         // A chord with a modifier the test holds leaves it held: the next arrow still selects.
         await username.FillAsync("ada");
-        await Electron.Keyboard.DownAsync("Shift");
-        await Electron.Keyboard.PressAsync("Shift+ArrowLeft");
-        await Electron.Keyboard.PressAsync("ArrowLeft");
-        await Electron.Keyboard.UpAsync("Shift");
-        await Electron.Keyboard.PressAsync("Backspace");
+        await ElectronContext.Keyboard.DownAsync("Shift");
+        await ElectronContext.Keyboard.PressAsync("Shift+ArrowLeft");
+        await ElectronContext.Keyboard.PressAsync("ArrowLeft");
+        await ElectronContext.Keyboard.UpAsync("Shift");
+        await ElectronContext.Keyboard.PressAsync("Backspace");
         await Expect.That(username).ToHaveValueAsync("a");
         Assert.Equal(
             "UNSUPPORTED_CAPABILITY",
-            (await RefusedAsync(() => Electron.Keyboard.DownAsync("NoSuchKey"))).Code
+            (await RefusedAsync(() => ElectronContext.Keyboard.DownAsync("NoSuchKey"))).Code
         );
         Assert.Equal(
             "POLICY_DENIED",
-            (await RefusedAsync(() => Electron.Keyboard.TypeAsync(Credentials.User("ada").Password))).Code
+            (await RefusedAsync(() => ElectronContext.Keyboard.TypeAsync(Credentials.User("ada").Password))).Code
         );
     }
 
     [Fact]
     public async Task Carries_held_keys_and_mouse_buttons_across_windows_and_releases_them_on_up_or_window_close()
     {
-        var first = Electron.ActiveWindow();
-        var settings = await Electron.WaitForWindowAsync(() => Screen.GetByRole("button", "Open settings").TapAsync());
-        static Task WatchPointer(ElectronWindow window) =>
-            window.EvaluateAsync(
-                """
-                () => {
-                  globalThis.addEventListener('mousemove', (event) => {
-                    globalThis.lastMove = [event.buttons, event.shiftKey];
-                  });
-                  globalThis.addEventListener('wheel', (event) => {
-                    globalThis.lastWheel = [event.buttons, event.shiftKey];
-                  });
-                }
-                """
-            );
+        var first = ScreenContext.Screen;
+        var settings = await ScreenContext.WaitForScreenAsync(() =>
+            Screen.GetByRole("button", "Open settings").TapAsync()
+        );
+        static Task WatchPointer(WindowScreen window) =>
+            window
+                .Members<ElectronScreenMembers>()
+                .EvaluateAsync(
+                    """
+                    () => {
+                      globalThis.addEventListener('mousemove', (event) => {
+                        globalThis.lastMove = [event.buttons, event.shiftKey];
+                      });
+                      globalThis.addEventListener('wheel', (event) => {
+                        globalThis.lastWheel = [event.buttons, event.shiftKey];
+                      });
+                    }
+                    """
+                );
         await WatchPointer(first);
         await WatchPointer(settings);
 
         await first.ActivateAsync();
-        await Electron.Mouse.MoveAsync(400, 20);
-        await Electron.Mouse.DownAsync();
+        await ElectronContext.Mouse.MoveAsync(400, 20);
+        await ElectronContext.Mouse.DownAsync();
         var username = Screen.GetByRole("textbox", "Username");
         await username.FocusAsync();
-        await Electron.Keyboard.TypeAsync("abc");
-        await Electron.Keyboard.DownAsync("Shift");
+        await ElectronContext.Keyboard.TypeAsync("abc");
+        await ElectronContext.Keyboard.DownAsync("Shift");
 
         await settings.ActivateAsync();
-        await Electron.Mouse.MoveAsync(40, 20);
-        await Electron.Mouse.WheelAsync(0, 30);
+        await ElectronContext.Mouse.MoveAsync(40, 20);
+        await ElectronContext.Mouse.WheelAsync(0, 30);
         await Expect
-            .Poll(async () => Json(await settings.EvaluateAsync("() => [globalThis.lastMove, globalThis.lastWheel]")))
+            .Poll(async () =>
+                Json(
+                    await settings
+                        .Members<ElectronScreenMembers>()
+                        .EvaluateAsync("() => [globalThis.lastMove, globalThis.lastWheel]")
+                )
+            )
             .ToBeAsync("[[1,true],[1,true]]");
-        await Electron.Keyboard.UpAsync("Shift");
-        await Electron.Mouse.UpAsync();
+        await ElectronContext.Keyboard.UpAsync("Shift");
+        await ElectronContext.Mouse.UpAsync();
 
         await first.ActivateAsync();
-        await Electron.Keyboard.PressAsync("ArrowLeft");
-        await Electron.Keyboard.PressAsync("Backspace");
-        await Electron.Mouse.MoveAsync(420, 20);
+        await ElectronContext.Keyboard.PressAsync("ArrowLeft");
+        await ElectronContext.Keyboard.PressAsync("Backspace");
+        await ElectronContext.Mouse.MoveAsync(420, 20);
         await Expect.That(username).ToHaveValueAsync("ac");
-        Assert.Equal("[0,false]", Json(await first.EvaluateAsync(LastMove)));
+        Assert.Equal("[0,false]", Json(await first.Members<ElectronScreenMembers>().EvaluateAsync(LastMove)));
 
         await settings.ActivateAsync();
-        await Electron.Keyboard.DownAsync("Shift");
-        await Electron.Mouse.DownAsync();
+        await ElectronContext.Keyboard.DownAsync("Shift");
+        await ElectronContext.Mouse.DownAsync();
         await settings.CloseAsync();
-        await Electron.Mouse.MoveAsync(430, 20);
-        Assert.Equal("[0,false]", Json(await first.EvaluateAsync(LastMove)));
+        await ElectronContext.Mouse.MoveAsync(430, 20);
+        Assert.Equal("[0,false]", Json(await first.Members<ElectronScreenMembers>().EvaluateAsync(LastMove)));
 
         // Presses queued behind delayed typing on a window that closes before they run reject without leaving input held.
-        var reopened = await Electron.WaitForWindowAsync(() => Screen.GetByRole("button", "Open settings").TapAsync());
-        var slowTyping = RefusedAsync(() => Electron.Keyboard.TypeAsync("abcdefghij", TimeSpan.FromMilliseconds(120)));
-        var queuedShift = RefusedAsync(() => Electron.Keyboard.DownAsync("Shift"));
-        var queuedMouse = RefusedAsync(() => Electron.Mouse.DownAsync());
+        var reopened = await ScreenContext.WaitForScreenAsync(() =>
+            Screen.GetByRole("button", "Open settings").TapAsync()
+        );
+        var slowTyping = RefusedAsync(() =>
+            ElectronContext.Keyboard.TypeAsync("abcdefghij", TimeSpan.FromMilliseconds(120))
+        );
+        var queuedShift = RefusedAsync(() => ElectronContext.Keyboard.DownAsync("Shift"));
+        var queuedMouse = RefusedAsync(() => ElectronContext.Mouse.DownAsync());
         await Task.Delay(40);
         await reopened.CloseAsync();
         Assert.NotNull(await slowTyping);
         Assert.NotNull(await queuedShift);
         Assert.NotNull(await queuedMouse);
-        await Electron.Mouse.MoveAsync(440, 20);
-        Assert.Equal("[0,false]", Json(await first.EvaluateAsync(LastMove)));
+        await ElectronContext.Mouse.MoveAsync(440, 20);
+        Assert.Equal("[0,false]", Json(await first.Members<ElectronScreenMembers>().EvaluateAsync(LastMove)));
 
         // Releases queued on a closing window reject and still release, as one keyboard and mouse would.
-        var closingForUp = await Electron.WaitForWindowAsync(() =>
+        var closingForUp = await ScreenContext.WaitForScreenAsync(() =>
             Screen.GetByRole("button", "Open settings").TapAsync()
         );
         await first.ActivateAsync();
-        await Electron.Keyboard.DownAsync("Shift");
-        await Electron.Mouse.DownAsync();
+        await ElectronContext.Keyboard.DownAsync("Shift");
+        await ElectronContext.Mouse.DownAsync();
         await closingForUp.ActivateAsync();
         var slowTypingForUp = RefusedAsync(() =>
-            Electron.Keyboard.TypeAsync("abcdefghij", TimeSpan.FromMilliseconds(120))
+            ElectronContext.Keyboard.TypeAsync("abcdefghij", TimeSpan.FromMilliseconds(120))
         );
-        var rejectedShiftUp = RefusedAsync(() => Electron.Keyboard.UpAsync("Shift"));
-        var rejectedMouseUp = RefusedAsync(() => Electron.Mouse.UpAsync());
+        var rejectedShiftUp = RefusedAsync(() => ElectronContext.Keyboard.UpAsync("Shift"));
+        var rejectedMouseUp = RefusedAsync(() => ElectronContext.Mouse.UpAsync());
         await Task.Delay(40);
         await closingForUp.CloseAsync();
         Assert.NotNull(await slowTypingForUp);
         Assert.NotNull(await rejectedShiftUp);
         Assert.NotNull(await rejectedMouseUp);
-        await Electron.Mouse.MoveAsync(450, 20);
-        Assert.Equal("[0,false]", Json(await first.EvaluateAsync(LastMove)));
+        await ElectronContext.Mouse.MoveAsync(450, 20);
+        Assert.Equal("[0,false]", Json(await first.Members<ElectronScreenMembers>().EvaluateAsync(LastMove)));
 
         // If the window that held input also closes before a pending release on another window rejects, nothing revives.
-        var holder = await Electron.WaitForWindowAsync(() => Screen.GetByRole("button", "Open settings").TapAsync());
+        var holder = await ScreenContext.WaitForScreenAsync(() =>
+            Screen.GetByRole("button", "Open settings").TapAsync()
+        );
         await first.ActivateAsync();
-        var releaser = await Electron.WaitForWindowAsync(() => Screen.GetByRole("button", "Open settings").TapAsync());
+        var releaser = await ScreenContext.WaitForScreenAsync(() =>
+            Screen.GetByRole("button", "Open settings").TapAsync()
+        );
         await holder.ActivateAsync();
-        await Electron.Keyboard.DownAsync("Shift");
-        await Electron.Mouse.DownAsync();
+        await ElectronContext.Keyboard.DownAsync("Shift");
+        await ElectronContext.Mouse.DownAsync();
         await releaser.ActivateAsync();
         var slowReleaser = RefusedAsync(() =>
-            Electron.Keyboard.TypeAsync("abcdefghij", TimeSpan.FromMilliseconds(120))
+            ElectronContext.Keyboard.TypeAsync("abcdefghij", TimeSpan.FromMilliseconds(120))
         );
-        var doomedShiftUp = RefusedAsync(() => Electron.Keyboard.UpAsync("Shift"));
-        var doomedMouseUp = RefusedAsync(() => Electron.Mouse.UpAsync());
+        var doomedShiftUp = RefusedAsync(() => ElectronContext.Keyboard.UpAsync("Shift"));
+        var doomedMouseUp = RefusedAsync(() => ElectronContext.Mouse.UpAsync());
         await Task.Delay(40);
         await holder.CloseAsync();
         await releaser.CloseAsync();
         await Task.WhenAll(slowReleaser, doomedShiftUp, doomedMouseUp);
         await first.ActivateAsync();
-        await Electron.Mouse.MoveAsync(460, 20);
-        Assert.Equal("[0,false]", Json(await first.EvaluateAsync(LastMove)));
+        await ElectronContext.Mouse.MoveAsync(460, 20);
+        Assert.Equal("[0,false]", Json(await first.Members<ElectronScreenMembers>().EvaluateAsync(LastMove)));
     }
 
     [Fact]
     public async Task Runs_code_in_the_active_windows_page_with_its_argument_and_its_own_error()
     {
-        var window = Electron.ActiveWindow();
-        Assert.True(window.IsActive);
-        Assert.Equal(Json("Sign In"), Json(await window.EvaluateAsync("() => document.title")));
+        var window = await ActiveScreenAsync();
+        Assert.True(await window.IsActiveAsync());
+        Assert.Equal(
+            Json("Sign In"),
+            Json(await window.Members<ElectronScreenMembers>().EvaluateAsync("() => document.title"))
+        );
         Assert.Equal(
             Json("password"),
-            Json(await window.EvaluateAsync("(name) => document.querySelector(`[name=${name}]`)?.type", "password"))
+            Json(
+                await window
+                    .Members<ElectronScreenMembers>()
+                    .EvaluateAsync("(name) => document.querySelector(`[name=${name}]`)?.type", "password")
+            )
         );
         Assert.Equal(
             """{"nested":[1,2]}""",
-            Json(await window.EvaluateAsync("async () => await Promise.resolve({ nested: [1, 2] })"))
+            Json(
+                await window
+                    .Members<ElectronScreenMembers>()
+                    .EvaluateAsync("async () => await Promise.resolve({ nested: [1, 2] })")
+            )
         );
-        var thrown = await RefusedAsync(() => window.EvaluateAsync("() => { throw new Error('from the page'); }"));
+        var thrown = await RefusedAsync(() =>
+            window.Members<ElectronScreenMembers>().EvaluateAsync("() => { throw new Error('from the page'); }")
+        );
         Assert.Equal("EVALUATE_FAILED", thrown.Code);
         Assert.Contains("from the page", thrown.Message, StringComparison.Ordinal);
         Assert.Equal(
             "POLICY_DENIED",
             (
                 await RefusedAsync(() =>
-                    window.EvaluateAsync(
-                        "(held) => held",
-                        new Dictionary<string, object?>
-                        {
-                            ["nested"] = new object[] { Credentials.User("ada").Password },
-                        }
-                    )
+                    window
+                        .Members<ElectronScreenMembers>()
+                        .EvaluateAsync(
+                            "(held) => held",
+                            new Dictionary<string, object?>
+                            {
+                                ["nested"] = new object[] { Credentials.User("ada").Password },
+                            }
+                        )
                 )
             ).Code
         );
@@ -198,23 +231,35 @@ public sealed class ElectronKeyboardAndAWindowsPageTests : TestbedTest
             "INVALID_ARGUMENT",
             (
                 await RefusedAsync(() =>
-                    window.EvaluateAsync(
-                        "(held) => held",
-                        new Dictionary<string, object?> { ["v"] = double.PositiveInfinity }
-                    )
+                    window
+                        .Members<ElectronScreenMembers>()
+                        .EvaluateAsync(
+                            "(held) => held",
+                            new Dictionary<string, object?> { ["v"] = double.PositiveInfinity }
+                        )
                 )
             ).Code
         );
         // What comes back is plain data, as from the main process: a bigint as its digits, a function left out.
         Assert.Equal(
             """{"big":"10","kept":"yes"}""",
-            Json(await window.EvaluateAsync("() => ({ big: 10n, run: () => 1, kept: 'yes' })"))
+            Json(
+                await window
+                    .Members<ElectronScreenMembers>()
+                    .EvaluateAsync("() => ({ big: 10n, run: () => 1, kept: 'yes' })")
+            )
         );
         // The new document is there when reload() resolves: what the old one held is gone, with no wait.
-        await window.EvaluateAsync("() => { globalThis.marked = true; }");
-        await window.ReloadAsync();
-        Assert.Equal("null", Json(await window.EvaluateAsync("() => globalThis.marked ?? null")));
-        Assert.Equal(Json("complete"), Json(await window.EvaluateAsync("() => document.readyState")));
+        await window.Members<ElectronScreenMembers>().EvaluateAsync("() => { globalThis.marked = true; }");
+        await window.Members<ElectronScreenMembers>().ReloadAsync();
+        Assert.Equal(
+            "null",
+            Json(await window.Members<ElectronScreenMembers>().EvaluateAsync("() => globalThis.marked ?? null"))
+        );
+        Assert.Equal(
+            Json("complete"),
+            Json(await window.Members<ElectronScreenMembers>().EvaluateAsync("() => document.readyState"))
+        );
     }
 
     [Fact]
@@ -222,22 +267,32 @@ public sealed class ElectronKeyboardAndAWindowsPageTests : TestbedTest
     {
         var box = await Screen.GetByRole("button", "Add one").BoundingBoxAsync()
             ?? throw new InvalidOperationException("the button has no box");
-        await Electron.Mouse.MoveAsync(box.X + (box.Width / 2), box.Y + (box.Height / 2));
-        await Electron.Mouse.DownAsync();
-        await Electron.Mouse.UpAsync();
+        await ElectronContext.Mouse.MoveAsync(box.X + (box.Width / 2), box.Y + (box.Height / 2));
+        await ElectronContext.Mouse.DownAsync();
+        await ElectronContext.Mouse.UpAsync();
         await Expect.That(Screen.GetByTestId("count")).ToHaveTextAsync("1");
         // A right press is no click.
-        await Electron.Mouse.DownAsync(MouseButton.Right);
-        await Electron.Mouse.UpAsync(MouseButton.Right);
+        await ElectronContext.Mouse.DownAsync(MouseButton.Right);
+        await ElectronContext.Mouse.UpAsync(MouseButton.Right);
         await Expect.That(Screen.GetByTestId("count")).ToHaveTextAsync("1");
         async Task<double> Scrolled() =>
             System.Text.Json.JsonSerializer.Deserialize<double>(
-                Json(await Electron.ActiveWindow().EvaluateAsync("() => globalThis.scrollY"))
+                Json(
+                    await (await ActiveScreenAsync())
+                        .Members<ElectronScreenMembers>()
+                        .EvaluateAsync("() => globalThis.scrollY")
+                )
             );
         var before = await Scrolled();
-        await Electron.Mouse.WheelAsync(0, 200);
+        await ElectronContext.Mouse.WheelAsync(0, 200);
         await Expect.Poll(Scrolled).ToSatisfyAsync(scrollY => scrollY > before, "greater than " + before);
-        Assert.Equal("INVALID_ARGUMENT", (await RefusedAsync(() => Electron.Mouse.MoveAsync(double.NaN, 0))).Code);
-        Assert.Equal("INVALID_ARGUMENT", (await RefusedAsync(() => Electron.Mouse.DownAsync((MouseButton)99))).Code);
+        Assert.Equal(
+            "INVALID_ARGUMENT",
+            (await RefusedAsync(() => ElectronContext.Mouse.MoveAsync(double.NaN, 0))).Code
+        );
+        Assert.Equal(
+            "INVALID_ARGUMENT",
+            (await RefusedAsync(() => ElectronContext.Mouse.DownAsync((MouseButton)99))).Code
+        );
     }
 }

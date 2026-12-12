@@ -24,13 +24,13 @@ public sealed class PageRouteTests : PlaywrightTest
 {
     private static string EmptyPage => $"{PREFIX}/empty.html";
 
-    private Task<string> TextContentAsync() => Browser.EvaluateAsync<string>("document.body.textContent")!;
+    private Task<string> TextContentAsync() => WebContext.EvaluateAsync<string>("document.body.textContent")!;
 
     [Test]
     public async Task Should_intercept_smoke()
     {
         var intercepted = false;
-        await Browser.RouteAsync("**/empty.html", async route =>
+        await WebContext.RouteAsync("**/empty.html", async route =>
         {
             Assert.That(route.Request.Url, Does.Contain("empty.html"));
             Assert.That(route.Request.Headers["user-agent"], Is.Not.Empty);
@@ -39,7 +39,10 @@ public sealed class PageRouteTests : PlaywrightTest
             await route.ContinueAsync();
             intercepted = true;
         });
-        var response = await AllAsync(Browser.WaitForResponseAsync("**/empty.html"), Browser.GotoAsync(EmptyPage));
+        var response = await AllAsync(
+            WebContext.WaitForResponseAsync("**/empty.html"),
+            WebContext.GotoAsync(EmptyPage)
+        );
         Assert.That(response.Status, Is.EqualTo(200));
         Assert.That(intercepted, Is.True);
     }
@@ -48,46 +51,46 @@ public sealed class PageRouteTests : PlaywrightTest
     public async Task Should_unroute()
     {
         var intercepted = new List<int>();
-        await Browser.RouteAsync("**/*", async route =>
+        await WebContext.RouteAsync("**/*", async route =>
         {
             intercepted.Add(1);
             await route.FallbackAsync();
         });
-        await Browser.RouteAsync("**/empty.html", async route =>
+        await WebContext.RouteAsync("**/empty.html", async route =>
         {
             intercepted.Add(2);
             await route.FallbackAsync();
         });
-        await Browser.RouteAsync("**/empty.html", async route =>
+        await WebContext.RouteAsync("**/empty.html", async route =>
         {
             intercepted.Add(3);
             await route.FallbackAsync();
         });
-        await Browser.RouteAsync(new Regex("empty.html"), async route =>
+        await WebContext.RouteAsync(new Regex("empty.html"), async route =>
         {
             intercepted.Add(4);
             await route.FallbackAsync();
         });
-        await Browser.GotoAsync(EmptyPage);
+        await WebContext.GotoAsync(EmptyPage);
         Assert.That(intercepted, Is.EqualTo(new[] { 4, 3, 2, 1 }));
 
         intercepted.Clear();
-        await Browser.UnrouteAsync(new Regex("empty.html"));
-        await Browser.GotoAsync(EmptyPage);
+        await WebContext.UnrouteAsync(new Regex("empty.html"));
+        await WebContext.GotoAsync(EmptyPage);
         Assert.That(intercepted, Is.EqualTo(new[] { 3, 2, 1 }));
 
         intercepted.Clear();
-        await Browser.UnrouteAsync("**/empty.html");
-        await Browser.GotoAsync(EmptyPage);
+        await WebContext.UnrouteAsync("**/empty.html");
+        await WebContext.GotoAsync(EmptyPage);
         Assert.That(intercepted, Is.EqualTo(new[] { 1 }));
     }
 
     [Test]
     public async Task Should_work_when_POST_is_redirected_with_302()
     {
-        await Browser.GotoAsync(EmptyPage);
-        await Browser.RouteAsync("**/*", route => route.ContinueAsync());
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync(EmptyPage);
+        await WebContext.RouteAsync("**/*", route => route.ContinueAsync());
+        await WebContext.GotoAsync(
             Content(
                 """
                 <form action='/redirect?to=/empty.html' method='post'>
@@ -96,27 +99,27 @@ public sealed class PageRouteTests : PlaywrightTest
                 """
             )
         );
-        var navigation = Browser.WaitForURLAsync("/empty.html");
-        await Browser.EvaluateAsync<object>("() => { document.querySelector('form').submit(); }");
+        var navigation = WebContext.WaitForURLAsync("/empty.html");
+        await WebContext.EvaluateAsync<object>("() => { document.querySelector('form').submit(); }");
         await navigation;
     }
 
     [Test]
     public async Task Should_work_when_header_manipulation_headers_with_redirect()
     {
-        await Browser.RouteAsync("**/*", route =>
+        await WebContext.RouteAsync("**/*", route =>
             route.ContinueAsync(
                 new RouteContinueOverrides { Headers = WithHeaders(route.Request.Headers, ("foo", "bar")) }
             )
         );
-        await Browser.GotoAsync("/redirect?to=/empty.html");
+        await WebContext.GotoAsync("/redirect?to=/empty.html");
     }
 
     [Test]
     public async Task Should_be_able_to_remove_headers()
     {
-        await Browser.GotoAsync(EmptyPage);
-        await Browser.RouteAsync("**/*", async route =>
+        await WebContext.GotoAsync(EmptyPage);
+        await WebContext.RouteAsync("**/*", async route =>
         {
             var headers = WithHeaders(route.Request.Headers);
             headers.Remove("foo");
@@ -124,7 +127,7 @@ public sealed class PageRouteTests : PlaywrightTest
         });
         var served = Served.Parse(
             (
-                await Browser.EvaluateAsync<string>(
+                await WebContext.EvaluateAsync<string>(
                     "(url) => fetch(url, { headers: { foo: 'bar' } }).then((response) => response.text())",
                     $"{PREFIX}/cors-echo"
                 )
@@ -137,12 +140,12 @@ public sealed class PageRouteTests : PlaywrightTest
     public async Task Should_contain_referer_header()
     {
         var requests = new ConcurrentQueue<WebRequest>();
-        await Browser.RouteAsync("**/*", async route =>
+        await WebContext.RouteAsync("**/*", async route =>
         {
             requests.Enqueue(route.Request);
             await route.ContinueAsync();
         });
-        await Browser.GotoAsync("/one-style.html");
+        await WebContext.GotoAsync("/one-style.html");
         var seen = requests.ToArray();
         Assert.That(seen[1].Url, Does.Contain("/one-style.css"));
         Assert.That(seen[1].Headers["referer"], Does.Contain("/one-style.html"));
@@ -151,8 +154,8 @@ public sealed class PageRouteTests : PlaywrightTest
     [Test]
     public async Task Should_properly_return_navigation_response_when_URL_has_cookies()
     {
-        await Browser.GotoAsync(EmptyPage);
-        await Browser.SetCookiesAsync([
+        await WebContext.GotoAsync(EmptyPage);
+        await WebContext.SetCookiesAsync([
             new BrowserCookie
             {
                 Url = EmptyPage,
@@ -160,18 +163,18 @@ public sealed class PageRouteTests : PlaywrightTest
                 Value = "bar",
             },
         ]);
-        await Browser.RouteAsync("**/*", route => route.ContinueAsync());
-        var response = await AllAsync(Browser.WaitForResponseAsync("**/empty.html"), Browser.ReloadAsync());
+        await WebContext.RouteAsync("**/*", route => route.ContinueAsync());
+        var response = await AllAsync(WebContext.WaitForResponseAsync("**/empty.html"), WebContext.ReloadAsync());
         Assert.That(response.Status, Is.EqualTo(200));
     }
 
     [Test]
     public async Task Should_not_override_cookie_header()
     {
-        await Browser.GotoAsync(EmptyPage);
-        await Browser.EvaluateAsync<object>("() => { document.cookie = 'original=value'; }");
+        await WebContext.GotoAsync(EmptyPage);
+        await WebContext.EvaluateAsync<object>("() => { document.cookie = 'original=value'; }");
         string? cookieValueInRoute = null;
-        await Browser.RouteAsync("**", async route =>
+        await WebContext.RouteAsync("**", async route =>
         {
             cookieValueInRoute = route.Request.Headers.GetValueOrDefault("cookie");
             await route.ContinueAsync(
@@ -181,7 +184,7 @@ public sealed class PageRouteTests : PlaywrightTest
                 }
             );
         });
-        await Browser.GotoAsync("/cors-echo");
+        await WebContext.GotoAsync("/cors-echo");
         var served = Served.Parse((await TextContentAsync())!);
         Assert.That(cookieValueInRoute, Is.EqualTo("original=value"));
         Assert.That(served.Header("cookie"), Is.EqualTo("original=value"));
@@ -190,14 +193,14 @@ public sealed class PageRouteTests : PlaywrightTest
     [Test]
     public async Task Should_work_with_redirect_inside_sync_XHR()
     {
-        await Browser.GotoAsync(EmptyPage);
+        await WebContext.GotoAsync(EmptyPage);
         var continued = false;
-        await Browser.RouteAsync("**/*", async route =>
+        await WebContext.RouteAsync("**/*", async route =>
         {
             await route.ContinueAsync();
             continued = true;
         });
-        var status = await Browser.EvaluateAsync<int>(
+        var status = await WebContext.EvaluateAsync<int>(
             """
             () => {
               const request = new XMLHttpRequest();
@@ -214,10 +217,10 @@ public sealed class PageRouteTests : PlaywrightTest
     [Test]
     public async Task Should_pause_intercepted_XHR_until_continue()
     {
-        await Browser.GotoAsync(EmptyPage);
+        await WebContext.GotoAsync(EmptyPage);
         var routed = Deferred();
         var release = Deferred();
-        await Browser.RouteAsync("**/global-var.html", async route =>
+        await WebContext.RouteAsync("**/global-var.html", async route =>
         {
             routed.TrySetResult();
             await release.Task;
@@ -226,7 +229,7 @@ public sealed class PageRouteTests : PlaywrightTest
         var xhrFinished = false;
         var statusPromise = Task.Run(async () =>
         {
-            var status = await Browser.EvaluateAsync<int>(
+            var status = await WebContext.EvaluateAsync<int>(
                 """
                 () => {
                   const request = new XMLHttpRequest();
@@ -249,10 +252,10 @@ public sealed class PageRouteTests : PlaywrightTest
     [Test]
     public async Task Should_pause_intercepted_fetch_request_until_continue()
     {
-        await Browser.GotoAsync(EmptyPage);
+        await WebContext.GotoAsync(EmptyPage);
         var routed = Deferred();
         var release = Deferred();
-        await Browser.RouteAsync("**/global-var.html", async route =>
+        await WebContext.RouteAsync("**/global-var.html", async route =>
         {
             routed.TrySetResult();
             await release.Task;
@@ -261,7 +264,7 @@ public sealed class PageRouteTests : PlaywrightTest
         var fetchFinished = false;
         var statusPromise = Task.Run(async () =>
         {
-            var status = await Browser.EvaluateAsync<int>("async () => (await fetch('/global-var.html')).status");
+            var status = await WebContext.EvaluateAsync<int>("async () => (await fetch('/global-var.html')).status");
             fetchFinished = true;
             return status;
         });
@@ -275,14 +278,14 @@ public sealed class PageRouteTests : PlaywrightTest
     [Test]
     public async Task Should_be_abortable()
     {
-        await Browser.RouteAsync(new Regex(@"\.css$"), route => route.AbortAsync());
+        await WebContext.RouteAsync(new Regex(@"\.css$"), route => route.AbortAsync());
         var response = await AllAsync(
-            Browser.WaitForResponseAsync("**/one-style.html"),
-            Browser.GotoAsync("/one-style.html")
+            WebContext.WaitForResponseAsync("**/one-style.html"),
+            WebContext.GotoAsync("/one-style.html")
         );
         Assert.That(response.Status, Is.EqualTo(200));
         Assert.That(
-            await Browser.EvaluateAsync<string>("getComputedStyle(document.body).backgroundColor"),
+            await WebContext.EvaluateAsync<string>("getComputedStyle(document.body).backgroundColor"),
             Is.Not.EqualTo("rgb(255, 192, 203)")
         );
     }
@@ -292,14 +295,14 @@ public sealed class PageRouteTests : PlaywrightTest
     {
         var routed = Deferred();
         var release = Deferred();
-        await Browser.RouteAsync("**/data.json", async route =>
+        await WebContext.RouteAsync("**/data.json", async route =>
         {
             routed.TrySetResult();
             await release.Task;
             await route.AbortAsync();
         });
-        await Browser.GotoAsync(EmptyPage);
-        await Browser.EvaluateAsync<object>(
+        await WebContext.GotoAsync(EmptyPage);
+        await WebContext.EvaluateAsync<object>(
             """
             (url) => {
               globalThis.controller = new AbortController();
@@ -310,18 +313,20 @@ public sealed class PageRouteTests : PlaywrightTest
         );
         await routed.Task;
         Assert.That(
-            await Browser.EvaluateAsync<string>("() => { globalThis.controller.abort(); return globalThis.failure; }"),
+            await WebContext.EvaluateAsync<string>(
+                "() => { globalThis.controller.abort(); return globalThis.failure; }"
+            ),
             Is.EqualTo("AbortError")
         );
         release.TrySetResult();
-        await Browser.EvaluateAsync<object>("() => new Promise((resolve) => setTimeout(resolve, 100))");
+        await WebContext.EvaluateAsync<object>("() => new Promise((resolve) => setTimeout(resolve, 100))");
     }
 
     [Test]
     public async Task Should_fail_navigation_when_aborting_main_resource()
     {
-        await Browser.RouteAsync("**/*", route => route.AbortAsync());
-        var error = await Assert.CatchAsync(() => Browser.GotoAsync(EmptyPage));
+        await WebContext.RouteAsync("**/*", route => route.AbortAsync());
+        var error = await Assert.CatchAsync(() => WebContext.GotoAsync(EmptyPage));
         Assert.That(error!.Message, Does.Contain("net::ERR_FAILED"));
     }
 
@@ -329,7 +334,7 @@ public sealed class PageRouteTests : PlaywrightTest
     public async Task Should_not_work_with_redirects()
     {
         var intercepted = new ConcurrentQueue<WebRequest>();
-        await Browser.RouteAsync("**/*", async route =>
+        await WebContext.RouteAsync("**/*", async route =>
         {
             await route.ContinueAsync();
             intercepted.Enqueue(route.Request);
@@ -347,7 +352,7 @@ public sealed class PageRouteTests : PlaywrightTest
             start = $"/redirect?from={from}&to={Uri.EscapeDataString(start)}";
         }
 
-        var response = await AllAsync(Browser.WaitForResponseAsync("**/empty.html"), Browser.GotoAsync(start));
+        var response = await AllAsync(WebContext.WaitForResponseAsync("**/empty.html"), WebContext.GotoAsync(start));
         Assert.That(response.Status, Is.EqualTo(200));
         Assert.That(response.Url, Does.Contain("empty.html"));
 
@@ -360,7 +365,7 @@ public sealed class PageRouteTests : PlaywrightTest
     public async Task Should_work_with_redirects_for_subresources()
     {
         var intercepted = new ConcurrentQueue<WebRequest>();
-        await Browser.RouteAsync("**/*", async route =>
+        await WebContext.RouteAsync("**/*", async route =>
         {
             await route.ContinueAsync();
             intercepted.Enqueue(route.Request);
@@ -373,7 +378,7 @@ public sealed class PageRouteTests : PlaywrightTest
         }
 
         var page = Content($"""<link rel="stylesheet" href="{stylesheet}"><div>hello, world!</div>""");
-        var response = await AllAsync(Browser.WaitForResponseAsync("**/content?**"), Browser.GotoAsync(page));
+        var response = await AllAsync(WebContext.WaitForResponseAsync("**/content?**"), WebContext.GotoAsync(page));
         Assert.That(response.Status, Is.EqualTo(200));
         Assert.That(response.Url, Does.Contain("/content?"));
 
@@ -386,10 +391,10 @@ public sealed class PageRouteTests : PlaywrightTest
     [Test]
     public async Task Should_work_with_equal_requests()
     {
-        await Browser.GotoAsync(EmptyPage);
+        await WebContext.GotoAsync(EmptyPage);
         var key = $"equal-{DateTime.UtcNow.Ticks}-{Random.Shared.NextDouble()}";
         var spinner = false;
-        await Browser.RouteAsync("**/*", async route =>
+        await WebContext.RouteAsync("**/*", async route =>
         {
             await (spinner ? route.AbortAsync() : route.ContinueAsync());
             spinner = !spinner;
@@ -398,7 +403,7 @@ public sealed class PageRouteTests : PlaywrightTest
         for (var i = 0; i < 3; i++)
         {
             results.Add(
-                await Browser.EvaluateAsync<string>(
+                await WebContext.EvaluateAsync<string>(
                     "(key) => fetch('/count?key=' + key).then((response) => response.text()).catch(() => 'FAILED')",
                     key
                 )
@@ -411,14 +416,14 @@ public sealed class PageRouteTests : PlaywrightTest
     [Test]
     public async Task Should_be_able_to_fetch_dataURL_and_not_fire_dataURL_requests()
     {
-        await Browser.GotoAsync(EmptyPage);
+        await WebContext.GotoAsync(EmptyPage);
         var requests = new ConcurrentQueue<WebRequest>();
-        await Browser.RouteAsync("**/*", async route =>
+        await WebContext.RouteAsync("**/*", async route =>
         {
             requests.Enqueue(route.Request);
             await route.ContinueAsync();
         });
-        var text = await Browser.EvaluateAsync<string>(
+        var text = await WebContext.EvaluateAsync<string>(
             "(url) => fetch(url).then((response) => response.text())",
             "data:text/html,<div>yo</div>"
         );
@@ -430,14 +435,14 @@ public sealed class PageRouteTests : PlaywrightTest
     public async Task Should_navigate_to_URL_with_hash_and_and_fire_requests_without_hash()
     {
         var requests = new ConcurrentQueue<WebRequest>();
-        await Browser.RouteAsync("**/*", async route =>
+        await WebContext.RouteAsync("**/*", async route =>
         {
             requests.Enqueue(route.Request);
             await route.ContinueAsync();
         });
         var response = await AllAsync(
-            Browser.WaitForResponseAsync("**/empty.html"),
-            Browser.GotoAsync($"{EmptyPage}#hash")
+            WebContext.WaitForResponseAsync("**/empty.html"),
+            WebContext.GotoAsync($"{EmptyPage}#hash")
         );
         Assert.That(response.Status, Is.EqualTo(200));
         Assert.That(response.Url, Is.EqualTo(EmptyPage));
@@ -449,10 +454,10 @@ public sealed class PageRouteTests : PlaywrightTest
     [Test]
     public async Task Should_work_with_encoded_server()
     {
-        await Browser.RouteAsync("**/*", route => route.ContinueAsync());
+        await WebContext.RouteAsync("**/*", route => route.ContinueAsync());
         var response = await AllAsync(
-            Browser.WaitForResponseAsync(new Regex("nonexisting")),
-            Browser.GotoAsync($"{PREFIX}/some nonexisting page")
+            WebContext.WaitForResponseAsync(new Regex("nonexisting")),
+            WebContext.GotoAsync($"{PREFIX}/some nonexisting page")
         );
         Assert.That(response.Status, Is.EqualTo(404));
     }
@@ -460,10 +465,10 @@ public sealed class PageRouteTests : PlaywrightTest
     [Test]
     public async Task Should_work_with_badly_encoded_server()
     {
-        await Browser.RouteAsync("**/*", route => route.ContinueAsync());
+        await WebContext.RouteAsync("**/*", route => route.ContinueAsync());
         var response = await AllAsync(
-            Browser.WaitForResponseAsync(new Regex("rnd=")),
-            Browser.GotoAsync($"{PREFIX}/status?rnd=%911")
+            WebContext.WaitForResponseAsync(new Regex("rnd=")),
+            WebContext.GotoAsync($"{PREFIX}/status?rnd=%911")
         );
         Assert.That(response.Status, Is.EqualTo(200));
     }
@@ -471,9 +476,9 @@ public sealed class PageRouteTests : PlaywrightTest
     [Test]
     public async Task Should_work_with_encoded_server_2()
     {
-        await Browser.GotoAsync(EmptyPage);
+        await WebContext.GotoAsync(EmptyPage);
         var requests = new ConcurrentQueue<WebRequest>();
-        await Browser.RouteAsync("**/*", async route =>
+        await WebContext.RouteAsync("**/*", async route =>
         {
             await route.ContinueAsync();
             if (!route.Request.Url.Contains("/content?", StringComparison.Ordinal))
@@ -482,8 +487,8 @@ public sealed class PageRouteTests : PlaywrightTest
             }
         });
         var response = await AllAsync(
-            Browser.WaitForResponseAsync(new Regex(@"/fonts\?")),
-            Browser.GotoAsync(Content($"""<link rel="stylesheet" href="{PREFIX}/fonts?helvetica|arial"/>"""))
+            WebContext.WaitForResponseAsync(new Regex(@"/fonts\?")),
+            WebContext.GotoAsync(Content($"""<link rel="stylesheet" href="{PREFIX}/fonts?helvetica|arial"/>"""))
         );
         Assert.That(requests, Has.Count.EqualTo(1));
         Assert.That(response.Status, Is.EqualTo(404));
@@ -492,35 +497,35 @@ public sealed class PageRouteTests : PlaywrightTest
     [Test]
     public async Task Should_not_throw_Invalid_Interception_Id_if_the_request_was_cancelled()
     {
-        await Browser.GotoAsync(Content("<iframe></iframe>"));
+        await WebContext.GotoAsync(Content("<iframe></iframe>"));
         var routed = Deferred();
         var release = Deferred();
-        await Browser.RouteAsync("**/*", async route =>
+        await WebContext.RouteAsync("**/*", async route =>
         {
             routed.TrySetResult();
             await release.Task;
             await route.ContinueAsync();
         });
-        await Browser.EvaluateAsync<object>("(url) => { document.querySelector('iframe').src = url; }", EmptyPage);
+        await WebContext.EvaluateAsync<object>("(url) => { document.querySelector('iframe').src = url; }", EmptyPage);
         await routed.Task;
-        await Browser.EvaluateAsync<object>("() => document.querySelector('iframe').remove()");
+        await WebContext.EvaluateAsync<object>("() => document.querySelector('iframe').remove()");
         release.TrySetResult();
-        await Browser.EvaluateAsync<object>("() => new Promise((resolve) => setTimeout(resolve, 100))");
+        await WebContext.EvaluateAsync<object>("() => new Promise((resolve) => setTimeout(resolve, 100))");
     }
 
     [Test]
     public async Task Should_intercept_main_resource_during_cross_process_navigation()
     {
-        await Browser.GotoAsync(EmptyPage);
+        await WebContext.GotoAsync(EmptyPage);
         var intercepted = false;
-        await Browser.RouteAsync($"{CROSS}/empty.html", async route =>
+        await WebContext.RouteAsync($"{CROSS}/empty.html", async route =>
         {
             intercepted = true;
             await route.ContinueAsync();
         });
         var response = await AllAsync(
-            Browser.WaitForResponseAsync($"{CROSS}/empty.html"),
-            Browser.GotoAsync($"{CROSS}/empty.html")
+            WebContext.WaitForResponseAsync($"{CROSS}/empty.html"),
+            WebContext.GotoAsync($"{CROSS}/empty.html")
         );
         Assert.That(response.Status, Is.EqualTo(200));
         Assert.That(intercepted, Is.True);
@@ -529,8 +534,8 @@ public sealed class PageRouteTests : PlaywrightTest
     [Test]
     public async Task Should_fulfill_with_redirect_status()
     {
-        await Browser.GotoAsync("/title.html");
-        await Browser.RouteAsync("**/*", async route =>
+        await WebContext.GotoAsync("/title.html");
+        await WebContext.RouteAsync("**/*", async route =>
         {
             if (route.Request.Url != $"{PREFIX}/redirect_this")
             {
@@ -546,7 +551,7 @@ public sealed class PageRouteTests : PlaywrightTest
                 }
             );
         });
-        var text = await Browser.EvaluateAsync<string>(
+        var text = await WebContext.EvaluateAsync<string>(
             "async (url) => (await fetch(url)).text()",
             $"{PREFIX}/redirect_this"
         );
@@ -556,8 +561,8 @@ public sealed class PageRouteTests : PlaywrightTest
     [Test]
     public async Task Should_support_cors_with_GET()
     {
-        await Browser.GotoAsync(EmptyPage);
-        await Browser.RouteAsync("**/cars*", async route =>
+        await WebContext.GotoAsync(EmptyPage);
+        await WebContext.RouteAsync("**/cars*", async route =>
         {
             var headers = new Dictionary<string, string>
             {
@@ -575,12 +580,12 @@ public sealed class PageRouteTests : PlaywrightTest
                 }
             );
         });
-        var resp = await Browser.EvaluateAsync<string[]>(
+        var resp = await WebContext.EvaluateAsync<string[]>(
             "async () => (await fetch('https://example.com/cars?allow', { mode: 'cors' })).json()"
         );
         Assert.That(resp, Is.EqualTo(new[] { "electric", "gas" }));
         var error = await Assert.CatchAsync(() =>
-            Browser.EvaluateAsync<string[]>(
+            WebContext.EvaluateAsync<string[]>(
                 "async () => (await fetch('https://example.com/cars?reject', { mode: 'cors' })).json()"
             )
         );
@@ -590,8 +595,8 @@ public sealed class PageRouteTests : PlaywrightTest
     [Test]
     public async Task Should_add_Access_Control_Allow_Origin_by_default_when_fulfill()
     {
-        await Browser.GotoAsync(EmptyPage);
-        await Browser.RouteAsync("**/cars", route => route.FulfillAsync(
+        await WebContext.GotoAsync(EmptyPage);
+        await WebContext.RouteAsync("**/cars", route => route.FulfillAsync(
                 new RouteFulfillResponse
                 {
                     ContentType = "application/json",
@@ -599,8 +604,8 @@ public sealed class PageRouteTests : PlaywrightTest
                     Body = """["electric","gas"]""",
                 }
             ));
-        var waiting = Browser.WaitForResponseAsync("https://example.com/cars");
-        var result = await Browser.EvaluateAsync<string[]>(
+        var waiting = WebContext.WaitForResponseAsync("https://example.com/cars");
+        var result = await WebContext.EvaluateAsync<string[]>(
             """
             async () => {
               const response = await fetch('https://example.com/cars', {
@@ -622,8 +627,8 @@ public sealed class PageRouteTests : PlaywrightTest
     public async Task Should_allow_null_origin_for_about_blank()
     {
         // e2e opens no page before the first goto, where Playwright starts on about:blank.
-        await Browser.GotoAsync("about:blank");
-        await Browser.RouteAsync("**/something", route => route.FulfillAsync(
+        await WebContext.GotoAsync("about:blank");
+        await WebContext.RouteAsync("**/something", route => route.FulfillAsync(
                 new RouteFulfillResponse
                 {
                     ContentType = "text/plain",
@@ -631,8 +636,8 @@ public sealed class PageRouteTests : PlaywrightTest
                     Body = "done",
                 }
             ));
-        var waiting = Browser.WaitForResponseAsync($"{CROSS}/something");
-        var text = await Browser.EvaluateAsync<string>(
+        var waiting = WebContext.WaitForResponseAsync($"{CROSS}/something");
+        var text = await WebContext.EvaluateAsync<string>(
             """
             async (url) => {
               const data = await fetch(url, { method: 'GET', headers: { 'X-PINGOTHER': 'pingpong' } });
@@ -649,8 +654,8 @@ public sealed class PageRouteTests : PlaywrightTest
     [Test]
     public async Task Should_respect_cors_overrides()
     {
-        await Browser.GotoAsync(EmptyPage);
-        await Browser.RouteAsync("**/something", route => route.FulfillAsync(
+        await WebContext.GotoAsync(EmptyPage);
+        await WebContext.RouteAsync("**/something", route => route.FulfillAsync(
                 new RouteFulfillResponse
                 {
                     ContentType = "text/plain",
@@ -663,7 +668,7 @@ public sealed class PageRouteTests : PlaywrightTest
                 }
             ));
         var error = await Assert.CatchAsync(() =>
-            Browser.EvaluateAsync<string>(
+            WebContext.EvaluateAsync<string>(
                 """
                 async (url) => {
                   const data = await fetch(url, { method: 'GET', headers: { 'X-PINGOTHER': 'pingpong' } });
@@ -679,13 +684,13 @@ public sealed class PageRouteTests : PlaywrightTest
     [Test]
     public async Task Should_not_auto_intercept_non_preflight_OPTIONS_without_network_interception()
     {
-        await Browser.GotoAsync(EmptyPage);
+        await WebContext.GotoAsync(EmptyPage);
         var key = $"options-{DateTime.UtcNow.Ticks}-{Random.Shared.NextDouble()}";
-        var texts = await Browser.EvaluateAsync<string[]>(OptionsRequests, $"{CROSS}/options?key={key}");
+        var texts = await WebContext.EvaluateAsync<string[]>(OptionsRequests, $"{CROSS}/options?key={key}");
         Assert.That(texts![0], Is.EqualTo("Hello"));
         Assert.That(texts[1], Is.EqualTo("World"));
         Assert.That(
-            await Browser.EvaluateAsync<string[]>(
+            await WebContext.EvaluateAsync<string[]>(
                 "(key) => fetch(`/options-log?key=${key}`).then((response) => response.json())",
                 key
             ),
@@ -696,13 +701,13 @@ public sealed class PageRouteTests : PlaywrightTest
     [Test]
     public async Task Should_not_auto_intercept_non_preflight_OPTIONS_with_network_interception()
     {
-        await Browser.GotoAsync(EmptyPage);
+        await WebContext.GotoAsync(EmptyPage);
         var key = $"options-{DateTime.UtcNow.Ticks}-{Random.Shared.NextDouble()}";
-        await Browser.RouteAsync("**/options?*", route => route.ContinueAsync());
-        var texts = await Browser.EvaluateAsync<string[]>(OptionsRequests, $"{CROSS}/options?key={key}");
+        await WebContext.RouteAsync("**/options?*", route => route.ContinueAsync());
+        var texts = await WebContext.EvaluateAsync<string[]>(OptionsRequests, $"{CROSS}/options?key={key}");
         Assert.That(texts![0], Is.EqualTo("Hello"));
         Assert.That(texts[1], Is.EqualTo("World"));
-        var requests = await Browser.EvaluateAsync<string[]>(
+        var requests = await WebContext.EvaluateAsync<string[]>(
             "(key) => fetch(`/options-log?key=${key}`).then((response) => response.json())",
             key
         );
@@ -734,8 +739,8 @@ public sealed class PageRouteTests : PlaywrightTest
     [Test]
     public async Task Should_support_cors_with_POST()
     {
-        await Browser.GotoAsync(EmptyPage);
-        await Browser.RouteAsync("**/cars", route => route.FulfillAsync(
+        await WebContext.GotoAsync(EmptyPage);
+        await WebContext.RouteAsync("**/cars", route => route.FulfillAsync(
                 new RouteFulfillResponse
                 {
                     ContentType = "application/json",
@@ -744,15 +749,15 @@ public sealed class PageRouteTests : PlaywrightTest
                     Body = """["electric","gas"]""",
                 }
             ));
-        var resp = await Browser.EvaluateAsync<string[]>(PostCars);
+        var resp = await WebContext.EvaluateAsync<string[]>(PostCars);
         Assert.That(resp, Is.EqualTo(new[] { "electric", "gas" }));
     }
 
     [Test]
     public async Task Should_support_cors_with_credentials()
     {
-        await Browser.GotoAsync(EmptyPage);
-        await Browser.RouteAsync("**/cars", route => route.FulfillAsync(
+        await WebContext.GotoAsync(EmptyPage);
+        await WebContext.RouteAsync("**/cars", route => route.FulfillAsync(
                 new RouteFulfillResponse
                 {
                     ContentType = "application/json",
@@ -765,7 +770,7 @@ public sealed class PageRouteTests : PlaywrightTest
                     Body = """["electric","gas"]""",
                 }
             ));
-        var resp = await Browser.EvaluateAsync<string[]>(
+        var resp = await WebContext.EvaluateAsync<string[]>(
             """
             async () => {
               const response = await fetch('https://example.com/cars', {
@@ -785,9 +790,9 @@ public sealed class PageRouteTests : PlaywrightTest
     [Test]
     public async Task Should_not_abort_preflighted_cross_origin_redirect_when_a_route_is_registered()
     {
-        await Browser.GotoAsync(EmptyPage);
-        await Browser.RouteAsync("**/never-matches", route => route.ContinueAsync());
-        var result = await Browser.EvaluateAsync<string>(
+        await WebContext.GotoAsync(EmptyPage);
+        await WebContext.RouteAsync("**/never-matches", route => route.ContinueAsync());
+        var result = await WebContext.EvaluateAsync<string>(
             """
             async (url) => {
               const response = await fetch(url, { credentials: 'include', headers: { 'X-App-Version': '1.2.3' } });
@@ -803,8 +808,8 @@ public sealed class PageRouteTests : PlaywrightTest
     [Test]
     public async Task Should_reject_cors_with_disallowed_credentials()
     {
-        await Browser.GotoAsync(EmptyPage);
-        await Browser.RouteAsync("**/cars", route => route.FulfillAsync(
+        await WebContext.GotoAsync(EmptyPage);
+        await WebContext.RouteAsync("**/cars", route => route.FulfillAsync(
                 new RouteFulfillResponse
                 {
                     ContentType = "application/json",
@@ -814,7 +819,7 @@ public sealed class PageRouteTests : PlaywrightTest
                 }
             ));
         var error = await Assert.CatchAsync(() =>
-            Browser.EvaluateAsync<string[]>(
+            WebContext.EvaluateAsync<string[]>(
                 """
                 async () => {
                   const response = await fetch('https://example.com/cars', {
@@ -835,8 +840,8 @@ public sealed class PageRouteTests : PlaywrightTest
     [Test]
     public async Task Should_support_cors_for_different_methods()
     {
-        await Browser.GotoAsync(EmptyPage);
-        await Browser.RouteAsync("**/cars", route => route.FulfillAsync(
+        await WebContext.GotoAsync(EmptyPage);
+        await WebContext.RouteAsync("**/cars", route => route.FulfillAsync(
                 new RouteFulfillResponse
                 {
                     ContentType = "application/json",
@@ -845,9 +850,9 @@ public sealed class PageRouteTests : PlaywrightTest
                     Json = new[] { route.Request.Method, "electric", "gas" },
                 }
             ));
-        var post = await Browser.EvaluateAsync<string[]>(PostCars);
+        var post = await WebContext.EvaluateAsync<string[]>(PostCars);
         Assert.That(post, Is.EqualTo(new[] { "POST", "electric", "gas" }));
-        var remove = await Browser.EvaluateAsync<string[]>(
+        var remove = await WebContext.EvaluateAsync<string[]>(
             """
             async () => {
               const response = await fetch('https://example.com/cars', { method: 'DELETE', headers: {}, mode: 'cors', body: '' });
@@ -862,12 +867,12 @@ public sealed class PageRouteTests : PlaywrightTest
     public async Task Should_contain_raw_request_header()
     {
         IReadOnlyDictionary<string, string>? headers = null;
-        await Browser.RouteAsync("**/*", async route =>
+        await WebContext.RouteAsync("**/*", async route =>
         {
             headers = route.Request.Headers;
             await route.ContinueAsync();
         });
-        await Browser.GotoAsync("/empty.html");
+        await WebContext.GotoAsync("/empty.html");
         Assert.That(headers!["accept"], Is.Not.Empty);
     }
 
@@ -878,7 +883,7 @@ public sealed class PageRouteTests : PlaywrightTest
     public async Task Route_method_should_throw_if_called_twice(string method)
     {
         var handled = Deferred<Exception>();
-        await Browser.RouteAsync("**/*", async route =>
+        await WebContext.RouteAsync("**/*", async route =>
         {
             Task Decide() =>
                 method switch
@@ -900,7 +905,7 @@ public sealed class PageRouteTests : PlaywrightTest
                 handled.TrySetResult(caught);
             }
         });
-        var navigation = Browser.GotoAsync("/empty.html").ContinueWith(_ => { }, TaskScheduler.Default);
+        var navigation = WebContext.GotoAsync("/empty.html").ContinueWith(_ => { }, TaskScheduler.Default);
         var e = await handled.Task;
         Assert.That(e.Message, Does.Contain("called twice"));
         await navigation;
@@ -909,15 +914,15 @@ public sealed class PageRouteTests : PlaywrightTest
     [Test]
     public async Task Should_intercept_when_postData_is_more_than_1MB()
     {
-        await Browser.GotoAsync(EmptyPage);
+        await WebContext.GotoAsync(EmptyPage);
         var intercepted = Deferred<string?>();
         var postBody = new string('0', 2 * 1024 * 1024);
-        await Browser.RouteAsync("**/404.html", async route =>
+        await WebContext.RouteAsync("**/404.html", async route =>
         {
             await route.AbortAsync();
             intercepted.TrySetResult(route.Request.PostData);
         });
-        await Browser.EvaluateAsync<object>(
+        await WebContext.EvaluateAsync<object>(
             "(body) => fetch('/404.html', { method: 'POST', body }).then(() => null, () => null)",
             postBody
         );

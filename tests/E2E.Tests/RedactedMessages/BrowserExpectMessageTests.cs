@@ -19,7 +19,7 @@ public sealed class BrowserExpectMessageTests
         RedactionSite.Know(session);
 
         var failure = await Assert.ThrowsAsync<TestException>(() =>
-            Expect.That(session.Browser).ToHaveTitleAsync("something else", TimeSpan.FromMilliseconds(300))
+            Expect.That(session.Web()).ToHaveTitleAsync("something else", TimeSpan.FromMilliseconds(300))
         );
 
         Assert.Contains("<secret:token>", failure.Message, StringComparison.Ordinal);
@@ -35,7 +35,7 @@ public sealed class BrowserExpectMessageTests
         RedactionSite.Know(session);
 
         var failure = await Assert.ThrowsAsync<TestException>(() =>
-            Expect.That(session.Browser).ToHaveURLAsync("/other", timeout: TimeSpan.FromMilliseconds(300))
+            Expect.That(session.Web()).ToHaveURLAsync("/other", timeout: TimeSpan.FromMilliseconds(300))
         );
 
         Assert.Contains("<secret:token>", failure.Message, StringComparison.Ordinal);

@@ -639,7 +639,7 @@ public sealed class ControlsTests
             }
         );
         await session.App.OpenAsync("/controls");
-        await test(session.Screen, session.Browser);
+        await test(session.Screen, session.BrowserCore);
         session.Complete(null);
     }
 }

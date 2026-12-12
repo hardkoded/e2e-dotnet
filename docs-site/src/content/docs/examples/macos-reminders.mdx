@@ -118,7 +118,7 @@ public sealed class ReminderListTests : DesktopTest
         await Expect.That(title).ToBeFocusedAsync();
         // Real key presses can lose the first letter in a new row, so set the text in one step.
         await title.FillAsync(Reminder);
-        await Desktop.Keyboard.PressAsync("Enter");
+        await DesktopContext.Keyboard.PressAsync("Enter");
         _hasReminder = true;
         await Expect.That(List).ToHaveTextAsync("1");
 
@@ -141,7 +141,7 @@ public sealed class ReminderListTests : DesktopTest
         await sidebar.FocusAsync();
         await Expect.That(sidebar).ToBeFocusedAsync();
         await Expect.That(List).ToBeSelectedAsync();
-        await Desktop.Keyboard.PressAsync("ControlOrMeta+Backspace");
+        await DesktopContext.Keyboard.PressAsync("ControlOrMeta+Backspace");
 
         if (_hasReminder)
         {
@@ -177,7 +177,7 @@ dotnet test
 
 **Most actions use accessibility.** `TapAsync` and `FillAsync` send actions to the control through the macOS accessibility tree.
 
-**The checkbox needs the real pointer.** It takes no accessibility action, so `TapAsync` cannot check it. `PhysicalInput = true` brings the app forward and turns on the real pointer and keyboard. `ClickAsync` reads the control's box and taps its center with `Screen.TapAtAsync`. With physical input on, `Desktop.Keyboard.PressAsync` uses the real keyboard too.
+**The checkbox needs the real pointer.** It takes no accessibility action, so `TapAsync` cannot check it. `PhysicalInput = true` brings the app forward and turns on the real pointer and keyboard. `ClickAsync` reads the control's box and taps its center with `Screen.TapAtAsync`. With physical input on, `DesktopContext.Keyboard.PressAsync` uses the real keyboard too.
 
 **Text goes in with one step.** Typing into a new row can lose the first letter. `FillAsync` sets the whole title at once.
 

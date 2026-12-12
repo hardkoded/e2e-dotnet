@@ -18,37 +18,37 @@ public sealed class PageScreenshotMaskOptionTests : ScreenshotTest
     [Test]
     public async Task Should_work()
     {
-        await Browser.SetViewportAsync(500, 500);
-        await Browser.GotoAsync("/grid.html");
+        await WebContext.SetViewportAsync(500, 500);
+        await WebContext.GotoAsync("/grid.html");
         await StoreMaskedReferenceAsync("mask-should-work", [new MaskTarget("div", 5)]);
         await Expect
             .That(Screen)
             .ToHaveScreenshotAsync(
                 "mask-should-work",
-                new ScreenshotOptions { Mask = [Browser.Locator("div").Nth(5)] }
+                new ScreenshotOptions { Mask = [WebContext.Locator("div").Nth(5)] }
             );
     }
 
     [Test]
     public async Task Should_work_with_locator()
     {
-        await Browser.SetViewportAsync(500, 500);
-        await Browser.GotoAsync("/grid.html");
+        await WebContext.SetViewportAsync(500, 500);
+        await WebContext.GotoAsync("/grid.html");
         await StoreMaskedReferenceAsync("mask-should-work-with-locator", [new MaskTarget("div", 5)]);
-        var bodyLocator = Browser.Locator("body");
+        var bodyLocator = WebContext.Locator("body");
         await Expect
             .That(bodyLocator)
             .ToHaveScreenshotAsync(
                 "mask-should-work-with-locator",
-                new ScreenshotOptions { Mask = [Browser.Locator("div").Nth(5)] }
+                new ScreenshotOptions { Mask = [WebContext.Locator("div").Nth(5)] }
             );
     }
 
     [Test]
     public async Task Should_mask_multiple_elements()
     {
-        await Browser.SetViewportAsync(500, 500);
-        await Browser.GotoAsync("/grid.html");
+        await WebContext.SetViewportAsync(500, 500);
+        await WebContext.GotoAsync("/grid.html");
         await StoreMaskedReferenceAsync(
             "should-mask-multiple-elements",
             [new MaskTarget("div", 5), new MaskTarget("div", 12)]
@@ -57,15 +57,15 @@ public sealed class PageScreenshotMaskOptionTests : ScreenshotTest
             .That(Screen)
             .ToHaveScreenshotAsync(
                 "should-mask-multiple-elements",
-                new ScreenshotOptions { Mask = [Browser.Locator("div").Nth(5), Browser.Locator("div").Nth(12)] }
+                new ScreenshotOptions { Mask = [WebContext.Locator("div").Nth(5), WebContext.Locator("div").Nth(12)] }
             );
     }
 
     [Test]
     public async Task Should_mask_inside_iframe()
     {
-        await Browser.SetViewportAsync(500, 500);
-        await Browser.GotoAsync("/grid.html");
+        await WebContext.SetViewportAsync(500, 500);
+        await WebContext.GotoAsync("/grid.html");
         await AttachFrameAsync("frame1", $"{PREFIX}/grid.html");
         await AddStyleTagAsync("iframe { border: none; }");
         await StoreMaskedReferenceAsync(
@@ -78,7 +78,11 @@ public sealed class PageScreenshotMaskOptionTests : ScreenshotTest
                 "should-mask-inside-iframe",
                 new ScreenshotOptions
                 {
-                    Mask = [Browser.Locator("div").Nth(5), Browser.FrameLocator("#frame1").Locator("div").Nth(12)],
+                    Mask =
+                    [
+                        WebContext.Locator("div").Nth(5),
+                        WebContext.FrameLocator("#frame1").Locator("div").Nth(12),
+                    ],
                 }
             );
     }
@@ -86,8 +90,8 @@ public sealed class PageScreenshotMaskOptionTests : ScreenshotTest
     [Test]
     public async Task Should_mask_in_parallel()
     {
-        await Browser.SetViewportAsync(500, 500);
-        await Browser.GotoAsync("/empty.html");
+        await WebContext.SetViewportAsync(500, 500);
+        await WebContext.GotoAsync("/empty.html");
         await AttachFrameAsync("frame1", $"{PREFIX}/grid.html");
         await AttachFrameAsync("frame2", $"{PREFIX}/grid.html");
         await AddStyleTagAsync("iframe { border: none; }");
@@ -100,7 +104,7 @@ public sealed class PageScreenshotMaskOptionTests : ScreenshotTest
                     .That(Screen)
                     .ToHaveScreenshotAsync(
                         "should-mask-in-parallel-1",
-                        new ScreenshotOptions { Mask = [Browser.FrameLocator("#frame1").Locator("div").Nth(1)] }
+                        new ScreenshotOptions { Mask = [WebContext.FrameLocator("#frame1").Locator("div").Nth(1)] }
                     )
             ),
             Record(() =>
@@ -108,7 +112,7 @@ public sealed class PageScreenshotMaskOptionTests : ScreenshotTest
                     .That(Screen)
                     .ToHaveScreenshotAsync(
                         "should-mask-in-parallel-2",
-                        new ScreenshotOptions { Mask = [Browser.FrameLocator("#frame2").Locator("div").Nth(3)] }
+                        new ScreenshotOptions { Mask = [WebContext.FrameLocator("#frame2").Locator("div").Nth(3)] }
                     )
             ),
         };
@@ -124,15 +128,15 @@ public sealed class PageScreenshotMaskOptionTests : ScreenshotTest
     [Test]
     public async Task Should_remove_mask_after_screenshot()
     {
-        await Browser.SetViewportAsync(500, 500);
-        await Browser.GotoAsync("/grid.html");
+        await WebContext.SetViewportAsync(500, 500);
+        await WebContext.GotoAsync("/grid.html");
         var screenshot1 = await File.ReadAllBytesAsync(await App.ScreenshotAsync());
         await StoreMaskedReferenceAsync("should-remove-mask-after-screenshot", [new MaskTarget("div", 1)]);
         await Expect
             .That(Screen)
             .ToHaveScreenshotAsync(
                 "should-remove-mask-after-screenshot",
-                new ScreenshotOptions { Mask = [Browser.Locator("div").Nth(1)] }
+                new ScreenshotOptions { Mask = [WebContext.Locator("div").Nth(1)] }
             );
         var screenshot2 = await File.ReadAllBytesAsync(await App.ScreenshotAsync());
         Assert.That(screenshot1.AsSpan().SequenceEqual(screenshot2), Is.True);
@@ -143,16 +147,16 @@ public sealed class PageScreenshotMaskOptionTests : ScreenshotTest
     {
         var routed = Deferred();
         var released = Deferred();
-        await Browser.RouteAsync("**/subframe.html", async route =>
+        await WebContext.RouteAsync("**/subframe.html", async route =>
         {
             routed.TrySetResult();
             await released.Task;
             await route.FulfillAsync(new RouteFulfillResponse { Body = "" });
         });
 
-        await Browser.GotoAsync(Content("<iframe></iframe>"));
+        await WebContext.GotoAsync(Content("<iframe></iframe>"));
         await StoreReferenceAsync("mask-stalled-subframe");
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync(
             Content("<iframe src='/subframe.html'></iframe>"),
             new GotoOptions { WaitUntil = GotoWaitUntil.DomContentLoaded }
         );
@@ -162,17 +166,17 @@ public sealed class PageScreenshotMaskOptionTests : ScreenshotTest
             .That(Screen)
             .ToHaveScreenshotAsync(
                 "mask-stalled-subframe",
-                new ScreenshotOptions { Mask = [Browser.Locator("non-existent")] }
+                new ScreenshotOptions { Mask = [WebContext.Locator("non-existent")] }
             );
         released.TrySetResult();
-        await Expect.That(Browser.FrameLocator("iframe").Locator("body")).ToBeAttachedAsync();
+        await Expect.That(WebContext.FrameLocator("iframe").Locator("body")).ToBeAttachedAsync();
     }
 
     [Test]
     public async Task Should_work_when_subframe_used_document_open_after_a_weird_url()
     {
-        await Browser.GotoAsync("/empty.html");
-        await Browser.EvaluateAsync<object>(
+        await WebContext.GotoAsync("/empty.html");
+        await WebContext.EvaluateAsync<object>(
             """
             () => {
               const iframe = document.createElement('iframe');
@@ -189,21 +193,21 @@ public sealed class PageScreenshotMaskOptionTests : ScreenshotTest
             .That(Screen)
             .ToHaveScreenshotAsync(
                 "mask-document-open",
-                new ScreenshotOptions { Mask = [Browser.Locator("non-existent")] }
+                new ScreenshotOptions { Mask = [WebContext.Locator("non-existent")] }
             );
     }
 
     [Test]
     public async Task Should_work_when_mask_color_is_not_pink_F0F()
     {
-        await Browser.SetViewportAsync(500, 500);
-        await Browser.GotoAsync("/grid.html");
+        await WebContext.SetViewportAsync(500, 500);
+        await WebContext.GotoAsync("/grid.html");
         await StoreMaskedReferenceAsync("mask-color-should-work", [new MaskTarget("div", 5)], "#00ff00");
         await Expect
             .That(Screen)
             .ToHaveScreenshotAsync(
                 "mask-color-should-work",
-                new ScreenshotOptions { Mask = [Browser.Locator("div").Nth(5)], MaskColor = "#00FF00" }
+                new ScreenshotOptions { Mask = [WebContext.Locator("div").Nth(5)], MaskColor = "#00FF00" }
             );
     }
 }

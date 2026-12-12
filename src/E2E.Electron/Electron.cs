@@ -14,7 +14,7 @@ namespace E2E.Electron;
 /// object for as long as the app runs. Each call is recorded as an <c>electron.window.&lt;method&gt;</c> step. Upstream's <c>ElectronWindow</c>
 /// (<c>fixtures.ts</c>); its <c>electron.ts</c> builds the handle.
 /// </summary>
-public sealed class ElectronWindow
+internal sealed class ElectronWindow
 {
     private readonly Electron _electron;
     private readonly AppWindow _window;
@@ -413,7 +413,7 @@ internal enum ElectronDefault
 /// <c>createElectronFixture</c> (<c>electron.ts</c>); the port's fixture is a class, and each method reads the cancellation token of its own call,
 /// so a fixture follows a harness from the test body into its teardown.
 /// </summary>
-public sealed class Electron
+internal sealed class Electron
 {
     private readonly Func<EngineFixtureContext?> _context;
 

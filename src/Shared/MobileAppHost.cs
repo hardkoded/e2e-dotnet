@@ -128,7 +128,7 @@ internal static class MobileAppHost
 
     /// <summary>Installs the build once per run, then launches the app fresh. A device keeps the build between tests.</summary>
     internal static async Task InstallAndOpenAsync(
-        Device device,
+        MobileContext device,
         string appId,
         string? appPath,
         CancellationToken cancellationToken

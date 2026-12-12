@@ -216,15 +216,15 @@ public sealed class TaskBoardSwiftUITests : TestbedTest
     [Test]
     public async Task Sends_keys_to_a_window_with_no_control_that_takes_keyboard_focus()
     {
-        var keypad = await Desktop.WaitForWindowAsync(() => Screen.GetByRole("button", "Keypad").TapAsync());
+        var keypad = await DesktopContext.WaitForScreenAsync(() => Screen.GetByRole("button", "Keypad").TapAsync());
         Assert.That(await keypad.TitleAsync(), Is.EqualTo("Keypad"));
         var keypadScreen = (await ScreenContext.ScreensAsync(new ScreenMatcher { Title = "Keypad" }))[0];
         var display = keypadScreen.GetByTestId("keypad-display");
         await Expect.That(display).ToHaveTextAsync("Empty");
-        await Desktop.Keyboard.PressAsync("4");
-        await Desktop.Keyboard.PressAsync("2");
+        await DesktopContext.Keyboard.PressAsync("4");
+        await DesktopContext.Keyboard.PressAsync("2");
         await Expect.That(display).ToHaveTextAsync("42");
-        await Desktop.Keyboard.PressAsync("Backspace");
+        await DesktopContext.Keyboard.PressAsync("Backspace");
         await Expect.That(display).ToHaveTextAsync("4");
     }
 

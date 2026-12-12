@@ -34,7 +34,7 @@ public sealed class NewsletterSignupTests : BenchmarkTest
     /// </summary>
     private async Task<Func<Task<string[]>>> CaptureConsoleErrorsAsync()
     {
-        await Browser.EvaluateAsync<object>(
+        await WebContext.EvaluateAsync<object>(
             """
             () => {
               const errors = [];
@@ -48,6 +48,6 @@ public sealed class NewsletterSignupTests : BenchmarkTest
             }
             """
         );
-        return async () => await Browser.EvaluateAsync<string[]>("() => window.e2eConsoleErrors ?? []") ?? [];
+        return async () => await WebContext.EvaluateAsync<string[]>("() => window.e2eConsoleErrors ?? []") ?? [];
     }
 }

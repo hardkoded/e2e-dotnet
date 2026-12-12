@@ -25,8 +25,8 @@ public sealed class NetworkTests : E2ETest
     [Test]
     public async Task Observes_the_first_navigation_response()
     {
-        var waiting = Browser.WaitForResponseAsync("**/network");
-        await Browser.GotoAsync("/network");
+        var waiting = WebContext.WaitForResponseAsync("**/network");
+        await WebContext.GotoAsync("/network");
         var response = await waiting;
         Assert.That(response.Url, Does.Match("/network$"));
         Assert.That(response.Status, Is.EqualTo(200));

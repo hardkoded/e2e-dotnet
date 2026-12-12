@@ -41,7 +41,7 @@ public sealed class WhatAHandleAddsToContextTests
         Assert.Contains("CookiesAsync", members);
         Assert.Null(typeof(WebContext).GetProperty("Version"));
 
-        var browser = session.Browser;
+        var browser = session.BrowserCore;
         var metadata = Assert.IsType<WebMetadata>(context.Metadata);
         Assert.Equal(new WebMetadata(browser.Name, browser.Version), metadata);
         Assert.Equal(BrowserName.Chromium, context.Browser.Name);

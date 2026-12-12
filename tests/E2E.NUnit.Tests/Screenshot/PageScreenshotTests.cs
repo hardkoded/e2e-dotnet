@@ -25,8 +25,8 @@ public sealed class PageScreenshotTests : ScreenshotTest
     [Test]
     public async Task Should_work()
     {
-        await Browser.SetViewportAsync(500, 500);
-        await Browser.GotoAsync("/grid.html");
+        await WebContext.SetViewportAsync(500, 500);
+        await WebContext.GotoAsync("/grid.html");
         var screenshot = Read(await App.ScreenshotAsync());
         Assert.That((screenshot.Width, screenshot.Height), Is.EqualTo((500, 500)));
         Assert.That(Rgb(screenshot, 0, 0), Is.EqualTo((169, 169, 169)));
@@ -37,7 +37,7 @@ public sealed class PageScreenshotTests : ScreenshotTest
     [Test]
     public async Task Should_not_capture_blinking_caret_by_default()
     {
-        await Browser.GotoAsync(
+        await WebContext.GotoAsync(
             Content(
                 $$"""
                 <link rel=stylesheet href="{{CROSS}}/injectedstyle.css">
@@ -50,7 +50,7 @@ public sealed class PageScreenshotTests : ScreenshotTest
                 """
             )
         );
-        var div = Browser.Locator("div");
+        var div = WebContext.Locator("div");
         await div.PressSequentiallyAsync("foo bar");
         var box = (await div.BoundingBoxAsync())!;
         var screenshot = Crop(Read(await App.ScreenshotAsync()), box);
@@ -65,8 +65,8 @@ public sealed class PageScreenshotTests : ScreenshotTest
     [Test]
     public async Task Should_capture_blinking_caret_in_shadow_dom()
     {
-        await Browser.GotoAsync("/empty.html");
-        await Browser.EvaluateAsync<object>(
+        await WebContext.GotoAsync("/empty.html");
+        await WebContext.EvaluateAsync<object>(
             """
             () => {
               class CustomElementContainer extends HTMLElement {
@@ -94,7 +94,7 @@ public sealed class PageScreenshotTests : ScreenshotTest
             """
         );
 
-        var input = Browser.Locator("input");
+        var input = WebContext.Locator("input");
         await input.FocusAsync();
 
         var box = (await input.BoundingBoxAsync())!;
@@ -113,8 +113,8 @@ public sealed class PageScreenshotTests : ScreenshotTest
     [Test]
     public async Task Should_work_for_canvas()
     {
-        await Browser.SetViewportAsync(500, 500);
-        await Browser.GotoAsync("/screenshots/canvas.html");
+        await WebContext.SetViewportAsync(500, 500);
+        await WebContext.GotoAsync("/screenshots/canvas.html");
         var screenshot = Read(await App.ScreenshotAsync());
         Assert.That(Rgb(screenshot, 8 + 30, 8 + 30), Is.EqualTo((0, 0, 0)));
         Assert.That(Rgb(screenshot, 8 + 120, 8 + 120), Is.EqualTo((0, 0, 0)));
@@ -126,8 +126,8 @@ public sealed class PageScreenshotTests : ScreenshotTest
     [Test]
     public async Task Should_capture_canvas_changes()
     {
-        await Browser.GotoAsync(Content("<canvas></canvas>"));
-        await Browser.EvaluateAsync<object>(
+        await WebContext.GotoAsync(Content("<canvas></canvas>"));
+        await WebContext.EvaluateAsync<object>(
             """
             () => {
               const canvas = document.querySelector('canvas');
@@ -139,7 +139,7 @@ public sealed class PageScreenshotTests : ScreenshotTest
 
         // Draws the horizontal line of step, 100 pixels below the one before.
         async Task AddLine(int step) =>
-            await Browser.EvaluateAsync<object>(
+            await WebContext.EvaluateAsync<object>(
                 """
                 (n) => {
                   const canvas = document.querySelector('canvas');
@@ -176,8 +176,8 @@ public sealed class PageScreenshotTests : ScreenshotTest
     [Test]
     public async Task Should_work_for_translateZ()
     {
-        await Browser.SetViewportAsync(500, 500);
-        await Browser.GotoAsync("/screenshots/translateZ.html");
+        await WebContext.SetViewportAsync(500, 500);
+        await WebContext.GotoAsync("/screenshots/translateZ.html");
         var screenshot = Read(await App.ScreenshotAsync());
         Assert.That(Rgb(screenshot, 120, 120), Is.EqualTo((255, 0, 0)));
         Assert.That(Rgb(screenshot, 175, 175), Is.EqualTo((0, 128, 0)));
@@ -188,8 +188,8 @@ public sealed class PageScreenshotTests : ScreenshotTest
     [Test]
     public async Task Should_work_while_navigating()
     {
-        await Browser.SetViewportAsync(500, 500);
-        await Browser.GotoAsync("/redirectloop1.html");
+        await WebContext.SetViewportAsync(500, 500);
+        await WebContext.GotoAsync("/redirectloop1.html");
         for (var i = 0; i < 10; i++)
         {
             var screenshot = Read(await App.ScreenshotAsync());
@@ -200,9 +200,9 @@ public sealed class PageScreenshotTests : ScreenshotTest
     [Test]
     public async Task Should_work_with_iframe_in_shadow()
     {
-        await Browser.SetViewportAsync(500, 500);
-        await Browser.GotoAsync("/grid-iframe-in-shadow.html");
-        await Expect.That(Browser.FrameLocator("iframe").Locator("div").First()).ToBeVisibleAsync();
+        await WebContext.SetViewportAsync(500, 500);
+        await WebContext.GotoAsync("/grid-iframe-in-shadow.html");
+        await Expect.That(WebContext.FrameLocator("iframe").Locator("div").First()).ToBeVisibleAsync();
         var screenshot = Read(await App.ScreenshotAsync());
         Assert.That(Near(Rgb(screenshot, 3, 3), (255, 204, 204)), Is.True);
         Assert.That(Rgb(screenshot, 400, 400), Is.EqualTo((255, 255, 255)));
@@ -211,20 +211,20 @@ public sealed class PageScreenshotTests : ScreenshotTest
     [Test]
     public async Task Should_not_issue_resize_event()
     {
-        await Browser.GotoAsync("/grid.html");
-        await Browser.EvaluateAsync<object>(
+        await WebContext.GotoAsync("/grid.html");
+        await WebContext.EvaluateAsync<object>(
             "() => { window.__resized = false; window.addEventListener('resize', () => { window.__resized = true; }); }"
         );
         await App.ScreenshotAsync();
-        Assert.That(await Browser.EvaluateAsync<bool>("window.__resized"), Is.False);
+        Assert.That(await WebContext.EvaluateAsync<bool>("window.__resized"), Is.False);
     }
 
     [Test]
     public async Task Should_work_with_Array_deleted()
     {
-        await Browser.SetViewportAsync(500, 500);
-        await Browser.GotoAsync("/grid.html");
-        await Browser.EvaluateAsync<object>("() => { delete window.Array; }");
+        await WebContext.SetViewportAsync(500, 500);
+        await WebContext.GotoAsync("/grid.html");
+        await WebContext.EvaluateAsync<object>("() => { delete window.Array; }");
         var screenshot = Read(await App.ScreenshotAsync());
         Assert.That((screenshot.Width, screenshot.Height), Is.EqualTo((500, 500)));
         Assert.That(Near(Rgb(screenshot, 3, 3), (255, 204, 204)), Is.True);
@@ -233,8 +233,8 @@ public sealed class PageScreenshotTests : ScreenshotTest
     [Test]
     public async Task Should_clip_rect()
     {
-        await Browser.SetViewportAsync(500, 500);
-        await Browser.GotoAsync("/grid.html");
+        await WebContext.SetViewportAsync(500, 500);
+        await WebContext.GotoAsync("/grid.html");
         var clip = new ScreenshotClip(50, 100, 150, 100);
         var screenshot = Read(await App.ScreenshotAsync(new AppScreenshotOptions { Clip = clip }));
         Assert.That((screenshot.Width, screenshot.Height), Is.EqualTo((150, 100)));
@@ -245,11 +245,11 @@ public sealed class PageScreenshotTests : ScreenshotTest
     [Test]
     public async Task Should_clip_rect_with_fullPage()
     {
-        await Browser.SetViewportAsync(500, 500);
-        await Browser.GotoAsync("/grid.html");
+        await WebContext.SetViewportAsync(500, 500);
+        await WebContext.GotoAsync("/grid.html");
         var clip = new ScreenshotClip(50, 100, 150, 100);
         var unscrolled = Crop(Read(await App.ScreenshotAsync()), new BoundingBox(50, 100, 150, 100));
-        await Browser.EvaluateAsync<object>("() => window.scrollBy(150, 200)");
+        await WebContext.EvaluateAsync<object>("() => window.scrollBy(150, 200)");
         var screenshot = Read(await App.ScreenshotAsync(new AppScreenshotOptions { FullPage = true, Clip = clip }));
         Assert.That((screenshot.Width, screenshot.Height), Is.EqualTo((150, 100)));
         Assert.That(Crop(screenshot, new BoundingBox(0, 0, 150, 100)).AsSpan().SequenceEqual(unscrolled), Is.True);
@@ -258,8 +258,8 @@ public sealed class PageScreenshotTests : ScreenshotTest
     [Test]
     public async Task Should_clip_elements_to_the_viewport()
     {
-        await Browser.SetViewportAsync(500, 500);
-        await Browser.GotoAsync("/grid.html");
+        await WebContext.SetViewportAsync(500, 500);
+        await WebContext.GotoAsync("/grid.html");
         var screenshot = Read(
             await App.ScreenshotAsync(new AppScreenshotOptions { Clip = new ScreenshotClip(50, 450, 1000, 100) })
         );
@@ -271,8 +271,8 @@ public sealed class PageScreenshotTests : ScreenshotTest
     [Test]
     public async Task Should_throw_on_clip_outside_the_viewport()
     {
-        await Browser.SetViewportAsync(500, 500);
-        await Browser.GotoAsync("/grid.html");
+        await WebContext.SetViewportAsync(500, 500);
+        await WebContext.GotoAsync("/grid.html");
         var error = await Assert.ThrowsAsync<TestException>(() =>
             App.ScreenshotAsync(new AppScreenshotOptions { Clip = new ScreenshotClip(50, 650, 100, 100) })
         );
@@ -283,8 +283,8 @@ public sealed class PageScreenshotTests : ScreenshotTest
     [Test]
     public async Task Should_throw_on_a_negative_clip_size()
     {
-        await Browser.SetViewportAsync(500, 500);
-        await Browser.GotoAsync("/grid.html");
+        await WebContext.SetViewportAsync(500, 500);
+        await WebContext.GotoAsync("/grid.html");
         var error = await Assert.ThrowsAsync<TestException>(() =>
             App.ScreenshotAsync(new AppScreenshotOptions { Clip = new ScreenshotClip(50, 50, -100, 100) })
         );
@@ -295,8 +295,8 @@ public sealed class PageScreenshotTests : ScreenshotTest
     [Test]
     public async Task Should_run_in_parallel()
     {
-        await Browser.SetViewportAsync(500, 500);
-        await Browser.GotoAsync("/grid.html");
+        await WebContext.SetViewportAsync(500, 500);
+        await WebContext.GotoAsync("/grid.html");
         var screenshots = new List<RgbaImage>();
         for (var i = 0; i < 3; ++i)
         {
@@ -322,15 +322,15 @@ public sealed class PageScreenshotTests : ScreenshotTest
     [Test]
     public async Task Should_take_fullPage_screenshots()
     {
-        await Browser.SetViewportAsync(500, 500);
-        await Browser.GotoAsync("/grid.html");
-        var height = await Browser.EvaluateAsync<int>("() => document.documentElement.scrollHeight");
+        await WebContext.SetViewportAsync(500, 500);
+        await WebContext.GotoAsync("/grid.html");
+        var height = await WebContext.EvaluateAsync<int>("() => document.documentElement.scrollHeight");
         Assert.That(height, Is.GreaterThan(500));
         var screenshot = Read(await App.ScreenshotAsync(new AppScreenshotOptions { FullPage = true }));
         Assert.That((screenshot.Width, screenshot.Height), Is.EqualTo((500, height)));
         foreach (var top in new[] { 0, height - 500 })
         {
-            await Browser.EvaluateAsync<object>($"() => window.scrollTo(0, {top})");
+            await WebContext.EvaluateAsync<object>($"() => window.scrollTo(0, {top})");
             var shown = Crop(Read(await App.ScreenshotAsync()), new BoundingBox(0, 0, 500, 500));
             Assert.That(Crop(screenshot, new BoundingBox(0, top, 500, 500)).AsSpan().SequenceEqual(shown), Is.True);
         }
@@ -339,11 +339,11 @@ public sealed class PageScreenshotTests : ScreenshotTest
     [Test]
     public async Task Should_restore_viewport_after_fullPage_screenshot()
     {
-        await Browser.SetViewportAsync(500, 500);
-        await Browser.GotoAsync("/grid.html");
+        await WebContext.SetViewportAsync(500, 500);
+        await WebContext.GotoAsync("/grid.html");
         await App.ScreenshotAsync(new AppScreenshotOptions { FullPage = true });
         Assert.That(
-            await Browser.EvaluateAsync<int[]>("() => [window.innerWidth, window.innerHeight]"),
+            await WebContext.EvaluateAsync<int[]>("() => [window.innerWidth, window.innerHeight]"),
             Is.EqualTo(new[] { 500, 500 })
         );
     }

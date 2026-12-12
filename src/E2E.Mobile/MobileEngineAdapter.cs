@@ -146,10 +146,10 @@ public sealed partial class MobileEngineAdapter
     /// <summary>The version of the engine, as upstream's <c>@e2e-dev/mobile</c> numbers the surface this one follows.</summary>
     public const string EngineVersion = "0.11.0";
 
-    /// <summary>The fixtures of a session on this engine: its <c>Device</c>. A session no device engine started is a <c>WORKER_PROTOCOL</c> failure.</summary>
+    /// <summary>The fixtures of a session on this engine: nothing of its own. A session no device engine started is a <c>WORKER_PROTOCOL</c> failure.</summary>
     public MobileFixtures CreateFixtures(IEngineSession session, Session controls) =>
-        session is DeviceSession device
-            ? new MobileFixtures(device.Device)
+        session is DeviceSession
+            ? new MobileFixtures()
             : throw new EngineException(
                 "WORKER_PROTOCOL",
                 "a mobile engine builds its fixtures from the device session it started"

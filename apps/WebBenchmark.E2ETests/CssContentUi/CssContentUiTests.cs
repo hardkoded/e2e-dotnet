@@ -26,19 +26,19 @@ public sealed class CssContentUiTests : BenchmarkTest
         await Expect.Poll(() => PseudoText(".wb-css-instruction")).ToBeAsync("Press Ship it, then confirm");
         await Expect.Poll(() => PseudoText(".wb-css-action-b")).ToBeAsync("Ship it");
 
-        await Browser.Locator(".wb-css-action-b").TapAsync();
+        await WebContext.Locator(".wb-css-action-b").TapAsync();
         await Expect.Poll(() => PseudoText(".wb-css-confirm")).ToBeAsync("Confirm ship");
 
-        await Browser.Locator(".wb-css-confirm").TapAsync();
+        await WebContext.Locator(".wb-css-confirm").TapAsync();
         await Expect.Poll(() => PseudoText(".wb-css-success")).ToBeAsync("Shipped successfully");
     }
 
     [Test]
     public async Task A_wrong_tile_shows_the_CSS_rendered_error_and_keeps_the_picker()
     {
-        await Browser.Locator(".wb-css-action-a").TapAsync();
+        await WebContext.Locator(".wb-css-action-a").TapAsync();
         await Expect.Poll(() => PseudoText(".wb-css-error")).ToBeAsync("Wrong action");
-        await Expect.That(Browser.Locator(".wb-css-action-b")).ToBeVisibleAsync();
+        await Expect.That(WebContext.Locator(".wb-css-action-b")).ToBeVisibleAsync();
     }
 
     /// <summary>
@@ -46,5 +46,5 @@ public sealed class CssContentUiTests : BenchmarkTest
     /// holds no text, so no locator matcher can read it; the poll over this read stands in for the CSS content matcher the engine does not have.
     /// </summary>
     private async Task<string> PseudoText(string selector) =>
-        await Browser.EvaluateAsync<string>(PseudoTextScript, selector) ?? "";
+        await WebContext.EvaluateAsync<string>(PseudoTextScript, selector) ?? "";
 }
