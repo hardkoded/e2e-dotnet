@@ -372,14 +372,7 @@ internal sealed partial class MobileSurface
         }
         finally
         {
-            try
-            {
-                _timing("mobile." + phase, (_runtime.Clock.GetUtcNow() - started).TotalMilliseconds);
-            }
-            catch (Exception)
-            {
-                // A diagnostic callback cannot fail the action it observes.
-            }
+            DeviceSupport.ReportTiming(_timing, phase, (_runtime.Clock.GetUtcNow() - started).TotalMilliseconds);
         }
     }
 

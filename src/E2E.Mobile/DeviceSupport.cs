@@ -35,6 +35,19 @@ public static partial class DeviceSupport
 {
     private static readonly byte[] PngSignature = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 
+    /// <summary>Reports one phase to a debug listener. A diagnostic callback cannot fail the action it observes, so a throw is dropped.</summary>
+    internal static void ReportTiming(Action<string, double> timing, string phase, double milliseconds)
+    {
+        try
+        {
+            timing("mobile." + phase, milliseconds);
+        }
+        catch (Exception)
+        {
+            return;
+        }
+    }
+
     public static EngineException Cancelled(string text) => new(EngineErrorCodes.Cancelled, text, retryable: false);
 
     public static EngineException InvalidState(string text) =>
@@ -275,14 +288,7 @@ internal sealed class InputBudget(
         _ = pending.ContinueWith(
             _ =>
             {
-                try
-                {
-                    timing("mobile." + phase, _time.GetElapsedTime(started).TotalMilliseconds);
-                }
-                catch (Exception)
-                {
-                    // A diagnostic callback cannot fail the action it observes.
-                }
+                DeviceSupport.ReportTiming(timing, phase, _time.GetElapsedTime(started).TotalMilliseconds);
             },
             CancellationToken.None,
             TaskContinuationOptions.ExecuteSynchronously,
