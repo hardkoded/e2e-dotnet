@@ -101,6 +101,12 @@ public sealed record ProjectedScreen
 
     public string? WindowId { get; init; }
 
+    /// <summary>
+    /// The window as it was read, before the app's status items joined it: a screenshot is of the window alone, so only its own read says
+    /// whether it can be masked. Upstream's <c>windowRead</c>.
+    /// </summary>
+    public ProjectedScreen? WindowRead { get; init; }
+
     /// <summary>Set by the surface: the sheet on the window that held its focus when the window was read (see <c>SheetKey</c>).</summary>
     public string? Sheet { get; init; }
 
@@ -126,6 +132,11 @@ public sealed record ProjectionOptions
 
     /// <summary>Looks up the id an identity held before, without handing one out.</summary>
     public Func<string, string?>? PriorIdOf { get; init; }
+
+    /// <summary>
+    /// The point every rect is measured from, where it is not the tree's own root: the window a read of the status items is shown beside.
+    /// </summary>
+    public Rect? Origin { get; init; }
 }
 
 /// <summary>
@@ -178,6 +189,7 @@ public static partial class DesktopNodes
         ["marquee"] = "marquee",
         ["math"] = "math",
         ["menu"] = "menu",
+        ["menubar"] = "menubar",
         ["menubutton"] = "button",
         ["menuitem"] = "menuitem",
         ["navigation"] = "navigation",
@@ -353,7 +365,7 @@ public static partial class DesktopNodes
         ArgumentNullException.ThrowIfNull(raw);
         ArgumentNullException.ThrowIfNull(idFor);
         options ??= new ProjectionOptions();
-        var window = raw.Tree.Bounds ?? new Rect(0, 0, 0, 0);
+        var window = options.Origin ?? raw.Tree.Bounds ?? new Rect(0, 0, 0, 0);
         var bindings = new Dictionary<string, NodeBinding>(StringComparer.Ordinal);
         var bindingOrder = new List<string>();
         var secureRects = new List<Rect>();
@@ -400,6 +412,13 @@ public static partial class DesktopNodes
 
             var expanded = false;
             var expandedAbsent = true;
+
+            // A status item with a menu says so while the menu is closed too.
+            if (HasState(node, "collapsed"))
+            {
+                expandedAbsent = false;
+            }
+
             if (
                 (node.Role is "combobox" or "disclosure" or "menubutton" or "treeitem")
                 && (
@@ -598,6 +617,11 @@ public static partial class DesktopNodes
                 Collect(child, Hiding.None);
             }
 
+            // A row read without its content (`unread`) has lost the name its content gives it, so it could take the identity another row held
+            // while that one was the scrolled-out row: it gets none. It still counts toward its siblings' look-alikes, so a sibling it shares an
+            // identity with does not take that identity over while it is unread.
+            static bool Unread(RawNode child) => HasState(child, "unread");
+
             Dictionary<string, int> Tally(bool named)
             {
                 var counts = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -622,7 +646,8 @@ public static partial class DesktopNodes
                 var plainKey = IdentityOf(child);
                 var namedKey = IdentityOf(child, true);
                 var seen =
-                    plain.GetValueOrDefault(plainKey) == 1 ? plainKey
+                    Unread(child) ? null
+                    : plain.GetValueOrDefault(plainKey) == 1 ? plainKey
                     : namedTally.GetValueOrDefault(namedKey) == 1 ? namedKey
                     : null;
                 var identity = cut ? null : seen;
@@ -713,6 +738,50 @@ public static partial class DesktopNodes
                 scrollVertical is null && scrollHorizontal is null
                     ? null
                     : new ScrollTargets(scrollVertical, scrollHorizontal),
+        };
+    }
+
+    /// <summary>
+    /// A window's screen with the app's status items beside it: their <c>menubar</c> is the last child of the window, and their nodes keep
+    /// bindings with no window. A read of either cut short cuts the screen short, and a list either left out items of makes the screen one
+    /// that did. Upstream's <c>withStatusItems</c>.
+    /// </summary>
+    public static ProjectedScreen WithStatusItems(ProjectedScreen screen, ProjectedScreen items)
+    {
+        ArgumentNullException.ThrowIfNull(screen);
+        ArgumentNullException.ThrowIfNull(items);
+        var bindings = new Dictionary<string, NodeBinding>(screen.Bindings, StringComparer.Ordinal);
+        var order = new List<string>(screen.BindingOrder);
+        foreach (var id in items.BindingOrder)
+        {
+            if (id == RootId)
+            {
+                continue;
+            }
+
+            if (!bindings.ContainsKey(id))
+            {
+                order.Add(id);
+            }
+
+            bindings[id] = items.Bindings[id];
+        }
+
+        // An open popover can scroll on an axis the window has nothing for: a swipe on the screen then scrolls it.
+        var vertical = screen.ScrollTargets?.Vertical ?? items.ScrollTargets?.Vertical;
+        var horizontal = screen.ScrollTargets?.Horizontal ?? items.ScrollTargets?.Horizontal;
+        return screen with
+        {
+            ScrollTargets =
+                vertical is null && horizontal is null ? screen.ScrollTargets : new ScrollTargets(vertical, horizontal),
+            WindowRead = screen,
+            Root = screen.Root with { Children = [.. screen.Root.Children ?? [], .. items.Root.Children ?? []] },
+            Bindings = bindings,
+            BindingOrder = order,
+            Truncated = screen.Truncated || items.Truncated,
+            Elided = screen.Elided || items.Elided,
+            CutShort = screen.CutShort || items.CutShort,
+            TimedOut = screen.TimedOut || items.TimedOut,
         };
     }
 

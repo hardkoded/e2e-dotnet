@@ -89,6 +89,21 @@ Hears each identity a look-alike sibling made shared, for a caller that must ret
 
 **Value:** [Action&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.action-1)
 
+<a id="E2E_Desktop_ProjectionOptions_Origin_"></a>
+<a id="E2E_Desktop_ProjectionOptions_Origin"></a>
+
+### Origin
+
+
+```csharp
+public Rect? Origin { get; init; }
+```
+
+
+The point every rect is measured from, where it is not the tree's own root: the window a read of the status items is shown beside.
+
+**Value:** `Rect?`
+
 <a id="E2E_Desktop_ProjectionOptions_PriorIdOf_"></a>
 <a id="E2E_Desktop_ProjectionOptions_PriorIdOf"></a>
 

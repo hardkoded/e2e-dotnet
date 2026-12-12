@@ -12,6 +12,30 @@ public sealed class SnapshotTests
     private static readonly Rect Window = new(0.0, 0.0, 800.0, 600.0);
 
     [Fact]
+    public void Spends_a_walk_at_the_node_budget_as_a_cut_read_and_at_the_deadline_as_a_late_one()
+    {
+        static Snapshot.Request Request(Instant deadline) => new(0, 8, false, false, deadline);
+        var walk = Snapshot.Walk.FocusedOn(
+            Request(Instant.After(TimeSpan.FromSeconds(60))),
+            Home.StatusItems,
+            null,
+            false
+        );
+        Assert.False(walk.Spent());
+        walk.NodesRead = Snapshot.MaxNodes - 1;
+        Assert.False(walk.Spent());
+        walk.NodesRead = Snapshot.MaxNodes;
+        Assert.True(walk.Spent());
+        Assert.True(walk.Truncated);
+        Assert.False(walk.TimedOut);
+        var late = Snapshot.Walk.FocusedOn(Request(Instant.Now), Home.StatusItems, null, false);
+        Assert.True(late.Spent());
+        Assert.True(late.TimedOut);
+        Assert.False(late.Complete);
+        Assert.False(late.Truncated);
+    }
+
+    [Fact]
     public void Names_a_row_from_the_text_inside_it()
     {
         Assert.Equal("Item 1", Snapshot.ContentName(["Item 1"]));
@@ -55,6 +79,25 @@ public sealed class SnapshotTests
     {
         Assert.True(Snapshot.Outside(new Rect(0.0, 700.0, 100.0, 20.0), Window));
         Assert.False(Snapshot.Outside(new Rect(10.0, 10.0, 100.0, 20.0), Window));
+    }
+
+    [Fact]
+    public void Leaves_out_the_content_of_a_scrolled_out_row_its_list_draws_none_of()
+    {
+        Assert.True(Snapshot.UndrawnRow("AXRow", true, () => AxResult<int>.Ok(0)));
+        // On screen, drawn, or a row that cannot say: read whole.
+        Assert.False(Snapshot.UndrawnRow("AXRow", false, () => AxResult<int>.Ok(0)));
+        Assert.False(Snapshot.UndrawnRow("AXRow", true, () => AxResult<int>.Ok(1)));
+        Assert.False(Snapshot.UndrawnRow("AXRow", true, () => AxResult<int>.Err(AxError.AttributeUnsupported)));
+        Assert.False(Snapshot.UndrawnRow("AXRow", true, () => AxResult<int>.Err(AxError.CannotComplete)));
+        // Only a row: a scrolled-out group keeps its content.
+        Assert.False(Snapshot.UndrawnRow("AXGroup", true, () => AxResult<int>.Ok(0)));
+        // An on-screen row is never asked.
+        Assert.False(
+            Snapshot.UndrawnRow("AXRow", false, () =>
+                throw new InvalidOperationException("read AXVisibleChildren of a row on screen")
+            )
+        );
     }
 
     [Fact]

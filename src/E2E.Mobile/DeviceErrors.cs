@@ -245,8 +245,8 @@ public static partial class DeviceErrors
 
     /// <summary>
     /// True for a translated failure of the iOS automation runner itself: busy, wedged, or past its
-    /// watchdog. The runner, not the app, is what needs attention, so a caller that tolerates an app that
-    /// did not open (warm-up) must not tolerate this.
+    /// watchdog. The runner, not the app, is what needs attention, so a caller that tolerates a runner that
+    /// did not start (warm-up) must not tolerate this.
     /// </summary>
     public static bool IsRunnerFailure(Exception? error) =>
         error?.InnerException is { } cause && RunnerState(cause) is not null;

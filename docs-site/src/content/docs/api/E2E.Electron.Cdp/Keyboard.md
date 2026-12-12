@@ -71,6 +71,26 @@ Presses a key down and leaves it held; `local` keeps a gesture's own press on th
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
+<a id="E2E_Electron_Cdp_Keyboard_Forget_"></a>
+<a id="E2E_Electron_Cdp_Keyboard_Forget_System_String_"></a>
+
+### Forget(string)
+
+
+```csharp
+public void Forget(string key)
+```
+
+
+Forgets a shared hold on a key pressed and released outside this keyboard (a native press through the OS), sending
+nothing: the key went up there, as [PressAsync(string)](#E2E_Electron_Cdp_Keyboard_PressAsync_System_String_) releases it here. Upstream's `forget`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `key` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
+
 <a id="E2E_Electron_Cdp_Keyboard_Holds_"></a>
 <a id="E2E_Electron_Cdp_Keyboard_Holds_System_String_"></a>
 

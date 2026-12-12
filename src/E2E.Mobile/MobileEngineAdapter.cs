@@ -409,7 +409,7 @@ public sealed partial class MobileEngineAdapter
             .ConfigureAwait(false);
     }
 
-    /// <summary>Starts the worker of one slot: boots its device under its session and resumes the app prepare opened there.</summary>
+    /// <summary>Starts the worker of one slot: boots its device under its session and resumes the session prepare opened there.</summary>
     public async Task<DeviceSession> StartAsync(MobileStartInfo info, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(info);

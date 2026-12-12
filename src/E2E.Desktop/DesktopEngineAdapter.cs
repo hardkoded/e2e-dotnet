@@ -182,6 +182,23 @@ public sealed class DesktopEngineAdapter : IEngine<DesktopFixtures>, IDoctorEngi
         }
     }
 
+    /// <summary>What the <c>context</c> of a desktop session adds: the members of its <see cref="Desktop"/>, flat. Upstream's <c>members.context</c>.</summary>
+    Func<IEngineSession, EngineFixtureContext, object>? IEngine.ContextMembers =>
+        (session, context) =>
+        {
+            var desktop =
+                session as DesktopSession
+                ?? throw new EngineException(
+                    "WORKER_PROTOCOL",
+                    "a desktop engine builds its context members from the desktop session it started"
+                );
+            ((IEngineFixtureHost)desktop).CreateFixtures(context);
+            return desktop.Desktop;
+        };
+
+    /// <inheritdoc/>
+    Func<ContextInit, Context>? IEngine.ContextFactory => DesktopContext.Create;
+
     /// <summary>The fixtures of a session on this engine: its <c>Desktop</c>. A session no desktop engine started is a <c>WORKER_PROTOCOL</c> failure.</summary>
     public DesktopFixtures CreateFixtures(IEngineSession session, Session controls) =>
         session is DesktopSession desktop

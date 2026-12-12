@@ -44,6 +44,7 @@ internal static class Raw
         Rect? bounds = null,
         int? childrenCount = null,
         bool? subtreeTruncated = null,
+        int? elided = null,
         params RawNode[] children
     ) =>
         new()
@@ -63,6 +64,7 @@ internal static class Raw
             Bounds = bounds,
             ChildrenCount = childrenCount,
             SubtreeTruncated = subtreeTruncated,
+            Elided = elided,
             Children = children.Length == 0 ? null : children,
         };
 

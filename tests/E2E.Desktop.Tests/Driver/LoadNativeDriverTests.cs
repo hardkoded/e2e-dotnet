@@ -16,12 +16,15 @@ public sealed class LoadNativeDriverTests
         "Status",
         "ScreenLocked",
         "ProcessStarted",
+        "InDock",
         "ProcessesCarryingAsync",
         "ForgetProcess",
         "LaunchAsync",
         "RunningCopiesAsync",
+        "ReopenAsync",
         "ListWindowsAsync",
         "SnapshotAsync",
+        "StatusItemsAsync",
         "ActAsync",
         "InputId",
         "CancelInput",
@@ -31,6 +34,9 @@ public sealed class LoadNativeDriverTests
         "CloseWindowAsync",
         "PointerAsync",
         "ScreenshotAsync",
+        "MenuBarAsync",
+        "MenuLevelAsync",
+        "MenuClickAsync",
     ];
 
     [Fact]

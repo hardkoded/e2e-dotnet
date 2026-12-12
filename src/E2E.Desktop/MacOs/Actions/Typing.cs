@@ -18,7 +18,7 @@ internal static partial class Actions
 
     private static void TypeText(Entry entry, string text, bool physical, Instant deadline)
     {
-        var window = Windows.Find(entry.Pid, entry.Window);
+        var window = WindowOf(entry, "typing");
 
         // Text sent to the app goes to its key window, which must be the one the field is in, as for `press`.
         if (!physical)

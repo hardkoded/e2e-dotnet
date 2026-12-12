@@ -159,6 +159,11 @@ public sealed record Launched(
 /// <param name="Active">The app is the active one, in front of every other.</param>
 public sealed record RunningCopy(int Pid, string App, string BundleId, long? Started, bool Active);
 
+/// <summary>What <see cref="IDesktopDriver.ReopenAsync"/> came to. Upstream's <c>Reopened</c>.</summary>
+/// <param name="Sent">Whether the reopen event was sent: not when the app had a window already.</param>
+/// <param name="Window">Whether the app shows a window now.</param>
+public sealed record Reopened(bool Sent, bool Window);
+
 /// <summary>What <see cref="IDesktopDriver.Status"/> answers.</summary>
 public sealed record DriverStatus(bool Accessibility, bool ScreenRecording);
 
@@ -200,6 +205,13 @@ public sealed record SnapshotRequest(
     int TimeoutMs
 );
 
+/// <summary>
+/// The options of <see cref="IDesktopDriver.StatusItemsAsync"/>. <c>OffscreenItems</c> reads the items of a long list in an open menu or popover
+/// that are out of view too, as <see cref="SnapshotRequest"/> does for a window; without it they are left out and counted (<c>Elided</c>).
+/// Upstream's <c>StatusItemsOptions</c>.
+/// </summary>
+public sealed record StatusItemsRequest(int Pid, int MaxDepth, bool Interactive, bool OffscreenItems, int TimeoutMs);
+
 /// <summary>The options of <see cref="IDesktopDriver.ActAsync"/>.</summary>
 public sealed record ActRequest
 {
@@ -238,6 +250,46 @@ public sealed record PressRequest
 
     public string? FocusedRef { get; init; }
 }
+
+/// <summary>One item of an app's menu bar, as <see cref="IDesktopDriver.MenuBarAsync"/> answers. Port of upstream's <c>RawMenuItem</c> in <c>driver.ts</c>.</summary>
+/// <param name="Title">The item's title.</param>
+/// <param name="Enabled">Whether the item is enabled.</param>
+/// <param name="Checked">Whether the item shows a mark: a check, a dot, or a dash.</param>
+/// <param name="Shortcut">Its key equivalent in the <c>press</c> grammar (<c>Shift+Meta+D</c>), when the driver can name it.</param>
+/// <param name="Submenu">The items of its submenu; null for an item that runs something.</param>
+public sealed record RawMenuItem(
+    string Title,
+    bool Enabled,
+    bool Checked,
+    string? Shortcut = null,
+    IReadOnlyList<RawMenuItem>? Submenu = null
+);
+
+/// <summary>One item of one menu, as <see cref="IDesktopDriver.MenuLevelAsync"/> answers: what a path is matched against, with no shortcut and no submenu read. Port of upstream's <c>RawMenuLevelItem</c>.</summary>
+/// <param name="Title">The item's title.</param>
+/// <param name="Enabled">Whether the item is enabled.</param>
+/// <param name="HasSubmenu">Whether the item opens a submenu.</param>
+public sealed record RawMenuLevelItem(string Title, bool Enabled, bool HasSubmenu);
+
+/// <summary>The options of <see cref="IDesktopDriver.MenuLevelAsync"/>.</summary>
+/// <param name="Pid">The process whose menu bar is read.</param>
+/// <param name="Path">One title per level from the menu bar down, each matched exactly; empty for the menu bar's own items.</param>
+/// <param name="TimeoutMs">How long the read may take.</param>
+public sealed record MenuLevelRequest(int Pid, IReadOnlyList<string> Path, int TimeoutMs);
+
+/// <summary>The options of <see cref="IDesktopDriver.MenuClickAsync"/>.</summary>
+/// <param name="Pid">The process whose menu item is pressed.</param>
+/// <param name="Path">One title per level from the menu bar down, each matched exactly: <c>["File", "Save"]</c>.</param>
+/// <param name="Titles">Per level of <paramref name="Path"/>, the titles of every item the caller read there; a level that reads otherwise now is refused.</param>
+/// <param name="InputId">Names this press, so <see cref="IDesktopDriver.CancelInput"/> can stop it before the item is pressed.</param>
+/// <param name="TimeoutMs">How long the press may take.</param>
+public sealed record MenuClickRequest(
+    int Pid,
+    IReadOnlyList<string> Path,
+    IReadOnlyList<IReadOnlyList<string>> Titles,
+    uint? InputId,
+    int TimeoutMs
+);
 
 /// <summary>The options of <see cref="IDesktopDriver.ScreenshotAsync"/>.</summary>
 public sealed record ScreenshotRequest(string WindowId, string Path, int TimeoutMs);
@@ -282,9 +334,29 @@ public interface IDesktopDriver
     /// </summary>
     Task<Envelope<IReadOnlyList<RunningCopy>>> RunningCopiesAsync(string? path, string? bundleId);
 
+    /// <summary>
+    /// Sends a running app that shows no window the reopen event, as a click on its Dock icon does, without bringing it forward, and waits a
+    /// moment for the window it opens. <paramref name="started"/> is when the attached copy started (microseconds since the epoch): a later
+    /// process given the same id is refused. <paramref name="inputId"/> names the call, so <see cref="CancelInput"/> stops it before the event
+    /// goes. Upstream's <c>reopen</c>.
+    /// </summary>
+    Task<Envelope<Reopened>> ReopenAsync(int pid, long? started, uint? inputId, int timeoutMs);
+
     Task<Envelope<IReadOnlyList<RawWindow>>> ListWindowsAsync(int pid);
 
     Task<Envelope<RawSnapshot>> SnapshotAsync(SnapshotRequest request);
+
+    /// <summary>
+    /// The app's status items in the menu bar, as a snapshot of their own: an <c>application</c> holding a <c>menubar</c> of one node per
+    /// item, with its open menu or the popover it shows. Null when the app shows none. Upstream's <c>statusItems</c>.
+    /// </summary>
+    Task<Envelope<RawSnapshot?>> StatusItemsAsync(StatusItemsRequest request);
+
+    /// <summary>
+    /// Whether the app shows in the Dock; null when no app runs as <paramref name="pid"/>. An app that does not, such as a menu bar app, may
+    /// run with no window at all. Upstream's <c>inDock</c>.
+    /// </summary>
+    bool? InDock(int pid);
 
     Task<Envelope<Nothing>> ActAsync(ActRequest request);
 
@@ -314,4 +386,16 @@ public interface IDesktopDriver
     );
 
     Task<Envelope<ScreenshotResult>> ScreenshotAsync(ScreenshotRequest request);
+
+    /// <summary>Every item of an app's menu bar, with their submenus, read with the menus closed. Upstream's <c>menuBar</c>.</summary>
+    Task<Envelope<IReadOnlyList<RawMenuItem>>> MenuBarAsync(int pid, int timeoutMs);
+
+    /// <summary>
+    /// The items of one menu of an app's menu bar, the one a path of titles opens, read with the menus closed and without reading
+    /// any other menu. Upstream's <c>menuLevel</c>.
+    /// </summary>
+    Task<Envelope<IReadOnlyList<RawMenuLevelItem>>> MenuLevelAsync(MenuLevelRequest request);
+
+    /// <summary>Presses the menu item a path of titles names, as choosing it from the open menu does, with the menus closed. Upstream's <c>menuClick</c>.</summary>
+    Task<Envelope<Nothing>> MenuClickAsync(MenuClickRequest request);
 }

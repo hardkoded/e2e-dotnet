@@ -97,7 +97,7 @@ public sealed class DesktopKeyboard
     public Task PressAsync(string key, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(key);
-        return _desktop.RunAsync("desktop.keyboard.press", key, null, cancellationToken, async operation =>
+        return _desktop.RunAsync("context.keyboard.press", key, null, cancellationToken, async operation =>
         {
             await _desktop.Surface.PressKeyAsync(key, operation).ConfigureAwait(false);
             return true;
@@ -109,11 +109,11 @@ public sealed class DesktopKeyboard
     {
         if (text is null)
         {
-            throw new ConfigurationException("INVALID_ARGUMENT", "desktop.keyboard.type() takes the text to type");
+            throw new ConfigurationException("INVALID_ARGUMENT", "context.keyboard.type() takes the text to type");
         }
 
         return _desktop.RunAsync(
-            "desktop.keyboard.type",
+            "context.keyboard.type",
             $"{text.Length} chars",
             null,
             cancellationToken,
@@ -255,7 +255,7 @@ public sealed class Desktop
 
     /// <summary>Quits the app. <c>app.open()</c> launches it again; every test ends with it quit.</summary>
     public Task CloseAppAsync(CancellationToken cancellationToken = default) =>
-        RunAsync("desktop.closeApp", "", null, cancellationToken, async operation =>
+        RunAsync("context.closeApp", "", null, cancellationToken, async operation =>
         {
             await Surface.CloseAppAsync(operation).ConfigureAwait(false);
             return true;

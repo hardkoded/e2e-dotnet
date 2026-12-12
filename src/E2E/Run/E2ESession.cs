@@ -924,21 +924,37 @@ public sealed class E2ESession : IAsyncDisposable
                                         : null,
                                     ScreenMembersOf
                                 )
-                                : new WindowContext(
-                                    options.ContextOwner?.Name ?? E2E.Context.DefaultName,
-                                    string.IsNullOrWhiteSpace(options.TargetName)
-                                        ? options.EnginePlatform
-                                        : options.TargetName,
-                                    app,
-                                    (WindowScreen)screen,
-                                    locatorEngine,
-                                    () => agent,
-                                    memberSpec?.Context is { } declaredContext
-                                        ? new EngineMembers("the context", declaredContext, () =>
-                                            MembersContext(unpinnedScreen, null)
+                                : (
+                                    memberSpec?.ContextFactory
+                                    ?? (
+                                        init => new WindowContext(
+                                            init.Name,
+                                            init.Target,
+                                            init.App,
+                                            (WindowScreen)init.Screen,
+                                            init.Engine!,
+                                            init.AgentSource,
+                                            init.Members,
+                                            init.ScreenMembers
                                         )
-                                        : null,
-                                    ScreenMembersOf
+                                    )
+                                )(
+                                    new ContextInit(
+                                        options.ContextOwner?.Name ?? E2E.Context.DefaultName,
+                                        string.IsNullOrWhiteSpace(options.TargetName)
+                                            ? options.EnginePlatform
+                                            : options.TargetName,
+                                        app,
+                                        screen,
+                                        () => agent,
+                                        memberSpec?.Context is { } declaredContext
+                                            ? new EngineMembers("the context", declaredContext, () =>
+                                                MembersContext(unpinnedScreen, null)
+                                            )
+                                            : null,
+                                        locatorEngine,
+                                        ScreenMembersOf
+                                    )
                                 )
                         )
                         : (

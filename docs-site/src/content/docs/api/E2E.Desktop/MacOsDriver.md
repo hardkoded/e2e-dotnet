@@ -205,6 +205,28 @@ Drops the refs of a process that quit.
 | --- | --- | --- |
 | `pid` | [int](https://learn.microsoft.com/dotnet/api/system.int32) |  |
 
+<a id="E2E_Desktop_MacOsDriver_InDock_"></a>
+<a id="E2E_Desktop_MacOsDriver_InDock_System_Int32_"></a>
+
+### InDock(int)
+
+
+```csharp
+public bool? InDock(int pid)
+```
+
+
+Whether the app shows in the Dock; null when no app runs as `pid`. An app that does not, such as a menu bar app, may
+run with no window at all. Upstream's `inDock`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `pid` | [int](https://learn.microsoft.com/dotnet/api/system.int32) |  |
+
+**Returns:** [bool?](https://learn.microsoft.com/dotnet/api/system.boolean)
+
 <a id="E2E_Desktop_MacOsDriver_InputId_"></a>
 <a id="E2E_Desktop_MacOsDriver_InputId"></a>
 
@@ -259,6 +281,71 @@ public Task<Envelope<IReadOnlyList<RawWindow>>> ListWindowsAsync(int pid)
 | `pid` | [int](https://learn.microsoft.com/dotnet/api/system.int32) |  |
 
 **Returns:** [Task&lt;Envelope&lt;IReadOnlyList&lt;RawWindow&gt;&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+
+<a id="E2E_Desktop_MacOsDriver_MenuBarAsync_"></a>
+<a id="E2E_Desktop_MacOsDriver_MenuBarAsync_System_Int32_System_Int32_"></a>
+
+### MenuBarAsync(int, int)
+
+
+```csharp
+public Task<Envelope<IReadOnlyList<RawMenuItem>>> MenuBarAsync(int pid, int timeoutMs)
+```
+
+
+Every item of an app's menu bar, with their submenus, read with the menus closed. Upstream's `menuBar`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `pid` | [int](https://learn.microsoft.com/dotnet/api/system.int32) |  |
+| `timeoutMs` | [int](https://learn.microsoft.com/dotnet/api/system.int32) |  |
+
+**Returns:** [Task&lt;Envelope&lt;IReadOnlyList&lt;RawMenuItem&gt;&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+
+<a id="E2E_Desktop_MacOsDriver_MenuClickAsync_"></a>
+<a id="E2E_Desktop_MacOsDriver_MenuClickAsync_E2E_Desktop_MenuClickRequest_"></a>
+
+### MenuClickAsync(MenuClickRequest)
+
+
+```csharp
+public Task<Envelope<Nothing>> MenuClickAsync(MenuClickRequest request)
+```
+
+
+Presses the menu item a path of titles names, as choosing it from the open menu does, with the menus closed. Upstream's `menuClick`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `request` | [MenuClickRequest](/api/E2E.Desktop/MenuClickRequest/) |  |
+
+**Returns:** [Task&lt;Envelope&lt;Nothing&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+
+<a id="E2E_Desktop_MacOsDriver_MenuLevelAsync_"></a>
+<a id="E2E_Desktop_MacOsDriver_MenuLevelAsync_E2E_Desktop_MenuLevelRequest_"></a>
+
+### MenuLevelAsync(MenuLevelRequest)
+
+
+```csharp
+public Task<Envelope<IReadOnlyList<RawMenuLevelItem>>> MenuLevelAsync(MenuLevelRequest request)
+```
+
+
+The items of one menu of an app's menu bar, the one a path of titles opens, read with the menus closed and without reading
+any other menu. Upstream's `menuLevel`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `request` | [MenuLevelRequest](/api/E2E.Desktop/MenuLevelRequest/) |  |
+
+**Returns:** [Task&lt;Envelope&lt;IReadOnlyList&lt;RawMenuLevelItem&gt;&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
 
 <a id="E2E_Desktop_MacOsDriver_PointerAsync_"></a>
 <a id="E2E_Desktop_MacOsDriver_PointerAsync_System_Double_System_Double_System_String_System_Nullable_System_UInt32__System_Nullable_System_Int32__E2E_Desktop_PointerTarget_"></a>
@@ -440,3 +527,25 @@ public DriverStatus Status()
 **Returns:** [DriverStatus](/api/E2E.Desktop/DriverStatus/)
 
 The permissions this process holds.
+
+<a id="E2E_Desktop_MacOsDriver_StatusItemsAsync_"></a>
+<a id="E2E_Desktop_MacOsDriver_StatusItemsAsync_E2E_Desktop_StatusItemsRequest_"></a>
+
+### StatusItemsAsync(StatusItemsRequest)
+
+
+```csharp
+public Task<Envelope<RawSnapshot?>> StatusItemsAsync(StatusItemsRequest request)
+```
+
+
+The app's status items in the menu bar, as a snapshot of their own: an `application` holding a `menubar` of one node per
+item, with its open menu or the popover it shows. Null when the app shows none. Upstream's `statusItems`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `request` | [StatusItemsRequest](/api/E2E.Desktop/StatusItemsRequest/) |  |
+
+**Returns:** [Task&lt;Envelope&lt;RawSnapshot&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)

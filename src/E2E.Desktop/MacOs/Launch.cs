@@ -354,9 +354,13 @@ internal static class Launch
 
                 if (exit is not null)
                 {
+                    // The copies that ran before: an app that always runs, such as Finder, refuses a second copy, and the caller
+                    // then says to attach to the one that runs.
                     throw Failure
                         .Refused(Codes.ActionFailed, $"open could not start {bundle}: {child.Stderr.Trim()}")
-                        .WithDetail("kind", "not_started");
+                        .WithDetails(
+                            new Dictionary<string, object?> { ["kind"] = "not_started", ["running_before"] = before }
+                        );
                 }
 
                 if (started.Elapsed >= request.Timeout)
@@ -396,11 +400,171 @@ internal static class Launch
         }
     }
 
+    /// <summary>How long <see cref="Reopen"/> waits for the window the event opens, at most.</summary>
+    private static readonly TimeSpan s_reopenWindowWait = TimeSpan.FromSeconds(3);
+
+    /// <summary>Whether the app lists a window now. Upstream's <c>has_window</c>.</summary>
+    private static bool HasWindow(int pid) => Windows.List(pid).Count > 0;
+
+    /// <summary>
+    /// Sends a running app that shows no window the reopen event (<c>kAEReopenApplication</c>), as a click on its Dock icon does, and waits
+    /// for the window it opens: Finder opens one, and so do most apps that run on with their last window closed. The event goes through
+    /// LaunchServices with <c>open -g -b</c>, which leaves the app in the background and the user's front app in front, and which needs no
+    /// Automation permission, as an Apple Event this process sent itself would. LaunchServices takes the app by bundle id, so the event is
+    /// sent only while <paramref name="pid"/> is the one copy of its bundle that runs: with two it could reach the other. An app with a
+    /// window already gets nothing. A menu bar app may open no window, which is no failure: <c>Window</c> says what the app did. A call
+    /// cancelled through <paramref name="inputId"/>, or past <paramref name="deadline"/>, before the event goes sends none. Upstream's <c>reopen</c>.
+    /// </summary>
+    public static Reopened Reopen(int pid, long? started, uint? inputId, Instant deadline)
+    {
+        using var run = Input.TypingRun.Start(inputId);
+
+        // The id may now name a later process the OS gave it: that one, of whatever app, is never sent the event.
+        void SameCopy()
+        {
+            if (started is { } expected && ProcessInfo.Started(pid) != expected)
+            {
+                throw Failure.Refused(
+                    Codes.AppNotFound,
+                    $"process {pid} is no longer the copy the session attached to"
+                );
+            }
+        }
+
+        var app = ObjC.SendPid(ObjC.Class("NSRunningApplication"), "runningApplicationWithProcessIdentifier:", pid);
+        if (app == 0 || IsTrue(app, "isTerminated"))
+        {
+            throw Failure.Refused(Codes.AppNotFound, $"no app runs as process {pid}");
+        }
+
+        var id = ObjC.Send(app, "bundleIdentifier");
+        var bundleId = id == 0 ? null : Cf.ToManaged(id);
+        if (bundleId is null)
+        {
+            throw Failure.Refused(Codes.ActionNotSupported, $"process {pid} has no bundle id to reopen it by");
+        }
+
+        SameCopy();
+        // A list that fails says nothing about the windows, and an app that has one needs no event.
+        if (HasWindow(pid))
+        {
+            return new Reopened(false, true);
+        }
+
+        var copies = RunningCopies(bundleId).Where(copy => !IsTerminated(copy)).ToList();
+        if (copies.Count != 1 || copies[0] != pid)
+        {
+            throw Failure.Refused(
+                Codes.ActionNotSupported,
+                $"{copies.Count} copies of {bundleId} run, and the reopen event names the app by its bundle id, so it could reach another copy"
+            );
+        }
+
+        // The window read and the lookups above take time: an open the caller gave up on sends the app nothing.
+        if (run.Cancelled() || Instant.Now >= deadline)
+        {
+            throw Failure.Refused(Codes.Timeout, $"the reopen of {bundleId} was given up before open ran");
+        }
+
+        SameCopy();
+        // With no environment of this process: should the app quit before the event goes, `open` starts it again, and that copy
+        // must not get the run's variables.
+        Subprocess child;
+        try
+        {
+            child = Subprocess.Start("/usr/bin/open", ["-g", "-b", bundleId], []);
+        }
+        catch (Win32Exception error)
+        {
+            throw Failure.Refused(Codes.Internal, $"could not run open: {error.Message}");
+        }
+
+        using (child)
+        {
+            while (true)
+            {
+                var exit = child.TryWait();
+                if (exit == 0)
+                {
+                    break;
+                }
+
+                if (exit is not null)
+                {
+                    throw Failure.Refused(
+                        Codes.ActionFailed,
+                        $"open could not reopen {bundleId}: {child.Stderr.Trim()}"
+                    );
+                }
+
+                if (Instant.Now >= deadline)
+                {
+                    child.Kill();
+                    throw Failure.Unconfirmed(Codes.Timeout, $"reopening {bundleId} did not finish in time");
+                }
+
+                Thread.Sleep(10);
+            }
+        }
+
+        var waitUntil = Instant.Min(deadline, Instant.After(s_reopenWindowWait));
+        while (true)
+        {
+            // A list that fails while the app opens its window is read again.
+            if (HasWindowOrFalse(pid))
+            {
+                return new Reopened(true, true);
+            }
+
+            if (Instant.Now >= waitUntil)
+            {
+                return new Reopened(true, false);
+            }
+
+            Thread.Sleep(50);
+        }
+    }
+
+    private static bool HasWindowOrFalse(int pid)
+    {
+        try
+        {
+            return HasWindow(pid);
+        }
+        catch (Failure)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Whether no app runs as <paramref name="pid"/> any more, or it is quitting.</summary>
+    private static bool IsTerminated(int pid)
+    {
+        var app = ObjC.SendPid(ObjC.Class("NSRunningApplication"), "runningApplicationWithProcessIdentifier:", pid);
+        return app == 0 || IsTrue(app, "isTerminated");
+    }
+
     /// <summary>The path as an <c>NSURL</c> reads it back: absolute, without a trailing slash.</summary>
     private static string Standardize(string path)
     {
         var full = Path.GetFullPath(path);
         return full.Length > 1 ? full.TrimEnd('/') : full;
+    }
+
+    /// <summary>
+    /// Whether the app shows in the Dock; null when no app runs as <paramref name="pid"/>. One that does not is an accessory, such as a
+    /// menu bar app, which may run with no window at all. Upstream's <c>in_dock</c>.
+    /// </summary>
+    public static bool? InDock(int pid)
+    {
+        var app = ObjC.SendPid(ObjC.Class("NSRunningApplication"), "runningApplicationWithProcessIdentifier:", pid);
+        if (app == 0)
+        {
+            return null;
+        }
+
+        // NSApplicationActivationPolicyRegular
+        return ObjC.Send(app, "activationPolicy") == 0;
     }
 
     private static Launched LaunchedApp(int pid, string bundle, string bundleId, IReadOnlyList<int> before)

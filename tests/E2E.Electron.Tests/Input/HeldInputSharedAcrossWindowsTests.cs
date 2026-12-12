@@ -248,6 +248,18 @@ public sealed class HeldInputSharedAcrossWindowsTests
     }
 
     [Fact]
+    public async Task Forgets_a_held_key_that_a_native_press_released_sending_nothing()
+    {
+        var target = new InputRecorder();
+        var keyboard = new E2E.Electron.Cdp.Keyboard(target, new HeldInput());
+        await keyboard.DownAsync("a");
+        keyboard.Forget("a");
+        Assert.Single(target.Events);
+        await keyboard.DownAsync("a");
+        Subset.AssertMatches(target.Events[1], """{"type":"keyDown","key":"a","autoRepeat":false}""");
+    }
+
+    [Fact]
     public async Task Names_a_gesture_own_button_on_its_window_moves_while_the_test_holds_another()
     {
         var page = new ControlledPage("1");

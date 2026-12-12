@@ -234,6 +234,35 @@ public sealed class DesktopSurfaceLaunchingTests : SurfaceTestBase
     }
 
     [Fact]
+    public async Task Partial_Says_to_attach_when_LaunchServices_refused_a_second_copy_of_an_app_that_runs_already_such_as_Finder()
+    {
+        var running = StandIn();
+        var (surface, _) = await Initialized(
+            new Scenario
+            {
+                ["launch"] =
+                [
+                    Failure(
+                        "ACTION_FAILED",
+                        "not_delivered",
+                        "open could not start Finder.app: Launchd job spawn failed",
+                        new Dictionary<string, object?>
+                        {
+                            ["kind"] = "not_started",
+                            ["running_before"] = new[] { running },
+                        }
+                    ),
+                ],
+            }
+        );
+        var thrown = await Rejects(surface.RestartAsync(Operation()), "ENGINE_FAILURE");
+        Assert.Equal(
+            $"launch dev.e2e.spike.form: open could not start Finder.app: Launchd job spawn failed; a copy of it is already running (process {running}), and an app that always runs, such as Finder, starts no second copy. If this app does, work in the running copy with desktop({{ attach: true }})",
+            thrown.Message
+        );
+    }
+
+    [Fact]
     public async Task Quits_the_process_carrying_the_token_of_a_launch_that_failed_after_it_may_have_started_the_app()
     {
         var theirs = StandIn();

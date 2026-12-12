@@ -3,6 +3,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Diagnostics;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using E2E.Desktop;
 using E2E.Engine;
 
@@ -21,6 +23,89 @@ public sealed class DesktopSurfaceReadingTests : SurfaceTestBase
     private static List<SemanticNode> All(SemanticNode node) => [node, .. (node.Children ?? []).SelectMany(All)];
 
     private static string WindowOf(FakeCall call) => ((SnapshotRequest)call.Args[0]!).WindowId;
+
+    /// <summary>The status items of an app as the driver answers them: one item, its menu open or closed. Upstream's <c>statusItems</c>.</summary>
+    private static JsonObject StatusItemsRead(bool open, bool? complete = null)
+    {
+        var menu = new
+        {
+            role = "menu",
+            children = new object[]
+            {
+                new
+                {
+                    ref_id = "@s:e2",
+                    role = "menuitem",
+                    name = "Start focus",
+                    native_id = new { kind = "ax_identifier", value = "start" },
+                    bounds = new
+                    {
+                        x = 1405,
+                        y = 60,
+                        width = 162,
+                        height = 24,
+                    },
+                },
+            },
+        };
+        var item = new
+        {
+            ref_id = "@s:e1",
+            role = "menuitem",
+            name = "Focus",
+            native_id = new { kind = "ax_identifier", value = "focus" },
+            states = new[] { open ? "expanded" : "collapsed" },
+            bounds = new
+            {
+                x = 1409,
+                y = 3,
+                width = 59,
+                height = 24,
+            },
+            children = open ? new object[] { menu } : [],
+        };
+        var read = new JsonObject
+        {
+            ["snapshot_id"] = "s",
+            ["tree"] = JsonSerializer.SerializeToNode(
+                new
+                {
+                    role = "application",
+                    children = new object[] { new { role = "menubar", children = new object[] { item } } },
+                }
+            ),
+        };
+        if (complete is { } whole)
+        {
+            read["complete"] = whole;
+        }
+
+        return read;
+    }
+
+    /// <summary>A menu bar app: no Dock icon, no window, and the status items above, their menu open once <c>Open</c> is set. Upstream's <c>menuBarApp</c>.</summary>
+    private (FakeDriver Fake, MenuState Menu) MenuBarApp(Scenario? scenario = null)
+    {
+        var menu = new MenuState();
+        var script = new Scenario
+        {
+            ["listWindows"] = [Ok(Array.Empty<object>())],
+            ["statusItems"] = [Scripted.From((_, _) => Ok(StatusItemsRead(menu.Open)))],
+        };
+        foreach (var (method, answers) in scenario ?? [])
+        {
+            script[method] = answers;
+        }
+
+        var fake = NewFake(script);
+        fake.Dock = false;
+        return (fake, menu);
+    }
+
+    private sealed class MenuState
+    {
+        public bool Open { get; set; }
+    }
 
     [Fact]
     public async Task Reads_again_when_the_window_list_does_not_find_the_app_while_its_process_still_runs_never_an_empty_screen()
@@ -221,6 +306,293 @@ public sealed class DesktopSurfaceReadingTests : SurfaceTestBase
             new LaunchOptions { Observe = false }
         );
         Assert.Empty(await surface.LocateAsync(TestId("username"), Operation()));
+    }
+
+    [Fact]
+    public async Task Opens_an_app_with_no_Dock_icon_and_no_window_on_its_status_items_and_taps_one_by_its_ref()
+    {
+        var (fake, menu) = MenuBarApp();
+        var (surface, _, _) = await Launched(fake, new LaunchOptions { Observe = false });
+        var observed = await surface.ObserveAsync(Operation(), null);
+        Assert.Equal("application", observed.Roots[0].Role);
+        var bar = Assert.Single(observed.Roots[0].Children!);
+        Assert.Equal("menubar", bar.Role);
+        var item = Assert.Single(bar.Children!);
+        Assert.Equal("menuitem", item.Role);
+        Assert.Equal("Focus", item.Name);
+        Assert.False(item.States!.Expanded);
+        Assert.Equal("SpikeForm", observed.Location);
+        // With no window, its box is where it is on the screen.
+        var focus = Assert.Single(await surface.LocateAsync(TestId("focus"), Operation()));
+        Assert.Equal(new BoundingBox(1409, 3, 59, 24), focus.Rect);
+        Assert.Empty(await surface.LocateAsync(TestId("start"), Operation()));
+        await surface.PerformAsync(focus.Ref.Id, new LocatorAction.Tap(), Operation());
+        var act = Last<ActRequest>(fake, "act")!;
+        Assert.Equal("@s:e1", act.Ref);
+        Assert.Equal("click", act.Action);
+        menu.Open = true;
+        var again = Assert.Single(await surface.LocateAsync(TestId("focus"), Operation()));
+        Assert.Equal(focus.Ref.Id, again.Ref.Id);
+        Assert.True(again.States?.Expanded);
+        Assert.Single(await surface.LocateAsync(TestId("start"), Operation()));
+    }
+
+    [Fact]
+    public async Task Reads_the_status_items_beside_the_window_as_its_last_child_in_no_window_of_their_own()
+    {
+        var minimized = Windows(_ =>
+            [
+                new
+                {
+                    id = "w-mine",
+                    visible = false,
+                    minimized = true,
+                },
+            ]
+        );
+        var both = Windows(_ => [new { id = "w-mine", is_focused = true }, new { id = "w-panel" }]);
+        var (surface, fake, _) = await Launched(
+            new Scenario { ["statusItems"] = [Ok(StatusItemsRead(false))], ["listWindows"] = [both, both, minimized] },
+            new LaunchOptions { Observe = false }
+        );
+        var observed = await surface.ObserveAsync(Operation(), null);
+        Assert.Equal("window", observed.Roots[0].Role);
+        var bar = observed.Roots[0].Children!.Last();
+        Assert.Equal("menubar", bar.Role);
+        Assert.Equal("Focus", Assert.Single(bar.Children!).Name);
+        // The window's minimized state is the window's: the menu bar still shows the item, with the id it had.
+        var focus = Assert.Single(await surface.LocateAsync(TestId("focus"), Operation()));
+        Assert.Null(focus.States?.Hidden);
+        Assert.True((await surface.LocateAsync(TestId("username"), Operation()))[0].States?.Hidden);
+        Assert.Equal(bar.Children![0].Ref.Id, focus.Ref.Id);
+        // A key goes through a window, and the item is in none.
+        await Rejects(
+            surface.PerformAsync(focus.Ref.Id, new LocatorAction.Press("Enter"), Operation()),
+            message: "belongs to a status item, in no window, and a key goes through a window"
+        );
+        Assert.Empty(fake.Of("press"));
+    }
+
+    [Fact]
+    public async Task Taps_a_status_item_through_the_tests_screen_which_names_the_first_window_with_no_window_open_and_with_one()
+    {
+        var first = Operation(screen: OperationContext.FirstScreen);
+        var (fake, _) = MenuBarApp();
+        var (surface, _, _) = await Launched(fake, new LaunchOptions { Observe = false });
+        var focus = Assert.Single(await surface.LocateAsync(TestId("focus"), first));
+        await surface.PerformAsync(focus.Ref.Id, new LocatorAction.Tap(), first);
+        var act = Last<ActRequest>(fake, "act")!;
+        Assert.Equal("@s:e1", act.Ref);
+        Assert.Equal("click", act.Action);
+        // The snapshot fixture is of window w-8032: the listing names it so, which makes it the first window.
+        var (windowed, windowedFake, _) = await Launched(
+            new Scenario
+            {
+                ["statusItems"] = [Ok(StatusItemsRead(false))],
+                ["listWindows"] = [Windows(_ => [new { id = "w-8032", is_focused = true }])],
+            },
+            new LaunchOptions { Observe = false }
+        );
+        var item = Assert.Single(await windowed.LocateAsync(TestId("focus"), first));
+        await windowed.PerformAsync(item.Ref.Id, new LocatorAction.Tap(), first);
+        var windowedAct = Last<ActRequest>(windowedFake, "act")!;
+        Assert.Equal("@s:e1", windowedAct.Ref);
+        Assert.Equal("click", windowedAct.Action);
+    }
+
+    [Fact]
+    public async Task Gives_a_status_item_a_new_id_once_the_app_showed_none_in_between()
+    {
+        var (surface, _, _) = await Launched(
+            new Scenario
+            {
+                ["statusItems"] =
+                [
+                    Ok(StatusItemsRead(false)),
+                    Ok(StatusItemsRead(false)),
+                    Ok(null),
+                    Ok(StatusItemsRead(false)),
+                ],
+            },
+            new LaunchOptions { Observe = false }
+        );
+        var first = Assert.Single(await surface.LocateAsync(TestId("focus"), Operation()));
+        Assert.Empty(await surface.LocateAsync(TestId("focus"), Operation()));
+        var again = Assert.Single(await surface.LocateAsync(TestId("focus"), Operation()));
+        Assert.NotEqual(first.Ref.Id, again.Ref.Id);
+    }
+
+    [Fact]
+    public async Task Acts_on_a_status_item_while_a_test_holds_another_window_active()
+    {
+        var (surface, fake, _) = await Launched(
+            new Scenario
+            {
+                ["statusItems"] = [Ok(StatusItemsRead(false))],
+                ["listWindows"] = [Windows(_ => [new { id = "w-mine", is_focused = true }, new { id = "w-panel" }])],
+            },
+            new LaunchOptions { Observe = false }
+        );
+        await surface.ActivateWindowAsync("w-panel", Operation(timeoutMs: 5_000));
+        var focus = Assert.Single(await surface.LocateAsync(TestId("focus"), Operation()));
+        await surface.PerformAsync(focus.Ref.Id, new LocatorAction.Tap(), Operation());
+        var act = Last<ActRequest>(fake, "act")!;
+        Assert.Equal("@s:e1", act.Ref);
+        Assert.Equal("click", act.Action);
+    }
+
+    [Fact]
+    public async Task Never_takes_a_read_of_the_status_items_the_app_did_not_answer_for_an_app_that_shows_none()
+    {
+        var busy = Failure(
+            "APP_UNRESPONSIVE",
+            "not_delivered",
+            "the app did not answer in time",
+            new Dictionary<string, object?> { ["retryable"] = true }
+        );
+        var stalled = false;
+        var (fake, _) = MenuBarApp(
+            new Scenario { ["statusItems"] = [Scripted.From((_, _) => stalled ? busy : Ok(StatusItemsRead(false)))] }
+        );
+        var (surface, _, _) = await Launched(fake, new LaunchOptions { Observe = false });
+        stalled = true;
+        await Rejects(surface.LocateAsync(TestId("focus"), Operation()), "NODE_STALE", retryable: true);
+        // Beside a window too: the window alone is not the whole screen.
+        var stalls = false;
+        var (windowed, _, _) = await Launched(
+            new Scenario { ["statusItems"] = [Scripted.From((_, _) => stalls ? busy : Ok(null))] },
+            new LaunchOptions { Observe = false }
+        );
+        stalls = true;
+        await Rejects(windowed.LocateAsync(TestId("username"), Operation()), "NODE_STALE", retryable: true);
+    }
+
+    [Fact]
+    public async Task Reads_a_status_items_read_cut_short_as_a_screen_read_only_in_part()
+    {
+        var (surface, _, _) = await Launched(
+            new Scenario { ["statusItems"] = [Ok(StatusItemsRead(false, complete: false))] },
+            new LaunchOptions { Observe = false }
+        );
+        await Rejects(
+            surface.LocateAsync(TestId("username"), Operation()),
+            "NODE_STALE",
+            "read only in part",
+            retryable: true
+        );
+    }
+
+    [Fact]
+    public async Task Reads_a_status_popovers_long_list_whole_for_a_locator_and_leaves_its_rows_out_of_view_out_for_an_observation_as_a_windows()
+    {
+        static object Row(int index) =>
+            new
+            {
+                ref_id = $"@s:e{index + 2}",
+                role = "row",
+                name = $"Timer {index}",
+                native_id = new { kind = "ax_identifier", value = $"timer-{index}" },
+            };
+        static JsonObject Popover(bool whole)
+        {
+            var list = new JsonObject
+            {
+                ["ref_id"] = "@s:e2",
+                ["role"] = "table",
+                ["name"] = "Timers",
+                ["children"] = JsonSerializer.SerializeToNode(whole ? new[] { Row(1), Row(90) } : [Row(1)]),
+            };
+            if (!whole)
+            {
+                list["elided"] = 120;
+            }
+
+            var item = new JsonObject
+            {
+                ["ref_id"] = "@s:e1",
+                ["role"] = "menuitem",
+                ["name"] = "Focus",
+                ["states"] = new JsonArray("expanded"),
+                ["children"] = new JsonArray(list),
+            };
+            return new JsonObject
+            {
+                ["snapshot_id"] = "s",
+                ["tree"] = new JsonObject
+                {
+                    ["role"] = "application",
+                    ["children"] = new JsonArray(
+                        new JsonObject { ["role"] = "menubar", ["children"] = new JsonArray(item) }
+                    ),
+                },
+            };
+        }
+
+        var (surface, fake, _) = await Launched(
+            new Scenario
+            {
+                ["statusItems"] =
+                [
+                    Scripted.From((_, args) => Ok(Popover(((StatusItemsRequest)args[0]!).OffscreenItems))),
+                ],
+            },
+            new LaunchOptions { Observe = false }
+        );
+        Assert.Single(await surface.LocateAsync(TestId("timer-90"), Operation()));
+        var observed = await surface.ObserveAsync(Operation(), null);
+        static SemanticNode? Find(SemanticNode node) =>
+            node.Role == "table" ? node : (node.Children ?? []).Select(Find).FirstOrDefault(found => found is not null);
+        var table = Find(observed.Roots[0])!;
+        Assert.Equal("Timers", table.Name);
+        Assert.Equal(120, table.ChildrenOutOfView);
+        Assert.Equal(["timer-1"], table.Children!.Select(child => child.TestId));
+        Assert.Equal(
+            [true, false],
+            fake.Of("statusItems").Select(call => ((StatusItemsRequest)call.Args[0]!).OffscreenItems).TakeLast(2)
+        );
+    }
+
+    [Fact]
+    public async Task Reads_the_status_items_of_an_app_with_no_Dock_icon_under_a_system_dialog_and_never_those_of_one_with_a_Dock_icon_as_its_screen()
+    {
+        var dialog = Windows(_ =>
+            [
+                new
+                {
+                    id = "w-siri",
+                    is_focused = true,
+                    system = true,
+                },
+            ]
+        );
+        var (fake, _) = MenuBarApp(new Scenario { ["listWindows"] = [Ok(Array.Empty<object>()), dialog] });
+        var (surface, _, _) = await Launched(fake, new LaunchOptions { Observe = false });
+        Assert.Single(await surface.LocateAsync(TestId("focus"), Operation()));
+        var (docked, _, _) = await Launched(
+            new Scenario
+            {
+                ["statusItems"] = [Ok(StatusItemsRead(false))],
+                ["listWindows"] = [Windows(_ => [new { id = "w-mine", is_focused = true }]), dialog],
+            },
+            new LaunchOptions { Observe = false }
+        );
+        await Rejects(docked.LocateAsync(TestId("focus"), Operation()), "NODE_STALE", "only a system dialog");
+    }
+
+    [Fact]
+    public async Task Refuses_a_screenshot_and_a_key_for_an_app_that_shows_only_status_items_saying_why()
+    {
+        var (fake, _) = MenuBarApp();
+        var (surface, _, _) = await Launched(fake, new LaunchOptions { Observe = false });
+        StartAttempt(surface);
+        await Rejects(
+            surface.ScreenshotAsync("shot", Operation()),
+            message: "SpikeForm has no window to capture: a screenshot is of a window, and its status items are in none"
+        );
+        await Rejects(
+            surface.PressKeyAsync("Escape", Operation()),
+            message: "SpikeForm runs but has no window, so no key can reach it; nothing was sent"
+        );
     }
 
     [Fact]

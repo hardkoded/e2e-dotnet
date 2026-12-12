@@ -1,0 +1,19 @@
+{
+  "targets": [
+    {
+      "name": "macos",
+      "platform": "macos",
+      "app": { "appPath": "../DesktopTestbed/build/FocusTimer.app" }
+    }
+  ],
+  "actionTimeout": 15000,
+  "assertionTimeout": 10000,
+  "agents": {
+    "default": {
+      "model": "claude-sonnet-5.5",
+      "provider": "copilot",
+      "context": "This is FocusTimer, a menu bar app for macOS with no Dock icon and no window, read through its status items."
+    }
+  },
+  "cache": { "dir": ".e2e/cache" }
+}

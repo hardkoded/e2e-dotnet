@@ -318,7 +318,7 @@ internal static class Actions
         {
             foreach (var modifier in modifiers)
             {
-                // One the test already holds (electron.keyboard.down('Shift')) stays the test's to release, and is pinned here in case another window closes.
+                // One the test already holds (context.keyboard.down('Shift')) stays the test's to release, and is pinned here in case another window closes.
                 if (keyboard.Holds(modifier))
                 {
                     keyboard.PinModifier(modifier);

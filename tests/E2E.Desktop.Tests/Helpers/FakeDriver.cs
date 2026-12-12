@@ -212,6 +212,11 @@ internal sealed class FakeDriver : IDesktopDriver
         return Locked;
     }
 
+    /// <summary>What <c>inDock</c> answers: false for an app that runs as an accessory, such as a menu bar app. Upstream's <c>dock</c>.</summary>
+    public bool? Dock { get; set; } = true;
+
+    public bool? InDock(int pid) => Dock;
+
     public long? ProcessStarted(int pid)
     {
         if (StartsUnreadable || !LaunchOwnership.Alive(pid))
@@ -248,6 +253,14 @@ internal sealed class FakeDriver : IDesktopDriver
             Answer.Of(Array.Empty<object>())
         );
 
+    /// <summary>An app with a window already, so no event is sent, unless the scenario says otherwise.</summary>
+    public Task<Envelope<Reopened>> ReopenAsync(int pid, long? started, uint? inputId, int timeoutMs) =>
+        AnswerAsync<Reopened>(
+            "reopen",
+            [pid, started, inputId, timeoutMs],
+            Answer.Of(new { sent = false, window = true })
+        );
+
     public Task<Envelope<IReadOnlyList<RawWindow>>> ListWindowsAsync(int pid) =>
         AnswerAsync<IReadOnlyList<RawWindow>>(
             "listWindows",
@@ -271,6 +284,10 @@ internal sealed class FakeDriver : IDesktopDriver
 
     public Task<Envelope<RawSnapshot>> SnapshotAsync(SnapshotRequest request) =>
         AnswerAsync<RawSnapshot>("snapshot", [request], SnapshotAnswer("macos/appkit-form"));
+
+    /// <summary>An app with no status items, unless the scenario scripts some. Upstream's <c>statusItems</c>.</summary>
+    public Task<Envelope<RawSnapshot?>> StatusItemsAsync(StatusItemsRequest request) =>
+        AnswerAsync<RawSnapshot?>("statusItems", [request], Answer.Of(null));
 
     public Task<Envelope<Nothing>> ActAsync(ActRequest request) =>
         AnswerAsync<Nothing>("act", [request], Answer.Of(null));
@@ -329,6 +346,20 @@ internal sealed class FakeDriver : IDesktopDriver
 
     public Task<Envelope<ScreenshotResult>> ScreenshotAsync(ScreenshotRequest request) =>
         AnswerAsync<ScreenshotResult>("screenshot", [request], Answer.Of(new { scale_factor = 1 }));
+
+    // The desktop engine never reads the menu bar (`@e2e-dev/electron` does): a call fails the test, as upstream's fake rejects.
+    public Task<Envelope<IReadOnlyList<RawMenuItem>>> MenuBarAsync(int pid, int timeoutMs) =>
+        Task.FromException<Envelope<IReadOnlyList<RawMenuItem>>>(
+            new InvalidOperationException("the desktop engine read the menu bar")
+        );
+
+    public Task<Envelope<IReadOnlyList<RawMenuLevelItem>>> MenuLevelAsync(MenuLevelRequest request) =>
+        Task.FromException<Envelope<IReadOnlyList<RawMenuLevelItem>>>(
+            new InvalidOperationException("the desktop engine read a menu")
+        );
+
+    public Task<Envelope<Nothing>> MenuClickAsync(MenuClickRequest request) =>
+        Task.FromException<Envelope<Nothing>>(new InvalidOperationException("the desktop engine pressed a menu item"));
 
     private async Task<Envelope<T>> AnswerAsync<T>(string method, object?[] args, Scripted fallback)
     {

@@ -109,6 +109,23 @@ public sealed class ElectronEngineAdapter : IEngine<ElectronFixtures>, IDoctorEn
                 context
             );
 
+    /// <summary>What the <c>context</c> of an Electron session adds: the members of its <see cref="Electron"/>, flat. Upstream's <c>members.context</c>.</summary>
+    Func<IEngineSession, EngineFixtureContext, object>? IEngine.ContextMembers =>
+        (session, context) =>
+        {
+            var electron =
+                session as ElectronSession
+                ?? throw new EngineException(
+                    "WORKER_PROTOCOL",
+                    "an electron engine builds its context members from the electron session it started"
+                );
+            ((IEngineFixtureHost)electron).CreateFixtures(context);
+            return electron.Electron;
+        };
+
+    /// <inheritdoc/>
+    Func<ContextInit, Context>? IEngine.ContextFactory => ElectronContext.Create;
+
     /// <summary>The locator action kinds this engine declares. Upstream's <c>actions</c>.</summary>
     public IReadOnlyCollection<string> ActionKinds => s_actions;
 

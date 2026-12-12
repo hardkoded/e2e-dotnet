@@ -6,7 +6,7 @@ using E2E.Engine;
 
 namespace E2E.Electron.Tests.DownloadWait;
 
-/// <summary>Ported from <c>describe('electron.waitForDownload with no download')</c> in upstream's <c>packages/electron/tests/unit/download-wait.test.ts</c>.</summary>
+/// <summary>Ported from <c>describe('context.waitForDownload with no download')</c> in upstream's <c>packages/electron/tests/unit/download-wait.test.ts</c>.</summary>
 public sealed class ElectronWaitForDownloadWithNoDownloadTests
 {
     [Fact]

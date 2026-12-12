@@ -11,7 +11,7 @@ namespace E2E.Electron;
 public delegate void MainConsole(string type, string text);
 
 /// <summary>
-/// The app's main process, reached over the Node inspector it opens with <c>--inspect</c>: where <c>electron.evaluate</c> runs, and where the
+/// The app's main process, reached over the Node inspector it opens with <c>--inspect</c>: where <c>context.evaluate</c> runs, and where the
 /// main process's console is read. An app that opens no inspector has none of this. Port of upstream's <c>main-process.ts</c>.
 /// </summary>
 public sealed class MainProcess
@@ -64,7 +64,7 @@ public sealed class MainProcess
     public async Task<object?> EvaluateAsync(string function, object? arg)
     {
         ArgumentNullException.ThrowIfNull(function);
-        Evaluate.CheckJsonArgument(arg, "electron.evaluate");
+        Evaluate.CheckJsonArgument(arg, "context.evaluate");
         var objectId = await ElectronModuleAsync().ConfigureAwait(false);
         return await Evaluate
             .CallForPlainDataAsync(_connection.Root, objectId, function, arg, [new { objectId }])
