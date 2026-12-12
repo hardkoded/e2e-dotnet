@@ -282,6 +282,9 @@ public static class EngineSessionFactory
         private readonly string _targetName;
         private readonly string? _artifactsDir;
         private int _videos;
+
+        /// <summary>What the engine's stop handed over when writing it failed, kept for the next stop; .NET-only, since a write that fails after the engine cleared its recorder would lose the video.</summary>
+        private IReadOnlyList<VideoSegment>? _unwrittenVideos;
         private readonly TimeProvider _clock;
 
         // What the session remembers of one screen. Each screen an operation names has its own, and so do the calls that name none: a ref never crosses screens.
@@ -1118,12 +1121,22 @@ public static class EngineSessionFactory
 
             public Func<OperationContext, Task<IReadOnlyList<SessionVideoSegment>>>? StopVideo =>
                 session._engine?.Artifacts?.StopVideo is { } stop
-                    ? operation =>
-                        session.Call("video recording", async () =>
-                            await session
-                                .WriteVideosAsync(await stop(operation).ConfigureAwait(false), operation)
-                                .ConfigureAwait(false)
-                        )
+                    ? operation => session.Call("video recording", async () =>
+                        {
+                            // A retry after a write that failed writes the segments the engine already finalized: its recorder has
+                            // handed them over and holds nothing a second stop could return.
+                            var segments = Interlocked.Exchange(ref session._unwrittenVideos, null)
+                                ?? await stop(operation).ConfigureAwait(false);
+                            try
+                            {
+                                return await session.WriteVideosAsync(segments, operation).ConfigureAwait(false);
+                            }
+                            catch
+                            {
+                                session._unwrittenVideos = segments;
+                                throw;
+                            }
+                        })
                     : null;
         }
     }

@@ -14,14 +14,23 @@ internal sealed partial class MobileSurface
     private readonly LeaseRecorder? _leaseRecorder;
 
     /// <summary>One recording of the device: agent-device's screen recording, or the device provider's own. Held by the worker, across attempts.</summary>
-    internal abstract class Recording;
+    internal abstract class Recording
+    {
+        /// <summary>The directory of its own, below the engine's, this recording is written into: a later recording never replaces the file an earlier segment's <see cref="Blob"/> reads.</summary>
+        public abstract string Dir { get; }
+
+        /// <summary>The stop in flight, if any.</summary>
+        public abstract Task? Pending { get; }
+    }
 
     /// <summary>agent-device's screen recording: where its file lands, and when the device confirmed it was on.</summary>
-    internal sealed class ScreenRecording(string relative, string absolute, string startedAt) : Recording
+    internal sealed class ScreenRecording(string dir, string absolute, string startedAt) : Recording
     {
-        public string Relative { get; } = relative;
+        public override string Dir { get; } = dir;
 
         public string Absolute { get; } = absolute;
+
+        public override Task? Pending => Stopping;
 
         public string StartedAt { get; set; } = startedAt;
 
@@ -32,30 +41,82 @@ internal sealed partial class MobileSurface
     /// <summary>The engine's own directory, below the attempt's, a recording is written into until the attempt ends.</summary>
     private const string VideoScratch = "engine";
 
+    /// <summary>Every recording started in this attempt, whose stops the removal of the engine's directory waits for (upstream's <c>handle.recordings</c>).</summary>
+    private readonly List<Recording> _recordings = [];
+
+    /// <summary>The <see cref="StopVideoAsync"/> calls in flight: the recordings' files stay for them.</summary>
+    private int _stopCallers;
+
+    /// <summary>Set when the removal of the engine's directory waited for a stop caller.</summary>
+    private int _scratchDeferred;
+
+    /// <summary>How long the files of a recording stay after the last caller waiting on its stop left, for that caller to read its <see cref="Blob"/>.</summary>
+    private static readonly TimeSpan BlobReadGrace = TimeSpan.FromSeconds(30);
+
     /// <summary>
-    /// Removes the engine's own directory once a recording stop still running has settled. A cleanup budget that expired leaves that
-    /// stop finalizing into the directory, so the removal waits for it without extending the caller's budget.
+    /// Removes the engine's own directory once every recording's stop still running has settled and no <see cref="StopVideoAsync"/> caller
+    /// waits on one (upstream's <c>discardVideos</c>). A cleanup budget that expired leaves a stop finalizing into the directory, so the
+    /// removal waits for it without extending the caller's budget; a caller still waiting for that stop reads its <see cref="Blob"/> first.
     /// </summary>
     private void DeleteVideoScratchOnceStopsSettle()
     {
-        Task? pending = _worker.Recording switch
+        Task[] pending;
+        lock (_recordings)
         {
-            LeaseRecording lease => lease.Stopping,
-            ScreenRecording screen => screen.Stopping,
-            _ => null,
-        };
-        if (pending is null || pending.IsCompleted)
+            pending = [.. _recordings.Select(recording => recording.Pending).OfType<Task>().Where(t => !t.IsCompleted)];
+        }
+
+        if (pending.Length == 0)
+        {
+            DeleteVideoScratchUnlessCallersWait();
+            return;
+        }
+
+        _ = Task.WhenAll(pending)
+            .ContinueWith(
+                _ => DeleteVideoScratchUnlessCallersWait(),
+                CancellationToken.None,
+                TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default
+            );
+    }
+
+    private void DeleteVideoScratchUnlessCallersWait()
+    {
+        if (Volatile.Read(ref _stopCallers) == 0)
         {
             DeleteVideoScratch();
             return;
         }
 
-        _ = pending.ContinueWith(
-            _ => DeleteVideoScratch(),
-            CancellationToken.None,
-            TaskContinuationOptions.ExecuteSynchronously,
-            TaskScheduler.Default
-        );
+        Volatile.Write(ref _scratchDeferred, 1);
+    }
+
+    /// <summary>The last stop caller left after the removal was deferred for it: the files go once it had time to read them.</summary>
+    private void ReleaseStopCaller()
+    {
+        if (Interlocked.Decrement(ref _stopCallers) != 0 || Interlocked.Exchange(ref _scratchDeferred, 0) == 0)
+        {
+            return;
+        }
+
+        _ = Task.Delay(BlobReadGrace)
+            .ContinueWith(
+                _ =>
+                {
+                    if (Volatile.Read(ref _stopCallers) == 0)
+                    {
+                        DeleteVideoScratch();
+                    }
+                    else
+                    {
+                        Volatile.Write(ref _scratchDeferred, 1);
+                    }
+                },
+                CancellationToken.None,
+                TaskContinuationOptions.None,
+                TaskScheduler.Default
+            );
     }
 
     /// <summary>Removes what the engine recorded into its own directory; the session has copied it by now.</summary>
@@ -78,12 +139,14 @@ internal sealed partial class MobileSurface
     }
 
     /// <summary>The device provider's recording of the leased device, as its <c>RecordAsync</c> is starting it or started it.</summary>
-    internal sealed class LeaseRecording(LeaseRecorder recorder, string artifactsDir, Task<ProviderRecording?> started)
+    internal sealed class LeaseRecording(LeaseRecorder recorder, string dir, Task<ProviderRecording?> started)
         : Recording
     {
         public LeaseRecorder Recorder { get; } = recorder;
 
-        public string ArtifactsDir { get; } = artifactsDir;
+        public override string Dir { get; } = dir;
+
+        public override Task? Pending => Stopping;
 
         public Task<ProviderRecording?> Started { get; } = started;
 
@@ -126,7 +189,7 @@ internal sealed partial class MobileSurface
     public async Task StartVideoAsync(CancellationToken cancellationToken)
     {
         // The engine's own directory, below the attempt's: the session streams the recording from it into the attempt's folder, and the attempt's end removes it.
-        var artifactsDir = Path.Combine(
+        var scratch = Path.Combine(
             _artifactsDir
                 ?? throw DeviceSupport.InvalidState(
                     "startVideo outside an attempt: start the session with an artifact directory"
@@ -140,19 +203,20 @@ internal sealed partial class MobileSurface
 
         if (
             _leaseRecorder is { } recorder
-            && await StartLeaseRecordingAsync(artifactsDir, recorder, cancellationToken).ConfigureAwait(false)
+            && await StartLeaseRecordingAsync(RecordingDir(scratch), recorder, cancellationToken).ConfigureAwait(false)
         )
         {
             return;
         }
 
-        const string relative = "video/video.mp4";
-        var absolute = Path.Combine(artifactsDir, "video", "video.mp4");
-        Directory.CreateDirectory(Path.GetDirectoryName(absolute)!);
+        var dir = RecordingDir(scratch);
+        var absolute = Path.Combine(dir, "video.mp4");
+        Directory.CreateDirectory(dir);
 
         // Marked before the device is asked: a start that outlives its budget still records, and closing the session must be able to stop it.
-        var recording = new ScreenRecording(relative, absolute, Now());
+        var recording = new ScreenRecording(dir, absolute, Now());
         _worker.Recording = recording;
+        Track(recording);
 
         // The whole screen: an app scope refuses to start while no app is open, before app.open() and after closeApp().
         await CommandAsync(
@@ -173,8 +237,33 @@ internal sealed partial class MobileSurface
         recording.StartedAt = Now();
     }
 
+    /// <summary>A directory of its own for one recording, below the engine's.</summary>
+    private static string RecordingDir(string scratch) =>
+        Path.Combine(scratch, Guid.NewGuid().ToString("N").Substring(0, 8));
+
+    private void Track(Recording recording)
+    {
+        lock (_recordings)
+        {
+            _recordings.Add(recording);
+        }
+    }
+
     /// <summary>Stops the recording and returns its one segment, or none when the device wrote nothing.</summary>
     public async Task<IReadOnlyList<VideoSegment>> StopVideoAsync(CancellationToken cancellationToken)
+    {
+        Interlocked.Increment(ref _stopCallers);
+        try
+        {
+            return await StopRecordingAsync(cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            ReleaseStopCaller();
+        }
+    }
+
+    private async Task<IReadOnlyList<VideoSegment>> StopRecordingAsync(CancellationToken cancellationToken)
     {
         if (_worker.Recording is LeaseRecording lease)
         {
@@ -258,7 +347,7 @@ internal sealed partial class MobileSurface
     /// stops it. False when the provider records nothing, which leaves the recording to agent-device.
     /// </summary>
     private async Task<bool> StartLeaseRecordingAsync(
-        string artifactsDir,
+        string dir,
         LeaseRecorder recorder,
         CancellationToken cancellationToken
     )
@@ -271,7 +360,7 @@ internal sealed partial class MobileSurface
             Env = recorder.Env,
         };
         var started = DeviceProviders.RecordLeaseAsync(recorder.Provider, recorder.Lease, context, cancellationToken);
-        var video = new LeaseRecording(recorder, artifactsDir, started);
+        var video = new LeaseRecording(recorder, dir, started);
 
         // Read, so a start that fails after its caller gave up is not left unobserved.
         _ = started.ContinueWith(
@@ -281,6 +370,7 @@ internal sealed partial class MobileSurface
             TaskScheduler.Default
         );
         _worker.Recording = video;
+        Track(video);
         try
         {
             if (await started.WaitAsync(cancellationToken).ConfigureAwait(false) is not null)
@@ -361,7 +451,7 @@ internal sealed partial class MobileSurface
                     new ConfirmedRecording(recording, () => ClearRecording(worker, video)),
                     new ProviderRecordingTarget
                     {
-                        Dir = Path.Combine(video.ArtifactsDir, "video"),
+                        Dir = video.Dir,
                         Provider = $"device provider \"{video.Recorder.Provider.Name}\"",
                         LeaseId = video.Recorder.Lease.Id,
                     },
