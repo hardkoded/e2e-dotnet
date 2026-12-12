@@ -21,6 +21,9 @@ public sealed record EngineSessionOptions
 
     /// <summary>Absolute directory of the attempt's artifacts: the videos an engine hands over as data are written under it.</summary>
     public string? ArtifactsDir { get; init; }
+
+    /// <summary>Redacts a caller's label before it names a file, so no secret lands in it; the session's ledger exists only once the session does. Upstream's <c>redact</c>.</summary>
+    public Func<string, string>? Redact { get; init; }
 }
 
 /// <summary>
@@ -285,6 +288,9 @@ public static class EngineSessionFactory
 
         /// <summary>What the engine's stop handed over when writing it failed, kept for the next stop; .NET-only, since a write that fails after the engine cleared its recorder would lose the video.</summary>
         private IReadOnlyList<VideoSegment>? _unwrittenVideos;
+
+        private int _screenshots;
+        private readonly Func<string, string>? _redact;
         private readonly TimeProvider _clock;
 
         // What the session remembers of one screen. Each screen an operation names has its own, and so do the calls that name none: a ref never crosses screens.
@@ -319,6 +325,7 @@ public static class EngineSessionFactory
             _engine = options.Engine;
             _targetName = options.TargetName;
             _artifactsDir = options.ArtifactsDir;
+            _redact = options.Redact;
             _clock = clock;
             Verbs = DeclaredVerbs(_engine);
             Actions = new HashSet<string>(_engine?.Actions ?? [], StringComparer.Ordinal);
@@ -502,6 +509,70 @@ public static class EngineSessionFactory
             }
 
             return written;
+        }
+
+        /// <summary>
+        /// Numbers, names, and writes a screenshot the engine handed over as a <see cref="Blob"/>: <c>screenshots/NNN-label.png</c>, the label redacted
+        /// and cut to the filename alphabet. A capture that is not a non-empty PNG is <c>ENGINE_FAILURE</c>. Upstream's <c>screenshot</c> in <c>createHandleSession</c>.
+        /// </summary>
+        private async Task<string> WriteScreenshotAsync(Blob? png, string? label, OperationContext operation)
+        {
+            if (png is null || png.Size == 0)
+            {
+                throw new EngineException(
+                    EngineErrorCodes.EngineFailure,
+                    $"engine {_engine?.Name} answered a screenshot with something other than a non-empty PNG Blob",
+                    retryable: false
+                );
+            }
+
+            var directory = _artifactsDir
+                ?? throw new EngineException(
+                    EngineErrorCodes.EngineFailure,
+                    "the session has no artifact directory to write the screenshot into",
+                    retryable: false
+                );
+            var number = Interlocked.Increment(ref _screenshots);
+            var named = label is null || _redact is null ? label : _redact(label);
+            var relative =
+                "screenshots/"
+                + number.ToString("D3", System.Globalization.CultureInfo.InvariantCulture)
+                + "-"
+                + FileLabel(named, "screenshot")
+                + ".png";
+            // Read the capture whole before the destination opens: a file-backed blob may sit at the very path this writes.
+            byte[] bytes;
+            using (var source = png.OpenRead())
+            using (var copy = new MemoryStream())
+            {
+                await source.CopyToAsync(copy, 81920, operation.Signal).ConfigureAwait(false);
+                bytes = copy.ToArray();
+            }
+
+            Directory.CreateDirectory(Path.Combine(directory, "screenshots"));
+            await BlobFile
+                .WriteBlobAsync(
+                    Path.Combine(directory, relative),
+                    Blob.FromBytes(bytes, png.Type),
+                    cancellationToken: operation.Signal
+                )
+                .ConfigureAwait(false);
+            return relative;
+        }
+
+        /// <summary>A label as a file name: the filename alphabet only, at most 64 characters, no leading dot. Upstream's <c>fileLabel</c>.</summary>
+        private static string FileLabel(string? label, string fallback)
+        {
+            var safe = new string([
+                .. (label ?? fallback)
+                    .Select(c =>
+                        c is (>= 'A' and <= 'Z') or (>= 'a' and <= 'z') or (>= '0' and <= '9') or '.' or '_' or '-'
+                            ? c
+                            : '_'
+                    )
+                    .Take(64),
+            ]).TrimStart('.');
+            return safe.Length == 0 ? fallback : safe;
         }
 
         /// <summary>A full-page capture reaches only an engine that declared it, so one that predates the option never returns the viewport in its place. Upstream's <c>requireFullPage</c>.</summary>
@@ -1109,7 +1180,11 @@ public static class EngineSessionFactory
                 return session.Call<string>(
                     "screenshots",
                     session._engine?.Artifacts?.Screenshot is { } screenshot
-                        ? () => screenshot(label, operation, options)
+                        ? async () =>
+                        {
+                            var png = await screenshot(options, operation).ConfigureAwait(false);
+                            return await session.WriteScreenshotAsync(png, label, operation).ConfigureAwait(false);
+                        }
                         : null
                 );
             }

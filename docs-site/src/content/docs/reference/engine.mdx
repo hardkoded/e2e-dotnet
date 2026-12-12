@@ -99,7 +99,7 @@ One attempt's session with the app, disposed at the end of the attempt after `af
 | `CloseTabAsync(index, context, ct)` | `CloseTab` | `session.closeTab` |
 | `RestartAsync(ct)`, `ClearStateAsync(ct)` | | `session.restart`, `session.reset` |
 | `ScreenshotAsync(ct)`, `ScreenshotAsync(timeout, ct)` | `Screenshot` | `observe` pixels for `toHaveScreenshot` |
-| `ScreenshotArtifactAsync(label, ct)`, `(label, timeout, ct)` | | `artifacts.screenshot` |
+| `ScreenshotBlobAsync(options, context, ct)`, `ScreenshotArtifactAsync(label, ct)`, `(label, timeout, ct)` | | `artifacts.screenshot` |
 | `StartVideoAsync(ct)`, `StopVideoAsync(ct)` | `Video` | `artifacts.startVideo`, `stopVideo` |
 | `CaptureStateAsync(ct)`, `RestoreStateAsync(state, ct)` | `State` | `state.capture`, `state.restore` |
 | `SettleAttemptAsync(timeout, ct)` | | `settleAttempt` |
@@ -176,7 +176,7 @@ Core accepts a `file:` `app.url` for any engine: refusing one is the engine `Val
 | `App.ScreenshotAsync` with a `Clip` | `Screenshot`, with `Observation.Viewport` |
 | `App.ScreenshotAsync`, `ToHaveScreenshotAsync` with `FullPage` | `FullPageScreenshots` |
 
-`EngineScreenshotOptions(Clip)` (upstream's `EngineScreenshotOptions`, whose `fullPage` is always true: an instance of the type is a full-page capture) carries the part of the page to keep in CSS pixels from the page's top-left corner: finite, with a width and height above 0, as the harness checked. Keep the part of it on the page and throw `INVALID_ARGUMENT` when none of it is. `WebEngine` declares the capability; `EngineArtifactsSpec.Screenshot` and the protocol's `artifacts/screenshot` (`{ label?, operation, options? }`, options `{ fullPage: true, clip? }`) take it as a third argument, and the manifest field is `fullPageScreenshots` (it needs `artifacts/screenshot` in `methods`).
+`EngineScreenshotOptions(Clip)` (upstream's `EngineScreenshotOptions`, whose `fullPage` is always true: an instance of the type is a full-page capture) carries the part of the page to keep in CSS pixels from the page's top-left corner: finite, with a width and height above 0, as the harness checked. Keep the part of it on the page and throw `INVALID_ARGUMENT` when none of it is. `WebEngine` declares the capability; `EngineArtifactsSpec.Screenshot` takes it as its first argument (and the protocol's `artifacts/screenshot` `{ label?, operation, options? }`, options `{ fullPage: true, clip? }`), and the manifest field is `fullPageScreenshots` (it needs `artifacts/screenshot` in `methods`).
 
 A file app has no origin, site, or port: `EngineAppInfo.Origin` and `EngineAppInfo.Site` are unset, `{port}` in `app.command` is `INVALID_CONFIG`, and `app.command` beside it needs `app.readyUrl` (`APP_URL_REQUIRED`), since a file answers no readiness poll. The `environment` defaults to `test`, and the identity is the file's URL.
 
@@ -585,11 +585,17 @@ Evidence capture: screenshots under the attempt directory, and videos there or a
 
 | Member | Returns |
 | --- | --- |
-| `ScreenshotArtifactAsync(label, ct)` | `Task<string>`, the artifact-relative path, `screenshots/NNN-label.png` |
+| `EngineArtifactsSpec.Screenshot(options, operation)` | `Task<Blob>`, a PNG with type `image/png` |
 | [`StartVideoAsync(ct)`](#videos) | `Task` |
 | [`StopVideoAsync(ct)`](#videos) | `Task<IReadOnlyList<VideoSegment>>` |
 
-`ScreenshotArtifactAsync` captures a redacted screenshot into the attempt's artifact directory and returns its path. Every secure field is covered before the file is written. The label comes from test code (the harness redacts it first): never let it become part of the path unchecked. An engine that keeps none fails with `UNSUPPORTED_CAPABILITY`. Upstream groups the three under one `artifacts` object, and `artifacts.screenshot` is required with it; in the port each is a session member with a default that refuses.
+`EngineArtifactsSpec.Screenshot` (upstream's `artifacts.screenshot(options, call)`) is required with `Artifacts`. It returns a PNG as a `Blob` of type `image/png`, and the harness names and writes the file: the session numbers it per attempt, redacts the caller's label, and writes `screenshots/NNN-label.png` under the attempt's artifact directory. The screenshot is redacted: mask secure fields at the source, and give the label no part in your capture. It returns the viewport, with `options` (an `EngineScreenshotOptions`) the whole page cut to `options.Clip`; only an engine that declares `FullPageScreenshots` receives options.
+
+| Failure | When |
+| --- | --- |
+| `ENGINE_FAILURE`, from the harness | `Screenshot` returns anything but a non-empty `Blob`. |
+
+An engine that keeps no artifacts fails a screenshot with `UNSUPPORTED_CAPABILITY`. On the `IEngine` interface that still stands in for the handle, `IEngineSession.ScreenshotBlobAsync(options, context, ct)` is the capture (.NET-only; the path-returning `ScreenshotArtifactAsync` overloads remain for an engine that writes its own file, and the harness reads that file back and writes the one that counts).
 
 #### Videos
 

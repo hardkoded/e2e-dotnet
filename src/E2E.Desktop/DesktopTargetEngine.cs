@@ -18,7 +18,7 @@ public static class DesktopTargetEngine
     public static DesktopEngineAdapter Create(TargetConfig target, DesktopOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(target);
-        if (target.Platform != DesktopOptionsResolver.Platform)
+        if (target.Platform != "macos")
         {
             throw new ConfigurationException(
                 "INVALID_CONFIG",
@@ -29,7 +29,7 @@ public static class DesktopTargetEngine
         var engine = new DesktopEngineAdapter(options);
         try
         {
-            ((IEngine)engine).Validate(
+            DesktopEngine.Validate(
                 new EngineAppDeclaration
                 {
                     Url = target.App.Url,
@@ -47,7 +47,8 @@ public static class DesktopTargetEngine
                     Permissions = target.App.Permissions,
                     AllPermissions = target.App.AllPermissions,
                 },
-                new EngineValidateOptions()
+                new EngineValidateOptions(),
+                "macos"
             );
         }
         catch (ConfigurationException error)

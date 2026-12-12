@@ -57,6 +57,21 @@ public required string RunId { get; init; }
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
+<a id="E2E_Engine_BrowserDownloadContext_SuggestedFilename_"></a>
+<a id="E2E_Engine_BrowserDownloadContext_SuggestedFilename"></a>
+
+### SuggestedFilename
+
+
+```csharp
+public required string SuggestedFilename { get; init; }
+```
+
+
+The name the server or the link gave the download.
+
+**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
+
 <a id="E2E_Engine_BrowserDownloadContext_TargetName_"></a>
 <a id="E2E_Engine_BrowserDownloadContext_TargetName"></a>
 

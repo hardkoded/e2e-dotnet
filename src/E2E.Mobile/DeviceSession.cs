@@ -210,12 +210,19 @@ public sealed class DeviceSession : IEngineSession, IEngineFixtureHost
         _surface.ScreenshotAsync(timeout, cancellationToken);
 
     /// <inheritdoc />
-    public Task<string> ScreenshotArtifactAsync(string? label, CancellationToken cancellationToken) =>
-        _surface.ScreenshotArtifactAsync(label, cancellationToken);
-
-    /// <inheritdoc />
-    public Task<string> ScreenshotArtifactAsync(string? label, TimeSpan timeout, CancellationToken cancellationToken) =>
-        _surface.ScreenshotArtifactAsync(label, timeout, cancellationToken);
+    public async Task<Blob?> ScreenshotBlobAsync(
+        EngineScreenshotOptions? options,
+        OperationContext context,
+        CancellationToken cancellationToken
+    ) =>
+        options is null
+            ? await _surface
+                .ScreenshotArtifactAsync(context.Timeout ?? E2E.Internal.Time.Unbounded, cancellationToken)
+                .ConfigureAwait(false)
+            : throw new EngineException(
+                "UNSUPPORTED_CAPABILITY",
+                "full-page screenshots are not supported by this engine."
+            );
 
     /// <inheritdoc />
     public Task StartVideoAsync(CancellationToken cancellationToken) => _surface.StartVideoAsync(cancellationToken);

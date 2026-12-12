@@ -105,8 +105,11 @@ public sealed record EngineStateSpec
 /// <summary>Upstream's <c>artifacts</c> hooks of an engine: the screenshot, and video started and stopped together.</summary>
 public sealed record EngineArtifactsSpec
 {
-    /// <summary>Captures a redacted screenshot. Only an engine that declares <see cref="EngineSpec.FullPageScreenshots"/> receives the options.</summary>
-    public Func<string?, OperationContext, EngineScreenshotOptions?, Task<string>>? Screenshot { get; init; }
+    /// <summary>
+    /// Captures a redacted screenshot and returns it as a PNG <see cref="Blob"/>; the session numbers, names, and writes the file
+    /// (upstream's <c>screenshot(options, call)</c>). Only an engine that declares <see cref="EngineSpec.FullPageScreenshots"/> receives the options.
+    /// </summary>
+    public Func<EngineScreenshotOptions?, OperationContext, Task<Blob>>? Screenshot { get; init; }
 
     public Func<OperationContext, Task>? StartVideo { get; init; }
 

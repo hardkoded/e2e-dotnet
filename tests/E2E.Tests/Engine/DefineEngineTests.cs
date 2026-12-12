@@ -190,7 +190,10 @@ public sealed class DefineEngineTests
     [Fact]
     public void Partial_Carries_fullPageScreenshots_onto_the_handle_only_with_artifacts()
     {
-        var artifacts = new EngineArtifactsSpec { Screenshot = (_, _, _) => Task.FromResult("screenshots/page.png") };
+        var artifacts = new EngineArtifactsSpec
+        {
+            Screenshot = (_, _) => Task.FromResult(Blob.FromBytes([1], "image/png")),
+        };
         Assert.True(
             EngineManifest
                 .DefineEngine(Toy() with { Artifacts = artifacts, FullPageScreenshots = true })
@@ -401,7 +404,7 @@ public sealed class DefineEngineTests
                 {
                     Artifacts = new EngineArtifactsSpec
                     {
-                        Screenshot = (_, _, _) => Task.FromResult("x"),
+                        Screenshot = (_, _) => Task.FromResult(Blob.FromBytes([1], "image/png")),
                         StartVideo = _ => Task.CompletedTask,
                     },
                 }

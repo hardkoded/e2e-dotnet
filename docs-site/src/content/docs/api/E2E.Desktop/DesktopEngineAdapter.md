@@ -20,8 +20,8 @@ public sealed class DesktopEngineAdapter : IEngine<DesktopFixtures>, IDoctorEngi
 
 
 The desktop engine for e2e: a desktop body that implements the core engine contract, validated by the same rules and graded by the same
-capabilities as any other engine. It drives the target's macOS app on this machine, one worker at a time. A test launches the app with
-`app.open()`; every test ends with the app quit. A run that includes this target stops before any test starts on any OS but macOS.
+capabilities as any other engine. It drives the target's macOS or Windows app on this machine, one worker at a time. A test launches the app with
+`app.open()`; every test ends with the app quit. A run that includes this target stops before any test starts on any OS but macOS and Windows.
 Port of upstream's `desktop()` in `@e2e-dev/desktop` (`engine.ts`); the session each attempt gets is [DesktopSession](/api/E2E.Desktop/DesktopSession/).
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
@@ -176,6 +176,8 @@ public string Platform { get; }
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
+The OS the engine drives, `macos` or `windows`. Off both, the label is never used: the run stops in `prepare`.
+
 <a id="E2E_Desktop_DesktopEngineAdapter_PointerActionKinds_"></a>
 <a id="E2E_Desktop_DesktopEngineAdapter_PointerActionKinds"></a>
 
@@ -217,7 +219,7 @@ public DesktopFixtures CreateFixtures(IEngineSession session, Session controls)
 ```
 
 
-The fixtures of a session on this engine: its `Desktop`. A session no desktop engine started is a `WORKER_PROTOCOL` failure.
+The fixtures of a session on this engine: nothing of its own. A session no desktop engine started is a `WORKER_PROTOCOL` failure.
 
 **Parameters**
 

@@ -63,8 +63,6 @@ internal sealed partial class ElectronSurface
     /// <summary>What <c>context.launch()</c> added to this attempt's launches.</summary>
     private LaunchExtra _launchExtra = s_noExtra;
 
-    private int _artifactCounter;
-
     /// <summary>Where the attempt's download copies are written, kept until the attempt ends.</summary>
     private string? _scratchDir;
 
@@ -211,7 +209,6 @@ internal sealed partial class ElectronSurface
     {
         ArgumentNullException.ThrowIfNull(context);
         _attempt = context;
-        _artifactCounter = 0;
         _recordings = 0;
         _dialogs.Reset();
         _launchExtra = s_noExtra;
@@ -1370,29 +1367,17 @@ internal sealed partial class ElectronSurface
 
     // --- pixels ---
 
-    /// <summary>The window's viewport, or with <paramref name="options"/> its whole page, cut to their clip. Upstream's <c>screenshot</c>.</summary>
-    public async Task<string> ScreenshotAsync(
-        string? label,
-        OperationContext operation,
-        EngineScreenshotOptions? options = null
-    )
+    /// <summary>The window's viewport as a PNG, or with <paramref name="options"/> its whole page, cut to their clip. Upstream's <c>screenshot</c>.</summary>
+    public async Task<Blob> ScreenshotAsync(OperationContext operation, EngineScreenshotOptions? options = null)
     {
         var window = RequireWindow(operation);
-        var attempt = _attempt ?? throw ElectronErrors.InvalidState("a screenshot is taken inside a test");
-        return await Budgets
+        _ = _attempt ?? throw ElectronErrors.InvalidState("a screenshot is taken inside a test");
+        var png = await Budgets
             .WithBudgetAsync(operation, "screenshot", _ =>
-            {
-                _artifactCounter++;
-                return Capture.ScreenshotFileAsync(
-                    _devtools,
-                    window,
-                    attempt.ArtifactsDir,
-                    Capture.ScreenshotName(_artifactCounter, label),
-                    () => LeftApp(window),
-                    options
-                );
-            })
+                Capture.ScreenshotBytesAsync(_devtools, window, () => LeftApp(window), options)
+            )
             .ConfigureAwait(false);
+        return Blob.FromBytes(png, "image/png");
     }
 
     // --- video ---

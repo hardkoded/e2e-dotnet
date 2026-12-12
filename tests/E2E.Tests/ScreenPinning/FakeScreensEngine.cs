@@ -339,10 +339,10 @@ internal sealed class FakeScreensEngine
             {
                 Artifacts = new EngineArtifactsSpec
                 {
-                    Screenshot = (label, operation, _) =>
+                    Screenshot = (_, operation) =>
                     {
                         Record("artifacts.screenshot", operation);
-                        return Task.FromResult("screenshots/fake.png");
+                        return Task.FromResult(Blob.FromBytes([0x89, 0x50, 0x4E, 0x47], "image/png"));
                     },
                     StartVideo = _behavior.Video
                         ? operation =>

@@ -44,7 +44,13 @@ public static class Frontmost
         }
 
         var name = output.GetAwaiter().GetResult().Trim();
-        error.GetAwaiter().GetResult();
+        var message = error.GetAwaiter().GetResult();
+        // As upstream's `execFileSync`, which throws: a failed read must not pass for "something else is in front".
+        if (process.ExitCode != 0)
+        {
+            throw new InvalidOperationException($"powershell.exe exited with {process.ExitCode}: {message.Trim()}");
+        }
+
         return name.Length == 0 ? null : name;
     }
 }

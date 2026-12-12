@@ -79,7 +79,7 @@ internal static partial class Actions
     [ThreadStatic]
     private static Running? t_current;
 
-    private sealed record Running(Input.TypingRun Run, Instant Deadline);
+    private sealed record Running(Runs.TypingRun Run, Instant Deadline);
 
     /// <summary>The failure for an AX error of a request that changed nothing.</summary>
     internal static Failure Refused(int error, string what) =>
@@ -227,7 +227,7 @@ internal static partial class Actions
     /// <summary>The element a ref names, checked to still exist.</summary>
     private static Entry Resolve(string reference)
     {
-        var entry = Refs.Get(reference)
+        var entry = Refs.Get<Entry>(reference)
             ?? throw Failure.Refused(Codes.StaleRef, $"{reference} names no element of a recent snapshot");
         var role = entry.Element.Attribute("AXRole");
         return role.Error switch
@@ -801,7 +801,7 @@ internal static partial class Actions
     /// </summary>
     internal static T Guarded<T>(uint? inputId, Instant deadline, Func<T> work)
     {
-        using var run = Input.TypingRun.Start(inputId);
+        using var run = Runs.TypingRun.Start(inputId);
         t_current = new Running(run, deadline);
         try
         {
@@ -930,7 +930,7 @@ internal static partial class Actions
             Entry? control = null;
             if (focused is not null)
             {
-                control = Refs.Get(focused)
+                control = Refs.Get<Entry>(focused)
                     ?? throw Failure.Refused(Codes.StaleRef, $"{focused} names no element of a recent snapshot");
             }
 

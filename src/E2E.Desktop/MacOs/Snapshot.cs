@@ -603,7 +603,7 @@ internal static partial class Snapshot
             {
                 Pid = request.Pid,
                 Home = home,
-                SnapshotId = MacOs.Refs.SnapshotId(),
+                SnapshotId = E2E.Desktop.Refs.SnapshotId(),
                 MaxDepth = Math.Max(request.MaxDepth, 1),
                 Interactive = request.Interactive,
                 OffscreenItems = request.OffscreenItems,
@@ -618,7 +618,7 @@ internal static partial class Snapshot
         /// <summary>The snapshot of a walk that read <paramref name="tree"/>, its refs kept for the actions that name them. Upstream's <c>Walk::finish</c>.</summary>
         internal RawSnapshot Finish(RawNode tree, SnapshotWindow? window)
         {
-            MacOs.Refs.InsertAll(Refs);
+            E2E.Desktop.Refs.InsertAll(Refs);
             return new RawSnapshot
             {
                 SnapshotId = SnapshotId,

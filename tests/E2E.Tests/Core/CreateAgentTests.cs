@@ -45,7 +45,10 @@ public sealed class CreateAgentTests : IAsyncLifetime
     }
 
     /// <summary>Upstream's <c>shop()</c>: a product page whose button leads to a cart with a coupon and a payment button.</summary>
-    internal static DocumentWorld Shop() => new DocumentWorld().Map("/", page =>
+    internal static DocumentWorld Shop() => Shop(null);
+
+    /// <summary><see cref="Shop()"/> that tells <paramref name="onAddToCart"/> when the "Add to cart" button is tapped, as the engine runs the tap.</summary>
+    internal static DocumentWorld Shop(Action? onAddToCart) => new DocumentWorld().Map("/", page =>
         {
             var paid = new DocumentElement
             {
@@ -73,7 +76,11 @@ public sealed class CreateAgentTests : IAsyncLifetime
                 {
                     Role = "button",
                     Name = "Add to cart",
-                    OnTap = () => cart.Hidden = false,
+                    OnTap = () =>
+                    {
+                        cart.Hidden = false;
+                        onAddToCart?.Invoke();
+                    },
                 }
             );
             page.Roots.Add(

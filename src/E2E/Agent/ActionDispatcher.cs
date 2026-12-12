@@ -676,7 +676,8 @@ internal sealed partial class ActionDispatcher : IExecutorActions
             throw new TestException("INVALID_ARGUMENT", "navigate requires a URL");
         }
 
-        RefuseNavigateCredentials(url);
+        var trimmed = url.Trim();
+        RefuseNavigateCredentials(trimmed);
 
         return RunAsync(
             "navigate",
@@ -686,16 +687,20 @@ internal sealed partial class ActionDispatcher : IExecutorActions
                 if (_scope.OpensLinks)
                 {
                     // A device app has no URL: the engine joins a path to the target's `app.linkBase` and checks the scheme.
-                    await _scope.Target.App.OpenLinkAsync(url.Trim(), operation).ConfigureAwait(false);
+                    await _scope.Target.App.OpenLinkAsync(trimmed, operation).ConfigureAwait(false);
                 }
                 else
                 {
                     // The engine's navigate resolves the URL and enforces its scheme policy.
-                    await _scope.Target.App.OpenAsync(url.Trim(), operation).ConfigureAwait(false);
+                    await _scope.Target.App.OpenAsync(trimmed, operation).ConfigureAwait(false);
                 }
 
                 await CommitAsync(
-                        new RecordedAction { Kind = "navigate", Url = CacheRoute.AppNavigation(url, _scope.AppOrigin) }
+                        new RecordedAction
+                        {
+                            Kind = "navigate",
+                            Url = CacheRoute.AppNavigation(trimmed, _scope.AppOrigin),
+                        }
                     )
                     .ConfigureAwait(false);
             },

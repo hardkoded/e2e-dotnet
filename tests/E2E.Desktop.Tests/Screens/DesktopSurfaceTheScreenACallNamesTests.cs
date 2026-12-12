@@ -102,10 +102,10 @@ public sealed class DesktopSurfaceTheScreenACallNamesTests : ScreensTestBase
             }
         );
         StartAttempt(surface);
-        await surface.ScreenshotAsync("panel", OperationOn("102"));
+        await surface.ScreenshotAsync(OperationOn("102"));
         Assert.Equal(["102"], fake.Of("screenshot").Select(call => ((ScreenshotRequest)call.Args[0]!).WindowId));
         app.Open = [Main];
-        await Rejects(surface.ScreenshotAsync("panel", OperationOn("102")), "ACTION_FAILED");
+        await Rejects(surface.ScreenshotAsync(OperationOn("102")), "ACTION_FAILED");
         Assert.Single(fake.Of("screenshot"));
     }
 

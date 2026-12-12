@@ -179,18 +179,7 @@ internal sealed class ReporterRunKit : IDisposable
                     Session = new EngineSessionSpec { Open = (url, context) => Task.CompletedTask },
                     Artifacts = new EngineArtifactsSpec
                     {
-                        Screenshot = async (label, context, _) =>
-                        {
-                            var relative = "screenshots/001-" + label + ".png";
-                            Directory.CreateDirectory(Path.Combine(_artifactsDir!, "screenshots"));
-                            await File.WriteAllBytesAsync(
-                                    Path.Combine(_artifactsDir!, relative),
-                                    [0x89, 0x50, 0x4E, 0x47],
-                                    context.Signal
-                                )
-                                .ConfigureAwait(false);
-                            return relative;
-                        },
+                        Screenshot = (_, _) => Task.FromResult(Blob.FromBytes([0x89, 0x50, 0x4E, 0x47], "image/png")),
                     },
                     StartAttempt = context =>
                     {

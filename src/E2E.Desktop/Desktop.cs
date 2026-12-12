@@ -155,7 +155,7 @@ internal sealed class Desktop
 
     internal DesktopSurface Surface { get; }
 
-    /// <summary>The OS the app runs on: <c>macos</c>.</summary>
+    /// <summary>The OS the app runs on: <c>macos</c> or <c>windows</c>.</summary>
     public string Platform => Surface.Platform;
 
     /// <summary>The keyboard, for whatever has focus in the active window.</summary>

@@ -94,10 +94,10 @@ public sealed class AssertEvidenceUnderACustomExecutorTests
             Handle = EngineHandleWrap.Wrap(inner, spec => spec with { Artifacts = new EngineArtifactsSpec
                     {
                         // Upstream's `artifacts.screenshot`, which the engine never answers.
-                        Screenshot = (label, context, _) =>
+                        Screenshot = (_, context) =>
                         {
                             Interlocked.Increment(ref _screenshots);
-                            return new TaskCompletionSource<string>().Task;
+                            return new TaskCompletionSource<Blob>().Task;
                         },
                     } });
         }

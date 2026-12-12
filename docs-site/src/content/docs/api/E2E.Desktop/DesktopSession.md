@@ -49,21 +49,6 @@ default declares every kind, so an engine that does not narrow it keeps compilin
 
 **Value:** [IReadOnlyCollection&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlycollection-1)
 
-<a id="E2E_Desktop_DesktopSession_Desktop_"></a>
-<a id="E2E_Desktop_DesktopSession_Desktop"></a>
-
-### Desktop
-
-
-```csharp
-public Desktop Desktop { get; }
-```
-
-
-The `desktop` fixture of this session.
-
-**Value:** [Desktop](/api/E2E.Desktop/Desktop/)
-
 <a id="E2E_Desktop_DesktopSession_PointerActionKinds_"></a>
 <a id="E2E_Desktop_DesktopSession_PointerActionKinds"></a>
 

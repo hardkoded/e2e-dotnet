@@ -1,6 +1,6 @@
 # DesktopTestbed
 
-The apps the desktop engines are tested against: for the macOS engine (`E2E.Desktop`), a native AppKit sign-in form and a SwiftUI app (TaskBoard); for the Windows engine (`E2E.WinApp`), the Windows Forms sign-in form. The form is upstream's `apps/desktop-testbed/app/macos/main.swift` unchanged: a sign-in form, and a "Controls…" window with one control per engine capability the form does not reach.
+The apps the desktop engines are tested against: for the macOS engine (`E2E.Desktop`), a native AppKit sign-in form and a SwiftUI app (TaskBoard); for the desktop engine on Windows, the Windows Forms sign-in form. The form is upstream's `apps/desktop-testbed/app/macos/main.swift` unchanged: a sign-in form, and a "Controls…" window with one control per engine capability the form does not reach.
 
 ## Build
 

@@ -158,6 +158,9 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
 
         public int? MaxSteps { get; init; }
 
+        /// <summary>The hook the act call runs before each action.</summary>
+        public BeforeActionHook? OnBeforeAction { get; init; }
+
         public Func<int, IReadOnlyDictionary<string, object?>>? Params { get; init; }
     }
 
@@ -198,7 +201,12 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
             results.Add(
                 await agent.ActAsync(
                     options.Instruction,
-                    new CachingActOptions { CacheKey = options.Cache ? "step" : null, Params = parameters }
+                    new CachingActOptions
+                    {
+                        CacheKey = options.Cache ? "step" : null,
+                        Params = parameters,
+                        OnBeforeAction = options.OnBeforeAction,
+                    }
                 )
             );
             await options.Done(session);
@@ -1174,9 +1182,23 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
     {
         Assert.NotEmpty(label);
         var names = batch.Split(',');
+        // Upstream's tap yields at `await this.before()` before it is in flight, so the lookup beside it is queued first and the tap cuts it as a gap. The
+        // port's tap can run straight through to the engine, ahead of a lookup the loop starts next, and then the lookup is no gap but a replayable call
+        // after the tap. The tap waits (in its before hook) for the lookup to start, and the lookup ends only once the engine ran the tap.
+        var lookupStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var tapped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var lookup = new AgentTool("looks an item up", ItemSchema(), false, async (_, _, _) =>
         {
-            await Task.Delay(50);
+            lookupStarted.TrySetResult();
+            if (names.Contains("tap"))
+            {
+                await Task.WhenAny(tapped.Task, Task.Delay(TimeSpan.FromSeconds(30)));
+            }
+            else
+            {
+                await Task.Delay(50);
+            }
+
             if (kind == "throwing")
             {
                 throw new InvalidOperationException("the stock service is down");
@@ -1213,11 +1235,18 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
         var played = await RoundsAsync(
             new RoundsOptions
             {
-                World = CreateAgentTests.Shop,
+                World = () => CreateAgentTests.Shop(() => tapped.TrySetResult()),
                 Model = model.Model,
                 Tools = _ => Tools(("lookup_item", lookup), ("check_stock", lookup), ("seed_cart", seed)),
                 Instruction = "buy the book",
                 Done = Paid,
+                OnBeforeAction = async _ =>
+                {
+                    if (names.Contains("tap"))
+                    {
+                        await Task.WhenAny(lookupStarted.Task, Task.Delay(TimeSpan.FromSeconds(30)));
+                    }
+                },
             }
         );
 

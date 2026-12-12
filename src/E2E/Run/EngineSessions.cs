@@ -416,7 +416,7 @@ internal sealed class EngineSessions
                 throw new EngineException("ENGINE_FAILURE", "the engine declared no session for the attempt.");
             }
 
-            var bound = handle is null ? EngineHandleAdapter.ToHandle(engine!, started!) : starter;
+            var bound = handle is null ? EngineHandleAdapter.ToHandle(engine!, started!, artifactsDir) : starter;
             target = EngineSessionFactory.CreateEngineSession(
                 new EngineSessionOptions
                 {
@@ -424,6 +424,7 @@ internal sealed class EngineSessions
                     TargetName = TargetName,
                     Traced = plan.Traced,
                     ArtifactsDir = artifactsDir,
+                    Redact = text => Redactor.For(sinks.Ledger.ToArray()).Redact(text),
                 }
             );
             if (restoring)

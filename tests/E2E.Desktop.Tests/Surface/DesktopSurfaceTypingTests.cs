@@ -99,8 +99,20 @@ public sealed class DesktopSurfaceTypingTests : SurfaceTestBase
         await keys.Surface.TypeTextAsync("ada", true, Operation());
         Assert.Equal(["selectAll", "press cmd+a", "press backspace", "type"], Inputs(keys.Fake));
         var background = await Launched(Refused());
-        await Rejects(background.Surface.TypeTextAsync("ada", true, Operation()), "NOT_ACTIONABLE", @"Cmd\+A");
+        await Rejects(background.Surface.TypeTextAsync("ada", true, Operation()), "NOT_ACTIONABLE", "Select All");
         Assert.Equal(["selectAll"], Inputs(background.Fake));
+        // On Windows the select-all key is Control+A: the driver reads cmd as the Windows key.
+        var onWindows = await Launched(
+            Refused(),
+            new LaunchOptions
+            {
+                Options = new DesktopOptions { PhysicalInput = true },
+                Platform = "windows",
+                Env = new Dictionary<string, string?>(),
+            }
+        );
+        await onWindows.Surface.TypeTextAsync("ada", true, Operation());
+        Assert.Equal(["selectAll", "press ctrl+a", "press backspace", "type"], Inputs(onWindows.Fake));
     }
 
     [Fact]

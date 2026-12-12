@@ -586,7 +586,7 @@ public sealed class DesktopSurfaceReadingTests : SurfaceTestBase
         var (surface, _, _) = await Launched(fake, new LaunchOptions { Observe = false });
         StartAttempt(surface);
         await Rejects(
-            surface.ScreenshotAsync("shot", Operation()),
+            surface.ScreenshotAsync(Operation()),
             message: "SpikeForm has no window to capture: a screenshot is of a window, and its status items are in none"
         );
         await Rejects(

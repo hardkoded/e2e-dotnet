@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Reflection;
+using System.Runtime.InteropServices;
 using E2E.Desktop;
 
 namespace E2E.Desktop.Tests.Driver;
@@ -54,10 +55,10 @@ public sealed class LoadNativeDriverTests
 
     /// <summary>
     /// Partial: upstream asserts the version is <c>checkout build</c> for an addon built into the package's directory, and that the loader takes
-    /// that build before a platform package. The port has one driver, managed code in this assembly, so its version is the assembly's and there is
-    /// no second build to prefer. That every function is callable is the compiler's here (<c>MacOsDriver</c> implements the interface).
+    /// that build before a platform package. The port's drivers are managed code in this assembly, so its version is the assembly's and there is
+    /// no second build to prefer. That every function is callable is the compiler's here (<c>MacOsDriver</c> and <c>WindowsDriver</c> implement the interface).
     /// </summary>
-    [MacOsFact]
+    [DriverHostFact]
     public void Partial_Names_the_build_it_loaded_and_keeps_every_native_function_callable()
     {
         var driver = DesktopDriverCalls.LoadNativeDriver();
@@ -69,12 +70,28 @@ public sealed class LoadNativeDriverTests
     }
 
     [Theory]
-    [InlineData("linux")]
-    [InlineData("win32")]
-    public void Reports_the_OS_as_unsupported_no_driver_is_built_for_it(string platform)
+    [InlineData("linux", "x64")]
+    [InlineData("win32", "arm64")]
+    public void Reports_the_OS_as_unsupported_no_driver_is_built_for_it(string platform, string arch)
     {
-        var unsupported = Assert.Throws<EngineException>(() => DesktopDriverCalls.LoadNativeDriver(false, platform));
+        var unsupported = Assert.Throws<EngineException>(() => DesktopDriverCalls.LoadNativeDriver(platform, arch));
         Assert.Equal("UNSUPPORTED_CAPABILITY", unsupported.Code);
-        Assert.Contains($"no native driver for {platform}", unsupported.Message);
+        Assert.Contains($"no native driver for {platform} on {arch}", unsupported.Message);
+    }
+}
+
+/// <summary>A test of the driver built for this machine: skipped where none is, which is any host but macOS and Windows on x64. .NET-only test support.</summary>
+[AttributeUsage(AttributeTargets.Method)]
+public sealed class DriverHostFactAttribute : FactAttribute
+{
+    public DriverHostFactAttribute()
+    {
+        if (
+            !OperatingSystem.IsMacOS()
+            && !(OperatingSystem.IsWindows() && RuntimeInformation.ProcessArchitecture == Architecture.X64)
+        )
+        {
+            Skip = "needs macOS, or Windows on x64";
+        }
     }
 }

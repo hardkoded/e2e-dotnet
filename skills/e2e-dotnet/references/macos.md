@@ -1,6 +1,8 @@
 # macOS desktop app tests
 
-Native macOS apps run on `DesktopEngine` (project `E2E.Desktop`), the port of upstream's `@e2e-dev/desktop`. The engine reads and drives the app through the macOS Accessibility tree, with a managed driver over the system frameworks that runs in the test process. Tests use the same `Screen`, `Expect`, and agent APIs as web tests. **Desktop support is experimental.** The `DesktopOptions`, the `DesktopContext`, and how the engine behaves can change in any release, including a patch, until it's stable. Pin the `E2E.Desktop` package to an exact version, with no floating version, and read the release notes before you upgrade. The engine runs on macOS 13 or later only. A config with a `macos` target still loads on Windows and Linux, and its other targets run there when you pick them with `Target`. A run that includes the `macos` target stops with `UNSUPPORTED_CAPABILITY` before any test starts.
+This topic covers macOS; the same engine on Windows is in [On Windows](#on-windows).
+
+Native macOS apps run on `DesktopEngine` (project `E2E.Desktop`), the port of upstream's `@e2e-dev/desktop`. The engine reads and drives the app through the macOS Accessibility tree, with a managed driver over the system frameworks that runs in the test process. Tests use the same `Screen`, `Expect`, and agent APIs as web tests. **Desktop support is experimental.** The `DesktopOptions`, the `DesktopContext`, and how the engine behaves can change in any release, including a patch, until it's stable. Pin the `E2E.Desktop` package to an exact version, with no floating version, and read the release notes before you upgrade. The engine runs on macOS 13 or later, and on Windows 10 or later on x64; its platform is the OS it runs on. A config with a desktop target still loads on Linux, and its other targets run there when you pick them with `Target`. A run that includes the desktop target on Linux stops with `UNSUPPORTED_CAPABILITY` before any test starts.
 
 ## Contents
 
@@ -11,6 +13,7 @@ Native macOS apps run on `DesktopEngine` (project `E2E.Desktop`), the port of up
 - What differs from the web
 - Options
 - `e2e explore` and `e2e mcp`
+- On Windows
 
 ## Set up
 
@@ -64,7 +67,7 @@ Roles use the names the web uses: `textbox`, `checkbox`, `combobox`, `button`. S
 | `Keyboard.PressAsync(key)` | Presses a key or a combo such as `ControlOrMeta+2` into the active window, for an app with no control that takes keyboard focus |
 | `Keyboard.TypeAsync(text)` | Types text into the focused field |
 | `CloseAppAsync()` | Quits the app. `App.OpenAsync()` launches it again |
-| `Platform` | The OS the app runs on, `macos` |
+| `Platform` | The OS the app runs on, `macos` or `windows` |
 
 ### Work with several windows
 
@@ -109,3 +112,13 @@ A screen has everything `Screen` has, and `TitleAsync()`, `IsClosedAsync()`, `Ac
 ## `e2e explore` and `e2e mcp`
 
 A `macos` target works in `e2e explore` and `e2e mcp` on a Mac. The agent launches the app with `App.OpenAsync()` before its first observation, as a test does.
+
+## On Windows
+
+`DesktopTest`, `DesktopEngine.Create`, and `DesktopEngineAdapter` also drive Windows apps, through UI Automation. A `DesktopTest` target is `{ "platform": "windows", "app": { "appPath": "build/MyApp.exe" } }`. `e2e doctor`, `e2e explore`, and `e2e mcp` (with `@e2e-dev/desktop` too) build `WinAppEngine` for a `windows` target instead, see [windows.md](windows.md). Windows asks for no permission, but needs a signed-in desktop session.
+
+- **App.** `app.appPath` is an `.exe`; `app.bundleId` an executable's name, with or without `.exe` (`mspaint`), found through the registry's App Paths, then `PATH`. With both, `bundleId` must name the `appPath` file. `app.launchArguments` is a list only. The app gets only system variables of the run's environment (`SystemRoot`, `PATH`, `TEMP`, `USERPROFILE`, `APPDATA`, and the like). No `Attach`.
+- **Input.** The app stays in the background, but some actions can bring it forward (WPF, WinUI, .NET 8 Windows Forms, an app run as administrator). A control a modal dialog disabled reads as disabled, and an action on it (not a hover or scroll) waits for the dialog to close, then fails with `ACTION_FAILED`.
+- **Keys.** `ControlOrMeta` is Control, `Meta` the Windows key, and `Insert` is pressable. Without `PhysicalInput`, a shortcut with a modifier (other than `Shift` with a letter) fails with `UNSUPPORTED_CAPABILITY`. Every `Meta` shortcut, `Alt+F4`, `Alt+Tab`, `Alt+Escape`, `Control+Alt+Delete`, and `Control+Shift+Escape` are refused. Copy and Cut replace the clipboard.
+- **Roles and ids.** Roles come from the UI Automation control type (Edit is `textbox`, List item `option`, a picking List `listbox`). `GetByTestId` finds the `AutomationId` (a control's `Name` in Windows Forms).
+- **Windows.** A window on another virtual desktop is not listed. Notification area icons are not read.

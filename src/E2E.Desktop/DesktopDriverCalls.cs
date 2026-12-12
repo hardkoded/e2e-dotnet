@@ -82,7 +82,7 @@ internal sealed record DriverCall
 
 /// <summary>
 /// .NET-only holder name (C# has no free functions): upstream's <c>call</c>, <c>translate</c>, and <c>loadNativeDriver</c> in <c>driver.ts</c>. The
-/// native side is <see cref="MacOsDriver"/>, which upstream loads from the <c>e2e-desktop-napi</c> addon.
+/// native side is <see cref="MacOsDriver"/> or <see cref="Win.WindowsDriver"/>, which upstream loads from the <c>e2e-desktop-napi</c> addon.
 /// <list type="table">
 /// <listheader><term>Driver result</term><description>Code</description></listheader>
 /// <item><term><c>STALE_REF</c>, <c>ELEMENT_NOT_FOUND</c>, sent nothing</term><description>NODE_STALE (retryable)</description></item>
@@ -112,25 +112,31 @@ internal static class DesktopDriverCalls
     private static readonly HashSet<string> RefusedCodes = ["ACTION_FAILED", "TIMEOUT"];
 
     /// <summary>
-    /// Loads the driver built for this machine. Throws <c>UNSUPPORTED_CAPABILITY</c> on a platform no driver is built for. Upstream's
-    /// <c>loadNativeDriver</c>, whose addon the macOS builds ship: the port's driver is managed code over the system frameworks.
+    /// Loads the driver built for this machine: macOS, or Windows on x64. Throws <c>UNSUPPORTED_CAPABILITY</c> on a platform no
+    /// driver is built for. Upstream's <c>loadNativeDriver</c>, whose addon those builds ship: the port's driver is managed code
+    /// over the system frameworks.
     /// </summary>
     public static IDesktopDriver LoadNativeDriver() =>
-        LoadNativeDriver(OperatingSystem.IsMacOS(), DesktopOptionsResolver.ProcessPlatform());
+        LoadNativeDriver(DesktopOptionsResolver.ProcessPlatform(), DesktopOptionsResolver.ProcessArch());
 
-    /// <summary><see cref="LoadNativeDriver()"/> for a host the caller has already asked (.NET-only: tests answer for either OS).</summary>
-    internal static IDesktopDriver LoadNativeDriver(bool isMacOS, string os)
+    /// <summary><see cref="LoadNativeDriver()"/> for a host the caller has already asked (.NET-only: tests answer for any host).</summary>
+    internal static IDesktopDriver LoadNativeDriver(string platform, string arch)
     {
-        if (!isMacOS)
+        if (platform == "darwin")
         {
-            throw new EngineException(
-                "UNSUPPORTED_CAPABILITY",
-                $"E2E.Desktop has no native driver for {os} on {DesktopOptionsResolver.ProcessArch()}: it drives macOS apps only",
-                retryable: false
-            );
+            return new MacOsDriver();
         }
 
-        return new MacOsDriver();
+        if (platform == "win32" && arch == "x64" && OperatingSystem.IsWindows())
+        {
+            return new Win.WindowsDriver();
+        }
+
+        throw new EngineException(
+            "UNSUPPORTED_CAPABILITY",
+            $"E2E.Desktop has no native driver for {platform} on {arch}: it drives macOS apps, and Windows apps on x64",
+            retryable: false
+        );
     }
 
     /// <summary>
@@ -233,7 +239,10 @@ internal static class DesktopDriverCalls
             return cause as Exception ?? new EngineException("ENGINE_FAILURE", $"{label}: {cause}", retryable: false);
         }
 
-        var text = $"{label}: {failure.Message}";
+        // A driver message that already names the operation (`type: the control lost the keyboard focus`) is not named twice.
+        var text = failure.Message.StartsWith($"{label}: ", StringComparison.Ordinal)
+            ? failure.Message
+            : $"{label}: {failure.Message}";
         if (input && !failure.NotDelivered)
         {
             return new EngineException(

@@ -35,6 +35,18 @@ public sealed class SessionHooksViewportSwipeLocationArtifactsTests : IDisposabl
             return new JsonObject { ["path"] = file };
         });
 
+    private static async Task<Blob> ShotAsync(DeviceSession session) =>
+        await session.ScreenshotBlobAsync(null, OperationContext.Test, CancellationToken.None)
+        ?? throw new InvalidOperationException("no screenshot");
+
+    private static byte[] BytesOf(Blob blob)
+    {
+        using var stream = blob.OpenRead();
+        using var copy = new MemoryStream();
+        stream.CopyTo(copy);
+        return copy.ToArray();
+    }
+
     [Fact]
     public async Task Locates_the_observation_on_the_foreground_app_and_the_screen_title_and_omits_what_it_does_not_know()
     {
@@ -62,7 +74,7 @@ public sealed class SessionHooksViewportSwipeLocationArtifactsTests : IDisposabl
     }
 
     [Fact]
-    public async Task Numbers_screenshots_per_attempt_masks_secure_fields_in_them_and_refuses_an_unmaskable_one()
+    public async Task Masks_secure_fields_in_screenshots_and_refuses_an_unmaskable_one()
     {
         var h = Harness.Create();
 
@@ -74,17 +86,8 @@ public sealed class SessionHooksViewportSwipeLocationArtifactsTests : IDisposabl
         try
         {
             session = await OpenAttempt(h, _artifactsDir);
-            Assert.Equal(
-                "screenshots/001-first_shot.png",
-                await session.ScreenshotArtifactAsync("first shot", CancellationToken.None)
-            );
-            Assert.Equal(
-                "screenshots/002-screenshot.png",
-                await session.ScreenshotArtifactAsync(null, CancellationToken.None)
-            );
-            var written = PngCodec.Decode(
-                await File.ReadAllBytesAsync(Path.Combine(_artifactsDir, "screenshots", "002-screenshot.png"))
-            );
+            Assert.NotEqual(0, (await ShotAsync(session)).Size);
+            var written = PngCodec.Decode(BytesOf(await ShotAsync(session)));
             byte[] At(int x, int y)
             {
                 var start = ((y * written.Width) + x) * written.Channels;
@@ -94,20 +97,15 @@ public sealed class SessionHooksViewportSwipeLocationArtifactsTests : IDisposabl
             Assert.Equal([0, 0, 0], At(33, 96));
             Assert.Equal([200, 200, 200], At(33, 80));
 
-            // The next attempt is a new session, and numbers its screenshots from one.
+            // The next attempt is a new session.
             await session.DisposeAsync();
             next = await OpenAttempt(h, _artifactsDir);
-            Assert.Equal(
-                "screenshots/001-again.png",
-                await next.ScreenshotArtifactAsync("again", CancellationToken.None)
-            );
+            Assert.NotEqual(0, (await ShotAsync(next)).Size);
 
             h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ => PinOnly());
-            var leak = await Assert.ThrowsAsync<ConfigurationException>(() =>
-                next.ScreenshotArtifactAsync("leak", CancellationToken.None)
-            );
+            var leak = await Assert.ThrowsAsync<ConfigurationException>(() => ShotAsync(next));
             Assert.Equal("POLICY_DENIED", leak.Code);
-            Assert.False(File.Exists(Path.Combine(_artifactsDir, "screenshots", "002-leak.png")));
+            Assert.False(Directory.Exists(Path.Combine(_artifactsDir, "screenshots")));
             Assert.Equal(files.Count, files.Distinct().Count());
             foreach (var file in files)
             {
