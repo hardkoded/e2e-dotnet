@@ -35,7 +35,7 @@ trip. The installed tool prints the same text with `e2e guide <topic>`
 | Driving a browser, device, or Mac app from plain code, or running per-test sessions from your own runner (`E2EHost`) | `host` | [references/host.md](references/host.md) |
 | Testing an iOS or Android app (`MobileEngine`, `MobileContext`, hosted devices) | `mobile` | [references/mobile.md](references/mobile.md) |
 | Testing a Windows desktop app (`WinAppEngine`, `WinAppTest`; a key press waits for a window a dialog disabled, then fails with `NOT_ACTIONABLE`) | `windows` | [references/windows.md](references/windows.md) |
-| Testing a native macOS app (`DesktopEngine`, `DesktopTest`) | `macos` | [references/macos.md](references/macos.md) |
+| Testing a native macOS app (`DesktopEngine`, `DesktopTest`); a session's Copy or Cut shortcut saves your clipboard and puts it back when the session ends | `macos` | [references/macos.md](references/macos.md) |
 | Testing an Electron app (`ElectronEngine`, `ElectronTest`, `ElectronContext`) | `setup` | [references/setup.md](references/setup.md#electron-targets) |
 | Asked to bug bash or hunt for bugs | `bug-bash` | [references/bug-bash.md](references/bug-bash.md) |
 
