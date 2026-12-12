@@ -1,7 +1,7 @@
 {
   "version": 2,
   "createdAt": "2026-11-18T15:41:48.2126131+00:00",
-  "updatedAt": "2026-12-12T13:29:26.3613783+00:00",
+  "updatedAt": "2026-12-12T16:39:24.1558911+00:00",
   "description": "Initial baseline created by 'slopwatch init' on 2026-11-18 15:41:48 UTC",
   "entries": [
     {
@@ -6150,6 +6150,384 @@
       "codeSnippet": "Task.Delay(50)",
       "message": "Test uses Task.Delay(50) which may indicate a timing-dependent test",
       "baselinedAt": "2026-12-12T13:29:26.3609231+00:00"
+    },
+    {
+      "hash": "02a1f91230bc4d96",
+      "ruleId": "SW003",
+      "filePath": "src/E2E.Bidi/Handle.cs",
+      "lineNumber": 112,
+      "codeSnippet": "catch (Exception)\n#pragma warning restore CA1031\n        {\n            // Dropped.\n        }",
+      "message": "Empty catch block swallows exceptions without handling",
+      "baselinedAt": "2026-12-12T16:39:24.1522016+00:00"
+    },
+    {
+      "hash": "1f88c3cc257f2d62",
+      "ruleId": "SW003",
+      "filePath": "src/E2E.Bidi/Handle.cs",
+      "lineNumber": 239,
+      "codeSnippet": "catch (Exception)\n#pragma warning restore CA1031\n        {\n            // Dropped.\n        }",
+      "message": "Empty catch block swallows exceptions without handling",
+      "baselinedAt": "2026-12-12T16:39:24.1522333+00:00"
+    },
+    {
+      "hash": "3f1502a2ef5c5fb0",
+      "ruleId": "SW003",
+      "filePath": "src/E2E.Bidi/Worker.cs",
+      "lineNumber": 235,
+      "codeSnippet": "catch (Exception)\n#pragma warning restore CA1031\n            {\n                // Dropped.\n            }",
+      "message": "Empty catch block swallows exceptions without handling",
+      "baselinedAt": "2026-12-12T16:39:24.1522391+00:00"
+    },
+    {
+      "hash": "22da97ddbd9bcc2c",
+      "ruleId": "SW003",
+      "filePath": "src/E2E.Bidi/Worker.cs",
+      "lineNumber": 265,
+      "codeSnippet": "catch (Exception)\n#pragma warning restore CA1031\n            {\n                // Dropped.\n            }",
+      "message": "Empty catch block swallows exceptions without handling",
+      "baselinedAt": "2026-12-12T16:39:24.1522455+00:00"
+    },
+    {
+      "hash": "6444aeadb8fd33e5",
+      "ruleId": "SW003",
+      "filePath": "src/E2E.Bidi/Worker.cs",
+      "lineNumber": 361,
+      "codeSnippet": "catch (WebDriverBiDiErrorResponseException cause) when (cause.ErrorCode == ErrorCode.NoSuchUserContext)\n        {\n            // Already gone.\n        }",
+      "message": "Empty catch block swallows exceptions without handling",
+      "baselinedAt": "2026-12-12T16:39:24.1522501+00:00"
+    },
+    {
+      "hash": "a522e966d9a569eb",
+      "ruleId": "SW003",
+      "filePath": "src/E2E.Bidi/Worker.cs",
+      "lineNumber": 403,
+      "codeSnippet": "catch (EngineException)\n        {\n            // Upstream's catch takes the abort: what is left is asked again at the next teardown.\n        }",
+      "message": "Empty catch block swallows exceptions without handling",
+      "baselinedAt": "2026-12-12T16:39:24.1522547+00:00"
+    },
+    {
+      "hash": "1b10f3d571ca95c7",
+      "ruleId": "SW003",
+      "filePath": "src/E2E.Bidi/Worker.cs",
+      "lineNumber": 564,
+      "codeSnippet": "catch (Exception cause) when (cause is WebDriverBiDi.WebDriverBiDiException)\n            {\n                // A browser without the event leaves its feature out.\n            }",
+      "message": "Empty catch block swallows exceptions without handling",
+      "baselinedAt": "2026-12-12T16:39:24.1522604+00:00"
+    },
+    {
+      "hash": "476840921ecfd676",
+      "ruleId": "SW003",
+      "filePath": "src/E2E.Bidi/Worker.cs",
+      "lineNumber": 702,
+      "codeSnippet": "catch (Exception)\n#pragma warning restore CA1031\n        {\n            // Dropped.\n        }",
+      "message": "Empty catch block swallows exceptions without handling",
+      "baselinedAt": "2026-12-12T16:39:24.1522649+00:00"
+    },
+    {
+      "hash": "0e69ea5fe7cafa3d",
+      "ruleId": "SW003",
+      "filePath": "src/E2E.Bidi/Dialogs.cs",
+      "lineNumber": 213,
+      "codeSnippet": "catch (Exception)\n#pragma warning restore CA1031\n        { }",
+      "message": "Empty catch block swallows exceptions without handling",
+      "baselinedAt": "2026-12-12T16:39:24.1522695+00:00"
+    },
+    {
+      "hash": "c090888ea559f5b3",
+      "ruleId": "SW003",
+      "filePath": "src/E2E.Bidi/State.cs",
+      "lineNumber": 324,
+      "codeSnippet": "catch (Exception cause) when (cause is WebDriverBiDiException)\n            {\n                // No interception here: the page comes from the app's server.\n            }",
+      "message": "Empty catch block swallows exceptions without handling",
+      "baselinedAt": "2026-12-12T16:39:24.1522742+00:00"
+    },
+    {
+      "hash": "dc9d9e520c431f86",
+      "ruleId": "SW003",
+      "filePath": "src/E2E.Bidi/State.cs",
+      "lineNumber": 389,
+      "codeSnippet": "catch (Exception)\n#pragma warning restore CA1031\n        { }",
+      "message": "Empty catch block swallows exceptions without handling",
+      "baselinedAt": "2026-12-12T16:39:24.1522795+00:00"
+    },
+    {
+      "hash": "cdabc73f5566af0c",
+      "ruleId": "SW003",
+      "filePath": "src/E2E.Bidi/Foreground.cs",
+      "lineNumber": 227,
+      "codeSnippet": "catch (Exception)\n#pragma warning restore CA1031\n        {\n            // Nothing awaits this move's outcome.\n        }",
+      "message": "Empty catch block swallows exceptions without handling",
+      "baselinedAt": "2026-12-12T16:39:24.1522845+00:00"
+    },
+    {
+      "hash": "88d529e4696b3c16",
+      "ruleId": "SW003",
+      "filePath": "src/E2E.Bidi/Actions.cs",
+      "lineNumber": 1187,
+      "codeSnippet": "catch (Exception cause) when (cause is not OperationCanceledException)\n#pragma warning restore CA1031\n        {\n            // A page that cannot say it rendered has still been scrolled.\n        }",
+      "message": "Empty catch block swallows exceptions without handling",
+      "baselinedAt": "2026-12-12T16:39:24.1522907+00:00"
+    },
+    {
+      "hash": "eceadeb7e67e9930",
+      "ruleId": "SW003",
+      "filePath": "src/E2E.Bidi/Actions.cs",
+      "lineNumber": 1236,
+      "codeSnippet": "catch (Exception)\n#pragma warning restore CA1031\n                {\n                    // The next modifier is released all the same.\n                }",
+      "message": "Empty catch block swallows exceptions without handling",
+      "baselinedAt": "2026-12-12T16:39:24.1522959+00:00"
+    },
+    {
+      "hash": "d4e4b831961c0c2c",
+      "ruleId": "SW003",
+      "filePath": "src/E2E.Bidi/Surface.cs",
+      "lineNumber": 171,
+      "codeSnippet": "catch (Exception)\n#pragma warning restore CA1031\n        {\n            // Dropped.\n        }",
+      "message": "Empty catch block swallows exceptions without handling",
+      "baselinedAt": "2026-12-12T16:39:24.1523003+00:00"
+    },
+    {
+      "hash": "2bd8bfbaaaac1882",
+      "ruleId": "SW003",
+      "filePath": "src/E2E.Bidi/Surface.cs",
+      "lineNumber": 586,
+      "codeSnippet": "catch (Exception cause) when (cause is not OperationCanceledException && BidiErrors.ClosedTab(cause))\n        {\n            // Already gone.\n        }",
+      "message": "Empty catch block swallows exceptions without handling",
+      "baselinedAt": "2026-12-12T16:39:24.1523048+00:00"
+    },
+    {
+      "hash": "75d56358bc2c7744",
+      "ruleId": "SW003",
+      "filePath": "src/E2E.Bidi/Surface.cs",
+      "lineNumber": 1137,
+      "codeSnippet": "catch (EngineException)\n            {\n                // Upstream's catch takes the cancel: the settle is a courtesy.\n            }",
+      "message": "Empty catch block swallows exceptions without handling",
+      "baselinedAt": "2026-12-12T16:39:24.1523103+00:00"
+    },
+    {
+      "hash": "d7c270c10f6a4b34",
+      "ruleId": "SW003",
+      "filePath": "src/E2E.Bidi/Surface.cs",
+      "lineNumber": 1641,
+      "codeSnippet": "catch (Exception)\n#pragma warning restore CA1031\n        {\n            // Dropped.\n        }",
+      "message": "Empty catch block swallows exceptions without handling",
+      "baselinedAt": "2026-12-12T16:39:24.1523145+00:00"
+    },
+    {
+      "hash": "15449db5fa80c280",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Bidi.Tests/Budget/BudgetTests.cs",
+      "lineNumber": 46,
+      "codeSnippet": "Task.Delay(200)",
+      "message": "Test uses Task.Delay(200) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-12T16:39:24.1550537+00:00"
+    },
+    {
+      "hash": "d49bfea3177c8e87",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Bidi.Tests/Budget/BudgetTests.cs",
+      "lineNumber": 65,
+      "codeSnippet": "Task.Delay(1_000)",
+      "message": "Test uses Task.Delay(1_000) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-12T16:39:24.1550591+00:00"
+    },
+    {
+      "hash": "7cf2999e3cbe1934",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Bidi.Tests/Support/FakeBrowserSession.cs",
+      "lineNumber": 253,
+      "codeSnippet": "Task.Delay(10).ConfigureAwait(false)",
+      "message": "Test uses Task.Delay(false) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-12T16:39:24.1550646+00:00"
+    },
+    {
+      "hash": "9f8fb76168484342",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Bidi.Tests/Support/FakeBrowserSession.cs",
+      "lineNumber": 253,
+      "codeSnippet": "Task.Delay(10)",
+      "message": "Test uses Task.Delay(10) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-12T16:39:24.1550689+00:00"
+    },
+    {
+      "hash": "81790a4ad20d96a7",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Bidi.Tests/Actions/TapOnAMovingElementTests.cs",
+      "lineNumber": 66,
+      "codeSnippet": "Task.Delay(250)",
+      "message": "Test uses Task.Delay(250) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-12T16:39:24.1550739+00:00"
+    },
+    {
+      "hash": "be02d19d779cc1bd",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Bidi.Tests/Actions/TapOnAMovingElementTests.cs",
+      "lineNumber": 137,
+      "codeSnippet": "Task.Delay(150)\n                        .ContinueWith(\n                            _ =>\n                            {\n                                Volatile.Write(ref disabled, false);\n                                inputsWhenEnabled = page!.Inputs.Count;\n                            },\n                            TaskScheduler.Default\n                        )",
+      "message": "Test uses Task.Delay(_ =>\n                            {\n                                Volatile.Write(ref disabled, false);\n                                inputsWhenEnabled = page!.Inputs.Count;\n                            }) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-12T16:39:24.1550801+00:00"
+    },
+    {
+      "hash": "9fe88fdfbb25e63e",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Bidi.Tests/Actions/TapOnAMovingElementTests.cs",
+      "lineNumber": 137,
+      "codeSnippet": "Task.Delay(150)",
+      "message": "Test uses Task.Delay(150) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-12T16:39:24.1550857+00:00"
+    },
+    {
+      "hash": "3df9c7da3bcb427f",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Bidi.Tests/WorkerRelaunch/WorkerRelaunchTests.cs",
+      "lineNumber": 46,
+      "codeSnippet": "Task.Delay(20)",
+      "message": "Test uses Task.Delay(20) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-12T16:39:24.1550906+00:00"
+    },
+    {
+      "hash": "c60943bd7677cdf5",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Bidi.Tests/WorkerRelaunch/WorkerRelaunchTests.cs",
+      "lineNumber": 81,
+      "codeSnippet": "Task.Delay(10).ContinueWith(_ => launched.TrySetResult(second.Browser), TaskScheduler.Default)",
+      "message": "Test uses Task.Delay(_ => launched.TrySetResult(second.Browser)) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-12T16:39:24.1550966+00:00"
+    },
+    {
+      "hash": "e5faedd5ba107d78",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Bidi.Tests/WorkerRelaunch/WorkerRelaunchTests.cs",
+      "lineNumber": 81,
+      "codeSnippet": "Task.Delay(10)",
+      "message": "Test uses Task.Delay(10) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-12T16:39:24.1551016+00:00"
+    },
+    {
+      "hash": "5d954cb8a20578e2",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Bidi.Tests/Actions/AWaitWhosePageCallWaitsForTheLibraryTests.cs",
+      "lineNumber": 81,
+      "codeSnippet": "Task.Delay(20)",
+      "message": "Test uses Task.Delay(20) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-12T16:39:24.1551064+00:00"
+    },
+    {
+      "hash": "f71234a29db06121",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Bidi.Tests/Actions/AWaitWhosePageCallWaitsForTheLibraryTests.cs",
+      "lineNumber": 99,
+      "codeSnippet": "Task.Delay(375).ContinueWith(_ => held.SetResult(), TaskScheduler.Default)",
+      "message": "Test uses Task.Delay(_ => held.SetResult()) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-12T16:39:24.1551172+00:00"
+    },
+    {
+      "hash": "6b4773c8ea85bacd",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Bidi.Tests/Actions/AWaitWhosePageCallWaitsForTheLibraryTests.cs",
+      "lineNumber": 99,
+      "codeSnippet": "Task.Delay(375)",
+      "message": "Test uses Task.Delay(375) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-12T16:39:24.1551223+00:00"
+    },
+    {
+      "hash": "e858ab0f0c1610e6",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Bidi.Tests/Surface/BidiSurfaceBudgetsTests.cs",
+      "lineNumber": 48,
+      "codeSnippet": "Task.Delay(20)",
+      "message": "Test uses Task.Delay(20) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-12T16:39:24.1551277+00:00"
+    },
+    {
+      "hash": "2fa6c4423e1f0cd9",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Bidi.Tests/Surface/BidiSurfaceBudgetsTests.cs",
+      "lineNumber": 65,
+      "codeSnippet": "Task.Delay(20)",
+      "message": "Test uses Task.Delay(20) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-12T16:39:24.1551329+00:00"
+    },
+    {
+      "hash": "324ed7fd2b43190d",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Bidi.Tests/Surface/BidiSurfaceHandlesTests.cs",
+      "lineNumber": 121,
+      "codeSnippet": "Task.Delay(20)",
+      "message": "Test uses Task.Delay(20) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-12T16:39:24.1551376+00:00"
+    },
+    {
+      "hash": "b5a2f42d28c6aaed",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Bidi.Tests/Surface/BidiSurfaceHandlesTests.cs",
+      "lineNumber": 291,
+      "codeSnippet": "Task.Delay(100)",
+      "message": "Test uses Task.Delay(100) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-12T16:39:24.1551431+00:00"
+    },
+    {
+      "hash": "0b0b916f8942b9c0",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Bidi.Tests/Surface/BidiSurfaceHandlesTests.cs",
+      "lineNumber": 372,
+      "codeSnippet": "Task.Delay(50)",
+      "message": "Test uses Task.Delay(50) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-12T16:39:24.1551474+00:00"
+    },
+    {
+      "hash": "f76a4c22f9311ab1",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Bidi.Tests/PageLib/TheLibraryKeptInEachDocumentTests.cs",
+      "lineNumber": 142,
+      "codeSnippet": "Task.Delay(50)",
+      "message": "Test uses Task.Delay(50) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-12T16:39:24.1551579+00:00"
+    },
+    {
+      "hash": "823adabf081e3d68",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Bidi.Tests/Dialogs/DialogRouterTests.cs",
+      "lineNumber": 58,
+      "codeSnippet": "Task.Delay(1)",
+      "message": "Test uses Task.Delay(1) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-12T16:39:24.1551631+00:00"
+    },
+    {
+      "hash": "7da3791efa855dc2",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Bidi.Tests/Dialogs/DialogRouterTests.cs",
+      "lineNumber": 88,
+      "codeSnippet": "Task.Delay(1)",
+      "message": "Test uses Task.Delay(1) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-12T16:39:24.1551688+00:00"
+    },
+    {
+      "hash": "9f042c9180e98689",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Bidi.Tests/Dialogs/DialogRouterTests.cs",
+      "lineNumber": 123,
+      "codeSnippet": "Task.Delay(1)",
+      "message": "Test uses Task.Delay(1) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-12T16:39:24.1551736+00:00"
+    },
+    {
+      "hash": "e809c067b5dbf56e",
+      "ruleId": "SW005",
+      "filePath": "apps/BidiTestbed/BidiTestbed.E2ETests.csproj",
+      "lineNumber": 8,
+      "codeSnippet": "<NoWarn>$(NoWarn);xUnit1051</NoWarn>",
+      "message": "Adding warnings to NoWarn: xUnit1051",
+      "baselinedAt": "2026-12-12T16:39:24.1557208+00:00"
+    },
+    {
+      "hash": "2d9e52eeb462f81f",
+      "ruleId": "SW001",
+      "filePath": "apps/BidiTestbed/CookiesAndSessions/CookiesSavedSessionsAndMultiContextIsolationTests.cs",
+      "lineNumber": 88,
+      "codeSnippet": "Fact(Skip = \"context.create() needs a handle of its own for the second context (EngineSpec.Sibling, #3284)\")",
+      "message": "Test method 'Isolates_cookies_and_storage_between_user_contexts_via_context_create' is disabled: context.create() needs a handle of its own for the second context (EngineSpec.Sibling, #3284)",
+      "baselinedAt": "2026-12-12T16:39:24.1557319+00:00"
     }
   ]
 }
