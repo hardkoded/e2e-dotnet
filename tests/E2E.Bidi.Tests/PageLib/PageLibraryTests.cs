@@ -31,15 +31,19 @@ public sealed class PageLibraryTests
             );
             return FakeAnswer.Success("""{"type":"success","realm":"r","result":{"type":"undefined"}}""");
         });
+        Exception? answered = null;
         try
         {
             await call(browser.Driver);
         }
 #pragma warning disable CA1031 // Upstream catches whatever the call answers: only what it sent matters.
-        catch (Exception)
+        catch (Exception cause)
 #pragma warning restore CA1031
-        { }
+        {
+            answered = cause;
+        }
 
+        GC.KeepAlive(answered);
         return command;
     }
 

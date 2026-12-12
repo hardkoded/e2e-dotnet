@@ -116,7 +116,8 @@ internal sealed class FakeConnection(Func<FakeCommand, Task<FakeAnswer>> handler
         }
         catch (OperationCanceledException)
         {
-            // The connection stopped.
+            // The connection stopped: nothing more arrives.
+            _incoming.Writer.TryComplete();
         }
     }
 
