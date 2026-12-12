@@ -100,11 +100,7 @@ internal sealed class MobileWorkerScope(MobileRuntime runtime, MobileWorkerScope
         {
             _slot = _init?.WorkerSlot ?? 0;
             Bind(
-                await StartSurfaceAsync(
-                        context,
-                        await UnpreparedAsync(context).ConfigureAwait(false),
-                        context.Signal
-                    )
+                await StartSurfaceAsync(context, await UnpreparedAsync(context).ConfigureAwait(false), context.Signal)
                     .ConfigureAwait(false),
                 context.AttemptId
             );
