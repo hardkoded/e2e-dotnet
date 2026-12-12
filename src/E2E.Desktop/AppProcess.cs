@@ -245,7 +245,7 @@ internal sealed class AppProcess(IAppProcessHost host)
                 _pending = new PendingLaunch(target.Label, token, SettleLaunchAsync(started));
             }
 
-            throw LaunchFailure(cause, target);
+            throw LaunchFailure(cause, target, spec.Arguments.Count > 0);
         }
 
         AppName = launched.App == "" ? target.Label : launched.App;
@@ -296,7 +296,7 @@ internal sealed class AppProcess(IAppProcessHost host)
         }
         catch (DriverFailure cause) when (cause.Code == "APP_NOT_FOUND")
         {
-            throw LaunchFailure(cause, target);
+            throw LaunchFailure(cause, target, false);
         }
         catch (Exception cause)
         {
@@ -362,8 +362,8 @@ internal sealed class AppProcess(IAppProcessHost host)
         }
     }
 
-    /// <summary>The engine error for a failed launch, naming what to fix where the driver says what went wrong.</summary>
-    private static Exception LaunchFailure(Exception cause, LaunchTarget target)
+    /// <summary>The engine error for a failed launch, naming what to fix where the driver says what went wrong; <paramref name="launchArguments"/> is whether the target declared any.</summary>
+    private static Exception LaunchFailure(Exception cause, LaunchTarget target, bool launchArguments)
     {
         if (cause is DriverFailure { NotDelivered: true } refused)
         {
@@ -381,7 +381,7 @@ internal sealed class AppProcess(IAppProcessHost host)
             {
                 return new EngineException(
                     "ENGINE_FAILURE",
-                    $"launch {target.Label}: {refused.Message}",
+                    $"launch {target.Label}: {refused.Message}{LaunchReport.SecondCopyClause("; ", refused.RunningBefore, launchArguments)}",
                     retryable: false,
                     cause
                 );

@@ -253,6 +253,14 @@ internal sealed class FakeDriver : IDesktopDriver
             Answer.Of(Array.Empty<object>())
         );
 
+    /// <summary>An app with a window already, so no event is sent, unless the scenario says otherwise.</summary>
+    public Task<Envelope<Reopened>> ReopenAsync(int pid, long? started, uint? inputId, int timeoutMs) =>
+        AnswerAsync<Reopened>(
+            "reopen",
+            [pid, started, inputId, timeoutMs],
+            Answer.Of(new { sent = false, window = true })
+        );
+
     public Task<Envelope<IReadOnlyList<RawWindow>>> ListWindowsAsync(int pid) =>
         AnswerAsync<IReadOnlyList<RawWindow>>(
             "listWindows",

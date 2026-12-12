@@ -159,6 +159,11 @@ public sealed record Launched(
 /// <param name="Active">The app is the active one, in front of every other.</param>
 public sealed record RunningCopy(int Pid, string App, string BundleId, long? Started, bool Active);
 
+/// <summary>What <see cref="IDesktopDriver.ReopenAsync"/> came to. Upstream's <c>Reopened</c>.</summary>
+/// <param name="Sent">Whether the reopen event was sent: not when the app had a window already.</param>
+/// <param name="Window">Whether the app shows a window now.</param>
+public sealed record Reopened(bool Sent, bool Window);
+
 /// <summary>What <see cref="IDesktopDriver.Status"/> answers.</summary>
 public sealed record DriverStatus(bool Accessibility, bool ScreenRecording);
 
@@ -328,6 +333,14 @@ public interface IDesktopDriver
     /// <c>.app</c> bundle, <paramref name="bundleId"/> an installed app by bundle id or name. Upstream's <c>runningCopies</c>.
     /// </summary>
     Task<Envelope<IReadOnlyList<RunningCopy>>> RunningCopiesAsync(string? path, string? bundleId);
+
+    /// <summary>
+    /// Sends a running app that shows no window the reopen event, as a click on its Dock icon does, without bringing it forward, and waits a
+    /// moment for the window it opens. <paramref name="started"/> is when the attached copy started (microseconds since the epoch): a later
+    /// process given the same id is refused. <paramref name="inputId"/> names the call, so <see cref="CancelInput"/> stops it before the event
+    /// goes. Upstream's <c>reopen</c>.
+    /// </summary>
+    Task<Envelope<Reopened>> ReopenAsync(int pid, long? started, uint? inputId, int timeoutMs);
 
     Task<Envelope<IReadOnlyList<RawWindow>>> ListWindowsAsync(int pid);
 
