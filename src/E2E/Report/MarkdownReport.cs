@@ -517,12 +517,8 @@ public static class MarkdownReport
     }
 
     /// <summary><c>file (target)</c>, the target named only when the run has several.</summary>
-    private static string FileLabel(
-        string file,
-        string target,
-        bool manyTargets,
-        MarkdownPlace place = default
-    ) => Cell(file, MaxPathChars, place) + (manyTargets ? " (" + Cell(target, MaxIdChars, place) + ")" : "");
+    private static string FileLabel(string file, string target, bool manyTargets, MarkdownPlace place = default) =>
+        Cell(file, MaxPathChars, place) + (manyTargets ? " (" + Cell(target, MaxIdChars, place) + ")" : "");
 
     /// <summary><c>suite › title</c>.</summary>
     private static string TestName(ReportResult result, MarkdownPlace place = default) =>

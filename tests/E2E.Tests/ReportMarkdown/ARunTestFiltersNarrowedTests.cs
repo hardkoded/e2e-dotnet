@@ -175,9 +175,7 @@ public sealed class ARunTestFiltersNarrowedTests
     {
         var result = LeftOut("pays @p|q", "billing", "owned by @o|w") with { File = "tests/@f|g.e2e.ts" };
 
-        var body = Render(
-            Page(results: [result], filters: [Record("billing", candidates: 1, excluded: 1)])
-        );
+        var body = Render(Page(results: [result], filters: [Record("billing", candidates: 1, excluded: 1)]));
 
         Assert.Contains("| `tests/@f\\|g.e2e.ts` › pays `@p\\|q` | `billing` | owned by `@o\\|w` |", body);
     }
@@ -186,10 +184,7 @@ public sealed class ARunTestFiltersNarrowedTests
     public void Keeps_a_pipe_in_a_filter_name_as_written_on_its_line_and_escapes_it_in_the_table()
     {
         var body = Render(
-            Page(
-                results: [LeftOut("pays", "a|b", "unaffected")],
-                filters: [Record("a|b", candidates: 1, excluded: 1)]
-            )
+            Page(results: [LeftOut("pays", "a|b", "unaffected")], filters: [Record("a|b", candidates: 1, excluded: 1)])
         );
 
         Assert.Contains("**Filter** `a|b` left out all 1 test\n", body);
