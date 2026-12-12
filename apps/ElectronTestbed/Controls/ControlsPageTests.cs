@@ -438,3 +438,5 @@ public sealed class ControlsPageTests : TestbedTest
         Assert.True(File.Exists(Path.Combine(userData, "quit-handled")));
     }
 }
+
+#pragma warning restore CS0618

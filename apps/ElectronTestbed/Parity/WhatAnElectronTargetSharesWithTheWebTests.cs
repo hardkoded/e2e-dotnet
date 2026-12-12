@@ -207,3 +207,5 @@ public sealed class WhatAnElectronTargetSharesWithTheWebTests : TestbedTest
         Assert.True(new FileInfo(await App.ScreenshotAsync("hidden")).Length > 1000);
     }
 }
+
+#pragma warning restore CS0618

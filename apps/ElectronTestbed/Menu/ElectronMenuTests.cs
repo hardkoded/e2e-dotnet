@@ -124,3 +124,5 @@ public sealed class ElectronMenuTests : TestbedTest
         Assert.Equal(0, await MenuCountsAsync());
     }
 }
+
+#pragma warning restore CS0618

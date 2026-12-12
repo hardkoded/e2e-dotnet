@@ -81,3 +81,5 @@ public sealed class PhysicalInputTests : TestbedTest
         await Expect.That(Controls.GetByTestId("controls-status")).ToHaveTextAsync("Submitted: by hand");
     }
 }
+
+#pragma warning restore CS0618

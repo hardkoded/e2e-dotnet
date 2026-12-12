@@ -238,3 +238,5 @@ public sealed class TaskBoardSwiftUITests : TestbedTest
         await Expect.That(Screen.GetByTestId("status")).ToHaveTextAsync("Duplicated Buy milk");
     }
 }
+
+#pragma warning restore CS0618

@@ -31,7 +31,7 @@ public sealed class BrowserIdentityInASerialGroupTests : E2ETest
     {
         Assert.That(
             new[] { BrowserName.Chromium, BrowserName.Firefox, BrowserName.Webkit },
-            Does.Contain(WebContext.Name)
+            Does.Contain(WebContext.Metadata.Browser)
         );
         _first = WebContext.Metadata.Version;
     }

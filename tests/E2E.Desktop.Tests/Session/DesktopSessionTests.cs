@@ -123,3 +123,5 @@ public sealed class DesktopSessionTests : SurfaceTestBase
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 }
+
+#pragma warning restore CS0618

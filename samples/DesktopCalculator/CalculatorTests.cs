@@ -61,3 +61,5 @@ public sealed class CalculatorTests : CalculatorTest
         Assert.That(await Desktop.WindowsAsync(), Is.Empty);
     }
 }
+
+#pragma warning restore CS0618

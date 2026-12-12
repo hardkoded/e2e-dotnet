@@ -370,3 +370,5 @@ public sealed class ExpectElectronAndTheFixturesWaitsTests : TestbedTest
         );
     }
 }
+
+#pragma warning restore CS0618

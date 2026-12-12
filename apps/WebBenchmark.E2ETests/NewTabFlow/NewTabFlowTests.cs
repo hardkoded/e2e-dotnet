@@ -43,3 +43,5 @@ public sealed class NewTabFlowTests : BenchmarkTest
         await Expect.That(WebContext).ToHaveTitleAsync("Verification");
     }
 }
+
+#pragma warning restore CS0618

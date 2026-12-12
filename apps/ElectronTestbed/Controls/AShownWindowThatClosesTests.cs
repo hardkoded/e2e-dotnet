@@ -32,3 +32,5 @@ public sealed class AShownWindowThatClosesTests : TestbedTest
             .ToHaveTextAsync("Not signed in", timeout: TimeSpan.FromSeconds(2));
     }
 }
+
+#pragma warning restore CS0618

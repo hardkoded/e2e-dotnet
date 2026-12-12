@@ -8,6 +8,8 @@ using System.Text.Json.Nodes;
 using System.Xml.Linq;
 using E2E.Engine;
 
+#pragma warning disable CS0618 // These fixtures run on an engine behind a wrapper, which has a browser but no web context.
+
 namespace E2E.TUnit.Tests.EngineContract;
 
 /// <summary>What one test of a nested run did: TUnit's outcome (<c>Passed</c> or <c>Failed</c>, from the TRX report) and the failure message with its stack trace.</summary>
@@ -143,12 +145,12 @@ public abstract class SessionFixtureBase : E2E.TUnit.E2ETest
     protected async Task SignInAsync(string value)
     {
         await App.OpenAsync("/browser");
-        await WebContext.SetCookiesAsync([
+        await Browser!.SetCookiesAsync([
             new BrowserCookie
             {
                 Name = "account",
                 Value = value,
-                Url = await WebContext.UrlAsync(),
+                Url = await Browser!.UrlAsync(),
             },
         ]);
     }
@@ -156,7 +158,7 @@ public abstract class SessionFixtureBase : E2E.TUnit.E2ETest
     protected async Task<string?> SignedInAsync()
     {
         await App.OpenAsync("/browser");
-        return (await WebContext.CookiesAsync()).FirstOrDefault(cookie => cookie.Name == "account")?.Value;
+        return (await Browser!.CookiesAsync()).FirstOrDefault(cookie => cookie.Name == "account")?.Value;
     }
 }
 
@@ -274,3 +276,5 @@ public sealed class SessionContractBreaksFixture : SessionFixtureBase
     [E2ESession("never-saved")]
     public Task Restores_a_session_nobody_saved() => Task.CompletedTask;
 }
+
+#pragma warning restore CS0618

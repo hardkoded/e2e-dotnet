@@ -28,3 +28,5 @@ public sealed class AnAppThatQuitsOnItsOwnTests : TestbedTest
         await Expect.Poll(() => Electron.Windows().Count).ToBeAsync(0);
     }
 }
+
+#pragma warning restore CS0618

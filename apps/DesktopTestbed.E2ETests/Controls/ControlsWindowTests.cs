@@ -288,3 +288,5 @@ public sealed class ControlsWindowTests : TestbedTest
         await Expect.That(Controls.GetByRole("checkbox", "Agree")).ToBeCheckedAsync();
     }
 }
+
+#pragma warning restore CS0618

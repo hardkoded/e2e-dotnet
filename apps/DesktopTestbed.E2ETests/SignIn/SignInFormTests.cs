@@ -195,3 +195,5 @@ public sealed class SignInFormTests : TestbedTest
         return total == 0 ? 0 : (double)black / total;
     }
 }
+
+#pragma warning restore CS0618

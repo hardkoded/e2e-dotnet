@@ -251,3 +251,5 @@ public sealed class ElectronKeyboardAndAWindowsPageTests : TestbedTest
         );
     }
 }
+
+#pragma warning restore CS0618

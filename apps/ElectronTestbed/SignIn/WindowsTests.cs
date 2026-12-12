@@ -135,3 +135,5 @@ public sealed class WindowsTests : TestbedTest
         await Expect.That(note).ToHaveValueAsync("kept");
     }
 }
+
+#pragma warning restore CS0618

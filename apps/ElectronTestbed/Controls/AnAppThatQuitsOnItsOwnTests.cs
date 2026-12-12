@@ -26,3 +26,5 @@ public sealed class AnAppThatQuitsOnItsOwnTests : TestbedTest
         Assert.Contains("quit on its own", failure.Message, StringComparison.Ordinal);
     }
 }
+
+#pragma warning restore CS0618

@@ -8,6 +8,8 @@ using System.Text.Json.Nodes;
 using System.Xml.Linq;
 using E2E.Engine;
 
+#pragma warning disable CS0618 // These fixtures run on an engine behind a wrapper, which has a browser but no web context.
+
 namespace E2E.XUnit.V3.Tests.EngineContract;
 
 /// <summary>What one test of a nested run did: xUnit's result and the first failure message.</summary>
@@ -100,12 +102,12 @@ public abstract class SessionFixtureBase : E2ETest
     protected async Task SignInAsync(string value)
     {
         await App.OpenAsync("/browser");
-        await WebContext.SetCookiesAsync([
+        await Browser!.SetCookiesAsync([
             new BrowserCookie
             {
                 Name = "account",
                 Value = value,
-                Url = await WebContext.UrlAsync(),
+                Url = await Browser!.UrlAsync(),
             },
         ]);
     }
@@ -113,7 +115,7 @@ public abstract class SessionFixtureBase : E2ETest
     protected async Task<string?> SignedInAsync()
     {
         await App.OpenAsync("/browser");
-        return (await WebContext.CookiesAsync()).FirstOrDefault(cookie => cookie.Name == "account")?.Value;
+        return (await Browser!.CookiesAsync()).FirstOrDefault(cookie => cookie.Name == "account")?.Value;
     }
 }
 
@@ -224,3 +226,5 @@ public sealed class SessionContractBreaksFixture : SessionFixtureBase
     [E2ESession("never-saved")]
     public Task Restores_a_session_nobody_saved() => Task.CompletedTask;
 }
+
+#pragma warning restore CS0618

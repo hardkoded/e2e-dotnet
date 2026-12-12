@@ -45,7 +45,7 @@ public sealed class BrowserTests : E2ETest
     {
         Assert.That(
             new[] { BrowserName.Chromium, BrowserName.Firefox, BrowserName.Webkit },
-            Does.Contain(WebContext.Name)
+            Does.Contain(WebContext.Metadata.Browser)
         );
         Assert.That(WebContext.Metadata.Version, Does.Match(@"^\d+(\.\d+)*\z"));
     }
@@ -58,6 +58,6 @@ public sealed class BrowserTests : E2ETest
             Assert.Ignore("covers Chromium only");
         }
 
-        Assert.That(WebContext.Name, Is.EqualTo(BrowserName.Chromium));
+        Assert.That(WebContext.Metadata.Browser, Is.EqualTo(BrowserName.Chromium));
     }
 }

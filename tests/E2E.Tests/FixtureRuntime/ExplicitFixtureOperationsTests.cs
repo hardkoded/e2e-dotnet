@@ -182,13 +182,13 @@ public sealed class ExplicitFixtureOperationsTests
             }
         );
         var dialog = await Assert.ThrowsAsync<ConfigurationException>(() =>
-            session.Web().OnDialogAsync(DialogHandler.Accept)
+            session.BrowserCore.OnDialogAsync(DialogHandler.Accept)
         );
         var download = await Assert.ThrowsAsync<ConfigurationException>(() =>
-            session.Web().WaitForDownloadAsync(() => Task.CompletedTask)
+            session.BrowserCore.WaitForDownloadAsync(() => Task.CompletedTask)
         );
         var downloads = await Assert.ThrowsAsync<ConfigurationException>(() =>
-            session.Web().WaitForDownloadsAsync(() => Task.CompletedTask, 1)
+            session.BrowserCore.WaitForDownloadsAsync(() => Task.CompletedTask, 1)
         );
         Assert.All([dialog, download, downloads], error => Assert.Equal("UNSUPPORTED_CAPABILITY", error.Code));
         Assert.Equal(

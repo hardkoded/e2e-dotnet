@@ -121,3 +121,5 @@ public sealed class FocusTimerTests : TestbedTest
         await note.TapAsync();
     }
 }
+
+#pragma warning restore CS0618

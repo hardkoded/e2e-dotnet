@@ -20,3 +20,5 @@ public sealed class TheAppNotRunningTests : TestbedTest
         Assert.Equal("INVALID_STATE", thrown.Code);
     }
 }
+
+#pragma warning restore CS0618
