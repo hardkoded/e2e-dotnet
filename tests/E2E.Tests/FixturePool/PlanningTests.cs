@@ -271,7 +271,7 @@ public sealed class PlanningTests
         var chain = new[] { Logged(new Log(), "workspace", "W") };
         AssertPlanError(
             () => FixturePlanner.PlanAttempt(ToyTarget(), TestNaming(chain, ["workspce"]), []),
-            "test \"suite > case\" names \"workspce\": target \"toy\" has no \"workspce\" fixture; available: agent, app, gadget, platform, request, screen, services, session, workspace (engine toy contributes gadget); did you mean \"workspace\"?"
+            "test \"suite > case\" names \"workspce\": target \"toy\" has no \"workspce\" fixture; available: agent, app, context, gadget, platform, request, screen, services, session, workspace (engine toy contributes gadget); did you mean \"workspace\"?"
         );
         AssertPlanError(
             () => FixturePlanner.PlanAttempt(ToyTarget(), TestNaming(chain, ["page"]), []),
