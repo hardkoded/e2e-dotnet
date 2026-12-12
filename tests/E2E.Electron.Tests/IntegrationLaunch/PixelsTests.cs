@@ -175,7 +175,7 @@ public sealed class PixelsTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Writes_no_screenshot_of_a_window_that_left_the_app_while_it_was_captured()
+    public async Task Gives_no_screenshot_of_a_window_that_left_the_app_while_it_was_captured()
     {
         var show = OperatingSystem.IsLinux() ? "true" : "false";
         var launched = _apps.AppWith(
@@ -194,7 +194,7 @@ public sealed class PixelsTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Writes_no_screenshot_when_the_window_loaded_another_document_while_it_was_captured()
+    public async Task Gives_no_screenshot_when_the_window_loaded_another_document_while_it_was_captured()
     {
         var show = OperatingSystem.IsLinux() ? "true" : "false";
         var launched = _apps.AppWith(

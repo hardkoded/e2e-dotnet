@@ -60,7 +60,7 @@ public sealed class DesktopSurfacePixelsTests : SurfaceTestBase
     }
 
     [Fact]
-    public async Task Captures_the_window_with_every_secure_field_painted_over_into_the_attempts_screenshots()
+    public async Task Captures_the_window_as_PNG_bytes_with_every_secure_field_painted_over()
     {
         var shot = Form();
         var (surface, fake, _) = await Launched(
@@ -373,7 +373,22 @@ public sealed class DesktopSurfacePixelsTests : SurfaceTestBase
     }
 
     [Fact]
-    public async Task Refuses_a_screenshot_outside_an_attempt_and_of_an_app_that_runs_on_with_no_window_naming_no_quit()
+    public async Task Refuses_a_screenshot_of_an_app_that_runs_on_with_no_window_naming_no_quit()
+    {
+        var (surface, _, _) = await Launched(
+            new Scenario
+            {
+                ["listWindows"] = [Windows(_ => [new { id = "w-mine", is_focused = true }]), Ok(Array.Empty<object>())],
+            },
+            new LaunchOptions { Observe = false }
+        );
+        StartAttempt(surface);
+        await Rejects(surface.ScreenshotAsync(Operation()), "NOT_ACTIONABLE", "runs but has no window to capture");
+    }
+
+    /// <summary>.NET-only: the port's surface refuses a screenshot taken before an attempt starts; upstream's surface has no such state.</summary>
+    [Fact]
+    public async Task Refuses_a_screenshot_outside_an_attempt()
     {
         var (surface, _, _) = await Launched(
             new Scenario
@@ -383,7 +398,5 @@ public sealed class DesktopSurfacePixelsTests : SurfaceTestBase
             new LaunchOptions { Observe = false }
         );
         await Rejects(surface.ScreenshotAsync(Operation()), "INVALID_STATE");
-        StartAttempt(surface);
-        await Rejects(surface.ScreenshotAsync(Operation()), "NOT_ACTIONABLE", "runs but has no window to capture");
     }
 }

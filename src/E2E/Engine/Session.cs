@@ -536,9 +536,22 @@ public static class EngineSessionFactory
                 + "-"
                 + FileLabel(named, "screenshot")
                 + ".png";
+            // Read the capture whole before the destination opens: a file-backed blob may sit at the very path this writes.
+            byte[] bytes;
+            using (var source = png.OpenRead())
+            using (var copy = new MemoryStream())
+            {
+                await source.CopyToAsync(copy, 81920, operation.Signal).ConfigureAwait(false);
+                bytes = copy.ToArray();
+            }
+
             Directory.CreateDirectory(Path.Combine(directory, "screenshots"));
             await BlobFile
-                .WriteBlobAsync(Path.Combine(directory, relative), png, cancellationToken: operation.Signal)
+                .WriteBlobAsync(
+                    Path.Combine(directory, relative),
+                    Blob.FromBytes(bytes, png.Type),
+                    cancellationToken: operation.Signal
+                )
                 .ConfigureAwait(false);
             return relative;
         }

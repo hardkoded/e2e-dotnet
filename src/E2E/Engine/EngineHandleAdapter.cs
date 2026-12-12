@@ -403,7 +403,13 @@ public static class EngineHandleAdapter
             var root = ArtifactsDir
                 ?? throw new EngineException("ENGINE_FAILURE", "the attempt has no artifact directory.");
             var file = Path.GetFullPath(Path.Combine(root, relative));
-            if (!file.StartsWith(Path.GetFullPath(root) + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+            var prefix = Path.GetFullPath(root);
+            if (!prefix.EndsWith(Path.DirectorySeparatorChar))
+            {
+                prefix += Path.DirectorySeparatorChar;
+            }
+
+            if (!file.StartsWith(prefix, StringComparison.Ordinal))
             {
                 throw new EngineException(
                     "ENGINE_FAILURE",
