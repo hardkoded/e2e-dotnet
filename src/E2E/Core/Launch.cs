@@ -513,7 +513,7 @@ public sealed class Host : IAsyncDisposable
             ArtifactSegments = attemptId =>
                 ["core", .. ArtifactPaths.AttemptSegments(null, $"host-{_hostId}-{attemptId}", 0)],
             CancelsOnClose = new CancelsOnClose(
-                () => new EngineException(EngineErrorCodes.Cancelled, "the session is closed"),
+                () => new EngineException(EngineErrorCodes.Cancelled, "the session is closed") { Mapped = true },
                 call => new EngineException(
                     EngineErrorCodes.Cancelled,
                     "the session closed while " + call + " was running"

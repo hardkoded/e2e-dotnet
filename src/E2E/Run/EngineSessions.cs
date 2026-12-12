@@ -421,6 +421,8 @@ internal sealed class EngineSessions
                 new EngineSessionOptions
                 {
                     Engine = bound,
+                    RunId = _options.RunId,
+                    AttemptId = attemptId,
                     TargetName = TargetName,
                     Traced = plan.Traced,
                     ArtifactsDir = artifactsDir,
@@ -547,7 +549,8 @@ internal sealed class EngineSessions
         {
             if (starter.EndAttempt is { } end)
             {
-                await end(new EngineCleanupContext(CancellationToken.None, CleanupBudget())).ConfigureAwait(false);
+                await end(new EngineCleanupContext(CancellationToken.None, CleanupBudget()) { AttemptId = attemptId })
+                    .ConfigureAwait(false);
             }
         }
 #pragma warning disable CA1031 // The target's own failure, when there is one, is the first to report.

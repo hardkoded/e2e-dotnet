@@ -41,6 +41,15 @@ internal sealed record InMemoryTest(string Title, Func<E2ESession, Task> Body)
 
     /// <summary>The scopes the test sits in, outermost first (upstream's describe chain, for the suite hooks).</summary>
     public IReadOnlyList<InMemoryScope> Scopes { get; init; } = [];
+
+    /// <summary>The saved session the test restores (upstream's <c>session</c> option of <c>test</c>; <see cref="E2ESessionAttribute"/>).</summary>
+    public string? Session { get; init; }
+
+    /// <summary>The saved sessions the test starts more contexts from (upstream's <c>sessions</c> option of <c>test</c>; <see cref="E2ESessionsAttribute"/>).</summary>
+    public IReadOnlyList<string> Sessions { get; init; } = [];
+
+    /// <summary>The sessions the test saves, when it is a setup test (upstream's <c>test.setup(title, { sessions }, fn)</c>); null for an ordinary test.</summary>
+    public IReadOnlyList<string>? Saves { get; init; }
 }
 
 /// <summary>
@@ -536,10 +545,16 @@ internal static partial class Runner
                 exitCodes.Add(ExitCodeOf(factoryFailure));
             }
 
-            for (var index = 0; factoryFailure is null && index < options.Tests.Tests.Count; index++)
+            // The setup tests the tests list the sessions of run first, in declaration order, and the setup tests nothing lists do not run (upstream schedules a
+            // `test.setup` ahead of the tests that declare its session).
+            var order = ScheduleSetups(options.Tests.Tests);
+            // The sessions whose setup test did not pass, with that test's id, for the skip of the tests that list them (upstream's `setupFailedSkip`).
+            var failedSetups = new Dictionary<string, string>(StringComparer.Ordinal);
+            for (var turn = 0; factoryFailure is null && turn < order.Count; turn++)
             {
+                var index = order[turn];
                 var test = options.Tests.Tests[index];
-                var following = registeredTests.Skip(index + 1).ToList();
+                var following = order.Skip(turn + 1).Select(next => registeredTests[next]).ToList();
                 cancellationToken.ThrowIfCancellationRequested();
                 if (serialOf.TryGetValue(index, out var serialId) && ranUnits.Contains(serialId))
                 {
@@ -665,6 +680,27 @@ internal static partial class Runner
                                 "failure-limit",
                                 $"run stopped after {options.MaxFailures} failures (--max-failures {options.MaxFailures})"
                             ),
+                        }
+                    );
+                    continue;
+                }
+
+                if (
+                    test.Saves is null
+                    && ConsumedBy(test).FirstOrDefault(failedSetups.ContainsKey) is { } failedSession
+                )
+                {
+                    // The session its setup test was to save is not there: the test is left out, as one that starts from that session is.
+                    var skip = Units.SetupFailedSkip(failedSession, failedSetups[failedSession]);
+                    AddSkipped(
+                        new ReportResult
+                        {
+                            Id = Guid.CreateVersion7().ToString(),
+                            File = test.File ?? options.Tests.File,
+                            TitlePath = [test.Title],
+                            DeclarationIndex = index,
+                            Status = ResultStatus.Skipped,
+                            Skip = new ReportSkip(skip.Cause, skip.Reason, null, skip.RelatedId),
                         }
                     );
                     continue;
@@ -829,6 +865,17 @@ internal static partial class Runner
                         }
                     ) ?? []
                 );
+                if (test.Saves is { } saved && report is { Run.Results: [var setupResult] })
+                {
+                    if (setupResult.Status is not ResultStatus.Passed)
+                    {
+                        foreach (var name in saved)
+                        {
+                            failedSetups[name] = Ids.SetupTestId(test.File ?? options.Tests.File, [test.Title]);
+                        }
+                    }
+                }
+
                 if (report is { Run.Results: [var kept] } && attemptNodes.Count > 0)
                 {
                     // The result's node is the last attempt's, with every attempt the test had and the verdict over them.
@@ -1324,6 +1371,13 @@ internal static partial class Runner
 
         internal override PreparedEngines Prepared => prepared;
 
+        // The sessions of a test registered in memory are the ones it says; the run schedules their setup tests itself.
+        internal override (string? Restore, IReadOnlyList<string>? Saves, IReadOnlyList<string> Consumed) SessionNames(
+            System.Reflection.MethodBase? testMethod
+        ) => (registered.Session, registered.Saves, ConsumedBy(registered));
+
+        internal override bool SetupsRunAheadOfTests => false;
+
         protected override IReadOnlyDictionary<string, string?> RunEnvironment =>
             options.Env ?? PreparedEngines.ProcessEnvironment();
 
@@ -1412,6 +1466,7 @@ internal static partial class Runner
                 engine.TryGetValue(name, out var value) ? value
                 : session is not null && name == "app" ? session.App
                 : session is not null && name == "screen" ? session.Screen
+                : session is not null && name == "context" ? session.Context.Context
                 : attemptless.NeedsAttempt(name)
                     ? throw new ConfigurationException(
                         "UNSUPPORTED_CAPABILITY",
@@ -1505,7 +1560,7 @@ internal static partial class Runner
                     .ConfigureAwait(false);
                 current = TakeSession();
                 attemptFixtures = plan.Open(
-                    AttemptBuiltIns(workerTarget, "this test's fixtures"),
+                    AttemptBuiltIns(workerTarget, "this test's fixtures", current),
                     workers,
                     cancellationToken
                 );
@@ -1540,6 +1595,8 @@ internal static partial class Runner
                         )
                         .ConfigureAwait(false);
                     await session.SettleAttemptAsync(cancellationToken).ConfigureAwait(false);
+                    // A setup test that passed saves the sessions it staged (upstream's `finishSetup`).
+                    await session.FinishSetupAsync(true, cancellationToken).ConfigureAwait(false);
                 }
                 catch (Exception ex)
                     when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
@@ -1692,6 +1749,28 @@ internal static partial class Runner
         _ = running.ContinueWith(static task => _ = task.Exception, TaskContinuationOptions.OnlyOnFaulted);
         caller.ThrowIfCancellationRequested();
         throw cutBy();
+    }
+
+    /// <summary>The sessions a test restores or starts contexts from (upstream's <c>consumedSessions</c>).</summary>
+    private static IReadOnlyList<string> ConsumedBy(InMemoryTest test) =>
+        [
+            .. (test.Session is { } restored ? [restored] : (IEnumerable<string>)[])
+                .Concat(test.Sessions)
+                .Distinct(StringComparer.Ordinal),
+        ];
+
+    /// <summary>
+    /// The order the tests run in: each setup test a test lists the session of first, then the other tests, each in declaration order. A setup test whose sessions no test lists does not run.
+    /// </summary>
+    private static IReadOnlyList<int> ScheduleSetups(IReadOnlyList<InMemoryTest> tests)
+    {
+        var listed = tests.Where(test => test.Saves is null).SelectMany(ConsumedBy).ToHashSet(StringComparer.Ordinal);
+        var indexes = Enumerable.Range(0, tests.Count).ToList();
+        return
+        [
+            .. indexes.Where(index => tests[index].Saves is { } saves && saves.Any(listed.Contains)),
+            .. indexes.Where(index => tests[index].Saves is null),
+        ];
     }
 
     private static int AgentCodeExit(string code) =>

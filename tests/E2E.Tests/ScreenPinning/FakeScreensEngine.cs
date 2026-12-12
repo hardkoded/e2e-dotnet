@@ -63,6 +63,21 @@ internal sealed record FakeEngineBehavior
 
     /// <summary>Runs when an attempt starts, before it is handed out (upstream's <c>onStartAttempt</c>).</summary>
     public Func<Task>? OnStartAttempt { get; init; }
+
+    /// <summary>
+    /// The scene of upstream's <c>scene</c> in <c>context-create.test.ts</c>, built per handle: a status <c>Count</c> and a button <c>Increment</c> whose tap adds one to the count
+    /// of the handle it ran on (a counter each). Ignored when <see cref="Locate"/> is set.
+    /// </summary>
+    public bool Counter { get; init; }
+
+    /// <summary>Declares the storage capability: a capture reads <c>{"ok":true}</c>, and a restore is recorded in <see cref="FakeScreensEngine.RestoredStates"/> (upstream's <c>storage</c>).</summary>
+    public bool Storage { get; init; }
+
+    /// <summary>Throws or hangs to fail opening a handle; the argument counts every handle the engine opened (upstream's <c>onOpen</c>).</summary>
+    public Func<int, Task>? OnOpen { get; init; }
+
+    /// <summary>The most handles the engine holds at once; one more fails to open with the engine's own error (upstream's <c>maxHandles</c>).</summary>
+    public int? MaxHandles { get; init; }
 }
 
 /// <summary>What the test's actions asked the engine to do, with their payloads (upstream's <c>RecordedCall</c>).</summary>
@@ -186,7 +201,108 @@ internal sealed class FakeScreensEngine
 
     private readonly List<string> _attemptIds = [];
     private readonly List<EngineAttemptContext> _started = [];
+    private readonly HashSet<string> _ended = [];
+    private readonly Dictionary<string, int> _counts = [];
+    private readonly List<string> _events = [];
+    private readonly List<EngineStorageData> _restoredStates = [];
+    private readonly List<int> _restoredOn = [];
+    private int _openHandles;
+    private int _starts;
+    private int _disposes;
     private int _videos;
+
+    /// <summary>Ordered event names: <c>start</c>, <c>open:0</c>, <c>close:0</c>, <c>dispose</c> (upstream's <c>events</c>).</summary>
+    public IReadOnlyList<string> Events
+    {
+        get
+        {
+            lock (_attemptIds)
+            {
+                return [.. _events];
+            }
+        }
+    }
+
+    /// <summary>What each storage restore received, in order (upstream's <c>restoredStates</c>).</summary>
+    public IReadOnlyList<EngineStorageData> RestoredStates
+    {
+        get
+        {
+            lock (_attemptIds)
+            {
+                return [.. _restoredStates];
+            }
+        }
+    }
+
+    /// <summary>The handle (0 is the test's own) each storage restore ran on, in order.</summary>
+    public IReadOnlyList<int> RestoredHandles
+    {
+        get
+        {
+            lock (_attemptIds)
+            {
+                return [.. _restoredOn];
+            }
+        }
+    }
+
+    /// <summary>How many workers started, handles opened and closed, and workers disposed (upstream's <c>stats()</c>).</summary>
+    public (int Starts, int Opens, int Closes, int Disposes) Stats()
+    {
+        lock (_attemptIds)
+        {
+            return (_starts, _attemptIds.Count, _ended.Count, _disposes);
+        }
+    }
+
+    private void CloseHandle(string attemptId)
+    {
+        lock (_attemptIds)
+        {
+            if (!_attemptIds.Contains(attemptId) || !_ended.Add(attemptId))
+            {
+                return;
+            }
+
+            _openHandles--;
+            _events.Add($"close:{_attemptIds.IndexOf(attemptId)}");
+            _counts.Remove(attemptId);
+        }
+    }
+
+    private static readonly SemanticNode CounterNode = new(
+        new NodeRef("counter", ""),
+        Role: "status",
+        Name: "Count",
+        States: new SemanticNodeStates(Hidden: false)
+    );
+
+    private static readonly SemanticNode IncrementNode = new(
+        new NodeRef("increment", ""),
+        Role: "button",
+        Name: "Increment",
+        States: new SemanticNodeStates(Hidden: false)
+    );
+
+    /// <summary>The counter scene as the handle an operation goes to shows it.</summary>
+    private IReadOnlyList<SemanticNode> CounterSceneOf(OperationContext operation)
+    {
+        int count;
+        lock (_attemptIds)
+        {
+            _counts.TryGetValue(operation.AttemptId, out count);
+        }
+
+        return
+        [
+            CounterNode with
+            {
+                Text = count.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            },
+            IncrementNode,
+        ];
+    }
 
     /// <summary>
     /// Has the engine tell the attempt of its <paramref name="handle"/>th handle (0 is the test's own, 1 the first context it made) of a download the app
@@ -216,11 +332,43 @@ internal sealed class FakeScreensEngine
             Name = "fake",
             Version = "1.0.0",
             Platform = "fake",
-            StartAttempt = async started =>
+            Init = _ =>
             {
                 lock (_attemptIds)
                 {
+                    _starts++;
+                    _events.Add("start");
+                }
+
+                return Task.CompletedTask;
+            },
+            Dispose = _ =>
+            {
+                lock (_attemptIds)
+                {
+                    _disposes++;
+                    _events.Add("dispose");
+                }
+
+                return Task.CompletedTask;
+            },
+            StartAttempt = async started =>
+            {
+                int index;
+                lock (_attemptIds)
+                {
+                    if (_behavior.MaxHandles is { } max && _openHandles >= max)
+                    {
+                        throw new EngineException(
+                            "UNSUPPORTED_CAPABILITY",
+                            $"the fake engine holds at most {max} handles at once"
+                        );
+                    }
+
+                    index = _attemptIds.Count;
                     _attemptIds.Add(started.AttemptId);
+                    _events.Add($"open:{index}");
+                    _openHandles++;
                 }
 
                 lock (_started)
@@ -228,10 +376,33 @@ internal sealed class FakeScreensEngine
                     _started.Add(started);
                 }
 
-                if (_behavior.OnStartAttempt is { } onStart)
+                try
                 {
-                    await onStart().ConfigureAwait(false);
+                    if (_behavior.OnStartAttempt is { } onStart)
+                    {
+                        await onStart().ConfigureAwait(false);
+                    }
+
+                    if (_behavior.OnOpen is { } onOpen)
+                    {
+                        await onOpen(index).ConfigureAwait(false);
+                    }
                 }
+                catch
+                {
+                    // A handle that fails to open is closed at once, as the upstream fake's `open` disposes it.
+                    CloseHandle(started.AttemptId);
+                    throw;
+                }
+            },
+            EndAttempt = ended =>
+            {
+                if (ended.AttemptId is { } attemptId)
+                {
+                    CloseHandle(attemptId);
+                }
+
+                return Task.CompletedTask;
             },
 
             Observe = (operation, options) =>
@@ -239,7 +410,13 @@ internal sealed class FakeScreensEngine
                 Record("observe", operation);
                 return Task.FromResult(
                     new EngineSnapshot(
-                        new SemanticNode(new NodeRef("root", ""), Role: "document", Children: [ShownOn(operation)]),
+                        new SemanticNode(
+                            new NodeRef("root", ""),
+                            Role: "document",
+                            Children: _behavior is { Counter: true, Locate: null }
+                                ? [.. CounterSceneOf(operation)]
+                                : [ShownOn(operation)]
+                        ),
                         new ViewportSize { Width = 1280, Height = 720 }
                     )
                     {
@@ -255,12 +432,27 @@ internal sealed class FakeScreensEngine
             {
                 Record("locate", operation);
                 return Task.FromResult<IReadOnlyList<SemanticNode>>(
-                    _behavior.Locate is { } locate ? locate(expression) : [ShownOn(operation)]
+                    _behavior.Locate is { } locate ? locate(expression)
+                    : _behavior.Counter
+                        ?
+                        [
+                            .. CounterSceneOf(operation)
+                                .Where(node => node.Role == expression.Role && expression.Value?.Text == node.Name),
+                        ]
+                    : [ShownOn(operation)]
                 );
             },
             Perform = (reference, action, operation) =>
             {
                 Record($"perform({reference.Id},{EngineActionKinds.Of(action)})", operation);
+                if (_behavior.Counter && reference.Id == "increment" && EngineActionKinds.Of(action) == "tap")
+                {
+                    lock (_attemptIds)
+                    {
+                        _counts[operation.AttemptId] = _counts.GetValueOrDefault(operation.AttemptId) + 1;
+                    }
+                }
+
                 return Task.CompletedTask;
             },
             Actions = _behavior.Actions
@@ -380,6 +572,32 @@ internal sealed class FakeScreensEngine
                             return Task.FromResult<IReadOnlyList<VideoSegment>>(segments);
                         }
                         : null,
+                },
+            };
+        }
+
+        if (_behavior.Storage)
+        {
+            spec = spec with
+            {
+                State = new EngineStateSpec
+                {
+                    Capture = operation =>
+                    {
+                        Record("storage.get", operation);
+                        return Task.FromResult(new EngineStorageData("{\"ok\":true}"u8.ToArray()));
+                    },
+                    Restore = (state, operation) =>
+                    {
+                        Record("storage.set", operation);
+                        lock (_attemptIds)
+                        {
+                            _restoredStates.Add(state);
+                            _restoredOn.Add(_attemptIds.IndexOf(operation.AttemptId));
+                        }
+
+                        return Task.CompletedTask;
+                    },
                 },
             };
         }

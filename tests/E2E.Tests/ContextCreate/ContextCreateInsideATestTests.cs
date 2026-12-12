@@ -11,9 +11,9 @@ namespace E2E.Tests.ContextCreate;
 /// <summary>
 /// Upstream: packages/e2e/tests/integration/context-create.test.ts, describe('context.create() inside a test'): a second context of the test's target, on a
 /// fresh handle of its engine. Its steps are in the test's record under its name, its video among the test's artifacts, and it closes with the test or through
-/// its own <c>CloseAsync()</c>. Not ported yet: the made context's video among the test's artifacts (the fake engine declares no video), and 'closes every context a test made, whether the test closed it or not' (the fake engine counts no handle closes). Partial: the saved sessions the made context starts from (<c>session</c> and <c>sessions</c>, whose setup tests an in-memory run
-/// does not schedule), a context a `beforeEach` hook makes (an in-memory hook reads no fixture of the attempt), the counter the fake engine's scene keeps per handle, the agent's replay cache keyed by the context, and the unknown-option refusal a C#
-/// record cannot make are not ported yet.
+/// its own <c>CloseAsync()</c>. Not ported here: 'runs the made context's agent with the test's agent, and records each context's steps apart' and 'replays each
+/// context's recordings on the next run, with no executor call', which need the replay cache of a made context's agent steps (#3379). Partial: 'records the made context's steps ...' does not read a
+/// step's <c>source.file</c> (an in-memory run has no project file for it), and 'refuses what create() cannot make' lacks the refusals of a <c>storage</c> or <c>signal</c> option (<c>ContextOptions</c> has neither yet, #3393) and of a misspelled option, which a typed record cannot hold.
 /// </summary>
 [Collection(E2E.Tests.SessionSecrecy.SharedSecretsCollection.Name)]
 public sealed class ContextCreateInsideATestTests(ContextCreateInsideATestTests.TheRun run)
@@ -21,6 +21,7 @@ public sealed class ContextCreateInsideATestTests(ContextCreateInsideATestTests.
 {
     private static (string Name, string Target, string Own)? _facts;
     private static string? _after;
+    private static Context? _fromHook;
     private static Dictionary<string, string>? _refused;
 
     private static readonly TimeSpan OpeningDelay = TimeSpan.FromMilliseconds(300);
@@ -41,17 +42,34 @@ public sealed class ContextCreateInsideATestTests(ContextCreateInsideATestTests.
         return "made";
     }
 
-    private static IReadOnlyList<InMemoryTest> Suite() => [new InMemoryTest("two users drive the app", async session =>
+    private static InMemoryTest SetupOf(string title, string name) => new(title, async session =>
+        {
+            await session.App.OpenAsync();
+            await session.SaveSessionAsync(name);
+        }) { Saves = [name] };
+
+    private static IReadOnlyList<InMemoryTest> Suite() =>
+        [
+            SetupOf("signs the author in", "author"),
+            SetupOf("signs the reviewer in", "reviewer"),
+            SetupOf("signs a stranger in", "stranger"),
+            new InMemoryTest("two users drive the app", async session =>
             {
                 var context = ContextOf(session);
-                var reviewer = await context.CreateAsync(new ContextOptions { Name = "reviewer" });
+                var reviewer = await context.CreateAsync(
+                    new ContextOptions { Name = "reviewer", Session = "reviewer" }
+                );
                 _facts = (reviewer.Name, reviewer.Target, context.Name);
                 await session.App.OpenAsync();
                 await reviewer.App.OpenAsync("/review");
-                await session.Screen.GetByRole("button", "Submit").TapAsync();
-                await reviewer.Screen.GetByRole("button", "Submit").TapAsync();
-                await reviewer.Screen.GetByRole("button", "Submit").TapAsync();
-            }), new InMemoryTest("closes a context early and names another like it", async session =>
+                await session.Screen.GetByRole("button", "Increment").TapAsync();
+                await Expect.That(reviewer.Screen.GetByRole("status", "Count")).ToHaveTextAsync("0");
+                await reviewer.Screen.GetByRole("button", "Increment").TapAsync();
+                await reviewer.Screen.GetByRole("button", "Increment").TapAsync();
+                await Expect.That(session.Screen.GetByRole("status", "Count")).ToHaveTextAsync("1");
+                await Expect.That(reviewer.Screen.GetByRole("status", "Count")).ToHaveTextAsync("2");
+            }) { Session = "author", Sessions = ["reviewer"] },
+            new InMemoryTest("closes a context early and names another like it", async session =>
             {
                 await session.App.OpenAsync();
                 var guest = await ContextOf(session).CreateAsync(new ContextOptions { Name = "guest" });
@@ -62,14 +80,16 @@ public sealed class ContextCreateInsideATestTests(ContextCreateInsideATestTests.
                 var again = await ContextOf(session).CreateAsync(new ContextOptions { Name = "guest" });
                 await again.App.OpenAsync("/second");
                 _after = after;
-            }), new InMemoryTest("makes a sibling from a made context", async session =>
+            }),
+            new InMemoryTest("makes a sibling from a made context", async session =>
             {
                 await session.App.OpenAsync();
                 var second = await ContextOf(session).CreateAsync(new ContextOptions { Name = "second" });
                 var third = await second.CreateAsync(new ContextOptions { Name = "third" });
                 await third.App.OpenAsync("/third");
                 await second.App.OpenAsync("/second");
-            }), new InMemoryTest("refuses what create() cannot make", async session =>
+            }),
+            new InMemoryTest("refuses what create() cannot make", async session =>
             {
                 await session.App.OpenAsync();
                 var context = ContextOf(session);
@@ -95,37 +115,71 @@ public sealed class ContextCreateInsideATestTests(ContextCreateInsideATestTests.
                     ["closeOwn"] = await Refusal(() => context.CloseAsync()),
                     ["fromMade"] = await Refusal(() => open.CreateAsync(new ContextOptions { Name = "open" })),
                 };
-            }), new InMemoryTest("fails on the made context", async session =>
+            }) { Sessions = ["reviewer"] },
+            new InMemoryTest("fails on the made context", async session =>
             {
                 await session.App.OpenAsync();
                 var reviewer = await ContextOf(session).CreateAsync(new ContextOptions { Name = "reviewer" });
                 await reviewer.App.OpenAsync();
                 await reviewer.Screen.GetByRole("button", "Never there").TapAsync();
-            }), new InMemoryTest("never awaits the context it makes", async session =>
+            }),
+            new InMemoryTest("never awaits the context it makes", async session =>
             {
                 await session.App.OpenAsync();
                 _ = ContextOf(session).CreateAsync(new ContextOptions { Name = "late" });
-            })];
+            }),
+            new InMemoryTest("uses the context its hook made", async session =>
+            {
+                await session.App.OpenAsync();
+                await _fromHook!.App.OpenAsync("/from-the-hook");
+            })
+            {
+                Scopes =
+                [
+                    new InMemoryScope([], [], "a hook")
+                    {
+                        BeforeEach =
+                        [
+                            new TestHook
+                            {
+                                Kind = "beforeEach",
+                                Names = ["context"],
+                                Fn = async fixtures =>
+                                    _fromHook = await ((Context)fixtures["context"]!).CreateAsync(
+                                        new ContextOptions { Name = "from-hook" }
+                                    ),
+                            },
+                        ],
+                    },
+                ],
+            },
+        ];
 
     private R.ReportAttempt AttemptOf(string title) => RunProject.ResultByTitle(run.Outcome, title).Attempts[0];
+
+    private static string Why(R.ReportAttempt attempt) => attempt.Error?.Code + ": " + attempt.Error?.Message;
 
     [Fact]
     public void Partial_Records_the_made_contexts_steps_in_the_tests_record_under_its_name_and_in_the_order_they_began()
     {
         var attempt = AttemptOf("two users drive the app");
 
-        Assert.True(attempt.Status == R.AttemptStatus.Passed, attempt.Error?.Code + ": " + attempt.Error?.Message);
+        Assert.True(attempt.Status == R.AttemptStatus.Passed, Why(attempt));
         Assert.Equal(
             [
                 (null, "app.open", R.StepStatus.Passed),
                 ("reviewer", "app.open", R.StepStatus.Passed),
                 (null, "locator.tap", R.StepStatus.Passed),
+                ("reviewer", "expect.toHaveText", R.StepStatus.Passed),
                 ("reviewer", "locator.tap", R.StepStatus.Passed),
                 ("reviewer", "locator.tap", R.StepStatus.Passed),
+                (null, "expect.toHaveText", R.StepStatus.Passed),
+                ("reviewer", "expect.toHaveText", R.StepStatus.Passed),
             ],
             attempt.Steps.Select(step => ((string?)step.Actor, step.Api, step.Status))
         );
-        Assert.Equal([0, 1, 2, 3, 4], attempt.Steps.Select(step => step.Index));
+        Assert.Equal([0, 1, 2, 3, 4, 5, 6, 7], attempt.Steps.Select(step => step.Index));
+        // Upstream also reads the line of the second step back as `tests/contexts.e2e.ts`: an in-memory run has no project file for a step's source to name.
     }
 
     [Fact]
@@ -135,17 +189,25 @@ public sealed class ContextCreateInsideATestTests(ContextCreateInsideATestTests.
     }
 
     [Fact]
-    public void Partial_Closes_a_context_early_once_and_frees_its_name()
+    public void Runs_the_setup_tests_of_the_sessions_the_test_lists_and_no_other()
     {
-        var attempt = AttemptOf("closes a context early and names another like it");
-
-        Assert.Equal(R.AttemptStatus.Passed, attempt.Status);
-        Assert.Matches("^CANCELLED: .*context \"guest\" is closed", _after);
-        Assert.Equal(
-            // Upstream also records the `/after-close` step, as cancelled: the port's closed session refuses the call before it starts a step.
-            [("/first", R.StepStatus.Passed), ("/second", R.StepStatus.Passed)],
-            attempt.Steps.Where(step => step.Actor == "guest").Select(step => (step.Label, step.Status))
+        Assert.Equal(R.ResultStatus.Passed, RunProject.ResultByTitle(run.Outcome, "signs the author in").Status);
+        Assert.Equal(R.ResultStatus.Passed, RunProject.ResultByTitle(run.Outcome, "signs the reviewer in").Status);
+        Assert.NotEqual(
+            R.ResultStatus.Passed,
+            run.Outcome.Report.Run.Results.FirstOrDefault(result =>
+                result.TitlePath[^1] == "signs a stranger in"
+            )?.Status
         );
+    }
+
+    [Fact]
+    public void Starts_the_made_context_from_its_saved_session_on_a_handle_of_its_own()
+    {
+        // The test's own context restores the author, the made one the reviewer: two handles, one restore each.
+        Assert.Equal(2, run.Engine.RestoredHandles.Count);
+        Assert.Equal(2, run.Engine.RestoredHandles.Distinct().Count());
+        Assert.Equal(2, run.Engine.RestoredStates.Count);
     }
 
     [Fact]
@@ -160,11 +222,54 @@ public sealed class ContextCreateInsideATestTests(ContextCreateInsideATestTests.
     }
 
     [Fact]
+    public void Keeps_the_made_contexts_video_among_the_tests_artifacts_under_its_name()
+    {
+        var videos = AttemptOf("two users drive the app")
+            .Artifacts.Where(artifact => artifact.Kind == R.ArtifactKind.Video)
+            .ToList();
+
+        Assert.Equal([null, "reviewer"], videos.Select(video => (string?)video.Actor));
+        Assert.Matches(@"video/reviewer\.webm\z", videos[1].Path);
+        Assert.True(File.Exists(Path.Combine(run.Project.Dir, ".e2e", "results", videos[1].Path!)));
+    }
+
+    [Fact]
+    public void Closes_every_context_a_test_made_whether_the_test_closed_it_or_not()
+    {
+        var (starts, opens, closes, disposes) = run.Engine.Stats();
+
+        Assert.Equal(opens, closes);
+        Assert.Equal(starts, disposes);
+    }
+
+    [Fact]
+    public void Closes_a_context_early_once_and_frees_its_name()
+    {
+        var attempt = AttemptOf("closes a context early and names another like it");
+
+        Assert.True(attempt.Status == R.AttemptStatus.Passed, Why(attempt));
+        Assert.Matches("^CANCELLED: .*context \"guest\" is closed", _after);
+        Assert.Equal(
+            [
+                ("/first", R.StepStatus.Passed),
+                ("/after-close", R.StepStatus.Cancelled),
+                ("/second", R.StepStatus.Passed),
+            ],
+            attempt.Steps.Where(step => step.Actor == "guest").Select(step => (step.Label, step.Status))
+        );
+        var videos = attempt.Artifacts.Where(artifact =>
+            artifact.Kind == R.ArtifactKind.Video && artifact.Actor == "guest"
+        );
+        // The second context of the name has a video of its own, which no name can be mistaken for: `~` is in none.
+        Assert.Equal(["guest.webm", "guest~2.webm"], videos.Select(video => Path.GetFileName(video.Path!)));
+    }
+
+    [Fact]
     public void Makes_a_sibling_of_the_test_from_a_made_context()
     {
         var attempt = AttemptOf("makes a sibling from a made context");
 
-        Assert.Equal(R.AttemptStatus.Passed, attempt.Status);
+        Assert.True(attempt.Status == R.AttemptStatus.Passed, Why(attempt));
         Assert.Equal(
             [((string?)null, "/"), ("third", "/third"), ("second", "/second")],
             attempt.Steps.Select(step => (step.Actor, step.Label))
@@ -232,10 +337,22 @@ public sealed class ContextCreateInsideATestTests(ContextCreateInsideATestTests.
         Assert.Contains("context.CreateAsync()", attempt.Error!.Message, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void Gives_a_test_the_context_its_beforeEach_made()
+    {
+        var attempt = AttemptOf("uses the context its hook made");
+
+        Assert.True(attempt.Status == R.AttemptStatus.Passed, Why(attempt));
+        Assert.Equal(
+            [((string?)null, "/"), ("from-hook", "/from-the-hook")],
+            attempt.Steps.Select(step => (step.Actor, step.Label))
+        );
+    }
+
     /// <summary>The run of the suite, once for the class (upstream's <c>beforeAll</c>).</summary>
     public sealed class TheRun : IAsyncLifetime
     {
-        private FixtureProject _project = null!;
+        internal FixtureProject Project { get; private set; } = null!;
 
         internal FakeScreensEngine Engine { get; private set; } = null!;
 
@@ -247,17 +364,16 @@ public sealed class ContextCreateInsideATestTests(ContextCreateInsideATestTests.
                 new FakeEngineBehavior
                 {
                     Navigation = true,
+                    Video = true,
+                    Storage = true,
+                    Counter = true,
                     // A handle takes a moment to open, so a test that never awaits create() leaves its opening in flight.
                     OnStartAttempt = () => Task.Delay(OpeningDelay),
-                    Locate = expression =>
-                        expression.Value?.ToString()?.Contains("Never there", StringComparison.Ordinal) == true
-                            ? []
-                            : [new SemanticNode(new NodeRef("node-1", ""), Role: "button", Name: "Submit")],
                 }
             );
-            _project = RunProject.CreateProject();
+            Project = RunProject.CreateProject();
             Outcome = await RunProject.RunExistingAsync(
-                _project,
+                Project,
                 new RunProjectOptions
                 {
                     Tests = Suite(),
@@ -270,7 +386,7 @@ public sealed class ContextCreateInsideATestTests(ContextCreateInsideATestTests.
 
         public Task DisposeAsync()
         {
-            _project.Cleanup();
+            Project.Cleanup();
             return Task.CompletedTask;
         }
     }
