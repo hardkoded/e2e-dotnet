@@ -56,6 +56,14 @@ internal sealed class FakeDesktopDriver : IDesktopDriver
 
     public Task<Envelope<Nothing>> ActAsync(ActRequest request) => throw new NotSupportedException();
 
+    public Task<Envelope<Reopened>> ReopenAsync(int pid, long? started, uint? inputId, int timeoutMs) =>
+        throw new NotSupportedException();
+
+    public Task<Envelope<RawSnapshot?>> StatusItemsAsync(StatusItemsRequest request) =>
+        throw new NotSupportedException();
+
+    public bool? InDock(int pid) => throw new NotSupportedException();
+
     public uint InputId() => ++_nextInputId;
 
     public void CancelInput(uint inputId) => Cancelled.Add(inputId);
