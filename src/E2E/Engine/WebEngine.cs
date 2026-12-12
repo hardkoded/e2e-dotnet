@@ -5362,13 +5362,14 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 (dto, list) = await ReadDocumentAsync(frame, walk, seed, budget).ConfigureAwait(false);
             }
             catch (Exception cause)
-                when (frame != _page?.MainFrame
+                when (framePath.Count > 0
                     && (cause is PlaywrightException || cause is EngineException { Code: EngineErrorCodes.NodeStale })
                 )
             {
                 // A page that crashed or closed fails the capture; only a frame that is gone, or whose reader was lost twice, is left empty
                 // (upstream's checkReaderPage in the child capture's catch).
                 DocumentReader.CheckReaderPage(frame.Page, cause);
+                walk.Truncated = true;
                 return [];
             }
 

@@ -116,7 +116,7 @@ public sealed class ObservationTests
         Assert.Single(reads.For(page.MainFrame));
         Assert.Equal(2, reads.For(childFrame).Count);
         Assert.Equal(1, reads.For(childFrame)[0].Disposals);
-        Assert.Equal(Serialize(changed), Serialize(await session.ObserveAsync(CancellationToken.None)));
+        Assert.Equal(Stable(changed), Stable(await session.ObserveAsync(CancellationToken.None)));
         Assert.Equal(2, reads.For(childFrame).Count);
     }
 
@@ -147,7 +147,7 @@ public sealed class ObservationTests
 
         var first = await session.ObserveAsync(CancellationToken.None);
         Assert.Contains("Child button", Serialize(first));
-        Assert.Equal(Serialize(first), Serialize(await session.ObserveAsync(CancellationToken.None)));
+        Assert.Equal(Stable(first), Stable(await session.ObserveAsync(CancellationToken.None)));
         Assert.Single(reads.For(page.MainFrame));
         Assert.Single(reads.For(childFrame));
         await page.GetByRole(AriaRole.Button, new() { Name = label })
@@ -168,7 +168,7 @@ public sealed class ObservationTests
         var reloaded = await session.ObserveAsync(CancellationToken.None);
         Assert.Equal(1, reads.For(page.MainFrame)[0].Disposals);
         Assert.Contains(label, Serialize(reloaded));
-        Assert.Equal(Serialize(reloaded), Serialize(await session.ObserveAsync(CancellationToken.None)));
+        Assert.Equal(Stable(reloaded), Stable(await session.ObserveAsync(CancellationToken.None)));
         Assert.Equal(2, reads.For(page.MainFrame).Count);
         Assert.Equal(0, reads.For(page.MainFrame)[1].Disposals);
         await page.CloseAsync();
@@ -177,6 +177,19 @@ public sealed class ObservationTests
     }
 
     private static string Serialize(Observation observation) => JsonSerializer.Serialize(observation.Roots);
+
+    /// <summary>Every field of an observation that stays the same between two reads of one unchanged page (upstream compares whole snapshots).</summary>
+    private static string Stable(Observation observation) =>
+        JsonSerializer.Serialize(
+            new
+            {
+                observation.Roots,
+                observation.Truncated,
+                observation.Viewport,
+                observation.Location,
+                observation.Route,
+            }
+        );
 
     private static Task<IEngineSession> StartAsync(DocumentReads reads, string? baseUrl = null) =>
         new WebEngine(headless: true) { CompileReader = reads.Compile, ReadFrame = reads.Read }.StartAsync(

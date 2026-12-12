@@ -121,10 +121,14 @@ public sealed class WebIntake : IIntake
                 _documents.Add(slot);
             }
 
-            IJSHandle handle;
+            IJSHandle? handle = null;
             try
             {
                 handle = await reader.EvaluateHandleAsync(DocumentReader.ReadExpression, arguments);
+                // As text: Playwright for .NET tags each object it returns with a reference id (`$id`), which differs on every read.
+                var read = await handle.EvaluateAsync<string>("(read) => JSON.stringify({ roots: read.roots })");
+                using var document = JsonDocument.Parse(read);
+                slot.AddRange(RawNodes(document.RootElement));
             }
             catch
             {
@@ -134,13 +138,14 @@ public sealed class WebIntake : IIntake
                     _documents.Remove(slot);
                 }
 
+                if (handle is not null)
+                {
+                    await handle.DisposeAsync();
+                }
+
                 throw;
             }
 
-            // As text: Playwright for .NET tags each object it returns with a reference id (`$id`), which differs on every read.
-            var read = await handle.EvaluateAsync<string>("(read) => JSON.stringify({ roots: read.roots })");
-            using var document = JsonDocument.Parse(read);
-            slot.AddRange(RawNodes(document.RootElement));
             return handle;
         }
 

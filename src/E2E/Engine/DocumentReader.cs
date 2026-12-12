@@ -106,8 +106,8 @@ internal static partial class DocumentReader
 
                     if (reader is null)
                     {
-                        // The page ended while this capture compiled: its reader is not cached, and the page says why.
-                        CheckReaderPage(page);
+                        // The page ended or the frame detached while this capture compiled: its reader is not cached.
+                        CheckReaderTarget(page, frame);
                         throw StaleReader(null);
                     }
                 }
@@ -157,7 +157,8 @@ internal static partial class DocumentReader
     private static void CheckReaderTarget(IPage page, IFrame frame, Exception? cause = null)
     {
         CheckReaderPage(page, cause);
-        if (frame.IsDetached)
+        // A read that ran out of its budget keeps saying so: only the capture's own deadline decides what a timeout costs (port only).
+        if (frame.IsDetached && cause is not EngineException { Code: EngineErrorCodes.OperationTimeout })
         {
             throw StaleReader(cause);
         }
@@ -219,7 +220,8 @@ internal static partial class DocumentReader
         {
             lock (_gate)
             {
-                if (_ended is not null)
+                // A frame that detached after the last check has no detach event left to release its reader.
+                if (_ended is not null || frame.IsDetached)
                 {
                     return null;
                 }
