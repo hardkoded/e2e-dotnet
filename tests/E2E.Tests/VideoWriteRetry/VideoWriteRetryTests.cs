@@ -17,8 +17,7 @@ public sealed class VideoWriteRetryTests : IDisposable
 
     public void Dispose() => Directory.Delete(_dir, recursive: true);
 
-    [Fact]
-    public async Task Writes_the_segments_a_failed_stop_already_collected_on_the_next_stop()
+    private (ITargetSession Session, Func<int> Stops) FailingWriteSession()
     {
         var file = Path.Combine(_dir, "engine.webm");
         File.WriteAllText(file, "video bytes");
@@ -75,11 +74,31 @@ public sealed class VideoWriteRetryTests : IDisposable
             }
         );
 
+        return (session, () => Volatile.Read(ref stops));
+    }
+
+    [Fact]
+    public async Task Writes_the_segments_a_failed_stop_already_collected_on_the_next_stop()
+    {
+        var (session, stops) = FailingWriteSession();
+
         await Assert.ThrowsAnyAsync<Exception>(() => session.Artifacts.StopVideo!(OperationContext.Test));
         var segments = await session.Artifacts.StopVideo!(OperationContext.Test);
 
         var written = Assert.IsType<SessionVideoSegmentFile>(Assert.Single(segments));
         Assert.Equal("video bytes", File.ReadAllText(Path.Combine(_dir, "attempt", written.Path)));
-        Assert.Equal(1, stops);
+        Assert.Equal(1, stops());
+    }
+
+    [Fact]
+    public async Task Stops_a_new_recording_through_the_engine_instead_of_returning_the_one_whose_write_failed()
+    {
+        var (session, stops) = FailingWriteSession();
+
+        await Assert.ThrowsAnyAsync<Exception>(() => session.Artifacts.StopVideo!(OperationContext.Test));
+        await session.Artifacts.StartVideo!(OperationContext.Test);
+
+        Assert.Empty(await session.Artifacts.StopVideo!(OperationContext.Test));
+        Assert.Equal(2, stops());
     }
 }
