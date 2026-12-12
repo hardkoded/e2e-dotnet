@@ -106,6 +106,53 @@ public sealed class SignInFormTests : TestbedTest
     }
 
     [Test]
+    public async Task Selects_cuts_copies_and_pastes_text_in_the_background_off_the_system_clipboard()
+    {
+        // A headed or physical-input run brings the app forward, where these keys go through the app's own menus.
+        if (Frontmost.Bundle() == Frontmost.TestbedApp)
+        {
+            Assert.Ignore("the app is in front");
+        }
+
+        var front = Frontmost.Bundle();
+        var clipboard = Pasteboard.Text();
+        var username = Screen.GetByRole("textbox", "Username");
+        var password = Screen.GetByRole("textbox", "Password");
+        // Nothing was copied in this test yet: a Paste reads no clipboard, and sends nothing.
+        await username.FillAsync("Ada");
+        var nothingCopied = await RefusedAsync(() => username.PressAsync("ControlOrMeta+v"));
+        Assert.That(nothingCopied, Is.InstanceOf<E2EException>().With.Property("Code").EqualTo("ACTION_FAILED"));
+        Assert.That(nothingCopied.Message, Does.Contain("nothing was copied"));
+        await username.PressAsync("ControlOrMeta+a");
+        await username.PressAsync("ControlOrMeta+x");
+        await Expect.That(username).ToHaveValueAsync("");
+        await username.PressAsync("ControlOrMeta+v");
+        await username.PressAsync("ControlOrMeta+v");
+        await Expect.That(username).ToHaveValueAsync("AdaAda");
+        // A paste as long as the selection it replaces leaves the length alone: the caret confirms it.
+        await username.PressAsync("ControlOrMeta+a");
+        await username.PressAsync("ControlOrMeta+c");
+        await username.PressAsync("ControlOrMeta+v");
+        await Expect.That(username).ToHaveValueAsync("AdaAda");
+        // A password field takes no paste through accessibility, and never gives its text to be copied.
+        var pasteRefused = await RefusedAsync(() => password.PressAsync("ControlOrMeta+v"));
+        Assert.That(pasteRefused, Is.InstanceOf<E2EException>().With.Property("Code").EqualTo("ACTION_FAILED"));
+        Assert.That(pasteRefused.Message, Does.Contain("password field"));
+        await password.FillAsync("testing");
+        await password.PressAsync("ControlOrMeta+a");
+        var copyRefused = await RefusedAsync(() => password.PressAsync("ControlOrMeta+c"));
+        Assert.That(copyRefused, Is.InstanceOf<E2EException>().With.Property("Code").EqualTo("ACTION_FAILED"));
+        Assert.That(copyRefused.Message, Does.Contain("password field"));
+        await Screen.GetByRole("button", "Sign in").TapAsync();
+        await Expect
+            .That(Screen.GetByTestId("status"))
+            .ToHaveTextAsync("Signed in as AdaAda on Pro (password: 7 characters)");
+        Assert.That(Frontmost.Bundle(), Is.EqualTo(front));
+        // Compared as a boolean, so a failure never prints the clipboard, which can hold a password.
+        Assert.That(Pasteboard.Text() == clipboard, Is.True);
+    }
+
+    [Test]
     public async Task Puts_the_keyboard_in_the_password_field_when_it_is_tapped()
     {
         // AppKit's password field offers a confirm action too: a tap must focus it, so the keys after it go there.

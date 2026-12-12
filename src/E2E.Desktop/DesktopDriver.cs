@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Text;
 using System.Text.Json.Serialization;
 
 namespace E2E.Desktop;
@@ -247,6 +248,29 @@ public sealed record PressRequest
     public uint? InputId { get; init; }
 
     /// <summary>
+    /// Whether Select All, Copy, Cut, and Paste into an app in the background are done on its focused text through accessibility, without
+    /// physical input on macOS. The press then answers the text a Copy or Cut took as <see cref="Pressed.Copied"/>, which the caller keeps for a
+    /// later <see cref="Paste"/>. Off unless set: a caller that keeps no copied text gets the key. Upstream's <c>backgroundEdits</c>.
+    /// </summary>
+    public bool? BackgroundEdits { get; init; }
+
+    /// <summary>The text a Paste into an app in the background inserts: what the session copied last. The system clipboard is never read.</summary>
+    public string? Paste { get; init; }
+
+    /// <summary>The record's text leaves <see cref="Paste"/> out: it is what a session copied, and may be a secret.</summary>
+    private bool PrintMembers(StringBuilder builder)
+    {
+        builder
+            .Append("Pid = ")
+            .Append(Pid)
+            .Append(", WindowId = ")
+            .Append(WindowId)
+            .Append(", Combo = ")
+            .Append(Combo);
+        return true;
+    }
+
+    /// <summary>
     /// Names the session pressing, an id from <see cref="IDesktopDriver.InputId"/>: before a Copy or Cut the general pasteboard is saved, and
     /// <see cref="IDesktopDriver.ReleaseClipboardAsync"/> with the same id ends the session's hold, which puts it back when no other session
     /// holds it and nothing but a session's key wrote it since.
@@ -257,6 +281,13 @@ public sealed record PressRequest
 
     public string? FocusedRef { get; init; }
 }
+
+/// <summary>What <see cref="IDesktopDriver.PressAsync"/> answers. Upstream's <c>Pressed</c>.</summary>
+/// <param name="Copied">
+/// The text a Copy or Cut into an app in the background took through accessibility. It is never put on the system clipboard: the session
+/// keeps it for its next Paste.
+/// </param>
+public sealed record Pressed(string? Copied = null);
 
 /// <summary>What <see cref="IDesktopDriver.ReleaseClipboardAsync"/> answers: whether the clipboard went back. Never what it holds.</summary>
 public sealed record ReleasedClipboard(bool Restored);
@@ -377,7 +408,7 @@ public interface IDesktopDriver
     /// <summary>Stops the action given <paramref name="inputId"/>: it sends no input from then on.</summary>
     void CancelInput(uint inputId);
 
-    Task<Envelope<Nothing>> PressAsync(PressRequest request);
+    Task<Envelope<Pressed>> PressAsync(PressRequest request);
 
     /// <summary>
     /// Ends the hold of <paramref name="holder"/> (a <see cref="PressRequest.ClipboardHolder"/>) on the clipboard. Once no session holds it, the

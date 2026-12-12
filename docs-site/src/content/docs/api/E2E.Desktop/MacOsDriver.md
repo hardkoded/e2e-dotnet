@@ -381,7 +381,7 @@ click goes once another window, a new sheet, or another app took the focus from 
 
 
 ```csharp
-public Task<Envelope<Nothing>> PressAsync(PressRequest request)
+public Task<Envelope<Pressed>> PressAsync(PressRequest request)
 ```
 
 
@@ -391,7 +391,7 @@ public Task<Envelope<Nothing>> PressAsync(PressRequest request)
 | --- | --- | --- |
 | `request` | [PressRequest](/api/E2E.Desktop/PressRequest/) |  |
 
-**Returns:** [Task&lt;Envelope&lt;Nothing&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+**Returns:** [Task&lt;Envelope&lt;Pressed&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
 
 <a id="E2E_Desktop_MacOsDriver_ProcessStarted_"></a>
 <a id="E2E_Desktop_MacOsDriver_ProcessStarted_System_Int32_"></a>

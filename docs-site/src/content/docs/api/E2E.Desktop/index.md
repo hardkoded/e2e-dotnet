@@ -54,6 +54,7 @@ Public types in the `E2E.Desktop` namespace.
 | [RawNode](/api/E2E.Desktop/RawNode/) | One node of a driver snapshot. Port of upstream's RawNode. |
 | [RawSnapshot](/api/E2E.Desktop/RawSnapshot/) | The data of a driver snapshot. Port of upstream's RawSnapshot. |
 | [RawWindow](/api/E2E.Desktop/RawWindow/) | One window of a process, as listWindows answers. Port of upstream's RawWindow. |
+| [Pressed](/api/E2E.Desktop/Pressed/) | What PressAsync(PressRequest) answers. Upstream's Pressed. |
 | [ReleasedClipboard](/api/E2E.Desktop/ReleasedClipboard/) | What ReleaseClipboardAsync(uint) answers: whether the clipboard went back. Never what it holds. |
 | [Reopened](/api/E2E.Desktop/Reopened/) | What ReopenAsync came to. Upstream's Reopened. |
 | [ResolvedDesktopOptions](/api/E2E.Desktop/ResolvedDesktopOptions/) | The options with defaults applied, checked once at config load. Port of upstream's ResolvedDesktopOptions. |
