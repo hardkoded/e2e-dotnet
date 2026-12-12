@@ -24,7 +24,16 @@ public sealed class FixtureServer : IDisposable
             await TinySite.StartAsync(async context =>
             {
                 var path = (context.Request.Url?.AbsolutePath ?? "").TrimStart('/');
-                if (!int.TryParse(path, out var index) || index < 0 || index >= pages.Count)
+                if (
+                    !int.TryParse(
+                        path,
+                        System.Globalization.NumberStyles.None,
+                        System.Globalization.CultureInfo.InvariantCulture,
+                        out var index
+                    )
+                    || index < 0
+                    || index >= pages.Count
+                )
                 {
                     context.Response.StatusCode = 404;
                     context.Response.Close();

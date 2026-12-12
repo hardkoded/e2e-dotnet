@@ -172,7 +172,7 @@ public static class Queries
             }
         }
 
-        foreach (var label in labels)
+        foreach (var label in labels.Where(label => label.Trim() != ""))
         {
             AddLabel(label);
         }

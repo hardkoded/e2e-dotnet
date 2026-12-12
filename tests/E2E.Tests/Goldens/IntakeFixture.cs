@@ -42,8 +42,9 @@ public abstract class IntakeFixture(IIntake intake) : IAsyncLifetime
             _session = await Intake.OpenAsync(_server.Origin);
             if (!IsReference)
             {
-                _reference = new ReferenceIntakeFixture();
-                await _reference.InitializeAsync();
+                var reference = new ReferenceIntakeFixture();
+                await reference.InitializeAsync();
+                _reference = reference;
             }
         }
         catch
@@ -80,7 +81,20 @@ public abstract class IntakeFixture(IIntake intake) : IAsyncLifetime
     }
 
     /// <summary>The page as the intake read it: the page is read twice, which must give the same numbers.</summary>
-    public Task<Normalized> ReadAsync(int index) => _read.GetOrAdd(index, Read).Value;
+    public async Task<Normalized> ReadAsync(int index)
+    {
+        var read = _read.GetOrAdd(index, Read);
+        try
+        {
+            return await read.Value;
+        }
+        catch
+        {
+            // A failed read is not kept: the next test of the page reads it again.
+            _read.TryRemove(KeyValuePair.Create(index, read));
+            throw;
+        }
+    }
 
     private Lazy<Task<Normalized>> Read(int index) =>
         new(async () =>
@@ -131,7 +145,19 @@ public abstract class IntakeFixture(IIntake intake) : IAsyncLifetime
     /// match order because <c>first()</c> and <c>nth()</c> depend on it. A node with the same role and name as another is told apart by
     /// its test id, else by its place among them in the engine's own tree, found by its box: one engine reads a page's boxes the same every time.
     /// </summary>
-    public Task<IReadOnlyList<string>> MatchesAsync(int index) => _matches.GetOrAdd(index, Match).Value;
+    public async Task<IReadOnlyList<string>> MatchesAsync(int index)
+    {
+        var matches = _matches.GetOrAdd(index, Match);
+        try
+        {
+            return await matches.Value;
+        }
+        catch
+        {
+            _matches.TryRemove(KeyValuePair.Create(index, matches));
+            throw;
+        }
+    }
 
     /// <summary>The reference's matches of the page's queries, which the other intakes are compared with.</summary>
     public Task<IReadOnlyList<string>> ReferenceMatchesAsync(int index) => ReferenceSide.MatchesAsync(index);
