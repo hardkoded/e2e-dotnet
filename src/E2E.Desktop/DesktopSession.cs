@@ -217,20 +217,14 @@ public sealed class DesktopSession : IEngineSession, IEngineFixtureHost
     ) => _surface.CaptureScreenshotAsync(Operation(context, timeout, cancellationToken));
 
     /// <inheritdoc />
-    public Task<string> ScreenshotArtifactAsync(string? label, CancellationToken cancellationToken) =>
-        ScreenshotArtifactAsync(label, _actionTimeout, cancellationToken);
-
-    /// <inheritdoc />
-    public Task<string> ScreenshotArtifactAsync(string? label, TimeSpan timeout, CancellationToken cancellationToken) =>
-        ScreenshotArtifactAsync(label, timeout, OperationContext.Test, cancellationToken);
-
-    /// <inheritdoc />
-    public Task<string> ScreenshotArtifactAsync(
-        string? label,
-        TimeSpan timeout,
+    public async Task<Blob?> ScreenshotBlobAsync(
+        EngineScreenshotOptions? options,
         OperationContext context,
         CancellationToken cancellationToken
-    ) => _surface.ScreenshotAsync(label, Operation(context, timeout, cancellationToken));
+    ) =>
+        await _surface
+            .ScreenshotAsync(Operation(context, context.Timeout ?? _actionTimeout, cancellationToken))
+            .ConfigureAwait(false);
 
     /// <summary>Ends this attempt: the app the attempt launched is quit, and the worker's private state removed. Upstream's <c>endAttempt</c> then <c>dispose</c>.</summary>
     public async ValueTask DisposeAsync()

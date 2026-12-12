@@ -110,10 +110,9 @@ internal sealed class FakeEngine(IEngine inner, byte shade = 255) : IEngine
                 return Forward(method, arguments);
             }
 
-            var label = method.Name == nameof(IEngineSession.ScreenshotArtifactAsync) ? (string?)arguments[0] : null;
             engine.Record(
                 new EngineCall(
-                    label is null ? method.Name : $"{method.Name}({label})",
+                    method.Name,
                     arguments.OfType<CancellationToken>().FirstOrDefault().IsCancellationRequested,
                     arguments.OfType<OperationContext>().FirstOrDefault(),
                     arguments.OfType<TimeSpan>().Select(timeout => (TimeSpan?)timeout).FirstOrDefault()
@@ -135,8 +134,10 @@ internal sealed class FakeEngine(IEngine inner, byte shade = 255) : IEngine
                         return released;
                     case nameof(IEngineSession.ScreenshotAsync):
                         return Task.FromResult(new EngineScreenshot(Agent.ScreenshotEngine.Png(engine._shade), 1, 0));
-                    case nameof(IEngineSession.ScreenshotArtifactAsync):
-                        return Task.FromResult(WriteScreenshot(label));
+                    case nameof(IEngineSession.ScreenshotBlobAsync):
+                        return Task.FromResult<Blob?>(
+                            Blob.FromBytes(Agent.ScreenshotEngine.Png(engine._shade), "image/png")
+                        );
                     default:
                         break;
                 }
@@ -155,15 +156,6 @@ internal sealed class FakeEngine(IEngine inner, byte shade = 255) : IEngine
             }
 
             return Forward(method, arguments);
-        }
-
-        private string WriteScreenshot(string? label)
-        {
-            var relative = $"screenshots/{label ?? "screenshot"}.png";
-            var absolute = Path.Combine(_artifactsDir!, relative);
-            Directory.CreateDirectory(Path.GetDirectoryName(absolute)!);
-            File.WriteAllBytes(absolute, Agent.ScreenshotEngine.Png(_engine!._shade));
-            return relative;
         }
 
         private object? Forward(MethodInfo method, object?[] arguments)

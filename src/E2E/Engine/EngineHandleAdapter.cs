@@ -49,11 +49,16 @@ public static class EngineHandleAdapter
     /// <paramref name="engine"/>. The handle declares no <c>StartAttempt</c>, <c>SettleAttempt</c>, or <c>EndAttempt</c>: the caller owns the
     /// session's start and its disposal. .NET-only until #2341 makes the engines handles that start their own attempts.
     /// </summary>
-    internal static EngineHandle ToHandle(IEngine engine, IEngineSession started)
+    internal static EngineHandle ToHandle(IEngine engine, IEngineSession started, string? artifactsDir = null)
     {
         ArgumentNullException.ThrowIfNull(engine);
         ArgumentNullException.ThrowIfNull(started);
-        return ToHandle(engine, new AttemptHolder(engine, null, started), true, started);
+        return ToHandle(
+            engine,
+            new AttemptHolder(engine, null, started) { ArtifactsDir = artifactsDir },
+            true,
+            started
+        );
     }
 
     /// <summary>
@@ -109,7 +114,7 @@ public static class EngineHandleAdapter
         holder.Template = start;
         holder.Wrap = wrap;
         holder.Screen = screen;
-        // Bound to the caller's start like the handle over a started session (<see cref="ToHandle(IEngine, IEngineSession)"/>):
+        // Bound to the caller's start like the handle over a started session (<see cref="ToHandle(IEngine, IEngineSession, string?)"/>):
         // the engine's own ids go out as they are, as they did on the IEngine path.
         holder.RawIds = true;
         return true;
@@ -253,17 +258,7 @@ public static class EngineHandleAdapter
             Artifacts = capabilities.HasFlag(EngineCapabilities.Screenshot)
                 ? new EngineArtifactsSpec
                 {
-                    Screenshot = (label, op, options) =>
-                        options is null
-                            ? holder
-                                .Require()
-                                .ScreenshotArtifactAsync(
-                                    label,
-                                    op.Timeout ?? E2E.Internal.Time.Unbounded,
-                                    op,
-                                    op.Signal
-                                )
-                            : holder.Require().ScreenshotArtifactAsync(label, options, op, op.Signal),
+                    Screenshot = holder.ScreenshotAsync,
                     StartVideo = capabilities.HasFlag(EngineCapabilities.Video)
                         ? op => holder.Require().StartVideoAsync(op, op.Signal)
                         : null,
@@ -379,11 +374,55 @@ public static class EngineHandleAdapter
         /// <summary>The raw observation sink of the attempt's trace; with a template, the screen an engine reports goes here and not through a snapshot.</summary>
         internal Action<Observation>? Screen { get; set; }
 
-        /// <summary>Whether the handle was bound to a session the caller already started (<see cref="ToHandle(IEngine, IEngineSession)"/>).</summary>
+        /// <summary>Whether the handle was bound to a session the caller already started (<see cref="ToHandle(IEngine, IEngineSession, string?)"/>).</summary>
         internal bool IsBound => _bound;
 
         /// <summary>Whether ref ids go out as the engine minted them, without a generation prefix (a caller bound the handle to its start, as a bound session's do).</summary>
         internal bool RawIds { get; set; }
+
+        /// <summary>The attempt's artifact directory, where an engine that has only the path-returning screenshot overloads writes its file.</summary>
+        internal string? ArtifactsDir { get; set; }
+
+        /// <summary>
+        /// The screenshot as a PNG <see cref="Blob"/>: the session's own, or for an engine that has only the path-returning overloads the file it
+        /// wrote, read and removed so the session writes the one that counts (.NET-only until #3048 retires <see cref="IEngine"/>).
+        /// </summary>
+        internal async Task<Blob> ScreenshotAsync(EngineScreenshotOptions? options, OperationContext op)
+        {
+            var session = Require();
+            if (await session.ScreenshotBlobAsync(options, op, op.Signal).ConfigureAwait(false) is { } blob)
+            {
+                return blob;
+            }
+
+            var relative = await (
+                options is null
+                    ? session.ScreenshotArtifactAsync(null, op.Timeout ?? E2E.Internal.Time.Unbounded, op, op.Signal)
+                    : session.ScreenshotArtifactAsync(null, options, op, op.Signal)
+            ).ConfigureAwait(false);
+            var root = ArtifactsDir
+                ?? throw new EngineException("ENGINE_FAILURE", "the attempt has no artifact directory.");
+            var file = Path.GetFullPath(Path.Combine(root, relative));
+            if (!file.StartsWith(Path.GetFullPath(root) + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+            {
+                throw new EngineException(
+                    "ENGINE_FAILURE",
+                    "the engine answered a screenshot path outside the attempt's artifact directory"
+                );
+            }
+
+            byte[] bytes;
+            try
+            {
+                bytes = await File.ReadAllBytesAsync(file, op.Signal).ConfigureAwait(false);
+            }
+            finally
+            {
+                File.Delete(file);
+            }
+
+            return Blob.FromBytes(bytes, "image/png");
+        }
 
         internal async Task StartAttemptAsync(EngineAttemptContext context)
         {
@@ -403,6 +442,7 @@ public static class EngineHandleAdapter
             }
 
             _observationGeneration = 0;
+            ArtifactsDir = context.ArtifactsDir;
             var started = StartSession is { } startSession
                 ? await startSession(context).ConfigureAwait(false)
                 : await engine.StartAsync(StartOptions(context), context.Signal).ConfigureAwait(false);

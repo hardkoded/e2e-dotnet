@@ -63,7 +63,7 @@ public sealed class PixelsTests : IAsyncLifetime
         return result.Pixels;
     }
 
-    private static Reading.Image Inspect(string path) => new(File.ReadAllBytes(path));
+    private static Reading.Image Inspect(byte[] png) => new(png);
 
     /// <summary>An observation with pixels of a window showing <paramref name="page"/>, and how many of its pixels are red. Upstream's <c>observed</c>.</summary>
     private async Task<(bool Pixels, int Red, int? Masked)> ObservedAsync(string page)
@@ -153,13 +153,7 @@ public sealed class PixelsTests : IAsyncLifetime
             await launched.LaunchAsync();
             try
             {
-                await Capture.ScreenshotFileAsync(
-                    new DevTools(),
-                    launched.Windows.Require(),
-                    launched.Directory,
-                    "shot.png",
-                    () => null
-                );
+                await Capture.ScreenshotBytesAsync(new DevTools(), launched.Windows.Require(), () => null);
                 return "taken";
             }
             catch (Exception error)
@@ -191,17 +185,12 @@ public sealed class PixelsTests : IAsyncLifetime
         // In the app when the screenshot is asked for, gone from it once the capture is done.
         var answers = new Queue<string?>([null, "the window left the app"]);
         var refused = await Assert.ThrowsAnyAsync<E2EException>(() =>
-            Capture.ScreenshotFileAsync(
-                new DevTools(),
-                launched.Windows.Require(),
-                launched.Directory,
-                "left.png",
-                () => answers.Count > 0 ? answers.Dequeue() : null
+            Capture.ScreenshotBytesAsync(new DevTools(), launched.Windows.Require(), () =>
+                answers.Count > 0 ? answers.Dequeue() : null
             )
         );
         Assert.Equal("POLICY_DENIED", refused.Code);
         Assert.Matches("left the app", refused.Message);
-        Assert.False(File.Exists(Path.Combine(launched.Directory, "screenshots", "left.png")));
     }
 
     [Fact]
@@ -215,7 +204,7 @@ public sealed class PixelsTests : IAsyncLifetime
         var window = launched.Windows.Require();
         // In the app at both checks, with another document loaded in between, as two navigations would leave it.
         var refused = await Assert.ThrowsAnyAsync<E2EException>(() =>
-            Capture.ScreenshotFileAsync(new DevTools(), window, launched.Directory, "swapped.png", () =>
+            Capture.ScreenshotBytesAsync(new DevTools(), window, () =>
             {
                 _ = Task.Run(async () =>
                 {
@@ -227,7 +216,6 @@ public sealed class PixelsTests : IAsyncLifetime
         );
         Assert.Equal("POLICY_DENIED", refused.Code);
         Assert.Matches("loaded another document", refused.Message);
-        Assert.False(File.Exists(Path.Combine(launched.Directory, "screenshots", "swapped.png")));
     }
 
     [Fact]
@@ -340,15 +328,13 @@ public sealed class PixelsTests : IAsyncLifetime
         // One image pixel per CSS pixel, so the field's place in the page is its place in the file.
         var launched = PageApp(page, 300, 200, 1);
         await launched.LaunchAsync();
-        var relative = await Capture.ScreenshotFileAsync(
+        var png = await Capture.ScreenshotBytesAsync(
             new DevTools(),
             launched.Windows.Require(),
-            launched.Directory,
-            "page.png",
             () => null,
             new EngineScreenshotOptions()
         );
-        var image = Inspect(Path.Combine(launched.Directory, relative));
+        var image = Inspect(png);
         Assert.True(image.Height > 1300);
         Assert.Equal(0, image.Red);
         Assert.Equal([0, 0, 0], image.At(100, 920));
@@ -366,15 +352,8 @@ public sealed class PixelsTests : IAsyncLifetime
         await launched.LaunchAsync();
         var window = launched.Windows.Require();
         await window.Page.EvaluateAsync<object>("() => scrollTo(0, 500)");
-        var relative = await Capture.ScreenshotFileAsync(
-            new DevTools(),
-            window,
-            launched.Directory,
-            "scrolled.png",
-            () => null,
-            new EngineScreenshotOptions()
-        );
-        var image = Inspect(Path.Combine(launched.Directory, relative));
+        var png = await Capture.ScreenshotBytesAsync(new DevTools(), window, () => null, new EngineScreenshotOptions());
+        var image = Inspect(png);
         Assert.Equal(0, image.Red);
         Assert.Equal([0, 0, 0], image.At(100, 120));
         Assert.Equal([0, 0, 0], image.At(100, 1060));
@@ -395,31 +374,16 @@ public sealed class PixelsTests : IAsyncLifetime
         var window = launched.Windows.Require();
         await Reading.PollAsync(() => window.Page.EvaluateAsync<double>("() => devicePixelRatio"), 1.5);
         var whole = Inspect(
-            Path.Combine(
-                launched.Directory,
-                await Capture.ScreenshotFileAsync(
-                    new DevTools(),
-                    window,
-                    launched.Directory,
-                    "zoomed.png",
-                    () => null,
-                    new EngineScreenshotOptions()
-                )
-            )
+            await Capture.ScreenshotBytesAsync(new DevTools(), window, () => null, new EngineScreenshotOptions())
         );
         // 200 CSS pixels wide and 1580 tall, at 1.5 image pixels each.
         Assert.Equal((300, 2370, 0), (whole.Width, whole.Height, whole.Red));
         var clipped = Inspect(
-            Path.Combine(
-                launched.Directory,
-                await Capture.ScreenshotFileAsync(
-                    new DevTools(),
-                    window,
-                    launched.Directory,
-                    "zoomed-clip.png",
-                    () => null,
-                    new EngineScreenshotOptions(new BoundingBox(0, 900, 100, 40))
-                )
+            await Capture.ScreenshotBytesAsync(
+                new DevTools(),
+                window,
+                () => null,
+                new EngineScreenshotOptions(new BoundingBox(0, 900, 100, 40))
             )
         );
         Assert.Equal((150, 60), (clipped.Width, clipped.Height));
@@ -436,28 +400,16 @@ public sealed class PixelsTests : IAsyncLifetime
         await launched.LaunchAsync();
         var window = launched.Windows.Require();
         var refused = await Assert.ThrowsAnyAsync<E2EException>(() =>
-            Capture.ScreenshotFileAsync(
-                new DevTools(),
-                window,
-                launched.Directory,
-                "tall.png",
-                () => null,
-                new EngineScreenshotOptions()
-            )
+            Capture.ScreenshotBytesAsync(new DevTools(), window, () => null, new EngineScreenshotOptions())
         );
         Assert.Equal("UNSUPPORTED_CAPABILITY", refused.Code);
         Assert.Contains("past the 16384 pixels", refused.Message);
         var clipped = Inspect(
-            Path.Combine(
-                launched.Directory,
-                await Capture.ScreenshotFileAsync(
-                    new DevTools(),
-                    window,
-                    launched.Directory,
-                    "tall-clip.png",
-                    () => null,
-                    new EngineScreenshotOptions(new BoundingBox(0, 18000, 100, 100))
-                )
+            await Capture.ScreenshotBytesAsync(
+                new DevTools(),
+                window,
+                () => null,
+                new EngineScreenshotOptions(new BoundingBox(0, 18000, 100, 100))
             )
         );
         Assert.Equal((100, 100), (clipped.Width, clipped.Height));
@@ -471,23 +423,19 @@ public sealed class PixelsTests : IAsyncLifetime
         var launched = PageApp(page, 300, 200, 1);
         await launched.LaunchAsync();
         var window = launched.Windows.Require();
-        var relative = await Capture.ScreenshotFileAsync(
+        var png = await Capture.ScreenshotBytesAsync(
             new DevTools(),
             window,
-            launched.Directory,
-            "clip.png",
             () => null,
             new EngineScreenshotOptions(new BoundingBox(10, 1500, 50, 40))
         );
-        var image = Inspect(Path.Combine(launched.Directory, relative));
+        var image = Inspect(png);
         Assert.Equal((50, 40), (image.Width, image.Height));
         Assert.Equal([0, 128, 0], image.At(0, 0));
         var outside = await Assert.ThrowsAnyAsync<E2EException>(() =>
-            Capture.ScreenshotFileAsync(
+            Capture.ScreenshotBytesAsync(
                 new DevTools(),
                 window,
-                launched.Directory,
-                "far.png",
                 () => null,
                 new EngineScreenshotOptions(new BoundingBox(0, 5000, 10, 10))
             )

@@ -162,7 +162,7 @@ public static partial class DesktopEngine
                 },
                 Artifacts = new EngineArtifactsSpec
                 {
-                    Screenshot = (label, context, _) => surface.ScreenshotAsync(label, Operation(context)),
+                    Screenshot = (_, context) => surface.ScreenshotAsync(Operation(context)),
                 },
                 Fixtures = new Dictionary<string, Delegate>
                 {

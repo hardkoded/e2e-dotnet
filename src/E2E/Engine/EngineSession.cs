@@ -574,6 +574,20 @@ internal sealed class EngineSession : IEngineSession, IEngineFixtureHost
             return _engine.ScreenshotArtifactAsync(label, options, Stamp(context), cancellationToken);
         });
 
+    public Task<Blob?> ScreenshotBlobAsync(
+        EngineScreenshotOptions? options,
+        OperationContext context,
+        CancellationToken cancellationToken
+    ) => Guard("screenshots", cancellationToken, () =>
+        {
+            if (options is not null)
+            {
+                RequireFullPage();
+            }
+
+            return _engine.ScreenshotBlobAsync(options, Stamp(context), cancellationToken);
+        });
+
     public Task StartVideoAsync(CancellationToken cancellationToken) =>
         Guard("video recording", cancellationToken, () => _engine.StartVideoAsync(cancellationToken));
 

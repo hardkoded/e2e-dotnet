@@ -44,8 +44,8 @@ internal sealed class ScreenEngine
                 Session = new EngineSessionSpec { Open = (url, context) => Task.CompletedTask },
                 Artifacts = new EngineArtifactsSpec
                 {
-                    Screenshot = (label, context, _) =>
-                        Task.FromException<string>(
+                    Screenshot = (_, context) =>
+                        Task.FromException<Blob>(
                             new EngineException(
                                 "UNSUPPORTED_CAPABILITY",
                                 "screenshots is not supported by this engine."

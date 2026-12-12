@@ -277,7 +277,7 @@ public sealed class RunnerEngineContractTests : IDisposable
         var result = Assert.Single(session.Report()!.Run.Results);
         Assert.Equal(Reports.ResultStatus.Passed, result.Status);
         Assert.Contains(result.Attempts[0].Artifacts, artifact => artifact.Kind == Reports.ArtifactKind.Screenshot);
-        Assert.Contains(fake.Calls, call => call.Method == "ScreenshotArtifactAsync(after-open)");
+        Assert.Contains(fake.Calls, call => call.Method == "ScreenshotBlobAsync");
     }
 
     [Fact]

@@ -66,7 +66,12 @@ internal sealed class ScreenshotSession : IEngineSession
     /// <summary>The attempt's target session over <paramref name="session"/>, as the runner builds it; <paramref name="fullPageScreenshots"/> is whether the engine declares the capability.</summary>
     public static ITargetSession Over(ScreenshotSession session, bool fullPageScreenshots) =>
         EngineSessionFactory.CreateEngineSession(
-            new EngineSessionOptions { Engine = Handle(session, fullPageScreenshots), TargetName = "fake" }
+            new EngineSessionOptions
+            {
+                Engine = Handle(session, fullPageScreenshots),
+                TargetName = "fake",
+                ArtifactsDir = session._artifactsDir,
+            }
         );
 
     /// <summary>The engine that started <see cref="ScreenshotSession"/>: it declares what a screenshot needs.</summary>
@@ -100,10 +105,7 @@ internal sealed class ScreenshotSession : IEngineSession
                 Session = new EngineSessionSpec { Open = (url, context) => Task.CompletedTask },
                 Artifacts = new EngineArtifactsSpec
                 {
-                    Screenshot = (label, context, options) =>
-                        options is null
-                            ? session.ScreenshotArtifactAsync(label, context.Signal)
-                            : session.ScreenshotArtifactAsync(label, options, context, context.Signal),
+                    Screenshot = (options, context) => session.CaptureAsync(options),
                 },
             }
         );
@@ -134,23 +136,11 @@ internal sealed class ScreenshotSession : IEngineSession
     public Task<EngineScreenshot> ScreenshotAsync(CancellationToken cancellationToken) =>
         Task.FromResult(new EngineScreenshot(ImageOps.EncodePng(Image), 1));
 
-    public Task<string> ScreenshotArtifactAsync(string? label, CancellationToken cancellationToken) =>
-        WriteAsync(label, null);
-
-    public Task<string> ScreenshotArtifactAsync(
-        string? label,
-        EngineScreenshotOptions options,
-        OperationContext context,
-        CancellationToken cancellationToken
-    ) => WriteAsync(label, options);
-
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 
-    private async Task<string> WriteAsync(string? label, EngineScreenshotOptions? options)
+    private Task<Blob> CaptureAsync(EngineScreenshotOptions? options)
     {
         Asked.Add(options);
-        var relative = $"screenshots/{Asked.Count:D3}{(label is null ? "" : "-" + label)}.png";
-        await File.WriteAllBytesAsync(Path.Combine(_artifactsDir, relative), ImageOps.EncodePng(Image));
-        return relative;
+        return Task.FromResult(Blob.FromBytes(ImageOps.EncodePng(Image), "image/png"));
     }
 }

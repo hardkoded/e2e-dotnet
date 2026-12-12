@@ -195,7 +195,12 @@ public static class WinAppEngine
                 },
                 Artifacts = new EngineArtifactsSpec
                 {
-                    Screenshot = (label, context, _) => Require().ScreenshotArtifactAsync(label, context.Signal),
+                    Screenshot = async (options, context) =>
+                        await Require().ScreenshotBlobAsync(options, context, context.Signal).ConfigureAwait(false)
+                        ?? throw new EngineException(
+                            EngineErrorCodes.EngineFailure,
+                            "the window returned no screenshot"
+                        ),
                 },
                 Fixtures = new Dictionary<string, Delegate>
                 {

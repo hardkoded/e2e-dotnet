@@ -305,7 +305,7 @@ public sealed class ScreensTests : IAsyncDisposable
         await Fails(() => app.Surface.PerformAtAsync(new Point(10, 10), new PointerAction.Tap(), closed));
         await Fails(() => app.Surface.PressKeyAsync("a", closed));
         await Fails(() => app.Surface.BackAsync(closed));
-        await Fails(() => app.Surface.ScreenshotAsync("closed", closed));
+        await Fails(() => app.Surface.ScreenshotAsync(closed));
 
         // The first window closes while the third stays open: the name stays closed, and the shown window moves on.
         await app.Surface.CloseWindowAsync(app.Surface.ScreenWindow(first.Id), Call());
