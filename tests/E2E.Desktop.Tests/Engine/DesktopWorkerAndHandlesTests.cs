@@ -16,8 +16,9 @@ namespace E2E.Desktop.Tests.Engine;
 public sealed class DesktopWorkerAndHandlesTests : SurfaceTestBase
 {
     /// <summary>
-    /// Partial: upstream spies on the driver call and on <c>AppProcess.quit</c> and reads their budgets (500 and 1 000). The port reads them
-    /// off the clock: a restore that waits on another session's Copy for 5 s is cut off at half of the 2 s cleanup, and the app still quits.
+    /// Partial: upstream spies on the driver call and on <c>AppProcess.quit</c> and reads their budgets (500 and 1 000). The port reads only the
+    /// clipboard's half off the clock: a restore that waits on another session's Copy for 5 s is cut off at about half of the 2 s cleanup, and the app
+    /// then quits. The quit's own full budget is not read.
     /// </summary>
     [Fact]
     public async Task Partial_Gives_clipboard_restoration_half_the_handle_disposal_budget_and_app_quit_the_full_budget()
@@ -72,7 +73,8 @@ public sealed class DesktopWorkerAndHandlesTests : SurfaceTestBase
             }
         }
 
-        Assert.True(started.ElapsedMilliseconds < 2_000);
+        // The restore is cut off at half of the 2 s cleanup (not a quarter, not the whole), and the app still quits inside the rest.
+        Assert.InRange(started.ElapsedMilliseconds, 900, 1_999);
         Assert.Matches("could not be put back.*timed out", string.Join('\n', Logs));
         Assert.True(await Gone(fake.Pid));
     }
