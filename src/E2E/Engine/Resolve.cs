@@ -49,6 +49,13 @@ public sealed record ResolveExpressionOptions
     /// <c>ResolveExpressionOptions.offTree</c>.
     /// </summary>
     public Func<SemanticNode, bool>? OffTree { get; init; }
+
+    /// <summary>
+    /// The labels the reader found for a node (an <c>aria-label</c>, an <c>aria-labelledby</c> target, a <c>&lt;label&gt;</c>), which a
+    /// <c>label</c> query matches instead of the node's name; null for a node nothing labels. Without it a label query reads the name, and
+    /// answers the innermost matches. Upstream's <c>ResolveExpressionOptions.labels</c>.
+    /// </summary>
+    public Func<SemanticNode, IReadOnlyList<string>?>? Labels { get; init; }
 }
 
 /// <summary>
@@ -77,7 +84,8 @@ public static class ExpressionResolution
             nodes,
             options?.Custom,
             options?.TextQuery == TextQuery.Text,
-            options?.OffTree
+            options?.OffTree,
+            options?.Labels
         );
     }
 

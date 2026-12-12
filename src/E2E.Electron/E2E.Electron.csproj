@@ -17,6 +17,8 @@
     <!-- The process that runs the electron package's install.js under its install lock: started from the build output, so it is referenced for its files. -->
     <ProjectReference Include="../E2E.Electron.InstallProcess/E2E.Electron.InstallProcess.csproj" PrivateAssets="all" />
     <InternalsVisibleTo Include="E2E.Electron.Tests" />
+    <!-- The Electron intake of the DOM conformance goldens (upstream's apps/dom-conformance/src/electron-intake.ts) reads windows through the engine's own DevTools. -->
+    <InternalsVisibleTo Include="E2E.Tests" />
     <None Include="..\..\README.md" Pack="true" PackagePath="\" />
     <None Include="Package/E2E.Electron.targets" Pack="true" PackagePath="build/E2E.Electron.targets" />
   </ItemGroup>

@@ -27,12 +27,14 @@ internal record WindowRead(
 /// <summary>A locator's read of a window: every element, and what the expression's selectors matched among them.</summary>
 /// <param name="Read">The read of every element.</param>
 /// <param name="Selected">The node ids each selector matched, by selector; the tree gives their order.</param>
+/// <param name="Labels">The labels the reader found for each labelled node, by node id, for label queries to match.</param>
 /// <param name="AriaHidden">The ids of the nodes under <c>aria-hidden</c>.</param>
 /// <param name="Screen">The observation of the same document, read in the same call, when the read asked for one.</param>
 internal sealed record LocateRead(
     WindowRead Read,
     IReadOnlyDictionary<string, IReadOnlySet<string>> Selected,
     IReadOnlySet<string> AriaHidden,
+    IReadOnlyDictionary<string, IReadOnlyList<string>> Labels,
     WindowRead? Screen
 );
 
@@ -140,6 +142,8 @@ internal static class Locate
                 .Ids.Where((_, index) => index < answer.Nodes.Count && answer.Nodes[index].AriaHidden)
                 .Select(IdOf)
                 .ToHashSet(StringComparer.Ordinal),
+            // The labels the reader found for each labelled node, for label queries to match.
+            LabelsOf(answer, IdOf),
             answer.Screen is null ? null : Built(window, generation, answer, answer.Screen, true)
         );
     }
@@ -170,6 +174,20 @@ internal static class Locate
     /// One projection of a read, built into the tree. An observation's root is the window, under the id every window's root has and by the
     /// window's title; a locator's is the document's element, a node like any other. Upstream's <c>built</c>.
     /// </summary>
+    private static Dictionary<string, IReadOnlyList<string>> LabelsOf(PageRead answer, Func<string, string> idOf)
+    {
+        var labels = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
+        for (var index = 0; index < answer.Ids.Count && index < answer.Nodes.Count; index++)
+        {
+            if (answer.Nodes[index].Labels is { } found)
+            {
+                labels[idOf(answer.Ids[index])] = found;
+            }
+        }
+
+        return labels;
+    }
+
     private static WindowRead Built(AppWindow window, int generation, PageRead answer, PageNodes part, bool observation)
     {
         if (part.Ids.Count != part.Nodes.Count || part.Nodes.Count == 0)
@@ -316,6 +334,7 @@ internal static class Locate
                 // The tree carries every element's text, so a text query reads it alone, as web() does.
                 TextQuery = TextQuery.Text,
                 OffTree = node => located.AriaHidden.Contains(node.Ref.Id),
+                Labels = node => located.Labels.GetValueOrDefault(node.Ref.Id),
                 // In the tree's order, which a role query answers in too, so `nth()` picks the same element in both.
                 Custom = (node, candidates, _) =>
                 {

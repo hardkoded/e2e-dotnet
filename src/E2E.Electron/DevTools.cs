@@ -85,7 +85,7 @@ internal sealed class PageRead : PageNodes
 /// The DevTools protocol calls on a window's document and its nodes: the read in the page's own world, the <c>in-page/</c> functions that run
 /// in the engine's isolated world, and the DOM snapshot. Port of upstream's <c>devtools.ts</c>.
 /// </summary>
-internal sealed class DevTools
+internal class DevTools
 {
     private static readonly JsonSerializerOptions s_wire = new(JsonSerializerDefaults.Web)
     {
@@ -360,7 +360,11 @@ internal sealed class DevTools
     /// Reads the window's document in the page's own world, where the reader's scripts keep closed shadow roots and the order of modal
     /// dialogs, and queries <paramref name="selectors"/> in the same call. Upstream's <c>read</c>.
     /// </summary>
-    public async Task<PageRead> ReadAsync(PageTarget page, PageReadOptions options, IReadOnlyList<string> selectors)
+    public virtual async Task<PageRead> ReadAsync(
+        PageTarget page,
+        PageReadOptions options,
+        IReadOnlyList<string> selectors
+    )
     {
         ArgumentNullException.ThrowIfNull(page);
         ArgumentNullException.ThrowIfNull(options);

@@ -100,6 +100,8 @@ Cypress, Detox, Maestro, or TesterArmy suite to e2e one slice at a time.
 - **Locators and waits:** text matches are exact; two matches fail with
   `LOCATOR_AMBIGUOUS` (narrow it, or `Filter(...)`). Actions wait and `Expect`
   retries; `CountAsync` and `IsVisibleAsync` read at once. Never sleep.
+  On a web page, Electron, or BiDi, `GetByLabel` matches an `aria-label`, an
+  `aria-labelledby` target, or a `<label>`, not a button's own text.
 - **Popups and windows:** `Screen` and `App` stay on the first tab or window.
   A popup or a second window is a screen from `Context.Context`
   (`WaitForScreenAsync`, `ScreensAsync`, `NewScreenAsync`); each tab keeps its

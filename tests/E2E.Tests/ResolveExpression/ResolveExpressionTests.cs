@@ -417,6 +417,62 @@ public sealed class ResolveExpressionTests
         );
     }
 
+    [Fact]
+    public void Matches_label_queries_against_provided_labels_instead_of_name()
+    {
+        SemanticNode[] nodes =
+        [
+            new SemanticNode(new NodeRef("button", ""), Role: "button", Name: "Contacts", Text: "Contacts"),
+            new SemanticNode(
+                new NodeRef("tablist", ""),
+                Role: "tablist",
+                Children: [new SemanticNode(new NodeRef("tab", ""), Role: "tab", Name: "Contacts", Text: "C")]
+            ),
+            new SemanticNode(new NodeRef("field", ""), Role: "textbox", Name: "Email address"),
+        ];
+        var labelled = new Dictionary<string, IReadOnlyList<string>>
+        {
+            ["tab"] = ["Contacts"],
+            ["tablist"] = ["Contacts"],
+            ["field"] = ["Email   address", "Work email"],
+        };
+        IEnumerable<string> ResolveLabel(LocatorExpression expression) =>
+            ExpressionResolution
+                .ResolveExpression(
+                    expression,
+                    nodes,
+                    new ResolveExpressionOptions { Labels = found => labelled.GetValueOrDefault(found.Ref.Id) }
+                )
+                .Select(found => found.Ref.Id);
+
+        // Keep every labelled match, like a browser label query, so the tab doesn't hide the tablist.
+        Assert.Equal(["tablist", "tab"], ResolveLabel(new LocatorExpression { Kind = "label", Value = "Contacts" }));
+        Assert.Equal(["field"], ResolveLabel(new LocatorExpression { Kind = "label", Value = "Email address" }));
+        Assert.Equal(
+            ["field"],
+            ResolveLabel(
+                new LocatorExpression
+                {
+                    Kind = "label",
+                    Value = "work",
+                    Exact = false,
+                }
+            )
+        );
+        Assert.Equal(
+            ["field"],
+            ResolveLabel(
+                LocatorExpression.For(
+                    "label",
+                    TextMatch.FromRegex(new Regex("^Work", RegexOptions.None, TimeSpan.FromSeconds(5))),
+                    new TextMatchOptions(),
+                    "label"
+                )
+            )
+        );
+        Assert.Empty(ResolveLabel(new LocatorExpression { Kind = "label", Value = "Email" }));
+    }
+
     // Upstream's ResolveExpressionOptions.offTree (tester-army/e2e#2719): a role query leaves out a node out of the
     // accessibility tree though it renders; other kinds and a visible query keep it.
     [Fact]

@@ -7,11 +7,13 @@ namespace E2E.Tests.DomConformance;
 /// <summary>
 /// Every intake the suite reads the pages through (upstream's <c>INTAKES</c> of <c>intakes.ts</c>). The first is the reference: its
 /// semantics are the golden files, and every other intake is listed by how it differs from them. A new engine is one more entry. The
-/// BiDi intakes wait for the BiDi engine's reader (#3211) and the Electron intake for #3333.
+/// BiDi intakes wait for the BiDi engine's reader (#3211).
 /// </summary>
 public static class Intakes
 {
     public static readonly IIntake Reference = new WebIntake();
 
-    public static readonly IReadOnlyList<IIntake> All = [Reference];
+    public static readonly IIntake Electron = new ElectronIntake();
+
+    public static readonly IReadOnlyList<IIntake> All = [Reference, Electron];
 }
