@@ -23,9 +23,8 @@ internal sealed class LaunchedBrowser
     private readonly Process _child;
     private readonly Func<string> _output;
     private readonly Func<string?> _lost;
-    private readonly Func<Task> _close;
     private readonly BiDiDriver _connection;
-    private Task? _closing;
+    private readonly Lazy<Task> _closing;
 
     internal LaunchedBrowser(
         BrowserName name,
@@ -43,7 +42,7 @@ internal sealed class LaunchedBrowser
         _child = child;
         _output = output;
         _lost = lost;
-        _close = close;
+        _closing = new Lazy<Task>(close);
     }
 
     public BrowserName Name { get; }
@@ -81,7 +80,7 @@ internal sealed class LaunchedBrowser
     public bool Running => !_child.HasExited && _connection.IsStarted;
 
     /// <summary>Ends the session, kills the browser, and removes its profile. Upstream's <c>close</c>.</summary>
-    public Task CloseAsync() => _closing ??= _close();
+    public Task CloseAsync() => _closing.Value;
 }
 
 /// <summary>What <see cref="BrowserLauncher.LaunchBrowserAsync"/> starts. Upstream's <c>LaunchOptions</c>; its <c>signal</c> is the call's <see cref="CancellationToken"/>.</summary>
@@ -133,6 +132,7 @@ internal static partial class BrowserLauncher
             }
 
             removed = true;
+            var deleted = false;
             for (var attempt = 0; ; attempt++)
             {
                 try
@@ -142,6 +142,7 @@ internal static partial class BrowserLauncher
                         Directory.Delete(profile, true);
                     }
 
+                    deleted = true;
                     break;
                 }
                 catch (Exception e) when (attempt < 5 && e is IOException or UnauthorizedAccessException)
@@ -154,10 +155,17 @@ internal static partial class BrowserLauncher
                 }
             }
 
-            // Nothing is left behind now: the watchdog would end the browser only if the worker died first.
+            // Nothing is left behind now: the watchdog would end the browser only if the worker died first. A profile that could not be removed is left to it.
             foreach (var watchdog in watchdogs)
             {
-                watchdog.Release();
+                if (deleted)
+                {
+                    watchdog.Release();
+                }
+                else
+                {
+                    watchdog.Exited();
+                }
             }
         }
 
@@ -443,7 +451,6 @@ internal static partial class BrowserLauncher
                 _ = s_live.Remove(child);
             }
         };
-        child.EnableRaisingEvents = true;
     }
 
     /// <summary>Kills a process and, on POSIX, the process group it leads. Upstream's <c>killTree</c>.</summary>
@@ -600,6 +607,7 @@ internal static partial class BrowserLauncher
                 );
             });
         };
+        child.EnableRaisingEvents = true;
         child.BeginOutputReadLine();
         child.BeginErrorReadLine();
         try
@@ -701,6 +709,7 @@ internal static partial class BrowserLauncher
                     )
                 );
             });
+        child.EnableRaisingEvents = true;
         var reader = child.StandardOutput;
         _ = Task.Run(async () =>
         {

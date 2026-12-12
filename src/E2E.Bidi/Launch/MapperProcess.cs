@@ -83,18 +83,21 @@ internal static class MapperProcess
     public static async Task<string> EnsureInstalledAsync(CancellationToken cancellationToken)
     {
         var root = CacheRoot();
-        var directory = Path.Combine(root, $"chromium-bidi-{ChromiumBidiVersion}");
+        var script = ScriptPath("mapper-process.mjs");
+        var directory = Path.Combine(
+            root,
+            $"chromium-bidi-{ChromiumBidiVersion}-{Path.GetFileName(Path.GetDirectoryName(script))}"
+        );
         var entry = Path.Combine(directory, "mapper-process.mjs");
         var package = Path.Combine(directory, "node_modules", "chromium-bidi", "package.json");
-        var script = ScriptPath("mapper-process.mjs");
-        if (File.Exists(package) && File.Exists(entry))
-        {
-            return entry;
-        }
-
         if (FindNode() is null)
         {
             throw LaunchFailed("the chromium-bidi mapper needs Node.js (node on the path), and none was found");
+        }
+
+        if (File.Exists(package) && File.Exists(entry))
+        {
+            return entry;
         }
 
         var npm = FindOnPath(OperatingSystem.IsWindows() ? "npm.cmd" : "npm")
@@ -298,8 +301,10 @@ internal sealed class MapperConnection(Process child, StreamReader output) : Con
     )
     {
         var stream = _child.StandardInput.BaseStream;
-        await stream.WriteAsync(messageBuffer, cancellationToken).ConfigureAwait(false);
-        await stream.WriteAsync("\n"u8.ToArray(), cancellationToken).ConfigureAwait(false);
+        var line = new byte[messageBuffer.Length + 1];
+        messageBuffer.CopyTo(line);
+        line[^1] = (byte)'\n';
+        await stream.WriteAsync(line, cancellationToken).ConfigureAwait(false);
         await stream.FlushAsync(cancellationToken).ConfigureAwait(false);
     }
 
