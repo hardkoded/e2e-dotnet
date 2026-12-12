@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
@@ -1970,6 +1971,12 @@ internal sealed class AttemptScope : ISecretFillRuntime
 
     /// <summary>What the engine told about what the attempt runs on.</summary>
     public EnvironmentFacts Environment { get; init; } = new();
+
+    /// <summary>Where the engine's downloads go; the session settles it when it ends (upstream's <c>TargetSession.downloads</c>). Null for a scope no engine reports downloads to.</summary>
+    internal DownloadRoute? Downloads { get; init; }
+
+    /// <summary>Failures of downloads that waited for the scope and then could not be kept, which the session reports when it ends (upstream's <c>unsettled</c>).</summary>
+    internal ConcurrentQueue<Exception> UnsettledDownloads { get; init; } = new();
 
     /// <summary>Where a judgment keeps its screenshot evidence; null for an attempt that keeps no results.</summary>
     public ScreenshotContext? Screenshots { get; set; }
