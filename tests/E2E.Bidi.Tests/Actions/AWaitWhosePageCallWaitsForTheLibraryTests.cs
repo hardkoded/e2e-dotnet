@@ -38,7 +38,7 @@ public sealed class AWaitWhosePageCallWaitsForTheLibraryTests
     /// <summary>Runs <c>scrollIntoView</c> on a node of <paramref name="tab"/> within <paramref name="timeout"/>. Upstream's <c>scrollIntoViewOn</c>.</summary>
     private static Task ScrollIntoViewOn(E2E.Bidi.Tab tab, TimeSpan timeout)
     {
-        var budget = new Budget(
+        var budget = new global::E2E.Bidi.Budget(
             new OperationContext(OperationOrigin.Test) { Timeout = timeout },
             "locator.scrollIntoView"
         );

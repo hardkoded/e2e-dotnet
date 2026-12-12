@@ -27,7 +27,7 @@ internal abstract record PageAnswer
 internal static class ActionsFixtures
 {
     /// <summary>A budget of one second for an action named <paramref name="label"/>. Upstream's <c>budgetFor</c>.</summary>
-    public static Budget BudgetFor(string label) =>
+    public static global::E2E.Bidi.Budget BudgetFor(string label) =>
         new(new OperationContext(OperationOrigin.Test) { Timeout = TimeSpan.FromMilliseconds(1000) }, label);
 
     /// <summary>A tab whose browser fails every command: the checks under test run before any reaches it. Upstream's <c>offlineTab</c>.</summary>

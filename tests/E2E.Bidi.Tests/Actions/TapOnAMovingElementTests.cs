@@ -12,7 +12,7 @@ public sealed class TapOnAMovingElementTests
 {
     private static NodeHome Home(E2E.Bidi.Tab tab) => new(tab, "top", "n1");
 
-    private static Task Tap(E2E.Bidi.Tab tab, Budget budget) =>
+    private static Task Tap(E2E.Bidi.Tab tab, global::E2E.Bidi.Budget budget) =>
         budget.RunAsync(() =>
             E2E.Bidi.Actions.PerformOnNodeAsync(
                 new ActionContext(".", _ => Home(tab)),
@@ -72,7 +72,7 @@ public sealed class TapOnAMovingElementTests
         );
 
         // 1050 ms: the wait gives up at 945 ms, and its last read starts at 900 ms, on the poll's 100 ms beat, with 45 ms left.
-        var budget = new Budget(
+        var budget = new global::E2E.Bidi.Budget(
             new OperationContext(OperationOrigin.Test) { Timeout = TimeSpan.FromMilliseconds(1050) },
             "tap"
         );
