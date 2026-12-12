@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using E2E.Engine;
+using E2E.Internal;
 using E2E.Reports;
 
 namespace E2E.Tests.ScreenPinning;
@@ -50,6 +51,15 @@ internal sealed record FakeEngineBehavior
 
     /// <summary>Overrides locate; default resolves one stable node.</summary>
     public Func<LocatorExpression, IReadOnlyList<SemanticNode>>? Locate { get; init; }
+
+    /// <summary>Declares video: <c>StopVideo</c> hands back a file of its own, and a link beside it for each of <see cref="VideoLinks"/> (upstream's <c>video</c> and <c>videoLinks</c>).</summary>
+    public bool Video { get; init; }
+
+    /// <summary>The hosted segments a stopped recording links, before its file (upstream's <c>videoLinks</c>).</summary>
+    public IReadOnlyList<string>? VideoLinks { get; init; }
+
+    /// <summary>Observe hands back a white 1280 by 720 image when pixels are asked for (upstream's <c>pixels</c>), and the artifacts capability is declared.</summary>
+    public bool Pixels { get; init; }
 
     /// <summary>Runs when an attempt starts, before it is handed out (upstream's <c>onStartAttempt</c>).</summary>
     public Func<Task>? OnStartAttempt { get; init; }
@@ -175,6 +185,29 @@ internal sealed class FakeScreensEngine
     }
 
     private readonly List<string> _attemptIds = [];
+    private readonly List<EngineAttemptContext> _started = [];
+    private int _videos;
+
+    /// <summary>
+    /// Has the engine tell the attempt of its <paramref name="handle"/>th handle (0 is the test's own, 1 the first context it made) of a download the app
+    /// finished (upstream's <c>emit(handle, { type: 'download', ... })</c>).
+    /// </summary>
+    public async Task EmitDownloadAsync(int handle, string text, string suggestedFilename)
+    {
+        EngineAttemptContext started;
+        lock (_started)
+        {
+            started = _started[handle];
+        }
+
+        var saved = Path.Combine(Directory.CreateTempSubdirectory("e2e-fake-download-").FullName, "saved");
+        await File.WriteAllTextAsync(saved, text);
+        await started.Download!(new EngineDownload(saved, suggestedFilename));
+    }
+
+    private static readonly byte[] WhitePng = ImageOps.EncodePng(
+        new RgbaImage(1280, 720, Enumerable.Repeat((byte)255, 1280 * 720 * 4).ToArray())
+    );
 
     private EngineSpec Spec()
     {
@@ -190,13 +223,18 @@ internal sealed class FakeScreensEngine
                     _attemptIds.Add(started.AttemptId);
                 }
 
+                lock (_started)
+                {
+                    _started.Add(started);
+                }
+
                 if (_behavior.OnStartAttempt is { } onStart)
                 {
                     await onStart().ConfigureAwait(false);
                 }
             },
 
-            Observe = (operation, _) =>
+            Observe = (operation, options) =>
             {
                 Record("observe", operation);
                 return Task.FromResult(
@@ -206,6 +244,10 @@ internal sealed class FakeScreensEngine
                     )
                     {
                         Location = "http://127.0.0.1:4599/",
+                        Pixels =
+                            _behavior.Pixels && options?.Pixels == true
+                                ? new ObservationPixels(WhitePng, "image/png", 1280, 720, 1)
+                                : null,
                     }
                 );
             },
@@ -291,7 +333,7 @@ internal sealed class FakeScreensEngine
             };
         }
 
-        if (_behavior.Artifacts)
+        if (_behavior.Artifacts || _behavior.Video || _behavior.Pixels)
         {
             spec = spec with
             {
@@ -302,6 +344,42 @@ internal sealed class FakeScreensEngine
                         Record("artifacts.screenshot", operation);
                         return Task.FromResult("screenshots/fake.png");
                     },
+                    StartVideo = _behavior.Video
+                        ? operation =>
+                        {
+                            Record("artifacts.startVideo", operation);
+                            return Task.CompletedTask;
+                        }
+                        : null,
+                    StopVideo = _behavior.Video
+                        ? operation =>
+                        {
+                            Record("artifacts.stopVideo", operation);
+                            var startedAt = DateTimeOffset.UtcNow.ToString(
+                                "o",
+                                System.Globalization.CultureInfo.InvariantCulture
+                            );
+                            var file = Path.Combine(
+                                Directory.CreateTempSubdirectory("e2e-fake-video-").FullName,
+                                "recorded-" + Interlocked.Increment(ref _videos) + ".webm"
+                            );
+                            File.WriteAllText(file, "video");
+                            List<VideoSegment> segments =
+                            [
+                                .. (_behavior.VideoLinks ?? []).Select(url =>
+                                    (VideoSegment)
+                                        new VideoLink
+                                        {
+                                            Url = url,
+                                            MediaType = "video/mp4",
+                                            StartedAt = startedAt,
+                                        }
+                                ),
+                                new VideoFile { Data = Blob.OpenAsBlob(file, "video/webm"), StartedAt = startedAt },
+                            ];
+                            return Task.FromResult<IReadOnlyList<VideoSegment>>(segments);
+                        }
+                        : null,
                 },
             };
         }

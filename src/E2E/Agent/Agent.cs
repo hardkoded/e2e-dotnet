@@ -2217,6 +2217,12 @@ internal sealed class AttemptScope : ISecretFillRuntime
     /// <summary>Called when a screenshot artifact is registered, while its file is on disk; see <see cref="AttemptArtifactsOptions.OnScreenshot"/>.</summary>
     public Action<SessionScreenshot>? OnScreenshot { get; init; }
 
+    /// <summary>Called when a recording is registered, while its file is on disk; see <see cref="AttemptArtifactsOptions.OnRecording"/>.</summary>
+    public Action<SessionRecording>? OnRecording { get; init; }
+
+    /// <summary>Called when a hosted recording is linked; see <see cref="AttemptArtifactsOptions.OnRecordingLink"/>.</summary>
+    public Action<SessionRecordingLink>? OnRecordingLink { get; init; }
+
     /// <summary>Called when a download artifact is registered, while its file is on disk; see <see cref="AttemptArtifactsOptions.OnDownload"/>.</summary>
     public Action<SessionDownload>? OnDownload { get; init; }
 
@@ -2263,6 +2269,8 @@ internal sealed class AttemptScope : ISecretFillRuntime
                         AttemptId = AttemptId,
                         CurrentStepId = Steps.ArtifactStepId,
                         OnScreenshot = OnScreenshot,
+                        OnRecording = OnRecording,
+                        OnRecordingLink = OnRecordingLink,
                         OnDownload = OnDownload,
                         Store = ArtifactStore,
                         Ledger = () => Redactor,

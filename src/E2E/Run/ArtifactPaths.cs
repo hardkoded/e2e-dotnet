@@ -559,6 +559,12 @@ internal sealed class AttemptArtifactsOptions
     /// <summary>Called when a screenshot artifact is registered on this sink, while its file is on disk. Upstream's <c>onScreenshot</c>.</summary>
     public Action<SessionScreenshot>? OnScreenshot { get; init; }
 
+    /// <summary>Called when a recording of <c>app.StartRecordingAsync</c> is registered on this sink, while its file is on disk. Upstream's <c>onRecording</c>.</summary>
+    public Action<SessionRecording>? OnRecording { get; init; }
+
+    /// <summary>Called when a recording of <c>app.StartRecordingAsync</c> that a hosted service keeps is linked on this sink. Upstream's <c>onRecordingLink</c>.</summary>
+    public Action<SessionRecordingLink>? OnRecordingLink { get; init; }
+
     /// <summary>Called when a download artifact is registered on this sink, while its file is on disk. Upstream's <c>onDownload</c>.</summary>
     public Action<SessionDownload>? OnDownload { get; init; }
 
@@ -711,6 +717,11 @@ internal sealed class AttemptArtifacts
                 options.OnScreenshot?.Invoke(new SessionScreenshot(absolute, canonical, stepId));
             }
 
+            if (registration?.Recording == true)
+            {
+                options.OnRecording?.Invoke(new SessionRecording(absolute, canonical, stepId, startedAt));
+            }
+
             if (kind == ArtifactKind.Download)
             {
                 options.OnDownload?.Invoke(new SessionDownload(absolute, canonical, stepId));
@@ -735,7 +746,7 @@ internal sealed class AttemptArtifacts
         public string Link(string url, ArtifactLink link)
         {
             var options = owner._options;
-            var stepId = owner.StepId();
+            var stepId = link.StepId ?? (link.Actor is null ? owner.StepId() : null);
             int index;
             string id;
             lock (owner._gate)
@@ -755,6 +766,11 @@ internal sealed class AttemptArtifacts
                         Producer = ProducerOf(stepId),
                     }
                 );
+            }
+
+            if (link.Recording)
+            {
+                options.OnRecordingLink?.Invoke(new SessionRecordingLink(url, link.MediaType, link.StartedAt, stepId));
             }
 
             if (options.Store is { } store)

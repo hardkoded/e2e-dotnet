@@ -48,6 +48,24 @@ internal interface IGuestSteps
     /// it closes.
     /// </summary>
     Task ScreenshotAsync(SessionScreenshot capture);
+
+    /// <summary>Takes a recording <c>app.StartRecordingAsync</c> made in the session, as <see cref="ScreenshotAsync"/> takes a screenshot.</summary>
+    Task RecordingAsync(SessionRecording capture);
+
+    /// <summary>Takes a file the app downloaded in the session, as <see cref="ScreenshotAsync"/> takes a screenshot.</summary>
+    Task DownloadAsync(SessionDownload capture);
+
+    /// <summary>Takes a recording <c>app.StartRecordingAsync</c> made in the session that a hosted service keeps, whatever the test's <c>video</c> says.</summary>
+    Task RecordingLinkAsync(SessionRecordingLink link);
+
+    /// <summary>
+    /// Says a check passed on the session: the step at <paramref name="index"/> of the session's own record confirms what every session of the test did
+    /// before it. Read only for a context the attempt made itself (<see cref="MadeContexts"/>).
+    /// </summary>
+    void Verified(int index);
+
+    /// <summary>Where the session's step at <paramref name="index"/> of its own record stands in the test's record; null for one never told here. Read as <see cref="Verified"/> is.</summary>
+    int? Placed(int index);
 }
 
 /// <summary>
@@ -177,11 +195,15 @@ internal sealed class GuestResult(StepStatus status, long durationMs)
 
 /// <summary>A step of the session as the test's recorder lets it be told, once filed there (<see cref="StepRecorder.Guest"/>). Upstream's <c>GuestRecord</c>.</summary>
 /// <param name="Id">The id the test's recorder gave this mirrored step.</param>
+/// <param name="Index">The step's index in the test's record.</param>
+/// <param name="Verified">Counts the step as a check that passed: it confirms the steps that began before it, of every session of the test.</param>
 /// <param name="AttachArtifact">Attaches an artifact id from the test's artifact sink to this mirrored step.</param>
 /// <param name="Tell">Tells of the step's progress; an event is kept on the step's record.</param>
 /// <param name="End">Ends the step with how it went.</param>
 internal sealed record GuestRecord(
     string Id,
+    int Index,
+    Action Verified,
     Action<string> AttachArtifact,
     Action<StepProgress> Tell,
     Action<GuestResult> End
@@ -191,12 +213,22 @@ internal sealed record GuestRecord(
 internal sealed class GuestMirror
 {
     private readonly Action<StepProgress, StepRecord> _progress;
+    private readonly Action<int> _verified;
+    private readonly Func<int, int?> _placed;
     private readonly Func<string?, GuestRecord?> _step;
     private readonly Action _cut;
 
-    internal GuestMirror(Action<StepProgress, StepRecord> progress, Func<string?, GuestRecord?> step, Action cut)
+    internal GuestMirror(
+        Action<StepProgress, StepRecord> progress,
+        Action<int> verified,
+        Func<int, int?> placed,
+        Func<string?, GuestRecord?> step,
+        Action cut
+    )
     {
         _progress = progress;
+        _verified = verified;
+        _placed = placed;
         _step = step;
         _cut = cut;
     }
@@ -204,7 +236,13 @@ internal sealed class GuestMirror
     /// <summary>Takes one progress notification of the session's own recorder, with its record of the step.</summary>
     public void Progress(StepProgress progress, StepRecord record) => _progress(progress, record);
 
-    /// <summary>The mirrored step currently running for the session's own step id, if any.</summary>
+    /// <summary>Says a check passed on the session: see <see cref="IGuestSteps.Verified"/>.</summary>
+    public void Verified(int index) => _verified(index);
+
+    /// <summary>Where the session's step at <paramref name="index"/> stands in the test's record: see <see cref="IGuestSteps.Placed"/>.</summary>
+    public int? Placed(int index) => _placed(index);
+
+    /// <summary>The mirrored step for the session's own step id, if any: one that ended too, so a late artifact (a download) still attaches to it.</summary>
     public GuestRecord? Step(string? sessionStepId) => _step(sessionStepId);
 
     /// <summary>Ends the mirror: a step still running is told as cancelled, and what the session reports next is dropped.</summary>
@@ -228,6 +266,10 @@ internal static class GuestSteps
         ArgumentNullException.ThrowIfNull(steps);
         // The session's running steps, by the id its own recorder gave them, each with when it started here.
         var running = new Dictionary<string, (GuestRecord Filed, long StartedMs)>(StringComparer.Ordinal);
+        // The session's steps told here, by their index in its own record.
+        var filedAt = new Dictionary<int, GuestRecord>();
+        // Every mirrored step by its session step id, kept past end so late async artifacts (downloads) still attach.
+        var filedById = new Dictionary<string, GuestRecord>(StringComparer.Ordinal);
         var gate = new Lock();
         var cut = false;
 
@@ -297,6 +339,8 @@ internal static class GuestSteps
                             Relocated(record.Source)
                         );
                         running[record.Id] = (filed, Environment.TickCount64);
+                        filedAt[record.Index] = filed;
+                        filedById[record.Id] = filed;
                     }
 
                     return;
@@ -344,6 +388,23 @@ internal static class GuestSteps
                         break;
                 }
             },
+            index =>
+            {
+                GuestRecord? filed;
+                lock (gate)
+                {
+                    filed = cut ? null : filedAt.GetValueOrDefault(index);
+                }
+
+                filed?.Verified();
+            },
+            index =>
+            {
+                lock (gate)
+                {
+                    return filedAt.TryGetValue(index, out var filed) ? filed.Index : null;
+                }
+            },
             sessionStepId =>
             {
                 if (sessionStepId is null)
@@ -353,7 +414,7 @@ internal static class GuestSteps
 
                 lock (gate)
                 {
-                    return running.TryGetValue(sessionStepId, out var found) ? found.Filed : null;
+                    return filedById.GetValueOrDefault(sessionStepId);
                 }
             },
             () =>
