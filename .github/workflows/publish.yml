@@ -62,6 +62,10 @@ jobs:
           dotnet pack src/E2E.Electron.NUnit/E2E.Electron.NUnit.csproj -c Release -o artifacts --nologo
           dotnet pack src/E2E.Electron.XUnit.V3/E2E.Electron.XUnit.V3.csproj -c Release -o artifacts --nologo
           dotnet pack src/E2E.Electron.TUnit/E2E.Electron.TUnit.csproj -c Release -o artifacts --nologo
+          dotnet pack src/E2E.Bidi/E2E.Bidi.csproj -c Release -o artifacts --nologo
+          dotnet pack src/E2E.Bidi.NUnit/E2E.Bidi.NUnit.csproj -c Release -o artifacts --nologo
+          dotnet pack src/E2E.Bidi.XUnit.V3/E2E.Bidi.XUnit.V3.csproj -c Release -o artifacts --nologo
+          dotnet pack src/E2E.Bidi.TUnit/E2E.Bidi.TUnit.csproj -c Release -o artifacts --nologo
 
       - name: NuGet login
         uses: NuGet/login@v1

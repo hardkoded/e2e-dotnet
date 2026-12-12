@@ -92,7 +92,7 @@ await reviewer.CloseAsync();
 
 ### The first screen
 
-A test's `Screen` and `App` stay on the first screen: the first tab on the web, the first window on Electron and the desktop. They do not follow the active tab when the app opens another. A popup or a second window is a screen of its own, which `WaitForScreenAsync` and `ScreensAsync` return, with every member of `Screen` and the window members below. The agent and the engine's own fixtures (`Browser`, `Device`) act on the active screen.
+A test's `Screen` and `App` stay on the first screen: the first tab on the web and on BiDi, the first window on Electron and the desktop. They do not follow the active tab when the app opens another. A popup or a second window is a screen of its own, which `WaitForScreenAsync` and `ScreensAsync` return, with every member of `Screen` and the window members below. The agent and the engine's own fixtures (`Browser`, `Device`) act on the active screen.
 
 A locator or an assertion on `Screen` that finds nothing while another screen is the active one says so:
 
