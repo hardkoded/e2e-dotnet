@@ -141,7 +141,7 @@ public sealed class BrowserProviderTests
         var downloads = (await WorkerAsync(cloud)).Downloads()!;
         Assert.Equal("/tmp/e2e-downloads", downloads.Dir);
         Assert.Equal("browser provider \"toy-cloud\"", downloads.Provider);
-        Assert.Equal<byte[]>([1, 2, 3], await downloads.ReadAsync("/tmp/e2e-downloads/guid", None));
+        Assert.Equal<byte[]>([1, 2, 3], await downloads.ReadAsync("/tmp/e2e-downloads/guid", "report.txt", None));
         Assert.Equal([("lease-0", "/tmp/e2e-downloads/guid", "run-1", "web", "t")], reads);
     }
 
@@ -158,7 +158,7 @@ public sealed class BrowserProviderTests
         };
         var downloads = (await WorkerAsync(cloud)).Downloads()!;
         var failed = await Assert.ThrowsAsync<EngineException>(() =>
-            downloads.ReadAsync("/tmp/e2e-downloads/guid", None)
+            downloads.ReadAsync("/tmp/e2e-downloads/guid", "report.txt", None)
         );
         Assert.Equal("ENGINE_FAILURE", failed.Code);
         Assert.Equal(
@@ -171,7 +171,7 @@ public sealed class BrowserProviderTests
             "CANCELLED",
             (
                 await Assert.ThrowsAsync<EngineException>(() =>
-                    downloads.ReadAsync("/tmp/e2e-downloads/guid", cancelled.Token)
+                    downloads.ReadAsync("/tmp/e2e-downloads/guid", "report.txt", cancelled.Token)
                 )
             ).Code
         );
@@ -190,7 +190,7 @@ public sealed class BrowserProviderTests
         };
         var downloads = (await WorkerAsync(cloud)).Downloads()!;
         var error = await Assert.ThrowsAsync<EngineException>(() =>
-            downloads.ReadAsync("/tmp/e2e-downloads/guid", None)
+            downloads.ReadAsync("/tmp/e2e-downloads/guid", "report.txt", None)
         );
         Assert.Equal("INVALID_STATE", error.Code);
     }

@@ -85,7 +85,7 @@ public sealed class DownloadsThroughAProviderTests : IAsyncLifetime
         var remoteDisk = Directory.CreateTempSubdirectory("e2e-browser-disk-").FullName;
         _made.AddRange([artifactsDir, remoteDisk]);
         _remote = await RemoteChrome.LaunchAsync();
-        var reads = new List<(string Lease, string File)>();
+        var reads = new List<(string Lease, string File, string SuggestedFilename)>();
         var cloud = new ToyCloud(scope)
         {
             OnAcquire = (request, token) =>
@@ -95,7 +95,7 @@ public sealed class DownloadsThroughAProviderTests : IAsyncLifetime
                 Dir = Path.Combine(remoteDisk, "downloads"),
                 ReadAsync = (lease, file, context, token) =>
                 {
-                    reads.Add((lease.Id, file));
+                    reads.Add((lease.Id, file, context.SuggestedFilename));
                     return File.ReadAllBytesAsync(file, token);
                 },
             },
@@ -183,6 +183,10 @@ public sealed class DownloadsThroughAProviderTests : IAsyncLifetime
             Assert.Equal($"report body {index}", reported[index].Text);
         }
         Assert.Equal(count, reads.Count);
+        Assert.Equal(
+            Enumerable.Range(0, count).Select(index => $"report-{index}.txt").Order(StringComparer.Ordinal),
+            reads.Select(read => read.SuggestedFilename).Order(StringComparer.Ordinal)
+        );
         Assert.All(reads, read => Assert.Equal("lease-1", read.Lease));
         Assert.All(reads, read =>
             Assert.Equal(Path.Combine(remoteDisk, "downloads"), Path.GetDirectoryName(read.File))
