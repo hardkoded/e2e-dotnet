@@ -16,6 +16,6 @@ await build({
   platform: 'node',
   format: 'esm',
   target: 'node22',
-  legalComments: 'none',
+  legalComments: 'eof',
   logLevel: 'info',
 });

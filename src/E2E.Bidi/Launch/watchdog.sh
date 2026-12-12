@@ -34,7 +34,7 @@ released=0
 exited=0
 # Said by the worker once it closed the browser and removed the profile ("released"), or when the browser exited on its own ("exited"):
 # its process id may name another process later, so only the profile is left to remove.
-while IFS= read -r line; do
+while IFS= read -r line || [ -n "$line" ]; do
   [ "$line" = released ] && released=1
   [ "$line" = exited ] && exited=1
 done
@@ -57,7 +57,7 @@ if [ "$released" = 0 ]; then
     rm -rf -- "$profile" 2>/dev/null
     [ -e "$profile" ] || break
     attempt=$((attempt + 1))
-    sleep 0.2
+    sleep 0.2 2>/dev/null || sleep 1
   done
 fi
 exit 0

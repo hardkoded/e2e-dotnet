@@ -646,6 +646,7 @@ internal static partial class BrowserLauncher
         List<Process> children
     )
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var entry = MapperProcess.EntryPath();
         var info = new ProcessStartInfo(MapperProcess.FindNode()!)
         {

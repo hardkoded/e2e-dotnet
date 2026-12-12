@@ -7,7 +7,7 @@
  * WebSocket URL named on its command line and speaks BiDi over stdio, one JSON message per line. The engine spawns it, as chromedriver hosts
  * the same mapper, so a fault inside the mapper (an unhandled CDP rejection when a tab closes mid-attach) stays in this process instead of
  * failing the test worker. It exits when stdin closes or the CDP connection drops. .NET-only: Node's global `WebSocket` stands in for the
- * `ws` package, and `chromium-bidi` is resolved from the `node_modules` beside this file (`MapperProcess.EnsureInstalledAsync`).
+ * `ws` package, and `chromium-bidi` is bundled into this file (`bundle/build.mjs` makes `mapper-process.bundle.mjs`, which `MapperProcess.EntryPath` runs).
  */
 
 import { createInterface } from 'node:readline';

@@ -4,6 +4,7 @@
 #
 # Ends a browser its worker can no longer end: the Windows form of watchdog.sh (upstream's packages/bidi/src/launch/watchdog.ts). When the
 # worker's pipe on stdin closes without a word, it kills the browser's process tree and removes the profile. .NET-only.
+# Unlike watchdog.sh it reads no start time, so it cannot tell a browser whose id another process took over; it kills unless the worker said `exited`.
 # Usage: powershell -File watchdog.ps1 <pid> <profile>
 param([string]$BrowserPid, [string]$Profile)
 

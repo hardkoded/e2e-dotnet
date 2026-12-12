@@ -29,8 +29,6 @@ internal static class MapperProcess
     /// <summary>The <c>chromium-bidi</c> version upstream pins (<c>packages/bidi/package.json</c>).</summary>
     internal const string ChromiumBidiVersion = "159.0.8154-102";
 
-    private static readonly SemaphoreSlim s_installing = new(1, 1);
-
     /// <summary>The path of <c>node</c> on this host's search path, or null. .NET-only: upstream runs under <c>process.execPath</c>.</summary>
     internal static string? FindNode()
     {
