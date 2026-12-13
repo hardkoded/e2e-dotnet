@@ -157,13 +157,13 @@ public class App
                 // The engine joins a path to the target's `app.linkBase` and checks the scheme: `APP_URL_REQUIRED` for a path with no base,
                 // `POLICY_DENIED` for a refused scheme.
                 await _session
-                    .App.OpenLinkAsync(url, Lifecycle(OperationContext.Test) with { Signal = Token(cancellationToken) })
+                    .App.OpenLinkAsync(url, Lifecycle(OperationContext.Test).WithSignal(Token(cancellationToken)))
                     .ConfigureAwait(false);
                 return;
             }
 
             await _session
-                .App.RestartAsync(Lifecycle(OperationContext.Test) with { Signal = Token(cancellationToken) })
+                .App.RestartAsync(Lifecycle(OperationContext.Test).WithSignal(Token(cancellationToken)))
                 .ConfigureAwait(false);
         });
     }
@@ -172,12 +172,7 @@ public class App
     public Task BackAsync(CancellationToken cancellationToken = default)
     {
         return RunStepAsync("app.back", "", () =>
-            _session.App.BackAsync(
-                Operation("app.back", OperationContext.Test) with
-                {
-                    Signal = Token(cancellationToken),
-                }
-            )
+            _session.App.BackAsync(Operation("app.back", OperationContext.Test).WithSignal(Token(cancellationToken)))
         );
     }
 
@@ -191,7 +186,7 @@ public class App
         return RunStepAsync("app.restart", "", () =>
             SteerAsync(
                 "app.restart",
-                (context, token) => _session.App.RestartAsync(context with { Signal = token }),
+                (context, token) => _session.App.RestartAsync(context.WithSignal(token)),
                 Token(cancellationToken)
             )
         );
@@ -207,7 +202,7 @@ public class App
         return RunStepAsync("app.clearState", "", () =>
             SteerAsync(
                 "app.clearState",
-                (context, token) => _session.App.ResetAsync(context with { Signal = token }),
+                (context, token) => _session.App.ResetAsync(context.WithSignal(token)),
                 Token(cancellationToken)
             )
         );
@@ -423,7 +418,7 @@ public class App
         try
         {
             await _session
-                .App.OpenAsync(url, Lifecycle(OperationContext.Test) with { Signal = cancellationToken })
+                .App.OpenAsync(url, Lifecycle(OperationContext.Test).WithSignal(cancellationToken))
                 .ConfigureAwait(false);
         }
         catch (Exception cause)

@@ -306,7 +306,8 @@ internal sealed partial class AppProcess
     {
         ArgumentNullException.ThrowIfNull(setup);
         ArgumentNullException.ThrowIfNull(operation);
-        budget ??= new Budget(operation, "app.open");
+        using var owned = budget is null ? new Budget(operation, "app.open") : null;
+        budget ??= owned!;
         if (LaunchOverride is { } launch)
         {
             await launch(setup, operation, budget).ConfigureAwait(false);

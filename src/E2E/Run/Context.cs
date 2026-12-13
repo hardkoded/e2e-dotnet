@@ -346,10 +346,7 @@ public class WindowContext : Context
     }
 
     private OperationContext Operation(CancellationToken cancellationToken) =>
-        _engine.OperationWithin(_engine.DeadlineFor()) with
-        {
-            Signal = _engine.Token(cancellationToken),
-        };
+        _engine.OperationWithin(_engine.DeadlineFor()).WithSignal(_engine.Token(cancellationToken));
 
     /// <summary>
     /// The open screens: <see cref="Screen"/> first while it is open, then the others in the order they opened; with <paramref name="match"/>, only the
@@ -448,9 +445,7 @@ public class WindowContext : Context
             if (trigger is not null)
             {
                 var before = (
-                    await Windows
-                        .ListAsync(_engine.OperationWithin(deadline) with { Signal = token })
-                        .ConfigureAwait(false)
+                    await Windows.ListAsync(_engine.OperationWithin(deadline).WithSignal(token)).ConfigureAwait(false)
                 )
                     .Select(each => each.Id)
                     .ToHashSet(StringComparer.Ordinal);
@@ -470,7 +465,7 @@ public class WindowContext : Context
                 try
                 {
                     listed = await Windows
-                        .ListAsync(_engine.OperationWithin(deadline) with { Signal = token })
+                        .ListAsync(_engine.OperationWithin(deadline).WithSignal(token))
                         .ConfigureAwait(false);
                 }
                 catch (Exception error)
