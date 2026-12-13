@@ -98,7 +98,7 @@ internal static class LaunchWait
             {
                 // The call's own budget ending it is a timeout (upstream's `callAborted`), the caller stopping it a cancel.
                 throw Timing.CallAborted(operation.Signal, operation.TimeoutSignal, $"opening {app}").Code
-                    == EngineErrorCodes.OperationTimeout
+                == EngineErrorCodes.OperationTimeout
                     ? new EngineException(
                         EngineErrorCodes.OperationTimeout,
                         $"opening {app} timed out",

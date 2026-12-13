@@ -445,9 +445,7 @@ public class WindowContext : Context
             if (trigger is not null)
             {
                 var before = (
-                    await Windows
-                        .ListAsync(_engine.OperationWithin(deadline).WithSignal(token))
-                        .ConfigureAwait(false)
+                    await Windows.ListAsync(_engine.OperationWithin(deadline).WithSignal(token)).ConfigureAwait(false)
                 )
                     .Select(each => each.Id)
                     .ToHashSet(StringComparer.Ordinal);

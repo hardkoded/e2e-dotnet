@@ -83,7 +83,9 @@ public sealed class DesktopOperation
             token,
             context.Screen,
             // The timeout signal belongs to the call's own signal, not to a token the caller passed in its place.
-            token == context.Signal ? context.TimeoutSignal : default
+            token == context.Signal
+                ? context.TimeoutSignal
+                : default
         );
     }
 }

@@ -172,9 +172,7 @@ public class App
     public Task BackAsync(CancellationToken cancellationToken = default)
     {
         return RunStepAsync("app.back", "", () =>
-            _session.App.BackAsync(
-                Operation("app.back", OperationContext.Test).WithSignal(Token(cancellationToken))
-            )
+            _session.App.BackAsync(Operation("app.back", OperationContext.Test).WithSignal(Token(cancellationToken)))
         );
     }
 

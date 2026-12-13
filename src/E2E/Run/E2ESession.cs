@@ -412,10 +412,8 @@ public sealed class E2ESession : IAsyncDisposable
         Deadline? budgetDeadline = null;
 
         // The body's operations run under the test's signal; a teardown enters a budget of its own (see EnterTeardownBudget).
-        var budget = new AttemptBudget(
-            timeout,
-            options.CancelsOnClose?.Closed,
-            () => !cancellationToken.IsCancellationRequested
+        var budget = new AttemptBudget(timeout, options.CancelsOnClose?.Closed, () =>
+            !cancellationToken.IsCancellationRequested
         );
 
         // What test.setTimeout moves: the signal's timer and the deadline the screen and browser cap their steps with.
@@ -818,13 +816,9 @@ public sealed class E2ESession : IAsyncDisposable
                 new(
                     root,
                     () =>
-                        (
-                            OperationContext.Test with
-                            {
-                                Timeout = options.ActionTimeout,
-                                Screen = screenId,
-                            }
-                        ).WithSignal(budget.Token),
+                        (OperationContext.Test with { Timeout = options.ActionTimeout, Screen = screenId }).WithSignal(
+                            budget.Token
+                        ),
                     scope.AttemptId
                 );
             var memberSpec = launched.Starter.Members;

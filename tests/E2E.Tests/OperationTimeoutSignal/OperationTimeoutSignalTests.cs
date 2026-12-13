@@ -30,7 +30,12 @@ public sealed class OperationTimeoutSignalTests
                 {
                     lock (seen)
                     {
-                        seen.Add(new Seen(operation.Signal.IsCancellationRequested, operation.TimeoutSignal.IsCancellationRequested));
+                        seen.Add(
+                            new Seen(
+                                operation.Signal.IsCancellationRequested,
+                                operation.TimeoutSignal.IsCancellationRequested
+                            )
+                        );
                     }
 
                     throw new EngineException("CANCELLED", "locate cancelled");
@@ -65,12 +70,10 @@ public sealed class OperationTimeoutSignalTests
     public async Task A_call_the_test_timeout_cancelled_reads_the_timeout_signal_as_cancelled()
     {
         var seen = new List<Seen>();
-        await RunAsync(
-            HungEngine(seen),
-            session =>
-                session
-                    .Screen.GetByRole("button", "Never")
-                    .WaitForAsync(new LocatorWaitForOptions { Timeout = TimeSpan.FromSeconds(60) })
+        await RunAsync(HungEngine(seen), session =>
+            session
+                .Screen.GetByRole("button", "Never")
+                .WaitForAsync(new LocatorWaitForOptions { Timeout = TimeSpan.FromSeconds(60) })
         );
         Assert.NotEmpty(seen);
         Assert.All(seen, one => Assert.Equal(new Seen(true, true), one));
@@ -80,24 +83,21 @@ public sealed class OperationTimeoutSignalTests
     public async Task A_call_the_caller_cancelled_first_leaves_the_timeout_signal_alone()
     {
         var seen = new List<Seen>();
-        await RunAsync(
-            HungEngine(seen),
-            async session =>
+        await RunAsync(HungEngine(seen), async session =>
+        {
+            using var caller = new CancellationTokenSource(TimeSpan.FromMilliseconds(50));
+            try
             {
-                using var caller = new CancellationTokenSource(TimeSpan.FromMilliseconds(50));
-                try
-                {
-                    await session
-                        .Screen.GetByRole("button", "Never")
-                        .WaitForAsync(new LocatorWaitForOptions { Timeout = TimeSpan.FromSeconds(60) }, caller.Token);
-                }
-                catch (OperationCanceledException) { }
-                catch (E2EException) { }
-
-                // The test's own timeout comes after the caller's cancel and must not turn it into a timeout.
-                await Task.Delay(TimeSpan.FromMilliseconds(500));
+                await session
+                    .Screen.GetByRole("button", "Never")
+                    .WaitForAsync(new LocatorWaitForOptions { Timeout = TimeSpan.FromSeconds(60) }, caller.Token);
             }
-        );
+            catch (OperationCanceledException) { }
+            catch (E2EException) { }
+
+            // The test's own timeout comes after the caller's cancel and must not turn it into a timeout.
+            await Task.Delay(TimeSpan.FromMilliseconds(500));
+        });
         Assert.NotEmpty(seen);
         Assert.All(seen, one => Assert.Equal(new Seen(true, false), one));
     }
