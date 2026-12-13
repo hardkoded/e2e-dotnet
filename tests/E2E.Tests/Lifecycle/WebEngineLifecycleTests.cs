@@ -197,7 +197,7 @@ public sealed class WebEngineLifecycleTests
             Assert.Equal("go", go.TestId);
             Assert.Null(stop.TestId);
             // The tree carries the id as a field, not as an attribute.
-            Assert.False(go.Attributes!.ContainsKey("data-qa"));
+            Assert.False(go.Attributes?.ContainsKey("data-qa") ?? false);
 
             Assert.Equal(
                 ["go"],
