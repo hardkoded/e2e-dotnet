@@ -346,12 +346,16 @@ internal sealed partial class MobileSurface
     }
 
     /// <summary>The budget one input runs under. Its device commands stay in flight until they settle. Upstream's <c>inputBudget</c>.</summary>
-    internal InputBudget InputBudget(string label, CancellationToken signal) =>
-        InputBudget(label, ActionTimeout, signal);
+    internal InputBudget InputBudget(string label, CancellationToken signal, CancellationToken timeoutSignal = default) =>
+        InputBudget(label, ActionTimeout, signal, timeoutSignal);
 
     /// <summary>The budget of one operation on <paramref name="timeout"/>, such as the <c>timeout</c> a locate gets. Upstream's <c>inputBudget(label, timeoutMs)</c>.</summary>
-    internal InputBudget InputBudget(string label, TimeSpan timeout, CancellationToken signal) =>
-        new(label, timeout, pending => Track(pending), _runtime.Clock, signal, _timing);
+    internal InputBudget InputBudget(
+        string label,
+        TimeSpan timeout,
+        CancellationToken signal,
+        CancellationToken timeoutSignal = default
+    ) => new(label, timeout, pending => Track(pending), _runtime.Clock, signal, _timing, timeoutSignal);
 
     /// <summary>
     /// Runs <paramref name="work"/> and reports how long it took under <c>mobile.{phase}</c>, whether it succeeds, fails or is cancelled. A

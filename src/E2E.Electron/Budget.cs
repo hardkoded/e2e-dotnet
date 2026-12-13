@@ -11,7 +11,7 @@ namespace E2E.Electron;
 /// One operation's budget: its deadline, the check every input passes, and whether any input went out, which decides how a failure is
 /// reported. Port of upstream's <c>Budget</c> in <c>budget.ts</c>.
 /// </summary>
-public sealed class Budget
+public sealed class Budget : IDisposable
 {
     /// <summary>How long before the operation's end a wait inside it gives up, at most.</summary>
     private static readonly TimeSpan WaitMargin = TimeSpan.FromMilliseconds(250);
@@ -21,6 +21,17 @@ public sealed class Budget
 
     /// <summary>Set when the timeout fired. The timer and the deadline read different clocks, so the timer can fire before the deadline says it expired.</summary>
     private volatile bool _ended;
+
+    /// <summary>
+    /// Set when the call's signal first cancelled while <see cref="OperationContext.TimeoutSignal"/> already had: the abort reason is the first
+    /// one, as an <c>AbortSignal</c> keeps it, so a caller's cancel that comes after the timeout (or the reverse) changes nothing.
+    /// </summary>
+    private volatile bool _timedOutFirst;
+
+    /// <summary>Set once the callback that reads <see cref="_timedOutFirst"/> has run. A wait that saw the cancel first reads the signals as they are.</summary>
+    private volatile bool _firstAbortSeen;
+
+    private readonly CancellationTokenRegistration _firstAbort;
 
     /// <summary>Creates the budget of <paramref name="operation"/>, named <paramref name="label"/> in its errors.</summary>
     /// <param name="operation">The operation. Its <see cref="OperationContext.Timeout"/> is the budget; none means unbounded.</param>
@@ -35,7 +46,15 @@ public sealed class Budget
         Deadline = new Deadline(_timeout, Clock);
         var margin = _timeout / 10 < WaitMargin ? _timeout / 10 : WaitMargin;
         Waits = new Deadline(_timeout > margin ? _timeout - margin : TimeSpan.Zero, Clock);
+        _firstAbort = operation.Signal.Register(() =>
+        {
+            _timedOutFirst = operation.TimeoutSignal.IsCancellationRequested;
+            _firstAbortSeen = true;
+        });
     }
+
+    /// <summary>Stops watching the call's signal.</summary>
+    public void Dispose() => _firstAbort.Dispose();
 
     /// <summary>The operation.</summary>
     public OperationContext Operation { get; }
@@ -60,7 +79,10 @@ public sealed class Budget
     {
         if (Operation.Signal.IsCancellationRequested)
         {
-            throw new EngineException(EngineErrorCodes.Cancelled, $"{Label} was cancelled", retryable: false);
+            var aborted = Timing.CallAborted(Operation.Signal, Reason, Label);
+            throw aborted.Code == EngineErrorCodes.OperationTimeout
+                ? TimedOut()
+                : new EngineException(EngineErrorCodes.Cancelled, $"{Label} was cancelled", retryable: false);
         }
 
         if (_ended || Deadline.Expired(Clock.GetUtcNow()))
@@ -127,7 +149,7 @@ public sealed class Budget
         }
         catch (Exception cause)
         {
-            throw ElectronErrors.Translate(cause, Label, _sent);
+            throw ElectronErrors.Translate(Aborted(cause), Label, _sent);
         }
     }
 
@@ -139,6 +161,16 @@ public sealed class Budget
                 return true;
             })
             .ConfigureAwait(false);
+
+    /// <summary>The abort reason of the call: its timeout signal when that cancelled first, none when the caller's cancel came first.</summary>
+    private CancellationToken Reason => !_firstAbortSeen || _timedOutFirst ? Operation.TimeoutSignal : default;
+
+    /// <summary>A cancellation <see cref="Timing.RaceAbortAsync{T}(Func{Task{T}}, CancellationToken, string)"/> reports, read as the call's abort reason says (<see cref="Timing.CallAborted"/>).</summary>
+    private Exception Aborted(Exception cause) =>
+        cause is EngineException { Code: EngineErrorCodes.Cancelled }
+        && Timing.CallAborted(Operation.Signal, Reason, Label).Code == EngineErrorCodes.OperationTimeout
+            ? TimedOut()
+            : cause;
 
     private static TimeSpan Max(TimeSpan first, TimeSpan second) => first >= second ? first : second;
 
@@ -162,27 +194,27 @@ public sealed class Budget
 public static class Budgets
 {
     /// <summary>Runs <paramref name="work"/> on a budget of the operation's own. Upstream's <c>withBudget</c>.</summary>
-    public static Task<T> WithBudgetAsync<T>(
+    public static async Task<T> WithBudgetAsync<T>(
         OperationContext operation,
         string label,
         Func<Budget, Task<T>> work,
         TimeProvider? clock = null
     )
     {
-        var budget = new Budget(operation, label, clock);
-        return budget.RunAsync(() => work(budget));
+        using var budget = new Budget(operation, label, clock);
+        return await budget.RunAsync(() => work(budget)).ConfigureAwait(false);
     }
 
     /// <inheritdoc cref="WithBudgetAsync{T}(OperationContext, string, Func{Budget, Task{T}}, TimeProvider?)"/>
-    public static Task WithBudgetAsync(
+    public static async Task WithBudgetAsync(
         OperationContext operation,
         string label,
         Func<Budget, Task> work,
         TimeProvider? clock = null
     )
     {
-        var budget = new Budget(operation, label, clock);
-        return budget.RunAsync(() => work(budget));
+        using var budget = new Budget(operation, label, clock);
+        await budget.RunAsync(() => work(budget)).ConfigureAwait(false);
     }
 
     /// <summary>

@@ -17,6 +17,9 @@ internal sealed class AttemptBudget : IDisposable
     private readonly object _gate = new();
     private readonly List<CancellationTokenSource> _sources;
     private readonly Func<E2EException>? _closed;
+    private readonly CancellationTokenSource _body = new();
+    private readonly CancellationTokenSource _bodyTimedOut = new();
+    private readonly CancellationTokenRegistration _testEnded;
     private CancellationTokenSource _current;
     private bool _disposed;
     private bool _cancelledByOwner;
@@ -25,12 +28,54 @@ internal sealed class AttemptBudget : IDisposable
     /// Starts with the test's own signal; the budget owns it and disposes it. <paramref name="closed"/> is what an operation fails with once the
     /// session has closed (upstream's <c>StandaloneSessionOptions.closed</c>, the reason the ended signal aborts with); a bare cancellation when absent.
     /// </summary>
-    public AttemptBudget(CancellationTokenSource test, Func<E2EException>? closed = null)
+    /// <param name="test">The test's own signal.</param>
+    /// <param name="closed">What an operation fails with once the session has closed.</param>
+    /// <param name="firedByTimeout">
+    /// .NET-only: says, as <paramref name="test"/> cancels, whether its own timeout did it (not the run's interrupt or a caller). Default: no
+    /// cancel is a timeout. Upstream tells the two by the abort reason of the signal; a <see cref="CancellationToken"/> carries none.
+    /// </param>
+    public AttemptBudget(
+        CancellationTokenSource test,
+        Func<E2EException>? closed = null,
+        Func<bool>? firedByTimeout = null
+    )
     {
         ArgumentNullException.ThrowIfNull(test);
-        _sources = [test];
-        _current = test;
+        _sources = [test, _body, _bodyTimedOut];
+        _current = _body;
         _closed = closed;
+        // The body's signal is a source of the budget's own, ended by the test's: the timeout signal cancels before it does, so whoever sees
+        // the body's signal cancelled sees its timeout signal as well, and a cancel by the owner (or an earlier one) is never read as a timeout.
+        TimeoutSignals.Set(_body.Token, _bodyTimedOut.Token);
+        _testEnded = test.Token.Register(() =>
+        {
+            bool timedOut;
+            lock (_gate)
+            {
+                timedOut = !_cancelledByOwner && !_body.IsCancellationRequested && firedByTimeout?.Invoke() == true;
+            }
+
+            try
+            {
+                if (timedOut)
+                {
+                    _bodyTimedOut.Cancel();
+                }
+            }
+            catch (ObjectDisposedException)
+            {
+                // The session was released already.
+            }
+
+            try
+            {
+                _body.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+                // The session was released already.
+            }
+        });
     }
 
     /// <summary>True while the test's own signal is the running phase's budget, and the budget's owner has not cancelled it with <see cref="CancelCurrentAsync"/>.</summary>
@@ -40,7 +85,7 @@ internal sealed class AttemptBudget : IDisposable
         {
             lock (_gate)
             {
-                return !_cancelledByOwner && !_disposed && _sources.Count > 0 && ReferenceEquals(_current, _sources[0]);
+                return !_cancelledByOwner && !_disposed && ReferenceEquals(_current, _body);
             }
         }
     }
@@ -122,6 +167,8 @@ internal sealed class AttemptBudget : IDisposable
         lock (_gate)
         {
             _disposed = true;
+            _testEnded.Dispose();
+            TimeoutSignals.Remove(_body.Token);
             foreach (var source in _sources)
             {
                 source.Dispose();

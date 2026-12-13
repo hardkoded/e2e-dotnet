@@ -286,7 +286,12 @@ internal sealed partial class MobileSurface
 
         var screen = await ViewportForAsync(
                 entry.CaptureViewport,
-                InputBudget("viewport intersection", context.Timeout ?? ActionTimeout, cancellationToken),
+                InputBudget(
+                    "viewport intersection",
+                    context.Timeout ?? ActionTimeout,
+                    cancellationToken,
+                    context.TimeoutSignal
+                ),
                 cancellationToken
             )
             .ConfigureAwait(false);

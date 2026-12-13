@@ -96,7 +96,15 @@ internal static class LaunchWait
         {
             if (operation.Signal.IsCancellationRequested)
             {
-                throw new EngineException(EngineErrorCodes.Cancelled, $"opening {app} was cancelled", retryable: false);
+                // The call's own budget ending it is a timeout (upstream's `callAborted`), the caller stopping it a cancel.
+                throw Timing.CallAborted(operation.Signal, operation.TimeoutSignal, $"opening {app}").Code
+                    == EngineErrorCodes.OperationTimeout
+                    ? new EngineException(
+                        EngineErrorCodes.OperationTimeout,
+                        $"opening {app} timed out",
+                        retryable: false
+                    )
+                    : new EngineException(EngineErrorCodes.Cancelled, $"opening {app} was cancelled", retryable: false);
             }
 
             ProjectedScreen? screen = null;
