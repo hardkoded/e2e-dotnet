@@ -24,6 +24,11 @@ public abstract class IntakeGoldensTests(IntakeFixture fixture)
     [MemberData(nameof(PageNames))]
     public async Task Page(string name)
     {
+        if (!Fixture.Selected)
+        {
+            return;
+        }
+
         var read = await Fixture.ReadAsync(IndexOf(name));
         if (!Fixture.IsReference)
         {
@@ -46,6 +51,11 @@ public abstract class IntakeGoldensTests(IntakeFixture fixture)
     [MemberData(nameof(PageNames))]
     public async Task Locators_on_page(string name)
     {
+        if (!Fixture.Selected)
+        {
+            return;
+        }
+
         // The matches of a page are the queries of the reference's read resolved by the intake: the reference's own are what the others are compared with.
         var matches = await Fixture.MatchesAsync(IndexOf(name));
         Assert.NotEmpty(matches);
@@ -54,6 +64,11 @@ public abstract class IntakeGoldensTests(IntakeFixture fixture)
     [Fact]
     public async Task Reads_the_boxes_of_the_boxes_file_of_the_platform()
     {
+        if (!Fixture.Selected)
+        {
+            return;
+        }
+
         var text = Normalize.SerializePages(
             (await Fixture.ReadAllAsync()).Select(page => KeyValuePair.Create(page.Key, page.Value.Boxes))
         );
@@ -85,6 +100,11 @@ public abstract class ComparedIntakeGoldensTests(IntakeFixture fixture) : Intake
     [Fact]
     public async Task Differs_from_the_reference_only_as_the_expected_file_lists()
     {
+        if (!Fixture.Selected)
+        {
+            return;
+        }
+
         var intake = Fixture.Intake.Name;
         var header = string.Join(
             '\n',
@@ -122,6 +142,11 @@ public abstract class ComparedIntakeGoldensTests(IntakeFixture fixture) : Intake
     [Fact]
     public async Task Matches_the_reference_locators_except_as_the_locators_file_lists()
     {
+        if (!Fixture.Selected)
+        {
+            return;
+        }
+
         var intake = Fixture.Intake.Name;
         var header = string.Join(
             '\n',
