@@ -7,8 +7,9 @@ using E2E.Engine;
 using static E2E.Mobile.Tests.RawNodes;
 using static E2E.Mobile.Tests.Screens;
 
-namespace E2E.Mobile.Tests.Engine;
+namespace E2E.Mobile.Tests.EngineInput;
 
+/// <summary>Upstream's <c>describe('deterministic actions')</c> of <c>packages/mobile/tests/unit/engine-input.test.ts</c>.</summary>
 public sealed class DeterministicActionsTests
 {
     private static readonly TimeSpan ShortTransition = TimeSpan.FromMilliseconds(100);
