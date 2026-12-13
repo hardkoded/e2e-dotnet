@@ -147,7 +147,10 @@ internal static class StrayRejections
 {
     private static readonly Lock Gate = new();
     private static readonly List<LiveRun> LiveRuns = [];
-    private static readonly List<(string Test, Action<Exception> Take)> Attempts = [];
+    private static readonly List<(string Test, string Id, Action<Exception> Take)> Attempts = [];
+
+    /// <summary>The attempt whose flow threw each exception (.NET-only: a Node rejection is charged to the attempt in flight of a worker that runs one test, a .NET task cannot say which test made it).</summary>
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Exception, string> Origins = new();
     private static Action<Exception>? _inTurn;
     private static Action<string, Exception>? _between;
     private static string? _lastTest;
@@ -175,6 +178,14 @@ internal static class StrayRejections
             _installed = true;
         }
 
+        AppDomain.CurrentDomain.FirstChanceException += (_, args) =>
+        {
+            if (E2E.Attempts.CurrentAttempt()?.AttemptId is { } id)
+            {
+                Origins.TryAdd(args.Exception, id);
+            }
+        };
+
         TaskScheduler.UnobservedTaskException += (_, args) =>
         {
             var cause = args.Exception.Flatten().InnerExceptions is [var only] ? only : args.Exception;
@@ -187,14 +198,14 @@ internal static class StrayRejections
 
     /// <summary>
     /// Charges what lands while the attempt of <paramref name="test"/> is in flight to <paramref name="take"/> (upstream's <c>strayFailure</c>, <c>run/execute.ts</c>).
-    /// With several attempts in flight none takes it: a .NET task cannot say which test created it. Dispose to end the attempt, which then
+    /// The attempt that took it is the one whose async flow threw the exception (<see cref="Origins"/>), so tests running in parallel never take each other's. Dispose to end the attempt, which then
     /// names the last test that finished.
     /// </summary>
-    public static IDisposable Attempt(string test, Action<Exception> take)
+    public static IDisposable Attempt(string test, string id, Action<Exception> take)
     {
         ArgumentNullException.ThrowIfNull(take);
         Install();
-        var entry = (test, take);
+        var entry = (test, id, take);
         lock (Gate)
         {
             Attempts.Add(entry);
@@ -246,8 +257,10 @@ internal static class StrayRejections
         lock (Gate)
         {
             inTurn = _inTurn;
-            // A .NET task cannot say which test made it: with several attempts in flight at once the owner is unknown, so none is charged.
-            attempt = Attempts.Count == 1 ? Attempts[0].Take : null;
+            // Charged to the attempt whose flow threw it; a rejection nobody's flow threw is no attempt's.
+            attempt = Origins.TryGetValue(cause, out var origin)
+                ? Attempts.FindLast(each => each.Id == origin).Take
+                : null;
             between = _between;
             newest = LiveRuns.Count > 0 ? LiveRuns[^1] : null;
             last = _lastTest;

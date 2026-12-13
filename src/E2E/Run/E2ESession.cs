@@ -1147,7 +1147,7 @@ public sealed class E2ESession : IAsyncDisposable
                 if (options.OffersGuests)
                 {
                     // Last, so nothing after it can throw and leave the attempt registered with no session to end it.
-                    session._strayAttempt = StrayRejections.Attempt(scope.TestTitle, session.OnStray);
+                    session._strayAttempt = StrayRejections.Attempt(scope.TestTitle, scope.AttemptId, session.OnStray);
                 }
 
                 return session;
