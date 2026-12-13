@@ -36,4 +36,22 @@ public partial class ExampleList : ContentPage
 
     private async void OnWebViewAccessibilityClicked(object? sender, EventArgs e) =>
         await Shell.Current.GoToAsync(nameof(WebViewAccessibility));
+
+    private async void OnModalFlowClicked(object? sender, EventArgs e) =>
+        await Shell.Current.GoToAsync(nameof(ModalFlow));
+
+    private async void OnBottomTabsClicked(object? sender, EventArgs e) =>
+        await Shell.Current.GoToAsync(nameof(BottomTabs));
+
+    private async void OnTextInputsClicked(object? sender, EventArgs e) =>
+        await Shell.Current.GoToAsync(nameof(TextInputs));
+
+    private async void OnDebouncedSearchClicked(object? sender, EventArgs e) =>
+        await Shell.Current.GoToAsync(nameof(DebouncedSearch));
+
+    private async void OnErrorRecoveryClicked(object? sender, EventArgs e) =>
+        await Shell.Current.GoToAsync(nameof(ErrorRecovery));
+
+    private async void OnChoiceControlsClicked(object? sender, EventArgs e) =>
+        await Shell.Current.GoToAsync(nameof(ChoiceControls));
 }

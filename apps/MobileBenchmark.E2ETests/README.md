@@ -11,6 +11,7 @@ The tests that drive [`apps/MobileBenchmark`](../MobileBenchmark) with `MobileEn
 | `ScrollTo` | `scroll-to.e2e.ts`, the tests outside a `describe` | `screen.ScrollToAsync` and `locator.ScrollToAsync` on the Huge Virtualized List's 600 rows. No model. |
 | `FlowsLists` | `flows-lists.e2e.ts`, the tests outside a `describe` | The scenario flows that scroll, gesture or wait: Infinite Scroll List, Product Catalog, Gestures (long press and swipe; double tap on Android), Sticky Chrome Target (with `ToBeInViewportAsync` and its `ratio` refusal), Async States, the Huge Virtualized List's row 512, and WebView Accessibility (iOS). No model. |
 | `LoginForm` | `login-form.e2e.ts`, `describe('login form')` | The Login Form scenario: a malformed email, an unknown account, and sign in then log out (with the iOS save-password sheet). No model. |
+| `Flows` | `flows.e2e.ts`, the tests outside a `describe` | The locator-only runs through Text Input Variations, Modal Flow (with the native alert), Bottom Tabs, Error Recovery, Choice Controls and Debounced Search. No model. |
 | `Smoke` | `smoke.e2e.ts`, the test outside a `describe` | The home list lists the scenarios and opens Login Form, with the home checks on the one launch. No model. |
 
 All tests are in the `RealModel` and `Device` categories, so `TestCategory!=RealModel` skips them, and CI does too. They need a booted simulator or emulator and the app's build; see [`samples/MobileApp.E2ETests`](../../samples/MobileApp.E2ETests/README.md) for the prerequisites and `E2E_MOBILE_*` variables.
@@ -22,4 +23,4 @@ dotnet test apps/MobileBenchmark.E2ETests
 
 ## Not ported yet
 
-The app has the Fields (name, passphrase, key echo and focus fields) and Gestures sections of one scenario. The rest of upstream's mobile benchmark app and suites (`flows`, `tests-agent`, `tests-capture`) are tracked in the follow-up issues linked from the pull request.
+The app has the Fields (name, passphrase, key echo and focus fields) and Gestures sections of one scenario. The rest of upstream's mobile benchmark app and suites (`tests-agent`, `tests-capture`) are tracked in the follow-up issues linked from the pull request.

@@ -68,6 +68,42 @@
         SemanticProperties.Description="WebView Accessibility. Read a coupon code inside a WebView, fill the web form, accept the terms, and apply it."
         Clicked="OnWebViewAccessibilityClicked"
       />
+      <Button
+        AutomationId="Modal Flow"
+        Text="Modal Flow"
+        SemanticProperties.Description="Modal Flow. Open a modal, confirm a native alert, and land on the success state."
+        Clicked="OnModalFlowClicked"
+      />
+      <Button
+        AutomationId="Bottom Tabs"
+        Text="Bottom Tabs"
+        SemanticProperties.Description="Bottom Tabs. Navigate between tabs and complete an action on the last tab."
+        Clicked="OnBottomTabsClicked"
+      />
+      <Button
+        AutomationId="Text Input Variations"
+        Text="Text Input Variations"
+        SemanticProperties.Description="Text Input Variations. Fill secure, multiline, and numeric inputs to unlock the submit button."
+        Clicked="OnTextInputsClicked"
+      />
+      <Button
+        AutomationId="Debounced Search"
+        Text="Debounced Search"
+        SemanticProperties.Description="Debounced Search. Type into a debounced search field, wait for async results, select the target."
+        Clicked="OnDebouncedSearchClicked"
+      />
+      <Button
+        AutomationId="Error Recovery"
+        Text="Error Recovery"
+        SemanticProperties.Description="Error Recovery. Recover from a failed load via retry, then delete a draft through a destructive-confirm modal."
+        Clicked="OnErrorRecoveryClicked"
+      />
+      <Button
+        AutomationId="Choice Controls"
+        Text="Choice Controls"
+        SemanticProperties.Description="Choice Controls. Select the exact size, toppings, and switch combination, dismiss the keyboard, place the order."
+        Clicked="OnChoiceControlsClicked"
+      />
     </VerticalStackLayout>
   </ScrollView>
 </ContentPage>

@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage
+  xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+  xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+  x:Class="MobileBenchmark.TextInputs"
+  Title="Text Input Variations"
+>
+  <ScrollView>
+    <VerticalStackLayout Padding="24" Spacing="8">
+      <VerticalStackLayout x:Name="FormSection" Spacing="8">
+        <Label Text="Username (min 3 chars)" FontSize="13" TextColor="#666666" Margin="0,8,0,0" />
+        <Entry x:Name="Username" AutomationId="username-input" Keyboard="Plain" TextChanged="OnTextChanged" />
+        <Label Text="PIN (exactly 4 digits, secure)" FontSize="13" TextColor="#666666" Margin="0,8,0,0" />
+        <Entry
+          x:Name="Pin"
+          AutomationId="pin-input"
+          Keyboard="Numeric"
+          IsPassword="True"
+          MaxLength="4"
+          TextChanged="OnTextChanged"
+        />
+        <Label x:Name="NotesLabel" FontSize="13" TextColor="#666666" Margin="0,8,0,0" />
+        <Editor x:Name="Notes" AutomationId="notes-input" HeightRequest="96" TextChanged="OnTextChanged" />
+        <Button
+          x:Name="Submit"
+          AutomationId="submit-button"
+          Text="Submit"
+          SemanticProperties.Description="Submit"
+          IsEnabled="False"
+          Margin="0,16,0,0"
+          Clicked="OnSubmit"
+        />
+      </VerticalStackLayout>
+      <Label
+        x:Name="Success"
+        AutomationId="success-message"
+        Text="Form submitted"
+        IsVisible="False"
+        FontSize="20"
+        FontAttributes="Bold"
+        TextColor="#00aa00"
+        HorizontalTextAlignment="Center"
+        Margin="0,48,0,0"
+      />
+    </VerticalStackLayout>
+  </ScrollView>
+</ContentPage>

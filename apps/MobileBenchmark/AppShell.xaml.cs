@@ -15,5 +15,11 @@ public partial class AppShell : Shell
         Routing.RegisterRoute(nameof(StickyChrome), typeof(StickyChrome));
         Routing.RegisterRoute(nameof(AsyncStates), typeof(AsyncStates));
         Routing.RegisterRoute(nameof(WebViewAccessibility), typeof(WebViewAccessibility));
+        Routing.RegisterRoute(nameof(ModalFlow), typeof(ModalFlow));
+        Routing.RegisterRoute(nameof(BottomTabs), typeof(BottomTabs));
+        Routing.RegisterRoute(nameof(TextInputs), typeof(TextInputs));
+        Routing.RegisterRoute(nameof(DebouncedSearch), typeof(DebouncedSearch));
+        Routing.RegisterRoute(nameof(ErrorRecovery), typeof(ErrorRecovery));
+        Routing.RegisterRoute(nameof(ChoiceControls), typeof(ChoiceControls));
     }
 }
