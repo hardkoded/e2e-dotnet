@@ -237,9 +237,10 @@ internal static class StrayRejections
             lock (Gate)
             {
                 Attempts.Remove(entry);
-                Finished[id] = (test, entry.Value);
+                // Only an attempt of a run with a handler is remembered (the run releases it when it ends); an adapter's attempt has nobody to report to.
                 if (entry.Value is { } run)
                 {
+                    Finished[id] = (test, run);
                     LastOfRun.AddOrUpdate(run, test);
                 }
                 _lastTest = test;
