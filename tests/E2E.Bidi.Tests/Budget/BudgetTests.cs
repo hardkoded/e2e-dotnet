@@ -79,6 +79,18 @@ public sealed class BudgetTests
     }
 
     [Fact]
+    public async Task Reads_an_abort_whose_budget_has_not_ended_as_CANCELLED()
+    {
+        using var cancelled = new CancellationTokenSource();
+        using var budgetEnd = new CancellationTokenSource();
+        var waiting = new global::E2E.Bidi.Budget(Operation(5_000, cancelled.Token, budgetEnd.Token), "read").RunAsync(
+            () => Task.Delay(1_000)
+        );
+        await cancelled.CancelAsync();
+        Assert.Equal("CANCELLED", await CodeOf(waiting));
+    }
+
+    [Fact]
     public async Task Reads_any_other_abort_as_CANCELLED()
     {
         using var cancelled = new CancellationTokenSource();
