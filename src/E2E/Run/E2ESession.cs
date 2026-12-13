@@ -3138,6 +3138,9 @@ public sealed record E2ESessionOptions
     /// <summary>Overrides the <c>CI</c> environment variable for <c>ToHaveScreenshotAsync</c>.</summary>
     internal bool? Ci { get; init; }
 
+    /// <summary>What the handle's hooks were told about the app: the one a context made beside the test's opens its own handle with (<see cref="EngineSpec.Sibling"/>).</summary>
+    internal EngineAppInfo? HookApp { get; init; }
+
     /// <summary>Which attempts record a trace. The session only carries the setting; <see cref="Attempt"/> says which attempt this is.</summary>
     public ResolvedRecording Trace { get; init; } = new(RecordingMode.RetainOnFailure, RecordingSource.Default);
 

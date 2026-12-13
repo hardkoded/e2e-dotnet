@@ -318,6 +318,7 @@ internal sealed class MadeContexts : IContextMaker
         var targetName = string.IsNullOrWhiteSpace(environment.TargetName)
             ? environment.EnginePlatform
             : environment.TargetName;
+        EngineHandle? sibling = null;
         StandaloneHost? host = null;
         StandaloneAttempt? attempt = null;
         Task? closing = null;
@@ -355,13 +356,18 @@ internal sealed class MadeContexts : IContextMaker
 
         try
         {
+            // Made inside the try, so a factory that throws still frees the name and the output directory.
+            sibling = environment.EngineHandle?.Sibling?.Invoke();
             host = await Standalone
                 .OpenWorkerAsync(
                     new StandaloneHostOptions
                     {
                         Engine = environment.Engine,
-                        EngineHandle = environment.EngineHandle,
-                        BorrowsWorker = _hosting.Worker,
+                        // An engine that serves one attempt per handle makes the context's handle itself (upstream's `sibling`), with a worker of its
+                        // own; any other opens a second handle on the test's own worker.
+                        EngineHandle = sibling ?? environment.EngineHandle,
+                        App = sibling is null ? null : environment.HookApp,
+                        BorrowsWorker = sibling is null ? _hosting.Worker : null,
                         TargetName = targetName,
                         ProjectRoot = environment.ProjectRoot ?? Directory.GetCurrentDirectory(),
                         Env = _hosting.Env,
