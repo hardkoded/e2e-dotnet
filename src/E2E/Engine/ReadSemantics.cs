@@ -880,7 +880,9 @@ internal static class ReadSemantics
               if (attr.name === testIdAttribute) continue;
               // Observations expose href origin and path only: query strings and
               // fragments routinely carry tokens.
-              out[attr.name] = attr.name === "href" ? originAndPath(attr.value, el.ownerDocument.baseURI) : attr.value;
+              // A `$`-leading name gains one more `$`, so Playwright for .NET's own `$id` reference tag stays apart from a page attribute
+              // named `$id`; the engine takes one `$` back after deserializing.
+              out[attr.name.startsWith("$") ? "$" + attr.name : attr.name] = attr.name === "href" ? originAndPath(attr.value, el.ownerDocument.baseURI) : attr.value;
             }
             return out;
           };
