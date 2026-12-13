@@ -84,7 +84,8 @@ public sealed class BudgetTests
         using var cancelled = new CancellationTokenSource();
         using var budgetEnd = new CancellationTokenSource();
         var waiting = new global::E2E.Bidi.Budget(Operation(5_000, cancelled.Token, budgetEnd.Token), "read").RunAsync(
-            () => Task.Delay(1_000)
+            () =>
+                Task.Delay(1_000)
         );
         await cancelled.CancelAsync();
         Assert.Equal("CANCELLED", await CodeOf(waiting));
