@@ -21,6 +21,9 @@ internal static class TimeoutSignals
 
     private static readonly ConcurrentDictionary<CancellationToken, CancellationToken> s_timeouts = new();
 
+    /// <summary>What releases the links made over a session's token (their registrations on it and on their callers' tokens), run when the session's own entry is forgotten.</summary>
+    private static readonly ConcurrentDictionary<CancellationToken, ConcurrentBag<Action>> s_releases = new();
+
     /// <summary>
     /// The token that cancels when <paramref name="signal"/> ended because its budget ran out first; <c>default</c> (never) for a signal that
     /// has none, so an engine reads its cancel as <c>CANCELLED</c>.
@@ -37,12 +40,24 @@ internal static class TimeoutSignals
         }
     }
 
-    /// <summary>Forgets <paramref name="signal"/>.</summary>
+    /// <summary>
+    /// Forgets <paramref name="signal"/>, and releases the links made over it: the session that owned it has ended, so no call of theirs is
+    /// left to read them.
+    /// </summary>
     public static void Remove(CancellationToken signal)
     {
-        if (signal.CanBeCanceled)
+        if (!signal.CanBeCanceled)
         {
-            _ = s_timeouts.TryRemove(signal, out _);
+            return;
+        }
+
+        _ = s_timeouts.TryRemove(signal, out _);
+        if (s_releases.TryRemove(signal, out var releases))
+        {
+            foreach (var release in releases)
+            {
+                release();
+            }
         }
     }
 
@@ -65,14 +80,14 @@ internal static class TimeoutSignals
         var first = 0;
         var token = linked.Token;
         Set(token, timeoutOnly.Token);
-        _ = caller.Register(() =>
+        var callerRegistration = caller.Register(() =>
         {
             if (Interlocked.CompareExchange(ref first, 1, 0) == 0)
             {
                 linked.Cancel();
             }
         });
-        _ = session.Register(() =>
+        var sessionRegistration = session.Register(() =>
         {
             if (Interlocked.CompareExchange(ref first, 2, 0) != 0)
             {
@@ -86,8 +101,17 @@ internal static class TimeoutSignals
 
             linked.Cancel();
         });
-        // Forgotten a while after it ended, not at once: a call that links an already ended session still reads it, and no owner removes a link's token.
+        // Forgotten a while after it ended, not at once: a call that links an already ended session still reads it.
         _ = token.Register(() => _ = Task.Delay(s_linkGrace).ContinueWith(_ => Remove(token), TaskScheduler.Default));
+        // A call that succeeds cancels neither token, so the session's end releases what the link holds on both.
+        s_releases
+            .GetOrAdd(session, static _ => [])
+            .Add(() =>
+            {
+                callerRegistration.Dispose();
+                sessionRegistration.Dispose();
+                Remove(token);
+            });
         return token;
     }
 }
