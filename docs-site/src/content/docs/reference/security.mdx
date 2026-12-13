@@ -61,7 +61,7 @@ On macOS and Windows, Chromium launches with its OS sandbox on, which helps cont
 | Quitting | The engine never quits an attached copy. Closing the session lets it go, `CloseAppAsync()` refuses with `UNSUPPORTED_CAPABILITY`, and no launch record names it, so no later run's cleanup ends it. |
 | Environment | The copy keeps the environment you started it with. Nothing of the run's environment reaches it, so the [environment rule](/reference/desktop/#environment) has nothing to cut. |
 | Launch arguments | A running copy cannot be given the target's `launchArguments`, so `App.OpenAsync()` fails with `INVALID_STATE` rather than drive a copy set up otherwise. |
-| Model input | The same as for a launched app: the redacted tree, and screenshots with secure fields masked or withheld. What the copy shows outside a secure field, such as your messages and documents, reaches your model provider. |
+| Model input | The same as for a launched app: the redacted tree (a secure field shows as `value=<secure>`, unless a page script hides it, see "Redaction"), and screenshots with secure fields masked or withheld. What the copy shows outside a secure field, such as your messages and documents, reaches your model provider. |
 
 ## Navigation
 

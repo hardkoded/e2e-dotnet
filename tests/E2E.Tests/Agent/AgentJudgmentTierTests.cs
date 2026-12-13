@@ -384,7 +384,11 @@ public sealed class AgentJudgmentTierTests
         var observation = judge.Requests[0].Messages[0].Content!;
         Assert.Contains("button \"Increment\"", observation, StringComparison.Ordinal);
         Assert.Contains("#e1 button \"Increment\"", observation, StringComparison.Ordinal);
-        Assert.Contains("#e2 textbox \"Password\" secure purpose=password", observation, StringComparison.Ordinal);
+        Assert.Contains(
+            "#e2 textbox \"Password\" value=<secure> purpose=password [secure]",
+            observation,
+            StringComparison.Ordinal
+        );
         Assert.DoesNotContain("hunter2-secret", observation, StringComparison.Ordinal);
     }
 
