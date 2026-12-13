@@ -432,7 +432,6 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
     bool IEngine.OpensScreens => true;
 
     // Playwright captures the whole page, and masks secure fields outside the viewport too.
-    bool IEngine.FullPageScreenshots => true;
 
     /// <summary>
     /// A file app is read by the browser, off the disk of the machine it runs on, and the harness checks every file navigation against its

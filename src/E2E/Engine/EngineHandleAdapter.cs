@@ -153,7 +153,6 @@ public static class EngineHandleAdapter
             Name = engine.Name,
             Version = engine.Version,
             Platform = engine.Platform,
-            FullPageScreenshots = engine.FullPageScreenshots ? true : null,
             LaunchArgumentValues = engine.LaunchArgumentValues ? true : null,
             GrantsAllPermissions = engine.GrantsAllPermissions ? true : null,
             Secrets = engine.Secrets.Count == 0 ? null : engine.Secrets,

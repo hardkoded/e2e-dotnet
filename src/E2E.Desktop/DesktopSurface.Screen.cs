@@ -427,6 +427,14 @@ internal sealed partial class DesktopSurface
     /// <summary>Upstream's <c>observe</c>.</summary>
     public async Task<Observation> ObserveAsync(DesktopOperation context, ObserveOptions? options)
     {
+        if (options is { Pixels: true, FullPage: true })
+        {
+            throw new EngineException(
+                "UNSUPPORTED_CAPABILITY",
+                "a desktop observation captures the window; there is no page beyond it to capture"
+            );
+        }
+
         var operation = context.WithDeadline();
         var read = await ReadWindowsAsync(operation).ConfigureAwait(false);
         var screen = Readable(read);

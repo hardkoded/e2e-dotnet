@@ -135,8 +135,8 @@ Text downloads are redacted only when they are UTF-8 without NUL bytes; other fi
 - `App.ScreenshotAsync(label)` keeps a redacted evidence screenshot under the
   attempt's `screenshots/` and returns the absolute path of the file it wrote.
   `new AppScreenshotOptions { FullPage = true }` takes the whole scrollable page
-  (web only, `UNSUPPORTED_CAPABILITY` on an engine that doesn't declare
-  `FullPageScreenshots`), and `Clip = new ScreenshotClip(x, y, width, height)`
+  (web and Electron only, `UNSUPPORTED_CAPABILITY` from an engine that can't
+  capture it), and `Clip = new ScreenshotClip(x, y, width, height)`
   one rectangle of the viewport, or of the page with `FullPage`.
   It masks secure fields only, after a `Secret` fill too . The screenshots a model sees (`Vision`, the agent's looks,
   `e2e mcp`, `e2e explore`) work the same way: a generic secret filled into a

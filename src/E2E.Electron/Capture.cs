@@ -50,7 +50,7 @@ internal static partial class Capture
                         raw.Window,
                         await UnmaskableAsync(devtools, raw.Window).ConfigureAwait(false),
                         Scale.Css,
-                        fullPage ? new EngineScreenshotOptions() : null
+                        fullPage ? new EngineScreenshotOptions(true) : null
                     )
                     .ConfigureAwait(false)
             )
