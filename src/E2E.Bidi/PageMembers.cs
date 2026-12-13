@@ -99,7 +99,9 @@ internal sealed class BidiSteps(Func<EngineFixtureContext?> context, TimeSpan ac
         // A call that owns its timeout (a navigation, a wait) takes the harness's only for the action default, as upstream's `context.operation()` does.
         var inheritedTimeout = ownsTimeout || fallback != BidiDefault.Action ? null : inherited.Timeout;
         var budget = timeout is { } own ? (own == TimeSpan.Zero ? Time.Unbounded : own) : inheritedTimeout ?? defaulted;
-        return inherited with { Timeout = budget, Signal = signal };
+        // The budget's reason travels only with the harness's own signal: a caller's token of its own is a cancel.
+        var timeoutSignal = signal == inherited.Signal || linked is not null ? inherited.TimeoutSignal : default;
+        return inherited with { Timeout = budget, Signal = signal, TimeoutSignal = timeoutSignal };
     }
 }
 

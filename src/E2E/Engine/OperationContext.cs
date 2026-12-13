@@ -33,6 +33,14 @@ public sealed record OperationContext(OperationOrigin Origin)
     public CancellationToken Signal { get; init; }
 
     /// <summary>
+    /// .NET-only: the token that cancels when the call's budget ran out, as opposed to the caller stopping it. Upstream tells the two by the
+    /// abort reason of <c>signal</c> (<c>isTimeoutReason</c>); a <see cref="CancellationToken"/> carries no reason. The owner of the budget
+    /// links <see cref="Signal"/> to it, so <see cref="Signal"/> cancels as well. An engine reads a cancelled <see cref="Signal"/> as
+    /// <c>OPERATION_TIMEOUT</c> when this one is cancelled too, and as <c>CANCELLED</c> otherwise. Default: never cancelled.
+    /// </summary>
+    public CancellationToken TimeoutSignal { get; init; }
+
+    /// <summary>
     /// The run id. Upstream's <c>runId</c>. The runtime fills it in before the call reaches the engine; <see cref="Test"/> and <see cref="Agent"/>
     /// carry none (.NET-only: they are shared values, and the properties are <c>init</c> with an empty default so a context built before they existed
     /// still compiles).

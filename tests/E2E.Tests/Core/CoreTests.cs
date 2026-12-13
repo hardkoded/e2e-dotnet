@@ -746,6 +746,8 @@ public sealed class CoreTests : IAsyncLifetime
         public IGuestSteps Visit(string root) => throw new NotSupportedException();
 
         public void GaveUp(Exception error) { }
+
+        public void OpeningFailed(Exception error) { }
     }
 
     [Fact]

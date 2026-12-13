@@ -374,7 +374,7 @@ public sealed class ElectronMenu
         {
             throw new TestException(
                 "INVALID_ARGUMENT",
-                "electron.menu.click() takes the item's path from the menu bar down, a string or a RegExp per level: ['File', 'Save']"
+                "context.menu.click() takes the item's path from the menu bar down, a string or a RegExp per level: ['File', 'Save']"
             );
         }
 

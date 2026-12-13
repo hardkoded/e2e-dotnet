@@ -169,6 +169,24 @@ take it as their [CancellationToken](https://learn.microsoft.com/dotnet/api/syst
 
 **Value:** [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken)
 
+<a id="E2E_Engine_OperationContext_TimeoutSignal_"></a>
+<a id="E2E_Engine_OperationContext_TimeoutSignal"></a>
+
+### TimeoutSignal
+
+
+```csharp
+public CancellationToken TimeoutSignal { get; init; }
+```
+
+
+.NET-only: the token that cancels when the call's budget ran out, as opposed to the caller stopping it. Upstream tells the two by the
+abort reason of `signal` (`isTimeoutReason`); a [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) carries no reason. The owner of the budget
+links [OperationContext.Signal](#E2E_Engine_OperationContext_Signal) to it, so [OperationContext.Signal](#E2E_Engine_OperationContext_Signal) cancels as well. An engine reads a cancelled [OperationContext.Signal](#E2E_Engine_OperationContext_Signal) as
+`OPERATION_TIMEOUT` when this one is cancelled too, and as `CANCELLED` otherwise. Default: never cancelled.
+
+**Value:** [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken)
+
 <a id="E2E_Engine_OperationContext_Test_"></a>
 <a id="E2E_Engine_OperationContext_Test"></a>
 

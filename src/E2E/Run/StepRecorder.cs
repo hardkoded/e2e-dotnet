@@ -86,6 +86,9 @@ internal sealed class StepRecorder
     // Highest timeline index among passed verification steps, or -1 when none has.
     private int _lastVerified = -1;
 
+    // Upstream's lastVerifiedAtFailure (run/execute.ts): the index of the last verification when the test first failed, or when its teardown began.
+    private int _lastVerifiedAtFailure = int.MinValue;
+
     // What the app logged this attempt, within AppLogLimits.
     private readonly List<AppLogRecord> _logged = [];
 
@@ -160,6 +163,19 @@ internal sealed class StepRecorder
 
     /// <summary>Highest timeline index among passed verification steps, or -1 when none has.</summary>
     public int LastVerifiedStepIndex => Volatile.Read(ref _lastVerified);
+
+    /// <summary>
+    /// The last verification when the test first failed (upstream's <c>lastVerifiedAtFailure</c>): checks that pass later, in teardown, never confirm what the
+    /// failed flow recorded. When no failure was seen, the last verification so far.
+    /// </summary>
+    public int LastVerifiedAtFailure =>
+        Volatile.Read(ref _lastVerifiedAtFailure) is var frozen && frozen != int.MinValue
+            ? frozen
+            : LastVerifiedStepIndex;
+
+    /// <summary>Freezes <see cref="LastVerifiedAtFailure"/> at the last verification so far; the first call wins.</summary>
+    public void FreezeLastVerified() =>
+        Interlocked.CompareExchange(ref _lastVerifiedAtFailure, LastVerifiedStepIndex, int.MinValue);
 
     /// <summary>Replaces secret values in text the way every record is redacted; the text as it is without a redactor.</summary>
     public string RedactText(string text) => _redact?.Invoke(text) ?? text;
@@ -820,6 +836,7 @@ internal sealed class StepRecorder
             }
 
             record.DurationMs = (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+            FreezeLastVerified();
 
             // A blocked verdict is a distinct outcome, not a product failure: the step's error names what stood in the way, and the report says so.
             var recorded = Recorded(cause);

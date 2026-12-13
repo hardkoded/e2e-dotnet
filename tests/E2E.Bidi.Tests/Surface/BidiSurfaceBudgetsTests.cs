@@ -11,8 +11,7 @@ namespace E2E.Bidi.Tests.Surface;
 
 /// <summary>
 /// Ported from <c>describe('BidiSurface budgets')</c> in upstream's <c>packages/bidi/tests/unit/surface.test.ts</c>. A cancellation token
-/// carries no reason, so the timeout and cancel reasons <c>reads the call timing out as OPERATION_TIMEOUT before input went out</c> aborts
-/// with have no C# form: that <c>it</c> is partial.
+/// carries no reason, so the budget's reason is <see cref="OperationContext.TimeoutSignal"/> here.
 /// </summary>
 public sealed class BidiSurfaceBudgetsTests
 {
@@ -67,7 +66,7 @@ public sealed class BidiSurfaceBudgetsTests
     }
 
     [Fact]
-    public async Task Partial_Reads_the_call_timing_out_as_OPERATION_TIMEOUT_before_input_went_out_and_as_ACTION_MAY_HAVE_COMMITTED_after()
+    public async Task Reads_the_call_timing_out_as_OPERATION_TIMEOUT_before_input_went_out_and_as_ACTION_MAY_HAVE_COMMITTED_after()
     {
         var fake = await Fake.StartAsync();
         var surface = await fake.StartedAsync();
@@ -79,12 +78,27 @@ public sealed class BidiSurfaceBudgetsTests
             OperationContext.Test with
             {
                 Signal = timeout.Token,
+                TimeoutSignal = timeout.Token,
                 Timeout = TimeSpan.FromSeconds(5),
             }
         );
         await Fake.WaitForAsync(() => fake.Calls("storage.setCookie").Count == 1);
         await timeout.CancelAsync();
         await Rejects(() => setting, "ACTION_MAY_HAVE_COMMITTED");
+
+        // The same budget reason on a call that sent nothing: a timeout, not a cancel.
+        await Rejects(
+            () =>
+                surface.CookiesAsync(
+                    OperationContext.Test with
+                    {
+                        Signal = timeout.Token,
+                        TimeoutSignal = timeout.Token,
+                        Timeout = TimeSpan.FromSeconds(5),
+                    }
+                ),
+            "OPERATION_TIMEOUT"
+        );
 
         // Nothing went out before this call: a cancel is no commit.
         using var cancelled = new CancellationTokenSource();

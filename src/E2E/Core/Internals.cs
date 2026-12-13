@@ -94,7 +94,8 @@ internal interface ISessionGuest
     void Failed(Exception error);
 
     /// <summary>
-    /// Takes the opening itself, for the test the session is opening for to wait out when it cancels it, and returns the caller's task of it. Upstream's
+    /// Takes the opening itself, for the test the session is opening for to wait out when it cancels it, and returns the caller's task of it: a fork, so
+    /// the attempt's wait marks the opening handled and the caller's task rejects as one nobody handled when the caller never awaits it. Upstream's
     /// <c>opening</c> with <c>waitedOut</c>.
     /// </summary>
     Task<T> Opening<T>(Task<T> work);
@@ -231,8 +232,30 @@ internal static class SessionGuests
 
         public Task<T> Opening<T>(Task<T> work)
         {
-            _seat.Wait(work);
-            return work;
+            var fork = OpeningAsync(work);
+            _seat.Wait(fork);
+            return fork;
+        }
+
+        // The caller's fork of the opening: its rejection is the caller's to meet, so the attempt remembers it in case nobody does. An opening the
+        // attempt cancelled was given up on already (Failed), and is not remembered.
+        private async Task<T> OpeningAsync<T>(Task<T> work)
+        {
+            try
+            {
+                return await work.ConfigureAwait(false);
+            }
+            catch (Exception cause)
+            {
+                if (!_seat.Signal.IsCancellationRequested)
+                {
+#pragma warning disable CA1031 // The opening's rejection is remembered whole, whatever it is.
+                    _opener.OpeningFailed(cause);
+#pragma warning restore CA1031
+                }
+
+                throw;
+            }
         }
 
         public bool RecordsVideo => _opener.Video;

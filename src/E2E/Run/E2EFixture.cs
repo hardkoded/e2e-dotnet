@@ -541,6 +541,7 @@ public abstract class E2EFixture
                 {
                     Engine = engine,
                     EngineHandle = handle,
+                    HookApp = hookApp,
                     Services = services,
                     OffersGuests = true,
                     Registry = Config.Secrets,
