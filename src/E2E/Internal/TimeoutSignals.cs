@@ -16,6 +16,8 @@ namespace E2E.Internal;
 /// </summary>
 internal static class TimeoutSignals
 {
+    private static readonly object s_gate = new();
+
     /// <summary>How long a link's timeout signal stays readable after the link ended.</summary>
     private static readonly TimeSpan s_linkGrace = TimeSpan.FromMinutes(1);
 
@@ -51,8 +53,14 @@ internal static class TimeoutSignals
             return;
         }
 
-        _ = s_timeouts.TryRemove(signal, out _);
-        if (s_releases.TryRemove(signal, out var releases))
+        ConcurrentBag<Action>? releases;
+        lock (s_gate)
+        {
+            _ = s_timeouts.TryRemove(signal, out _);
+            _ = s_releases.TryRemove(signal, out releases);
+        }
+
+        if (releases is not null)
         {
             foreach (var release in releases)
             {
@@ -103,19 +111,31 @@ internal static class TimeoutSignals
         });
         // Forgotten a while after it ended, not at once: a call that links an already ended session still reads it.
         _ = token.Register(() => _ = Task.Delay(s_linkGrace).ContinueWith(_ => Remove(token), TaskScheduler.Default));
-        // A call that succeeds cancels neither token, so the session's end releases what the link holds on both.
-        s_releases
-            .GetOrAdd(session, static _ => [])
-            .Add(() =>
-            {
-                callerRegistration.Dispose();
-                sessionRegistration.Dispose();
-                Remove(token);
-            });
-        // The session's budget may have ended between reading its timeout signal and adding this release: nothing is left to run it.
-        if (!For(session).CanBeCanceled)
+        // A call that succeeds cancels neither token, so the session's end releases what the link holds on both. Added under the lock that
+        // removes the session's entry, so a link made as the session ends is either released with it or released here.
+        void Release()
         {
-            Remove(session);
+            callerRegistration.Dispose();
+            sessionRegistration.Dispose();
+            Remove(token);
+        }
+
+        var ended = false;
+        lock (s_gate)
+        {
+            if (s_timeouts.ContainsKey(session))
+            {
+                s_releases.GetOrAdd(session, static _ => []).Add(Release);
+            }
+            else
+            {
+                ended = true;
+            }
+        }
+
+        if (ended)
+        {
+            Release();
         }
 
         return token;
