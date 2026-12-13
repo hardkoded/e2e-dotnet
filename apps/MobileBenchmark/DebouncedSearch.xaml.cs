@@ -58,6 +58,7 @@ public partial class DebouncedSearch : ContentPage
         catch (OperationCanceledException)
         {
             // A newer keystroke replaced this search.
+            System.Diagnostics.Debug.WriteLine($"search for '{query}' superseded");
         }
     }
 
