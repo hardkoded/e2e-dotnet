@@ -484,7 +484,7 @@ internal sealed class ResolvedAgent
     /// </summary>
     internal static AgentException MissingModelError(
         string name,
-        string needs = "the agent fixture requires a model"
+        string needs = "the agent requires a model"
     ) =>
         new(
             "MODEL_UNAVAILABLE",
@@ -622,6 +622,34 @@ internal sealed class ResolvedAgent
                         + "; rename it"
                 );
             }
+        }
+    }
+
+    /// <summary>
+    /// Upstream's <c>checkPlainTools</c>: a program, an engine or a step must provide the tools themselves, so a tool factory is
+    /// refused where no services run for it to read. Failing with the error <paramref name="invalid"/> builds.
+    /// </summary>
+    internal static void CheckPlainTools(
+        IReadOnlyDictionary<string, AgentToolFactory>? factories,
+        string label,
+        Func<string, Exception> invalid
+    )
+    {
+        if (factories is null)
+        {
+            return;
+        }
+
+        foreach (var name in factories.Keys)
+        {
+            throw invalid(
+                label
+                    + ".tools."
+                    + name
+                    + " is a function; "
+                    + label
+                    + " takes tools from defineTool only, since no services run for a tool factory to read"
+            );
         }
     }
 
