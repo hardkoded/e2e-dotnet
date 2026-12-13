@@ -187,7 +187,7 @@ internal static class StrayRejections
 
     /// <summary>
     /// Charges what lands while the attempt of <paramref name="test"/> is in flight to <paramref name="take"/> (upstream's <c>strayFailure</c>, <c>run/execute.ts</c>).
-    /// With several attempts in flight, the newest takes it: a .NET task cannot say which test created it. Dispose to end the attempt, which then
+    /// With several attempts in flight none takes it: a .NET task cannot say which test created it. Dispose to end the attempt, which then
     /// names the last test that finished.
     /// </summary>
     public static IDisposable Attempt(string test, Action<Exception> take)
@@ -246,7 +246,8 @@ internal static class StrayRejections
         lock (Gate)
         {
             inTurn = _inTurn;
-            attempt = Attempts.Count > 0 ? Attempts[^1].Take : null;
+            // A .NET task cannot say which test made it: with several attempts in flight at once the owner is unknown, so none is charged.
+            attempt = Attempts.Count == 1 ? Attempts[0].Take : null;
             between = _between;
             newest = LiveRuns.Count > 0 ? LiveRuns[^1] : null;
             last = _lastTest;
