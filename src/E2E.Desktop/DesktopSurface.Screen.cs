@@ -449,6 +449,10 @@ internal sealed partial class DesktopSurface
         }
 
         Remember(screen);
+        // The listing that found the window also places it among the ones `screens` lists: no second listing, and placed before
+        // the capture, whose own listings can drop a window that closed since and reorder the rest.
+        var listed = _openWindows.InOrder(read.Windows);
+        var active = listed.FindIndex(window => window.Id == screen.WindowId);
         var withheld = false;
         (EngineScreenshot Pixels, int Masked)? pixels = null;
         if (options?.Pixels == true)
@@ -480,6 +484,7 @@ internal sealed partial class DesktopSurface
             Roots = snapshot.Roots,
             Viewport = snapshot.Viewport,
             Truncated = snapshot.Truncated,
+            Tabs = listed.Count >= 2 && active >= 0 ? new EngineTabs(listed.Count, active) : null,
             Pixels = pixels?.Pixels,
             MaskedRegionCount = pixels is null ? (withheld ? 0 : null) : null,
         };
