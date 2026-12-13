@@ -2360,6 +2360,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 }
 
                 var reads = taken.Select(raw => raw!).ToList();
+                DropReferenceTags(reads);
                 foreach (var raw in reads)
                 {
                     if (frame.Hidden)
@@ -5954,6 +5955,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     )
                     .ConfigureAwait(false);
                 var dto = System.Text.Json.JsonSerializer.Deserialize<WebObservation>(json, JsonDefaults.Options);
+                DropReferenceTags(dto?.Roots);
                 if (dto is null || !walk.Publish)
                 {
                     return (dto, null);
@@ -7064,6 +7066,23 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 ScrollDirection.Right => (distance, 0),
                 _ => (0, distance),
             };
+
+        // Playwright for .NET tags each object it returns with a reference id (`$id`) that differs on every read. Nothing of the page says
+        // it, and the read is JSON the page can shadow (JSON.stringify), so the tag is dropped after deserializing.
+        private static void DropReferenceTags(List<WebNode>? nodes)
+        {
+            if (nodes is null)
+            {
+                return;
+            }
+
+            foreach (var node in nodes)
+            {
+                node.Attributes?.Remove("$id");
+                DropReferenceTags(node.Inline);
+                DropReferenceTags(node.Children);
+            }
+        }
 
         // The engine's own projection of one read. A node of the observation lists the text it owns, so a container does not repeat its
         // children's; a node Locate returns keeps the whole text and the whole href, and reports the test-id attribute, which is what
