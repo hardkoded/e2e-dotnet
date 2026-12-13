@@ -19,15 +19,15 @@ public sealed class DesktopDriverLoadTests
     {
         if (OperatingSystem.IsMacOS())
         {
-            var first = global::E2E.Electron.DesktopDriverCalls.Load("electron.menu");
-            var second = global::E2E.Electron.DesktopDriverCalls.Load("electron.menu");
+            var first = global::E2E.Electron.DesktopDriverCalls.Load("context.menu");
+            var second = global::E2E.Electron.DesktopDriverCalls.Load("context.menu");
             Assert.IsType<MacOsDriver>(first);
             Assert.Same(first, second);
             return;
         }
 
         var refused = Assert.Throws<EngineException>(() =>
-            global::E2E.Electron.DesktopDriverCalls.Load("electron.menu")
+            global::E2E.Electron.DesktopDriverCalls.Load("context.menu")
         );
         Assert.Equal("UNSUPPORTED_CAPABILITY", refused.Code);
         Assert.Contains("runs on macOS only", refused.Message, StringComparison.Ordinal);
