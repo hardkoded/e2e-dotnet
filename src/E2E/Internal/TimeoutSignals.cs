@@ -112,6 +112,12 @@ internal static class TimeoutSignals
                 sessionRegistration.Dispose();
                 Remove(token);
             });
+        // The session's budget may have ended between reading its timeout signal and adding this release: nothing is left to run it.
+        if (!For(session).CanBeCanceled)
+        {
+            Remove(session);
+        }
+
         return token;
     }
 }
