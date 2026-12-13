@@ -49,7 +49,7 @@ public sealed class PageLibraryTests
 
     // The library is sent as source text: plain JavaScript a type checker never sees, so a TypeScript cast there fails only in the page.
     [Fact]
-    public async Task Partial_Sends_source_the_page_can_parse_for_a_call_and_a_read()
+    public async Task Sends_source_the_page_can_parse_for_a_call_and_a_read()
     {
         var options = new ReadOptions
         {
@@ -58,7 +58,7 @@ public sealed class PageLibraryTests
             Mode = new ReadModeOptions("all", 10, 1),
         };
         var call = await SentAsync(driver => E2E.Bidi.PageLib.PageCallAsync(driver, "context", "readyState", []));
-        var read = await SentAsync(driver => E2E.Bidi.PageLib.PageReadAsync(driver, "context", options, ["#a"]));
+        var read = await SentAsync(driver => E2E.Bidi.PageLib.PageReadAsync(driver, "context", options, ["#a"], true));
         foreach (var declaration in new[] { call.Declaration, read.Declaration })
         {
             // A command that left the declaration out sends nothing, which is no source at all.
@@ -68,7 +68,10 @@ public sealed class PageLibraryTests
         }
 
         Assert.Equal(
-            ["read", JsonSerializer.Serialize(new object[] { options, new[] { "#a" } }, E2E.Bidi.PageLib.WireOptions)],
+            [
+                "read",
+                JsonSerializer.Serialize(new object[] { options, new[] { "#a" }, true }, E2E.Bidi.PageLib.WireOptions),
+            ],
             read.Args
         );
     }

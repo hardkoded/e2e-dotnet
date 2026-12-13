@@ -13,8 +13,7 @@ namespace E2E.Mobile.Tests.Engine;
 /// Upstream's <c>describe('video')</c> of <c>engine-video.test.ts</c>. The port's session is one attempt, so the harness's
 /// <c>endAttempt</c> is the session's <c>DisposeAsync</c>, and an upstream "next attempt" is a session booted again. The engine's own
 /// directory is <c>&lt;artifacts&gt;/engine</c> where upstream's handle makes a temp directory, so a recording's file is
-/// <c>engine/&lt;8 hex&gt;/video.mp4</c> where upstream's is <c>e2e-agent-device-video-*/video-&lt;8 hex&gt;.mp4</c>. Not ported:
-/// the three "after %s, refs are stale only when the start made a record-only session" cases (a follow-up issue).
+/// <c>engine/&lt;8 hex&gt;/video.mp4</c> where upstream's is <c>e2e-agent-device-video-*/video-&lt;8 hex&gt;.mp4</c>.
 /// </remarks>
 public sealed class VideoTests : IDisposable
 {
@@ -126,6 +125,54 @@ public sealed class VideoTests : IDisposable
         await session.DisposeAsync();
         Assert.Equal(2, Records(h));
         Assert.False(Directory.Exists(Path.GetDirectoryName(Requested(h))));
+    }
+
+    [Theory]
+    [InlineData(
+        true,
+        """{"recording":"stopped","outPath":"/missing.mp4","artifacts":[],"durationMs":1,"showTouches":true,"recordOnlySession":true}""",
+        "NODE_STALE"
+    )]
+    [InlineData(
+        true,
+        """{"recording":"stopped","reason":"boot-ended","recorder":"confirmed","artifactStatus":"unavailable","artifacts":[],"warning":"rebooted"}""",
+        "NODE_STALE"
+    )]
+    [InlineData(
+        false,
+        """{"recording":"stopped","reason":"boot-ended","recorder":"confirmed","artifactStatus":"unavailable","artifacts":[],"warning":"rebooted"}""",
+        null
+    )]
+    public async Task Refs_are_stale_only_when_the_start_made_a_record_only_session(
+        bool recordOnlySession,
+        string stoppedJson,
+        string? code
+    )
+    {
+        var h = Harness.Create();
+        h.Fake.Respond(DeviceMethods.RecordingRecord, options => options!["action"]!.GetValue<string>() == "start"
+                ? new JsonObject
+                {
+                    ["recording"] = "started",
+                    ["outPath"] = "/missing.mp4",
+                    ["showTouches"] = true,
+                    ["recordOnlySession"] = JsonValue.Create(recordOnlySession),
+                }
+                : Selection(stoppedJson));
+        var session = await OpenAttempt(h, _artifactsDir);
+        var about = await Observed(session, "About");
+        await session.StartVideoAsync(CancellationToken.None);
+        Assert.Empty(await session.StopVideoAsync(CancellationToken.None));
+        Func<Task> tap = () => session.PerformAsync(about, new LocatorAction.Tap(), CancellationToken.None);
+        if (code is null)
+        {
+            await tap();
+        }
+        else
+        {
+            var stale = await Assert.ThrowsAsync<EngineException>(tap);
+            Assert.Equal(code, stale.Code);
+        }
     }
 
     [Fact]

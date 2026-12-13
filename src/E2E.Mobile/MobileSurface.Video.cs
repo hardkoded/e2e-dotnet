@@ -34,6 +34,9 @@ internal sealed partial class MobileSurface
 
         public string StartedAt { get; set; } = startedAt;
 
+        /// <summary>Whether the start made a session of its own, which the stop ends: a stop after an Android reboot does not say so (upstream's <c>recordOnlySession</c>).</summary>
+        public bool RecordOnlySession { get; set; }
+
         /// <summary>The stop in flight, shared: it outlives a caller's cancelled wait, and its result with it (upstream's <c>stopping</c>).</summary>
         public Task<JsonNode?>? Stopping { get; set; }
     }
@@ -263,7 +266,7 @@ internal sealed partial class MobileSurface
         Track(recording);
 
         // The whole screen: an app scope refuses to start while no app is open, before app.open() and after closeApp().
-        await CommandAsync(
+        var started = await CommandAsync(
                 "start video recording",
                 DeviceMethods.RecordingRecord,
                 Selection.ToArgs(
@@ -279,6 +282,11 @@ internal sealed partial class MobileSurface
 
         // The device confirmed: it is recording from about now.
         recording.StartedAt = Now();
+        recording.RecordOnlySession =
+            started is JsonObject { } data
+            && data["recordOnlySession"] is JsonValue only
+            && only.TryGetValue<bool>(out var recordOnly)
+            && recordOnly;
     }
 
     /// <summary>A directory of its own for one recording, below the engine's.</summary>
@@ -371,10 +379,13 @@ internal sealed partial class MobileSurface
                 .ConfigureAwait(false);
             ClearRecording(_worker, video);
             if (
-                result is JsonObject { } data
-                && data["recordOnlySession"] is JsonValue only
-                && only.TryGetValue<bool>(out var recordOnly)
-                && recordOnly
+                video.RecordOnlySession
+                || (
+                    result is JsonObject { } data
+                    && data["recordOnlySession"] is JsonValue only
+                    && only.TryGetValue<bool>(out var recordOnly)
+                    && recordOnly
+                )
             )
             {
                 ScreenReplaced();

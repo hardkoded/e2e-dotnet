@@ -259,6 +259,9 @@ public sealed class EngineStartOptions
     /// <summary>The build to install, as the target declared it, relative to <see cref="ProjectRoot"/> (upstream's <c>EngineAppInfo.appPath</c>).</summary>
     public string? AppPath { get; init; }
 
+    /// <summary>The link base <c>app.open(path)</c> joins a path to on a device, as the target declared it (upstream's <c>app.linkBase</c>). Unset for a target without one.</summary>
+    public string? LinkBase { get; init; }
+
     /// <summary>Arguments every fresh launch passes the app (upstream's <c>EngineAppInfo.launchArguments</c>).</summary>
     public IReadOnlyList<string>? LaunchArguments { get; init; }
 
@@ -302,6 +305,7 @@ public sealed class EngineStartOptions
             Log = Log,
             BundleId = BundleId,
             AppPath = AppPath,
+            LinkBase = LinkBase,
             LaunchArguments = LaunchArguments,
             LaunchArgumentValues = LaunchArgumentValues,
             Permissions = Permissions,

@@ -80,7 +80,7 @@ internal static class FakePage
     public static ReadContext ReadContext()
     {
         long next = 1;
-        return new ReadContext("data-testid", "localhost", count =>
+        return new ReadContext("data-testid", "localhost", false, count =>
         {
             var first = next;
             next += count;
