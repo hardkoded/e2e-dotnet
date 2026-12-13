@@ -318,7 +318,7 @@ internal sealed class MadeContexts : IContextMaker
         var targetName = string.IsNullOrWhiteSpace(environment.TargetName)
             ? environment.EnginePlatform
             : environment.TargetName;
-        var sibling = environment.EngineHandle?.Sibling?.Invoke();
+        EngineHandle? sibling = null;
         StandaloneHost? host = null;
         StandaloneAttempt? attempt = null;
         Task? closing = null;
@@ -356,6 +356,8 @@ internal sealed class MadeContexts : IContextMaker
 
         try
         {
+            // Made inside the try, so a factory that throws still frees the name and the output directory.
+            sibling = environment.EngineHandle?.Sibling?.Invoke();
             host = await Standalone
                 .OpenWorkerAsync(
                     new StandaloneHostOptions
