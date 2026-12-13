@@ -548,7 +548,8 @@ internal sealed class EngineSessions
 
         try
         {
-            if (starter.EndAttempt is { } end)
+            // The target session's close ends its own engine once; the worker ends only what that close did not.
+            if (!EngineSessionFactory.ClosingEnds(session, starter) && starter.EndAttempt is { } end)
             {
                 await end(new EngineCleanupContext(CancellationToken.None, CleanupBudget()) { AttemptId = attemptId })
                     .ConfigureAwait(false);
