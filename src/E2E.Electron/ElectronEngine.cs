@@ -59,7 +59,6 @@ public static class ElectronEngine
                 Actions = [.. EngineActionKinds.Locator, "blur", "multiTap", "setInputFilePayloads"],
                 TapModifiers = true,
                 // Chromium paints the whole page past the viewport, and the masks with it.
-                FullPageScreenshots = true,
                 PerformAt = surface.PerformAtAsync,
                 PointerActions = EngineActionKinds.Pointer,
                 Keyboard = new EngineKeyboardSpec

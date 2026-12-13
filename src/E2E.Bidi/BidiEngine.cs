@@ -65,7 +65,6 @@ public static class BidiEngine
                 ReadStyle = handle.ReadStyleAsync,
                 ViewportIntersection = handle.ViewportIntersectionAsync,
                 // Both browsers paint the whole page past the viewport, and the masks with it.
-                FullPageScreenshots = true,
                 Keyboard = new EngineKeyboardSpec { Type = handle.TypeAsync, Press = handle.PressAsync },
                 Session = new EngineSessionSpec
                 {

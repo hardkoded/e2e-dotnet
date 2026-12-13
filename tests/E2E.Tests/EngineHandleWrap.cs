@@ -30,7 +30,6 @@ internal static class EngineHandleWrap
             SelectsDevice = inner.SelectsDevice,
             GrantsAllPermissions = inner.GrantsAllPermissions,
             LaunchArgumentValues = inner.LaunchArgumentValues,
-            FullPageScreenshots = inner.FullPageScreenshots,
             Isolation = inner.Isolation,
             PerformAt = inner.PerformAt,
             PointerActions = inner.PointerActions,

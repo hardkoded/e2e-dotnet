@@ -37,8 +37,8 @@ public sealed record ScreenshotClip(double X, double Y, double Width, double Hei
 public sealed class AppScreenshotOptions
 {
     /// <summary>
-    /// The whole scrollable page rather than the viewport. Needs an engine that declares <c>FullPageScreenshots</c>, as the web engine does;
-    /// any other fails with <c>UNSUPPORTED_CAPABILITY</c>.
+    /// The whole scrollable page rather than the viewport. An engine that cannot capture beyond the viewport, such as the mobile
+    /// and desktop engines, fails with <c>UNSUPPORTED_CAPABILITY</c>.
     /// </summary>
     public bool? FullPage { get; init; }
 

@@ -431,7 +431,7 @@ public sealed class ToHaveScreenshotTests
     }
 
     [Fact]
-    public async Task Compares_the_whole_page_on_an_engine_that_declares_fullPageScreenshots_with_masks_moved_by_how_far_the_page_is_scrolled()
+    public async Task Compares_the_whole_page_on_an_engine_that_captures_it_with_masks_moved_by_how_far_the_page_is_scrolled()
     {
         var engine = new ScreenEngine
         {
@@ -484,7 +484,7 @@ public sealed class ToHaveScreenshotTests
     }
 
     [Fact]
-    public async Task Refuses_fullPage_on_an_engine_that_does_not_declare_fullPageScreenshots_and_a_clip_on_a_locator_before_it_reads_the_screen_and_a_clip_outside_the_viewport_at_once()
+    public async Task Refuses_fullPage_on_an_engine_that_captures_the_viewport_only_and_a_clip_on_a_locator_before_it_reads_the_screen_and_a_clip_outside_the_viewport_at_once()
     {
         var engine = new ScreenEngine();
         using var project = new ScreenProject(engine);
@@ -492,7 +492,7 @@ public sealed class ToHaveScreenshotTests
             Expect.That(screen).ToHaveScreenshotAsync("page", new ScreenScreenshotOptions { FullPage = true })
         );
         Assert.Equal("UNSUPPORTED_CAPABILITY", noFullPage?.Code);
-        Assert.Contains("does not declare fullPageScreenshots", noFullPage!.Message, StringComparison.Ordinal);
+        Assert.Equal("the fake engine captures the viewport only", noFullPage!.Message);
 
         // The Screen's own options carry the region; a locator's ScreenshotOptions have no place for one, so a locator's call reaches the same refusal through the screen options it converts to.
         var locatorClip = await project.RunAsync("refused", "locator clip", screen =>

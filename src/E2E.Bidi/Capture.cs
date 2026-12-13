@@ -33,7 +33,11 @@ internal static class Capture
     {
         ArgumentNullException.ThrowIfNull(tab);
         ArgumentNullException.ThrowIfNull(snapshot);
-        var capture = await MaskedCaptureAsync(tab, fullPage ? new EngineScreenshotOptions() : null, cancellationToken)
+        var capture = await MaskedCaptureAsync(
+                tab,
+                fullPage ? new EngineScreenshotOptions(true) : null,
+                cancellationToken
+            )
             .ConfigureAwait(false);
         if (capture.Withheld is not null)
         {
@@ -172,7 +176,7 @@ internal static class Capture
                 placed.Add(state);
             }
 
-            shot = region is null
+            shot = region is not ({ FullPage: true } or { Clip: not null })
                 ? await CaptureViewportAsync(tab, cancellationToken).ConfigureAwait(false)
                 : await CapturePageAsync(tab, region, cancellationToken).ConfigureAwait(false);
             frames = await QuietlyAsync(

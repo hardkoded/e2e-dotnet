@@ -352,16 +352,7 @@ internal sealed class EngineSessions
             EngineHandleAdapter.TryBindStart(
                 handle,
                 start,
-                raw =>
-                    EngineSession.Create(
-                        raw,
-                        _options.RunId,
-                        attemptId,
-                        handle.Name,
-                        handle.FullPageScreenshots is null
-                            ? EngineSession.FullPageRefusal(TargetName, handle.Name)
-                            : null
-                    ),
+                raw => EngineSession.Create(raw, _options.RunId, attemptId, handle.Name),
                 plan.Traced ? sinks.Screen : null
             );
         }
@@ -371,14 +362,7 @@ internal sealed class EngineSessions
             ?? EngineHandleAdapter.ToHandle(
                 engine!,
                 start,
-                raw =>
-                    EngineSession.Create(
-                        raw,
-                        _options.RunId,
-                        attemptId,
-                        engine!.Name,
-                        engine.FullPageScreenshots ? null : EngineSession.FullPageRefusal(TargetName, engine.Name)
-                    ),
+                raw => EngineSession.Create(raw, _options.RunId, attemptId, engine!.Name),
                 plan.Traced ? sinks.Screen : null
             );
         ITargetSession? target = null;

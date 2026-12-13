@@ -12,10 +12,10 @@ internal static class WebScreenshotRegion
     /// <summary>How Playwright refuses a clip with nothing of the page inside it; the testbed's full-page clip test fails if an upgrade rewords it.</summary>
     private const string ClipOutside = "Clipped area is either empty or outside";
 
-    /// <summary>Playwright's options for <paramref name="options"/>: the viewport when there are none, else the whole page, cut to the clip when there is one. Upstream's <c>regionOptions</c>.</summary>
+    /// <summary>Playwright's options for <paramref name="options"/>: the viewport when they ask for neither the whole page nor a clip, else the whole page, cut to the clip when there is one. Upstream's <c>regionOptions</c>.</summary>
     public static PageScreenshotOptions Apply(PageScreenshotOptions target, EngineScreenshotOptions? options)
     {
-        if (options is null)
+        if (options is not ({ FullPage: true } or { Clip: not null }))
         {
             return target;
         }
