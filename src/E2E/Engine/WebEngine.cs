@@ -3793,10 +3793,12 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                         File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
                     }
                 }
-#pragma warning disable CA1031 // A platform without Unix modes simply keeps the temp directory's own.
-                catch (Exception)
-#pragma warning restore CA1031
-                { }
+                catch (Exception ex)
+                    when (ex is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
+                {
+                    // A platform without Unix modes simply keeps the temp directory's own.
+                    System.Diagnostics.Debug.WriteLine(ex.Message);
+                }
                 await Within(budget, context.SetStorageStateAsync(path)).ConfigureAwait(false);
             }
             catch (Exception ex) when (WebErrors.IsPlaywright(ex))
@@ -3809,9 +3811,10 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 {
                     File.Delete(path);
                 }
-                catch (IOException)
+                catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException)
                 {
                     // A file the OS is still flushing must not hide the restore's own result.
+                    System.Diagnostics.Debug.WriteLine(cleanup.Message);
                 }
             }
         }
