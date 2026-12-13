@@ -178,6 +178,9 @@ internal sealed class InputBudget(
     /// <summary>The least time an input gets to answer once sent, however little budget was left: a tap that lands is then not reported as cut off.</summary>
     private static readonly TimeSpan MinAnswer = TimeSpan.FromMilliseconds(250);
 
+    /// <summary>.NET-only: the token that cancels when the operation's budget ran out, as opposed to its caller stopping it.</summary>
+    public CancellationToken TimeoutSignal => timeoutSignal;
+
     private readonly TimeProvider _time = time ?? TimeProvider.System;
     private readonly long _startedAt = (time ?? TimeProvider.System).GetTimestamp();
     private bool _sent;

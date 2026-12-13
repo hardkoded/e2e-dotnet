@@ -338,11 +338,18 @@ internal sealed partial class MobileSurface
     public Task<T> CommandAsync<T>(
         string label,
         Func<IDeviceClient, CancellationToken, Task<T>> run,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        CancellationToken timeoutSignal = default
     )
     {
         var client = Client;
-        return DeviceErrors.RunCommandAsync(label, token => Track(run(client, token)), cancellationToken, _where);
+        return DeviceErrors.RunCommandAsync(
+            label,
+            token => Track(run(client, token)),
+            cancellationToken,
+            _where,
+            timeoutSignal
+        );
     }
 
     /// <summary>The budget one input runs under. Its device commands stay in flight until they settle. Upstream's <c>inputBudget</c>.</summary>
