@@ -357,6 +357,7 @@ public sealed class E2ESession : IAsyncDisposable
                         Url = baseUrl,
                         BundleId = options.BundleId,
                         AppPath = options.AppPath,
+                        LinkBase = options.LinkBase,
                         LaunchArguments = options.LaunchArguments,
                         LaunchArgumentValues = options.LaunchArgumentValues,
                         Permissions = options.Permissions,
@@ -374,6 +375,7 @@ public sealed class E2ESession : IAsyncDisposable
                         Url = baseUrl,
                         BundleId = options.BundleId,
                         AppPath = options.AppPath,
+                        LinkBase = options.LinkBase,
                         LaunchArguments = options.LaunchArguments,
                         LaunchArgumentValues = options.LaunchArgumentValues,
                         Permissions = options.Permissions,
@@ -515,6 +517,7 @@ public sealed class E2ESession : IAsyncDisposable
                         BasicAuth = options.BasicAuth,
                         BundleId = options.BundleId,
                         AppPath = options.AppPath,
+                        LinkBase = options.LinkBase,
                         LaunchArguments = options.LaunchArguments,
                         LaunchArgumentValues = options.LaunchArgumentValues,
                         ActionTimeout = options.ActionTimeout,
@@ -2973,6 +2976,9 @@ public sealed record E2ESessionOptions
 
     /// <summary>The target's <c>app.appPath</c>, handed to the engine as <see cref="EngineStartOptions.AppPath"/>.</summary>
     public string? AppPath { get; init; }
+
+    /// <summary>The target's <c>app.linkBase</c>, handed to the engine as <see cref="EngineStartOptions.LinkBase"/>.</summary>
+    public string? LinkBase { get; init; }
 
     /// <summary>The target's <c>app.launchArguments</c>, handed to the engine as <see cref="EngineStartOptions.LaunchArguments"/>.</summary>
     public IReadOnlyList<string>? LaunchArguments { get; init; }
