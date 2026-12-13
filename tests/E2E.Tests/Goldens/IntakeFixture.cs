@@ -37,6 +37,22 @@ public abstract class IntakeFixture(IIntake intake) : IAsyncLifetime
     {
         try
         {
+            // On Linux the boxes follow the host's fonts, so an intake reads its pages under the committed fontconfig that
+            // resolves every family to DejaVu (DomConformance/fonts.conf, #3456): the boxes file is then the same on a
+            // developer's host and in CI, whose fonts-dejavu-core package the file's one directory names. .NET-only:
+            // upstream records its boxes on a Mac, where Chromium does not read fontconfig. An explicit
+            // FONTCONFIG_FILE from the caller wins.
+            if (
+                OperatingSystem.IsLinux() && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("FONTCONFIG_FILE"))
+            )
+            {
+                var fonts = Path.Combine(GoldenFiles.Root, "fonts.conf");
+                if (File.Exists(fonts))
+                {
+                    Environment.SetEnvironmentVariable("FONTCONFIG_FILE", fonts);
+                }
+            }
+
             await E2E.Engine.WebEngine.EnsureChromiumAsync(headed: false, CancellationToken.None);
             _server = await FixtureServer.ServeAsync(DomConformanceFixtures.Pages);
             _session = await Intake.OpenAsync(_server.Origin);

@@ -15,7 +15,9 @@ namespace E2E.Tests.Goldens;
 /// <see cref="Normalize"/>). <c>expected/&lt;intake&gt;.locators.txt</c> lists the locator queries from <see cref="Queries"/> where another
 /// intake returns different nodes or order than the reference. <c>E2E_DOM_GOLDENS_UPDATE=1</c> rewrites all four from the run; a new line of an
 /// expected file is marked <c>TODO</c> and fails until someone writes its reason. The port has no <c>E2E_DOM_INTAKES</c>: it selects among
-/// intakes, and the BiDi intakes land with #3211; a test filter picks a class meanwhile.
+/// intakes, and the BiDi intakes land with #3211; a test filter picks a class meanwhile. Of the boxes files only
+/// <c>boxes/linux/web.json</c> is committed (#3456): on Linux an intake reads under <c>fonts.conf</c> beside them, which resolves
+/// every family to DejaVu, so the file is the same here and in CI; upstream commits its <c>boxes/darwin/</c> files instead.
 /// </summary>
 public static class GoldenFiles
 {
