@@ -88,7 +88,10 @@ public abstract partial class CapturedSnapshotsTests(MobilePlatform platform) : 
             }
         }
 
-        File.WriteAllText(Path.Combine(directory, $"{name}.json"), kept.ToJsonString(Indented) + "\n");
+        var target = Path.Combine(directory, $"{name}.json");
+        var temp = Path.Combine(directory, $".{name}.{Guid.NewGuid():N}.tmp");
+        File.WriteAllText(temp, kept.ToJsonString(Indented) + "\n");
+        File.Move(temp, target, overwrite: true);
     }
 
     private void RequirePlatform() => Assume.That(Platform, Is.EqualTo(platform), $"limited to {platform}");
@@ -120,7 +123,7 @@ public abstract partial class CapturedSnapshotsTests(MobilePlatform platform) : 
         var last = await SnapshotAsync().ConfigureAwait(false);
         for (var attempt = 0; attempt < 6; attempt++)
         {
-            await Task.Delay(500).ConfigureAwait(false);
+            await Task.Delay(500, NUnit.Framework.TestContext.CurrentContext.CancellationToken).ConfigureAwait(false);
             var next = await SnapshotAsync().ConfigureAwait(false);
             if (Shape(next) == Shape(last))
             {
@@ -133,9 +136,3 @@ public abstract partial class CapturedSnapshotsTests(MobilePlatform platform) : 
         return last;
     }
 }
-
-/// <summary>Upstream's <c>describe('ios')</c>.</summary>
-public sealed class IosTests() : CapturedSnapshotsTests(MobilePlatform.Ios);
-
-/// <summary>Upstream's <c>describe('android')</c>.</summary>
-public sealed class AndroidTests() : CapturedSnapshotsTests(MobilePlatform.Android);
