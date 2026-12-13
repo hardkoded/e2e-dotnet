@@ -329,6 +329,8 @@ public sealed class E2EConfig
 
     private JsonElement? _rawCredentials;
     private JsonElement? _rawSecrets;
+    private bool _projectSecrets;
+    private static readonly IReadOnlyDictionary<string, string> _noSecretValues = new Dictionary<string, string>();
     private IReadOnlyDictionary<string, CredentialProvider> _credentialProviders = ReadOnlyDictionary<
         string,
         CredentialProvider
@@ -418,7 +420,7 @@ public sealed class E2EConfig
     {
         ArgumentNullException.ThrowIfNull(store);
         var copy = (E2EConfig)MemberwiseClone();
-        copy.Cache = ReadCache(_rawCache, ProjectRoot, Ci, _environment, store, _cli);
+        copy.Cache = ResolveCacheConfig(_rawCache, ProjectRoot, Ci, _environment, store, _cli);
         return copy;
     }
 
@@ -711,7 +713,12 @@ public sealed class E2EConfig
         copy._credentialProviders = credentialProviders;
         copy._secretProviders = secretProviders;
         copy.Credentials = ReadCredentials(_rawCredentials, _environment, credentialProviders);
-        copy.Secrets = ReadSecrets(_rawSecrets, _environment, copy.Credentials, secretProviders);
+        copy.Secrets = ReadSecrets(
+            _rawSecrets,
+            _projectSecrets ? WithProjectSecrets(_rawSecrets, _environment, secretProviders) : _noSecretValues,
+            copy.Credentials,
+            secretProviders
+        );
         return copy;
     }
 
@@ -764,7 +771,7 @@ public sealed class E2EConfig
             throw new ConfigurationException("INVALID_CONFIG", "Cannot read " + full + ": " + ex.Message, ex);
         }
 
-        return Parse(json, Path.GetDirectoryName(full)!, full, environment, cli);
+        return ResolveProjectConfig(json, Path.GetDirectoryName(full)!, full, environment, cli);
     }
 
     /// <summary>Validates config JSON. <paramref name="projectRoot"/> anchors relative paths.</summary>
@@ -772,7 +779,7 @@ public sealed class E2EConfig
     {
         ArgumentNullException.ThrowIfNull(json);
         ArgumentException.ThrowIfNullOrWhiteSpace(projectRoot);
-        return Parse(json, Path.GetFullPath(projectRoot), null, environment, null);
+        return ResolveProjectConfig(json, Path.GetFullPath(projectRoot), null, environment, null);
     }
 
     /// <summary>
@@ -788,14 +795,14 @@ public sealed class E2EConfig
     {
         ArgumentNullException.ThrowIfNull(json);
         ArgumentException.ThrowIfNullOrWhiteSpace(projectRoot);
-        return Parse(json, Path.GetFullPath(projectRoot), null, environment, cli);
+        return ResolveProjectConfig(json, Path.GetFullPath(projectRoot), null, environment, cli);
     }
 
     /// <summary>The config with no file: upstream defaults, a <c>web</c> target with no URL, and no model.</summary>
     public static E2EConfig Default(string projectRoot, Func<string, string?>? environment = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(projectRoot);
-        return Parse("{}", Path.GetFullPath(projectRoot), null, environment, null);
+        return ResolveProjectConfig("{}", Path.GetFullPath(projectRoot), null, environment, null);
     }
 
     /// <summary>
@@ -882,7 +889,11 @@ public sealed class E2EConfig
     private static bool IsFlagOn(string? value) =>
         value?.Trim() is { } trimmed && (trimmed == "1" || trimmed.Equals("true", StringComparison.OrdinalIgnoreCase));
 
-    private static E2EConfig Parse(
+    /// <summary>
+    /// Upstream's <c>resolveProjectConfig</c>: applies the project's secret overrides (<see cref="WithProjectSecrets"/>), then calls
+    /// <see cref="ResolveConfig"/>.
+    /// </summary>
+    private static E2EConfig ResolveProjectConfig(
         string json,
         string projectRoot,
         string? configPath,
@@ -890,12 +901,23 @@ public sealed class E2EConfig
         CliOverrides? cli
     )
     {
-        cli ??= new CliOverrides();
         environment ??= Environment.GetEnvironmentVariable;
-        JsonDocument document;
+        using var document = ParseDocument(json, configPath);
+        var root = document.RootElement;
+        if (root.ValueKind != JsonValueKind.Object)
+        {
+            throw Invalid("the config must be a JSON object");
+        }
+
+        var secrets = WithProjectSecrets(Property(root, "secrets"), environment, ReadOnlyDictionary<string, SecretProvider>.Empty);
+        return ResolveConfig(root, projectRoot, configPath, environment, cli, secrets, projectSecrets: true);
+    }
+
+    private static JsonDocument ParseDocument(string json, string? configPath)
+    {
         try
         {
-            document = JsonDocument.Parse(
+            return JsonDocument.Parse(
                 json,
                 new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true }
             );
@@ -904,15 +926,83 @@ public sealed class E2EConfig
         {
             throw Invalid((configPath ?? "config") + " is not valid JSON: " + ex.Message);
         }
+    }
 
-        using (document)
+    /// <summary>
+    /// Upstream's <c>withProjectSecrets</c>: the values <c>E2E_SECRET_&lt;NAME&gt;</c> selects over the file entries, including over a provider
+    /// (the port keeps the raw JSON, so the selection is a map of values by name, not a rewritten config).
+    /// </summary>
+    private static Dictionary<string, string> WithProjectSecrets(
+        JsonElement? raw,
+        Func<string, string?> environment,
+        IReadOnlyDictionary<string, SecretProvider> providers
+    )
+    {
+        var (_, fileNames) = ObjectEntries(raw);
+        var selected = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var name in fileNames.Concat(providers.Keys))
         {
-            var root = document.RootElement;
-            if (root.ValueKind != JsonValueKind.Object)
+            if (environment(Secrets.EnvironmentVariable(name)) is { } value)
             {
-                throw Invalid("the config must be a JSON object");
+                selected[name] = value;
             }
+        }
 
+        return selected;
+    }
+
+    /// <summary>
+    /// Upstream's <c>resolveAvailableSecrets</c>: every secret the config holds, with the project's overrides applied, without validating the
+    /// rest of the config (publisher jobs redact each available value).
+    /// </summary>
+    internal static IReadOnlyList<Secret> ResolveAvailableSecrets(string json, Func<string, string?>? environment = null)
+    {
+        environment ??= Environment.GetEnvironmentVariable;
+        using var document = ParseDocument(json, null);
+        var root = document.RootElement;
+        if (root.ValueKind != JsonValueKind.Object)
+        {
+            throw Invalid("the config must be a JSON object");
+        }
+
+        var credentials = ReadCredentials(
+            Property(root, "credentials"),
+            environment,
+            ReadOnlyDictionary<string, CredentialProvider>.Empty
+        );
+        var secrets = ReadSecrets(
+            Property(root, "secrets"),
+            WithProjectSecrets(Property(root, "secrets"), environment, ReadOnlyDictionary<string, SecretProvider>.Empty),
+            credentials,
+            ReadOnlyDictionary<string, SecretProvider>.Empty
+        );
+        var targets = ReadTargets(
+            Property(root, "targets"),
+            Environment.CurrentDirectory,
+            ReadRun(root, RecordingKind.Trace, environment, null),
+            ReadRun(root, RecordingKind.Video, environment, null)
+        );
+        return new E2EConfig { Credentials = credentials, Secrets = secrets, Targets = targets }.AllSecrets;
+    }
+
+    /// <summary>
+    /// Upstream's <c>resolveConfig</c>: validates the common configuration with the secret values <paramref name="secretValues"/> its caller
+    /// selected. A project's caller selects them with <see cref="WithProjectSecrets"/>; launch's passes none, so no
+    /// <c>E2E_SECRET_&lt;NAME&gt;</c> variable reaches the config.
+    /// </summary>
+    internal static E2EConfig ResolveConfig(
+        JsonElement root,
+        string projectRoot,
+        string? configPath,
+        Func<string, string?>? environment,
+        CliOverrides? cli,
+        IReadOnlyDictionary<string, string> secretValues,
+        bool projectSecrets = false
+    )
+    {
+        cli ??= new CliOverrides();
+        environment ??= Environment.GetEnvironmentVariable;
+        {
             CheckKeys(root, "config", TopLevelKeys, UnsupportedTopLevelKeys, MovedKeys, RemovedTopLevelKeys);
             var ci = IsCi(environment);
             var trace = ReadRun(root, RecordingKind.Trace, environment, cli.Trace);
@@ -924,7 +1014,7 @@ public sealed class E2EConfig
             );
             // Read before the flag is consulted, so a broken value fails with or without it.
             var configIgnoreSnapshots = ReadIgnoreSnapshots(Property(root, "ignoreSnapshots"));
-            var cache = ReadCache(Property(root, "cache"), projectRoot, ci, environment, null, cli);
+            var cache = ResolveCacheConfig(Property(root, "cache"), projectRoot, ci, environment, null, cli);
             ReadArtifacts(Property(root, "artifacts"));
             // The port's `--agent` is one name in E2E_AGENT; flags passed by code win over it.
             var selected = cli.Agents ?? (environment("E2E_AGENT")?.Trim() is { Length: > 0 } run ? [run] : null);
@@ -969,7 +1059,7 @@ public sealed class E2EConfig
                 RawConfig = root.Clone(),
                 Secrets = ReadSecrets(
                     Property(root, "secrets"),
-                    environment,
+                    secretValues,
                     credentials,
                     ReadOnlyDictionary<string, SecretProvider>.Empty
                 ),
@@ -979,6 +1069,7 @@ public sealed class E2EConfig
                 _rawCache = Property(root, "cache")?.Clone(),
                 _environment = environment,
                 _cli = cli,
+                _projectSecrets = projectSecrets,
             };
         }
     }
@@ -1678,7 +1769,7 @@ public sealed class E2EConfig
             ]
             : [];
 
-    private static CacheConfig ReadCache(
+    private static CacheConfig ResolveCacheConfig(
         JsonElement? raw,
         string projectRoot,
         bool ci,
@@ -2008,7 +2099,7 @@ public sealed class E2EConfig
 
     private static Secrets ReadSecrets(
         JsonElement? raw,
-        Func<string, string?> environment,
+        IReadOnlyDictionary<string, string> secretValues,
         IReadOnlyDictionary<string, ResolvedCredential> credentials,
         IReadOnlyDictionary<string, SecretProvider> providers
     )
@@ -2062,8 +2153,8 @@ public sealed class E2EConfig
                 };
             }
 
-            // An env override always wins over the file entry, a provider included.
-            var value = environment(variable) ?? entry;
+            // The caller's selected value wins over the file entry, a provider included (see WithProjectSecrets).
+            var value = secretValues.GetValueOrDefault(name) ?? entry;
             if (value is null && provided is not null)
             {
                 values[name] = Secret.Create(name, provided, "generic-secret");
