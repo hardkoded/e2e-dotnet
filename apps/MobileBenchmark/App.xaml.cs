@@ -52,6 +52,18 @@ public partial class App : Application
             "login-form" => nameof(LoginForm),
             "sequential-onboarding" => nameof(SequentialOnboarding),
             "control-inventory" => nameof(ControlInventory),
+            "infinite-scroll-list" => nameof(InfiniteScrollList),
+            "modal-flow" => nameof(ModalFlow),
+            "bottom-tabs" => nameof(BottomTabs),
+            "text-input-variations" => nameof(TextInputs),
+            "gestures" => nameof(Gestures),
+            "async-states" => nameof(AsyncStates),
+            "debounced-search" => nameof(DebouncedSearch),
+            "huge-virtualized-list" => nameof(HugeVirtualizedList),
+            "sticky-chrome-target" => nameof(StickyChrome),
+            "product-catalog" => nameof(ProductCatalog),
+            "error-recovery" => nameof(ErrorRecovery),
+            "choice-controls" => nameof(ChoiceControls),
             _ => null,
         };
         if (route is null)

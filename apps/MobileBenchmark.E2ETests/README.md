@@ -20,4 +20,4 @@ dotnet test apps/MobileBenchmark.E2ETests
 
 ## Not ported yet
 
-The app has the Fields (name, passphrase, key echo and focus fields) and Gestures sections of one scenario. The rest of upstream's mobile benchmark app and suites are tracked in the follow-up issue linked from the pull request.
+The app has fifteen scenarios: Control Inventory's Fields, Gestures and Device sections, Gestures as its own scenario, Login Form, Sequential Onboarding, Huge Virtualized List, and the Infinite Scroll List, Modal Flow, Bottom Tabs, Text Input Variations, Async States, Debounced Search, Sticky Chrome Target, Product Catalog, Error Recovery and Choice Controls scenarios. Only some of them have tests so far; the flow suites that drive the rest (`flows`, `flows-lists`, `login-form`, `smoke` beyond the home list, and `swipe-keyboard`) and the `tests-agent` and `tests-capture` suites are tracked in #3453 and its follow-ups, the scenarios listed there that the app does not have yet in #3513, #3514 and #3515, and running these tests on a simulator and an emulator in CI in #3516.

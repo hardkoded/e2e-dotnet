@@ -1,0 +1,74 @@
+name: mobile
+
+# The mobile benchmark app built for both platforms, on every pull request and
+# push to main that can reach it: an Android build on a Linux runner and an
+# iOS (simulator) build on a macOS runner, as upstream's `mobile` workflow
+# builds its Expo app for both. The app is not in E2E.slnx, so without this
+# job nothing in CI compiles it and a broken XAML page or handler merges
+# unnoticed until someone builds it on a Mac.
+#
+# Running MobileBenchmark.E2ETests on a booted simulator and emulator is
+# tracked separately (#3516); this job is the two-platform build gate.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "apps/MobileBenchmark/**"
+      - "apps/MobileBenchmark.E2ETests/**"
+      - ".github/workflows/mobile.yml"
+  pull_request:
+    paths:
+      - "apps/MobileBenchmark/**"
+      - "apps/MobileBenchmark.E2ETests/**"
+      - ".github/workflows/mobile.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    name: mobile-android
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 11.0.x
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install the MAUI Android workload
+        run: dotnet workload install maui-android
+
+      - name: Build the mobile benchmark app (Android)
+        run: dotnet build apps/MobileBenchmark -f net11.0-android -c Debug
+
+  ios:
+    name: mobile-ios
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 11.0.x
+
+      - name: Install the MAUI iOS workload
+        run: dotnet workload install maui-ios
+
+      - name: Build the mobile benchmark app (iOS simulator)
+        run: dotnet build apps/MobileBenchmark -f net11.0-ios -r iossimulator-arm64 -c Debug

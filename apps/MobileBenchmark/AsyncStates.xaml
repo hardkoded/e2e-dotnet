@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage
+  xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+  xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+  x:Class="MobileBenchmark.AsyncStates"
+  Title="Async States"
+>
+  <Grid>
+    <VerticalStackLayout x:Name="LoadingSection" Padding="24" Spacing="12" VerticalOptions="Center">
+      <ActivityIndicator AutomationId="initial-loading" />
+      <Label Text="Loading…" FontSize="14" TextColor="#666666" HorizontalOptions="Center" />
+    </VerticalStackLayout>
+    <Grid x:Name="ContentSection" IsVisible="False">
+      <RefreshView x:Name="RewardRefresh" Refreshing="OnRewardRefreshing">
+        <ScrollView AutomationId="reward-scroll">
+          <VerticalStackLayout Padding="24" Spacing="12" VerticalOptions="Center">
+            <Label
+              x:Name="Hint"
+              Text="Pull down to refresh and reveal your reward"
+              FontSize="14"
+              TextColor="#666666"
+              HorizontalOptions="Center"
+            />
+            <Button
+              x:Name="ClaimButton"
+              AutomationId="claim-button"
+              Text="Claim reward"
+              SemanticProperties.Description="Claim reward"
+              IsVisible="False"
+              Clicked="OnClaimClicked"
+            />
+            <Label
+              x:Name="Success"
+              AutomationId="success-message"
+              IsVisible="False"
+              Text="Reward claimed"
+              FontSize="20"
+              FontAttributes="Bold"
+              TextColor="#00AA00"
+              HorizontalOptions="Center"
+            />
+          </VerticalStackLayout>
+        </ScrollView>
+      </RefreshView>
+      <Label
+        x:Name="Toast"
+        AutomationId="toast"
+        IsVisible="False"
+        Text="Claiming reward…"
+        BackgroundColor="#333333"
+        TextColor="White"
+        Padding="20,10"
+        HorizontalOptions="Center"
+        VerticalOptions="End"
+        Margin="0,0,0,48"
+      />
+    </Grid>
+  </Grid>
+</ContentPage>

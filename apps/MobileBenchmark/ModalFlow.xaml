@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage
+  xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+  xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+  x:Class="MobileBenchmark.ModalFlow"
+  Title="Modal Flow"
+>
+  <Grid>
+    <VerticalStackLayout Padding="24" Spacing="12" VerticalOptions="Center">
+      <Button
+        x:Name="OpenModalButton"
+        AutomationId="open-modal-button"
+        Text="Open modal"
+        SemanticProperties.Description="Open modal"
+        Clicked="OnOpenModalClicked"
+      />
+      <Label
+        x:Name="Success"
+        AutomationId="success-message"
+        IsVisible="False"
+        Text="Flow completed"
+        FontSize="20"
+        FontAttributes="Bold"
+        TextColor="#00AA00"
+        HorizontalOptions="Center"
+      />
+    </VerticalStackLayout>
+    <!-- Upstream's RN Modal: a card over a dimmed backdrop. Continue presents the native alert over it. -->
+    <Grid x:Name="ModalOverlay" IsVisible="False" BackgroundColor="#66000000">
+      <VerticalStackLayout
+        AutomationId="modal-card"
+        BackgroundColor="White"
+        Padding="24"
+        Spacing="12"
+        VerticalOptions="End"
+      >
+        <Label Text="Benchmark modal" FontSize="18" FontAttributes="Bold" />
+        <Label Text="Tap Continue, then accept the native alert to finish." FontSize="15" TextColor="#444444" />
+        <Button
+          AutomationId="continue-button"
+          Text="Continue"
+          SemanticProperties.Description="Continue"
+          Clicked="OnContinueClicked"
+        />
+        <Button
+          AutomationId="close-modal-button"
+          Text="Close"
+          SemanticProperties.Description="Close"
+          Clicked="OnCloseModalClicked"
+        />
+      </VerticalStackLayout>
+    </Grid>
+  </Grid>
+</ContentPage>

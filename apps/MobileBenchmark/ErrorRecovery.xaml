@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage
+  xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+  xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+  x:Class="MobileBenchmark.ErrorRecovery"
+  Title="Error Recovery"
+>
+  <Grid>
+    <VerticalStackLayout
+      x:Name="LoadingSection"
+      Padding="24"
+      Spacing="12"
+      VerticalOptions="Center"
+      HorizontalOptions="Center"
+    >
+      <ActivityIndicator AutomationId="loading-indicator" />
+      <Label Text="Loading drafts…" FontSize="14" TextColor="#666666" />
+    </VerticalStackLayout>
+    <VerticalStackLayout
+      x:Name="ErrorSection"
+      Padding="24"
+      Spacing="12"
+      VerticalOptions="Center"
+      HorizontalOptions="Center"
+      IsVisible="False"
+    >
+      <Label
+        AutomationId="error-banner"
+        Text="Network error: could not load drafts"
+        FontSize="14"
+        TextColor="#B00020"
+        BackgroundColor="#FDECEA"
+        Padding="12"
+      />
+      <Button
+        AutomationId="retry-button"
+        Text="Retry"
+        SemanticProperties.Description="Retry"
+        Clicked="OnRetryClicked"
+      />
+    </VerticalStackLayout>
+    <VerticalStackLayout x:Name="LoadedSection" Padding="24" Spacing="12" VerticalOptions="Center" IsVisible="False">
+      <Label x:Name="DraftTitle" Text="Drafts" FontSize="22" FontAttributes="Bold" />
+      <Label Text="Untitled draft — “Quarterly numbers…”" FontSize="15" Padding="12" BackgroundColor="Transparent" />
+      <Button
+        x:Name="DeleteDraftButton"
+        AutomationId="delete-draft"
+        Text="Delete draft"
+        SemanticProperties.Description="Delete draft"
+        Clicked="OnDeleteDraftClicked"
+      />
+      <Label
+        x:Name="Success"
+        AutomationId="success-message"
+        IsVisible="False"
+        Text="Draft deleted"
+        FontSize="20"
+        FontAttributes="Bold"
+        TextColor="#00AA00"
+        HorizontalOptions="Center"
+      />
+    </VerticalStackLayout>
+    <!-- Upstream's destructive-confirm modal: a card over a dimmed backdrop. -->
+    <Grid x:Name="ConfirmOverlay" IsVisible="False" BackgroundColor="#66000000">
+      <VerticalStackLayout BackgroundColor="White" Padding="20" Spacing="8" Margin="24" VerticalOptions="Center">
+        <Label Text="Delete this draft?" FontSize="18" FontAttributes="Bold" />
+        <Label Text="This action cannot be undone." FontSize="14" TextColor="#666666" />
+        <HorizontalStackLayout Spacing="8" HorizontalOptions="End" Margin="0,8,0,0">
+          <Button
+            AutomationId="confirm-cancel"
+            Text="Cancel"
+            SemanticProperties.Description="Cancel"
+            Clicked="OnConfirmCancelClicked"
+          />
+          <Button
+            AutomationId="confirm-delete"
+            Text="Delete"
+            SemanticProperties.Description="Delete"
+            Clicked="OnConfirmDeleteClicked"
+          />
+        </HorizontalStackLayout>
+      </VerticalStackLayout>
+    </Grid>
+  </Grid>
+</ContentPage>

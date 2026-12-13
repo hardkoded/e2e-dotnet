@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage
+  xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+  xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+  x:Class="MobileBenchmark.StickyChrome"
+  Title="Sticky Chrome Target"
+>
+  <Grid>
+    <Grid x:Name="Content" RowDefinitions="*,Auto">
+      <ScrollView Grid.Row="0">
+        <VerticalStackLayout Padding="16" Spacing="12">
+          <Label
+            Text="Read the agreement, tap Accept terms at the bottom, then Continue."
+            FontSize="13"
+            TextColor="#666666"
+          />
+          <VerticalStackLayout x:Name="Sections" Spacing="12" />
+          <Button
+            x:Name="AcceptButton"
+            AutomationId="accept-terms"
+            Text="Accept terms"
+            SemanticProperties.Description="Accept terms"
+            Clicked="OnAcceptClicked"
+          />
+        </VerticalStackLayout>
+      </ScrollView>
+      <VerticalStackLayout Grid.Row="1" Padding="16" Spacing="8" BackgroundColor="White">
+        <Label
+          x:Name="FooterError"
+          Text="Accept the terms at the bottom first"
+          FontSize="13"
+          TextColor="#CC0000"
+          HorizontalOptions="Center"
+          IsVisible="False"
+        />
+        <Button
+          AutomationId="continue-button"
+          Text="Continue"
+          SemanticProperties.Description="Continue"
+          Clicked="OnContinueClicked"
+        />
+      </VerticalStackLayout>
+    </Grid>
+    <Label
+      x:Name="Success"
+      AutomationId="success-message"
+      IsVisible="False"
+      Text="Terms accepted"
+      FontSize="20"
+      FontAttributes="Bold"
+      TextColor="#00AA00"
+      HorizontalOptions="Center"
+      VerticalOptions="Center"
+    />
+  </Grid>
+</ContentPage>

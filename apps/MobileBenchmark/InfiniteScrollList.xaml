@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage
+  xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+  xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+  x:Class="MobileBenchmark.InfiniteScrollList"
+  Title="Infinite Scroll List"
+>
+  <Grid>
+    <ScrollView x:Name="ListScroll" AutomationId="benchmark-list" Scrolled="OnListScrolled">
+      <VerticalStackLayout Padding="16" Spacing="0">
+        <Label Text="Scroll down and tap Item 137 to complete" Padding="0,0,0,16" FontSize="13" TextColor="#666666" />
+        <VerticalStackLayout x:Name="Items" Spacing="0" />
+        <ActivityIndicator x:Name="Loader" AutomationId="list-loading" IsVisible="False" Margin="0,16,0,16" />
+      </VerticalStackLayout>
+    </ScrollView>
+    <Label
+      x:Name="Success"
+      AutomationId="success-message"
+      IsVisible="False"
+      Text="Found item 137"
+      FontSize="20"
+      FontAttributes="Bold"
+      TextColor="#00AA00"
+      HorizontalOptions="Center"
+      VerticalOptions="Center"
+    />
+  </Grid>
+</ContentPage>

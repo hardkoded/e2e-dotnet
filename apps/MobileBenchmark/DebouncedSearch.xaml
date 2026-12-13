@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage
+  xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+  xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+  x:Class="MobileBenchmark.DebouncedSearch"
+  Title="Debounced Search"
+>
+  <VerticalStackLayout x:Name="SearchSection" Padding="16" Spacing="12">
+    <Label Text="Search for and select &quot;Benchmark Target&quot;" FontSize="13" TextColor="#666666" />
+    <Entry
+      x:Name="SearchInput"
+      AutomationId="search-input"
+      SemanticProperties.Description="Search"
+      Placeholder="Search…"
+      TextChanged="OnSearchChanged"
+    />
+    <ActivityIndicator x:Name="Loader" AutomationId="search-loading" IsVisible="False" Margin="0,24,0,0" />
+    <VerticalStackLayout x:Name="Results" AutomationId="search-results" Spacing="0" />
+    <Label
+      x:Name="Empty"
+      Text="No results"
+      IsVisible="False"
+      Margin="0,24,0,0"
+      HorizontalOptions="Center"
+      TextColor="#666666"
+    />
+  </VerticalStackLayout>
+  <Label
+    x:Name="Success"
+    AutomationId="success-message"
+    IsVisible="False"
+    Text="Selected Benchmark Target"
+    FontSize="20"
+    FontAttributes="Bold"
+    TextColor="#00AA00"
+    HorizontalOptions="Center"
+    VerticalOptions="Center"
+  />
+</ContentPage>
