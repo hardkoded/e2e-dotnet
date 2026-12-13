@@ -3657,6 +3657,9 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         private static Task Within(OperationBudget? budget, Task call) =>
             budget is null ? call : budget.WithinAsync(call);
 
+        private static Task<T> Within<T>(OperationBudget? budget, Task<T> call) =>
+            budget is null ? call : budget.WithinAsync(call);
+
         /// <summary>Upstream's <c>captureState</c>: the context's cookies, local storage, and IndexedDB, as a Playwright storage state.</summary>
         public Task<EngineStorageData> CaptureStateAsync(CancellationToken cancellationToken) =>
             CaptureStateAsync(OperationContext.Test, cancellationToken);
@@ -3703,52 +3706,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         {
             ArgumentNullException.ThrowIfNull(state);
             cancellationToken.ThrowIfCancellationRequested();
-            JsonNode? envelope;
-            try
-            {
-                envelope = JsonNode.Parse(state.Data is null ? "" : Encoding.UTF8.GetString(state.Data));
-            }
-            catch (JsonException)
-            {
-                throw new EngineException(
-                    EngineErrorCodes.InvalidState,
-                    "the stored browser storage is not JSON",
-                    retryable: false
-                );
-            }
-
-            // A missing key reads as upstream's `undefined`; a present JSON null is a null node, `null` to upstream.
-            var fields = envelope as JsonObject;
-            var formatText = DescribeField(fields, "format");
-            var version = fields is not null && fields.ContainsKey("version") ? fields["version"] : null;
-            if (
-                formatText != StateFormat
-                || version is not JsonValue versionValue
-                || !versionValue.TryGetValue<double>(out var versionNumber)
-                || versionNumber != 1
-            )
-            {
-                throw new EngineException(
-                    EngineErrorCodes.InvalidState,
-                    $"unsupported storage format {formatText}@{DescribeField(fields, "version")}",
-                    retryable: false
-                );
-            }
-
-            // A string here would be read by Playwright as a file path; stored storage must never point the browser at the filesystem.
-            if (
-                envelope is not JsonObject envelopeObject
-                || envelopeObject["state"] is not JsonObject data
-                || data["cookies"] is not JsonArray
-                || data["origins"] is not JsonArray
-            )
-            {
-                throw new EngineException(
-                    EngineErrorCodes.InvalidState,
-                    "the stored storage is not a storage-state object",
-                    retryable: false
-                );
-            }
+            var data = StorageStateOf(state.Data);
 
             if (_persistent is not null)
             {
@@ -3761,7 +3719,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             var budget = Budget("state restore", cancellationToken, context.Timeout);
             try
             {
-                await ReplaceContextAsync(data.ToJsonString(), budget).ConfigureAwait(false);
+                await RestoreContextAsync(data, budget).ConfigureAwait(false);
             }
             catch (Exception ex) when (WebErrors.IsPlaywright(ex))
             {
@@ -3769,33 +3727,235 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             }
         }
 
-        /// <summary>An envelope field as upstream's template prints it: a missing field is <c>undefined</c>, a JSON null <c>null</c>, a string itself, and any other value its JSON text.</summary>
-        private static string DescribeField(JsonObject? fields, string key)
+        /// <summary>
+        /// Replaces the context with one seeded from <paramref name="data"/>, keeping the live context until the candidate is
+        /// ready: a restore the browser rejects leaves the page, its cookies, and its storage as they were. Upstream's
+        /// <c>replace(storageState, operation)</c> through its <c>transition</c>.
+        /// </summary>
+        private async Task RestoreContextAsync(JsonObject data, OperationBudget? budget = null)
         {
-            if (fields is null || !fields.ContainsKey(key))
+            ThrowPending();
+            var previous = _context;
+            // Seed only the unpublished context so a provider refusing a new context remains an engine error.
+            var candidate = await Within(
+                    budget,
+                    _browser.NewContextAsync(ContextOptions(_options, _viewport, _credentials))
+                )
+                .ConfigureAwait(false);
+            try
             {
-                return "undefined";
+                await RestoreStorageAsync(candidate, data.ToJsonString(), budget).ConfigureAwait(false);
+                await Within(budget, ConfigureAsync(candidate)).ConfigureAwait(false);
+            }
+            catch
+            {
+                // The candidate was never published, and a shared browser outlives this attempt.
+                await CloseDroppedAsync(() => candidate.CloseAsync())
+                    .ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                throw;
             }
 
-            return fields[key] switch
+            await VideoPageClosingAsync().ConfigureAwait(false);
+
+            // The old context's nodes are gone with it: refs observed there read as stale, not as a closed target.
+            Invalidate();
+            _page = null;
+            ForgetTabs();
+            _context = candidate;
+            if (previous is not null)
             {
-                null => "null",
-                JsonValue value when value.TryGetValue<string>(out var text) => text,
-                JsonObject => "[object Object]",
-                JsonArray array => string.Join(",", array.Select(node => DescribeJsonValue(node))),
-                JsonNode node => node.ToJsonString(),
-            };
+                await Within(budget, previous.CloseAsync()).ConfigureAwait(false);
+            }
+
+            await Within(budget, NewPageAsync(_context!)).ConfigureAwait(false);
         }
 
-        private static string DescribeJsonValue(JsonNode? node) =>
-            node switch
+        /// <summary>
+        /// Seeds <paramref name="context"/> with the validated storage state. Playwright's message and cause can contain
+        /// credentials from the blob, so a rejection is refused without either. Upstream's <c>restoreStorage</c>. Playwright
+        /// for .NET seeds from a file path, so the state stands in a unique temp file for the call and is deleted after it.
+        /// </summary>
+        private static async Task RestoreStorageAsync(
+            IBrowserContext context,
+            string stateJson,
+            OperationBudget? budget = null
+        )
+        {
+            var path = Path.Combine(Path.GetTempPath(), "e2e-storage-state-" + Guid.NewGuid().ToString("N") + ".json");
+            try
             {
-                null => "null",
-                JsonValue value when value.TryGetValue<string>(out var text) => text,
-                JsonObject => "[object Object]",
-                JsonArray array => string.Join(",", array.Select(DescribeJsonValue)),
-                _ => node.ToJsonString(),
-            };
+                await File.WriteAllTextAsync(path, stateJson).ConfigureAwait(false);
+                try
+                {
+                    // The file holds credentials; no other local user needs it.
+                    if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
+                    {
+                        File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+                    }
+                }
+                catch (Exception ex)
+                    when (ex is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
+                {
+                    // A platform without Unix modes simply keeps the temp directory's own.
+                    System.Diagnostics.Debug.WriteLine(ex.Message);
+                }
+                await Within(budget, context.SetStorageStateAsync(path)).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (WebErrors.IsPlaywright(ex))
+            {
+                throw new ConfigurationException("SESSION_INVALID", "the browser rejected the saved storage state");
+            }
+            finally
+            {
+                try
+                {
+                    File.Delete(path);
+                }
+                catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException)
+                {
+                    // A file the OS is still flushing must not hide the restore's own result.
+                    System.Diagnostics.Debug.WriteLine(cleanup.Message);
+                }
+            }
+        }
+
+        /// <summary>The storage state inside a <c>storage.get</c> envelope; anything else is <c>SESSION_INVALID</c>. Upstream's <c>storageStateOf</c>.</summary>
+        private static JsonObject StorageStateOf(byte[]? data)
+        {
+            JsonNode? envelope;
+            try
+            {
+                envelope = JsonNode.Parse(data is null ? "" : Encoding.UTF8.GetString(data));
+            }
+            catch (JsonException)
+            {
+                throw new ConfigurationException("SESSION_INVALID", "the stored browser storage is not JSON");
+            }
+
+            var fields = envelope as JsonObject;
+            var format =
+                fields is not null && fields.TryGetPropertyValue("format", out var formatNode) ? formatNode : null;
+            var version =
+                fields is not null && fields.TryGetPropertyValue("version", out var versionNode) ? versionNode : null;
+            if (
+                format is not JsonValue formatValue
+                || !formatValue.TryGetValue<string>(out var formatText)
+                || formatText != StateFormat
+                || version is not JsonValue versionValue
+                || !versionValue.TryGetValue<double>(out var versionNumber)
+                || versionNumber != 1
+            )
+            {
+                throw new ConfigurationException("SESSION_INVALID", "unsupported browser storage format or version");
+            }
+
+            // A string here would be read by Playwright as a file path; stored storage must never point the browser at the filesystem.
+            if (
+                fields is null
+                || !fields.TryGetPropertyValue("state", out var stateNode)
+                || stateNode is not JsonObject state
+                || !IsStorageState(state)
+            )
+            {
+                throw new ConfigurationException("SESSION_INVALID", "the stored storage is not a storage-state object");
+            }
+
+            return state;
+        }
+
+        /// <summary>Seconds from 0 through the end of the year 9999, or the `-1` Playwright reads as a session cookie. Upstream's <c>MAX_EXPIRES</c> (<c>cookies.ts</c>).</summary>
+        private const double MaxExpires = 253_402_300_799;
+
+        /// <summary>Check the envelope contents before Playwright applies browser-specific validation. Upstream's <c>isStorageState</c>.</summary>
+        private static bool IsStorageState(JsonObject data) =>
+            EveryOf(Field(data, "cookies"), IsCookie) && EveryOf(Field(data, "origins"), IsOrigin);
+
+        private static readonly FrozenSet<string> SameSites = new[] { "Strict", "Lax", "None" }.ToFrozenSet(
+            StringComparer.Ordinal
+        );
+
+        private static bool IsCookie(JsonNode? node) =>
+            node is JsonObject cookie
+            && IsStringField(cookie, "name", required: true)
+            && IsStringField(cookie, "value", required: true)
+            && IsStringField(cookie, "domain", required: true)
+            && IsStringField(cookie, "path", required: true)
+            && (!cookie.ContainsKey("expires") || IsExpiry(Field(cookie, "expires")))
+            && IsBoolField(cookie, "httpOnly")
+            && IsBoolField(cookie, "secure")
+            && (
+                !cookie.ContainsKey("sameSite")
+                || (
+                    Field(cookie, "sameSite") is JsonValue sameSiteValue
+                    && sameSiteValue.TryGetValue<string>(out var sameSite)
+                    && SameSites.Contains(sameSite)
+                )
+            )
+            && IsStringField(cookie, "partitionKey", required: false);
+
+        private static bool IsOrigin(JsonNode? node) =>
+            node is JsonObject origin
+            && IsStringField(origin, "origin", required: true)
+            && EveryOf(Field(origin, "localStorage"), entry =>
+                entry is JsonObject item
+                && IsStringField(item, "name", required: true)
+                && IsStringField(item, "value", required: true)
+            )
+            && (!origin.ContainsKey("indexedDB") || EveryOf(Field(origin, "indexedDB"), IsDatabase));
+
+        /// <summary>An IndexedDB database as Playwright's protocol takes it, down to each store, record, and index. Upstream's <c>isDatabase</c>.</summary>
+        private static bool IsDatabase(JsonNode? node) =>
+            node is JsonObject database
+            && IsStringField(database, "name", required: true)
+            && Field(database, "version") is JsonValue versionValue
+            && versionValue.TryGetValue<double>(out var version)
+            && version == Math.Truncate(version)
+            && version > 0
+            && EveryOf(Field(database, "stores"), IsStore);
+
+        private static bool IsStore(JsonNode? node) =>
+            node is JsonObject store
+            && IsStringField(store, "name", required: true)
+            && IsBoolField(store, "autoIncrement", required: true)
+            && IsKeyPath(store)
+            && EveryOf(Field(store, "records"), entry => entry is JsonObject)
+            && EveryOf(Field(store, "indexes"), entry =>
+                entry is JsonObject index
+                && IsStringField(index, "name", required: true)
+                && IsBoolField(index, "autoIncrement", required: true)
+                && IsBoolField(index, "multiEntry", required: true)
+                && IsBoolField(index, "unique", required: true)
+                && IsKeyPath(index)
+            );
+
+        private static bool IsKeyPath(JsonObject record) =>
+            IsStringField(record, "keyPath", required: false)
+            && (
+                !record.ContainsKey("keyPathArray")
+                || EveryOf(Field(record, "keyPathArray"), part =>
+                    part is JsonValue value && value.TryGetValue<string>(out _)
+                )
+            );
+
+        /// <summary>Upstream's <c>isExpiry</c>: a Unix timestamp in seconds, or `-1` for a session cookie.</summary>
+        private static bool IsExpiry(JsonNode? node) =>
+            node is JsonValue value
+            && value.TryGetValue<double>(out var expires)
+            && (expires == -1 || (expires >= 0 && expires <= MaxExpires));
+
+        private static JsonNode? Field(JsonObject record, string name) =>
+            record.TryGetPropertyValue(name, out var value) ? value : null;
+
+        private static bool IsStringField(JsonObject record, string name, bool required) =>
+            (!required && !record.ContainsKey(name))
+            || (Field(record, name) is JsonValue value && value.TryGetValue<string>(out _));
+
+        private static bool IsBoolField(JsonObject record, string name, bool required = false) =>
+            (!required && !record.ContainsKey(name))
+            || (Field(record, name) is JsonValue value && value.TryGetValue<bool>(out _));
+
+        private static bool EveryOf(JsonNode? node, Func<JsonNode?, bool> check) =>
+            node is JsonArray array && array.All(check);
 
         /// <summary>The app's base URL (<see cref="EngineStartOptions.BaseUrl"/>), which a relative <c>goto</c> of the page members resolves against.</summary>
         public string? BaseUrl { get; set; }

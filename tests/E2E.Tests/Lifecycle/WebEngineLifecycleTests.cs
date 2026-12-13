@@ -97,7 +97,7 @@ public sealed class WebEngineLifecycleTests
         await session.OpenAsync(site.Url + "state", CancellationToken.None);
         Assert.Equal("abc", await HeadingAsync(session));
 
-        var invalid = await Assert.ThrowsAsync<EngineException>(() =>
+        var invalid = await Assert.ThrowsAsync<ConfigurationException>(() =>
             session.RestoreStateAsync(
                 new EngineStorageData(
                     Encoding.UTF8.GetBytes(
@@ -107,7 +107,131 @@ public sealed class WebEngineLifecycleTests
                 CancellationToken.None
             )
         );
-        Assert.Equal("INVALID_STATE", invalid.Code);
+        Assert.Equal("SESSION_INVALID", invalid.Code);
+        var notJson = await Assert.ThrowsAsync<ConfigurationException>(() =>
+            session.RestoreStateAsync(new EngineStorageData(Encoding.UTF8.GetBytes("not json")), CancellationToken.None)
+        );
+        Assert.Equal("SESSION_INVALID", notJson.Code);
+    }
+
+    [Fact]
+    public async Task Refuses_a_malformed_cookie_origin_or_IndexedDB_database_before_it_replaces_the_live_context()
+    {
+        using var site = await FixtureApp.StartAsync();
+        await using var session = await OpenAttemptAsync(
+            new WebEngine(new WebEngineOptions { Headless = true }),
+            site.Url
+        );
+        await session.OpenAsync(site.Url + "state?set=kept", CancellationToken.None);
+        Assert.Equal("kept", await HeadingAsync(session));
+
+        static EngineStorageData Malformed(string state) =>
+            new(Encoding.UTF8.GetBytes($$"""{"format":"playwright-storage-state","version":1,"state":{{state}}}"""));
+
+        foreach (
+            var state in new[]
+            {
+                """{"cookies":[null],"origins":[]}""",
+                """{"cookies":[{"name":"a","value":"b","domain":"localhost"}],"origins":[]}""",
+                """{"cookies":[],"origins":[{"origin":"http://localhost","localStorage":[null]}]}""",
+                """{"cookies":[],"origins":[{"origin":"https://example.com","localStorage":[],"indexedDB":[{}]}]}""",
+                """{"cookies":[],"origins":[{"origin":"https://example.com","localStorage":[],"indexedDB":[{"name":"db","version":1,"stores":[{"name":"s","autoIncrement":false,"records":[null],"indexes":[]}]}]}]}""",
+            }
+        )
+        {
+            var error = await Assert.ThrowsAsync<ConfigurationException>(() =>
+                session.RestoreStateAsync(Malformed(state), CancellationToken.None)
+            );
+            Assert.Equal("SESSION_INVALID", error.Code);
+        }
+
+        // The refused write left the context as it was: its storage still reads, and the app still shows what it set.
+        var captured = JsonNode
+            .Parse(Encoding.UTF8.GetString((await session.CaptureStateAsync(CancellationToken.None)).Data))!
+            .AsObject();
+        Assert.Equal("playwright-storage-state", (string?)captured["format"]);
+        Assert.Equal(1, (int?)captured["version"]);
+        await session.OpenAsync(site.Url + "state", CancellationToken.None);
+        Assert.Equal("kept", await HeadingAsync(session));
+    }
+
+    [Fact]
+    public async Task Keeps_the_live_page_cookies_and_storage_when_Chromium_rejects_a_restore()
+    {
+        using var site = await FixtureApp.StartAsync();
+        await using var session = await OpenAttemptAsync(
+            new WebEngine(new WebEngineOptions { Headless = true }),
+            site.Url
+        );
+        await session.OpenAsync(site.Url + "state?set=kept", CancellationToken.None);
+        var page = WebEngine.SurfaceOf(session)!.Page();
+        await page.EvaluateAsync(
+            "() => { document.cookie = 'user=alice'; sessionStorage.setItem('draft', 'unsaved'); }"
+        );
+        var saved = await session.CaptureStateAsync(CancellationToken.None);
+        var origin = site.Url.TrimEnd('/');
+        const string cookie = """{"name":"user","value":"private-value","domain":"localhost","path":"/"}""";
+        foreach (
+            var state in new[]
+            {
+                $$"""{"cookies":[],"origins":[{"origin":"{{origin}}","localStorage":[],"indexedDB":[{"name":"private-value","version":0,"stores":[]}]}]}""",
+                $$"""{"cookies":[],"origins":[{"origin":"{{origin}}","localStorage":[],"opfs":[{}]}]}""",
+                $$"""{"cookies":[{"name":"user","value":"private-value","domain":"localhost","path":"/","expires":-5}],"origins":[]}""",
+                $$"""{"cookies":[{{cookie}}],"origins":[{"origin":"invalid-private-value","localStorage":[]}]}""",
+            }
+        )
+        {
+            var data = new EngineStorageData(
+                Encoding.UTF8.GetBytes($$"""{"format":"playwright-storage-state","version":1,"state":{{state}}}""")
+            );
+            var error = await Assert.ThrowsAsync<ConfigurationException>(() =>
+                session.RestoreStateAsync(data, CancellationToken.None)
+            );
+            Assert.Equal("SESSION_INVALID", error.Code);
+            Assert.DoesNotContain("private-value", error.Message);
+            Assert.Null(error.InnerException);
+            Assert.Same(page, WebEngine.SurfaceOf(session)!.Page());
+            Assert.Equal(
+                ["user=alice", "kept", "unsaved"],
+                await page.EvaluateAsync<string[]>(
+                    "() => [document.cookie, localStorage.getItem('token'), sessionStorage.getItem('draft')]"
+                )
+            );
+            Assert.Equal(
+                Encoding.UTF8.GetString(saved.Data),
+                Encoding.UTF8.GetString((await session.CaptureStateAsync(CancellationToken.None)).Data)
+            );
+            Assert.Equal([page.Context], page.Context.Browser!.Contexts);
+        }
+
+        await session.RestoreStateAsync(saved, CancellationToken.None);
+        Assert.True(page.IsClosed);
+    }
+
+    /// <summary>
+    /// Partial: upstream also refuses the restore when the provider refuses a second browser context, which this test cannot
+    /// stage on a live Playwright browser (its <c>IBrowser.NewContextAsync</c> takes no test seam); the reset after a refused
+    /// restore is checked here.
+    /// </summary>
+    [Fact]
+    public async Task Partial_Keeps_the_page_usable_when_the_provider_refuses_a_second_context_and_still_allows_reset()
+    {
+        using var site = await FixtureApp.StartAsync();
+        await using var session = await OpenAttemptAsync(
+            new WebEngine(new WebEngineOptions { Headless = true }),
+            site.Url
+        );
+        await session.OpenAsync(site.Url + "state?set=kept", CancellationToken.None);
+        var page = WebEngine.SurfaceOf(session)!.Page();
+        await session.CaptureStateAsync(CancellationToken.None);
+        var error = await Assert.ThrowsAsync<ConfigurationException>(() =>
+            session.RestoreStateAsync(new EngineStorageData(Encoding.UTF8.GetBytes("not json")), CancellationToken.None)
+        );
+        Assert.Equal("SESSION_INVALID", error.Code);
+        Assert.Same(page, WebEngine.SurfaceOf(session)!.Page());
+        Assert.Equal("kept", await page.EvaluateAsync<string>("() => localStorage.getItem('token')"));
+        await session.ClearStateAsync(CancellationToken.None);
+        Assert.True(page.IsClosed);
     }
 
     [Fact]

@@ -100,16 +100,16 @@ public sealed class WebEngineStateTests
         );
 
     [Fact]
-    public async Task Refuses_a_state_Playwright_rejects_with_an_engine_error()
+    public async Task Refuses_a_cookie_missing_its_fields_as_SESSION_INVALID()
     {
         await using var session = await StartAsync("http://127.0.0.1:1/");
         var cookie = new JsonObject { ["name"] = "a" };
         var state = new JsonObject { ["cookies"] = new JsonArray(cookie), ["origins"] = new JsonArray() };
 
-        var error = await Assert.ThrowsAsync<EngineException>(() =>
+        var error = await Assert.ThrowsAsync<ConfigurationException>(() =>
             session.RestoreStateAsync(Stored(state), CancellationToken.None)
         );
-        Assert.NotEmpty(error.Code);
+        Assert.Equal("SESSION_INVALID", error.Code);
     }
 
     [Fact]
@@ -132,17 +132,17 @@ public sealed class WebEngineStateTests
     }
 
     [Theory]
-    [InlineData("other-format", 1, "unsupported storage format other-format@1")]
-    [InlineData("playwright-storage-state", 2, "unsupported storage format playwright-storage-state@2")]
-    public async Task Refuses_a_state_of_another_format_or_version(string format, int version, string message)
+    [InlineData("other-format", 1)]
+    [InlineData("playwright-storage-state", 2)]
+    public async Task Refuses_a_state_of_another_format_or_version(string format, int version)
     {
         await using var session = await StartAsync("http://127.0.0.1:1/");
 
-        var error = await Assert.ThrowsAsync<EngineException>(() =>
+        var error = await Assert.ThrowsAsync<ConfigurationException>(() =>
             session.RestoreStateAsync(Stored(new JsonObject(), format, version), CancellationToken.None)
         );
-        Assert.Equal("INVALID_STATE", error.Code);
-        Assert.Equal(message, error.Message);
+        Assert.Equal("SESSION_INVALID", error.Code);
+        Assert.Equal("unsupported browser storage format or version", error.Message);
     }
 
     [Fact]
@@ -150,10 +150,10 @@ public sealed class WebEngineStateTests
     {
         await using var session = await StartAsync("http://127.0.0.1:1/");
 
-        var error = await Assert.ThrowsAsync<EngineException>(() =>
+        var error = await Assert.ThrowsAsync<ConfigurationException>(() =>
             session.RestoreStateAsync(new EngineStorageData(Encoding.UTF8.GetBytes("not json")), CancellationToken.None)
         );
-        Assert.Equal("INVALID_STATE", error.Code);
+        Assert.Equal("SESSION_INVALID", error.Code);
         Assert.Equal("the stored browser storage is not JSON", error.Message);
     }
 
@@ -171,10 +171,10 @@ public sealed class WebEngineStateTests
             }
         )
         {
-            var error = await Assert.ThrowsAsync<EngineException>(() =>
+            var error = await Assert.ThrowsAsync<ConfigurationException>(() =>
                 session.RestoreStateAsync(Stored(state), CancellationToken.None)
             );
-            Assert.Equal("INVALID_STATE", error.Code);
+            Assert.Equal("SESSION_INVALID", error.Code);
             Assert.Equal("the stored storage is not a storage-state object", error.Message);
         }
     }

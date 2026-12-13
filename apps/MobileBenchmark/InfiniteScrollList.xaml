@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage
+  xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+  xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+  x:Class="MobileBenchmark.InfiniteScrollList"
+  Title="Infinite Scroll List"
+>
+  <Grid>
+    <CollectionView
+      x:Name="List"
+      AutomationId="benchmark-list"
+      ItemSizingStrategy="MeasureFirstItem"
+      RemainingItemsThreshold="15"
+      RemainingItemsThresholdReached="OnEndReached"
+    >
+      <CollectionView.Header>
+        <Label x:Name="Hint" Padding="16" FontSize="13" TextColor="#666666" />
+      </CollectionView.Header>
+      <CollectionView.Footer>
+        <ActivityIndicator
+          x:Name="Loader"
+          AutomationId="list-loading"
+          Margin="0,16"
+          IsRunning="False"
+          IsVisible="False"
+        />
+      </CollectionView.Footer>
+      <CollectionView.ItemTemplate>
+        <DataTemplate x:DataType="x:Int32">
+          <Button
+            AutomationId="{Binding ., StringFormat='item-{0}'}"
+            Text="{Binding ., StringFormat='Item {0}'}"
+            HeightRequest="48"
+            BackgroundColor="Transparent"
+            TextColor="Black"
+            HorizontalOptions="Fill"
+            Clicked="OnItemClicked"
+          />
+        </DataTemplate>
+      </CollectionView.ItemTemplate>
+    </CollectionView>
+    <Label
+      x:Name="Success"
+      AutomationId="success-message"
+      IsVisible="False"
+      FontSize="20"
+      FontAttributes="Bold"
+      TextColor="#00AA00"
+      HorizontalOptions="Center"
+      VerticalOptions="Center"
+    />
+  </Grid>
+</ContentPage>

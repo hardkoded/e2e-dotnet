@@ -9,6 +9,12 @@ public partial class AppShell : Shell
         Routing.RegisterRoute(nameof(LoginForm), typeof(LoginForm));
         Routing.RegisterRoute(nameof(SequentialOnboarding), typeof(SequentialOnboarding));
         Routing.RegisterRoute(nameof(HugeVirtualizedList), typeof(HugeVirtualizedList));
+        Routing.RegisterRoute(nameof(InfiniteScrollList), typeof(InfiniteScrollList));
+        Routing.RegisterRoute(nameof(ProductCatalog), typeof(ProductCatalog));
+        Routing.RegisterRoute(nameof(Gestures), typeof(Gestures));
+        Routing.RegisterRoute(nameof(StickyChrome), typeof(StickyChrome));
+        Routing.RegisterRoute(nameof(AsyncStates), typeof(AsyncStates));
+        Routing.RegisterRoute(nameof(WebViewAccessibility), typeof(WebViewAccessibility));
         Routing.RegisterRoute(nameof(ModalFlow), typeof(ModalFlow));
         Routing.RegisterRoute(nameof(BottomTabs), typeof(BottomTabs));
         Routing.RegisterRoute(nameof(TextInputs), typeof(TextInputs));

@@ -203,14 +203,14 @@ internal sealed class MadeContexts : IContextMaker
         // The seat is reserved before anything is awaited too, so what opens is this test's however long it takes.
         // One seat for the host and its session: the context is both, and its close ends both.
         var guest = SessionGuests.OwnedGuestOf(_hosting.Guests, made);
-        return guest.Opening(OpenGuardedAsync(made, guest, options.Session));
+        return guest.Opening(OpenGuardedAsync(made, guest, options));
     }
 
-    private async Task<Context> OpenGuardedAsync(NamedContext made, IOwnedGuest guest, string? session)
+    private async Task<Context> OpenGuardedAsync(NamedContext made, IOwnedGuest guest, ContextOptions options)
     {
         try
         {
-            return await OpenAsync(made, guest, session).ConfigureAwait(false);
+            return await OpenAsync(made, guest, options).ConfigureAwait(false);
         }
         catch (Exception cause)
         {
@@ -259,8 +259,23 @@ internal sealed class MadeContexts : IContextMaker
             }
         }
 
+        // Upstream's contextState: a storage that is not a Blob or a signal that is not an AbortSignal cannot be held by this typed
+        // record; an already-cancelled signal is refused before a name is taken, a session is read, or an engine starts.
+        if (options.Signal is { IsCancellationRequested: true })
+        {
+            throw new InfrastructureException("CANCELLED", "context.create() was cancelled before it started");
+        }
+
         if (options.Session is { } session)
         {
+            if (options.Storage is not null)
+            {
+                throw new TestException(
+                    "INVALID_ARGUMENT",
+                    "context.create() takes either storage or session, never both"
+                );
+            }
+
             if (session.Length == 0)
             {
                 throw new TestException(
@@ -296,11 +311,11 @@ internal sealed class MadeContexts : IContextMaker
         }
     }
 
-    private async Task<Context> OpenAsync(NamedContext made, IOwnedGuest guest, string? session)
+    private async Task<Context> OpenAsync(NamedContext made, IOwnedGuest guest, ContextOptions options)
     {
         // The app's processes run for the test's own target already; this host only drives the app, so it has no command to start.
         var (opened, _) = await HostLifecycle
-            .OpenWithOutputAsync(null, "e2e-context-", output => OpenSessionAsync(made, output, session, guest))
+            .OpenWithOutputAsync(null, "e2e-context-", output => OpenSessionAsync(made, output, options, guest))
             .ConfigureAwait(false);
         return opened;
     }
@@ -309,7 +324,7 @@ internal sealed class MadeContexts : IContextMaker
     private async Task<Context> OpenSessionAsync(
         NamedContext made,
         HostOutput output,
-        string? session,
+        ContextOptions options,
         IOwnedGuest guest
     )
     {
@@ -322,6 +337,7 @@ internal sealed class MadeContexts : IContextMaker
         StandaloneHost? host = null;
         StandaloneAttempt? attempt = null;
         Task? closing = null;
+        CancellationTokenSource? linked = null;
         Task Close()
         {
             return closing ??= CloseOnceAsync();
@@ -349,6 +365,7 @@ internal sealed class MadeContexts : IContextMaker
                 }
                 finally
                 {
+                    linked?.Dispose();
                     made.Release();
                 }
             }
@@ -356,6 +373,18 @@ internal sealed class MadeContexts : IContextMaker
 
         try
         {
+            // The caller's signal cancels the opening and every operation on the context, beside the seat's own (upstream's
+            // AbortSignal.any); the linked source lives until Close disposes it.
+            linked = options.Signal is { } signal
+                ? CancellationTokenSource.CreateLinkedTokenSource(guest.Signal, signal)
+                : null;
+            var openingSignal = linked?.Token ?? guest.Signal;
+            var state = options.Storage is { } storage
+                ? new SavedSession(
+                    new EngineStorageData(await storage.ToArrayAsync(openingSignal).ConfigureAwait(false)),
+                    []
+                )
+                : null;
             // Made inside the try, so a factory that throws still frees the name and the output directory.
             sibling = environment.EngineHandle?.Sibling?.Invoke();
             host = await Standalone
@@ -374,13 +403,13 @@ internal sealed class MadeContexts : IContextMaker
                         CleanupTimeout = environment.CleanupTimeout,
                         LaunchTimeout = environment.LaunchTimeout,
                         Headed = environment.Headed,
-                        CancellationToken = guest.Signal,
+                        CancellationToken = openingSignal,
                     }
                 )
                 .ConfigureAwait(false);
             attempt = await host.OpenAttemptAsync(
-                    SessionOptions(made, output, session, guest, () => Close(), () => attempt),
-                    guest.Signal,
+                    SessionOptions(made, output, options.Session, state, guest, () => Close(), () => attempt),
+                    openingSignal,
                     hosted: true
                 )
                 .ConfigureAwait(false);
@@ -426,6 +455,7 @@ internal sealed class MadeContexts : IContextMaker
         MadeGuest made,
         HostOutput output,
         string? session,
+        SavedSession? state,
         IOwnedGuest guest,
         Func<Task> close,
         Func<StandaloneAttempt?> attempt
@@ -438,9 +468,16 @@ internal sealed class MadeContexts : IContextMaker
             ResultsDirectory = output.Dir,
             ArtifactStore = null,
             ArtifactSegments = _ => ["context", key],
-            // A context starts from a saved session or from nothing: the test's own restore and staging are its own.
-            Sessions = _environment.Sessions is { } own ? own with { Restore = session, Staging = null } : null,
-            State = null,
+            // A context starts from a saved session, from a storage Blob restored as its state, or from nothing: the test's own
+            // restore and staging are its own.
+            Sessions = _environment.Sessions is { } own
+                ? own with
+                {
+                    Restore = state is null ? session : null,
+                    Staging = null,
+                }
+                : null,
+            State = state,
             Shared = null,
             OffersGuests = false,
             PublishesAttempt = false,
