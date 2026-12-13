@@ -11,7 +11,7 @@
       <Entry x:Name="Email" AutomationId="email-input" Placeholder="Email" Keyboard="Email" />
       <Entry x:Name="Password" AutomationId="password-input" Placeholder="Password" IsPassword="True" />
       <Label x:Name="Error" AutomationId="error-message" IsVisible="False" />
-      <Button AutomationId="submit-button" Text="Log in" SemanticProperties.Description="Log in" Clicked="OnSubmit" />
+      <Button AutomationId="login-button" Text="Log in" SemanticProperties.Description="Log in" Clicked="OnSubmit" />
     </VerticalStackLayout>
     <VerticalStackLayout x:Name="SuccessSection" Spacing="12" IsVisible="False">
       <Label AutomationId="success-message" Text="Logged in successfully" />
