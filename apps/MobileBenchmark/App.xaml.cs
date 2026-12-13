@@ -52,6 +52,12 @@ public partial class App : Application
             "login-form" => nameof(LoginForm),
             "sequential-onboarding" => nameof(SequentialOnboarding),
             "control-inventory" => nameof(ControlInventory),
+            "modal-flow" => nameof(ModalFlow),
+            "bottom-tabs" => nameof(BottomTabs),
+            "text-input-variations" => nameof(TextInputs),
+            "debounced-search" => nameof(DebouncedSearch),
+            "error-recovery" => nameof(ErrorRecovery),
+            "choice-controls" => nameof(ChoiceControls),
             _ => null,
         };
         if (route is null)

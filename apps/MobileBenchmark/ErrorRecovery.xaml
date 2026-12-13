@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage
+  xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+  xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+  x:Class="MobileBenchmark.ErrorRecovery"
+  Title="Error Recovery"
+>
+  <Grid>
+    <VerticalStackLayout x:Name="LoadingState" VerticalOptions="Center" Padding="24" Spacing="12">
+      <ActivityIndicator AutomationId="loading-indicator" IsRunning="True" />
+      <Label Text="Loading drafts…" FontSize="14" TextColor="#666666" HorizontalTextAlignment="Center" />
+    </VerticalStackLayout>
+    <VerticalStackLayout x:Name="ErrorState" VerticalOptions="Center" Padding="24" Spacing="12" IsVisible="False">
+      <Border AutomationId="error-banner" BackgroundColor="#fdecea" Padding="12" HorizontalOptions="Center">
+        <Label Text="Network error: could not load drafts" FontSize="14" TextColor="#b00020" />
+      </Border>
+      <Button
+        AutomationId="retry-button"
+        Text="Retry"
+        SemanticProperties.Description="Retry"
+        HorizontalOptions="Center"
+        Clicked="OnRetry"
+      />
+    </VerticalStackLayout>
+    <VerticalStackLayout x:Name="LoadedState" VerticalOptions="Center" Padding="24" Spacing="12" IsVisible="False">
+      <VerticalStackLayout x:Name="Drafts" Spacing="12">
+        <Label Text="Drafts" FontSize="22" FontAttributes="Bold" HorizontalOptions="Center" />
+        <Border Padding="12">
+          <Label Text="Untitled draft — “Quarterly numbers…”" FontSize="15" />
+        </Border>
+        <Button
+          AutomationId="delete-draft"
+          Text="Delete draft"
+          SemanticProperties.Description="Delete draft"
+          BackgroundColor="#b00020"
+          HorizontalOptions="Center"
+          Clicked="OnDeleteDraft"
+        />
+      </VerticalStackLayout>
+      <Label
+        x:Name="Success"
+        AutomationId="success-message"
+        Text="Draft deleted"
+        IsVisible="False"
+        FontSize="20"
+        FontAttributes="Bold"
+        TextColor="#00aa00"
+        HorizontalOptions="Center"
+      />
+    </VerticalStackLayout>
+    <Grid x:Name="Backdrop" BackgroundColor="#66000000" IsVisible="False">
+      <VerticalStackLayout
+        BackgroundColor="White"
+        Padding="20"
+        Spacing="8"
+        VerticalOptions="Center"
+        HorizontalOptions="Center"
+        WidthRequest="280"
+      >
+        <Label Text="Delete this draft?" FontSize="18" FontAttributes="Bold" TextColor="Black" />
+        <Label Text="This action cannot be undone." FontSize="14" TextColor="#666666" />
+        <HorizontalStackLayout HorizontalOptions="End" Spacing="8">
+          <Button
+            AutomationId="confirm-cancel"
+            Text="Cancel"
+            SemanticProperties.Description="Cancel"
+            Clicked="OnConfirmCancel"
+          />
+          <Button
+            AutomationId="confirm-delete"
+            Text="Delete"
+            SemanticProperties.Description="Delete"
+            BackgroundColor="#b00020"
+            Clicked="OnConfirmDelete"
+          />
+        </HorizontalStackLayout>
+      </VerticalStackLayout>
+    </Grid>
+  </Grid>
+</ContentPage>
