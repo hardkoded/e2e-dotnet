@@ -211,7 +211,17 @@ internal static class StrayRejections
             var run = RunBetween.Value;
             if (id is not null || run is not null)
             {
-                Origins.TryAdd(args.Exception, new Origin(id, run));
+                var origin = new Origin(id, run);
+                Origins.TryAdd(args.Exception, origin);
+
+                // A task reports its fault as the exceptions inside the aggregate it threw, so those carry the origin too.
+                if (args.Exception is AggregateException aggregate)
+                {
+                    foreach (var inner in aggregate.Flatten().InnerExceptions)
+                    {
+                        Origins.TryAdd(inner, origin);
+                    }
+                }
             }
         };
 
@@ -271,6 +281,8 @@ internal static class StrayRejections
             // The run is over: what it remembers of its attempts goes with it.
             lock (Gate)
             {
+                // The handler is closed: a rejection that lands later has nobody to report to, so it is the operator's warning.
+                LastOfRun.Remove(take);
                 foreach (
                     var id in Finished
                         .Where(each => ReferenceEquals(each.Value.Between, take))
@@ -304,6 +316,12 @@ internal static class StrayRejections
                 if (attempt is null && origin.Id is not null)
                 {
                     Finished.TryGetValue(origin.Id, out finished);
+
+                    // It names the last test the run finished by now, not the one its task was made in.
+                    if (finished.Between is { } owner && LastOfRun.TryGetValue(owner, out var latest))
+                    {
+                        finished = (latest, owner);
+                    }
                 }
 
                 if (
