@@ -58,6 +58,10 @@
 	<string>The Control Inventory reads the device's position on demand.</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>The Control Inventory unlocks with Face ID.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>The Permission Prompt scenario records voice notes.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>The Photo Picker scenario attaches a receipt from the photo library.</string>
 	<key>XSAppIconAssets</key>
 	<string>Assets.xcassets/appicon.appiconset</string>
 </dict>
