@@ -31,7 +31,6 @@ internal sealed class ScreenEngine
                 Name = "fake",
                 Version = "0",
                 Platform = "fake",
-                FullPageScreenshots = FullPage ? true : null,
                 Observe = async (context, options) =>
                     EngineHandleWrap.SnapshotOf(await ObserveCoreAsync(options, context.Signal).ConfigureAwait(false)),
                 Locate = async (expression, context) =>
@@ -69,7 +68,7 @@ internal sealed class ScreenEngine
 
     public bool WithSecureField { get; init; }
 
-    /// <summary>Declares <c>fullPageScreenshots</c>.</summary>
+    /// <summary>Captures the whole page; without it a <c>fullPage</c> observation is <c>UNSUPPORTED_CAPABILITY</c>, as an engine that captures the viewport only throws.</summary>
     public bool FullPage { get; init; }
 
     /// <summary>How many regions the engine reports it masked; null reports as many as the screen has secure fields.</summary>
@@ -151,6 +150,11 @@ internal sealed class ScreenEngine
                     Rect: new BoundingBox(500, 100, 60, 20)
                 )
             );
+        }
+
+        if (options?.FullPage == true && !FullPage)
+        {
+            throw new EngineException("UNSUPPORTED_CAPABILITY", "the fake engine captures the viewport only");
         }
 
         EngineScreenshot? pixels = null;

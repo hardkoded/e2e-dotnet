@@ -107,7 +107,7 @@ public sealed record EngineArtifactsSpec
 {
     /// <summary>
     /// Captures a redacted screenshot and returns it as a PNG <see cref="Blob"/>; the session numbers, names, and writes the file
-    /// (upstream's <c>screenshot(options, call)</c>). Only an engine that declares <see cref="EngineSpec.FullPageScreenshots"/> receives the options.
+    /// (upstream's <c>screenshot(options, call)</c>).
     /// </summary>
     public Func<EngineScreenshotOptions?, OperationContext, Task<Blob>>? Screenshot { get; init; }
 
@@ -181,14 +181,6 @@ public sealed record EngineSpec
     /// refuses an object at config load.
     /// </summary>
     public bool? LaunchArgumentValues { get; init; }
-
-    /// <summary>
-    /// The engine captures the whole scrollable page: <see cref="EngineArtifactsSpec.Screenshot"/> honors <see cref="EngineScreenshotOptions"/> and
-    /// <c>Observe</c> honors <see cref="ObserveOptions.FullPage"/> beside <see cref="ObserveOptions.Pixels"/>. Requires <c>Artifacts</c>. A full-page
-    /// capture masks every secure field on the page, not only those in the viewport. Without it the harness fails a full-page capture with
-    /// <c>UNSUPPORTED_CAPABILITY</c> before it reaches the engine.
-    /// </summary>
-    public bool? FullPageScreenshots { get; init; }
 
     /// <summary>
     /// How long the state behind the engine's fixtures, <c>app</c>, and <c>screen</c> lives: <see cref="EngineIsolation.Attempt"/> (the
@@ -317,9 +309,6 @@ public sealed class EngineHandle
 
     /// <summary>Whether the engine reads the object form of <c>app.launchArguments</c>; null when the spec does not declare it.</summary>
     public bool? LaunchArgumentValues => Spec.LaunchArgumentValues == true ? true : null;
-
-    /// <summary>Whether the engine captures the whole page; null when the spec does not declare it.</summary>
-    public bool? FullPageScreenshots => Spec.FullPageScreenshots == true ? true : null;
 
     /// <summary><see cref="EngineIsolation.Worker"/> when the engine's fixtures, app, and screen outlive an attempt; null for the default, <see cref="EngineIsolation.Attempt"/>.</summary>
     public string? Isolation => Spec.Isolation == EngineIsolation.Worker ? EngineIsolation.Worker : null;
@@ -633,14 +622,6 @@ public static partial class EngineManifest
         if (spec.SelectsDevice == true && spec.Prepare is null)
         {
             throw Invalid(name, "declares selectsDevice without prepare: prepare binds the device --device names");
-        }
-
-        if (spec.FullPageScreenshots == true && spec.Artifacts is null)
-        {
-            throw Invalid(
-                name,
-                "declares fullPageScreenshots without artifacts: the full page is an artifacts.screenshot option"
-            );
         }
 
         if (spec.Isolation is not null && spec.Isolation is not (EngineIsolation.Attempt or EngineIsolation.Worker))

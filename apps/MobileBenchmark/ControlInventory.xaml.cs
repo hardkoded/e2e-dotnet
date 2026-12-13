@@ -21,6 +21,7 @@ public partial class ControlInventory : ContentPage
     public ControlInventory()
     {
         InitializeComponent();
+        SwipePadView.Swiped += OnSwiped;
         if (LaunchArgumentsReader.Read() is { } launchArguments)
         {
             LaunchArguments.Text = launchArguments;
@@ -265,6 +266,25 @@ public partial class ControlInventory : ContentPage
     private void OnHoldMeReleased(object? sender, EventArgs e) =>
         GestureStatus.Text =
             _held.ElapsedMilliseconds >= LongPressMilliseconds ? "gesture: long press" : "gesture: short press";
+
+    /// <summary>Reports where a tap landed, relative to the pad's top-left corner.</summary>
+    private void OnTapPadTapped(object? sender, TappedEventArgs e)
+    {
+        if (e.GetPosition(TapPad) is { } point)
+        {
+            PadStatus.Text = $"pad: {FormatPoint(point.X, point.Y)}";
+        }
+    }
+
+    private void OnSwiped(object? sender, SwipeEventArgs e) =>
+        SwipeStatus.Text = $"swipe: {FormatPoint(e.FromX, e.FromY)} to {FormatPoint(e.ToX, e.ToY)}";
+
+    /// <summary>Formats a point relative to a control as the app prints it.</summary>
+    private static string FormatPoint(double x, double y) =>
+        string.Create(
+            System.Globalization.CultureInfo.InvariantCulture,
+            $"{Math.Round(x, MidpointRounding.AwayFromZero)},{Math.Round(y, MidpointRounding.AwayFromZero)}"
+        );
 
     /// <summary>Detects a double tap from consecutive presses and reports the count and the gap, so a pair that missed the window still shows what arrived.</summary>
     private void OnDoubleTapCandidate(object? sender, EventArgs e)

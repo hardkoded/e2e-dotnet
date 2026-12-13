@@ -573,6 +573,14 @@ internal sealed partial class MobileSurface
         CancellationToken cancellationToken
     )
     {
+        if (options is { Pixels: true, FullPage: true })
+        {
+            throw new EngineException(
+                "UNSUPPORTED_CAPABILITY",
+                "a device observation captures the screen; there is no page beyond it to capture"
+            );
+        }
+
         var budget = InputBudget("observe", timeout, cancellationToken);
         var raw = await SnapshotOrEmptyAsync(Options.Snapshot == SnapshotMode.Interactive, budget, cancellationToken)
             .ConfigureAwait(false);

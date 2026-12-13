@@ -65,7 +65,7 @@ internal static class AppScreenshots
                     {
                         Signal = cancellationToken,
                     },
-                    new EngineScreenshotOptions(clip)
+                    new EngineScreenshotOptions(true, clip)
                 )
                 .ConfigureAwait(false);
         }

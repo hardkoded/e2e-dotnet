@@ -595,27 +595,8 @@ public static class EngineSessionFactory
             return safe.Length == 0 ? fallback : safe;
         }
 
-        /// <summary>A full-page capture reaches only an engine that declared it, so one that predates the option never returns the viewport in its place. Upstream's <c>requireFullPage</c>.</summary>
-        private void RequireFullPage()
-        {
-            if (_engine?.FullPageScreenshots == true)
-            {
-                return;
-            }
-
-            throw new ConfigurationException(
-                "UNSUPPORTED_CAPABILITY",
-                $"target \"{_targetName}\" cannot capture the whole page: engine {_engine?.Name ?? "none"} does not declare fullPageScreenshots; capture the viewport, or a clip of it"
-            );
-        }
-
         public async Task<SessionObservation> ObserveAsync(OperationContext operation, ObserveOptions? options = null)
         {
-            if (options?.FullPage == true)
-            {
-                RequireFullPage();
-            }
-
             var m = Memory(operation);
             var observe = _engine?.Observe ?? throw Unsupported("observation");
             var snapshot = await Call("observation", () => observe(operation, options)).ConfigureAwait(false);
@@ -1199,11 +1180,6 @@ public static class EngineSessionFactory
                 EngineScreenshotOptions? options = null
             )
             {
-                if (options is not null)
-                {
-                    session.RequireFullPage();
-                }
-
                 return session.Call<string>(
                     "screenshots",
                     session._engine?.Artifacts?.Screenshot is { } screenshot

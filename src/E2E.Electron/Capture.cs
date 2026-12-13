@@ -50,7 +50,7 @@ internal static partial class Capture
                         raw.Window,
                         await UnmaskableAsync(devtools, raw.Window).ConfigureAwait(false),
                         Scale.Css,
-                        fullPage ? new EngineScreenshotOptions() : null
+                        fullPage ? new EngineScreenshotOptions(true) : null
                     )
                     .ConfigureAwait(false)
             )
@@ -222,7 +222,7 @@ internal static partial class Capture
         MaskState? after;
         try
         {
-            shot = region is null
+            shot = region is not ({ FullPage: true } or { Clip: not null })
                 ? await CaptureViewportAsync(window, scale).ConfigureAwait(false)
                 : await CapturePageAsync(window, scale, region).ConfigureAwait(false);
         }
