@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Runtime.CompilerServices;
 using E2E.Internal;
 
 namespace E2E.Tests.GuestSteps;
@@ -186,6 +187,40 @@ public sealed class WhatAnAttemptOffersTheHostsAndSessionsATestOpensTests : IDis
         var cancelled = new InvalidOperationException("opening the e2e session was cancelled");
         guests.Offer.GaveUp(cancelled);
         Assert.True(AbandonedWork.IsRejection(cancelled));
+    }
+
+    // .NET-only: an opening nobody awaited reports its rejection when its task is collected, which the body's end forces.
+    [Fact]
+    public async Task Fails_the_test_with_an_opening_rejection_nobody_met_and_not_with_one_the_caller_caught()
+    {
+        var (_, guests) = Attempt();
+        var unmet = new InvalidOperationException("the context did not start");
+        UnawaitedOpening(guests, unmet);
+
+        var met = new InvalidOperationException("the browser did not start");
+        var metOpening = guests.Offer.Session(new MadeGuest("alice", "alice"));
+        var metTask = new TaskCompletionSource();
+        metOpening.Wait(metTask.Task);
+        guests.Offer.OpeningFailed(met);
+        metTask.SetException(met);
+        metOpening.Release();
+        Assert.Same(met, await Assert.ThrowsAsync<InvalidOperationException>(async () => await metTask.Task));
+
+        var errors = await guests.AbandonRunningAsync();
+
+        Assert.Single(errors);
+        Assert.Same(unmet, errors[0]);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void UnawaitedOpening(AttemptGuestSessions guests, Exception cause)
+    {
+        var seat = guests.Offer.Session(new MadeGuest("late", "late"));
+        var opening = new TaskCompletionSource();
+        seat.Wait(opening.Task);
+        guests.Offer.OpeningFailed(cause);
+        opening.SetException(cause);
+        seat.Release();
     }
 
     [Fact]

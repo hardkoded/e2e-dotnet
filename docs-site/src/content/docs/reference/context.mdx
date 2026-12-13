@@ -71,7 +71,7 @@ public async Task Two_users()
 - A name used again after its context closed keeps its files apart, under `<name>~2`, then `<name>~3`. No name can hold `~`, so no key is another's. An unnamed `ToHaveScreenshotAsync` on the context is stored as `<test title>--<name>-<n>`, and `<test title>--<name>~2-<n>` for the second context of the name, so none is a file of the test's own context.
 - A check that passes on the context confirms what every context of the test did before it, as one of the test's own checks does.
 - The context's agent is the test's, with its own replay cache: a step `Agent.ActAsync` runs on the context is recorded and replayed under the context's key (its name, and `<name>~2` for the second context of the name), apart from the test's own steps and from another context given the same instruction. Each recording counts its own repeats. It is written when a check on any context of the test confirmed it, by the order the steps began in the test's record, and left unconfirmed when nothing did. `--no-cache` and `cache.strict` apply to it as to the test's own steps.
-- It closes with the test, or earlier with [`CloseAsync`](#closeasync). A test that never awaits `CreateAsync` fails with `STEP_NOT_AWAITED`, and the opening is cancelled.
+- It closes with the test, or earlier with [`CloseAsync`](#closeasync). A test that never awaits `CreateAsync` fails with `STEP_NOT_AWAITED`, and the opening is cancelled. An opening that rejects while the test still runs, and that nobody awaited, fails the test with the opening's own error instead; a caller that awaits `CreateAsync` and catches that error passes, as upstream's retry does.
 
 | Throws | When |
 | --- | --- |

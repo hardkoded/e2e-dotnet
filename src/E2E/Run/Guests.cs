@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using E2E.Engine;
 using E2E.Internal;
 
@@ -58,6 +59,12 @@ internal sealed class AttemptGuestSessions
     // The openings not settled yet, each with the call it is: a cancelled one is still closing what it had opened.
     private readonly Dictionary<Task, string> _unsettled = [];
 
+    // The openings that rejected, held until the body's end: a rejection nobody awaited cannot be collected and reported before then.
+    private readonly List<Task> _faultedOpenings = [];
+
+    // What an opening rejected with, each with the order it rejected in: remembered so the rejection that nobody met is the test's, at the body's end.
+    private readonly ConditionalWeakTable<Exception, object> _openingRejections = new();
+
     // What each host or session the attempt closes is, for the failure of a close that does not finish: by the object, as `Held.label` is upstream.
     private readonly Dictionary<object, string> _labels = new(ReferenceEqualityComparer.Instance);
 
@@ -105,6 +112,10 @@ internal sealed class AttemptGuestSessions
     /// </summary>
     public async Task<IReadOnlyList<Exception>> AbandonRunningAsync()
     {
+        // An opening that rejected while the body ran and that nobody awaited fails the test with its own rejection, before what it left running is
+        // named: collected now, because an opening still in flight rejects only when Quiesce cancels it, and that rejection is expected.
+        var errors = CollectUnobservedOpenings();
+
         List<IGuestSession> sessions;
         List<string> calls;
         lock (_gate)
@@ -112,8 +123,6 @@ internal sealed class AttemptGuestSessions
             sessions = [.. _sessions];
             calls = [.. _opening.Values];
         }
-
-        var errors = new List<Exception>();
         foreach (var session in sessions)
         {
             if (session.AbandonRunning() is { } error)
@@ -131,6 +140,76 @@ internal sealed class AttemptGuestSessions
         );
         await QuiesceAsync().ConfigureAwait(false);
         return errors;
+    }
+
+    // Remembers what an opening rejected with, in the order it rejected: the caller may meet it by awaiting the opening, or never meet it at all.
+    private void TrackOpeningRejection(Exception cause)
+    {
+        if (AbandonedWork.IsRejection(cause))
+        {
+            return;
+        }
+
+        _openingRejections.TryAdd(cause, Interlocked.Increment(ref _ticket));
+    }
+
+    // The openings that rejected and that nobody awaited by the body's end, in the order they rejected. A .NET task that faults unobserved is
+    // reported only when it is collected, so the collection is forced here (upstream's event loop reports a fork nobody handled at once); an
+    // opening the caller awaited, even to catch its rejection, is observed and reports nothing.
+    private List<Exception> CollectUnobservedOpenings()
+    {
+        lock (_gate)
+        {
+            if (_faultedOpenings.Count == 0)
+            {
+                return [];
+            }
+
+            // Let go, so the openings can be collected and report the rejections nobody met.
+            _faultedOpenings.Clear();
+        }
+
+        var captured = new List<(long Order, Exception Error)>();
+        void OnUnobserved(object? sender, UnobservedTaskExceptionEventArgs args)
+        {
+            var only = args.Exception.Flatten().InnerExceptions is [var single] ? single : args.Exception;
+            if (
+                !_openingRejections.TryGetValue(only, out var order)
+                && !_openingRejections.TryGetValue(args.Exception, out order)
+            )
+            {
+                return;
+            }
+
+            args.SetObserved();
+            if (AbandonedWork.IsRejection(only))
+            {
+                return;
+            }
+
+            lock (_gate)
+            {
+                if (captured.All(each => !ReferenceEquals(each.Error, only)))
+                {
+                    captured.Add(((long)order!, only));
+                }
+            }
+        }
+
+        TaskScheduler.UnobservedTaskException += OnUnobserved;
+        try
+        {
+            StrayRejections.Collect();
+        }
+        finally
+        {
+            TaskScheduler.UnobservedTaskException -= OnUnobserved;
+        }
+
+        lock (_gate)
+        {
+            return [.. captured.OrderBy(each => each.Order).Select(each => each.Error)];
+        }
     }
 
     /// <summary>
@@ -369,6 +448,20 @@ internal sealed class AttemptGuestSessions
                     static _ => { },
                     CancellationToken.None,
                     TaskContinuationOptions.ExecuteSynchronously,
+                    TaskScheduler.Default
+                );
+
+                // Held until the body's end, so its rejection is still there to collect when nobody met it.
+                _ = work.ContinueWith(
+                    finished =>
+                    {
+                        lock (_gate)
+                        {
+                            _faultedOpenings.Add(finished);
+                        }
+                    },
+                    CancellationToken.None,
+                    TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
                     TaskScheduler.Default
                 );
                 lock (_gate)
@@ -913,5 +1006,7 @@ internal sealed class AttemptGuestSessions
         public IGuestSteps Visit(string root) => owner.MirrorOf(owner.NextLaunch(), root);
 
         public void GaveUp(Exception error) => AbandonedWork.MarkRejection(error);
+
+        public void OpeningFailed(Exception error) => owner.TrackOpeningRejection(error);
     }
 }
