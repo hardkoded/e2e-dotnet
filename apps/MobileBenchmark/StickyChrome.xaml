@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage
+  xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+  xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+  x:Class="MobileBenchmark.StickyChrome"
+  Title="Sticky Chrome Target"
+>
+  <!-- Upstream's agreement: a plain (non-virtualized) scroll, so every section, and the accept button about three screens down, is in the tree from the first snapshot. The sticky footer overlaps the bottom of the scroll area. -->
+  <Grid>
+    <ScrollView x:Name="Content">
+      <VerticalStackLayout x:Name="Sections" Padding="16,16,16,140" Spacing="12">
+        <Label
+          Text="Read the agreement, tap Accept terms at the bottom, then Continue."
+          FontSize="13"
+          TextColor="#666666"
+        />
+      </VerticalStackLayout>
+    </ScrollView>
+    <VerticalStackLayout
+      x:Name="Footer"
+      VerticalOptions="End"
+      BackgroundColor="White"
+      Padding="16,16,16,28"
+      Spacing="8"
+    >
+      <Label
+        x:Name="FooterError"
+        Text="Accept the terms at the bottom first"
+        TextColor="#CC0000"
+        FontSize="13"
+        HorizontalTextAlignment="Center"
+        IsVisible="False"
+      />
+      <Button
+        x:Name="Continue"
+        AutomationId="continue-button"
+        Text="Continue"
+        BackgroundColor="#999999"
+        TextColor="White"
+        Clicked="OnContinue"
+      />
+    </VerticalStackLayout>
+    <Label
+      x:Name="Success"
+      AutomationId="success-message"
+      Text="Terms accepted"
+      IsVisible="False"
+      FontSize="20"
+      FontAttributes="Bold"
+      TextColor="#00AA00"
+      BackgroundColor="White"
+      HorizontalOptions="Fill"
+      VerticalOptions="Fill"
+      HorizontalTextAlignment="Center"
+      VerticalTextAlignment="Center"
+    />
+  </Grid>
+</ContentPage>
