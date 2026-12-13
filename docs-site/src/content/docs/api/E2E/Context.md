@@ -167,14 +167,16 @@ public Task<Context> CreateAsync(ContextOptions options)
 
 Makes another context of the test's target, on a fresh handle of its engine: its steps are in the test's record under its name, its video is among the
 test's artifacts, and it closes with the test or through its own [CloseAsync()](/api/E2E/Context/#E2E_Context_CloseAsync). Called on a made context, it makes a sibling of the test's own.
-With `Session` it starts from a saved session the test lists (`E2ESessionsAttribute`). Rejects with
+With `Session` it starts from a saved session the test lists (`E2ESessionsAttribute`); with
+`Storage` from those bytes, restored when it opens, and `Signal` cancels its opening and
+every operation on it. Rejects with
 `UNSUPPORTED_CAPABILITY` where nothing would own the context, such as an engine that hosts one context. Upstream's `context.create()`.
 
 **Parameters**
 
 | Name | Type | Description |
 | --- | --- | --- |
-| `options` | [ContextOptions](/api/E2E/ContextOptions/) | The context's `Name`, and the saved `Session` it starts from. |
+| `options` | [ContextOptions](/api/E2E/ContextOptions/) | The context's `Name`, and the saved `Session` or `Storage` it starts from, and the `Signal` that cancels it. |
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)&lt;[Context](/api/E2E/Context/)&gt;
 

@@ -60,3 +60,35 @@ public string? Session { get; init; }
 The name of a saved session the context starts from: one a setup test saves, and the test lists in its sessions.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
+
+<a id="E2E_ContextOptions_Storage_"></a>
+<a id="E2E_ContextOptions_Storage"></a>
+
+### Storage
+
+
+```csharp
+public Blob? Storage { get; init; }
+```
+
+
+Storage the context starts from, restored into it when it opens: the bytes a capture returned, as a [Blob](/api/E2E.Engine/Blob/).
+The bytes hold credentials in plaintext: keep them out of logs and version control. Never with `Session`.
+Upstream's `storage`, whose `Blob` the port's `Blob` stands for.
+
+**Value:** [Blob](/api/E2E.Engine/Blob/)
+
+<a id="E2E_ContextOptions_Signal_"></a>
+<a id="E2E_ContextOptions_Signal"></a>
+
+### Signal
+
+
+```csharp
+public CancellationToken? Signal { get; init; }
+```
+
+
+Cancels opening the context and every operation on it. Upstream's `signal`, whose `AbortSignal` a `CancellationToken` stands for.
+
+**Value:** [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken)

@@ -166,6 +166,34 @@ public sealed class ControlInventoryTests : BenchmarkTest
         await Expect.That(first).Not.ToBeFocusedAsync();
     }
 
+    // Native tab no trait, and its `selected` state only reaches the tree through the simulator's accessibility bridge, which a CI
+    // Mac does not always provide; the section content is the same fact on every host.
+    [Test]
+    public async Task A_tab_row_answers_count_all_texts_filters_positions_and_switching()
+    {
+        var tabs = Screen.GetByLabel(new Regex("^(Fields|Toggles|Gestures)$"));
+        await Expect.That(tabs).ToHaveCountAsync(3);
+        Assert.That(await tabs.CountAsync(), Is.EqualTo(3));
+        Assert.That(await tabs.AllTextContentsAsync(), Is.EqualTo(new[] { "Fields", "Toggles", "Gestures" }));
+        await Expect.That(tabs).ToHaveTextAsync(["Fields", "Toggles", "Gestures"]);
+        await Expect.That(tabs).ToContainTextAsync(["Fie", "Tog", "Ges"]);
+        await Expect.That(tabs.First()).ToContainTextAsync("Fiel");
+        await Expect.That(Screen.GetByTestId("name-input")).ToBeVisibleAsync();
+        await Expect.That(Screen.GetByTestId("wifi-status")).ToHaveCountAsync(0);
+
+        await tabs.Nth(1).TapAsync();
+        await Expect.That(Screen.GetByTestId("wifi-status")).ToBeVisibleAsync();
+        await Expect.That(Screen.GetByTestId("name-input")).ToHaveCountAsync(0);
+
+        await tabs.Filter("Gestures").TapAsync();
+        await Expect.That(Screen.GetByTestId("gesture-status")).ToBeVisibleAsync();
+        await Expect.That(Screen.GetByTestId("wifi-status")).ToHaveCountAsync(0);
+
+        var each = await tabs.AllAsync();
+        Assert.That(each, Has.Count.EqualTo(3));
+        Assert.That(await each[2].TextContentAsync(), Is.EqualTo("Gestures"));
+    }
+
     // iOS reports React Native views as leaf siblings of their children, so a row never contains its texts. The scenario's
     // scroll view is a container the tree does nest on both platforms.
     [Test]
