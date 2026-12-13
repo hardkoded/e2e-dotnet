@@ -271,6 +271,12 @@ internal sealed class InputBudget(
                 throw MaybeCommitted();
             }
 
+            // An input the operation's own budget cancelled may have landed, as one that ran out of time; a caller's cancel stays a cancel.
+            if (Timing.CallAborted(signal, timeoutSignal, label).Code == EngineErrorCodes.OperationTimeout)
+            {
+                throw MaybeCommitted();
+            }
+
             throw;
         }
     }
@@ -326,6 +332,21 @@ internal sealed class InputBudget(
         try
         {
             return await pending.WaitAsync(Bound(remaining), _time, cancellationToken).ConfigureAwait(false);
+        }
+        catch (EngineException cancelled)
+            when (cancelled.Code == EngineErrorCodes.Cancelled
+                && pending.IsCompleted
+                && Timing.CallAborted(signal, timeoutSignal, label).Code == EngineErrorCodes.OperationTimeout
+            )
+        {
+            // The command itself ended as cancelled, but the operation's own budget did it: a timeout (upstream's `callAborted`).
+            throw _sent
+                ? MaybeCommitted()
+                : new EngineException(
+                    EngineErrorCodes.OperationTimeout,
+                    $"{label} timed out before the device answered",
+                    retryable: false
+                );
         }
         catch (Exception ex) when (!pending.IsCompleted && ex is TimeoutException or OperationCanceledException)
         {

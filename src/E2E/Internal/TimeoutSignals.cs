@@ -16,6 +16,9 @@ namespace E2E.Internal;
 /// </summary>
 internal static class TimeoutSignals
 {
+    /// <summary>How long a link's timeout signal stays readable after the link ended.</summary>
+    private static readonly TimeSpan s_linkGrace = TimeSpan.FromMinutes(1);
+
     private static readonly ConcurrentDictionary<CancellationToken, CancellationToken> s_timeouts = new();
 
     /// <summary>
@@ -83,7 +86,8 @@ internal static class TimeoutSignals
 
             linked.Cancel();
         });
-        _ = token.Register(() => Remove(token));
+        // Forgotten a while after it ended, not at once: a call that links an already ended session still reads it, and no owner removes a link's token.
+        _ = token.Register(() => _ = Task.Delay(s_linkGrace).ContinueWith(_ => Remove(token), TaskScheduler.Default));
         return token;
     }
 }

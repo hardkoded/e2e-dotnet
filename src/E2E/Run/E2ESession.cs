@@ -564,6 +564,7 @@ public sealed class E2ESession : IAsyncDisposable
         }
         catch
         {
+            budget.Dispose();
             timeout.Dispose();
             WriteDebug(debug, options.DebugOutput);
             throw;
@@ -1012,7 +1013,7 @@ public sealed class E2ESession : IAsyncDisposable
                         )
                 ).WithPlatform(options.EnginePlatform),
                 Services = options.Services,
-                CancellationToken = timeout.Token,
+                CancellationToken = budget.Token,
             };
             // A context another one made is owned by what made it; the test's own gets its owner once the attempt's guests exist.
             if (options.ContextOwner is { } owned)
@@ -1164,6 +1165,7 @@ public sealed class E2ESession : IAsyncDisposable
                 onCleanupFailure?.Invoke(EngineSessions.CleanupError(cleanupFailure));
             }
 
+            budget.Dispose();
             timeout.Dispose();
             throw;
         }
