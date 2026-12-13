@@ -92,8 +92,10 @@ public sealed class OperationTimeoutSignalTests
                     .Screen.GetByRole("button", "Never")
                     .WaitForAsync(new LocatorWaitForOptions { Timeout = TimeSpan.FromSeconds(60) }, caller.Token);
             }
-            catch (OperationCanceledException) { }
-            catch (E2EException) { }
+            catch (Exception cancelled) when (cancelled is OperationCanceledException or E2EException)
+            {
+                Assert.NotNull(cancelled);
+            }
 
             // The test's own timeout comes after the caller's cancel and must not turn it into a timeout.
             await Task.Delay(TimeSpan.FromMilliseconds(500));
