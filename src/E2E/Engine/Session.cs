@@ -85,6 +85,13 @@ public static class EngineSessionFactory
         return new EngineSession(options, clock);
     }
 
+    /// <summary>
+    /// Whether closing <paramref name="session"/> ends <paramref name="engine"/>'s attempt, so the worker's own end must not end it a second time.
+    /// .NET-only: upstream disposes a handle once.
+    /// </summary>
+    internal static bool ClosingEnds(ITargetSession? session, EngineHandle engine) =>
+        session is EngineSession { Source: { } own } && ReferenceEquals(own, engine);
+
     /// <summary>Counts the secure nodes of a tree, as the redaction counts of an observation do.</summary>
     internal static int CountSecure(SemanticNode node)
     {
@@ -288,6 +295,9 @@ public static class EngineSessionFactory
     private sealed class EngineSession : ITargetSession
     {
         private readonly EngineHandle? _engine;
+
+        // The handle the session was built over, before it was stamped with the attempt.
+        internal EngineHandle? Source { get; }
         private readonly string _targetName;
         private readonly string? _artifactsDir;
         private int _videos;
@@ -332,6 +342,7 @@ public static class EngineSessionFactory
                 options.RunId is { Length: > 0 } runId && options.AttemptId is { Length: > 0 } attemptId
                     ? options.Engine?.Stamped(runId, attemptId)
                     : options.Engine;
+            Source = options.Engine;
             _targetName = options.TargetName;
             _artifactsDir = options.ArtifactsDir;
             _redact = options.Redact;
