@@ -27,7 +27,7 @@ public abstract class BenchmarkTest : MobileAppTest
 
     /// <summary>
     /// Opens one scenario from the home list. A row is found by its label, "&lt;name&gt;. " and the description. A scenario is
-    /// up once its row has left the tree and its own header shows the route name. The tap gets one more try when the
+    /// up once its row has left the tree and its own header shows the route name (Bottom Tabs, the one route without a header, shows its home tab instead). The tap gets one more try when the
     /// list swallowed it, after a back when the row is already gone. <paramref name="launch"/> is upstream's third argument:
     /// a launch of the test's own, in place of the fresh launch <see cref="MobileAppTest"/> made before the test.
     /// </summary>
@@ -40,7 +40,7 @@ public abstract class BenchmarkTest : MobileAppTest
 
         var row = Screen.GetByLabel($"{name}. ", exact: false);
         await Expect.That(row).ToBeVisibleAsync();
-        var shown = Screen.GetByText(name);
+        var shown = name == "Bottom Tabs" ? Screen.GetByTestId("home-tab-content") : Screen.GetByText(name);
         await row.TapAsync();
         try
         {
