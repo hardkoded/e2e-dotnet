@@ -72,8 +72,9 @@ jobs:
       - name: Restore the workloads the app needs
         run: dotnet workload restore apps/MobileBenchmark/MobileBenchmark.csproj
 
-      # ValidateXcodeVersion=false: the runner's Xcode can lag the .NET iOS
-      # pack's expected version, and a simulator build needs none of the newer
-      # SDK surface this app uses.
+      # ValidateXcodeVersion=false and MtouchLink=SdkOnly: the runner's Xcode
+      # can lag the .NET iOS pack's expected version (MT180 asks for the
+      # linker behaviour by name), and a simulator build needs none of the
+      # newer SDK surface this app uses.
       - name: Build the mobile benchmark app (iOS simulator)
-        run: dotnet build apps/MobileBenchmark -f net11.0-ios -r iossimulator-arm64 -c Debug -p:ValidateXcodeVersion=false
+        run: dotnet build apps/MobileBenchmark -f net11.0-ios -r iossimulator-arm64 -c Debug -p:ValidateXcodeVersion=false -p:MtouchLink=SdkOnly
