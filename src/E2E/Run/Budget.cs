@@ -49,10 +49,11 @@ internal sealed class AttemptBudget : IDisposable
         TimeoutSignals.Set(_body.Token, _bodyTimedOut.Token);
         _testEnded = test.Token.Register(() =>
         {
+            var fired = firedByTimeout?.Invoke() == true;
             bool timedOut;
             lock (_gate)
             {
-                timedOut = !_cancelledByOwner && !_body.IsCancellationRequested && firedByTimeout?.Invoke() == true;
+                timedOut = fired && !_cancelledByOwner && !_body.IsCancellationRequested;
             }
 
             try
@@ -146,15 +147,22 @@ internal sealed class AttemptBudget : IDisposable
     public async Task CancelCurrentAsync()
     {
         CancellationTokenSource current;
+        CancellationTokenSource test;
         lock (_gate)
         {
             current = _current;
+            test = _sources.Count > 0 ? _sources[0] : current;
             _cancelledByOwner = true;
         }
 
         try
         {
             await current.CancelAsync().ConfigureAwait(false);
+            // The body's signal follows the test's own, which the owner's cancel has always ended too: what reads the test's source sees it.
+            if (ReferenceEquals(current, _body))
+            {
+                await test.CancelAsync().ConfigureAwait(false);
+            }
         }
         catch (ObjectDisposedException)
         {
@@ -164,10 +172,11 @@ internal sealed class AttemptBudget : IDisposable
 
     public void Dispose()
     {
+        // Outside the lock: disposing the registration waits for a callback that is running, and that callback takes the lock.
+        _testEnded.Dispose();
         lock (_gate)
         {
             _disposed = true;
-            _testEnded.Dispose();
             TimeoutSignals.Remove(_body.Token);
             foreach (var source in _sources)
             {
