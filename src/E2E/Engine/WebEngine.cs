@@ -5956,7 +5956,12 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     )
                     .ConfigureAwait(false);
                 var dto = Transfer.DecodeJsonTransfer<WebObservation>(sent, JsonDefaults.Options);
-                DropReferenceTags(dto?.Roots);
+                // A JSON text answer carries no tag, so a page attribute named `$id` stays; only a structured answer, the one a page that
+                // overrides JSON.stringify leaves, is tagged.
+                if (sent.ValueKind != System.Text.Json.JsonValueKind.String)
+                {
+                    DropReferenceTags(dto?.Roots);
+                }
                 if (dto is null || !walk.Publish)
                 {
                     return (dto, null);
