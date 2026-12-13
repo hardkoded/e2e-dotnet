@@ -125,6 +125,12 @@ internal interface IAttemptGuests
     void GaveUp(Exception error);
 
     /// <summary>
+    /// Takes the rejection of an opening the caller may never meet (.NET-only: upstream's forked promise rejects unhandled where a .NET task faults
+    /// silently, so the attempt remembers the error and fails the test with it when nobody awaited the opening by the body's end).
+    /// </summary>
+    void OpeningFailed(Exception error);
+
+    /// <summary>
     /// Takes in a session opened outside every test, for the steps it runs during this attempt. Nothing else of it is the attempt's: it is neither closed
     /// nor recorded on video, and a step it still runs when the attempt ends is told as cancelled and left running.
     /// </summary>

@@ -117,7 +117,9 @@ Cypress, Detox, Maestro, or TesterArmy suite to e2e one slice at a time.
   64 letters, digits, `_`, `-`, `.`, unique in the test whatever the case, never
   `default`, `video`, or `launch-<n>`. It closes with the test, or with
   `CloseAsync()` (the test's own context throws there). Await it: a test that
-  returns first fails with `STEP_NOT_AWAITED` (topic `writing-tests`).
+  returns first fails with `STEP_NOT_AWAITED`, and an opening that rejects
+  while the test runs fails it with the opening's own error even when nobody
+  awaited it (topic `writing-tests`).
   Its steps, `App.StartRecordingAsync` recordings (and hosted links), and
   downloads are in the test's report under its name, kept whatever `video`
   says. A name made again after its context closed is keyed `<name>~2`, and an

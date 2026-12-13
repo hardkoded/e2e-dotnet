@@ -521,7 +521,7 @@ public async Task A_reviewer_sees_the_comment()
   `default`, `video`, or `launch-<n>`.
 - It closes with the test, or earlier with `reviewer.CloseAsync()`. The test's
   own context throws on `CloseAsync()`.
-- Await `CreateAsync`: a test that returns first fails with `STEP_NOT_AWAITED`.
+- Await `CreateAsync`: a test that returns first fails with `STEP_NOT_AWAITED`. An opening that rejects while the test still runs fails it with the opening's own error, even when nobody awaited it; awaiting it and catching that error is fine.
 
 More: docs/reference/test-behavior.mdx, "Sign-in details".
 
