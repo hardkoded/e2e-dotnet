@@ -222,7 +222,7 @@ internal static partial class Capture
         MaskState? after;
         try
         {
-            shot = region is null
+            shot = region is not ({ FullPage: true } or { Clip: not null })
                 ? await CaptureViewportAsync(window, scale).ConfigureAwait(false)
                 : await CapturePageAsync(window, scale, region).ConfigureAwait(false);
         }

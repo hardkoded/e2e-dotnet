@@ -176,7 +176,7 @@ internal static class Capture
                 placed.Add(state);
             }
 
-            shot = region is null
+            shot = region is not ({ FullPage: true } or { Clip: not null })
                 ? await CaptureViewportAsync(tab, cancellationToken).ConfigureAwait(false)
                 : await CapturePageAsync(tab, region, cancellationToken).ConfigureAwait(false);
             frames = await QuietlyAsync(
