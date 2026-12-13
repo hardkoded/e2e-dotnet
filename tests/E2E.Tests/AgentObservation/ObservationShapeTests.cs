@@ -58,10 +58,7 @@ public sealed class ObservationShapeTests
         // The browser settling focus after load, a script claiming it, a widget
         // stealing it: none of it changes what a judgment would answer.
         Assert.Equal(ShapeOf("#e1 textbox \"Email\" [focused]"), ShapeOf("#e1 textbox \"Email\""));
-        Assert.Equal(
-            ShapeOf("#e1 checkbox \"Terms\" [checked] [focused]"),
-            ShapeOf("#e1 checkbox \"Terms\" [checked]")
-        );
+        Assert.Equal(ShapeOf("#e1 checkbox \"Terms\" [checked focused]"), ShapeOf("#e1 checkbox \"Terms\" [checked]"));
     }
 
     [Fact]
