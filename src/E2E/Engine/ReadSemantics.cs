@@ -23,6 +23,11 @@ internal static class ReadSemantics
           const attributeKey = (name) => (name.startsWith("$") ? "$" + name : name);
         """;
 
+    /// <summary>The name an attribute is read under everywhere but the web engine's tree reader: as the page spells it.</summary>
+    public const string PlainAttributeKey = """
+          const attributeKey = (name) => name;
+        """;
+
     public const string Prelude = """
           // Named as upstream's SKIP_TAGS in read-semantics.ts, which also lists next-route-announcer: Next.js App
           // Router's route announcer echoes the title on a hydration schedule of its own, which an observation must
@@ -1122,7 +1127,7 @@ internal static class ReadSemantics
     /// </summary>
     public const string Function = $$"""
         (element, options) => {
-          const attributeKey = (name) => name;
+        {{PlainAttributeKey}}
         {{Prelude}}
         {{NodeMode}}
         {{HiddenMode}}
