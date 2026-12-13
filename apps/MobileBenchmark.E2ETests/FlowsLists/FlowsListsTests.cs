@@ -92,7 +92,7 @@ public sealed class FlowsListsTests : BenchmarkTest
         );
         await Expect.That(accept).ToBeInViewportAsync();
         // A device reports only the visible part of a box, so no share of it can be measured.
-        var refused = await Assert.ThrowsAsync<TestException>(async () =>
+        var refused = await Assert.ThrowsAsync<ConfigurationException>(async () =>
             await Expect.That(accept).ToBeInViewportAsync(ratio: 0.5)
         );
         Assert.That(refused?.Code, Is.EqualTo("UNSUPPORTED_CAPABILITY"));
