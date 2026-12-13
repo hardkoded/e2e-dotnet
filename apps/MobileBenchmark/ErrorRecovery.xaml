@@ -13,7 +13,7 @@
       VerticalOptions="Center"
       HorizontalOptions="Center"
     >
-      <ActivityIndicator AutomationId="loading-indicator" />
+      <ActivityIndicator AutomationId="loading-indicator" IsRunning="True" />
       <Label Text="Loading drafts…" FontSize="14" TextColor="#666666" />
     </VerticalStackLayout>
     <VerticalStackLayout
@@ -41,7 +41,13 @@
     </VerticalStackLayout>
     <VerticalStackLayout x:Name="LoadedSection" Padding="24" Spacing="12" VerticalOptions="Center" IsVisible="False">
       <Label x:Name="DraftTitle" Text="Drafts" FontSize="22" FontAttributes="Bold" />
-      <Label Text="Untitled draft — “Quarterly numbers…”" FontSize="15" Padding="12" BackgroundColor="Transparent" />
+      <Label
+        x:Name="DraftRow"
+        Text="Untitled draft — “Quarterly numbers…”"
+        FontSize="15"
+        Padding="12"
+        BackgroundColor="Transparent"
+      />
       <Button
         x:Name="DeleteDraftButton"
         AutomationId="delete-draft"

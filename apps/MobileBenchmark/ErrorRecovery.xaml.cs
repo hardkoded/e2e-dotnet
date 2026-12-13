@@ -35,6 +35,7 @@ public partial class ErrorRecovery : ContentPage
         ConfirmOverlay.IsVisible = false;
         DeleteDraftButton.IsVisible = false;
         DraftTitle.IsVisible = false;
+        DraftRow.IsVisible = false;
         Success.IsVisible = true;
     }
 

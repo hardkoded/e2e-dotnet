@@ -57,10 +57,10 @@ jobs:
 
   ios:
     name: mobile-ios
-    # macos-27, not macos-latest: latest is still the macos-26 image, whose
+    # xcode-27, not macos-latest: latest is still the macos-26 image, whose
     # newest Xcode is 26.6 (iOS 26.5 SDK), while the net11.0 iOS pack needs
-    # the iOS 27.2 SDK Xcode 27.2 ships.
-    runs-on: macos-27
+    # the iOS 27.2 SDK Xcode 27.2 ships. GitHub names that image xcode-27.
+    runs-on: xcode-27
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4

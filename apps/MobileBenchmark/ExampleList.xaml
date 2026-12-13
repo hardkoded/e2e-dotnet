@@ -8,7 +8,14 @@
   <!-- The home list, two columns of compact rows so every scenario fits on screen: a suite reaches one
        with a tap and no scrolling, as upstream's home list lays its rows out. A row is found by its
        label, "<name>. " and the description. -->
-  <Grid Padding="12" ColumnSpacing="8" RowSpacing="8" ColumnDefinitions="*,*" VerticalOptions="Start">
+  <Grid
+    Padding="12"
+    ColumnSpacing="8"
+    RowSpacing="8"
+    ColumnDefinitions="*,*"
+    RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto"
+    VerticalOptions="Start"
+  >
     <Button
       Grid.Row="0"
       Grid.Column="0"

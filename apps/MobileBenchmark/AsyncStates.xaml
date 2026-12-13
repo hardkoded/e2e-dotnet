@@ -7,7 +7,7 @@
 >
   <Grid>
     <VerticalStackLayout x:Name="LoadingSection" Padding="24" Spacing="12" VerticalOptions="Center">
-      <ActivityIndicator AutomationId="initial-loading" />
+      <ActivityIndicator AutomationId="initial-loading" IsRunning="True" />
       <Label Text="Loading…" FontSize="14" TextColor="#666666" HorizontalOptions="Center" />
     </VerticalStackLayout>
     <Grid x:Name="ContentSection" IsVisible="False">

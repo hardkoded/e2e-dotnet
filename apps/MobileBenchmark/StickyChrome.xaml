@@ -6,9 +6,11 @@
   Title="Sticky Chrome Target"
 >
   <Grid>
-    <Grid x:Name="Content" RowDefinitions="*,Auto">
-      <ScrollView Grid.Row="0">
-        <VerticalStackLayout Padding="16" Spacing="12">
+    <!-- The footer overlays the scroll viewport, as upstream's sticky footer does; the content's bottom
+         padding is what lets the accept button scroll clear of it. -->
+    <Grid x:Name="Content">
+      <ScrollView>
+        <VerticalStackLayout Padding="16,16,16,140" Spacing="12">
           <Label
             Text="Read the agreement, tap Accept terms at the bottom, then Continue."
             FontSize="13"
@@ -24,7 +26,7 @@
           />
         </VerticalStackLayout>
       </ScrollView>
-      <VerticalStackLayout Grid.Row="1" Padding="16" Spacing="8" BackgroundColor="White">
+      <VerticalStackLayout Padding="16" Spacing="8" BackgroundColor="White" VerticalOptions="End">
         <Label
           x:Name="FooterError"
           Text="Accept the terms at the bottom first"

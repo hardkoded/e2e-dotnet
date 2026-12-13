@@ -17,7 +17,13 @@
         <Label Text="Scroll down and tap Item 137 to complete" Padding="16" FontSize="13" TextColor="#666666" />
       </CollectionView.Header>
       <CollectionView.Footer>
-        <ActivityIndicator x:Name="Loader" AutomationId="list-loading" IsVisible="False" Margin="0,16,0,16" />
+        <ActivityIndicator
+          x:Name="Loader"
+          AutomationId="list-loading"
+          IsRunning="True"
+          IsVisible="False"
+          Margin="0,16,0,16"
+        />
       </CollectionView.Footer>
       <CollectionView.ItemTemplate>
         <DataTemplate x:DataType="x:Int32">

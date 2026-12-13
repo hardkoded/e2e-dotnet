@@ -22,17 +22,20 @@ public partial class DebouncedSearch : ContentPage
         "Echo Environment",
     ];
 
+    private int _generation;
+
     public DebouncedSearch()
     {
         InitializeComponent();
     }
 
-    private void OnSearchChanged(object? sender, TextChangedEventArgs e) => _ = SearchAsync(e.NewTextValue ?? "");
+    private void OnSearchChanged(object? sender, TextChangedEventArgs e) =>
+        _ = SearchAsync(e.NewTextValue ?? "", ++_generation);
 
-    private async Task SearchAsync(string query)
+    private async Task SearchAsync(string query, int generation)
     {
         await Task.Delay(DebounceMilliseconds);
-        if (SearchInput.Text != query)
+        if (generation != _generation)
         {
             return;
         }
@@ -46,7 +49,7 @@ public partial class DebouncedSearch : ContentPage
 
         Loader.IsVisible = true;
         await Task.Delay(FetchMilliseconds);
-        if (SearchInput.Text != query)
+        if (generation != _generation)
         {
             return;
         }

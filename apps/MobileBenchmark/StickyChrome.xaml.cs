@@ -42,6 +42,8 @@ public partial class StickyChrome : ContentPage
     {
         _accepted = true;
         AcceptButton.Text = "Terms accepted ✓";
+        SemanticProperties.SetDescription(AcceptButton, "Terms accepted ✓");
+        FooterError.IsVisible = false;
     }
 
     private void OnContinueClicked(object? sender, EventArgs e)

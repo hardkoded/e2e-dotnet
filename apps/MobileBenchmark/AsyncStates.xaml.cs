@@ -10,6 +10,8 @@ public partial class AsyncStates : ContentPage
     private const int RefreshMilliseconds = 1200;
     private const int ToastMilliseconds = 2500;
 
+    private bool _claimed;
+
     public AsyncStates()
     {
         InitializeComponent();
@@ -27,12 +29,16 @@ public partial class AsyncStates : ContentPage
     {
         await Task.Delay(RefreshMilliseconds);
         RewardRefresh.IsRefreshing = false;
-        Hint.IsVisible = false;
-        ClaimButton.IsVisible = true;
+        if (!_claimed)
+        {
+            Hint.IsVisible = false;
+            ClaimButton.IsVisible = true;
+        }
     }
 
     private async void OnClaimClicked(object? sender, EventArgs e)
     {
+        _claimed = true;
         Toast.IsVisible = true;
         await Task.Delay(ToastMilliseconds);
         Toast.IsVisible = false;

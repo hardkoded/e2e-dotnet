@@ -15,6 +15,7 @@ public partial class Gestures : ContentPage
     private readonly Stopwatch _held = new();
     private int _step;
     private long _lastTapTicks = long.MinValue;
+    private double _swipeX;
 
     public Gestures()
     {
@@ -31,11 +32,26 @@ public partial class Gestures : ContentPage
         }
     }
 
+    // MAUI 11 reports Completed without translation, so the displacement is read from the Running
+    // events and judged when the gesture completes.
     private void OnSwipePanUpdated(object? sender, PanUpdatedEventArgs e)
     {
-        if (_step == 1 && e.StatusType == GestureStatus.Completed && e.TotalX < SwipeThreshold)
+        if (e.StatusType == GestureStatus.Running)
         {
-            ShowStep(2);
+            _swipeX = e.TotalX;
+        }
+        else if (e.StatusType == GestureStatus.Completed)
+        {
+            if (_step == 1 && _swipeX < SwipeThreshold)
+            {
+                ShowStep(2);
+            }
+
+            _swipeX = 0;
+        }
+        else if (e.StatusType == GestureStatus.Canceled)
+        {
+            _swipeX = 0;
         }
     }
 
