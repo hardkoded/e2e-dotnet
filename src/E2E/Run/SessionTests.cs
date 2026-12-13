@@ -160,6 +160,9 @@ internal static class StrayRejections
     /// <summary>The run error handler of the run whose flow this is; an attempt takes it when it starts.</summary>
     private static readonly AsyncLocal<Action<string, Exception>?> RunBetween = new();
 
+    /// <summary>How many exceptions each attempt's flow threw while it was in flight: an attempt that threw none left no faulted task, so no collection is worth forcing for it.</summary>
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, int> Thrown = new();
+
     /// <summary>The attempt whose flow threw each exception (.NET-only: a Node rejection is charged to the attempt in flight of a worker that runs one test, a .NET task cannot say which test made it).</summary>
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Exception, Origin> Origins = new();
 
@@ -200,6 +203,11 @@ internal static class StrayRejections
         AppDomain.CurrentDomain.FirstChanceException += (_, args) =>
         {
             var id = E2E.Attempts.CurrentAttempt()?.AttemptId;
+            if (id is not null)
+            {
+                Thrown.AddOrUpdate(id, 1, static (_, count) => count + 1);
+            }
+
             var run = RunBetween.Value;
             if (id is not null || run is not null)
             {
@@ -237,6 +245,7 @@ internal static class StrayRejections
             lock (Gate)
             {
                 Attempts.Remove(entry);
+                Thrown.TryRemove(id, out _);
                 // Only an attempt of a run with a handler is remembered (the run releases it when it ends); an adapter's attempt has nobody to report to.
                 if (entry.Value is { } run)
                 {
@@ -417,6 +426,18 @@ internal static class StrayRejections
                 Volatile.Write(ref _looking, 0);
             }
         });
+    }
+
+    /// <summary>
+    /// Collects the garbage for the attempt <paramref name="attemptId"/> when its flow threw anything, so a task it left faulted reports now; an attempt
+    /// that threw nothing has none, and a forced collection per test would slow a large suite down.
+    /// </summary>
+    public static void CollectFor(string attemptId)
+    {
+        if (Thrown.TryGetValue(attemptId, out var count) && count > 0)
+        {
+            Collect();
+        }
     }
 
     /// <summary>Collects the garbage so the tasks nobody observed report their failure now.</summary>

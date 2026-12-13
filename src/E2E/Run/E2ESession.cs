@@ -1419,7 +1419,7 @@ public sealed class E2ESession : IAsyncDisposable
             }
 
             // A task the body faulted and never awaited reports once it is collected, which .NET waits for; upstream's wait for the microtasks to drain.
-            StrayRejections.Collect();
+            StrayRejections.CollectFor(AttemptId);
             abandoned = [.. landed, .. abandoned];
             while (TakeStray() is { } after)
             {
@@ -1449,7 +1449,7 @@ public sealed class E2ESession : IAsyncDisposable
         // A later settle (after the teardown): a task that faulted during a hook fails the test too.
         if (!bodyEnd && _strayAttempt is not null)
         {
-            StrayRejections.Collect();
+            StrayRejections.CollectFor(AttemptId);
             if (TakeStray() is { } late)
             {
                 throw late;
