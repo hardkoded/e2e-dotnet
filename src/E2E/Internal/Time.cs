@@ -437,18 +437,21 @@ public static class Time
     public static async Task WaitAtMost(Task work, TimeSpan timeout)
     {
         ArgumentNullException.ThrowIfNull(work);
-        var stopped = new InvalidOperationException("stopped waiting");
+        using var timer = new CancellationTokenSource();
         try
         {
-            await WithTimeout(Settle(work), timeout, () => stopped).ConfigureAwait(false);
+            if (await Task.WhenAny(work, Task.Delay(timeout, timer.Token)).ConfigureAwait(false) != work)
+            {
+                return;
+            }
         }
-        catch (InvalidOperationException cause) when (ReferenceEquals(cause, stopped)) { }
-
-        static async Task<bool> Settle(Task work)
+        finally
         {
-            await work.ConfigureAwait(false);
-            return true;
+            timer.Cancel();
         }
+
+        // Settled before the time was up: its failure is the caller's.
+        await work.ConfigureAwait(false);
     }
 
     /// <summary>
