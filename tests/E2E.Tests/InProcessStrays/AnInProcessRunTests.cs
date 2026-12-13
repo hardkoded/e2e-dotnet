@@ -104,11 +104,50 @@ public sealed class AnInProcessRunTests
         }
     }
 
+    [Fact]
+    public async Task Partial_Fails_the_test_that_left_a_task_with_several_faults_unobserved()
+    {
+        var project = RunProject.CreateProject();
+        try
+        {
+            var outcome = await RunProject.RunExistingAsync(
+                project,
+                new RunProjectOptions
+                {
+                    EngineHandle = CounterPage.Handle(CounterPage.World()),
+                    Tests = [new InMemoryTest("leaves two faults behind", async _ =>
+                        {
+                            await LeakAsync("boom", () =>
+                                throw new AggregateException(
+                                    new InvalidOperationException("boom"),
+                                    new InvalidOperationException("second")
+                                )
+                            );
+                            await Task.Delay(100);
+                        })],
+                }
+            );
+
+            Assert.Equal(
+                Reports.ResultStatus.Failed,
+                RunProject.ResultByTitle(outcome, "leaves two faults behind").Status
+            );
+        }
+        finally
+        {
+            project.Cleanup();
+        }
+    }
+
     // A faulted task nobody holds: collected, it reports its fault as unobserved.
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static async Task LeakAsync(string message)
+    private static Task LeakAsync(string message) =>
+        LeakAsync(message, () => throw new InvalidOperationException(message));
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static async Task LeakAsync(string message, Action fault)
     {
-        var task = Task.Run(() => throw new InvalidOperationException(message));
+        var task = Task.Run(fault);
         while (!task.IsCompleted)
         {
             await Task.Delay(5);

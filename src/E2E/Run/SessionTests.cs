@@ -296,6 +296,28 @@ internal static class StrayRejections
         });
     }
 
+    // The exception itself, else the first of the exceptions a task wrapped (a task with several faults reports an aggregate of its own).
+    private static Origin? OriginOf(Exception cause)
+    {
+        if (Origins.TryGetValue(cause, out var origin))
+        {
+            return origin;
+        }
+
+        if (cause is AggregateException aggregate)
+        {
+            foreach (var inner in aggregate.Flatten().InnerExceptions)
+            {
+                if (Origins.TryGetValue(inner, out origin))
+                {
+                    return origin;
+                }
+            }
+        }
+
+        return null;
+    }
+
     /// <summary>Takes a rejection nobody handled; false before any session ran a test.</summary>
     public static bool Claim(Exception cause)
     {
@@ -310,7 +332,7 @@ internal static class StrayRejections
             inTurn = _inTurn;
             // Charged to the attempt whose flow threw it; a rejection nobody's flow threw is no attempt's.
             attempt = null;
-            if (Origins.TryGetValue(cause, out var origin))
+            if (OriginOf(cause) is { } origin)
             {
                 attempt = origin.Id is null ? null : Attempts.FindLast(each => each.Id == origin.Id).Take;
                 if (attempt is null && origin.Id is not null)
