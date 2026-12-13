@@ -909,7 +909,11 @@ public sealed class E2EConfig
             throw Invalid("the config must be a JSON object");
         }
 
-        var secrets = WithProjectSecrets(Property(root, "secrets"), environment, ReadOnlyDictionary<string, SecretProvider>.Empty);
+        var secrets = WithProjectSecrets(
+            Property(root, "secrets"),
+            environment,
+            ReadOnlyDictionary<string, SecretProvider>.Empty
+        );
         return ResolveConfig(root, projectRoot, configPath, environment, cli, secrets, projectSecrets: true);
     }
 
@@ -955,7 +959,10 @@ public sealed class E2EConfig
     /// Upstream's <c>resolveAvailableSecrets</c>: every secret the config holds, with the project's overrides applied, without validating the
     /// rest of the config (publisher jobs redact each available value).
     /// </summary>
-    internal static IReadOnlyList<Secret> ResolveAvailableSecrets(string json, Func<string, string?>? environment = null)
+    internal static IReadOnlyList<Secret> ResolveAvailableSecrets(
+        string json,
+        Func<string, string?>? environment = null
+    )
     {
         environment ??= Environment.GetEnvironmentVariable;
         using var document = ParseDocument(json, null);
@@ -972,7 +979,11 @@ public sealed class E2EConfig
         );
         var secrets = ReadSecrets(
             Property(root, "secrets"),
-            WithProjectSecrets(Property(root, "secrets"), environment, ReadOnlyDictionary<string, SecretProvider>.Empty),
+            WithProjectSecrets(
+                Property(root, "secrets"),
+                environment,
+                ReadOnlyDictionary<string, SecretProvider>.Empty
+            ),
             credentials,
             ReadOnlyDictionary<string, SecretProvider>.Empty
         );
@@ -982,7 +993,12 @@ public sealed class E2EConfig
             ReadRun(root, RecordingKind.Trace, environment, null),
             ReadRun(root, RecordingKind.Video, environment, null)
         );
-        return new E2EConfig { Credentials = credentials, Secrets = secrets, Targets = targets }.AllSecrets;
+        return new E2EConfig
+        {
+            Credentials = credentials,
+            Secrets = secrets,
+            Targets = targets,
+        }.AllSecrets;
     }
 
     /// <summary>
