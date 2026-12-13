@@ -147,12 +147,31 @@ internal static class StrayRejections
 {
     private static readonly Lock Gate = new();
     private static readonly List<LiveRun> LiveRuns = [];
-    private static readonly List<(string Test, string Id, Action<Exception> Take)> Attempts = [];
+    private static readonly List<(
+        string Test,
+        string Id,
+        Action<Exception> Take,
+        Action<string, Exception>? Between
+    )> Attempts = [];
+
+    /// <summary>The attempts that ended, by id, with the run error handler of the run they belonged to.</summary>
+    private static readonly Dictionary<string, (string Test, Action<string, Exception>? Between)> Finished = [];
+
+    /// <summary>The run error handler of the run whose flow this is; an attempt takes it when it starts.</summary>
+    private static readonly AsyncLocal<Action<string, Exception>?> RunBetween = new();
 
     /// <summary>The attempt whose flow threw each exception (.NET-only: a Node rejection is charged to the attempt in flight of a worker that runs one test, a .NET task cannot say which test made it).</summary>
-    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Exception, string> Origins = new();
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Exception, Origin> Origins = new();
+
+    /// <summary>The last test of each run that finished, for what lands from a flow that is no attempt's (a suite hook) between its attempts.</summary>
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<
+        Action<string, Exception>,
+        string
+    > LastOfRun = new();
+
+    private sealed record Origin(string? Id, Action<string, Exception>? Between);
+
     private static Action<Exception>? _inTurn;
-    private static Action<string, Exception>? _between;
     private static string? _lastTest;
     private static bool _installed;
     private static int _looking;
@@ -180,9 +199,11 @@ internal static class StrayRejections
 
         AppDomain.CurrentDomain.FirstChanceException += (_, args) =>
         {
-            if (E2E.Attempts.CurrentAttempt()?.AttemptId is { } id)
+            var id = E2E.Attempts.CurrentAttempt()?.AttemptId;
+            var run = RunBetween.Value;
+            if (id is not null || run is not null)
             {
-                Origins.TryAdd(args.Exception, id);
+                Origins.TryAdd(args.Exception, new Origin(id, run));
             }
         };
 
@@ -205,7 +226,7 @@ internal static class StrayRejections
     {
         ArgumentNullException.ThrowIfNull(take);
         Install();
-        var entry = (test, id, take);
+        var entry = (test, id, take, RunBetween.Value);
         lock (Gate)
         {
             Attempts.Add(entry);
@@ -216,33 +237,26 @@ internal static class StrayRejections
             lock (Gate)
             {
                 Attempts.Remove(entry);
+                Finished[id] = (test, entry.Value);
+                if (entry.Value is { } run)
+                {
+                    LastOfRun.AddOrUpdate(run, test);
+                }
                 _lastTest = test;
             }
         });
     }
 
     /// <summary>
-    /// Sends what lands between attempts, with the name of the last test that finished, to <paramref name="take"/> while the returned scope lives
-    /// (upstream's run error <c>UNHANDLED_REJECTION</c>); without one it is the operator's warning.
+    /// Sends what lands between attempts, with the name of the test that left it, to <paramref name="take"/>, for the attempts started in the flow
+    /// that called this, until the returned scope is disposed (upstream's run error <c>UNHANDLED_REJECTION</c>, naming the last test that finished).
+    /// Call it from a method that is not async, so the flows that follow inherit it.
     /// </summary>
     public static IDisposable OnBetween(Action<string, Exception> take)
     {
         ArgumentNullException.ThrowIfNull(take);
-        lock (Gate)
-        {
-            _between = take;
-        }
-
-        return new Ended(() =>
-        {
-            lock (Gate)
-            {
-                if (ReferenceEquals(_between, take))
-                {
-                    _between = null;
-                }
-            }
-        });
+        RunBetween.Value = take;
+        return new Ended(() => { });
     }
 
     /// <summary>Takes a rejection nobody handled; false before any session ran a test.</summary>
@@ -251,17 +265,33 @@ internal static class StrayRejections
         ArgumentNullException.ThrowIfNull(cause);
         Action<Exception>? inTurn;
         Action<Exception>? attempt;
-        Action<string, Exception>? between;
+        (string Test, Action<string, Exception>? Between) finished = default;
         LiveRun? newest;
         string? last;
         lock (Gate)
         {
             inTurn = _inTurn;
             // Charged to the attempt whose flow threw it; a rejection nobody's flow threw is no attempt's.
-            attempt = Origins.TryGetValue(cause, out var origin)
-                ? Attempts.FindLast(each => each.Id == origin).Take
-                : null;
-            between = _between;
+            attempt = null;
+            if (Origins.TryGetValue(cause, out var origin))
+            {
+                attempt = origin.Id is null ? null : Attempts.FindLast(each => each.Id == origin.Id).Take;
+                if (attempt is null && origin.Id is not null)
+                {
+                    Finished.TryGetValue(origin.Id, out finished);
+                }
+
+                if (
+                    attempt is null
+                    && finished.Between is null
+                    && origin.Between is { } run
+                    && LastOfRun.TryGetValue(run, out var lastOfRun)
+                )
+                {
+                    finished = (lastOfRun, run);
+                }
+            }
+
             newest = LiveRuns.Count > 0 ? LiveRuns[^1] : null;
             last = _lastTest;
         }
@@ -269,12 +299,23 @@ internal static class StrayRejections
         // What an abandoned step or poll rejects with once it is cancelled is not a stray (upstream's isAbandonedRejection); before any test ran it is the process's.
         if (AbandonedWork.IsRejection(cause))
         {
-            return inTurn is not null || attempt is not null || newest is not null || last is not null;
+            return inTurn is not null
+                || attempt is not null
+                || newest is not null
+                || finished.Between is not null
+                || last is not null;
         }
 
         if (inTurn is not null)
         {
             inTurn(cause);
+            return true;
+        }
+
+        // The run of a kept-open session reports at its close, as it did before attempts were charged.
+        if (newest is not null)
+        {
+            newest.Late(cause);
             return true;
         }
 
@@ -284,21 +325,16 @@ internal static class StrayRejections
             return true;
         }
 
-        if (newest is not null)
+        // A rejection an ended attempt's flow threw is a run error of the run it belonged to, naming that test (upstream's `lastAttemptTestId`).
+        if (finished.Between is { } between)
         {
-            newest.Late(cause);
+            between(finished.Test!, cause);
             return true;
         }
 
         if (last is null)
         {
             return false;
-        }
-
-        if (between is not null)
-        {
-            between(last, cause);
-            return true;
         }
 
         Warn(
