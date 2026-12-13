@@ -77,10 +77,9 @@ public sealed class OpenHostLifecycleTests : IDisposable
     }
 
     /// <summary>
-    /// Upstream's <c>it('retires the host when a launch cancelled after it opened cannot end its attempt')</c>. The two failed-launch <c>it</c> that follow
+    /// Upstream's <c>it('retires the host when a launch cancelled after it opened cannot end its attempt')</c>. The failed-launch <c>it</c> that follow
     /// it in this class port the commit's other host tests, over an engine handle whose <c>StartAttempt</c> throws and whose <c>EndAttempt</c> throws too.
-    /// Not ported: the <c>it('retires the worker when a launch whose fixtures failed cannot end its attempt')</c> calls <c>openWorker</c> with a
-    /// <c>launched</c> policy and <c>EngineSessions</c>, which the port's <c>Standalone</c> has no counterpart for (#2976). The commit's <c>core.test.ts</c> <c>it</c> is not ported either, because <c>Launch</c> takes no engine handle (#2975).
+    /// The commit's <c>core.test.ts</c> <c>it</c> runs through <c>Launch.LaunchAsync</c> over the same handle, in <c>CoreTests</c>.
     /// </summary>
     [Fact]
     public async Task Retires_the_host_when_a_launch_cancelled_after_it_opened_cannot_end_its_attempt()

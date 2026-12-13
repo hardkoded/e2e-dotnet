@@ -31,6 +31,106 @@ internal sealed record ContextHosting(
     Func<string, Func<int, int?>, AgentCacheContext?> Cache
 );
 
+/// <summary>A name a test's context took for as long as it is open, with the key its files are named after. Upstream's <c>NamedContext</c> (<c>run/made-contexts.ts</c>).</summary>
+internal sealed record NamedContext : MadeGuest
+{
+    private readonly Action _release;
+    private readonly Action _giveBack;
+
+    public NamedContext(string name, string key, Action release, Action giveBack)
+        : base(name, key)
+    {
+        _release = release;
+        _giveBack = giveBack;
+    }
+
+    /// <summary>Frees the name once the context closed: the next context of that name opens under a key of its own.</summary>
+    public void Release() => _release();
+
+    /// <summary>Frees the name and its key, for a context that never opened: the next of its name takes that key, so a retry keeps its recordings' keys from run to run.</summary>
+    public void GiveBack() => _giveBack();
+}
+
+/// <summary>The names of the contexts one test made: their files sit beside each other, on a disk that may not tell case apart. Upstream's <c>ContextNames</c> (<c>run/made-contexts.ts</c>).</summary>
+internal sealed class ContextNames
+{
+    private readonly Lock _gate = new();
+
+    /// <summary>The names of the contexts open or opening, in lower case.</summary>
+    private readonly HashSet<string> _open = [];
+
+    /// <summary>How many contexts the test made under each name, in lower case.</summary>
+    private readonly Dictionary<string, int> _made = [];
+
+    /// <summary>
+    /// Takes <paramref name="name"/> for a context opening now, with its key: the name, and from the second context of that name on, its count too. The
+    /// agent's recordings, the unnamed screenshots, and the video are all named after the key, so a name taken again after its context closed starts apart
+    /// from the first in each. <c>~</c> is in no name, so no key is another's.
+    /// </summary>
+    public NamedContext Take(string name)
+    {
+        var lower = name.ToLowerInvariant();
+        int count;
+        lock (_gate)
+        {
+            if (!_open.Add(lower))
+            {
+                throw new TestException(
+                    "INVALID_ARGUMENT",
+                    $"context.create() already made a context named \"{name}\" in this test, and it is still open (case does not tell two names apart): give this one another name, or close that one first"
+                );
+            }
+
+            count = (_made.TryGetValue(lower, out var earlier) ? earlier : 0) + 1;
+            _made[lower] = count;
+        }
+
+        var held = true;
+        var counted = true;
+
+        void Release()
+        {
+            lock (_gate)
+            {
+                if (!held)
+                {
+                    return;
+                }
+
+                held = false;
+                _open.Remove(lower);
+            }
+        }
+
+        void GiveBack()
+        {
+            Release();
+            lock (_gate)
+            {
+                if (!counted)
+                {
+                    return;
+                }
+
+                counted = false;
+
+                // A failed opening frees the name before it gives the count back, so a retry may have counted past it meanwhile; its key stays its own.
+                if (_made.TryGetValue(lower, out var current) && current == count)
+                {
+                    _made[lower] = count - 1;
+                }
+            }
+        }
+
+        return new NamedContext(
+            name,
+            count == 1 ? name : $"{name}~{count.ToString(CultureInfo.InvariantCulture)}",
+            Release,
+            GiveBack
+        );
+    }
+}
+
 /// <summary>
 /// The contexts a test makes beside its own with <see cref="Context.CreateAsync"/>: each a second host of the test's target, with one session on a handle the
 /// test's own engine worker opens beside the test's. It joins the attempt the way a <c>launch()</c> session does (<see cref="AttemptGuestSessions"/>): its
@@ -78,11 +178,7 @@ internal sealed class MadeContexts : IContextMaker
     private readonly ContextHosting _hosting;
     private readonly Lock _gate = new();
 
-    /// <summary>The names of the contexts open or opening, in lower case: two that differ only in case would share files.</summary>
-    private readonly HashSet<string> _names = [];
-
-    /// <summary>How many contexts the attempt made under each name, in lower case.</summary>
-    private readonly Dictionary<string, int> _made = [];
+    private readonly ContextNames _names = new();
 
     /// <summary><paramref name="environment"/> is the one the test's own session is built from, without its owner, which holds this.</summary>
     public MadeContexts(E2ESessionOptions environment, ContextHosting hosting)
@@ -93,30 +189,24 @@ internal sealed class MadeContexts : IContextMaker
 
     public Task<Context> CreateAsync(ContextOptions options)
     {
-        string name;
+        NamedContext made;
         try
         {
-            name = CheckOptions(options);
+            // Taken before anything is awaited, so a second create() of the same name is refused however long this one takes.
+            made = _names.Take(CheckOptions(options));
         }
         catch (Exception cause) when (cause is E2EException)
         {
             return Task.FromException<Context>(cause);
         }
 
-        // Taken before anything is awaited, so a second create() of the same name is refused however long this one takes.
-        lock (_gate)
-        {
-            _names.Add(name.ToLowerInvariant());
-        }
-
         // The seat is reserved before anything is awaited too, so what opens is this test's however long it takes.
         // One seat for the host and its session: the context is both, and its close ends both.
-        var made = Take(name);
         var guest = SessionGuests.OwnedGuestOf(_hosting.Guests, made);
         return guest.Opening(OpenGuardedAsync(made, guest, options.Session));
     }
 
-    private async Task<Context> OpenGuardedAsync(MadeGuest made, IOwnedGuest guest, string? session)
+    private async Task<Context> OpenGuardedAsync(NamedContext made, IOwnedGuest guest, string? session)
     {
         try
         {
@@ -124,48 +214,18 @@ internal sealed class MadeContexts : IContextMaker
         }
         catch (Exception cause)
         {
-            lock (_gate)
-            {
-                _names.Remove(made.Name.ToLowerInvariant());
-            }
-
             // Nothing was recorded under the key of a context never seated, so the next of its name takes that key: a retry keeps its recordings' keys from run to run.
-            if (!guest.Attached)
+            if (guest.Attached)
             {
-                GiveBack(made.Name);
+                made.Release();
+            }
+            else
+            {
+                made.GiveBack();
             }
 
             guest.Failed(cause);
             throw;
-        }
-    }
-
-    /// <summary>
-    /// The context about to be made under <paramref name="name"/>, with its key: the name, and from the second context of that name on, its count too. The
-    /// agent's recordings, the unnamed screenshots, and the video are all named after the key, so a name taken again after its context closed starts apart from
-    /// the first in each. <c>~</c> is in no name, so no key is another's.
-    /// </summary>
-    private MadeGuest Take(string name)
-    {
-        lock (_gate)
-        {
-            var lower = name.ToLowerInvariant();
-            var count = (_made.TryGetValue(lower, out var earlier) ? earlier : 0) + 1;
-            _made[lower] = count;
-            return new MadeGuest(name, count == 1 ? name : $"{name}~{count.ToString(CultureInfo.InvariantCulture)}");
-        }
-    }
-
-    /// <summary>Uncounts the context <see cref="Take"/> counted last under <paramref name="name"/>. Only one of a name opens at a time, so it is the caller's.</summary>
-    private void GiveBack(string name)
-    {
-        lock (_gate)
-        {
-            var lower = name.ToLowerInvariant();
-            if (_made.TryGetValue(lower, out var count))
-            {
-                _made[lower] = count - 1;
-            }
         }
     }
 
@@ -195,17 +255,6 @@ internal sealed class MadeContexts : IContextMaker
                 throw new TestException(
                     "INVALID_ARGUMENT",
                     $"context.create() cannot name a context \"{name}\": {why}"
-                );
-            }
-        }
-
-        lock (_gate)
-        {
-            if (_names.Contains(name.ToLowerInvariant()))
-            {
-                throw new TestException(
-                    "INVALID_ARGUMENT",
-                    $"context.create() already made a context named \"{name}\" in this test, and it is still open (case does not tell two names apart): give this one another name, or close that one first"
                 );
             }
         }
@@ -247,7 +296,7 @@ internal sealed class MadeContexts : IContextMaker
         }
     }
 
-    private async Task<Context> OpenAsync(MadeGuest made, IOwnedGuest guest, string? session)
+    private async Task<Context> OpenAsync(NamedContext made, IOwnedGuest guest, string? session)
     {
         // The app's processes run for the test's own target already; this host only drives the app, so it has no command to start.
         var (opened, _) = await HostLifecycle
@@ -257,13 +306,19 @@ internal sealed class MadeContexts : IContextMaker
     }
 
     /// <summary>Opens the context's one session on a handle of its own, and hands both to the attempt. Closes them itself when it fails.</summary>
-    private async Task<Context> OpenSessionAsync(MadeGuest made, HostOutput output, string? session, IOwnedGuest guest)
+    private async Task<Context> OpenSessionAsync(
+        NamedContext made,
+        HostOutput output,
+        string? session,
+        IOwnedGuest guest
+    )
     {
         var (name, key) = (made.Name, made.Key);
         var environment = _environment;
         var targetName = string.IsNullOrWhiteSpace(environment.TargetName)
             ? environment.EnginePlatform
             : environment.TargetName;
+        EngineHandle? sibling = null;
         StandaloneHost? host = null;
         StandaloneAttempt? attempt = null;
         Task? closing = null;
@@ -294,23 +349,25 @@ internal sealed class MadeContexts : IContextMaker
                 }
                 finally
                 {
-                    lock (_gate)
-                    {
-                        _names.Remove(name.ToLowerInvariant());
-                    }
+                    made.Release();
                 }
             }
         }
 
         try
         {
+            // Made inside the try, so a factory that throws still frees the name and the output directory.
+            sibling = environment.EngineHandle?.Sibling?.Invoke();
             host = await Standalone
                 .OpenWorkerAsync(
                     new StandaloneHostOptions
                     {
                         Engine = environment.Engine,
-                        EngineHandle = environment.EngineHandle,
-                        BorrowsWorker = _hosting.Worker,
+                        // An engine that serves one attempt per handle makes the context's handle itself (upstream's `sibling`), with a worker of its
+                        // own; any other opens a second handle on the test's own worker.
+                        EngineHandle = sibling ?? environment.EngineHandle,
+                        App = sibling is null ? null : environment.HookApp,
+                        BorrowsWorker = sibling is null ? _hosting.Worker : null,
                         TargetName = targetName,
                         ProjectRoot = environment.ProjectRoot ?? Directory.GetCurrentDirectory(),
                         Env = _hosting.Env,
@@ -418,7 +475,8 @@ internal sealed class MadeContexts : IContextMaker
             OnDownload = guest.Download,
             VideoRecording = guest.RecordsVideo ? new VideoRecording(Keep.Always, VideoPolicy.BestEffort) : null,
             CancelsOnClose = new CancelsOnClose(
-                () => new EngineException(EngineErrorCodes.Cancelled, $"context \"{name}\" is closed"),
+                () =>
+                    new EngineException(EngineErrorCodes.Cancelled, $"context \"{name}\" is closed") { Mapped = true },
                 call => new EngineException(
                     EngineErrorCodes.Cancelled,
                     $"context \"{name}\" closed while {call} was running"

@@ -1044,7 +1044,7 @@ internal sealed partial class DesktopSurface
     // --- pixels ---
 
     /// <summary>Upstream's <c>screenshot</c>: the redacted screenshot, as a PNG <see cref="Blob"/> the session writes.</summary>
-    public async Task<Blob> ScreenshotAsync(DesktopOperation context)
+    public async Task<Blob> ScreenshotAsync(DesktopOperation context, BoundingBox? clip = null)
     {
         var operation = context.WithDeadline();
         _ = _attempt ?? throw InvalidState("screenshot outside an attempt");
@@ -1055,7 +1055,7 @@ internal sealed partial class DesktopSurface
                     ? InvalidState("the app has no window to capture; open it with app.open()")
                     : NotActionable($"{_appProcess.AppName ?? "the app"} runs but has no window to capture")
             );
-        var (pixels, _) = await PixelsForAsync(screen, operation).ConfigureAwait(false);
+        var (pixels, _) = await PixelsForAsync(screen, operation, clip).ConfigureAwait(false);
         return Blob.FromBytes(pixels.Png, "image/png");
     }
 
@@ -1073,10 +1073,12 @@ internal sealed partial class DesktopSurface
     /// after the capture: a secure field without bounds, a partial snapshot, or a field that moved in between withholds the image rather than ship
     /// it unproven. That is a refusal of policy, <c>POLICY_DENIED</c>, as on the mobile engine: the image could hold a credential. A window with no
     /// secure field that closed, changed size, or was read in part because the read ran out of time is a capture that failed, and the next one may work.
+    /// <paramref name="clip"/>, in the window's points, keeps that part of the masked image.
     /// </summary>
     private async Task<(EngineScreenshot Pixels, int Masked)> PixelsForAsync(
         ProjectedScreen observed,
-        DesktopOperation operation
+        DesktopOperation operation,
+        BoundingBox? clip = null
     )
     {
         if (observed.WindowId is null)
@@ -1212,8 +1214,11 @@ internal sealed partial class DesktopSurface
             var rects = secure
                 .Select(rect => new Rect(rect.X * scale, rect.Y * scale, rect.Width * scale, rect.Height * scale))
                 .ToList();
-            var image = DesktopPng.WindowImage(raw, expectedWidth, expectedHeight, rects);
-            if (image is null)
+            var scaledClip = clip is null
+                ? (Rect?)null
+                : new Rect(clip.X * scale, clip.Y * scale, clip.Width * scale, clip.Height * scale);
+            var (kind, data) = DesktopPng.WindowPng(raw, expectedWidth, expectedHeight, rects, scaledClip);
+            if (kind == WindowPngKind.Mismatch)
             {
                 var mismatch =
                     $"the window capture ({DesktopPng.DescribeCapture(raw)}) does not match the window's {expectedWidth}x{expectedHeight} pixels";
@@ -1225,7 +1230,15 @@ internal sealed partial class DesktopSurface
                 throw new EngineException("ENGINE_FAILURE", mismatch, retryable: false);
             }
 
-            return (new EngineScreenshot(DesktopPng.EncodePng(image), scale, rects.Count), rects.Count);
+            if (kind == WindowPngKind.Outside)
+            {
+                throw new TestException(
+                    "INVALID_ARGUMENT",
+                    $"the clip ({clip!.Width}x{clip.Height} at {clip.X}, {clip.Y}) is outside the {screen.ViewportWidth}x{screen.ViewportHeight} window"
+                );
+            }
+
+            return (new EngineScreenshot(data!, scale, rects.Count), rects.Count);
         }
         finally
         {

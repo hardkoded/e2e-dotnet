@@ -785,7 +785,7 @@ internal sealed class Device
 
     private Task<T> RunAsync<T>(string api, string label, Func<Task<T>> body) =>
         Session.FixtureContextOrNull is { } context
-            ? context.RunOperationAsync(StepKind.Resource, api, label, body)
+            ? context.RunOperationAsync(StepKind.Resource, api, label, body, null, EngineStepBudget.None)
             : body();
 
     private Task Setting(string label, string setting, string state, CancellationToken cancellationToken) =>

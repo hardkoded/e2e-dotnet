@@ -341,7 +341,7 @@ public sealed class FixturesThatExtendABuiltInTests
         FixturePlanner.CheckDeclaredFixtures(chain, chain);
         AssertPlanError(
             () => FixturePlanner.PlanAttempt(ToyTarget(), TestNaming(chain, ["device"]), []),
-            "fixture \"device\" names \"device\": target \"toy\" has no \"device\" fixture; available: agent, app, gadget, platform, request, screen, services, session (engine toy contributes gadget)"
+            "fixture \"device\" names \"device\": target \"toy\" has no \"device\" fixture; available: agent, app, context, gadget, platform, request, screen, services, session (engine toy contributes gadget)"
         );
     }
 }

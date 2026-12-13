@@ -198,6 +198,30 @@ public sealed class SemanticCaptureFallbackTests
 
         public List<PageScreenshotOptions> Screenshots { get; } = [];
 
+        /// <summary>The readers the engine compiled in the frame, each answering the page's <see cref="Reader"/> (upstream's <c>page.evaluateHandle</c> mock answering <c>reader</c>).</summary>
+        public List<FakeReader> Readers { get; } = [];
+
+        /// <summary>What compiles a reader: a new <see cref="FakeReader"/> until a test says otherwise (upstream's <c>fixture.page.evaluateHandle</c>).</summary>
+        public Func<Task<IJSHandle>> Compile { get; set; } = null!;
+
+        /// <summary>Whether the fake page says it is closed, and whether the fake browser says it is connected.</summary>
+        public bool PageClosed { get; set; }
+
+        public bool Connected { get; set; } = true;
+
+        /// <summary>Emits a page event on the fake page, as the browser does (upstream's <c>page.emit</c>).</summary>
+        public void Emit(string name)
+        {
+            foreach (var handler in _handlers.GetValueOrDefault(name) ?? [])
+            {
+                handler.DynamicInvoke(Page, Page);
+            }
+        }
+
+        private readonly Dictionary<string, List<Delegate>> _handlers = [];
+
+        public IPage Page { get; private set; } = null!;
+
         /// <summary>How many screenshots the engine has started, read under the lock the page writes them under.</summary>
         public int ScreenshotCount()
         {
@@ -211,6 +235,7 @@ public sealed class SemanticCaptureFallbackTests
 
         public async Task OpenAsync()
         {
+            Compile = () => Task.FromResult(NewReader().Handle);
             var (frame, frameFake) = Fake<IFrame>.New();
             var (page, pageFake) = Fake<IPage>.New();
             frameFake.Members["get_Url"] = _ => "https://app.test/current";
@@ -228,10 +253,27 @@ public sealed class SemanticCaptureFallbackTests
                 maskFake.Members["CountAsync"] = _ => Count[probe]();
                 return mask;
             };
-            frameFake.Members["EvaluateHandleAsync"] = args =>
-                (string)args[0]! == PageScript.Collect ? Reader() : Task.FromResult(NoCaret());
+            Page = page;
+            frameFake.Members["get_Page"] = _ => page;
+            frameFake.Members["get_IsDetached"] = _ => false;
+            // Compiling the reader answers a handle that runs nothing: the read is the seam's (upstream's captureDocument mock).
+            frameFake.Members["EvaluateHandleAsync"] = _ => Task.FromResult(NoCaret());
             pageFake.Members["get_Context"] = _ => null;
-            pageFake.Members["get_IsClosed"] = _ => false;
+            pageFake.Members["get_IsClosed"] = _ => PageClosed;
+            foreach (var name in new[] { "Crash", "Close" })
+            {
+                pageFake.Members["add_" + name] = args =>
+                {
+                    if (!_handlers.TryGetValue(name, out var heard))
+                    {
+                        _handlers[name] = heard = [];
+                    }
+
+                    heard.Add((Delegate)args[0]!);
+                    return null;
+                };
+            }
+
             pageFake.Members["get_Url"] = _ => "https://app.test/current";
             pageFake.Members["get_MainFrame"] = _ => frame;
             pageFake.Members["get_Frames"] = _ => (IReadOnlyList<IFrame>)[frame];
@@ -261,7 +303,7 @@ public sealed class SemanticCaptureFallbackTests
             var (browser, browserFake) = Fake<IBrowser>.New();
             browserFake.Members["NewContextAsync"] = _ => Task.FromResult(context);
             browserFake.Members["CloseAsync"] = _ => Task.CompletedTask;
-            browserFake.Members["get_IsConnected"] = _ => true;
+            browserFake.Members["get_IsConnected"] = _ => Connected;
 
             var engine = new WebEngine(
                 new WebEngineOptions
@@ -274,6 +316,9 @@ public sealed class SemanticCaptureFallbackTests
                 CreatePlaywright = FakeRemote.Playwright,
                 ConnectCdp = (_, _, _, _) => Task.FromResult(browser),
                 RegisterCdpSelectors = (_, _, _) => Task.CompletedTask,
+                CompileReader = _ => Compile(),
+                ReadFrame = (_, reader, arguments) =>
+                    reader.EvaluateHandleAsync(DocumentReader.ReadExpression, arguments),
             };
             Session = await engine.StartAsync(new EngineStartOptions { ActionTimeout = Budget }, None);
             await Session.OpenAsync("https://app.test/current", None);
@@ -306,6 +351,60 @@ public sealed class SemanticCaptureFallbackTests
             if (Session is not null)
             {
                 await Session.DisposeAsync();
+            }
+        }
+
+        /// <summary>A reader the engine compiled: reads answer the page's <see cref="Reader"/>, disposals are counted (upstream's <c>document().reader</c>).</summary>
+        public FakeReader NewReader()
+        {
+            var reader = new FakeReader(this);
+            lock (Readers)
+            {
+                Readers.Add(reader);
+            }
+
+            return reader;
+        }
+
+        /// <summary>A compiled reader that counts its reads and disposals; a read it was told to fail fails once.</summary>
+        internal sealed class FakeReader
+        {
+            private readonly Queue<Func<Task<IJSHandle>>> _reads = new();
+            private int _disposals;
+            private int _readCount;
+
+            public FakeReader(Setup setup)
+            {
+                var (handle, fake) = Fake<IJSHandle>.New();
+                fake.Members["EvaluateHandleAsync"] = _ =>
+                {
+                    Interlocked.Increment(ref _readCount);
+                    lock (_reads)
+                    {
+                        return _reads.Count > 0 ? _reads.Dequeue()() : setup.Reader();
+                    }
+                };
+                fake.Members["DisposeAsync"] = _ =>
+                {
+                    Interlocked.Increment(ref _disposals);
+                    return ValueTask.CompletedTask;
+                };
+                Handle = handle;
+            }
+
+            public IJSHandle Handle { get; }
+
+            public int Disposals => Volatile.Read(ref _disposals);
+
+            public int Reads => Volatile.Read(ref _readCount);
+
+            /// <summary>Makes the next read answer <paramref name="read"/> instead of the page's reader.</summary>
+            public void ReadOnce(Func<Task<IJSHandle>> read)
+            {
+                lock (_reads)
+                {
+                    _reads.Enqueue(read);
+                }
             }
         }
 

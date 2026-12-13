@@ -81,12 +81,12 @@ trace mode. The page stands alone: it has no `report.json` to point at.
 ## Limits
 
 - The engine starts and is disposed once for each session, not once for the host.
-- There is no `extend`, so `Fixtures` has no extra members.
+- `E2EHost<TFixtures>.OpenAsync(engine, options)` takes an engine that contributes fixtures (`IEngine<TFixtures>`): its sessions are `E2ESession<TFixtures>`, whose `Fixtures` holds what the engine contributes and whose `Session` is the hosted session. A plain `E2EHost` has no `extend`, so its `Fixtures` has no extra members.
 
 ## Launch without a config or a runner
 
 For a script, a scraper, or a bot there is no config file and no report: `Launch.LaunchAsync` (upstream's `launch` from `@e2e-dev/core`) takes an engine and
-the app, and returns a `Host` that opens one `Session` at a time. A session holds `Screen`, `App`, and `Platform`. An engine that contributes fixtures (`IEngine<TFixtures>`, such as `MobileEngineAdapter` with `MobileFixtures`, whose `Context` is the session's `MobileContext` and `Screen` its screen) makes `LaunchAsync` return a `Host<TFixtures>` whose sessions are `Session<TFixtures>`: `DesktopEngineAdapter` is one (the `IEngine` form; `DesktopEngine.Create()` returns the engine handle) (a macOS or Windows app: set `LaunchApp.AppPath` to a `.app` bundle or an `.exe`, or `LaunchApp.BundleId`; `Headed` or `DesktopOptions.PhysicalInput` brings the app forward; see topic `macos`). `WebEngine` is one too (`WebFixtures`): `session.Fixtures.App` is a `WebApp`, the `App` with `BaseUrl` always set, since a web target always declares `app.url`.
+the app, and returns a `Host` that opens one `Session` at a time. It also takes an `EngineHandle` (`EngineManifest.DefineEngine(...)`) as its first argument, as upstream's `launch` takes a handle: the handle's `StartAttempt` and `EndAttempt` own each attempt, and a host whose failed launch could not end its attempt is closed for good, its cleanup failure thrown from the host's close. A session holds `Screen`, `App`, and `Platform`. An engine that contributes fixtures (`IEngine<TFixtures>`, such as `MobileEngineAdapter` with `MobileFixtures`, whose `Context` is the session's `MobileContext` and `Screen` its screen) makes `LaunchAsync` return a `Host<TFixtures>` whose sessions are `Session<TFixtures>`: `DesktopEngineAdapter` is one (the `IEngine` form; `DesktopEngine.Create()` returns the engine handle) (a macOS or Windows app: set `LaunchApp.AppPath` to a `.app` bundle or an `.exe`, or `LaunchApp.BundleId`; `Headed` or `DesktopOptions.PhysicalInput` brings the app forward; see topic `macos`). `WebEngine` is one too (`WebFixtures`): `session.Fixtures.App` is a `WebApp`, the `App` with `BaseUrl` always set, since a web target always declares `app.url`.
 
 ```csharp
 await using var shop = await Launch.LaunchAsync(new WebEngine(), new LaunchOptions

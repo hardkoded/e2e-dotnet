@@ -86,6 +86,9 @@ internal sealed class StepRecorder
     // Highest timeline index among passed verification steps, or -1 when none has.
     private int _lastVerified = -1;
 
+    // Upstream's lastVerifiedAtFailure (run/execute.ts): the index of the last verification when the test first failed, or when its teardown began.
+    private int _lastVerifiedAtFailure = int.MinValue;
+
     // What the app logged this attempt, within AppLogLimits.
     private readonly List<AppLogRecord> _logged = [];
 
@@ -160,6 +163,19 @@ internal sealed class StepRecorder
 
     /// <summary>Highest timeline index among passed verification steps, or -1 when none has.</summary>
     public int LastVerifiedStepIndex => Volatile.Read(ref _lastVerified);
+
+    /// <summary>
+    /// The last verification when the test first failed (upstream's <c>lastVerifiedAtFailure</c>): checks that pass later, in teardown, never confirm what the
+    /// failed flow recorded. When no failure was seen, the last verification so far.
+    /// </summary>
+    public int LastVerifiedAtFailure =>
+        Volatile.Read(ref _lastVerifiedAtFailure) is var frozen && frozen != int.MinValue
+            ? frozen
+            : LastVerifiedStepIndex;
+
+    /// <summary>Freezes <see cref="LastVerifiedAtFailure"/> at the last verification so far; the first call wins.</summary>
+    public void FreezeLastVerified() =>
+        Interlocked.CompareExchange(ref _lastVerifiedAtFailure, LastVerifiedStepIndex, int.MinValue);
 
     /// <summary>Replaces secret values in text the way every record is redacted; the text as it is without a redactor.</summary>
     public string RedactText(string text) => _redact?.Invoke(text) ?? text;
@@ -330,7 +346,7 @@ internal sealed class StepRecorder
         }
 
         var stack = new StackTrace(1, fNeedFileInfo: true);
-        var signal = _signal?.Invoke() ?? default;
+        var signal = ReadSignal();
         var enclosing = EnclosingGroup();
         var record = Open(
             StepKind.Step,
@@ -365,6 +381,20 @@ internal sealed class StepRecorder
             },
             options
         );
+
+    // The running phase's signal. A phase that ended for a reason of its own (a closed session) has no signal to give: it reads as cancelled, and the step the
+    // body starts fails with that reason when it reads the signal itself, recorded as cancelled (upstream's closed-session signal is an aborted one).
+    private CancellationToken ReadSignal()
+    {
+        try
+        {
+            return _signal?.Invoke() ?? default;
+        }
+        catch (E2EException) when (_closeReason is not null)
+        {
+            return new CancellationToken(canceled: true);
+        }
+    }
 
     // The rejection of a step called in an expect.poll read or a toPass block that already ended, or null when the step may start. A hook or test may
     // set a provider key after the session opened, so a step that starts takes them in before its label is redacted. Upstream's refuseInAbortedRead.
@@ -656,7 +686,7 @@ internal sealed class StepRecorder
     )
     {
         // The signal is read once, before the step registers for close: a session that closes after that has its named error win in CutAsync.
-        var signal = _signal?.Invoke() ?? default;
+        var signal = ReadSignal();
         var record = Open(kind, api, label, stack, options, group);
         var task = ExecuteAsync(record, body, options, signal, group);
         RunsInside(group, task);
@@ -785,6 +815,7 @@ internal sealed class StepRecorder
             }
 
             record.DurationMs = (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+            FreezeLastVerified();
 
             // A blocked verdict is a distinct outcome, not a product failure: the step's error names what stood in the way, and the report says so.
             var recorded = Recorded(cause);

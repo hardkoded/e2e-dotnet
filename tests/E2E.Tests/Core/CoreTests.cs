@@ -7,6 +7,7 @@ using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using E2E.Engine;
 using E2E.Tests.AgentAct;
+using E2E.Tests.OpenHostLifecycle;
 
 namespace E2E.Tests.Core;
 
@@ -170,6 +171,54 @@ public sealed class CoreTests : IAsyncLifetime
         Assert.Equal(2, fake.Stats().Inits);
         // What both hosts prepared is released once, by the last host to close.
         Assert.Equal(1, fake.Stats().Disposes);
+    }
+
+    [Fact]
+    public async Task Closes_a_host_whose_failed_launch_could_not_end_its_attempt_and_throws_the_cleanup_failure_from_close()
+    {
+        var fake = new LaunchFailureEngine(
+            onStartAttempt: index =>
+                index == 0 ? throw new InvalidOperationException("launch broke") : Task.CompletedTask,
+            onEndAttempt: () => throw new InvalidOperationException("isolation did not close")
+        );
+        var opened = await Launch.LaunchAsync(
+            fake.Handle,
+            new LaunchOptions { Cwd = _dir, Env = new Dictionary<string, string?>() }
+        );
+        _hosts.Add(opened);
+
+        var failed = await Assert.ThrowsAnyAsync<Exception>(() => opened.NewSessionAsync());
+        Assert.Contains("launch broke", failed.Message);
+        var reuse = await Assert.ThrowsAsync<EngineException>(() => opened.NewSessionAsync());
+        Assert.Equal("WORKER_PROTOCOL", reuse.Code);
+        Assert.Equal(1, fake.AttemptsStarted);
+        Assert.Equal(1, fake.AttemptsEnded);
+        Assert.Equal(1, fake.Disposes);
+
+        var closing = await Assert.ThrowsAsync<AggregateException>(() => opened.CloseAsync());
+        Assert.Contains("closing the host failed: attempt end failed: isolation did not close", closing.Message);
+    }
+
+    // .NET-only: the handle overload's own happy path. Upstream's launch drives a handle through its context model, which this port has not
+    // taken, so no upstream it launches a Host over a handle.
+    [Fact]
+    public async Task Lets_a_launch_over_an_engine_handle_open_and_close_a_session()
+    {
+        var fake = new LaunchFailureEngine();
+        var opened = await Launch.LaunchAsync(
+            fake.Handle,
+            new LaunchOptions { Cwd = _dir, Env = new Dictionary<string, string?>() }
+        );
+        _hosts.Add(opened);
+
+        var session = await opened.NewSessionAsync();
+        Assert.Equal("toy", session.Platform);
+        await session.CloseAsync();
+        await opened.CloseAsync();
+
+        Assert.Equal(1, fake.AttemptsStarted);
+        Assert.Equal(1, fake.Disposes);
+        Assert.Equal(1, fake.Finishes);
     }
 
     [Fact]
@@ -347,9 +396,12 @@ public sealed class CoreTests : IAsyncLifetime
     [Fact]
     public async Task Partial_Refuses_what_is_not_an_engine_and_a_relative_artifactsDir_resolves_from_cwd()
     {
-        var missing = await Assert.ThrowsAsync<TestException>(() => Launch.LaunchAsync(null!));
+        var missing = await Assert.ThrowsAsync<TestException>(() => Launch.LaunchAsync((IEngine)null!));
         Assert.Equal("INVALID_ARGUMENT", missing.Code);
         Assert.Contains("launch takes an engine", missing.Message, StringComparison.Ordinal);
+        var missingHandle = await Assert.ThrowsAsync<TestException>(() => Launch.LaunchAsync((EngineHandle)null!));
+        Assert.Equal("INVALID_ARGUMENT", missingHandle.Code);
+        Assert.Contains("launch takes an engine", missingHandle.Message, StringComparison.Ordinal);
 
         var opened = await HostOf(new CoreFakeEngine(), new LaunchOptions { App = FakeApp, ArtifactsDir = "shots" });
         var session = await opened.NewSessionAsync();
@@ -694,6 +746,8 @@ public sealed class CoreTests : IAsyncLifetime
         public IGuestSteps Visit(string root) => throw new NotSupportedException();
 
         public void GaveUp(Exception error) { }
+
+        public void OpeningFailed(Exception error) { }
     }
 
     [Fact]

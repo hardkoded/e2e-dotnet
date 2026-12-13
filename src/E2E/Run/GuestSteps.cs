@@ -101,7 +101,7 @@ internal interface IGuestSeat<in TOpened, out TTaken>
 /// <summary>A context <see cref="Context.CreateAsync"/> makes, as the attempt seats its session. Upstream's <c>MadeGuest</c> (<c>run/guest-steps.ts</c>).</summary>
 /// <param name="Name">The context's name, which its steps are told under.</param>
 /// <param name="Key">What its files are named after: the name, told apart from a context that had the name before it (<c>MadeContexts</c>).</param>
-internal sealed record MadeGuest(string Name, string Key);
+internal record MadeGuest(string Name, string Key);
 
 /// <summary>What an attempt offers the hosts and sessions a test opens beside its own with <see cref="Launch"/>. Upstream's <c>AttemptGuests</c> (<c>run/guest-steps.ts</c>).</summary>
 internal interface IAttemptGuests
@@ -123,6 +123,12 @@ internal interface IAttemptGuests
     /// opening must not meet it as a rejection nobody handled.
     /// </summary>
     void GaveUp(Exception error);
+
+    /// <summary>
+    /// Takes the rejection of an opening the caller may never meet (.NET-only: upstream's forked promise rejects unhandled where a .NET task faults
+    /// silently, so the attempt remembers the error and fails the test with it when nobody awaited the opening by the body's end).
+    /// </summary>
+    void OpeningFailed(Exception error);
 
     /// <summary>
     /// Takes in a session opened outside every test, for the steps it runs during this attempt. Nothing else of it is the attempt's: it is neither closed

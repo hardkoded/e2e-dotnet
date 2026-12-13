@@ -22,26 +22,46 @@ internal static class ScreenshotCaret
     private static readonly TimeSpan FrameBudget = TimeSpan.FromSeconds(1);
 
     /// <summary>
-    /// Runs in the page (upstream <c>hideCaret</c>). Adopts the caret stylesheet into the frame's document and every
-    /// shadow root below it, open or closed, and returns the function that takes it back. Closed roots are reached
-    /// through the record the init script keeps, since nothing else can name them.
+    /// Runs in the page (upstream <c>hideCaret</c>). A caret shows only in the focused editable, so the sheet goes to the
+    /// one root holding it, found by following <c>activeElement</c> through shadow hosts; closed roots come from the
+    /// record the init script keeps. A sheet restyles its whole root, milliseconds each way on a large document, so an
+    /// unfocused page gets none and the rule matches only the focused element and the <c>[contenteditable]</c> elements
+    /// inside it, which may set their own caret color. Focus that moves during the capture takes the sheet along;
+    /// <c>focusin</c> between two elements of one shadow tree stops at that tree, so every root on the focus chain is
+    /// watched too. Returns the function that takes it back.
     /// </summary>
     private const string HideCaret = """
         () => {
           const closed = Reflect.get(globalThis, Symbol.for("e2e.closedShadowRoots"));
           const sheet = new CSSStyleSheet();
-          sheet.replaceSync("input, textarea, [contenteditable] { caret-color: transparent !important; }");
-          const roots = [];
-          const visit = (root) => {
-            roots.push(root);
-            root.adoptedStyleSheets = [...root.adoptedStyleSheets, sheet];
-            for (const element of root.querySelectorAll("*")) {
-              const shadow = element.shadowRoot ?? closed?.get(element);
-              if (shadow !== null && shadow !== undefined) visit(shadow);
-            }
+          sheet.replaceSync(":focus, :focus [contenteditable] { caret-color: transparent !important; }");
+          const roots = new Set();
+          const watched = new Set();
+          const watch = (target) => {
+            if (watched.has(target)) return;
+            watched.add(target);
+            target.addEventListener("focusin", follow, true);
           };
-          visit(document);
+          const follow = () => {
+            let root = document;
+            let active = root.activeElement;
+            while (active !== null) {
+              const shadow = active.shadowRoot ?? closed?.get(active);
+              if (shadow) watch(shadow);
+              if (!shadow?.activeElement) break;
+              root = shadow;
+              active = shadow.activeElement;
+            }
+            const editable = active !== null
+              && (active.localName === "input" || active.localName === "textarea" || active.isContentEditable === true);
+            if (!editable || roots.has(root)) return;
+            roots.add(root);
+            root.adoptedStyleSheets = [...root.adoptedStyleSheets, sheet];
+          };
+          watch(globalThis);
+          follow();
           return () => {
+            for (const target of watched) target.removeEventListener("focusin", follow, true);
             for (const root of roots) root.adoptedStyleSheets = root.adoptedStyleSheets.filter((other) => other !== sheet);
           };
         }

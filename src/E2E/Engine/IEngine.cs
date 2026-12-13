@@ -127,14 +127,17 @@ public sealed class EngineFixtureContext
     /// Runs one fixture call as a recorded step of the attempt (upstream's <c>FixtureRecorder.run</c>, which wraps each operation a fixture
     /// declares through <c>fixture</c>), mapping the engine error the call throws onto the runner taxonomy. .NET-only: the port's fixtures call it themselves instead of declaring their operations.
     /// <paramref name="verifies"/> is upstream's <c>operation.verifies</c>: whether a pass verifies the previous <c>agent.act</c>; it defaults to
-    /// whether the operation is an <see cref="StepKind.Assertion"/>.
+    /// whether the operation is an <see cref="StepKind.Assertion"/>. <paramref name="timeout"/> is upstream's <c>operation.timeout</c>: the action
+    /// timeout by default, <see cref="EngineStepBudget.None"/> (upstream's <c>false</c>) when the operation owns its deadline. The session's
+    /// deadline cuts the call either way. <paramref name="label"/> is upstream's <c>operation.label</c>.
     /// </summary>
     internal Task<T> RunOperationAsync<T>(
         StepKind kind,
         string api,
         string label,
         Func<Task<T>> body,
-        bool? verifies = null
+        bool? verifies = null,
+        EngineStepBudget? timeout = null
     ) =>
         _screen.RunStepAsync(
             kind,
@@ -144,10 +147,39 @@ public sealed class EngineFixtureContext
             {
                 // A fixture's code does not start on an ended budget (upstream's `withAbort(() => run(call), budget.signal)`).
                 Operation().Signal.ThrowIfCancellationRequested();
-                return FixtureRecording.Translated(api, label, body);
+                var bound = BoundOf(timeout ?? EngineStepBudget.Action);
+                var call = FixtureRecording.Translated(api, label, body);
+                // Upstream's withTimeout abandons the call the same way: a call that outlives its budget is not awaited, so its later fault is observed here.
+                _ = call.ContinueWith(
+                    static task => _ = task.Exception,
+                    CancellationToken.None,
+                    TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+                    TaskScheduler.Default
+                );
+                return bound is { } limit
+                    ? Time.WithTimeout(call, limit, () =>
+                        new TestException(
+                            "ACTION_FAILED",
+                            $"{api} exceeded its timeout of {(long)limit.TotalMilliseconds}ms"
+                        )
+                    )
+                    : call;
             },
             verifies ?? kind == StepKind.Assertion
         );
+
+    /// <summary>
+    /// What a budget bounds one operation by, or null when only the session's deadline bounds it (upstream's <c>resolvedBudget</c>, <c>run/engine-steps.ts</c>):
+    /// the action or assertion timeout the harness holds now, the test's own (which the session's deadline already enforces), or a fixed time.
+    /// </summary>
+    private TimeSpan? BoundOf(EngineStepBudget budget) =>
+        budget switch
+        {
+            EngineStepBudget.HarnessBudget { Name: "action" } => _screen.Engine.ActionTimeout,
+            EngineStepBudget.HarnessBudget { Name: "assertion" } => _screen.Engine.AssertionTimeout,
+            EngineStepBudget.FixedBudget fixedBudget => fixedBudget.Timeout,
+            _ => null,
+        };
 
     /// <summary>Mints a public locator from a raw expression (a platform selector, say). Upstream's <c>locator</c>.</summary>
     public Locator Locator(LocatorExpression expression)
@@ -229,6 +261,9 @@ public sealed class EngineStartOptions
     /// <summary>The build to install, as the target declared it, relative to <see cref="ProjectRoot"/> (upstream's <c>EngineAppInfo.appPath</c>).</summary>
     public string? AppPath { get; init; }
 
+    /// <summary>The link base <c>app.open(path)</c> joins a path to on a device, as the target declared it (upstream's <c>app.linkBase</c>). Unset for a target without one.</summary>
+    public string? LinkBase { get; init; }
+
     /// <summary>Arguments every fresh launch passes the app (upstream's <c>EngineAppInfo.launchArguments</c>).</summary>
     public IReadOnlyList<string>? LaunchArguments { get; init; }
 
@@ -272,6 +307,7 @@ public sealed class EngineStartOptions
             Log = Log,
             BundleId = BundleId,
             AppPath = AppPath,
+            LinkBase = LinkBase,
             LaunchArguments = LaunchArguments,
             LaunchArgumentValues = LaunchArgumentValues,
             Permissions = Permissions,

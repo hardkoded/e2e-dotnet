@@ -182,7 +182,7 @@ public sealed class DisambiguatingAttributesTests
         );
 
     [Fact]
-    public void Renders_the_selected_text_of_a_focused_field_verbatim_after_its_value_a_lone_space_included_never_for_a_secure_one()
+    public void Partial_Renders_the_selected_text_of_a_focused_field_verbatim_after_its_value_a_lone_space_included_never_for_a_secure_one()
     {
         var lines = Lines([
             Field("n2", value: "release approved", selection: "approved", focused: true),
@@ -196,7 +196,7 @@ public sealed class DisambiguatingAttributesTests
         // The port shows a value as it is, newline included; upstream escapes it.
         Assert.Equal(" #n3 textbox value=\"two", lines[2]);
         Assert.Equal("lines\" selection=\"two\\nli\" [focused]", lines[3]);
-        Assert.Equal(" #n4 textbox \"Password\" secure [focused]", lines[4]);
+        Assert.Equal(" #n4 textbox \"Password\" value=<secure> [secure] [focused]", lines[4]);
         Assert.Equal(" #n5 textbox value=\"caret only\"", lines[5]);
         Assert.Equal(" #n6 textbox value=\"alpha beta\" selection=\" \" [focused]", lines[6]);
     }

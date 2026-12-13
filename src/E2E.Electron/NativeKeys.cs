@@ -125,7 +125,7 @@ internal static class NativeKeys
         if (Refused.Any(shortcut => shortcut.Key == pressed && shortcut.Modifiers.All(modifiers.Contains)))
         {
             throw ElectronErrors.Unsupported(
-                $"a native key press refuses \"{key}\", a shortcut that quits, logs out, or force-quits; to run the app's Quit item, use electron.menu.click()"
+                $"a native key press refuses \"{key}\", a shortcut that quits, logs out, or force-quits; to run the app's Quit item, use context.menu.click()"
             );
         }
 

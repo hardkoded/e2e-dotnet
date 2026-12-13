@@ -79,6 +79,44 @@ internal static class DesktopPng
         return window;
     }
 
+    /// <summary>
+    /// The window's masked PNG bytes, cut to <paramref name="clip"/> (in image pixels) when it names one: <c>Ok</c> with the bytes, <c>Mismatch</c>
+    /// when the capture does not fit the window, or <c>Outside</c> when none of the clip is on the window. Upstream's <c>windowPng</c>.
+    /// </summary>
+    public static (WindowPngKind Kind, byte[]? Data) WindowPng(
+        byte[] bytes,
+        int expectedWidth,
+        int expectedHeight,
+        IReadOnlyList<Rect> rects,
+        Rect? clip = null
+    )
+    {
+        var image = WindowImage(bytes, expectedWidth, expectedHeight, rects);
+        if (image is null)
+        {
+            return (WindowPngKind.Mismatch, null);
+        }
+
+        if (clip is null)
+        {
+            return (WindowPngKind.Ok, EncodePng(image));
+        }
+
+        return ClipRect(image.Width, image.Height, clip.Value) is { } kept
+            ? (WindowPngKind.Ok, EncodePng(ImageOps.CropImage(image, kept)))
+            : (WindowPngKind.Outside, null);
+    }
+
+    /// <summary>The part of an image inside <paramref name="box"/>, widened to whole pixels; null when none of the box is on the image. Upstream's <c>clipRect</c>.</summary>
+    private static ImageBox? ClipRect(int width, int height, Rect box)
+    {
+        var x0 = (int)Math.Max(0, Math.Floor(box.X));
+        var y0 = (int)Math.Max(0, Math.Floor(box.Y));
+        var x1 = (int)Math.Min(width, Math.Ceiling(box.X + box.Width));
+        var y1 = (int)Math.Min(height, Math.Ceiling(box.Y + box.Height));
+        return x1 <= x0 || y1 <= y0 ? null : new ImageBox(x0, y0, x1 - x0, y1 - y0);
+    }
+
     /// <summary>What a capture holds, for an error that says why it was refused: its size, and the box of its fully opaque pixels. Upstream's <c>describeCapture</c>.</summary>
     public static string DescribeCapture(byte[] bytes)
     {
@@ -134,4 +172,17 @@ internal static class DesktopPng
 
         return right < 0 ? null : new ImageBox(left, top, right - left + 1, bottom - top + 1);
     }
+}
+
+/// <summary>What <see cref="DesktopPng.WindowPng"/> made of a capture. Upstream's <c>WindowPngResult</c> kinds.</summary>
+internal enum WindowPngKind
+{
+    /// <summary>The bytes are ready.</summary>
+    Ok,
+
+    /// <summary>The capture does not fit the window.</summary>
+    Mismatch,
+
+    /// <summary>None of the clip is on the window.</summary>
+    Outside,
 }

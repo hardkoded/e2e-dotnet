@@ -118,7 +118,7 @@ public sealed class WhatAnElectronTargetSharesWithTheWebTests : TestbedTest
         // The read before the trigger shares that half second, so a loaded machine can end the wait there too.
         Assert.Equal("ACTION_FAILED", slow.Code);
         Assert.Matches(
-            @"^(electron\.waitForDownload exceeded its timeout of 500ms while its trigger ran|no download finished within 500ms: the app's main process did not answer)$",
+            @"^(context\.waitForDownload exceeded its timeout of 500ms while its trigger ran|no download finished within 500ms: the app's main process did not answer)$",
             slow.Message
         );
         Assert.True(DateTime.UtcNow - started < TimeSpan.FromMilliseconds(2500));

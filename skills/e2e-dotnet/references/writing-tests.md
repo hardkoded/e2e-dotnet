@@ -369,8 +369,11 @@ Full reference: docs/api/E2E/E2EFixture.md, docs/api/E2E/App.md.
   the raw text rather than whitespace-normalized text, so write a pattern both
   syntaxes read the same way: no `\z` or `\A`. A missed query makes a negated
   assertion pass, so check it positively.
-- `GetByText` and `GetByLabel` return the innermost match, so a container
-  echoing its child does not count twice. On a web page, `GetByText` matches
+- `GetByText` returns the innermost match, so a container echoing its child
+  does not count twice. `GetByLabel` does too wherever a node's name is its
+  label; on a web page, Electron, and BiDi it matches the `aria-label`,
+  `aria-labelledby` target, and `<label>` text instead, skips a button named by
+  its own text, and returns every node a label names, parent and child alike. On a web page, `GetByText` matches
   the DOM text only: the `<label>` answers, not the control it names, and a
   placeholder, a title, or an `aria-label` is no text. On a device or a desktop
   app, `GetByText` matches the text a node shows, and its name only when it
@@ -518,7 +521,7 @@ public async Task A_reviewer_sees_the_comment()
   `default`, `video`, or `launch-<n>`.
 - It closes with the test, or earlier with `reviewer.CloseAsync()`. The test's
   own context throws on `CloseAsync()`.
-- Await `CreateAsync`: a test that returns first fails with `STEP_NOT_AWAITED`.
+- Await `CreateAsync`: a test that returns first fails with `STEP_NOT_AWAITED`. An opening that rejects while the test still runs fails it with the opening's own error, even when nobody awaited it; awaiting it and catching that error is fine.
 
 More: docs/reference/test-behavior.mdx, "Sign-in details".
 

@@ -20,10 +20,10 @@ internal interface IWatchdog
 /// <summary>
 /// Ends a browser its worker can no longer end. The browser leads a process group of its own and is driven over a debugging port, so
 /// nothing ties its life to the worker's: a worker the runner kills with SIGKILL runs no exit hook, and the browser, its helpers, and its
-/// profile would stay behind. The watchdog is a Node process (<c>watchdog.mjs</c>, upstream's <c>watch</c>) that holds a pipe from the
-/// worker on its stdin. When the pipe closes without a word, the worker is gone: it kills the browser's process group and removes the
-/// profile. Port of upstream's <c>packages/bidi/src/launch/watchdog.ts</c> (<c>startWatchdog</c>). .NET-only: with no <c>node</c> on the
-/// path there is no watchdog, and only the worker's own exit hook ends the browser.
+/// profile would stay behind. The watchdog is a shell script (<c>watchdog.sh</c>, upstream's <c>watch</c>; <c>watchdog.ps1</c> on Windows) that holds
+/// a pipe from the worker on its stdin. When the pipe closes without a word, the worker is gone: it kills the browser's process group and removes the
+/// profile. Port of upstream's <c>packages/bidi/src/launch/watchdog.ts</c> (<c>startWatchdog</c>). .NET-only: the script needs no Node, only the
+/// host's shell, so every launch has a watchdog.
 /// </summary>
 internal sealed class Watchdog : IWatchdog
 {
@@ -37,7 +37,7 @@ internal sealed class Watchdog : IWatchdog
 
     private Watchdog(Process child) => _child = child;
 
-    /// <summary>Starts the watchdog of the browser at <paramref name="pid"/>, whose profile is <paramref name="profile"/>. Upstream's <c>startWatchdog</c>; null when there is no <c>node</c> to run it.</summary>
+    /// <summary>Starts the watchdog of the browser at <paramref name="pid"/>, whose profile is <paramref name="profile"/>. Upstream's <c>startWatchdog</c>; null when the script cannot start.</summary>
     public static Watchdog? Start(int pid, string profile) =>
         Spawn(pid, profile) is { } child ? new Watchdog(child) : null;
 
@@ -47,12 +47,8 @@ internal sealed class Watchdog : IWatchdog
     /// </summary>
     internal static Process? Spawn(int pid, string profile)
     {
-        if (MapperProcess.FindNode() is not { } node)
-        {
-            return null;
-        }
-
-        var info = new ProcessStartInfo(node)
+        var windows = OperatingSystem.IsWindows();
+        var info = new ProcessStartInfo(windows ? "powershell.exe" : "/bin/sh")
         {
             RedirectStandardInput = true,
             RedirectStandardOutput = true,
@@ -60,7 +56,15 @@ internal sealed class Watchdog : IWatchdog
             UseShellExecute = false,
             CreateNoWindow = true,
         };
-        info.ArgumentList.Add(MapperProcess.ScriptPath("watchdog.mjs"));
+        if (windows)
+        {
+            foreach (var argument in new[] { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File" })
+            {
+                info.ArgumentList.Add(argument);
+            }
+        }
+
+        info.ArgumentList.Add(MapperProcess.ScriptPath(windows ? "watchdog.ps1" : "watchdog.sh"));
         info.ArgumentList.Add(pid.ToString(System.Globalization.CultureInfo.InvariantCulture));
         info.ArgumentList.Add(profile);
         try

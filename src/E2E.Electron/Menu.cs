@@ -29,8 +29,8 @@ internal abstract record MenuMatch
 }
 
 /// <summary>
-/// <c>electron.menu</c>: the app's menu bar as the desktop driver reads it on macOS, and the path of labels
-/// <c>electron.menu.click()</c> names, matched against it. Port of upstream's <c>menu.ts</c>; the free functions are static members
+/// <c>context.menu</c>: the app's menu bar as the desktop driver reads it on macOS, and the path of labels
+/// <c>context.menu.click()</c> names, matched against it. Port of upstream's <c>menu.ts</c>; the free functions are static members
 /// here (.NET-only holder name: C# has no free functions), and a path level is a <see cref="TextMatch"/> — upstream's
 /// <c>string | RegExp</c>, as <see cref="WindowMatcher"/> ports it — tested against the label as read, with no whitespace
 /// normalization and no sticky or global state, which .NET regular expressions do not carry.
@@ -163,7 +163,7 @@ internal static class Menu
     }
 
     /// <summary>
-    /// <c>electron.menu.click(path)</c> within its budget: reads the menus on the path until it names an enabled item that runs
+    /// <c>context.menu.click(path)</c> within its budget: reads the menus on the path until it names an enabled item that runs
     /// something, then presses it. The driver checks each level against the read the path was matched on as it presses: when the
     /// menu changed in between, it presses nothing, and the path is matched again on a new read. A path one read matches twice is
     /// <c>INVALID_ARGUMENT</c>; one that never matches is <c>NOT_ACTIONABLE</c> at the wait's end, with the last reason. Upstream's
@@ -213,7 +213,7 @@ internal static class Menu
 
                         if (match is MenuMatch.Ambiguous ambiguous)
                         {
-                            throw new TestException("INVALID_ARGUMENT", $"electron.menu.click: {ambiguous.Reason}");
+                            throw new TestException("INVALID_ARGUMENT", $"context.menu.click: {ambiguous.Reason}");
                         }
 
                         if (match is MenuMatch.None none)
@@ -249,7 +249,7 @@ internal static class Menu
 
                         return true;
                     },
-                    OnTimeout = _ => ElectronErrors.NotActionable($"electron.menu.click: {reason}"),
+                    OnTimeout = _ => ElectronErrors.NotActionable($"context.menu.click: {reason}"),
                 }
             )
             .ConfigureAwait(false);

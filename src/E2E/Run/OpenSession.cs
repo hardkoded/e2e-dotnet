@@ -219,7 +219,17 @@ public sealed class E2EHost : IAsyncDisposable
     /// Opens one isolated session. One opening, live, or closing session per host; open them one after another. Upstream's <c>openSession</c>.
     /// The token cancels the opening and, as the session's own, every operation it runs.
     /// </summary>
-    public Task<E2ESession> OpenSessionAsync(OpenSessionOptions options, CancellationToken cancellationToken = default)
+    public Task<E2ESession> OpenSessionAsync(
+        OpenSessionOptions options,
+        CancellationToken cancellationToken = default
+    ) => OpenAsync(options, cancellationToken, attempt => attempt.Session);
+
+    /// <summary>Opens one isolated session, as <see cref="OpenSessionAsync"/>, and returns what <paramref name="result"/> makes of the attempt behind it (a typed host builds the engine's fixtures over it).</summary>
+    internal Task<T> OpenAsync<T>(
+        OpenSessionOptions options,
+        CancellationToken cancellationToken,
+        Func<StandaloneAttempt, T> result
+    )
     {
         ArgumentNullException.ThrowIfNull(options);
 
@@ -246,8 +256,46 @@ public sealed class E2EHost : IAsyncDisposable
             var attempt = await _host
                 .OpenAttemptAsync(SessionOptions(options, timeout), cancellationToken, hosted: true)
                 .ConfigureAwait(false);
-            return attempt.Session;
+            try
+            {
+                return result(attempt);
+            }
+            catch
+            {
+                // What was built over the attempt failed: end the attempt, as the host does when a session fails to attach. The cause is what the caller sees.
+                try
+                {
+                    await attempt.CloseAsync().ConfigureAwait(false);
+                }
+#pragma warning disable CA1031 // The build failure is the error to report; a teardown failure must not replace it.
+                catch (Exception cleanup)
+                {
+                    System.Diagnostics.Trace.TraceWarning(
+                        "closing the attempt after a failed build also failed: " + cleanup.GetType().Name
+                    );
+                }
+#pragma warning restore CA1031
+
+                throw;
+            }
         });
+    }
+
+    /// <summary>
+    /// The <see cref="Session"/> the engine's fixtures of a typed host are built over: its <c>Screen</c>, <c>App</c>, and <c>Browser</c> are the hosted
+    /// session's own. It is never closed by itself: the hosted session closes the attempt.
+    /// </summary>
+    internal Session ControlsOf(StandaloneAttempt attempt, IEngine engine)
+    {
+        var failures = new FailureWatch();
+        failures.Watch(attempt.Session.Recorder);
+        return new(
+            attempt,
+            new StateIdentity(engine.Name, _declared.Platform, ""),
+            new SessionInternals(attempt, _config.ProjectRoot, failures),
+            () => { },
+            SessionGuests.SessionGuest()
+        );
     }
 
     /// <summary>
@@ -403,6 +451,100 @@ public sealed class E2EHost : IAsyncDisposable
                 : null,
         };
     }
+}
+
+/// <summary>
+/// A hosted session on an engine that contributes fixtures: <see cref="Fixtures"/> holds them, such as <c>Gadget</c> on a test engine or <c>Device</c> on a
+/// mobile one. Upstream's <c>E2ESession&lt;Fixtures&gt;</c> (<c>run/open-session.ts</c>), whose <c>fixtures</c> are the test fixtures intersected with the engine's;
+/// C# has no intersection, so the engine's fixtures are one member and <see cref="Session"/> is the session itself.
+/// </summary>
+/// <typeparam name="TFixtures">What the engine contributes, as <see cref="IEngine{TFixtures}"/> declares.</typeparam>
+public sealed class E2ESession<TFixtures> : IAsyncDisposable
+    where TFixtures : class
+{
+    internal E2ESession(E2ESession session, TFixtures fixtures)
+    {
+        Session = session;
+        Fixtures = fixtures;
+    }
+
+    /// <summary>The hosted session: its screen, app, steps, report, and close.</summary>
+    public E2ESession Session { get; }
+
+    /// <summary>What the engine contributes beside the session's own members.</summary>
+    public TFixtures Fixtures { get; }
+
+    /// <inheritdoc cref="E2ESession.CloseAsync"/>
+    public Task<IReadOnlyList<Exception>> CloseAsync() => Session.CloseAsync();
+
+    /// <inheritdoc/>
+    public ValueTask DisposeAsync() => Session.DisposeAsync();
+}
+
+/// <summary>
+/// A host on an engine that contributes fixtures: its sessions are <see cref="E2ESession{TFixtures}"/>. Upstream's <c>E2EHost&lt;Fixtures&gt;</c>
+/// (<c>run/open-session.ts</c>), which <c>openHost</c> returns for an engine handle that declares fixtures.
+/// </summary>
+/// <typeparam name="TFixtures">What the engine contributes, as <see cref="IEngine{TFixtures}"/> declares.</typeparam>
+public sealed class E2EHost<TFixtures> : IAsyncDisposable
+    where TFixtures : class
+{
+    private readonly E2EHost _host;
+    private readonly IEngine<TFixtures> _engine;
+
+    private E2EHost(E2EHost host, IEngine<TFixtures> engine)
+    {
+        _host = host;
+        _engine = engine;
+    }
+
+    /// <inheritdoc cref="E2EHost.RunId"/>
+    public string RunId => _host.RunId;
+
+    /// <inheritdoc cref="E2EHost.Target"/>
+    public string Target => _host.Target;
+
+    /// <summary>
+    /// Opens a host that runs <paramref name="engine"/> on the selected target, as <see cref="E2EHost.OpenAsync"/>. Its
+    /// <see cref="OpenHostOptions.EngineFactory"/> must be unset: the engine is the one given.
+    /// </summary>
+    public static async Task<E2EHost<TFixtures>> OpenAsync(
+        IEngine<TFixtures> engine,
+        OpenHostOptions? options = null,
+        CancellationToken cancellationToken = default
+    )
+    {
+        ArgumentNullException.ThrowIfNull(engine);
+        options ??= new OpenHostOptions();
+        if (options.EngineFactory is not null)
+        {
+            throw new ConfigurationException(
+                "INVALID_CONFIG",
+                "E2EHost<TFixtures>.OpenAsync runs the engine it is given, so OpenHostOptions.EngineFactory cannot replace it"
+            );
+        }
+
+        var host = await E2EHost
+            .OpenAsync(options with { EngineFactory = _ => engine }, cancellationToken)
+            .ConfigureAwait(false);
+        return new E2EHost<TFixtures>(host, engine);
+    }
+
+    /// <inheritdoc cref="E2EHost.OpenSessionAsync"/>
+    public Task<E2ESession<TFixtures>> OpenSessionAsync(
+        OpenSessionOptions options,
+        CancellationToken cancellationToken = default
+    ) =>
+        _host.OpenAsync(options, cancellationToken, attempt => new E2ESession<TFixtures>(
+            attempt.Session,
+            _engine.CreateFixtures(EngineSession.Unwrap(attempt.Session.Engine), _host.ControlsOf(attempt, _engine))
+        ));
+
+    /// <inheritdoc cref="E2EHost.CloseAsync"/>
+    public Task<IReadOnlyList<Exception>> CloseAsync() => _host.CloseAsync();
+
+    /// <inheritdoc/>
+    public ValueTask DisposeAsync() => _host.DisposeAsync();
 }
 
 /// <summary>Hosted test runners keep a worker alive while opening isolated per-test attempts. Upstream's <c>run/open-session.ts</c>.</summary>

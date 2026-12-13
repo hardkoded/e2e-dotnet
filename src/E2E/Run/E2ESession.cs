@@ -357,6 +357,7 @@ public sealed class E2ESession : IAsyncDisposable
                         Url = baseUrl,
                         BundleId = options.BundleId,
                         AppPath = options.AppPath,
+                        LinkBase = options.LinkBase,
                         LaunchArguments = options.LaunchArguments,
                         LaunchArgumentValues = options.LaunchArgumentValues,
                         Permissions = options.Permissions,
@@ -374,6 +375,7 @@ public sealed class E2ESession : IAsyncDisposable
                         Url = baseUrl,
                         BundleId = options.BundleId,
                         AppPath = options.AppPath,
+                        LinkBase = options.LinkBase,
                         LaunchArguments = options.LaunchArguments,
                         LaunchArgumentValues = options.LaunchArgumentValues,
                         Permissions = options.Permissions,
@@ -515,6 +517,7 @@ public sealed class E2ESession : IAsyncDisposable
                         BasicAuth = options.BasicAuth,
                         BundleId = options.BundleId,
                         AppPath = options.AppPath,
+                        LinkBase = options.LinkBase,
                         LaunchArguments = options.LaunchArguments,
                         LaunchArgumentValues = options.LaunchArgumentValues,
                         ActionTimeout = options.ActionTimeout,
@@ -1564,6 +1567,9 @@ public sealed class E2ESession : IAsyncDisposable
     /// </summary>
     internal void EnterTeardownBudget(CancellationToken interrupt)
     {
+        // Checks the teardown passes confirm nothing a failed test recorded (upstream's lastVerifiedAtFailure).
+        _scope.Steps.FreezeLastVerified();
+
         // With the gate a timeout change holds, so a change either lands before the cleanup deadlines or is refused.
         lock (_timeoutGate)
         {
@@ -2623,12 +2629,12 @@ public sealed class E2ESession : IAsyncDisposable
         var writes = new Dictionary<int, CacheWrite>(Flush(_scope.Cache, _scope.Acts, preserve));
 
         // What each made context's agent steps recorded settles by the test's record, where every context's steps stand in the order they began: a check
-        // that passed on any context confirms what another did before it. A failed test confirms nothing the contexts recorded: the port does not keep
-        // upstream's last verified index at the failure.
+        // that passed on any context confirms what another did before it. A failed test confirms only what a check verified before it failed (upstream's
+        // lastVerifiedAtFailure), so checks in teardown never confirm.
         if (_contextRecordings is { } recordings)
         {
             var settlement = new AttemptSettlement(
-                error is null ? _scope.Steps.LastVerifiedStepIndex : -1,
+                error is null ? _scope.Steps.LastVerifiedStepIndex : _scope.Steps.LastVerifiedAtFailure,
                 !preserve,
                 []
             );
@@ -2974,6 +2980,9 @@ public sealed record E2ESessionOptions
     /// <summary>The target's <c>app.appPath</c>, handed to the engine as <see cref="EngineStartOptions.AppPath"/>.</summary>
     public string? AppPath { get; init; }
 
+    /// <summary>The target's <c>app.linkBase</c>, handed to the engine as <see cref="EngineStartOptions.LinkBase"/>.</summary>
+    public string? LinkBase { get; init; }
+
     /// <summary>The target's <c>app.launchArguments</c>, handed to the engine as <see cref="EngineStartOptions.LaunchArguments"/>.</summary>
     public IReadOnlyList<string>? LaunchArguments { get; init; }
 
@@ -3131,6 +3140,9 @@ public sealed record E2ESessionOptions
 
     /// <summary>Overrides the <c>CI</c> environment variable for <c>ToHaveScreenshotAsync</c>.</summary>
     internal bool? Ci { get; init; }
+
+    /// <summary>What the handle's hooks were told about the app: the one a context made beside the test's opens its own handle with (<see cref="EngineSpec.Sibling"/>).</summary>
+    internal EngineAppInfo? HookApp { get; init; }
 
     /// <summary>Which attempts record a trace. The session only carries the setting; <see cref="Attempt"/> says which attempt this is.</summary>
     public ResolvedRecording Trace { get; init; } = new(RecordingMode.RetainOnFailure, RecordingSource.Default);

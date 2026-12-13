@@ -13,8 +13,14 @@ namespace E2E.Bidi;
 /// <summary>What a read needs beside the tab. Upstream's <c>ReadContext</c>.</summary>
 /// <param name="TestIdAttribute">The attribute a test id is read from.</param>
 /// <param name="Site">The app's site; a frame off it stays a boundary node in an observation. Null admits no child frame but blank ones.</param>
+/// <param name="Base64Transfer">Whether a read with non-ASCII text crosses the protocol as base64 (<c>prefersBase64Transfer</c>).</param>
 /// <param name="ReserveIds">Reserves <c>count</c> ids for a read and returns the first.</param>
-internal sealed record ReadContext(string TestIdAttribute, string? Site, Func<int, long> ReserveIds);
+internal sealed record ReadContext(
+    string TestIdAttribute,
+    string? Site,
+    bool Base64Transfer,
+    Func<int, long> ReserveIds
+);
 
 /// <summary>What one locate answered: the nodes, and the observation it resolved on. Upstream's anonymous <c>{ nodes, screen }</c>.</summary>
 /// <param name="Nodes">The nodes the expression matched.</param>
@@ -107,6 +113,7 @@ internal static class Read
 
         Index(read.Tree);
         bool OffTree(SemanticNode node) => read.AriaHidden.Contains(node.Ref.Id);
+        IReadOnlyList<string>? Labels(SemanticNode node) => read.Labels.GetValueOrDefault(node.Ref.Id);
         var answers = new Dictionary<string, HashSet<string>>(read.Selected, StringComparer.Ordinal);
         int Position(SemanticNode node) => order.GetValueOrDefault(node.Ref.Id, int.MaxValue);
 
@@ -236,6 +243,7 @@ internal static class Read
                 {
                     TextQuery = TextQuery.Text,
                     OffTree = OffTree,
+                    Labels = Labels,
                     Custom = AnswerIn(document),
                 }
             );
@@ -412,7 +420,14 @@ internal static class Read
                     : new ReadModeOptions("all", budget, walk.Context.ReserveIds(budget)),
         };
         var answer = await PageLib
-            .PageReadAsync(walk.Tab.Driver, browsingContext, options, walk.Selectors, cancellationToken)
+            .PageReadAsync(
+                walk.Tab.Driver,
+                browsingContext,
+                options,
+                walk.Selectors,
+                walk.Context.Base64Transfer,
+                cancellationToken
+            )
             .ConfigureAwait(false);
         if (answer.Invalid.FirstOrDefault() is { Key: { } invalidSelector } invalid)
         {
@@ -447,6 +462,15 @@ internal static class Read
         }
 
         var ariaHidden = ids.Where((_, index) => nodes[index].AriaHidden).ToHashSet(StringComparer.Ordinal);
+        var labels = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
+        for (var index = 0; index < ids.Count && index < nodes.Count; index += 1)
+        {
+            if (nodes[index].Labels is { } found)
+            {
+                labels[ids[index]] = found;
+            }
+        }
+
         var documentOf = ids.ToDictionary(id => id, _ => browsingContext, StringComparer.Ordinal);
         var frameContexts = new Dictionary<string, string>(StringComparer.Ordinal);
         var nodeCount = nodes.Count;
@@ -559,6 +583,11 @@ internal static class Read
                 ariaHidden.Add(id);
             }
 
+            foreach (var (id, found) in read.Labels)
+            {
+                labels[id] = found;
+            }
+
             foreach (var (selector, matched) in read.Selected)
             {
                 if (!selected.TryGetValue(selector, out var into))
@@ -578,6 +607,7 @@ internal static class Read
             answer,
             selected,
             ariaHidden,
+            labels,
             documentOf,
             frameContexts
         );
@@ -772,6 +802,7 @@ internal static class Read
         ReadAnswer Answer,
         Dictionary<string, HashSet<string>> Selected,
         HashSet<string> AriaHidden,
+        Dictionary<string, IReadOnlyList<string>> Labels,
         Dictionary<string, string> DocumentOf,
         Dictionary<string, string> FrameContexts
     );

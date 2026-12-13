@@ -12,7 +12,7 @@ namespace E2E.Tests.OpenSession;
 /// <c>attemptsEnded</c> and <c>disposes</c>: the port's engine has one start and one dispose for each session, so <see cref="Starts"/> and
 /// <see cref="Disposes"/> are the counts.
 /// </summary>
-internal sealed class HostFakeEngine : IEngine, IPreparableEngine, IDisposableEngine
+internal sealed class HostFakeEngine : IEngine<Gadget>, IPreparableEngine, IDisposableEngine
 {
     private int _starts;
     private int _disposes;
@@ -84,6 +84,11 @@ internal sealed class HostFakeEngine : IEngine, IPreparableEngine, IDisposableEn
     /// <summary>What the last start was given.</summary>
     public EngineStartOptions? Started { get; private set; }
 
+    /// <summary>What a session on this engine contributes (upstream's <c>fixtures: true</c>): the <c>gadget</c> its engine session built from the attempt's context.</summary>
+    public Gadget CreateFixtures(IEngineSession session, E2E.Session controls) =>
+        ((Session)session).Gadget
+        ?? throw new InvalidOperationException("the engine session was given no fixture context");
+
     public string Platform => "web";
 
     public string? FixtureName => "gadget";
@@ -131,8 +136,10 @@ internal sealed class HostFakeEngine : IEngine, IPreparableEngine, IDisposableEn
 
     private sealed class Session(HostFakeEngine owner, string? artifactsDir) : IEngineSession, IEngineFixtureHost
     {
+        public Gadget? Gadget { get; private set; }
+
         void IEngineFixtureHost.CreateFixtures(EngineFixtureContext context) =>
-            owner.Gadget = new Gadget(context, call =>
+            owner.Gadget = Gadget = new Gadget(context, call =>
             {
                 lock (owner._calls)
                 {
@@ -252,9 +259,16 @@ internal sealed class Gadget(EngineFixtureContext context, Action<string> record
             return "done";
         });
 
-    public Task HangAsync() => context.RunOperationAsync(StepKind.Resource, "gadget.hang", "", async () =>
-        {
-            await new TaskCompletionSource().Task.ConfigureAwait(false);
-            return true;
-        });
+    public Task HangAsync() =>
+        context.RunOperationAsync(
+            StepKind.Resource,
+            "gadget.hang",
+            "",
+            async () =>
+            {
+                await new TaskCompletionSource().Task.ConfigureAwait(false);
+                return true;
+            },
+            timeout: EngineStepBudget.None
+        );
 }

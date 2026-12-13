@@ -51,13 +51,22 @@ internal static class FakePage
     }
 
     /// <summary>A raw node with the defaults the tests leave out. Upstream's <c>node</c>.</summary>
-    public static RawObservedNode Node(int parent, string role, string? name = null, bool ariaHidden = false) =>
+    public static RawObservedNode Node(
+        int parent,
+        string role,
+        string? name = null,
+        bool ariaHidden = false,
+        List<string>? labels = null,
+        string? text = null
+    ) =>
         new()
         {
             Parent = parent,
             Role = role,
             Name = name,
             AriaHidden = ariaHidden,
+            Labels = labels,
+            Text = text,
             Rect = new RawRect
             {
                 X = 0,
@@ -71,7 +80,7 @@ internal static class FakePage
     public static ReadContext ReadContext()
     {
         long next = 1;
-        return new ReadContext("data-testid", "localhost", count =>
+        return new ReadContext("data-testid", "localhost", false, count =>
         {
             var first = next;
             next += count;

@@ -68,7 +68,9 @@ internal sealed class BidiSteps(Func<EngineFixtureContext?> context, TimeSpan ac
                 .ConfigureAwait(false);
         }
 
-        return fixture is null ? Run() : fixture.RunOperationAsync(kind, api, label, Run, verifies);
+        return fixture is null
+            ? Run()
+            : fixture.RunOperationAsync(kind, api, label, Run, verifies, EngineStepBudget.None);
     }
 
     /// <summary>The operation of one call: the call's own timeout (0 is none), else the harness's, else the fallback of the call.</summary>
@@ -97,7 +99,9 @@ internal sealed class BidiSteps(Func<EngineFixtureContext?> context, TimeSpan ac
         // A call that owns its timeout (a navigation, a wait) takes the harness's only for the action default, as upstream's `context.operation()` does.
         var inheritedTimeout = ownsTimeout || fallback != BidiDefault.Action ? null : inherited.Timeout;
         var budget = timeout is { } own ? (own == TimeSpan.Zero ? Time.Unbounded : own) : inheritedTimeout ?? defaulted;
-        return inherited with { Timeout = budget, Signal = signal };
+        // The budget's reason travels only with the harness's own signal: a caller's token of its own is a cancel.
+        var timeoutSignal = signal == inherited.Signal || linked is not null ? inherited.TimeoutSignal : default;
+        return inherited with { Timeout = budget, Signal = signal, TimeoutSignal = timeoutSignal };
     }
 }
 

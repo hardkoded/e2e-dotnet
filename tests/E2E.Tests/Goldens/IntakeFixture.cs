@@ -210,3 +210,6 @@ public abstract class IntakeFixture(IIntake intake) : IAsyncLifetime
 
 /// <summary>The reference intake's fixture (the web engine's).</summary>
 public sealed class WebFixture() : IntakeFixture(Intakes.Reference);
+
+/// <summary>The Electron intake's fixture.</summary>
+public sealed class ElectronFixture() : IntakeFixture(Intakes.Electron);

@@ -300,6 +300,23 @@ public abstract class E2EFixture
     protected virtual CancellationToken ForceSignal => default;
 
     /// <summary>
+    /// The saved sessions the test restores, saves, and starts contexts from. .NET-only: a framework's test is a method carrying
+    /// <see cref="E2ESessionAttribute"/>, <see cref="E2ESessionsAttribute"/> and its adapter's setup attribute (upstream's <c>session</c>, <c>sessions</c> and
+    /// <c>kind: 'setup'</c> of the test); a run of tests registered in memory says them itself.
+    /// </summary>
+    internal virtual (string? Restore, IReadOnlyList<string>? Saves, IReadOnlyList<string> Consumed) SessionNames(
+        System.Reflection.MethodBase? testMethod
+    ) =>
+        (
+            SessionAttributes.Restore(GetType(), testMethod),
+            SessionAttributes.Saves(testMethod),
+            SessionAttributes.Consumed(GetType(), testMethod)
+        );
+
+    /// <summary>Whether a session nobody saved yet is saved by the one setup test of the test's assembly, at the first test that needs it (<see cref="SetupDependencies"/>). A run that schedules its setup tests itself says no.</summary>
+    internal virtual bool SetupsRunAheadOfTests => true;
+
+    /// <summary>
     /// Starts the session for one test. <paramref name="title"/> is the cache identity,
     /// <paramref name="attempt"/> is 1 for a first attempt, <paramref name="onSoftFailure"/> reports
     /// an <c>Expect.Soft</c> failure to the framework (null keeps them on the session), and
@@ -427,9 +444,7 @@ public abstract class E2EFixture
         var identity = sessionIdentity.AppIdentity;
 
         // A test that restores a session, or a setup test that saves some, works with the run's store.
-        var restore = SessionAttributes.Restore(GetType(), testMethod);
-        var saves = SessionAttributes.Saves(testMethod);
-        var consumed = SessionAttributes.Consumed(GetType(), testMethod);
+        var (restore, saves, consumed) = SessionNames(testMethod);
         var sessions =
             consumed.Count == 0 && saves is null
                 ? null
@@ -443,7 +458,7 @@ public abstract class E2EFixture
                 );
 
         // A session nobody saved yet is saved by its setup test first, as upstream's runner schedules it.
-        if (saves is null && sessions is not null)
+        if (saves is null && sessions is not null && SetupsRunAheadOfTests)
         {
             // The one it restores and each it starts a context from (upstream's consumedSessions).
             foreach (var name in consumed)
@@ -526,6 +541,7 @@ public abstract class E2EFixture
                 {
                     Engine = engine,
                     EngineHandle = handle,
+                    HookApp = hookApp,
                     Services = services,
                     OffersGuests = true,
                     Registry = Config.Secrets,

@@ -141,21 +141,29 @@ public class PageMembers
         string label,
         CancellationToken cancellationToken,
         Func<OperationContext, CancellationToken, Task<T>> body
-    ) => _context.RunOperationAsync(StepKind.Resource, $"{_owner}.{member}", label, async () =>
-        {
-            var inherited = _context.Operation();
-            using var linked =
-                inherited.Signal.CanBeCanceled && cancellationToken.CanBeCanceled
-                    ? CancellationTokenSource.CreateLinkedTokenSource(inherited.Signal, cancellationToken)
-                    : null;
-            var signal = linked?.Token ?? (cancellationToken.CanBeCanceled ? cancellationToken : inherited.Signal);
-            var operation = inherited with
+    ) =>
+        _context.RunOperationAsync(
+            StepKind.Resource,
+            $"{_owner}.{member}",
+            label,
+            async () =>
             {
-                Timeout = inherited.Timeout ?? E2EDefaults.ActionTimeout,
-                Signal = signal,
-            };
-            return await AppNotOpen.GuardAsync(() => body(operation, signal)).ConfigureAwait(false);
-        });
+                var inherited = _context.Operation();
+                using var linked =
+                    inherited.Signal.CanBeCanceled && cancellationToken.CanBeCanceled
+                        ? CancellationTokenSource.CreateLinkedTokenSource(inherited.Signal, cancellationToken)
+                        : null;
+                var signal = linked?.Token ?? (cancellationToken.CanBeCanceled ? cancellationToken : inherited.Signal);
+                var operation = inherited with
+                {
+                    Timeout = inherited.Timeout ?? E2EDefaults.ActionTimeout,
+                    Signal = signal,
+                };
+                return await AppNotOpen.GuardAsync(() => body(operation, signal)).ConfigureAwait(false);
+            },
+            null,
+            EngineStepBudget.None
+        );
 }
 
 /// <summary>

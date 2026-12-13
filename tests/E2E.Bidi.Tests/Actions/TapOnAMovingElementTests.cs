@@ -72,7 +72,7 @@ public sealed class TapOnAMovingElementTests
         );
 
         // 1050 ms: the wait gives up at 945 ms, and its last read starts at 900 ms, on the poll's 100 ms beat, with 45 ms left.
-        var budget = new global::E2E.Bidi.Budget(
+        using var budget = new global::E2E.Bidi.Budget(
             new OperationContext(OperationOrigin.Test) { Timeout = TimeSpan.FromMilliseconds(1050) },
             "tap"
         );

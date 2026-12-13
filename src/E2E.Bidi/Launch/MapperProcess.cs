@@ -18,8 +18,8 @@ namespace E2E.Bidi.Launch;
 /// The <c>chromium-bidi</c> mapper in a process of its own. Port of upstream's <c>packages/bidi/src/launch/mapper-process.ts</c>: the
 /// process (<c>mapper-process.mjs</c>) connects to the CDP WebSocket URL named on its command line and speaks BiDi over stdio, one JSON
 /// message per line; <see cref="MapperConnection"/> is the engine's end of that pipe. The mapper is Node code, so a host with Chromium needs
-/// <c>node</c> on its path. .NET-only: <see cref="EnsureInstalledAsync"/> installs the pinned <c>chromium-bidi</c> package beside the script
-/// once, into the browser cache, where upstream's <c>package.json</c> dependency resolves it.
+/// <c>node</c> on its path. .NET-only: the script is bundled with the pinned <c>chromium-bidi</c> at build time (<see cref="EntryPath"/>),
+/// where upstream's <c>package.json</c> dependency resolves it, so nothing is installed at launch time.
 /// </summary>
 internal static class MapperProcess
 {
@@ -28,8 +28,6 @@ internal static class MapperProcess
 
     /// <summary>The <c>chromium-bidi</c> version upstream pins (<c>packages/bidi/package.json</c>).</summary>
     internal const string ChromiumBidiVersion = "159.0.8154-102";
-
-    private static readonly SemaphoreSlim s_installing = new(1, 1);
 
     /// <summary>The path of <c>node</c> on this host's search path, or null. .NET-only: upstream runs under <c>process.execPath</c>.</summary>
     internal static string? FindNode()
@@ -77,150 +75,17 @@ internal static class MapperProcess
     }
 
     /// <summary>
-    /// The path of the mapper script, with <c>chromium-bidi</c> installed beside it. Concurrent callers (processes too) share one install
-    /// through a lock file. .NET-only.
+    /// The path of the mapper script: <c>mapper-process.mjs</c> bundled with the pinned <c>chromium-bidi</c> and its dependencies
+    /// (<c>Launch/bundle</c>), so nothing is installed at launch time. A host needs <c>node</c> on its path and nothing else. .NET-only.
     /// </summary>
-    public static async Task<string> EnsureInstalledAsync(CancellationToken cancellationToken)
+    public static string EntryPath()
     {
-        var root = CacheRoot();
-        var script = ScriptPath("mapper-process.mjs");
-        var directory = Path.Combine(
-            root,
-            $"chromium-bidi-{ChromiumBidiVersion}-{Path.GetFileName(Path.GetDirectoryName(script))}"
-        );
-        var entry = Path.Combine(directory, "mapper-process.mjs");
-        var package = Path.Combine(directory, "node_modules", "chromium-bidi", "package.json");
         if (FindNode() is null)
         {
             throw LaunchFailed("the chromium-bidi mapper needs Node.js (node on the path), and none was found");
         }
 
-        if (File.Exists(package) && File.Exists(entry))
-        {
-            return entry;
-        }
-
-        var npm = FindOnPath(OperatingSystem.IsWindows() ? "npm.cmd" : "npm")
-            ?? throw LaunchFailed("installing the chromium-bidi mapper needs npm on the path, and none was found");
-        await s_installing.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
-            Directory.CreateDirectory(root);
-            var release = await InstallLock
-                .HoldInstallLockAsync(
-                    Path.Combine(root, $".chromium-bidi-{ChromiumBidiVersion}.lock"),
-                    static () => { },
-                    cancellationToken
-                )
-                .ConfigureAwait(false);
-            try
-            {
-                if (File.Exists(package) && File.Exists(entry))
-                {
-                    return entry;
-                }
-
-                var work = Path.Combine(root, $".chromium-bidi-{ChromiumBidiVersion}.{Guid.NewGuid():N}");
-                Directory.CreateDirectory(work);
-                try
-                {
-                    File.WriteAllText(
-                        Path.Combine(work, "package.json"),
-                        $"{{\"private\":true,\"type\":\"module\",\"dependencies\":{{\"chromium-bidi\":\"{ChromiumBidiVersion}\"}}}}"
-                    );
-                    File.Copy(script, Path.Combine(work, "mapper-process.mjs"), true);
-                    var info = new ProcessStartInfo(npm)
-                    {
-                        WorkingDirectory = work,
-                        RedirectStandardOutput = true,
-                        RedirectStandardError = true,
-                        UseShellExecute = false,
-                        CreateNoWindow = true,
-                    };
-                    foreach (
-                        var argument in new[]
-                        {
-                            "install",
-                            "--no-audit",
-                            "--no-fund",
-                            "--ignore-scripts",
-                            "--loglevel=error",
-                        }
-                    )
-                    {
-                        info.ArgumentList.Add(argument);
-                    }
-
-                    using var process = Process.Start(info) ?? throw LaunchFailed("npm could not start");
-                    var output = new StringBuilder();
-                    process.OutputDataReceived += (_, e) =>
-                    {
-                        if (e.Data is not null)
-                        {
-                            lock (output)
-                            {
-                                output.AppendLine(e.Data);
-                            }
-                        }
-                    };
-                    process.ErrorDataReceived += (_, e) =>
-                    {
-                        if (e.Data is not null)
-                        {
-                            lock (output)
-                            {
-                                output.AppendLine(e.Data);
-                            }
-                        }
-                    };
-                    process.BeginOutputReadLine();
-                    process.BeginErrorReadLine();
-                    using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-                    limit.CancelAfter(TimeSpan.FromMinutes(5));
-                    try
-                    {
-                        await process.WaitForExitAsync(limit.Token).ConfigureAwait(false);
-                    }
-                    catch (OperationCanceledException)
-                    {
-                        process.Kill(true);
-                        await process.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);
-                        cancellationToken.ThrowIfCancellationRequested();
-                        throw LaunchFailed("installing the chromium-bidi mapper took more than 5 minutes");
-                    }
-
-                    if (process.ExitCode != 0)
-                    {
-                        throw LaunchFailed(
-                            $"installing the chromium-bidi mapper failed (npm exit code {process.ExitCode}):\n{output}".Trim()
-                        );
-                    }
-
-                    if (Directory.Exists(directory))
-                    {
-                        Directory.Delete(directory, true);
-                    }
-
-                    Directory.Move(work, directory);
-                    return entry;
-                }
-                finally
-                {
-                    if (Directory.Exists(work))
-                    {
-                        Directory.Delete(work, true);
-                    }
-                }
-            }
-            finally
-            {
-                release();
-            }
-        }
-        finally
-        {
-            _ = s_installing.Release();
-        }
+        return ScriptPath("mapper-process.bundle.mjs");
     }
 
     private static string CacheRoot() => BrowserInstall.RootFor(EnvironmentVariables());
@@ -234,19 +99,6 @@ internal static class MapperProcess
         }
 
         return env;
-    }
-
-    private static string? FindOnPath(string name)
-    {
-        foreach (var directory in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator))
-        {
-            if (directory.Length > 0 && Executable.IsExecutableFile(Path.Combine(directory, name)))
-            {
-                return Path.Combine(directory, name);
-            }
-        }
-
-        return null;
     }
 
     private static InfrastructureException LaunchFailed(string message) => new("BROWSER_LAUNCH_FAILED", message);

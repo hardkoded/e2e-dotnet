@@ -22,6 +22,12 @@ public sealed record EngineSessionOptions
     /// <summary>Absolute directory of the attempt's artifacts: the videos an engine hands over as data are written under it.</summary>
     public string? ArtifactsDir { get; init; }
 
+    /// <summary>The run the attempt belongs to. With <see cref="AttemptId"/>, it names the attempt in every call a handle several attempts share receives (.NET-only).</summary>
+    public string? RunId { get; init; }
+
+    /// <summary>The attempt the session belongs to; see <see cref="RunId"/>.</summary>
+    public string? AttemptId { get; init; }
+
     /// <summary>Redacts a caller's label before it names a file, so no secret lands in it; the session's ledger exists only once the session does. Upstream's <c>redact</c>.</summary>
     public Func<string, string>? Redact { get; init; }
 }
@@ -322,7 +328,10 @@ public static class EngineSessionFactory
 
         internal EngineSession(EngineSessionOptions options, TimeProvider clock)
         {
-            _engine = options.Engine;
+            _engine =
+                options.RunId is { Length: > 0 } runId && options.AttemptId is { Length: > 0 } attemptId
+                    ? options.Engine?.Stamped(runId, attemptId)
+                    : options.Engine;
             _targetName = options.TargetName;
             _artifactsDir = options.ArtifactsDir;
             _redact = options.Redact;
@@ -919,7 +928,14 @@ public static class EngineSessionFactory
             _ended = true;
             if (_engine?.EndAttempt is { } end)
             {
-                await Call("attempt end", () => end(new EngineCleanupContext(operation.Signal, Budget(operation))))
+                await Call("attempt end", () =>
+                        end(
+                            new EngineCleanupContext(operation.Signal, Budget(operation))
+                            {
+                                AttemptId = operation.AttemptId,
+                            }
+                        )
+                    )
                     .ConfigureAwait(false);
             }
         }

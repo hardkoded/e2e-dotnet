@@ -573,6 +573,7 @@ internal static class CoreFixtures
         ["agent"] = (CoreFixtureScope.Test, null),
         ["app"] = (CoreFixtureScope.Engine, null),
         ["screen"] = (CoreFixtureScope.Engine, null),
+        ["context"] = (CoreFixtureScope.Test, null),
         ["platform"] = (CoreFixtureScope.Worker, (target, _) => target.Platform),
         ["request"] = (CoreFixtureScope.Test, null),
         ["services"] = (CoreFixtureScope.Worker, (_, services) => services),

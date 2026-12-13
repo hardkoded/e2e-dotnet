@@ -178,6 +178,8 @@ public sealed partial class PageFillTests : PlaywrightTest
         await WebContext.GotoAsync(Content("<input type=datetime-local>"));
         await WebContext.Locator("input").FillAsync("2020-03-02T05:15");
         Assert.That(await ValueOfInputAsync(), Is.EqualTo("2020-03-02T05:15"));
+        await WebContext.Locator("input").FillAsync("2020-03-02T06:20:00");
+        Assert.That(await ValueOfInputAsync(), Is.EqualTo("2020-03-02T06:20"));
     }
 
     [Test]

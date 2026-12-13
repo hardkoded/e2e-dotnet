@@ -7,28 +7,43 @@
 >
   <ScrollView>
     <VerticalStackLayout Padding="24" Spacing="12">
-      <Label Text="Plain controls, every state exposed" AutomationId="inventory-header" />
+      <Label
+        Text="Plain controls, every state exposed"
+        AutomationId="inventory-header"
+        SemanticProperties.HeadingLevel="Level1"
+        SemanticProperties.Description="Inventory heading"
+      />
       <!-- What the device tells the app: the system color scheme and the window's orientation. -->
       <Label x:Name="ColorScheme" AutomationId="color-scheme" Text="scheme: light" />
       <Label x:Name="Orientation" AutomationId="orientation" Text="orientation: portrait" />
       <!-- The named launch arguments the app's user defaults hold (iOS only); shown only when one is set. -->
       <Label x:Name="LaunchArguments" AutomationId="launch-arguments" IsVisible="False" />
 
-      <!-- The section tabs. This port has the Fields, Gestures and Device sections. -->
+      <!-- The section tabs. This port has the Fields, Toggles, Gestures and Device sections. -->
       <HorizontalStackLayout Spacing="8">
         <Button
+          x:Name="FieldsTab"
           AutomationId="tab-fields"
           Text="Fields"
           SemanticProperties.Description="Fields"
           Clicked="OnFieldsTabClicked"
         />
         <Button
+          x:Name="TogglesTab"
+          AutomationId="tab-toggles"
+          Text="Toggles"
+          SemanticProperties.Description="Toggles"
+          Clicked="OnTogglesTabClicked"
+        />
+        <Button
+          x:Name="GesturesTab"
           AutomationId="tab-gestures"
           Text="Gestures"
           SemanticProperties.Description="Gestures"
           Clicked="OnGesturesTabClicked"
         />
         <Button
+          x:Name="DeviceTab"
           AutomationId="tab-device"
           Text="Device"
           SemanticProperties.Description="Device"
@@ -47,12 +62,22 @@
             TextChanged="OnNameChanged"
           />
           <Label x:Name="NameEcho" AutomationId="name-echo" Text="name: Ada Lovelace" />
+          <!-- A secure field: it takes a fill, and the engine denies reading its value back. -->
+          <Entry
+            AutomationId="passphrase-input"
+            SemanticProperties.Description="Passphrase field"
+            Placeholder="Passphrase"
+            IsPassword="True"
+            TextChanged="OnPassphraseChanged"
+          />
+          <Label x:Name="PassphraseLength" AutomationId="passphrase-length" Text="passphrase length: 0" />
           <!-- The key echo field: a field the keyboard tests type into, and the last key the soft keyboard sent that it reports. -->
           <Entry
             AutomationId="key-input"
             SemanticProperties.Description="Key echo field"
             Placeholder="Key echo"
             Keyboard="Plain"
+            TextChanged="OnKeyInputChanged"
             Completed="OnKeyInputCompleted"
           />
           <Label x:Name="KeyStatus" AutomationId="key-status" Text="key:" />
@@ -86,6 +111,72 @@
           />
           <Label x:Name="FocusStatus" AutomationId="focus-status" Text="focus: none" />
         </VerticalStackLayout>
+      </VerticalStackLayout>
+
+      <!-- Stateful controls: a switch, a checkbox, a radio group, a disabled button, a button that enables itself after mount, and a hidden text with a visible twin. Every state change echoes into a status line. -->
+      <VerticalStackLayout x:Name="TogglesSection" Spacing="12" IsVisible="False">
+        <HorizontalStackLayout Spacing="8">
+          <Label Text="Wi-Fi" VerticalOptions="Center" />
+          <Switch AutomationId="wifi-switch" SemanticProperties.Description="Wi-Fi switch" Toggled="OnWifiToggled" />
+        </HorizontalStackLayout>
+        <Label x:Name="WifiStatus" AutomationId="wifi-status" Text="wifi: off" />
+
+        <HorizontalStackLayout Spacing="8">
+          <CheckBox
+            AutomationId="newsletter-checkbox"
+            SemanticProperties.Description="Newsletter"
+            CheckedChanged="OnNewsletterChanged"
+          />
+          <Label Text="Newsletter" VerticalOptions="Center" />
+        </HorizontalStackLayout>
+        <Label x:Name="NewsletterStatus" AutomationId="newsletter-status" Text="newsletter: off" />
+
+        <HorizontalStackLayout Spacing="8">
+          <RadioButton
+            AutomationId="size-small"
+            GroupName="size"
+            Content="Small"
+            SemanticProperties.Description="Small"
+            IsChecked="True"
+            CheckedChanged="OnSizeChanged"
+          />
+          <RadioButton
+            AutomationId="size-medium"
+            GroupName="size"
+            Content="Medium"
+            SemanticProperties.Description="Medium"
+            CheckedChanged="OnSizeChanged"
+          />
+          <RadioButton
+            AutomationId="size-large"
+            GroupName="size"
+            Content="Large"
+            SemanticProperties.Description="Large"
+            CheckedChanged="OnSizeChanged"
+          />
+        </HorizontalStackLayout>
+        <Label x:Name="SizeStatus" AutomationId="size-status" Text="size: Small" />
+
+        <HorizontalStackLayout Spacing="8">
+          <Button
+            AutomationId="locked-button"
+            Text="Locked"
+            SemanticProperties.Description="Locked"
+            IsEnabled="False"
+          />
+          <Button
+            x:Name="DelayedButton"
+            AutomationId="delayed-button"
+            Text="Delayed"
+            SemanticProperties.Description="Delayed"
+            IsEnabled="False"
+            Clicked="OnDelayedClicked"
+          />
+        </HorizontalStackLayout>
+        <Label x:Name="DelayedStatus" AutomationId="delayed-status" Text="delayed: arming" />
+
+        <Label AutomationId="ghost-text" Text="Now you see me" IsVisible="False" />
+        <Label AutomationId="twin-text" Text="Now you see me" />
       </VerticalStackLayout>
 
       <!-- Pointer surfaces: a long-press target and a double-tap target that echo the gesture. -->

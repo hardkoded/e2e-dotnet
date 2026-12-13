@@ -111,8 +111,13 @@ internal static class SnapshotText
                 .Append('"');
         }
 
+        // A secure field keeps no value; the line says so, as upstream's does.
+        if (node.States?.Secure == true)
+        {
+            builder.Append(" value=<secure>");
+        }
         // A checkbox's or radio's value is an app token its checked state already says more than.
-        if (node.States?.Secure != true && !string.IsNullOrEmpty(node.Value) && !Roles.IsCheckable(node))
+        else if (!string.IsNullOrEmpty(node.Value) && !Roles.IsCheckable(node))
         {
             builder
                 .Append(" value=\"")
@@ -127,11 +132,6 @@ internal static class SnapshotText
             builder.Append(" selection=").Append(Quote(selection));
         }
 
-        if (node.States?.Secure == true)
-        {
-            builder.Append(" secure");
-        }
-
         if (node.InputPurpose is not (null or "" or "none"))
         {
             builder.Append(" purpose=").Append(node.InputPurpose);
@@ -144,6 +144,11 @@ internal static class SnapshotText
                 .Append(" (")
                 .Append(node.ChildrenOutOfView.Value.ToString(CultureInfo.InvariantCulture))
                 .Append(" more out of view)");
+        }
+
+        if (node.States?.Secure == true)
+        {
+            builder.Append(" [secure]");
         }
 
         if (node.States?.Checked == true)
