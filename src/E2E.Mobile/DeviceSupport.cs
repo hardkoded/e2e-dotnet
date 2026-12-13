@@ -181,6 +181,9 @@ internal sealed class InputBudget(
     /// <summary>.NET-only: the token that cancels when the operation's budget ran out, as opposed to its caller stopping it.</summary>
     public CancellationToken TimeoutSignal => timeoutSignal;
 
+    /// <summary>Whether an input of this operation went out, so a timeout after it may have landed.</summary>
+    public bool Sent => _sent;
+
     private readonly TimeProvider _time = time ?? TimeProvider.System;
     private readonly long _startedAt = (time ?? TimeProvider.System).GetTimestamp();
     private bool _sent;

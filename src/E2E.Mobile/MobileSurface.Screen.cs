@@ -997,7 +997,8 @@ internal sealed partial class MobileSurface
                             token
                         ),
                     cancellationToken,
-                    input.TimeoutSignal
+                    input.TimeoutSignal,
+                    () => input.Sent
                 )
                 .ConfigureAwait(false);
         }

@@ -28,6 +28,18 @@ public sealed class RunCommandTimeoutSignalTests
     }
 
     [Fact]
+    public async Task A_command_whose_input_went_out_when_the_budget_cancelled_it_may_have_committed()
+    {
+        using var timeout = new CancellationTokenSource();
+        using var signal = new CancellationTokenSource();
+        var run = DeviceErrors.RunCommandAsync("keyboard.dismiss", Hung, signal.Token, null, timeout.Token, () => true);
+        await timeout.CancelAsync();
+        await signal.CancelAsync();
+        var error = await Assert.ThrowsAsync<EngineException>(() => run);
+        Assert.Equal(EngineErrorCodes.ActionMayHaveCommitted, error.Code);
+    }
+
+    [Fact]
     public async Task A_command_the_caller_cancelled_stays_CANCELLED()
     {
         using var signal = new CancellationTokenSource();

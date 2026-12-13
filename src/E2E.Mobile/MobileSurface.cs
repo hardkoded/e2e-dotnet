@@ -339,7 +339,8 @@ internal sealed partial class MobileSurface
         string label,
         Func<IDeviceClient, CancellationToken, Task<T>> run,
         CancellationToken cancellationToken,
-        CancellationToken timeoutSignal = default
+        CancellationToken timeoutSignal = default,
+        Func<bool>? inputSent = null
     )
     {
         var client = Client;
@@ -348,7 +349,8 @@ internal sealed partial class MobileSurface
             token => Track(run(client, token)),
             cancellationToken,
             _where,
-            timeoutSignal
+            timeoutSignal,
+            inputSent
         );
     }
 
