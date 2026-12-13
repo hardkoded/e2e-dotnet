@@ -56,26 +56,12 @@ internal sealed class AttemptBudget : IDisposable
                 timedOut = fired && !_cancelledByOwner && !_body.IsCancellationRequested;
             }
 
-            try
+            if (timedOut)
             {
-                if (timedOut)
-                {
-                    _bodyTimedOut.Cancel();
-                }
-            }
-            catch (ObjectDisposedException)
-            {
-                // The session was released already.
+                _bodyTimedOut.Cancel();
             }
 
-            try
-            {
-                _body.Cancel();
-            }
-            catch (ObjectDisposedException)
-            {
-                // The session was released already.
-            }
+            _body.Cancel();
         });
     }
 
