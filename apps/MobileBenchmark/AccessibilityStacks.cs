@@ -3,8 +3,8 @@ using Microsoft.Maui.Handlers;
 namespace MobileBenchmark;
 
 /// <summary>
-/// Upstream's <c>accessible={true}</c> container: the platform view becomes one accessibility element, so VoiceOver,
-/// TalkBack and any driver that reads the operating system's tree see the whole screen as a single node.
+/// Upstream's <c>accessible={true}</c> container: the platform view becomes one accessibility element, so VoiceOver
+/// and TalkBack reach the whole screen as a single node (UiAutomator still lists the children on Android).
 /// </summary>
 public sealed class MergedStack : VerticalStackLayout;
 
@@ -35,7 +35,7 @@ internal static class AccessibilityStacks
     {
         if (merged)
         {
-            // A focusable group is one TalkBack stop whose label is its children's text joined, as React Native's accessible.
+            // A focusable group is one TalkBack stop, as React Native's accessible; a tool that lists every view (UiAutomator) still sees the children.
             platformView.Focusable = true;
             platformView.ImportantForAccessibility = Android.Views.ImportantForAccessibility.Yes;
             return;

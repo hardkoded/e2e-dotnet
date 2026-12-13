@@ -14,12 +14,6 @@ public partial class FlattenedForm : ContentPage
         InitializeComponent();
     }
 
-    /// <summary>
-    /// Validates one field the same way on every run so failures are deterministic: names must be non-empty, the email needs
-    /// an "@", and the password needs at least 8 characters.
-    /// </summary>
-    private static bool IsValid(string? value, Func<string, bool> rule) => rule(value ?? "");
-
     private bool FirstNameValid => IsValid(FirstName.Text, v => v.Trim().Length > 0);
 
     private bool LastNameValid => IsValid(LastName.Text, v => v.Trim().Length > 0);
@@ -27,6 +21,12 @@ public partial class FlattenedForm : ContentPage
     private bool EmailValid => IsValid(Email.Text, v => v.Trim().Contains('@') && v.Trim().Length >= 3);
 
     private bool PasswordValid => IsValid(Password.Text, v => v.Length >= 8);
+
+    /// <summary>
+    /// Validates one field the same way on every run so failures are deterministic: names must be non-empty, the email needs
+    /// an "@", and the password needs at least 8 characters.
+    /// </summary>
+    private static bool IsValid(string? value, Func<string, bool> rule) => rule(value ?? "");
 
     private void OnCreateAccount(object? sender, EventArgs e)
     {
