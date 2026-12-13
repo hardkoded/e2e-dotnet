@@ -117,7 +117,8 @@ internal static class TimeoutSignals
         {
             callerRegistration.Dispose();
             sessionRegistration.Dispose();
-            Remove(token);
+            // The call that holds the token still reads its association, so it is forgotten after the grace period.
+            _ = Task.Delay(s_linkGrace).ContinueWith(_ => Remove(token), TaskScheduler.Default);
         }
 
         var ended = false;
@@ -135,11 +136,7 @@ internal static class TimeoutSignals
 
         if (ended)
         {
-            // The session's budget ended as this call linked it: the registrations go, but the call still reads the association it was
-            // given, so that is forgotten after the grace period, as a cancelled link's is.
-            callerRegistration.Dispose();
-            sessionRegistration.Dispose();
-            _ = Task.Delay(s_linkGrace).ContinueWith(_ => Remove(token), TaskScheduler.Default);
+            Release();
         }
 
         return token;

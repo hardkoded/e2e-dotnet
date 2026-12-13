@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using E2E.Engine;
+using E2E.Internal;
 using E2E.Tests.Core;
 
 namespace E2E.Tests.OperationTimeoutSignal;
@@ -102,5 +103,37 @@ public sealed class OperationTimeoutSignalTests
         });
         Assert.NotEmpty(seen);
         Assert.All(seen, one => Assert.Equal(new Seen(true, false), one));
+    }
+
+    [Fact]
+    public async Task A_link_keeps_its_timeout_signal_when_its_session_ends_after_it_was_made()
+    {
+        using var session = new CancellationTokenSource();
+        using var timeout = new CancellationTokenSource();
+        using var caller = new CancellationTokenSource();
+        TimeoutSignals.Set(session.Token, timeout.Token);
+        var linked = TimeoutSignals.Link(caller.Token, session.Token);
+        await timeout.CancelAsync();
+        await session.CancelAsync();
+        // The budget ending forgets the session and releases its links, but a call that holds the link still reads it.
+        TimeoutSignals.Remove(session.Token);
+        Assert.True(linked.IsCancellationRequested);
+        Assert.True(TimeoutSignals.For(linked).IsCancellationRequested);
+    }
+
+    [Fact]
+    public async Task A_link_made_after_its_session_ended_keeps_its_timeout_signal()
+    {
+        using var session = new CancellationTokenSource();
+        using var timeout = new CancellationTokenSource();
+        using var caller = new CancellationTokenSource();
+        TimeoutSignals.Set(session.Token, timeout.Token);
+        await timeout.CancelAsync();
+        await session.CancelAsync();
+        var linked = TimeoutSignals.Link(caller.Token, session.Token);
+        Assert.True(linked.IsCancellationRequested);
+        Assert.True(TimeoutSignals.For(linked).IsCancellationRequested);
+        TimeoutSignals.Remove(session.Token);
+        Assert.True(TimeoutSignals.For(linked).IsCancellationRequested);
     }
 }
