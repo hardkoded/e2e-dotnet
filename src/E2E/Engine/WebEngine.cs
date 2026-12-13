@@ -1421,6 +1421,17 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
     internal static Task TabsSettledAsync(IEngineSession session) =>
         ((WebSession)EngineSession.Unwrap(session)).TabsSettledAsync();
 
+    /// <summary>
+    /// One <c>captureObservation</c> of a web session, outside the observe turn, so a test can run two at once on one page (upstream's
+    /// <c>captureObservation(page, refs, settings, operation, options)</c> called directly); for tests.
+    /// </summary>
+    internal static Task<Observation> CaptureObservationAsync(
+        IEngineSession session,
+        ObserveOptions? options,
+        TimeSpan timeout,
+        CancellationToken cancellationToken
+    ) => ((WebSession)EngineSession.Unwrap(session)).CaptureObservationAsync(options, timeout, cancellationToken);
+
     /// <summary>The ref registry of a web session, for tests that wrap its lookup (upstream's <c>RefRegistry.prototype.lookup</c> spy).</summary>
     internal static RefRegistry RefsOf(IEngineSession session) => ((WebSession)EngineSession.Unwrap(session)).Refs;
 
@@ -2099,10 +2110,68 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                         var budget = Budget("observe", cancellationToken, timeout);
                         return await Scoped
                             .ObserveInTurnAsync(budget, () =>
-                                ReadingTabAsync(() => CaptureObservationAsync(options, budget), cancellationToken)
+                                ReadingTabAsync(() => CaptureInTurnAsync(options, budget), cancellationToken)
                             )
                             .ConfigureAwait(false);
                     }), cancellationToken: cancellationToken);
+
+        /// <summary>One <see cref="CaptureObservationAsync(IPage, ObserveOptions?, OperationBudget)"/> outside the observe turn and unpublished; for tests.</summary>
+        internal Task<Observation> CaptureObservationAsync(
+            ObserveOptions? options,
+            TimeSpan timeout,
+            CancellationToken cancellationToken
+        ) => OnTabAsync(OperationContext.Test, () => GuardAsync("observe", cancellationToken, () =>
+                    {
+                        var budget = Budget("observe", cancellationToken, timeout);
+                        return ReadingTabAsync(
+                            async () =>
+                            {
+                                var (observation, walk) = await CaptureObservationAsync(Page, options, budget)
+                                    .ConfigureAwait(false);
+                                // Nothing publishes it (upstream's `RefRegistry.dispose(result.generation)`).
+                                walk.Release();
+                                return observation;
+                            },
+                            cancellationToken
+                        );
+                    }), cancellationToken: cancellationToken);
+
+        /// <summary>
+        /// One observation that holds its tab's turn: captured privately, then published only into the tab that requested it (upstream's
+        /// <c>captureInTurn</c> in <c>surface.ts</c>).
+        /// </summary>
+        private async Task<Observation> CaptureInTurnAsync(ObserveOptions? options, OperationBudget budget)
+        {
+            var page = Page;
+            var refs = Refs;
+            var capture = refs.BeginCapture();
+            var (observation, walk) = await CaptureObservationAsync(page, options, budget).ConfigureAwait(false);
+            try
+            {
+                // A page replaced while the capture ran owns none of the refs it read (upstream's `requirePage() !== page` in `captureInTurn`).
+                if (_scope.Value is { } scoped)
+                {
+                    scoped.Check();
+                }
+                else if (!ReferenceEquals(_page, page))
+                {
+                    throw new EngineException(
+                        EngineErrorCodes.NodeStale,
+                        "observation page was replaced",
+                        retryable: true
+                    );
+                }
+
+                refs.Publish(capture, new CapturedObservation(observation, walk.Generation));
+                Scoped.Observed();
+                return observation;
+            }
+            catch
+            {
+                walk.Release();
+                throw;
+            }
+        }
 
         /// <summary>
         /// One observation transaction: semantic capture, masked pixels, and staged refs (upstream's <c>captureObservation</c> in
@@ -2110,11 +2179,12 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         /// out is answered with fresh masked pixels alone when <see cref="ObserveOptions.PixelFallback"/> allows it. Callers hold their turn
         /// (<see cref="TabTarget.ObserveInTurnAsync{T}"/>).
         /// </summary>
-        private async Task<Observation> CaptureObservationAsync(ObserveOptions? options, OperationBudget budget)
+        private async Task<(Observation Observation, FrameWalk Walk)> CaptureObservationAsync(
+            IPage page,
+            ObserveOptions? options,
+            OperationBudget budget
+        )
         {
-            var page = Page;
-            var refs = Refs;
-            var capture = refs.BeginCapture();
             var walk = new FrameWalk { Site = Site };
             try
             {
@@ -2183,23 +2253,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     };
                 }
 
-                // A page replaced while the capture ran owns none of the refs it read (upstream's `requirePage() !== page` in `captureInTurn`).
-                if (_scope.Value is { } scoped)
-                {
-                    scoped.Check();
-                }
-                else if (!ReferenceEquals(_page, page))
-                {
-                    throw new EngineException(
-                        EngineErrorCodes.NodeStale,
-                        "observation page was replaced",
-                        retryable: true
-                    );
-                }
-
-                refs.Publish(capture, new CapturedObservation(observation, walk.Generation));
-                Scoped.Observed();
-                return observation;
+                return (observation, walk);
             }
             catch (Exception ex) when (WebErrors.IsPlaywright(ex))
             {
