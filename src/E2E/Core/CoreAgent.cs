@@ -206,11 +206,10 @@ public static class CoreAgents
         }
 
         // A program starts no services for a tool factory to read (upstream's CreateAgentOptions holds `defineTool` values only).
-        ResolvedAgent.CheckPlainTools(
-            options.ToolFactories,
-            "createAgent",
-            message => new ConfigurationException("INVALID_CONFIG", message)
-        );
+        ResolvedAgent.CheckPlainTools(options.ToolFactories, "createAgent", message => new ConfigurationException(
+            "INVALID_CONFIG",
+            message
+        ));
 
         var resolved = ResolvedAgent.From(AgentName, options);
         var cache = options.Cache is null ? null : ResolveAgentCache(options.Cache, internals.ProjectRoot);

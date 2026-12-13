@@ -482,10 +482,7 @@ internal sealed class ResolvedAgent
     /// The failure for an agent that needs a model and has none: <paramref name="needs"/> names what needs it, and the message
     /// names the entry to write, under that agent's own key.
     /// </summary>
-    internal static AgentException MissingModelError(
-        string name,
-        string needs = "the agent requires a model"
-    ) =>
+    internal static AgentException MissingModelError(string name, string needs = "the agent requires a model") =>
         new(
             "MODEL_UNAVAILABLE",
             needs
