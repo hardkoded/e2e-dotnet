@@ -27,10 +27,15 @@
             Text="Trail Mix&#10;250 g · $3.99"
             SemanticProperties.Description="Trail Mix 250 g"
             HorizontalOptions="FillAndExpand"
-            Tag="trail-mix-250"
+            BindingContext="trail-mix-250"
             Clicked="OnProductClicked"
           />
-          <Button AutomationId="favorite-trail-mix-250" Text="♡" Tag="trail-mix-250" Clicked="OnFavoriteClicked" />
+          <Button
+            AutomationId="favorite-trail-mix-250"
+            Text="♡"
+            BindingContext="trail-mix-250"
+            Clicked="OnFavoriteClicked"
+          />
         </HorizontalStackLayout>
         <HorizontalStackLayout Spacing="8">
           <Button
@@ -38,10 +43,15 @@
             Text="Trail Mix&#10;500 g · $6.99"
             SemanticProperties.Description="Trail Mix 500 g"
             HorizontalOptions="FillAndExpand"
-            Tag="trail-mix-500"
+            BindingContext="trail-mix-500"
             Clicked="OnProductClicked"
           />
-          <Button AutomationId="favorite-trail-mix-500" Text="♡" Tag="trail-mix-500" Clicked="OnFavoriteClicked" />
+          <Button
+            AutomationId="favorite-trail-mix-500"
+            Text="♡"
+            BindingContext="trail-mix-500"
+            Clicked="OnFavoriteClicked"
+          />
         </HorizontalStackLayout>
         <HorizontalStackLayout Spacing="8">
           <Button
@@ -49,10 +59,15 @@
             Text="Trail Mix&#10;1 kg · $11.99"
             SemanticProperties.Description="Trail Mix 1 kg"
             HorizontalOptions="FillAndExpand"
-            Tag="trail-mix-1000"
+            BindingContext="trail-mix-1000"
             Clicked="OnProductClicked"
           />
-          <Button AutomationId="favorite-trail-mix-1000" Text="♡" Tag="trail-mix-1000" Clicked="OnFavoriteClicked" />
+          <Button
+            AutomationId="favorite-trail-mix-1000"
+            Text="♡"
+            BindingContext="trail-mix-1000"
+            Clicked="OnFavoriteClicked"
+          />
         </HorizontalStackLayout>
         <HorizontalStackLayout Spacing="8">
           <Button
@@ -60,10 +75,15 @@
             Text="Granola&#10;500 g · $5.49"
             SemanticProperties.Description="Granola 500 g"
             HorizontalOptions="FillAndExpand"
-            Tag="granola-500"
+            BindingContext="granola-500"
             Clicked="OnProductClicked"
           />
-          <Button AutomationId="favorite-granola-500" Text="♡" Tag="granola-500" Clicked="OnFavoriteClicked" />
+          <Button
+            AutomationId="favorite-granola-500"
+            Text="♡"
+            BindingContext="granola-500"
+            Clicked="OnFavoriteClicked"
+          />
         </HorizontalStackLayout>
         <HorizontalStackLayout Spacing="8">
           <Button
@@ -71,10 +91,15 @@
             Text="Almonds&#10;250 g · $7.99"
             SemanticProperties.Description="Almonds 250 g"
             HorizontalOptions="FillAndExpand"
-            Tag="almonds-250"
+            BindingContext="almonds-250"
             Clicked="OnProductClicked"
           />
-          <Button AutomationId="favorite-almonds-250" Text="♡" Tag="almonds-250" Clicked="OnFavoriteClicked" />
+          <Button
+            AutomationId="favorite-almonds-250"
+            Text="♡"
+            BindingContext="almonds-250"
+            Clicked="OnFavoriteClicked"
+          />
         </HorizontalStackLayout>
         <HorizontalStackLayout Spacing="8">
           <Button
@@ -82,10 +107,15 @@
             Text="Cashews&#10;250 g · $8.49"
             SemanticProperties.Description="Cashews 250 g"
             HorizontalOptions="FillAndExpand"
-            Tag="cashews-250"
+            BindingContext="cashews-250"
             Clicked="OnProductClicked"
           />
-          <Button AutomationId="favorite-cashews-250" Text="♡" Tag="cashews-250" Clicked="OnFavoriteClicked" />
+          <Button
+            AutomationId="favorite-cashews-250"
+            Text="♡"
+            BindingContext="cashews-250"
+            Clicked="OnFavoriteClicked"
+          />
         </HorizontalStackLayout>
       </VerticalStackLayout>
       <VerticalStackLayout x:Name="DetailSection" Padding="24" Spacing="12" IsVisible="False">

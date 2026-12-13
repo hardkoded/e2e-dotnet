@@ -76,8 +76,8 @@ public partial class DebouncedSearch : ContentPage
                 HorizontalOptions = LayoutOptions.Fill,
                 BackgroundColor = Colors.Transparent,
                 TextColor = Colors.Black,
-                Clicked = OnResultClicked,
             };
+            row.Clicked += OnResultClicked;
             Results.Children.Add(row);
         }
     }

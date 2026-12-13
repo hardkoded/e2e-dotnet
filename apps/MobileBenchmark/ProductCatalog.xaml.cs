@@ -31,7 +31,7 @@ public partial class ProductCatalog : ContentPage
 
     private void OnProductClicked(object? sender, EventArgs e)
     {
-        if (sender is not Button { Tag: string id })
+        if (sender is not Button { BindingContext: string id })
         {
             return;
         }
@@ -52,7 +52,7 @@ public partial class ProductCatalog : ContentPage
 
     private void OnFavoriteClicked(object? sender, EventArgs e)
     {
-        if (sender is Button { Tag: string id } button)
+        if (sender is Button { BindingContext: string id } button)
         {
             var favorite = !_favorites.TryGetValue(id, out var current) || !current;
             _favorites[id] = favorite;

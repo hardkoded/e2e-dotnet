@@ -1,3 +1,5 @@
+using System.Collections.ObjectModel;
+
 namespace MobileBenchmark;
 
 /// <summary>
@@ -11,58 +13,47 @@ public partial class InfiniteScrollList : ContentPage
     private const int TargetItem = 137;
     private const int LoadDelayMilliseconds = 600;
 
+    private readonly ObservableCollection<int> _items = [];
     private bool _loading;
-    private int _loaded;
 
     public InfiniteScrollList()
     {
         InitializeComponent();
+        List.ItemsSource = _items;
         AppendPage();
     }
 
     private void AppendPage()
     {
-        var start = _loaded;
+        var start = _items.Count;
         var count = Math.Min(PageSize, TotalItems - start);
         for (var i = 1; i <= count; i++)
         {
-            var item = start + i;
-            var row = new Button
-            {
-                AutomationId = $"item-{item}",
-                Text = $"Item {item}",
-                BindingContext = item,
-                HorizontalOptions = LayoutOptions.Fill,
-                BackgroundColor = Colors.Transparent,
-                TextColor = Colors.Black,
-                Clicked = OnItemClicked,
-            };
-            Items.Children.Add(row);
+            _items.Add(start + i);
         }
-
-        _loaded += count;
     }
 
     private void OnItemClicked(object? sender, EventArgs e)
     {
         if (sender is Button { BindingContext: int item } && item == TargetItem)
         {
-            ListScroll.IsVisible = false;
+            List.IsVisible = false;
             Success.IsVisible = true;
         }
     }
 
-    private async void OnListScrolled(object? sender, ScrolledEventArgs e)
+    private async void OnRemainingItemsReached(object? sender, EventArgs e)
     {
-        var remaining = e.ContentSize.Height - e.ViewportSize.Height - e.ScrollY;
-        if (!_loading && _loaded < TotalItems && remaining < e.ViewportSize.Height)
+        if (_loading || _items.Count >= TotalItems)
         {
-            _loading = true;
-            Loader.IsVisible = true;
-            await Task.Delay(LoadDelayMilliseconds);
-            AppendPage();
-            Loader.IsVisible = false;
-            _loading = false;
+            return;
         }
+
+        _loading = true;
+        Loader.IsVisible = true;
+        await Task.Delay(LoadDelayMilliseconds);
+        AppendPage();
+        Loader.IsVisible = false;
+        _loading = false;
     }
 }

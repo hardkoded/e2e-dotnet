@@ -6,13 +6,33 @@
   Title="Infinite Scroll List"
 >
   <Grid>
-    <ScrollView x:Name="ListScroll" AutomationId="benchmark-list" Scrolled="OnListScrolled">
-      <VerticalStackLayout Padding="16" Spacing="0">
-        <Label Text="Scroll down and tap Item 137 to complete" Padding="0,0,0,16" FontSize="13" TextColor="#666666" />
-        <VerticalStackLayout x:Name="Items" Spacing="0" />
+    <CollectionView
+      x:Name="List"
+      AutomationId="benchmark-list"
+      ItemSizingStrategy="MeasureFirstItem"
+      RemainingItemsThreshold="10"
+      RemainingItemsThresholdReached="OnRemainingItemsReached"
+    >
+      <CollectionView.Header>
+        <Label Text="Scroll down and tap Item 137 to complete" Padding="16" FontSize="13" TextColor="#666666" />
+      </CollectionView.Header>
+      <CollectionView.Footer>
         <ActivityIndicator x:Name="Loader" AutomationId="list-loading" IsVisible="False" Margin="0,16,0,16" />
-      </VerticalStackLayout>
-    </ScrollView>
+      </CollectionView.Footer>
+      <CollectionView.ItemTemplate>
+        <DataTemplate x:DataType="x:Int32">
+          <Button
+            AutomationId="{Binding ., StringFormat='item-{0}'}"
+            Text="{Binding ., StringFormat='Item {0}'}"
+            HeightRequest="48"
+            BackgroundColor="Transparent"
+            TextColor="Black"
+            HorizontalOptions="Fill"
+            Clicked="OnItemClicked"
+          />
+        </DataTemplate>
+      </CollectionView.ItemTemplate>
+    </CollectionView>
     <Label
       x:Name="Success"
       AutomationId="success-message"
