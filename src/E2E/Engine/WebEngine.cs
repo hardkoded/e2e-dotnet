@@ -2120,31 +2120,21 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             ObserveOptions? options,
             TimeSpan timeout,
             CancellationToken cancellationToken
-        ) =>
-            OnTabAsync(
-                OperationContext.Test,
-                () =>
-                    GuardAsync(
-                        "observe",
-                        cancellationToken,
-                        () =>
-                        {
-                            var budget = Budget("observe", cancellationToken, timeout);
-                            return ReadingTabAsync(
-                                async () =>
-                                {
-                                    var (observation, walk) = await CaptureObservationAsync(Page, options, budget)
-                                        .ConfigureAwait(false);
-                                    // Nothing publishes it (upstream's `RefRegistry.dispose(result.generation)`).
-                                    walk.Release();
-                                    return observation;
-                                },
-                                cancellationToken
-                            );
-                        }
-                    ),
-                cancellationToken: cancellationToken
-            );
+        ) => OnTabAsync(OperationContext.Test, () => GuardAsync("observe", cancellationToken, () =>
+                    {
+                        var budget = Budget("observe", cancellationToken, timeout);
+                        return ReadingTabAsync(
+                            async () =>
+                            {
+                                var (observation, walk) = await CaptureObservationAsync(Page, options, budget)
+                                    .ConfigureAwait(false);
+                                // Nothing publishes it (upstream's `RefRegistry.dispose(result.generation)`).
+                                walk.Release();
+                                return observation;
+                            },
+                            cancellationToken
+                        );
+                    }), cancellationToken: cancellationToken);
 
         /// <summary>
         /// One observation that holds its tab's turn: captured privately, then published only into the tab that requested it (upstream's
