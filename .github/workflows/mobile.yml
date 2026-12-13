@@ -57,7 +57,10 @@ jobs:
 
   ios:
     name: mobile-ios
-    runs-on: macos-latest
+    # macos-27, not macos-latest: latest is still the macos-26 image, whose
+    # newest Xcode is 26.6 (iOS 26.5 SDK), while the net11.0 iOS pack needs
+    # the iOS 27.2 SDK Xcode 27.2 ships.
+    runs-on: macos-27
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -72,14 +75,13 @@ jobs:
       - name: Restore the workloads the app needs
         run: dotnet workload restore apps/MobileBenchmark/MobileBenchmark.csproj
 
-      # The .NET iOS pack for net11.0 targets the iOS 27.2 SDK, which the
-      # runner's default Xcode (26.6, iOS 26.5 SDK) does not carry: building
-      # against it fails MT180/MT4162 however the linker is set. Select the
-      # Xcode the pack expects.
-      - name: Select Xcode 27.2
+      # The .NET iOS pack for net11.0 targets the iOS 27.2 SDK: building
+      # against an older SDK fails MT180/MT4162 however the linker is set, so
+      # select the newest stable Xcode the image carries.
+      - name: Select the newest Xcode
         uses: maxim-lobanov/setup-xcode@v1
         with:
-          xcode-version: "27.2"
+          xcode-version: "latest-stable"
 
       - name: Build the mobile benchmark app (iOS simulator)
         run: dotnet build apps/MobileBenchmark -f net11.0-ios -r iossimulator-arm64 -c Debug
