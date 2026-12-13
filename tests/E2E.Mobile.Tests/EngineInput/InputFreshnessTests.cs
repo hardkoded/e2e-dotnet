@@ -7,9 +7,9 @@ using E2E.Engine;
 using static E2E.Mobile.Tests.RawNodes;
 using static E2E.Mobile.Tests.Screens;
 
-namespace E2E.Mobile.Tests.Engine;
+namespace E2E.Mobile.Tests.EngineInput;
 
-/// <summary>Upstream's <c>describe('input freshness')</c> of <c>engine.test.ts</c>, as of tester-army/e2e#1410 and #1427.</summary>
+/// <summary>Upstream's <c>describe('input freshness')</c> of <c>packages/mobile/tests/unit/engine-input.test.ts</c>.</summary>
 public sealed class InputFreshnessTests
 {
     /// <summary>Upstream's <c>form(y, changes)</c>: the secure field <c>Account</c> and its neighbor, after a slow accessibility capture.</summary>
@@ -133,7 +133,11 @@ public sealed class InputFreshnessTests
 
     [Theory]
     [MemberData(nameof(ActsCases))]
-    public async Task Acts_on_an_unclassified_iOS_field(OperationOrigin origin, string kind, string field)
+    public async Task Acts_on_an_unclassified_iOS_field_for_origin_and_kind(
+        OperationOrigin origin,
+        string kind,
+        string field
+    )
     {
         var h = Harness.Create();
         var session = await OpenAttempt(h);
@@ -152,7 +156,11 @@ public sealed class InputFreshnessTests
 
     [Theory]
     [MemberData(nameof(RejectsCases))]
-    public async Task Rejects_an_unclassified_iOS_element(OperationOrigin origin, string kind, string element)
+    public async Task Rejects_an_unclassified_iOS_element_for_origin_and_kind(
+        OperationOrigin origin,
+        string kind,
+        string element
+    )
     {
         var h = Harness.Create();
         var session = await OpenAttempt(h);
@@ -171,7 +179,7 @@ public sealed class InputFreshnessTests
 
     [Theory]
     [MemberData(nameof(GainedCases))]
-    public async Task Rejects_an_unclassified_iOS_element_that_gained_a_control_before_typing(
+    public async Task Rejects_an_unclassified_iOS_element_that_gained_a_control_before_typing_for_origin_and_kind(
         OperationOrigin origin,
         string kind
     )
@@ -379,7 +387,10 @@ public sealed class InputFreshnessTests
 
     [Theory]
     [MemberData(nameof(OtpCases))]
-    public async Task Can_act_on_identical_OTP_input_with_the_existing_nearest_node_matching(string kind, int selected)
+    public async Task Can_fill_or_clear_identical_OTP_input_with_the_existing_nearest_node_matching(
+        string kind,
+        int selected
+    )
     {
         var h = Harness.Create();
         var session = await OpenAttempt(h);
