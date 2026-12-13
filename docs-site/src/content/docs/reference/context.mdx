@@ -61,9 +61,12 @@ public async Task Two_users()
 | --- | --- | --- |
 | `Name` | `string` | required |
 | `Session` | `string` | none |
+| `Storage` | `Blob` | none |
+| `Signal` | `CancellationToken` | none |
 
 - `Name` is what the report calls the context. It is 1 to 64 ASCII letters, digits, `_`, `.`, or `-`, never only dots, and unique among the test's open contexts. Names are compared without case: `Reviewer` and `reviewer` are one name, and `default`, `video`, and `launch-<n>` are refused.
-- `Session` is a session a setup test saved. The test must list it with `[E2ESession]` or `[E2ESessions]` (see [signing in](/features/signing-in)), so the setup test runs first. Without `Session` the context starts signed out.
+- `Session` is a session a setup test saved. The test must list it with `[E2ESession]` or `[E2ESessions]` (see [signing in](/features/signing-in)), so the setup test runs first. Without `Session` or `Storage` the context starts signed out.
+- `Storage` restores those bytes into the context when it opens, as a `Blob` (`Blob.FromBytes(...)`). The bytes hold credentials in plaintext: keep them out of logs and version control. Passing both `Storage` and `Session` throws `INVALID_ARGUMENT`. `Signal` cancels opening the context and every operation on it; an already-cancelled signal refuses the create with `CANCELLED` before anything opens.
 - The context opens its own handle on the engine worker of the test, beside the test's. It uses the target's app as configured and starts no app command.
 - It has its own `App`, `Screen`, `Agent`, and engine members. Called on a made context, `CreateAsync` makes another sibling of the test's own.
 - The report lists its steps under `Name`. When the test records video, its video is kept as `video/<name>.webm`, with later parts as `video/<name>~part<n>.webm`.
@@ -75,7 +78,8 @@ public async Task Two_users()
 
 | Throws | When |
 | --- | --- |
-| `INVALID_ARGUMENT` | A `Name` that breaks the rules above or that an open context has, no options, or a `Session` that is not a name. |
+| `INVALID_ARGUMENT` | A `Name` that breaks the rules above or that an open context has, no options, a `Session` that is not a name, or both `Storage` and `Session`. |
+| `CANCELLED` | `Signal` is already cancelled when the context is created. |
 | `INVALID_CONFIG` | `Session` names a session the test lists in neither `[E2ESession]` nor `[E2ESessions]`. |
 | `UNSUPPORTED_CAPABILITY` | Nothing would own the context: a suite hook, or a session no test runs. |
 
