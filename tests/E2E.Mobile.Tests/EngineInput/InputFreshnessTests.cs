@@ -133,7 +133,11 @@ public sealed class InputFreshnessTests
 
     [Theory]
     [MemberData(nameof(ActsCases))]
-    public async Task Acts_on_an_unclassified_iOS_field_for_origin_and_kind(OperationOrigin origin, string kind, string field)
+    public async Task Acts_on_an_unclassified_iOS_field_for_origin_and_kind(
+        OperationOrigin origin,
+        string kind,
+        string field
+    )
     {
         var h = Harness.Create();
         var session = await OpenAttempt(h);
@@ -152,7 +156,11 @@ public sealed class InputFreshnessTests
 
     [Theory]
     [MemberData(nameof(RejectsCases))]
-    public async Task Rejects_an_unclassified_iOS_element_for_origin_and_kind(OperationOrigin origin, string kind, string element)
+    public async Task Rejects_an_unclassified_iOS_element_for_origin_and_kind(
+        OperationOrigin origin,
+        string kind,
+        string element
+    )
     {
         var h = Harness.Create();
         var session = await OpenAttempt(h);
@@ -379,7 +387,10 @@ public sealed class InputFreshnessTests
 
     [Theory]
     [MemberData(nameof(OtpCases))]
-    public async Task Can_fill_or_clear_identical_OTP_input_with_the_existing_nearest_node_matching(string kind, int selected)
+    public async Task Can_fill_or_clear_identical_OTP_input_with_the_existing_nearest_node_matching(
+        string kind,
+        int selected
+    )
     {
         var h = Harness.Create();
         var session = await OpenAttempt(h);
