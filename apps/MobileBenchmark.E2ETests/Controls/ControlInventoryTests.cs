@@ -204,17 +204,6 @@ public sealed class ControlInventoryTests : BenchmarkTest
     }
 
     [Test]
-    [Ignore(
-        "React Native flattens a plain View out of the accessibility tree on both platforms: XCTest and the Android helper report a View with a testID as a leaf beside its children, so filter({ has }) and a query scoped to it match nothing; only ScrollView, TextInput, and Text hosts nest"
-    )]
-    public async Task A_row_contains_its_texts()
-    {
-        await ShowSectionAsync("Gestures");
-        await Expect.That(Screen.GetByTestId("fruit-row").Filter(Screen.GetByText("Banana"))).ToHaveCountAsync(1);
-        await Expect.That(Screen.GetByTestId("fruit-list").GetByText(new Regex(@"^\$"))).ToHaveCountAsync(3);
-    }
-
-    [Test]
     public async Task A_long_press_lands_as_one()
     {
         await ShowSectionAsync("Gestures");
