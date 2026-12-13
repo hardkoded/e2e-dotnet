@@ -18,4 +18,22 @@ public partial class ExampleList : ContentPage
 
     private async void OnHugeVirtualizedListClicked(object? sender, EventArgs e) =>
         await Shell.Current.GoToAsync(nameof(HugeVirtualizedList));
+
+    private async void OnInfiniteScrollListClicked(object? sender, EventArgs e) =>
+        await Shell.Current.GoToAsync(nameof(InfiniteScrollList));
+
+    private async void OnProductCatalogClicked(object? sender, EventArgs e) =>
+        await Shell.Current.GoToAsync(nameof(ProductCatalog));
+
+    private async void OnGesturesClicked(object? sender, EventArgs e) =>
+        await Shell.Current.GoToAsync(nameof(Gestures));
+
+    private async void OnStickyChromeClicked(object? sender, EventArgs e) =>
+        await Shell.Current.GoToAsync(nameof(StickyChrome));
+
+    private async void OnAsyncStatesClicked(object? sender, EventArgs e) =>
+        await Shell.Current.GoToAsync(nameof(AsyncStates));
+
+    private async void OnWebViewAccessibilityClicked(object? sender, EventArgs e) =>
+        await Shell.Current.GoToAsync(nameof(WebViewAccessibility));
 }

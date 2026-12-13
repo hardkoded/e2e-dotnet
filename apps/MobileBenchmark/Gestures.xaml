@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage
+  xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+  xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+  xmlns:local="clr-namespace:MobileBenchmark"
+  x:Class="MobileBenchmark.Gestures"
+  Title="Gestures"
+>
+  <VerticalStackLayout Padding="24" Spacing="16" VerticalOptions="Center" HorizontalOptions="Center">
+    <Label x:Name="StepIndicator" FontSize="13" TextColor="#666666" HorizontalTextAlignment="Center" />
+    <Label x:Name="Instruction" FontSize="16" HorizontalTextAlignment="Center" />
+    <Button
+      x:Name="LongPressTarget"
+      AutomationId="long-press-target"
+      Text="Hold me"
+      BackgroundColor="Black"
+      TextColor="White"
+      Pressed="OnHoldPressed"
+      Released="OnHoldReleased"
+    />
+    <local:SwipePad
+      x:Name="SwipeTarget"
+      AutomationId="swipe-target"
+      SemanticProperties.Description="Swipe me left"
+      Color="#3366CC"
+      CornerRadius="12"
+      WidthRequest="220"
+      HeightRequest="80"
+      Swiped="OnSwiped"
+    />
+    <Button
+      x:Name="DoubleTapTarget"
+      AutomationId="double-tap-target"
+      Text="Double-tap me"
+      BackgroundColor="Black"
+      TextColor="White"
+      Clicked="OnDoubleTapCandidate"
+    />
+    <Label
+      x:Name="Success"
+      AutomationId="success-message"
+      Text="All gestures completed"
+      IsVisible="False"
+      FontSize="20"
+      FontAttributes="Bold"
+      TextColor="#00AA00"
+    />
+  </VerticalStackLayout>
+</ContentPage>

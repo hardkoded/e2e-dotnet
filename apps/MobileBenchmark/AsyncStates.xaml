@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage
+  xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+  xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+  x:Class="MobileBenchmark.AsyncStates"
+  Title="Async States"
+>
+  <Grid>
+    <VerticalStackLayout x:Name="LoadingSection" VerticalOptions="Center" Spacing="12">
+      <ActivityIndicator AutomationId="initial-loading" IsRunning="True" />
+      <Label Text="Loading…" FontSize="14" TextColor="#666666" HorizontalTextAlignment="Center" />
+    </VerticalStackLayout>
+    <RefreshView x:Name="Refresh" IsVisible="False" Refreshing="OnRefreshing">
+      <ScrollView AutomationId="reward-scroll">
+        <VerticalStackLayout Padding="24" Spacing="12" MinimumHeightRequest="600">
+          <Label
+            x:Name="Hint"
+            Text="Pull down to refresh and reveal your reward"
+            FontSize="14"
+            TextColor="#666666"
+            HorizontalTextAlignment="Center"
+          />
+          <Button
+            x:Name="Claim"
+            AutomationId="claim-button"
+            Text="Claim reward"
+            BackgroundColor="Black"
+            TextColor="White"
+            IsVisible="False"
+            HorizontalOptions="Center"
+            Clicked="OnClaim"
+          />
+          <Label
+            x:Name="Success"
+            AutomationId="success-message"
+            Text="Reward claimed"
+            IsVisible="False"
+            FontSize="20"
+            FontAttributes="Bold"
+            TextColor="#00AA00"
+            HorizontalTextAlignment="Center"
+          />
+        </VerticalStackLayout>
+      </ScrollView>
+    </RefreshView>
+    <Border
+      x:Name="Toast"
+      AutomationId="toast"
+      IsVisible="False"
+      VerticalOptions="End"
+      HorizontalOptions="Center"
+      Margin="0,0,0,48"
+      Padding="20,10"
+      BackgroundColor="#333333"
+      StrokeThickness="0"
+      StrokeShape="RoundRectangle 24"
+    >
+      <Label Text="Claiming reward…" TextColor="White" FontSize="14" />
+    </Border>
+  </Grid>
+</ContentPage>

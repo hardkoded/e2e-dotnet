@@ -32,6 +32,42 @@
         SemanticProperties.Description="Huge Virtualized List. 600 preloaded virtualized rows — the target sits ~28,000px down and off-screen rows never enter the a11y tree, so the agent must size long scroll jumps from the scroll extent."
         Clicked="OnHugeVirtualizedListClicked"
       />
+      <Button
+        AutomationId="Infinite Scroll List"
+        Text="Infinite Scroll List"
+        SemanticProperties.Description="Infinite Scroll List. Scroll a paginated list until a target item deep in the list is found."
+        Clicked="OnInfiniteScrollListClicked"
+      />
+      <Button
+        AutomationId="Product Catalog"
+        Text="Product Catalog"
+        SemanticProperties.Description="Product Catalog. Disambiguate near-identical cards, drill into Trail Mix 500 g, set quantity 2, add to cart, review it."
+        Clicked="OnProductCatalogClicked"
+      />
+      <Button
+        AutomationId="Gestures"
+        Text="Gestures"
+        SemanticProperties.Description="Gestures. Long-press, swipe left, and double-tap targets in sequence."
+        Clicked="OnGesturesClicked"
+      />
+      <Button
+        AutomationId="Sticky Chrome Target"
+        Text="Sticky Chrome Target"
+        SemanticProperties.Description="Sticky Chrome Target. Accept button ~3 screens down in a non-virtualized scroll (present as an off-screen ref) under a sticky footer — tapping it must scroll it clear of the footer."
+        Clicked="OnStickyChromeClicked"
+      />
+      <Button
+        AutomationId="Async States"
+        Text="Async States"
+        SemanticProperties.Description="Async States. Wait out a loading screen, pull to refresh, and catch a transient toast."
+        Clicked="OnAsyncStatesClicked"
+      />
+      <Button
+        AutomationId="WebView Accessibility"
+        Text="WebView Accessibility"
+        SemanticProperties.Description="WebView Accessibility. Read a coupon code inside a WebView, fill the web form, accept the terms, and apply it."
+        Clicked="OnWebViewAccessibilityClicked"
+      />
     </VerticalStackLayout>
   </ScrollView>
 </ContentPage>
