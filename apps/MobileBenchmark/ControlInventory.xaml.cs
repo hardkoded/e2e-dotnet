@@ -69,7 +69,7 @@ public partial class ControlInventory : ContentPage
 
     /// <summary>
     /// Gives each section tab the tab role. Upstream's tabs carry <c>accessibilityRole="tab"</c>; MAUI has no such role, so on Android the
-    /// button describes itself as a <c>Tab</c> to accessibility services, which is the role description agent-device reads back.
+    /// button reports the Material tab class to accessibility services, which the mobile engine projects to the tab role.
     /// </summary>
     private static void MarkAsTabs(params Button[] tabs)
     {
@@ -88,7 +88,12 @@ public partial class ControlInventory : ContentPage
     }
 
 #if ANDROID
-    /// <summary>Describes the view it is set on as a <c>Tab</c>.</summary>
+    /// <summary>
+    /// Describes the view it is set on as a <c>Tab</c>. Upstream's tabs carry <c>accessibilityRole="tab"</c>,
+    /// which React Native writes as the node's role description; the Android binding this app compiles against
+    /// has no <c>RoleDescription</c> property, so the delegate reports the Material tab class instead, which
+    /// the mobile engine projects to the tab role.
+    /// </summary>
     private sealed class TabRoleDelegate : Android.Views.View.AccessibilityDelegate
     {
         public override void OnInitializeAccessibilityNodeInfo(
@@ -97,7 +102,10 @@ public partial class ControlInventory : ContentPage
         )
         {
             base.OnInitializeAccessibilityNodeInfo(host, info);
-            info?.RoleDescription = "Tab";
+            if (info is not null)
+            {
+                info.ClassName = "com.google.android.material.tabs.TabLayout$TabView";
+            }
         }
     }
 #endif
