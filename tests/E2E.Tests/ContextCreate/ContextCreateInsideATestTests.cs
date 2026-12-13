@@ -13,7 +13,7 @@ namespace E2E.Tests.ContextCreate;
 /// Upstream: packages/e2e/tests/integration/context-create.test.ts, describe('context.create() inside a test'): a second context of the test's target, on a
 /// fresh handle of its engine. Its steps are in the test's record under its name, its video among the test's artifacts, and it closes with the test or through
 /// its own <c>CloseAsync()</c>. Partial: 'records the made context's steps ...' does not read a step's <c>source.file</c> (an in-memory run has no project file for it), and 'refuses what
-/// create() cannot make' lacks the refusals of a <c>storage</c> or <c>signal</c> option (<c>ContextOptions</c> has neither yet, #3393) and of a misspelled option, which a typed record cannot hold.
+/// create() cannot make' lacks the refusals of a non-<c>Blob</c> storage, a non-<c>AbortSignal</c> signal, and a misspelled option, which a typed record cannot hold.
 /// </summary>
 [Collection(E2E.Tests.SessionSecrecy.SharedSecretsCollection.Name)]
 public sealed class ContextCreateInsideATestTests(ContextCreateInsideATestTests.TheRun run)
@@ -94,6 +94,8 @@ public sealed class ContextCreateInsideATestTests(ContextCreateInsideATestTests.
                 await session.App.OpenAsync();
                 var context = ContextOf(session);
                 var open = await context.CreateAsync(new ContextOptions { Name = "open" });
+                using var cancelled = new CancellationTokenSource();
+                cancelled.Cancel();
                 Task<Context> Make(string? name) => context.CreateAsync(new ContextOptions { Name = name });
                 _refused = new Dictionary<string, string>
                 {
@@ -109,6 +111,19 @@ public sealed class ContextCreateInsideATestTests(ContextCreateInsideATestTests.
                     ["launchCase"] = await Refusal(() => Make("Launch-2")),
                     ["video"] = await Refusal(() => Make("Video")),
                     ["part"] = await Refusal(() => Make("guest-part2")),
+                    ["both"] = await Refusal(() =>
+                        context.CreateAsync(
+                            new ContextOptions
+                            {
+                                Name = "other",
+                                Session = "reviewer",
+                                Storage = Blob.FromBytes([]),
+                            }
+                        )
+                    ),
+                    ["cancelled"] = await Refusal(() =>
+                        context.CreateAsync(new ContextOptions { Name = "other", Signal = cancelled.Token })
+                    ),
                     ["unlisted"] = await Refusal(() =>
                         context.CreateAsync(new ContextOptions { Name = "other", Session = "stranger" })
                     ),
@@ -324,6 +339,12 @@ public sealed class ContextCreateInsideATestTests(ContextCreateInsideATestTests.
         // A later part of a video is `<key>~part<n>`, which no name can be.
         Assert.Equal("made", refused["part"]);
         Assert.Matches("^INVALID_ARGUMENT: .*already made a context named \"open\"", refused["fromMade"]);
+        foreach (var key in new[] { "both" })
+        {
+            Assert.Matches("^INVALID_ARGUMENT:", refused[key]);
+        }
+
+        Assert.Matches("^CANCELLED:", refused["cancelled"]);
         Assert.Matches(
             "(?s)^INVALID_CONFIG: .*session: \"stranger\".*does not list.*add \\[E2ESessions\\(\"stranger\"\\)\\] to the test",
             refused["unlisted"]

@@ -99,10 +99,12 @@ public class Context
     /// <summary>
     /// Makes another context of the test's target, on a fresh handle of its engine: its steps are in the test's record under its name, its video is among the
     /// test's artifacts, and it closes with the test or through its own <see cref="CloseAsync"/>. Called on a made context, it makes a sibling of the test's own.
-    /// With <see cref="ContextOptions.Session"/> it starts from a saved session the test lists (<see cref="E2ESessionsAttribute"/>). Rejects with
+    /// With <see cref="ContextOptions.Session"/> it starts from a saved session the test lists (<see cref="E2ESessionsAttribute"/>); with
+    /// <see cref="ContextOptions.Storage"/> from those bytes, restored when it opens, and <see cref="ContextOptions.Signal"/> cancels its opening and
+    /// every operation on it. Rejects with
     /// <c>UNSUPPORTED_CAPABILITY</c> where nothing would own the context, such as an engine that hosts one context. Upstream's <c>context.create()</c>.
     /// </summary>
-    /// <param name="options">The context's <see cref="ContextOptions.Name"/>, and the saved <see cref="ContextOptions.Session"/> it starts from.</param>
+    /// <param name="options">The context's <see cref="ContextOptions.Name"/>, and the saved <see cref="ContextOptions.Session"/> or <see cref="ContextOptions.Storage"/> it starts from, and the <see cref="ContextOptions.Signal"/> that cancels it.</param>
     public Task<Context> CreateAsync(ContextOptions options) =>
         Owner is { } owner
             ? owner.Contexts.CreateAsync(options)
@@ -140,6 +142,16 @@ public sealed record ContextOptions
 
     /// <summary>The name of a saved session the context starts from: one a setup test saves, and the test lists in its sessions.</summary>
     public string? Session { get; init; }
+
+    /// <summary>
+    /// Storage the context starts from, restored into it when it opens: the bytes a capture returned, as a <see cref="Blob"/>.
+    /// The bytes hold credentials in plaintext: keep them out of logs and version control. Never with <see cref="Session"/>.
+    /// Upstream's <c>storage</c>, whose <c>Blob</c> the port's <see cref="Blob"/> stands for.
+    /// </summary>
+    public Blob? Storage { get; init; }
+
+    /// <summary>Cancels opening the context and every operation on it. Upstream's <c>signal</c>, whose <c>AbortSignal</c> a <see cref="CancellationToken"/> stands for.</summary>
+    public CancellationToken? Signal { get; init; }
 }
 
 /// <summary>What owns the <see cref="Context"/> of an attempt: the contexts <see cref="Context.CreateAsync"/> makes beside it, and for a made context its end. Upstream's <c>ContextOwner</c> (<c>run/fixtures.ts</c>).</summary>
