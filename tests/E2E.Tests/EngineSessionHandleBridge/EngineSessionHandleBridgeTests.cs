@@ -16,7 +16,11 @@ public sealed class EngineSessionHandleBridgeTests
     private static EngineHandle Define(EngineSpec spec) =>
         EngineManifest.DefineEngine(spec with { Name = "bridged", Version = "1", Platform = "web" });
 
-    private static readonly EngineCall Call = new(CancellationToken.None, TimeSpan.FromSeconds(5), OperationOrigin.Test);
+    private static readonly EngineCall Call = new(
+        CancellationToken.None,
+        TimeSpan.FromSeconds(5),
+        OperationOrigin.Test
+    );
 
     [Fact]
     public void DeclaresNothingBeyondDisposeForAnEngineWithoutMembers()

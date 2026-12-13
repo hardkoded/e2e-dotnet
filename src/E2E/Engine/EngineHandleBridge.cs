@@ -31,16 +31,20 @@ public static class EngineHandleBridge
         {
             Observe = engine.Observe is { } observe ? (options, call) => observe(Operation(call), options) : null,
             Locate = engine.Locate is { } locate ? (expression, call) => locate(expression, Operation(call)) : null,
-            Perform = engine.Perform is { } perform ? (node, action, call) => perform(node, action, Operation(call)) : null,
-            Actions = engine.Perform is null || engine.Actions is not { Count: > 0 } kinds
-                ? null
-                : new EngineActions { Kinds = kinds, Modifiers = engine.TapModifiers },
+            Perform = engine.Perform is { } perform
+                ? (node, action, call) => perform(node, action, Operation(call))
+                : null,
+            Actions =
+                engine.Perform is null || engine.Actions is not { Count: > 0 } kinds
+                    ? null
+                    : new EngineActions { Kinds = kinds, Modifiers = engine.TapModifiers },
             PerformAt = engine.PerformAt is { } performAt
                 ? (point, action, call) => performAt(point, action, Operation(call))
                 : null,
-            PointerActions = engine.PerformAt is null || engine.PointerActions is not { Count: > 0 } pointer
-                ? null
-                : new EnginePointerActions { Kinds = pointer },
+            PointerActions =
+                engine.PerformAt is null || engine.PointerActions is not { Count: > 0 } pointer
+                    ? null
+                    : new EnginePointerActions { Kinds = pointer },
             ReadStyle = engine.ReadStyle is { } readStyle
                 ? (node, properties, call) => readStyle(node, properties, Operation(call))
                 : null,
@@ -78,7 +82,9 @@ public static class EngineHandleBridge
     private static EngineKeyboard Keyboard(EngineKeyboardSpec keyboard) =>
         new()
         {
-            Type = keyboard.Type is { } type ? (options, call) => type(options.Text, options.Replace, Operation(call)) : null,
+            Type = keyboard.Type is { } type
+                ? (options, call) => type(options.Text, options.Replace, Operation(call))
+                : null,
             // Contract v2 splits the key from its held modifiers; the port's engines read one key in the contract's grammar.
             Press = keyboard.Press is { } press
                 ? (options, call) =>
@@ -120,7 +126,7 @@ public static class EngineHandleBridge
                     await source.CopyToAsync(copy, 81920, call.Signal).ConfigureAwait(false);
                     return copy.ToArray();
                 }
-            : null,
+                : null,
             StartVideo = artifacts.StartVideo is { } start ? call => start(Operation(call)) : null,
             StopVideo = artifacts.StopVideo is { } stop ? call => stop(Operation(call)) : null,
         };
