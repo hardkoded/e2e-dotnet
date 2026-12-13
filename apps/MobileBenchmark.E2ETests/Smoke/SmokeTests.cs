@@ -13,8 +13,7 @@ public sealed class SmokeTests : BenchmarkTest
     // the name and the description. The two home checks ride in OpenScenarioAsync's launch, as upstream's
     // b161d6d has them, so the app opens once for the checks and the tap: MobileAppTest already launched it
     // fresh before the test, which is upstream's app.open(), and a second open here would relaunch it.
-    // This app has no Modal Flow row yet (#2285), so Control Inventory stands in for the second row, and
-    // its Login Form button is submit-button, not upstream's login-button.
+    // This app has no Modal Flow row yet (#3454), so Control Inventory stands in for the second row.
     [Test]
     [Category("smoke")]
     public async Task Home_lists_the_scenarios_and_opens_one()
@@ -24,7 +23,7 @@ public sealed class SmokeTests : BenchmarkTest
             await Expect.That(Screen.GetByTestId("Login Form")).ToBeVisibleAsync();
             await Expect.That(Screen.GetByTestId("Control Inventory")).ToBeVisibleAsync();
         });
-        await Expect.That(Screen.GetByTestId("submit-button")).ToBeVisibleAsync();
+        await Expect.That(Screen.GetByTestId("login-button")).ToBeVisibleAsync();
 
         await MobileContext.BackAsync();
         await Expect.That(Screen.GetByTestId("Login Form")).ToBeVisibleAsync();
