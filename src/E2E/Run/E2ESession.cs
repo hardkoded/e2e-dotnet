@@ -76,6 +76,11 @@ public sealed class E2ESession : IAsyncDisposable
     private PublishedAttempt? _publishedAttempt;
     private int _bodyEnded;
 
+    /// <summary>What a task nobody observed faulted with while this attempt was in flight, in the order it landed (upstream's <c>strayFailure</c>).</summary>
+    private readonly System.Collections.Concurrent.ConcurrentQueue<Exception> _strays = new();
+    private readonly TaskCompletionSource _strayLanded = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private IDisposable? _strayAttempt;
+
     private E2ESession(
         AttemptScope scope,
         CancellationTokenSource timeout,
@@ -1135,6 +1140,10 @@ public sealed class E2ESession : IAsyncDisposable
                             : null,
                     };
                     session._published = Attempts.PublishAttempt(session._publishedAttempt);
+                    if (options.OffersGuests)
+                    {
+                        session._strayAttempt = StrayRejections.Attempt(scope.TestTitle, session.OnStray);
+                    }
                 }
 
                 events?.Started();
@@ -1338,6 +1347,21 @@ public sealed class E2ESession : IAsyncDisposable
     /// <summary>The signal the test's own timeout cancels.</summary>
     internal CancellationToken TimeoutSignal => _timeout.Token;
 
+    /// <summary>
+    /// Completes when a task nobody observed faults while this attempt is in flight: a running body is cut with it, as a timeout cuts it
+    /// (upstream's <c>cutBody</c> of <c>strayFailure</c>).
+    /// </summary>
+    internal Task StrayLanded => _strayLanded.Task;
+
+    /// <summary>Takes the first stray rejection that landed and has not been taken, which the cut body fails with.</summary>
+    internal Exception? TakeStray() => _strays.TryDequeue(out var cause) ? cause : null;
+
+    private void OnStray(Exception cause)
+    {
+        _strays.Enqueue(cause);
+        _strayLanded.TrySetResult();
+    }
+
     /// <summary>The error a body the test's own timeout cut short fails with (upstream's <c>TestTimeoutError</c>).</summary>
     internal TestException TestTimeoutError() => TimeoutFailure(_testTimeout, null, IsHosted);
 
@@ -1360,10 +1384,25 @@ public sealed class E2ESession : IAsyncDisposable
         {
             // A poll is cancelled alone; left alone, its timeout would fail whatever ran then. Steps come first in the errors, polls last.
             var pollsNotAwaited = _publishedAttempt?.Polls?.Close();
+            // A rejection that landed while the body ran is the test's first failure, as it cuts the body upstream.
+            List<Exception> landed = [];
+            while (TakeStray() is { } stray)
+            {
+                landed.Add(stray);
+            }
+
             var abandoned = await guests.AbandonRunningAsync().ConfigureAwait(false);
             if (pollsNotAwaited is not null)
             {
                 abandoned = [.. abandoned, pollsNotAwaited];
+            }
+
+            // A task the body faulted and never awaited reports once it is collected, which .NET waits for; upstream's wait for the microtasks to drain.
+            StrayRejections.Collect();
+            abandoned = [.. landed, .. abandoned];
+            while (TakeStray() is { } after)
+            {
+                abandoned = [.. abandoned, after];
             }
 
             if (abandoned.Count > 0)
@@ -2021,6 +2060,7 @@ public sealed class E2ESession : IAsyncDisposable
     // Tells the executors that hold state for the attempt it is over.
     private void EndAttempt()
     {
+        _strayAttempt?.Dispose();
         _published?.Dispose();
         try
         {

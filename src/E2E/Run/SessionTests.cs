@@ -4,6 +4,7 @@
 
 using System.Reflection;
 using E2E.Engine;
+using E2E.Internal;
 
 namespace E2E;
 
@@ -146,7 +147,9 @@ internal static class StrayRejections
 {
     private static readonly Lock Gate = new();
     private static readonly List<LiveRun> LiveRuns = [];
+    private static readonly List<(string Test, Action<Exception> Take)> Attempts = [];
     private static Action<Exception>? _inTurn;
+    private static Action<string, Exception>? _between;
     private static string? _lastTest;
     private static bool _installed;
     private static int _looking;
@@ -182,16 +185,75 @@ internal static class StrayRejections
         };
     }
 
+    /// <summary>
+    /// Charges what lands while the attempt of <paramref name="test"/> is in flight to <paramref name="take"/> (upstream's <c>strayFailure</c>, <c>run/execute.ts</c>).
+    /// With several attempts in flight, the newest takes it: a .NET task cannot say which test created it. Dispose to end the attempt, which then
+    /// names the last test that finished.
+    /// </summary>
+    public static IDisposable Attempt(string test, Action<Exception> take)
+    {
+        ArgumentNullException.ThrowIfNull(take);
+        Install();
+        var entry = (test, take);
+        lock (Gate)
+        {
+            Attempts.Add(entry);
+        }
+
+        return new Ended(() =>
+        {
+            lock (Gate)
+            {
+                Attempts.Remove(entry);
+                _lastTest = test;
+            }
+        });
+    }
+
+    /// <summary>
+    /// Sends what lands between attempts, with the name of the last test that finished, to <paramref name="take"/> while the returned scope lives
+    /// (upstream's run error <c>UNHANDLED_REJECTION</c>); without one it is the operator's warning.
+    /// </summary>
+    public static IDisposable OnBetween(Action<string, Exception> take)
+    {
+        ArgumentNullException.ThrowIfNull(take);
+        lock (Gate)
+        {
+            _between = take;
+        }
+
+        return new Ended(() =>
+        {
+            lock (Gate)
+            {
+                if (ReferenceEquals(_between, take))
+                {
+                    _between = null;
+                }
+            }
+        });
+    }
+
     /// <summary>Takes a rejection nobody handled; false before any session ran a test.</summary>
     public static bool Claim(Exception cause)
     {
         ArgumentNullException.ThrowIfNull(cause);
+        // What an abandoned step or poll rejects with once it is cancelled is not a stray (upstream's isAbandonedRejection).
+        if (AbandonedWork.IsRejection(cause))
+        {
+            return true;
+        }
+
         Action<Exception>? inTurn;
+        Action<Exception>? attempt;
+        Action<string, Exception>? between;
         LiveRun? newest;
         string? last;
         lock (Gate)
         {
             inTurn = _inTurn;
+            attempt = Attempts.Count > 0 ? Attempts[^1].Take : null;
+            between = _between;
             newest = LiveRuns.Count > 0 ? LiveRuns[^1] : null;
             last = _lastTest;
         }
@@ -199,6 +261,12 @@ internal static class StrayRejections
         if (inTurn is not null)
         {
             inTurn(cause);
+            return true;
+        }
+
+        if (attempt is not null)
+        {
+            attempt(cause);
             return true;
         }
 
@@ -211,6 +279,12 @@ internal static class StrayRejections
         if (last is null)
         {
             return false;
+        }
+
+        if (between is not null)
+        {
+            between(last, cause);
+            return true;
         }
 
         Warn(

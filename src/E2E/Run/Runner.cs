@@ -442,6 +442,25 @@ internal static partial class Runner
         var workers = new WorkerFixturePool(workerTarget);
         // Failures that belong to no test, in the order they happened: a launch failure or a failed teardown (upstream's runErrors, recorded by its runError).
         var suiteRunErrors = new List<ReportError>();
+        // A task nobody observed that faults between two tests is a run error naming the last test that finished (upstream's `strayRejection` between attempts).
+        using var strayBetween = StrayRejections.OnBetween(
+            (last, cause) =>
+            {
+                var redact = Redactor.For(config.AllSecrets).Redact;
+                var error = new TestException(
+                    "UNHANDLED_REJECTION",
+                    "a promise rejected between tests, most likely left by \""
+                        + last
+                        + "\", the last test to finish in this worker: "
+                        + redact(cause.Message),
+                    cause
+                );
+                lock (suiteRunErrors)
+                {
+                    suiteRunErrors.Add(ReportError.Of(ErrorSerializer.Serialize(error, config.ProjectRoot, redact)));
+                }
+            }
+        );
         var suiteAttempts = new SuiteAttemptContext(
             new InMemorySuiteAttemptHost(workerTarget, workers, (phase, failure) =>
             {
@@ -1776,22 +1795,34 @@ internal static partial class Runner
     /// is given up on and fails with <c>TEST_TIMEOUT</c>, though what it awaits is not the test's own session.
     /// </summary>
     private static Task CutBodyAsync(Task running, E2ESession session, CancellationToken cancellationToken) =>
-        CutAsync(running, session.TimeoutSignal, session.TestTimeoutError, cancellationToken);
+        CutAsync(running, session.TimeoutSignal, session.TestTimeoutError, cancellationToken, session);
+
+    /// <summary>A task that never ends: what a cut waits on when no session can stray.</summary>
+    private static readonly Task NeverTask = new TaskCompletionSource().Task;
 
     /// <summary>Awaits <paramref name="running"/> until it ends or <paramref name="cut"/> fires: then it is given up on, and a cancelled caller surfaces as cancellation, anything else as <paramref name="cutBy"/>.</summary>
     private static async Task CutAsync(
         Task running,
         CancellationToken cut,
         Func<Exception> cutBy,
-        CancellationToken caller
+        CancellationToken caller,
+        E2ESession? session = null
     )
     {
         var gone = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         await using var registration = cut.Register(() => gone.TrySetResult()).ConfigureAwait(false);
-        if (await Task.WhenAny(running, gone.Task).ConfigureAwait(false) == running)
+        if (await Task.WhenAny(running, gone.Task, session?.StrayLanded ?? NeverTask).ConfigureAwait(false) == running)
         {
             await running.ConfigureAwait(false);
             return;
+        }
+
+        // A task nobody observed faulted while the body ran: the body is cut with its rejection (upstream's `strayFailure` calling `cutBody`).
+        if (!gone.Task.IsCompleted && session?.TakeStray() is { } stray)
+        {
+            _ = running.ContinueWith(static task => _ = task.Exception, TaskContinuationOptions.OnlyOnFaulted);
+            caller.ThrowIfCancellationRequested();
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(stray).Throw();
         }
 
         // What the work does after it was cut is nobody's to observe.
