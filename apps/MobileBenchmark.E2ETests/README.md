@@ -9,6 +9,7 @@ The tests that drive [`apps/MobileBenchmark`](../MobileBenchmark) with `MobileEn
 | `DeviceFixture` | `device-fixture.e2e.ts`, `describe('device fixture')` | The `Device` fixture against the Control Inventory's Device section, the Login Form deep link, and the app lifecycle. No model. |
 | `Device` | `device.e2e.ts`, the tests outside a `describe` | The Sequential Onboarding wizard: the keyboard that covers Continue, `DismissKeyboardAsync`, `IsKeyboardShownAsync`, a tap refused under the keyboard, and lock/unlock. No model. |
 | `ScrollTo` | `scroll-to.e2e.ts`, the tests outside a `describe` | `screen.ScrollToAsync` and `locator.ScrollToAsync` on the Huge Virtualized List's 600 rows. No model. |
+| `LoginForm` | `login-form.e2e.ts`, `describe('login form')` | The Login Form scenario: a malformed email, an unknown account, and sign in then log out (with the iOS save-password sheet). No model. |
 | `Smoke` | `smoke.e2e.ts`, the test outside a `describe` | The home list lists the scenarios and opens Login Form, with the home checks on the one launch. No model. |
 
 All tests are in the `RealModel` and `Device` categories, so `TestCategory!=RealModel` skips them, and CI does too. They need a booted simulator or emulator and the app's build; see [`samples/MobileApp.E2ETests`](../../samples/MobileApp.E2ETests/README.md) for the prerequisites and `E2E_MOBILE_*` variables.
@@ -20,4 +21,4 @@ dotnet test apps/MobileBenchmark.E2ETests
 
 ## Not ported yet
 
-The app has the Fields (name, passphrase, key echo and focus fields) and Gestures sections of one scenario. The rest of upstream's mobile benchmark app and suites are tracked in the follow-up issue linked from the pull request.
+The app has the Fields (name, passphrase, key echo and focus fields) and Gestures sections of one scenario. The rest of upstream's mobile benchmark app and suites (`flows`, `flows-lists`, `tests-agent`, `tests-capture`) are tracked in the follow-up issues linked from the pull request.

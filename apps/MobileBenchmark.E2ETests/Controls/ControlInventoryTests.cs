@@ -10,8 +10,8 @@ using MobileBenchmark.E2ETests.Fixtures;
 namespace MobileBenchmark.E2ETests.Controls;
 
 /// <summary>
-/// Upstream's <c>test.describe('control inventory')</c> of <c>controls.e2e.ts</c>, the Fields section's name field and focus fields and the
-/// Gestures section: the app is a MAUI app with those sections so far.
+/// Upstream's <c>test.describe('control inventory')</c> of <c>controls.e2e.ts</c>, the Fields section's name field and focus fields, the Toggles
+/// section and the Gestures section: the app is a MAUI app with those sections so far.
 /// </summary>
 public sealed class ControlInventoryTests : BenchmarkTest
 {
@@ -201,6 +201,154 @@ public sealed class ControlInventoryTests : BenchmarkTest
         Assert.That(first.Width, Is.GreaterThan(0));
         Assert.That(last.Y, Is.GreaterThan(first.Y + first.Height - 1));
         Assert.That(last.X, Is.EqualTo(first.X));
+    }
+
+    [Test]
+    public async Task A_switch_checks_unchecks_and_reports_its_state()
+    {
+        await ShowSectionAsync("Toggles");
+        var wifi = Screen.GetByTestId("wifi-switch");
+        await Expect.That(wifi).ToHaveAccessibleNameAsync("Wi-Fi switch");
+        Assert.That(await wifi.IsCheckedAsync(), Is.False);
+        await Expect.That(wifi).Not.ToBeCheckedAsync();
+
+        await wifi.CheckAsync();
+        await Expect.That(wifi).ToBeCheckedAsync();
+        Assert.That(await wifi.IsCheckedAsync(), Is.True);
+        await Expect.That(Screen.GetByTestId("wifi-status")).ToHaveTextAsync("wifi: on");
+        // Already on: a second check sends nothing and leaves it on.
+        await wifi.CheckAsync();
+        await Expect.That(Screen.GetByTestId("wifi-status")).ToHaveTextAsync("wifi: on");
+
+        await wifi.UncheckAsync();
+        await Expect.That(wifi).Not.ToBeCheckedAsync();
+        await Expect.That(Screen.GetByTestId("wifi-status")).ToHaveTextAsync("wifi: off");
+    }
+
+    // React Native gives the checkbox and radio roles no UIKit trait and spells them into the accessibility value instead
+    // ("checkbox, unchecked"); the engine reads the role back, so a role query finds them on both platforms.
+    [Test]
+    public async Task Checkbox_and_radio_roles_answer_GetByRole_and_a_checkbox_toggles_by_tap()
+    {
+        await ShowSectionAsync("Toggles");
+        await Expect.That(Screen.GetByRole("radio")).ToHaveCountAsync(3);
+        await Expect.That(Screen.GetByRole("radio", "Medium")).ToBeVisibleAsync();
+        var newsletter = Screen.GetByRole("checkbox", "Newsletter");
+        await Expect.That(newsletter).ToBeVisibleAsync();
+        await Expect.That(Screen.GetByRole("checkbox")).ToHaveCountAsync(1);
+        await Expect.That(Screen.GetByLabel("Newsletter")).ToHaveAccessibleNameAsync("Newsletter");
+
+        await newsletter.TapAsync();
+        await Expect.That(Screen.GetByTestId("newsletter-status")).ToHaveTextAsync("newsletter: on");
+        await newsletter.TapAsync();
+        await Expect.That(Screen.GetByTestId("newsletter-status")).ToHaveTextAsync("newsletter: off");
+    }
+
+    // The state words after the role ("checked", "unchecked") are the checked state on iOS.
+    [Test]
+    public async Task Checkbox_and_radio_roles_check_uncheck_and_report_their_state()
+    {
+        await ShowSectionAsync("Toggles");
+        var newsletter = Screen.GetByRole("checkbox", "Newsletter");
+        await Expect.That(newsletter).Not.ToBeCheckedAsync();
+        Assert.That(await newsletter.IsCheckedAsync(), Is.False);
+
+        await newsletter.CheckAsync();
+        await Expect.That(newsletter).ToBeCheckedAsync();
+        Assert.That(await newsletter.IsCheckedAsync(), Is.True);
+        await Expect.That(Screen.GetByTestId("newsletter-status")).ToHaveTextAsync("newsletter: on");
+        // Already on: a second check sends nothing and leaves it on.
+        await newsletter.CheckAsync();
+        await Expect.That(Screen.GetByTestId("newsletter-status")).ToHaveTextAsync("newsletter: on");
+
+        await newsletter.UncheckAsync();
+        await Expect.That(newsletter).Not.ToBeCheckedAsync();
+        await Expect.That(Screen.GetByTestId("newsletter-status")).ToHaveTextAsync("newsletter: off");
+
+        var small = Screen.GetByRole("radio", "Small");
+        var medium = Screen.GetByRole("radio", "Medium");
+        await Expect.That(small).ToBeCheckedAsync();
+        await Expect.That(medium).Not.ToBeCheckedAsync();
+        await medium.CheckAsync();
+        await Expect.That(medium).ToBeCheckedAsync();
+        await Expect.That(small).Not.ToBeCheckedAsync();
+        await Expect.That(Screen.GetByTestId("size-status")).ToHaveTextAsync("size: Medium");
+    }
+
+    // React Native 0.86 gives the tab role no UIKit trait and, unlike checkbox and radio, spells nothing into the accessibility
+    // value on the new architecture, so an iOS tab is an Other carrying only the selected trait. On Android it is a plain View
+    // whose role description (`Tab`) agent-device 0.21.14 carries and the engine reads.
+    [Test]
+    public async Task A_tab_role_answers_GetByRole()
+    {
+        Assume.That(Platform, Is.EqualTo(MobilePlatform.Android), "iOS reports no tab role.");
+        await Expect.That(Screen.GetByRole("tab")).ToHaveCountAsync(4);
+    }
+
+    // A radio's state is `checked`: React Native spells it into the iOS value. The `selected` trait beside it only reaches the
+    // tree through the simulator's accessibility bridge, which a CI Mac does not always provide, so it is not what a radio is
+    // read by.
+    [Test]
+    public async Task A_radio_group_reports_the_checked_option()
+    {
+        await ShowSectionAsync("Toggles");
+        var sizes = Screen.GetByLabel(new Regex("^(Small|Medium|Large)$"));
+        await Expect.That(sizes).ToHaveCountAsync(3);
+        await Expect.That(Screen.GetByTestId("size-small")).ToBeCheckedAsync();
+        await Expect.That(Screen.GetByTestId("size-medium")).Not.ToBeCheckedAsync();
+
+        await Screen.GetByTestId("size-medium").TapAsync();
+        await Expect.That(Screen.GetByTestId("size-medium")).ToBeCheckedAsync();
+        await Expect.That(Screen.GetByTestId("size-small")).Not.ToBeCheckedAsync();
+        await Expect.That(Screen.GetByTestId("size-status")).ToHaveTextAsync("size: Medium");
+    }
+
+    [Test]
+    public async Task Buttons_report_disabled_enabled_and_a_state_that_arrives_later()
+    {
+        await ShowSectionAsync("Toggles");
+        var locked = Screen.GetByRole("button", "Locked");
+        await Expect.That(locked).ToBeDisabledAsync();
+        Assert.That(await locked.IsDisabledAsync(), Is.True);
+        Assert.That(await locked.IsEnabledAsync(), Is.False);
+
+        var delayed = Screen.GetByRole("button", "Delayed");
+        await Expect.That(delayed).ToBeEnabledAsync();
+        Assert.That(await delayed.IsEnabledAsync(), Is.True);
+        await Expect.That(Screen.GetByTestId("delayed-status")).ToHaveTextAsync("delayed: ready");
+        await delayed.TapAsync();
+        await Expect.That(Screen.GetByTestId("delayed-status")).ToHaveTextAsync("delayed: pressed");
+    }
+
+    // iOS leaves a `display: none` view out of the accessibility tree rather than marking it hidden, so the ghost is absent
+    // (count 0, not attached) and its twin the one match.
+    [Test]
+    public async Task A_display_none_element_is_absent_rather_than_hidden_its_visible_twin_attached()
+    {
+        await ShowSectionAsync("Toggles");
+        var ghost = Screen.GetByTestId("ghost-text");
+        await Expect.That(ghost).ToBeHiddenAsync();
+        Assert.That(await ghost.IsHiddenAsync(), Is.True);
+        await Expect.That(ghost).Not.ToBeAttachedAsync();
+        await Expect.That(ghost).ToHaveCountAsync(0);
+
+        var twin = Screen.GetByTestId("twin-text");
+        await Expect.That(twin).ToBeAttachedAsync();
+        await Expect.That(twin).ToBeVisibleAsync();
+        await Expect
+            .That(Screen.GetByText("Now you see me", new TextMatchOptions { Visible = true }))
+            .ToHaveTextAsync("Now you see me");
+        await Expect.That(Screen.GetByText("Now you see me")).ToHaveCountAsync(1);
+        await Expect
+            .That(Screen.GetByTestId("ghost-text", new TextMatchOptions { Visible = true }))
+            .ToHaveCountAsync(0);
+    }
+
+    [Test]
+    public async Task A_header_answers_its_accessible_name()
+    {
+        await Expect.That(Screen.GetByTestId("inventory-header")).ToHaveAccessibleNameAsync("Inventory heading");
+        await Expect.That(Screen.GetByTestId("inventory-header")).ToHaveAccessibleNameAsync(new Regex("heading$"));
     }
 
     [Test]

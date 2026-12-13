@@ -11,6 +11,20 @@ namespace MobileBenchmark.E2ETests.Fixtures;
 /// </summary>
 public abstract class BenchmarkTest : MobileAppTest
 {
+    /// <summary>The Login Form scenario's hardcoded account, which <c>Credentials.User("benchmark")</c> reads: upstream's <c>credentials.benchmark</c> of <c>e2e.config.ts</c>.</summary>
+    [OneTimeSetUp]
+    public void DeclareTheBenchmarkAccount()
+    {
+        Environment.SetEnvironmentVariable(
+            "E2E_USER_BENCHMARK_USERNAME",
+            Environment.GetEnvironmentVariable("E2E_USER_BENCHMARK_USERNAME") ?? "tester@tester.army"
+        );
+        Environment.SetEnvironmentVariable(
+            "E2E_USER_BENCHMARK_PASSWORD",
+            Environment.GetEnvironmentVariable("E2E_USER_BENCHMARK_PASSWORD") ?? "benchmark123"
+        );
+    }
+
     /// <summary>
     /// Opens one scenario from the home list. A row is found by its label, "&lt;name&gt;. " and the description. A scenario is
     /// up once its row has left the tree and its own header shows the route name. The tap gets one more try when the

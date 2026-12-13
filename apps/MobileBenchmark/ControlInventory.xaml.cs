@@ -3,18 +3,20 @@ using System.Diagnostics;
 namespace MobileBenchmark;
 
 /// <summary>
-/// Upstream's Control Inventory scenario: the Fields section's name field, secure passphrase field, key echo field and focus fields (an autofocused field, a second field, a locked one and the focus status), the Gestures section (a long-press target and a double-tap target that echo the
+/// Upstream's Control Inventory scenario: the Fields section's name field, secure passphrase field, key echo field and focus fields (an autofocused field, a second field, a locked one and the focus status), the Toggles section (a switch, a checkbox, a radio group, a disabled and a delayed button, and a hidden text with a visible twin), the Gestures section (a long-press target and a double-tap target that echo the
 /// gesture, and the count of taps that arrived with the gap between the last two) and the Device section (the system color scheme, the orientation, the network state,
 /// a position read on demand, and the outcome of a biometric prompt).
 /// </summary>
 public partial class ControlInventory : ContentPage
 {
+    private const int DelayedButtonMilliseconds = 1500;
     private const int DoubleTapWindowMilliseconds = 300;
     private const int LongPressMilliseconds = 500;
 
     private readonly Stopwatch _held = new();
     private long _lastTapTicks = long.MinValue;
     private int _tapCount;
+    private bool _delayedArmed;
 
     public ControlInventory()
     {
@@ -26,6 +28,7 @@ public partial class ControlInventory : ContentPage
             LaunchArguments.IsVisible = true;
         }
 
+        MarkAsTabs(FieldsTab, TogglesTab, GesturesTab, DeviceTab);
         Loaded += (_, _) => Subscribe();
         Unloaded += (_, _) => Unsubscribe();
     }
@@ -33,6 +36,72 @@ public partial class ControlInventory : ContentPage
     private void OnFieldsTabClicked(object? sender, EventArgs e) => ShowSection(FieldsSection);
 
     private void OnGesturesTabClicked(object? sender, EventArgs e) => ShowSection(GesturesSection);
+
+    /// <summary>Shows the Toggles section; its delayed button arms itself once, a moment after the section first shows.</summary>
+    private async void OnTogglesTabClicked(object? sender, EventArgs e)
+    {
+        ShowSection(TogglesSection);
+        if (_delayedArmed)
+        {
+            return;
+        }
+
+        _delayedArmed = true;
+        await Task.Delay(DelayedButtonMilliseconds);
+        DelayedButton.IsEnabled = true;
+        DelayedStatus.Text = "delayed: ready";
+    }
+
+    private void OnWifiToggled(object? sender, ToggledEventArgs e) =>
+        WifiStatus.Text = $"wifi: {(e.Value ? "on" : "off")}";
+
+    private void OnNewsletterChanged(object? sender, CheckedChangedEventArgs e) =>
+        NewsletterStatus.Text = $"newsletter: {(e.Value ? "on" : "off")}";
+
+    private void OnSizeChanged(object? sender, CheckedChangedEventArgs e)
+    {
+        if (e.Value && sender is RadioButton { Content: string size })
+        {
+            SizeStatus.Text = $"size: {size}";
+        }
+    }
+
+    private void OnDelayedClicked(object? sender, EventArgs e) => DelayedStatus.Text = "delayed: pressed";
+
+    /// <summary>
+    /// Gives each section tab the tab role. Upstream's tabs carry <c>accessibilityRole="tab"</c>; MAUI has no such role, so on Android the
+    /// button describes itself as a <c>Tab</c> to accessibility services, which is the role description agent-device reads back.
+    /// </summary>
+    private static void MarkAsTabs(params Button[] tabs)
+    {
+#if ANDROID
+        foreach (var tab in tabs)
+        {
+            tab.HandlerChanged += (sender, _) =>
+            {
+                if (sender is Button { Handler.PlatformView: Android.Views.View view })
+                {
+                    view.SetAccessibilityDelegate(new TabRoleDelegate());
+                }
+            };
+        }
+#endif
+    }
+
+#if ANDROID
+    /// <summary>Describes the view it is set on as a <c>Tab</c>.</summary>
+    private sealed class TabRoleDelegate : Android.Views.View.AccessibilityDelegate
+    {
+        public override void OnInitializeAccessibilityNodeInfo(
+            Android.Views.View? host,
+            Android.Views.Accessibility.AccessibilityNodeInfo? info
+        )
+        {
+            base.OnInitializeAccessibilityNodeInfo(host, info);
+            info?.RoleDescription = "Tab";
+        }
+    }
+#endif
 
     private void OnDeviceTabClicked(object? sender, EventArgs e)
     {
@@ -86,6 +155,7 @@ public partial class ControlInventory : ContentPage
     private void ShowSection(View section)
     {
         FieldsSection.IsVisible = section == FieldsSection;
+        TogglesSection.IsVisible = section == TogglesSection;
         GesturesSection.IsVisible = section == GesturesSection;
         DeviceSection.IsVisible = section == DeviceSection;
     }

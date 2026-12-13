@@ -94,7 +94,18 @@ public static class Normalize
         var entry = new JsonObject { ["depth"] = depth };
         foreach (var (key, value) in json)
         {
+            // Upstream's attributes is always a record; the contract leaves an empty one out, so it comes in where it would have been.
+            if (key is "rect" or "origin" or "framePath" && !entry.ContainsKey("attributes"))
+            {
+                entry["attributes"] = new JsonObject();
+            }
+
             entry[key] = value?.DeepClone();
+        }
+
+        if (!entry.ContainsKey("attributes"))
+        {
+            entry["attributes"] = new JsonObject();
         }
 
         return entry;
