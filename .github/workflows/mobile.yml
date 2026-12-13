@@ -46,11 +46,11 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install the MAUI Android workload
-        run: dotnet workload install maui-android
+      # The Linux runner image carries the Android SDK (cmdline-tools and
+      # platforms) the MAUI Android workload builds against; workload restore
+      # installs the workload packs the project names.
+      - name: Restore the workloads the app needs
+        run: dotnet workload restore apps/MobileBenchmark/MobileBenchmark.csproj
 
       - name: Build the mobile benchmark app (Android)
         run: dotnet build apps/MobileBenchmark -f net11.0-android -c Debug
@@ -67,8 +67,10 @@ jobs:
         with:
           dotnet-version: 11.0.x
 
-      - name: Install the MAUI iOS workload
-        run: dotnet workload install maui-ios
+      # The project targets Android everywhere and iOS on macOS, so restore
+      # installs both workloads even though only the iOS build runs here.
+      - name: Restore the workloads the app needs
+        run: dotnet workload restore apps/MobileBenchmark/MobileBenchmark.csproj
 
       - name: Build the mobile benchmark app (iOS simulator)
         run: dotnet build apps/MobileBenchmark -f net11.0-ios -r iossimulator-arm64 -c Debug

@@ -22,42 +22,37 @@ public partial class DebouncedSearch : ContentPage
         "Echo Environment",
     ];
 
-    private CancellationTokenSource? _debounce;
-
     public DebouncedSearch()
     {
         InitializeComponent();
     }
 
-    private void OnSearchChanged(object? sender, TextChangedEventArgs e)
-    {
-        _debounce?.Cancel();
-        _debounce = new CancellationTokenSource();
-        _ = SearchAsync(_debounce.Token);
-    }
+    private void OnSearchChanged(object? sender, TextChangedEventArgs e) => _ = SearchAsync(e.NewTextValue ?? "");
 
-    private async Task SearchAsync(CancellationToken token)
+    private async Task SearchAsync(string query)
     {
-        try
+        await Task.Delay(DebounceMilliseconds);
+        if (SearchInput.Text != query)
         {
-            await Task.Delay(DebounceMilliseconds, token);
-            var query = SearchInput.Text ?? "";
-            if (string.IsNullOrWhiteSpace(query))
-            {
-                ShowResults([]);
-                Loader.IsVisible = false;
-                return;
-            }
+            return;
+        }
 
-            Loader.IsVisible = true;
-            await Task.Delay(FetchMilliseconds, token);
+        if (string.IsNullOrWhiteSpace(query))
+        {
+            ShowResults([]);
             Loader.IsVisible = false;
-            ShowResults(SearchDataset(query));
+            return;
         }
-        catch (OperationCanceledException)
+
+        Loader.IsVisible = true;
+        await Task.Delay(FetchMilliseconds);
+        if (SearchInput.Text != query)
         {
-            // A newer keystroke superseded this search.
+            return;
         }
+
+        Loader.IsVisible = false;
+        ShowResults(SearchDataset(query));
     }
 
     /// <summary>Filters the deterministic dataset with a case-insensitive substring match, as upstream's search endpoint does.</summary>
