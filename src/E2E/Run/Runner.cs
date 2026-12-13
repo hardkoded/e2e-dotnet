@@ -443,6 +443,7 @@ internal static partial class Runner
         // Failures that belong to no test, in the order they happened: a launch failure or a failed teardown (upstream's runErrors, recorded by its runError).
         var suiteRunErrors = new List<ReportError>();
         // A task nobody observed that faults between two tests is a run error naming the last test that finished (upstream's `strayRejection` between attempts).
+        System.Collections.Concurrent.ConcurrentQueue<ReportError> strayBetweenErrors = [];
         using var strayBetween = StrayRejections.OnBetween(
             (last, cause) =>
             {
@@ -455,10 +456,10 @@ internal static partial class Runner
                         + redact(cause.Message),
                     cause
                 );
-                lock (suiteRunErrors)
-                {
-                    suiteRunErrors.Add(ReportError.Of(ErrorSerializer.Serialize(error, config.ProjectRoot, redact)));
-                }
+                // Reported by the finalizer thread: queued, and added to the run's errors where the report is built.
+                strayBetweenErrors.Enqueue(
+                    ReportError.Of(ErrorSerializer.Serialize(error, config.ProjectRoot, redact))
+                );
             }
         );
         var suiteAttempts = new SuiteAttemptContext(
@@ -1045,7 +1046,7 @@ internal static partial class Runner
                 SerialGroups = serialGroups,
                 ReportTargets = first?.Run.Targets ?? [],
                 Limits = first?.Run.Limits,
-                RunErrors = [.. first?.Run.Errors ?? [], .. realms.RunErrors],
+                RunErrors = [.. first?.Run.Errors ?? [], .. realms.RunErrors, .. strayBetweenErrors],
                 Redact = Redactor.For(config.AllSecrets).Redact,
                 Ci = await CiDetection
                     .DetectAsync(name =>

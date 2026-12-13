@@ -78,7 +78,8 @@ public sealed class E2ESession : IAsyncDisposable
 
     /// <summary>What a task nobody observed faulted with while this attempt was in flight, in the order it landed (upstream's <c>strayFailure</c>).</summary>
     private readonly System.Collections.Concurrent.ConcurrentQueue<Exception> _strays = new();
-    private readonly TaskCompletionSource _strayLanded = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly Lock _strayGate = new();
+    private TaskCompletionSource? _strayLanded;
     private IDisposable? _strayAttempt;
 
     private E2ESession(
@@ -1140,13 +1141,15 @@ public sealed class E2ESession : IAsyncDisposable
                             : null,
                     };
                     session._published = Attempts.PublishAttempt(session._publishedAttempt);
-                    if (options.OffersGuests)
-                    {
-                        session._strayAttempt = StrayRejections.Attempt(scope.TestTitle, session.OnStray);
-                    }
                 }
 
                 events?.Started();
+                if (options.OffersGuests)
+                {
+                    // Last, so nothing after it can throw and leave the attempt registered with no session to end it.
+                    session._strayAttempt = StrayRejections.Attempt(scope.TestTitle, session.OnStray);
+                }
+
                 return session;
             }
             catch
@@ -1351,15 +1354,32 @@ public sealed class E2ESession : IAsyncDisposable
     /// Completes when a task nobody observed faults while this attempt is in flight: a running body is cut with it, as a timeout cuts it
     /// (upstream's <c>cutBody</c> of <c>strayFailure</c>).
     /// </summary>
-    internal Task StrayLanded => _strayLanded.Task;
+    internal Task StrayLanded
+    {
+        get
+        {
+            lock (_strayGate)
+            {
+                return _strays.IsEmpty
+                    ? (
+                        _strayLanded ??= new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)
+                    ).Task
+                    : Task.CompletedTask;
+            }
+        }
+    }
 
     /// <summary>Takes the first stray rejection that landed and has not been taken, which the cut body fails with.</summary>
     internal Exception? TakeStray() => _strays.TryDequeue(out var cause) ? cause : null;
 
     private void OnStray(Exception cause)
     {
-        _strays.Enqueue(cause);
-        _strayLanded.TrySetResult();
+        lock (_strayGate)
+        {
+            _strays.Enqueue(cause);
+            _strayLanded?.TrySetResult();
+            _strayLanded = null;
+        }
     }
 
     /// <summary>The error a body the test's own timeout cut short fails with (upstream's <c>TestTimeoutError</c>).</summary>
@@ -1380,7 +1400,8 @@ public sealed class E2ESession : IAsyncDisposable
     public async Task SettleAttemptAsync(CancellationToken cancellationToken = default)
     {
         // The first call is the body's end: what it left running on the sessions it opened fails the test, and is cut before teardown starts.
-        if (_guests is { } guests && Interlocked.Exchange(ref _bodyEnded, 1) == 0)
+        var bodyEnd = _guests is not null && Interlocked.Exchange(ref _bodyEnded, 1) == 0;
+        if (bodyEnd && _guests is { } guests)
         {
             // A poll is cancelled alone; left alone, its timeout would fail whatever ran then. Steps come first in the errors, polls last.
             var pollsNotAwaited = _publishedAttempt?.Polls?.Close();
@@ -1424,6 +1445,16 @@ public sealed class E2ESession : IAsyncDisposable
         }
 
         await SettleOwnAsync(cancellationToken).ConfigureAwait(false);
+
+        // A later settle (after the teardown): a task that faulted during a hook fails the test too.
+        if (!bodyEnd && _strayAttempt is not null)
+        {
+            StrayRejections.Collect();
+            if (TakeStray() is { } late)
+            {
+                throw late;
+            }
+        }
     }
 
     /// <summary>

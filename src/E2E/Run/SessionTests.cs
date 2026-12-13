@@ -238,12 +238,6 @@ internal static class StrayRejections
     public static bool Claim(Exception cause)
     {
         ArgumentNullException.ThrowIfNull(cause);
-        // What an abandoned step or poll rejects with once it is cancelled is not a stray (upstream's isAbandonedRejection).
-        if (AbandonedWork.IsRejection(cause))
-        {
-            return true;
-        }
-
         Action<Exception>? inTurn;
         Action<Exception>? attempt;
         Action<string, Exception>? between;
@@ -256,6 +250,12 @@ internal static class StrayRejections
             between = _between;
             newest = LiveRuns.Count > 0 ? LiveRuns[^1] : null;
             last = _lastTest;
+        }
+
+        // What an abandoned step or poll rejects with once it is cancelled is not a stray (upstream's isAbandonedRejection); before any test ran it is the process's.
+        if (AbandonedWork.IsRejection(cause))
+        {
+            return inTurn is not null || attempt is not null || newest is not null || last is not null;
         }
 
         if (inTurn is not null)
