@@ -2,10 +2,11 @@
 <ContentPage
   xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
   xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+  xmlns:local="clr-namespace:MobileBenchmark"
   x:Class="MobileBenchmark.ControlInventory"
   Title="Control Inventory"
 >
-  <ScrollView>
+  <ScrollView AutomationId="inventory-scroll">
     <VerticalStackLayout Padding="24" Spacing="12">
       <Label Text="Plain controls, every state exposed" AutomationId="inventory-header" />
       <!-- What the device tells the app: the system color scheme and the window's orientation. -->
@@ -112,6 +113,48 @@
         </HorizontalStackLayout>
         <Label x:Name="GestureStatus" AutomationId="gesture-status" Text="gesture: none" />
         <Label x:Name="TapCount" AutomationId="tap-count" Text="0 taps" />
+
+        <!-- A pad that reports where a tap landed, relative to its top-left corner. -->
+        <BoxView
+          x:Name="TapPad"
+          AutomationId="tap-pad"
+          SemanticProperties.Description="Tap pad"
+          WidthRequest="240"
+          HeightRequest="100"
+          HorizontalOptions="Start"
+          CornerRadius="8"
+          Color="#dfe8f6"
+        >
+          <BoxView.GestureRecognizers>
+            <TapGestureRecognizer Tapped="OnTapPadTapped" />
+          </BoxView.GestureRecognizers>
+        </BoxView>
+        <Label x:Name="PadStatus" AutomationId="pad-status" Text="pad: none" />
+
+        <!-- A pad that reports where a swipe started and ended, relative to its top-left corner. -->
+        <local:SwipePad
+          x:Name="SwipePadView"
+          AutomationId="swipe-pad"
+          SemanticProperties.Description="Swipe pad"
+          HeightRequest="80"
+        />
+        <Label x:Name="SwipeStatus" AutomationId="swipe-status" Text="swipe: none" />
+
+        <!-- A three-row list. -->
+        <VerticalStackLayout AutomationId="fruit-list" Spacing="0">
+          <Grid AutomationId="fruit-row" ColumnDefinitions="*,Auto" Padding="12,10">
+            <Label Text="Apple" />
+            <Label Grid.Column="1" Text="$1" />
+          </Grid>
+          <Grid AutomationId="fruit-row" ColumnDefinitions="*,Auto" Padding="12,10">
+            <Label Text="Banana" />
+            <Label Grid.Column="1" Text="$2" />
+          </Grid>
+          <Grid AutomationId="fruit-row" ColumnDefinitions="*,Auto" Padding="12,10">
+            <Label Text="Cherry" />
+            <Label Grid.Column="1" Text="$3" />
+          </Grid>
+        </VerticalStackLayout>
       </VerticalStackLayout>
 
       <!-- What the device tells the app: the network state, a position read on demand, and the outcome of a biometric prompt. -->
