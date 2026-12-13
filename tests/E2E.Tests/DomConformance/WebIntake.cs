@@ -73,21 +73,9 @@ public sealed class WebIntake : IIntake
 
             return new IntakeObservation(
                 [.. read.Select(slot => (IReadOnlyList<JsonObject>)[.. slot])],
-                [.. observation.Roots.Select(WithoutReferenceTags)]
+                observation.Roots
             );
         }
-
-        // The engine reads the observation through Playwright's JSON, which tags each object with a reference id (`$id`) that comes into a
-        // node's attributes and differs on every read (#3440). Nothing of the page says it, so the intake leaves it out.
-        private static SemanticNode WithoutReferenceTags(SemanticNode node) =>
-            node with
-            {
-                // A node with none lists an empty record, as it did when the `$id` tag was the one it carried.
-                Attributes = (node.Attributes ?? new Dictionary<string, string>())
-                    .Where(pair => pair.Key != "$id")
-                    .ToDictionary(pair => pair.Key, pair => pair.Value),
-                Children = node.Children?.Select(WithoutReferenceTags).ToList(),
-            };
 
         public async Task<IReadOnlyList<IReadOnlyList<SemanticNode>>> LocateAsync(
             string url,
