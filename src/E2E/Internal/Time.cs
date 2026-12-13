@@ -431,6 +431,27 @@ public static class Time
     }
 
     /// <summary>
+    /// Waits for <paramref name="work"/> up to <paramref name="timeout"/>, then stops waiting. A failure before then is thrown; what the work does
+    /// after is left to it. Upstream's <c>waitAtMost</c> (<c>internal/time.ts</c>).
+    /// </summary>
+    public static async Task WaitAtMost(Task work, TimeSpan timeout)
+    {
+        ArgumentNullException.ThrowIfNull(work);
+        var stopped = new InvalidOperationException("stopped waiting");
+        try
+        {
+            await WithTimeout(Settle(work), timeout, () => stopped).ConfigureAwait(false);
+        }
+        catch (InvalidOperationException cause) when (ReferenceEquals(cause, stopped)) { }
+
+        static async Task<bool> Settle(Task work)
+        {
+            await work.ConfigureAwait(false);
+            return true;
+        }
+    }
+
+    /// <summary>
     /// Best-effort cleanup (upstream's <c>withinCleanupBudget</c>): returns when <paramref name="work"/> settles, when <paramref name="abort"/>
     /// fires, or after <paramref name="timeout"/>, and absorbs the work's failure, so a cleanup never fails the attempt it closes.
     /// </summary>
