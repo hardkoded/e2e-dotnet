@@ -140,7 +140,12 @@ public sealed class EngineFixtureContext
             kind,
             api,
             label,
-            () => FixtureRecording.Translated(api, label, body),
+            () =>
+            {
+                // A fixture's code does not start on an ended budget (upstream's `withAbort(() => run(call), budget.signal)`).
+                Operation().Signal.ThrowIfCancellationRequested();
+                return FixtureRecording.Translated(api, label, body);
+            },
             verifies ?? kind == StepKind.Assertion
         );
 
