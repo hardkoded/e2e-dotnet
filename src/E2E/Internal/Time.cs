@@ -183,7 +183,7 @@ public static class Time
             return session;
         }
 
-        return session.CanBeCanceled ? CancellationTokenSource.CreateLinkedTokenSource(caller, session).Token : caller;
+        return session.CanBeCanceled ? TimeoutSignals.Link(caller, session) : caller;
     }
 
     /// <summary>

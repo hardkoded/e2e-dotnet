@@ -59,7 +59,7 @@ internal static class LaunchWait
     /// every later step would only time out on an empty screen. The last read gets as long as the slowest finished read, within the operation's
     /// budget, as in core's waits, so a read that runs out of time was slow, not one the wait ended mid-read. Any other failure of a read is
     /// reported as it is. An app in the background is never brought forward: one that opens no window there (a document-based app opens its first
-    /// one only when it comes forward) fails the open, and needs <c>physicalInput</c>. An app with no Dock icon is open once its status items can be read: it may never open a window. One with a Dock icon still waits for its window, which can come a moment after its status item. A copy the session attached to has no window to wait for: with none open it opens on an empty screen, as after a test closes its last one, and one it has must be readable as a launched app's must. Upstream's <c>windowReadable</c>.
+    /// one only when it comes forward) fails the open, and needs <c>physicalInput</c>. An app with no Dock icon is open once its status items can be read: it may never open a window. One with a Dock icon still waits for its window, which can come a moment after its status item. A copy the session attached to has no window to wait for: with none open it opens with no window, as after a test closes its last one, and one it has must be readable as a launched app's must. Upstream's <c>windowReadable</c>.
     /// </summary>
     public static async Task WindowReadableAsync(
         DesktopOperation operation,
@@ -96,7 +96,15 @@ internal static class LaunchWait
         {
             if (operation.Signal.IsCancellationRequested)
             {
-                throw new EngineException(EngineErrorCodes.Cancelled, $"opening {app} was cancelled", retryable: false);
+                // The call's own budget ending it is a timeout (upstream's `callAborted`), the caller stopping it a cancel.
+                throw Timing.CallAborted(operation.Signal, operation.TimeoutSignal, $"opening {app}").Code
+                == EngineErrorCodes.OperationTimeout
+                    ? new EngineException(
+                        EngineErrorCodes.OperationTimeout,
+                        $"opening {app} timed out",
+                        retryable: false
+                    )
+                    : new EngineException(EngineErrorCodes.Cancelled, $"opening {app} was cancelled", retryable: false);
             }
 
             ProjectedScreen? screen = null;

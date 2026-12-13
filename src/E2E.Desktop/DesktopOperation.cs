@@ -18,10 +18,17 @@ public sealed class DesktopOperation
     private readonly long _deadline;
 
     /// <summary>An operation whose budget of <paramref name="timeoutMs"/> counts from now.</summary>
-    public DesktopOperation(OperationOrigin origin, int timeoutMs, CancellationToken signal, string? screen = null)
+    public DesktopOperation(
+        OperationOrigin origin,
+        int timeoutMs,
+        CancellationToken signal,
+        string? screen = null,
+        CancellationToken timeoutSignal = default
+    )
     {
         Origin = origin;
         Signal = signal;
+        TimeoutSignal = timeoutSignal;
         Screen = screen;
         BudgetMs = Math.Max(timeoutMs, 0);
         _deadline = Stopwatch.GetTimestamp() + (long)(Math.Max(timeoutMs, 0) * (Stopwatch.Frequency / 1000.0));
@@ -36,11 +43,17 @@ public sealed class DesktopOperation
     /// <summary>The caller's cancellation. Upstream's <c>signal</c>.</summary>
     public CancellationToken Signal { get; }
 
+    /// <summary>
+    /// .NET-only: <see cref="OperationContext.TimeoutSignal"/>, cancelled when <see cref="Signal"/> ended because the call's budget ran out
+    /// (upstream tells it by the abort reason of <c>signal</c>). Default: never.
+    /// </summary>
+    public CancellationToken TimeoutSignal { get; }
+
     /// <summary>The budget the operation started with, in milliseconds. Upstream's <c>timeoutMs</c>, which does not count down.</summary>
     public int BudgetMs { get; }
 
     /// <summary>This operation with its whole budget again, counted from now: what a read of a wait gets, as upstream's constant <c>timeoutMs</c> does. .NET-only.</summary>
-    public DesktopOperation Fresh() => new(Origin, BudgetMs, Signal, Screen);
+    public DesktopOperation Fresh() => new(Origin, BudgetMs, Signal, Screen, TimeoutSignal);
 
     /// <summary>What is left of the budget, in milliseconds, never below zero.</summary>
     public int TimeoutMs
@@ -53,10 +66,10 @@ public sealed class DesktopOperation
     }
 
     /// <summary>This operation with the budget it has left starting now. Upstream's <c>withDeadline</c>.</summary>
-    public DesktopOperation WithDeadline() => new(Origin, TimeoutMs, Signal, Screen);
+    public DesktopOperation WithDeadline() => new(Origin, TimeoutMs, Signal, Screen, TimeoutSignal);
 
     /// <summary>This operation naming no window: the whole app's, as a launch is. Upstream's <c>const { screen: _named, ...appWide } = context</c>.</summary>
-    public DesktopOperation WithoutScreen() => new(Origin, TimeoutMs, Signal);
+    public DesktopOperation WithoutScreen() => new(Origin, TimeoutMs, Signal, null, TimeoutSignal);
 
     /// <summary>The operation of a session call: the budget, its origin, and the caller's token.</summary>
     internal static DesktopOperation Of(OperationContext context, TimeSpan fallback, CancellationToken signal)
@@ -68,7 +81,11 @@ public sealed class DesktopOperation
             context.Origin,
             (int)Math.Min(budget.TotalMilliseconds, int.MaxValue),
             token,
-            context.Screen
+            context.Screen,
+            // The timeout signal belongs to the call's own signal, not to a token the caller passed in its place.
+            token == context.Signal
+                ? context.TimeoutSignal
+                : default
         );
     }
 }

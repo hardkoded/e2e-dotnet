@@ -30,6 +30,57 @@ public sealed class DesktopSurfaceScreensTests : ScreensTestBase
     }
 
     [Fact]
+    public async Task Places_the_window_an_observation_read_among_the_listed_ones_from_the_listing_that_found_it_and_leaves_out_one_window_alone()
+    {
+        var (surface, fake, app, _) = await LaunchedApp([Main, Panel]);
+
+        async Task<EngineTabs?> Observed(string? screen = null)
+        {
+            var listings = fake.Of("listWindows").Count;
+            var observation = await surface.ObserveAsync(OperationOn(screen), null);
+            Assert.Equal(listings + 1, fake.Of("listWindows").Count);
+            return observation.Tabs;
+        }
+
+        Assert.Equal(new EngineTabs(2, 0), await Observed());
+        Assert.Equal(new EngineTabs(2, 1), await Observed("102"));
+        await surface.ActivateScreenAsync("102", OperationOn());
+        Assert.Equal(new EngineTabs(2, 1), await Observed());
+        Assert.Equal(new EngineTabs(2, 0), await Observed(OperationContext.FirstScreen));
+        app.Open = [Main];
+        Assert.Null(await Observed());
+    }
+
+    [Fact]
+    public async Task Places_the_observed_window_by_the_listing_that_found_it_when_a_window_closes_while_its_pixels_are_captured()
+    {
+        var other = Win("103", "Other");
+        var (surface, fake, app, scenario) = await LaunchedApp([Main, Panel, other]);
+        Answer Form(string windowId) =>
+            Replaced(Renamed("macos/sign-in-form", "w-8321", windowId), "\"secure\"", "\"required\"");
+        var (width, height) = TreeSize(Form("102"));
+        fake.Rescript(
+            new Scenario(scenario)
+            {
+                ["snapshot"] = [Scripted.From((_, args) => Form(((SnapshotRequest)args[0]!).WindowId))],
+                ["screenshot"] =
+                [
+                    Scripted.From(
+                        (_, _) =>
+                        {
+                            app.Open = [Panel, other];
+                            return Capture(width, height);
+                        }
+                    ),
+                ],
+            }
+        );
+        var snapshot = await surface.ObserveAsync(OperationOn("102"), new ObserveOptions { Pixels = true });
+        Assert.NotNull(snapshot.Pixels);
+        Assert.Equal(new EngineTabs(3, 1), snapshot.Tabs);
+    }
+
+    [Fact]
     public async Task Orders_windows_one_listing_shows_for_the_first_time_by_their_window_server_ids()
     {
         var (surface, _, _, _) = await LaunchedApp([Main, Win("300", "C"), Win("200", "B")]);
