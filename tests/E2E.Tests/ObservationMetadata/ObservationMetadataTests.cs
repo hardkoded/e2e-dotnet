@@ -173,7 +173,7 @@ public sealed class ObservationMetadataTests
     {
         var answers = new List<JsonElement>();
         using var site = await TinySite.StartAsync(
-            """<!doctype html><button $id="mine" $$id="twice" data-x="y">Go</button>"""
+            """<!doctype html><button $$id="twice" $id="mine" data-x="y">Go</button>"""
         );
         await using var session = await RecordingEngine(answers, BrowserName.Chromium)
             .StartAsync(new EngineStartOptions(), CancellationToken.None);

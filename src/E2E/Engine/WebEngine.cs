@@ -7143,12 +7143,15 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                         attributes.Remove("$id");
                     }
 
-                    foreach (
-                        var key in attributes.Keys.Where(key => key.StartsWith("$$", StringComparison.Ordinal)).ToList()
-                    )
+                    var unescaped = attributes.ToDictionary(
+                        pair => pair.Key.StartsWith("$$", StringComparison.Ordinal) ? pair.Key[1..] : pair.Key,
+                        pair => pair.Value,
+                        StringComparer.Ordinal
+                    );
+                    attributes.Clear();
+                    foreach (var pair in unescaped)
                     {
-                        attributes[key[1..]] = attributes[key];
-                        attributes.Remove(key);
+                        attributes[pair.Key] = pair.Value;
                     }
                 }
 
