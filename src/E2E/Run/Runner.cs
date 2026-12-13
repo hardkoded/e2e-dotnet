@@ -443,7 +443,7 @@ internal static partial class Runner
         // Failures that belong to no test, in the order they happened: a launch failure or a failed teardown (upstream's runErrors, recorded by its runError).
         var suiteRunErrors = new List<ReportError>();
         // A task nobody observed that faults between two tests is a run error naming the last test that finished (upstream's `strayRejection` between attempts).
-        System.Collections.Concurrent.ConcurrentQueue<ReportError> strayBetweenErrors = [];
+        System.Collections.Concurrent.ConcurrentQueue<(ReportError Error, int ExitCode)> strayBetweenErrors = [];
         using var strayBetween = StrayRejections.OnBetween(
             (last, cause) =>
             {
@@ -458,7 +458,10 @@ internal static partial class Runner
                 );
                 // Reported by the finalizer thread: queued, and added to the run's errors where the report is built.
                 strayBetweenErrors.Enqueue(
-                    ReportError.Of(ErrorSerializer.Serialize(error, config.ProjectRoot, redact))
+                    (
+                        ReportError.Of(ErrorSerializer.Serialize(error, config.ProjectRoot, redact)),
+                        ErrorSerializer.ExitCodeForCategory(ErrorSerializer.Classify(error).Category)
+                    )
                 );
             }
         );
@@ -1003,6 +1006,11 @@ internal static partial class Runner
                 .ConfigureAwait(false);
         }
 
+        // A task the last hook left faulted reports once it is collected: looked for before the run's errors are read, and a run error fails the run.
+        StrayRejections.Collect();
+        var strayRunErrors = strayBetweenErrors.ToArray();
+        exitCodes.AddRange(strayRunErrors.Select(each => each.ExitCode));
+
         // The interrupt wins over a failure of a test, as upstream's exit code fold does (130 comes first in the precedence).
         if (interrupted)
         {
@@ -1046,7 +1054,12 @@ internal static partial class Runner
                 SerialGroups = serialGroups,
                 ReportTargets = first?.Run.Targets ?? [],
                 Limits = first?.Run.Limits,
-                RunErrors = [.. first?.Run.Errors ?? [], .. realms.RunErrors, .. strayBetweenErrors],
+                RunErrors =
+                [
+                    .. first?.Run.Errors ?? [],
+                    .. realms.RunErrors,
+                    .. strayRunErrors.Select(each => each.Error),
+                ],
                 Redact = Redactor.For(config.AllSecrets).Redact,
                 Ci = await CiDetection
                     .DetectAsync(name =>

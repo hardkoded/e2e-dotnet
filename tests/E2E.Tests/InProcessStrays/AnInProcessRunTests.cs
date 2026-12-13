@@ -14,14 +14,14 @@ public sealed class InProcessStraysCollection;
 /// <summary>
 /// Upstream's <c>describe('an in-process run')</c> in <c>in-process-strays.test.ts</c>, the two rows about a rejection nobody handled. A .NET task that
 /// faults unobserved is reported when it is collected, so the tests force the collection where upstream's event loop reports at once. Not ported:
-/// the host's listeners (a .NET host has no process handler to leave behind), and the uncaught-exception and before-any-test rows (a .NET task
+/// the host's listeners (so the first row is <c>Partial_</c>) (a .NET host has no process handler to leave behind), and the uncaught-exception and before-any-test rows (a .NET task
 /// exception is never fatal).
 /// </summary>
 [Collection(nameof(InProcessStraysCollection))]
 public sealed class AnInProcessRunTests
 {
     [Fact]
-    public async Task Fails_the_test_that_left_a_rejection_unhandled_as_a_worker_process_does()
+    public async Task Partial_Fails_the_test_that_left_a_rejection_unhandled_as_a_worker_process_does()
     {
         var project = RunProject.CreateProject();
         try
@@ -95,6 +95,8 @@ public sealed class AnInProcessRunTests
             var error = Assert.Single(outcome.Report.Run.Errors);
             Assert.Equal("UNHANDLED_REJECTION", error.Code);
             Assert.Contains("late", error.Message, StringComparison.Ordinal);
+            Assert.Equal(RunStatus.Failed, outcome.Status);
+            Assert.NotEqual(0, outcome.ExitCode);
         }
         finally
         {

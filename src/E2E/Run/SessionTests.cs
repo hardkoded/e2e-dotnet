@@ -256,7 +256,22 @@ internal static class StrayRejections
     {
         ArgumentNullException.ThrowIfNull(take);
         RunBetween.Value = take;
-        return new Ended(() => { });
+        return new Ended(() =>
+        {
+            // The run is over: what it remembers of its attempts goes with it.
+            lock (Gate)
+            {
+                foreach (
+                    var id in Finished
+                        .Where(each => ReferenceEquals(each.Value.Between, take))
+                        .Select(each => each.Key)
+                        .ToList()
+                )
+                {
+                    Finished.Remove(id);
+                }
+            }
+        });
     }
 
     /// <summary>Takes a rejection nobody handled; false before any session ran a test.</summary>
