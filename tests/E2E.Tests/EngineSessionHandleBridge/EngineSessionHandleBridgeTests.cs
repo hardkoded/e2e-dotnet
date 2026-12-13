@@ -1,0 +1,161 @@
+// Copyright 2026 TesterArmy.
+// Modified by Dario Kondratiuk.
+// SPDX-License-Identifier: Apache-2.0
+
+using E2E.Engine;
+using E2E.Reports;
+
+namespace E2E.Tests.EngineSessionHandleBridge;
+
+/// <summary>
+/// .NET-only (#3459): the temporary bridge that opens an <see cref="EngineHandle"/> as the <see cref="EngineSessionHandle"/> of contract v2. No upstream
+/// <c>it</c> covers it: upstream's engines are handles already.
+/// </summary>
+public sealed class EngineSessionHandleBridgeTests
+{
+    private static EngineHandle Define(EngineSpec spec) =>
+        EngineManifest.DefineEngine(spec with { Name = "bridged", Version = "1", Platform = "web" });
+
+    private static readonly EngineCall Call = new(CancellationToken.None, TimeSpan.FromSeconds(5), OperationOrigin.Test);
+
+    [Fact]
+    public void DeclaresNothingBeyondDisposeForAnEngineWithoutMembers()
+    {
+        var handle = EngineHandleBridge.ToSessionHandle(Define(new EngineSpec()));
+
+        Assert.Null(handle.Observe);
+        Assert.Null(handle.Perform);
+        Assert.Null(handle.Actions);
+        Assert.Null(handle.Navigate);
+        Assert.Null(handle.Keyboard);
+        Assert.Null(handle.Screens);
+        Assert.Null(handle.Storage);
+        Assert.Null(handle.Artifacts);
+        Assert.NotNull(handle.Dispose);
+        Assert.Null(EngineResults.HandleShapeProblem(handle));
+    }
+
+    [Fact]
+    public async Task CarriesTheCallsScreenAndOriginToTheEnginesOperation()
+    {
+        OperationContext? seen = null;
+        var handle = EngineHandleBridge.ToSessionHandle(
+            Define(
+                new EngineSpec
+                {
+                    Observe = (operation, _) =>
+                    {
+                        seen = operation;
+                        return Task.FromResult(
+                            new EngineSnapshot(
+                                new SemanticNode(new NodeRef("root", "")),
+                                new ViewportSize { Width = 1, Height = 1 }
+                            )
+                        );
+                    },
+                }
+            )
+        );
+
+        await handle.Observe!(null, Call with { ScreenId = "s2", Origin = OperationOrigin.Agent });
+
+        Assert.NotNull(seen);
+        Assert.Equal("s2", seen.Screen);
+        Assert.Equal(OperationOrigin.Agent, seen.Origin);
+        Assert.Equal(TimeSpan.FromSeconds(5), seen.Timeout);
+    }
+
+    [Fact]
+    public async Task NavigatesWithOpenOrWithOpenLinkWhenTheEngineOpensNoUrl()
+    {
+        var opened = new List<string>();
+        var web = EngineHandleBridge.ToSessionHandle(
+            Define(
+                new EngineSpec
+                {
+                    Session = new EngineSessionSpec
+                    {
+                        Open = (url, _) =>
+                        {
+                            opened.Add("open " + url);
+                            return Task.CompletedTask;
+                        },
+                    },
+                }
+            )
+        );
+        var device = EngineHandleBridge.ToSessionHandle(
+            Define(
+                new EngineSpec
+                {
+                    Session = new EngineSessionSpec
+                    {
+                        OpenLink = (url, _) =>
+                        {
+                            opened.Add("link " + url);
+                            return Task.CompletedTask;
+                        },
+                    },
+                }
+            )
+        );
+
+        await web.Navigate!(new EngineNavigateOptions("/a"), Call);
+        await device.Navigate!(new EngineNavigateOptions("app://b"), Call);
+
+        Assert.Equal(["open /a", "link app://b"], opened);
+    }
+
+    [Fact]
+    public async Task JoinsAKeyWithItsModifiersIntoTheKeyGrammar()
+    {
+        var pressed = new List<string>();
+        var handle = EngineHandleBridge.ToSessionHandle(
+            Define(
+                new EngineSpec
+                {
+                    Observe = (_, _) => throw new InvalidOperationException(),
+                    Keyboard = new EngineKeyboardSpec
+                    {
+                        Type = (_, _, _) => Task.CompletedTask,
+                        Press = (key, _) =>
+                        {
+                            pressed.Add(key);
+                            return Task.CompletedTask;
+                        },
+                    },
+                }
+            )
+        );
+
+        await handle.Keyboard!.Press!(new EnginePressOptions("a"), Call);
+        await handle.Keyboard.Press!(
+            new EnginePressOptions("a") { Modifiers = [KeyModifier.Control, KeyModifier.Shift] },
+            Call
+        );
+
+        Assert.Equal(["a", "Control+Shift+a"], pressed);
+    }
+
+    [Fact]
+    public async Task EndsTheAttemptWhenTheHandleIsDisposed()
+    {
+        var ended = false;
+        var handle = EngineHandleBridge.ToSessionHandle(
+            Define(
+                new EngineSpec
+                {
+                    EndAttempt = _ =>
+                    {
+                        ended = true;
+                        return Task.CompletedTask;
+                    },
+                }
+            )
+        );
+
+        await handle.Dispose!(new EngineDisposeOptions());
+
+        Assert.True(ended);
+    }
+}

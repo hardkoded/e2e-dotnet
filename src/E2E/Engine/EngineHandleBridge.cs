@@ -1,0 +1,127 @@
+// Copyright 2026 TesterArmy.
+// Modified by Dario Kondratiuk.
+// SPDX-License-Identifier: Apache-2.0
+
+using E2E.Reports;
+
+namespace E2E.Engine;
+
+/// <summary>
+/// .NET-only, temporary (#3459): expresses an <see cref="EngineHandle"/>, which <see cref="EngineManifest.DefineEngine"/> built over an
+/// <see cref="IEngine"/>, as the <see cref="EngineSessionHandle"/> contract v2 opens (upstream's <c>EngineWorker.open</c>, <c>engine/index.ts</c>), so
+/// core can open an in-tree engine the way it opens a v2 engine while the engines move to <see cref="Engine{TWorkerData}"/> one per PR. It is removed
+/// with <see cref="IEngine"/> and <see cref="EngineHandle"/>. Every member maps one to one; the differences are named where they are bridged:
+/// <list type="bullet">
+/// <item><description>One <see cref="EngineCall"/> replaces the <see cref="OperationContext"/>: its <see cref="EngineCall.ScreenId"/> is the context's <see cref="OperationContext.Screen"/>.</description></item>
+/// <item><description><see cref="EngineSessionHandle.Navigate"/> is the engine's <c>Open</c>, or its <c>OpenLink</c> when it opens no URL (a device engine).</description></item>
+/// <item><description><see cref="EngineSessionHandle.Flush"/> settles the attempt and <see cref="EngineSessionHandle.Dispose"/> ends it, as <c>SettleAttempt</c> and <c>EndAttempt</c> do.</description></item>
+/// <item><description><see cref="EngineSessionHandle.Storage"/> is the engine's <c>State</c>; the viewport intersection, keyboard, screens and artifacts keep their shape.</description></item>
+/// <item><description><c>SwitchTab</c> and <c>CloseTab</c> are not bridged: contract v2 has no tab index, its screens are addressed by id (<see cref="EngineScreens"/>).</description></item>
+/// </list>
+/// </summary>
+public static class EngineHandleBridge
+{
+    /// <summary>Builds the handle <paramref name="engine"/> opens: what it declares is what the handle declares.</summary>
+    public static EngineSessionHandle ToSessionHandle(EngineHandle engine)
+    {
+        ArgumentNullException.ThrowIfNull(engine);
+        var session = engine.Session;
+        var navigate = session?.Open is not null ? session.Open : session?.OpenLink;
+        return new EngineSessionHandle
+        {
+            Observe = engine.Observe is { } observe ? (options, call) => observe(Operation(call), options) : null,
+            Locate = engine.Locate is { } locate ? (expression, call) => locate(expression, Operation(call)) : null,
+            Perform = engine.Perform is { } perform ? (node, action, call) => perform(node, action, Operation(call)) : null,
+            Actions = engine.Perform is null || engine.Actions is not { Count: > 0 } kinds
+                ? null
+                : new EngineActions { Kinds = kinds, Modifiers = engine.TapModifiers },
+            PerformAt = engine.PerformAt is { } performAt
+                ? (point, action, call) => performAt(point, action, Operation(call))
+                : null,
+            PointerActions = engine.PerformAt is null || engine.PointerActions is not { Count: > 0 } pointer
+                ? null
+                : new EnginePointerActions { Kinds = pointer },
+            ReadStyle = engine.ReadStyle is { } readStyle
+                ? (node, properties, call) => readStyle(node, properties, Operation(call))
+                : null,
+            MeasureViewportIntersection = engine.ViewportIntersection is { } intersect
+                ? (node, call) => intersect(node, Operation(call))
+                : null,
+            Navigate = navigate is null ? null : (options, call) => navigate(options.Url, Operation(call)),
+            Back = session?.Back is { } back ? call => back(Operation(call)) : null,
+            Resize = session?.Resize is { } resize ? (size, call) => resize(size, Operation(call)) : null,
+            Restart = session?.Restart is { } restart ? call => restart(Operation(call)) : null,
+            Reset = session?.Reset is { } reset ? call => reset(Operation(call)) : null,
+            Flush = engine.SettleAttempt is { } settle ? call => settle(Cleanup(call)) : null,
+            Keyboard = engine.Keyboard is { } keyboard ? Keyboard(keyboard) : null,
+            Screens = engine.Screens is { } screens ? Screens(screens) : null,
+            Storage = engine.State is { } state ? Storage(state) : null,
+            Artifacts = engine.Artifacts is { } artifacts ? Artifacts(artifacts) : null,
+            Dispose = options =>
+                engine.EndAttempt is { } end
+                    ? end(new EngineCleanupContext(options.Signal, options.Timeout ?? Internal.Time.Unbounded))
+                    : Task.CompletedTask,
+        };
+    }
+
+    /// <summary>The context of a call the engine's hooks read: upstream's <c>EngineCall</c> as the port's engines took it before the contract (<c>OperationContext</c>).</summary>
+    internal static OperationContext Operation(EngineCall call) =>
+        new(call.Origin)
+        {
+            Signal = call.Signal,
+            Timeout = call.Timeout,
+            Screen = call.ScreenId,
+        };
+
+    private static EngineCleanupContext Cleanup(EngineCall call) => new(call.Signal, call.Timeout);
+
+    private static EngineKeyboard Keyboard(EngineKeyboardSpec keyboard) =>
+        new()
+        {
+            Type = keyboard.Type is { } type ? (options, call) => type(options.Text, options.Replace, Operation(call)) : null,
+            // Contract v2 splits the key from its held modifiers; the port's engines read one key in the contract's grammar.
+            Press = keyboard.Press is { } press
+                ? (options, call) =>
+                    press(
+                        options.Modifiers is { Count: > 0 } modifiers
+                            ? string.Join('+', modifiers.Select(modifier => modifier.ToString()).Append(options.Key))
+                            : options.Key,
+                        Operation(call)
+                    )
+                : null,
+            Dismiss = keyboard.Dismiss is { } dismiss ? call => dismiss(Operation(call)) : null,
+        };
+
+    private static EngineScreens Screens(EngineScreensSpec screens) =>
+        new()
+        {
+            List = screens.List is { } list ? call => list(Operation(call)) : null,
+            Focus = screens.Activate is { } activate ? (target, call) => activate(target.Id, Operation(call)) : null,
+            Close = screens.Close is { } close ? (target, call) => close(target.Id, Operation(call)) : null,
+            Open = screens.Open is { } open ? call => open(Operation(call)) : null,
+        };
+
+    private static EngineStorage Storage(EngineStateSpec state) =>
+        new()
+        {
+            Get = state.Capture is { } capture ? call => capture(Operation(call)) : null,
+            Set = state.Restore is { } restore ? (data, call) => restore(data, Operation(call)) : null,
+        };
+
+    private static EngineArtifacts Artifacts(EngineArtifactsSpec artifacts) =>
+        new()
+        {
+            Screenshot = artifacts.Screenshot is { } screenshot
+                ? async (options, call) =>
+                {
+                    var png = await screenshot(options, Operation(call)).ConfigureAwait(false);
+                    using var source = png.OpenRead();
+                    using var copy = new MemoryStream();
+                    await source.CopyToAsync(copy, 81920, call.Signal).ConfigureAwait(false);
+                    return copy.ToArray();
+                }
+            : null,
+            StartVideo = artifacts.StartVideo is { } start ? call => start(Operation(call)) : null,
+            StopVideo = artifacts.StopVideo is { } stop ? call => stop(Operation(call)) : null,
+        };
+}
