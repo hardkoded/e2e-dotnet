@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage
+  xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+  xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+  xmlns:local="clr-namespace:MobileBenchmark"
+  x:Class="MobileBenchmark.VisionOnly"
+  Title="Vision Only"
+>
+  <!-- No AutomationId and no SemanticProperties anywhere: the shapes carry no labels. -->
+  <local:HiddenStack Padding="24" Spacing="16" VerticalOptions="Center">
+    <VerticalStackLayout x:Name="Playing" Spacing="16">
+      <Label Text="Tap: square, then circle, then diamond" FontSize="16" HorizontalTextAlignment="Center" />
+      <Label x:Name="Progress" FontSize="14" TextColor="#666666" HorizontalTextAlignment="Center" />
+      <HorizontalStackLayout Spacing="24" Margin="0,16,0,0" HorizontalOptions="Center">
+        <BoxView x:Name="Circle" Color="#3366cc" CornerRadius="28" WidthRequest="56" HeightRequest="56" />
+        <BoxView x:Name="Diamond" Color="#3366cc" CornerRadius="4" WidthRequest="56" HeightRequest="56" Rotation="45" />
+        <BoxView x:Name="Square" Color="#3366cc" CornerRadius="4" WidthRequest="56" HeightRequest="56" />
+      </HorizontalStackLayout>
+    </VerticalStackLayout>
+    <Label
+      x:Name="Done"
+      Text="Sequence complete"
+      FontSize="20"
+      FontAttributes="Bold"
+      TextColor="#00aa00"
+      HorizontalTextAlignment="Center"
+      IsVisible="False"
+    />
+  </local:HiddenStack>
+</ContentPage>
