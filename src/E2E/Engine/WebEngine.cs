@@ -381,7 +381,15 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
     internal Func<Task<IPlaywright>> CreatePlaywright { get; init; } = Playwright.CreateAsync;
 
     /// <summary>The clock operation budgets read; tests replace it to control elapsed time.</summary>
-    internal TimeProvider Clock { get; init; } = TimeProvider.System;
+    internal TimeProvider Clock
+    {
+        get;
+        init
+        {
+            field = value;
+            _leases?.Clock = value;
+        }
+    } = TimeProvider.System;
 
     /// <summary>What reads a route's upstream response; tests replace it to hand the harness a response whose body is gone.</summary>
     internal Func<IRoute, RouteFetchOptions, Task<IAPIResponse>> FetchRoute { get; init; } =

@@ -376,18 +376,105 @@ internal sealed class LeasedDevices(IDeviceProvider provider, MobilePlatform pla
         }
 
         var context = ReleaseContext(info.RunId, info.TargetName, info.Env, info.Log, info.CleanupTimeout);
-        await AllOrFirstFailureAsync(
-                leases.Select<DeviceLease, Func<Task<object?>>>(lease =>
-                    async () =>
+        await ReleaseAllAsync(leases, context, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Releases every lease at once. Throws once every release settled or <paramref name="cancellationToken"/> was canceled, naming each lease that
+    /// rejected and each still pending; a provider's configuration error keeps its class when every release failed with one. Upstream's
+    /// <c>releaseAll</c> (<c>leased.ts</c>).
+    /// </summary>
+    private async Task ReleaseAllAsync(
+        IReadOnlyList<DeviceLease> leases,
+        DeviceReleaseContext context,
+        CancellationToken cancellationToken
+    )
+    {
+        // By position, so a provider that returns one lease object twice has each tracked on its own.
+        var gate = new object();
+        var pending = new SortedDictionary<int, DeviceLease>();
+        for (var index = 0; index < leases.Count; index++)
+        {
+            pending[index] = leases[index];
+        }
+
+        // Kept as each release settles, so one that stalls past the token never hides a sibling's failure.
+        var rejected = new List<(DeviceLease Lease, Exception Cause)>();
+        var releases = Task.WhenAll(
+            leases.Select(
+                async (lease, index) =>
+                {
+                    try
                     {
                         await provider.ReleaseAsync(lease, context, cancellationToken).ConfigureAwait(false);
-                        return null;
                     }
-                ),
-                $"device provider \"{provider.Name}\" could not release a device"
+                    catch (Exception cause)
+                    {
+                        lock (gate)
+                        {
+                            rejected.Add((lease, cause));
+                        }
+                    }
+                    finally
+                    {
+                        lock (gate)
+                        {
+                            pending.Remove(index);
+                        }
+                    }
+                }
             )
-            .ConfigureAwait(false);
-        info.Log($"{provider.Name}: released {leases.Count} device(s)");
+        );
+        try
+        {
+            await Timing
+                .RaceAbortAsync(() => releases, cancellationToken, $"releasing devices of \"{provider.Name}\"")
+                .ConfigureAwait(false);
+        }
+        catch (EngineException)
+        {
+            // A budget that ended first is reported below, with what each lease did before it.
+        }
+
+        List<(DeviceLease Lease, Exception Cause)> failed;
+        List<DeviceLease> stalled;
+        lock (gate)
+        {
+            failed = [.. rejected];
+            stalled = [.. pending.Values];
+        }
+
+        if (stalled.Count == 0 && failed.Count == 0)
+        {
+            context.Log($"released {leases.Count} device(s)");
+            return;
+        }
+
+        var within =
+            context.Timeout is { } budget && budget != Timeout.InfiniteTimeSpan
+                ? $"within {(long)budget.TotalMilliseconds}ms"
+                : "before cleanup was cancelled";
+        List<string> details =
+        [
+            .. failed.Select(item => $"could not release device {item.Lease.Id}: {DeviceErrors.Message(item.Cause)}"),
+        ];
+        if (stalled.Count > 0)
+        {
+            details.Add($"did not release {string.Join(", ", stalled.Select(lease => $"device {lease.Id}"))} {within}");
+        }
+
+        var text = $"device provider \"{provider.Name}\" {string.Join("; ", details)}";
+        var first = failed.Count == 0 ? null : failed[0].Cause;
+        if (
+            stalled.Count == 0
+            && first is ConfigurationException configuration
+            && failed.TrueForAll(item => item.Cause is ConfigurationException)
+        )
+        {
+            throw new ConfigurationException(configuration.Code, text, configuration);
+        }
+
+        throw new EngineException(EngineErrorCodes.EngineFailure, text, retryable: false, first);
     }
 
     private DeviceReleaseContext ReleaseContext(

@@ -308,37 +308,73 @@ internal sealed partial class LeasedBrowsers(IBrowserProvider provider)
         }
 
         info.Log($"leasing {info.Slots} browser(s) from {Name}");
-        var leases = await AllOrFirstFailureAsync(
-                Enumerable
-                    .Range(0, info.Slots)
-                    .Select<int, Func<Task<BrowserLease>>>(slot =>
-                        async () =>
-                        {
-                            var lease = await AcquireLeaseAsync(
-                                    new BrowserRequest
-                                    {
-                                        RunId = info.RunId,
-                                        TargetName = info.TargetName,
-                                        Slot = slot,
-                                        Slots = info.Slots,
-                                        Env = info.Env,
-                                        Log = line => info.Log($"{Name} ({slot + 1} of {info.Slots}): {line}"),
-                                    },
-                                    cancellationToken
-                                )
-                                .ConfigureAwait(false);
-                            lock (held)
+        List<BrowserLease> leases;
+        try
+        {
+            leases = await AllOrFirstFailureAsync(
+                    Enumerable
+                        .Range(0, info.Slots)
+                        .Select<int, Func<Task<BrowserLease>>>(slot =>
+                            async () =>
                             {
-                                held.Add(lease);
-                            }
+                                var lease = await AcquireLeaseAsync(
+                                        new BrowserRequest
+                                        {
+                                            RunId = info.RunId,
+                                            TargetName = info.TargetName,
+                                            Slot = slot,
+                                            Slots = info.Slots,
+                                            Env = info.Env,
+                                            Log = line => info.Log($"{Name} ({slot + 1} of {info.Slots}): {line}"),
+                                        },
+                                        cancellationToken
+                                    )
+                                    .ConfigureAwait(false);
+                                lock (held)
+                                {
+                                    held.Add(lease);
+                                }
 
-                            info.Log($"{Name}: leased {lease.Id}");
-                            return lease;
+                                info.Log($"{Name}: leased {lease.Id}");
+                                return lease;
+                            }
+                        ),
+                    $"browser provider \"{Name}\" could not lease a browser"
+                )
+                .ConfigureAwait(false);
+        }
+        catch (Exception cause)
+        {
+            // Every slot has settled: what was granted goes back, within 30 seconds, since no finish gives it a budget before this failure surfaces.
+            throw await RollbackAsync(
+                    cause,
+                    token =>
+                    {
+                        BrowserLease[] granted;
+                        lock (held)
+                        {
+                            granted = [.. held];
+                            held.Clear();
                         }
-                    ),
-                $"browser provider \"{Name}\" could not lease a browser"
-            )
-            .ConfigureAwait(false);
+
+                        return ReleaseAllAsync(
+                            granted,
+                            new BrowserReleaseContext
+                            {
+                                RunId = info.RunId,
+                                TargetName = info.TargetName,
+                                Env = info.Env,
+                                Log = line => info.Log($"{Name}: {line}"),
+                            },
+                            PartialReleaseTimeout,
+                            token
+                        );
+                    },
+                    info.Log
+                )
+                .ConfigureAwait(false);
+        }
+
         var env = new Dictionary<string, string> { [variable] = EncodeHandoff(leases.Count, leases) };
         lock (_held)
         {
@@ -382,25 +418,162 @@ internal sealed partial class LeasedBrowsers(IBrowserProvider provider)
                 return;
             }
 
-            await AllOrFirstFailureAsync(
-                    leases.Select<BrowserLease, Func<Task<object?>>>(lease =>
-                        async () =>
-                        {
-                            await provider.ReleaseAsync(lease, context, cancellationToken).ConfigureAwait(false);
-                            return null;
-                        }
-                    ),
-                    $"browser provider \"{Name}\" could not release a browser"
-                )
-                .ConfigureAwait(false);
-            info.Log($"{Name}: released {leases.Count} browser(s)");
+            await ReleaseAllAsync(leases, context, info.CleanupTimeout, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
-            if (swept)
+            // Past its deadline there is no budget left for the sweep: it is only a backstop.
+            if (swept && !cancellationToken.IsCancellationRequested)
             {
                 await SweepAsync(context, cancellationToken).ConfigureAwait(false);
             }
+        }
+    }
+
+    /// <summary>How long a prepare that failed part-way gets to give back the leases it was granted: no finish follows to give it a budget.</summary>
+    private static readonly TimeSpan PartialReleaseTimeout = TimeSpan.FromSeconds(30);
+
+    /// <summary>The clock the 30 second rollback deadline reads; tests replace it.</summary>
+    internal TimeProvider Clock { get; set; } = TimeProvider.System;
+
+    /// <summary>
+    /// Releases every lease at once. Throws once every release settled or <paramref name="cancellationToken"/> was canceled, naming each lease that
+    /// rejected and each still pending; a provider's configuration error keeps its class when every release failed with one. Upstream's
+    /// <c>releaseAll</c> (<c>packages/web/src/provider.ts</c>).
+    /// </summary>
+    private async Task ReleaseAllAsync(
+        IReadOnlyList<BrowserLease> leases,
+        BrowserReleaseContext context,
+        TimeSpan? timeout,
+        CancellationToken cancellationToken
+    )
+    {
+        if (leases.Count == 0)
+        {
+            return;
+        }
+
+        // By position, so a provider that returns one lease object twice has each tracked on its own.
+        var gate = new object();
+        var pending = new SortedDictionary<int, BrowserLease>();
+        for (var index = 0; index < leases.Count; index++)
+        {
+            pending[index] = leases[index];
+        }
+
+        // Kept as each release settles, so one that stalls past the token never hides a sibling's failure.
+        var rejected = new List<(BrowserLease Lease, Exception Cause)>();
+        var releases = Task.WhenAll(
+            leases.Select(
+                async (lease, index) =>
+                {
+                    try
+                    {
+                        await provider.ReleaseAsync(lease, context, cancellationToken).ConfigureAwait(false);
+                    }
+                    catch (Exception cause)
+                    {
+                        lock (gate)
+                        {
+                            rejected.Add((lease, cause));
+                        }
+                    }
+                    finally
+                    {
+                        lock (gate)
+                        {
+                            pending.Remove(index);
+                        }
+                    }
+                }
+            )
+        );
+        try
+        {
+            await Timing
+                .RaceAbortAsync(() => releases, cancellationToken, $"releasing browsers of \"{Name}\"")
+                .ConfigureAwait(false);
+        }
+        catch (EngineException)
+        {
+            // A budget that ended first is reported below, with what each lease did before it.
+        }
+
+        List<(BrowserLease Lease, Exception Cause)> failed;
+        List<BrowserLease> stalled;
+        lock (gate)
+        {
+            failed = [.. rejected];
+            stalled = [.. pending.Values];
+        }
+
+        if (stalled.Count == 0 && failed.Count == 0)
+        {
+            context.Log($"released {leases.Count} browser(s)");
+            return;
+        }
+
+        var within =
+            timeout is { } budget && budget != Timeout.InfiniteTimeSpan
+                ? $"within {(long)budget.TotalMilliseconds}ms"
+                : "before cleanup was cancelled";
+        List<string> details =
+        [
+            .. failed.Select(item => $"could not release browser {item.Lease.Id}: {item.Cause.Message}"),
+        ];
+        if (stalled.Count > 0)
+        {
+            details.Add(
+                $"did not release {string.Join(", ", stalled.Select(lease => $"browser {lease.Id}"))} {within}"
+            );
+        }
+
+        var text = $"browser provider \"{Name}\" {string.Join("; ", details)}";
+        var first = failed.Count == 0 ? null : failed[0].Cause;
+        if (
+            stalled.Count == 0
+            && first is ConfigurationException configuration
+            && failed.TrueForAll(item => item.Cause is ConfigurationException)
+        )
+        {
+            throw new ConfigurationException(configuration.Code, text, configuration);
+        }
+
+        throw new EngineException(EngineErrorCodes.EngineFailure, text, retryable: false, first);
+    }
+
+    /// <summary>
+    /// Releases the leases a prepare that failed part-way was granted, within 30 seconds, and returns the error to throw: <paramref name="cause"/>
+    /// itself when every lease went back, else a new error of its kind naming what did not. Upstream's <c>rollback</c>
+    /// (<c>packages/web/src/provider.ts</c>).
+    /// </summary>
+    private async Task<Exception> RollbackAsync(
+        Exception cause,
+        Func<CancellationToken, Task> release,
+        Action<string> notice
+    )
+    {
+        using var deadline = new CancellationTokenSource(PartialReleaseTimeout, Clock);
+        try
+        {
+            await release(deadline.Token).ConfigureAwait(false);
+            return cause;
+        }
+        catch (Exception failure)
+        {
+            var detail = failure.Message;
+            notice($"cleanup after failed prepare: {detail}");
+            var text = $"{cause.Message}\n{detail}";
+            return cause switch
+            {
+                ConfigurationException configuration => new ConfigurationException(
+                    configuration.Code,
+                    text,
+                    configuration
+                ),
+                EngineException engine => new EngineException(engine.Code, text, engine.Retryable, engine),
+                _ => new EngineException(EngineErrorCodes.EngineFailure, text, retryable: false, cause),
+            };
         }
     }
 

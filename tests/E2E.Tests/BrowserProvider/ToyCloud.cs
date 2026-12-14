@@ -82,6 +82,9 @@ internal class ToyCloud : IBrowserProvider
     /// <summary>Every lease <see cref="CdpHeadersAsync"/> was asked about, with the request it was handed.</summary>
     public List<(BrowserLease Lease, BrowserRequest Request)> CdpHeadersCalls { get; } = [];
 
+    /// <summary>Replaces the scripted release, as a test whose release must stall or fail in its own way does; <see cref="Released"/> still records the call.</summary>
+    public Func<BrowserLease, BrowserReleaseContext, CancellationToken, Task>? OnRelease { get; set; }
+
     /// <summary>The ids of what was released, in order.</summary>
     public IEnumerable<string> ReleasedIds => Released.Select(lease => lease.Id);
 
@@ -122,6 +125,11 @@ internal class ToyCloud : IBrowserProvider
     public Task ReleaseAsync(BrowserLease lease, BrowserReleaseContext context, CancellationToken cancellationToken)
     {
         Released.Add(lease);
+        if (OnRelease is { } custom)
+        {
+            return custom(lease, context, cancellationToken);
+        }
+
         if (FailRelease)
         {
             throw new InvalidOperationException("stop failed");

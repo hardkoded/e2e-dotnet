@@ -108,13 +108,14 @@ public sealed class AutomationRunnerFailuresThroughTheEngineTests
     }
 
     [Fact]
-    public async Task Closes_every_session_a_failed_warm_up_opened_at_finish_and_still_releases_the_leases_when_a_close_fails()
+    public async Task Closes_every_session_a_failed_warm_up_opened_and_still_releases_the_leases_when_a_close_fails()
     {
         var cloud = new ToyCloud();
         var h = Harness.Create(options => options with { Provider = cloud });
         h.Fake.Respond(DeviceMethods.CommandPrepare, args =>
             args?["device"]?.GetValue<string>() == "sim-1" ? throw RunnerBusy() : new JsonObject()
         );
+        h.Fake.Respond(DeviceMethods.SessionsClose, _ => throw new InvalidOperationException("daemon gone"));
         int Closes() => h.Fake.Methods().Count(method => method == "sessions.close");
         var info = h.PrepareInfo(2);
         var failure = await Assert.ThrowsAsync<EngineException>(() =>
@@ -126,14 +127,12 @@ public sealed class AutomationRunnerFailuresThroughTheEngineTests
             StringComparison.Ordinal
         );
         Assert.Equal([Harness.SessionFor("ios", 0), Harness.SessionFor("ios", 1)], h.Sessions);
-        Assert.Equal(0, Closes());
 
-        h.Fake.Respond(DeviceMethods.SessionsClose, _ => throw new InvalidOperationException("daemon gone"));
-        await h.Engine.FinishAsync(Harness.FinishInfo(), CancellationToken.None);
+        // A prepare that fails gives back what it took before it rethrows.
         Assert.Equal(2, Closes());
         Assert.Equal(["lease-0", "lease-1"], cloud.Released);
 
-        // Nothing left: a second finish closes and releases nothing.
+        // Nothing left: the finish closes and releases nothing more.
         await h.Engine.FinishAsync(Harness.FinishInfo(), CancellationToken.None);
         Assert.Equal(2, Closes());
         Assert.Equal(2, cloud.Released.Count);

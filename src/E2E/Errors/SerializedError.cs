@@ -264,9 +264,17 @@ internal static class ErrorSerializer
         CancellationToken cancellationToken
     )
     {
-        if (cause is EngineException { Mapped: false, Code: EngineErrorCodes.Cancelled })
+        if (cause is EngineException { Mapped: false, Code: EngineErrorCodes.Cancelled } cancelled)
         {
-            return TranslateEngineError(cause);
+            // Its message, not TranslateEngineError's generic one: an interrupted prepare names there the leases its rollback could not release.
+            return new EngineException(
+                EngineErrorCodes.Cancelled,
+                string.IsNullOrEmpty(cancelled.Message) ? "operation cancelled" : cancelled.Message,
+                cancelled
+            )
+            {
+                Mapped = true,
+            };
         }
 
         // An e2e error the harness named keeps its category, even during a caller's cancel, as upstream's isE2EError does.

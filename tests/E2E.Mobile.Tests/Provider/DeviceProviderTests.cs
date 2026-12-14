@@ -24,7 +24,22 @@ public sealed class DeviceProviderTests
 
         public List<DeviceReleaseContext> ReleaseContexts { get; } = [];
 
-        public async Task<DeviceLease> AcquireAsync(DeviceRequest request, CancellationToken cancellationToken)
+        /// <summary>The token each release was handed, in order.</summary>
+        public List<CancellationToken> ReleaseTokens { get; } = [];
+
+        /// <summary>Replaces the scripted release, as a test whose release must stall or fail in its own way does; the call is still recorded.</summary>
+        public Func<DeviceLease, Task>? OnRelease { get; set; }
+
+        /// <summary>Replaces the scripted grant; it is handed the request and the scripted grant itself.</summary>
+        public Func<DeviceRequest, Func<Task<DeviceLease>>, Task<DeviceLease>>? OnAcquire { get; set; }
+
+        public Task<DeviceLease> AcquireAsync(DeviceRequest request, CancellationToken cancellationToken) =>
+            OnAcquire is null ? GrantAsync(request) : GrantAsync(request, grant => OnAcquire(request, grant));
+
+        private async Task<DeviceLease> GrantAsync(
+            DeviceRequest request,
+            Func<Func<Task<DeviceLease>>, Task<DeviceLease>>? custom = null
+        )
         {
             Acquired.Add(request);
 
@@ -34,28 +49,39 @@ public sealed class DeviceProviderTests
                 _allStarted.SetResult();
             }
 
-            if (request.Slot == failSlot)
+            async Task<DeviceLease> Scripted()
             {
-                throw new InvalidOperationException($"no capacity for slot {request.Slot}");
-            }
+                if (request.Slot == failSlot)
+                {
+                    throw new InvalidOperationException($"no capacity for slot {request.Slot}");
+                }
 
-            request.Log("starting");
-            await _allStarted.Task;
-            return (
-                new DeviceLease
+                request.Log("starting");
+                await _allStarted.Task;
+                return new DeviceLease
                 {
                     Id = $"lease-{request.Slot}",
                     Daemon = new DeviceDaemon($"https://{request.Slot}.example", $"token-{request.Slot}"),
                     Device = $"sim-{request.Slot}",
                     InstalledApp = installedApp,
-                }
-            );
+                };
+            }
+
+            return custom is null
+                ? await Scripted().ConfigureAwait(false)
+                : await custom(Scripted).ConfigureAwait(false);
         }
 
         public Task ReleaseAsync(DeviceLease lease, DeviceReleaseContext context, CancellationToken cancellationToken)
         {
             Released.Add(lease);
             ReleaseContexts.Add(context);
+            ReleaseTokens.Add(cancellationToken);
+            if (OnRelease is { } custom)
+            {
+                return custom(lease);
+            }
+
             return failRelease ? throw new InvalidOperationException("stop failed") : Task.CompletedTask;
         }
     }
@@ -590,6 +616,175 @@ public sealed class DeviceProviderTests
     }
 
     [Fact]
+    public async Task Names_a_rejected_rollback_release_in_the_acquisition_failure_keeping_its_class_and_code()
+    {
+        var missing = new ConfigurationException("INVALID_CONFIG", "token missing");
+        var cloud = new ToyCloud(failRelease: true)
+        {
+            OnAcquire = (request, grant) => request.Slot == 1 ? Task.FromException<DeviceLease>(missing) : grant(),
+        };
+        var h = Over(cloud);
+        var lines = new List<string>();
+        const string detail = "device provider \"toy-cloud\" could not release device lease-0: stop failed";
+        var failure = await Assert.ThrowsAsync<ConfigurationException>(() =>
+            h.Engine.PrepareAsync(h.PrepareInfo(2, log: lines.Add), CancellationToken.None)
+        );
+        Assert.Equal("INVALID_CONFIG", failure.Code);
+        Assert.Same(missing, failure.InnerException?.InnerException);
+        Assert.Equal(
+            $"device provider \"toy-cloud\" could not lease a device: token missing\n{detail}",
+            failure.Message
+        );
+        Assert.Contains($"cleanup after failed prepare: {detail}", lines);
+        Assert.Equal(["lease-0"], cloud.Released.Select(lease => lease.Id));
+    }
+
+    [Fact]
+    public async Task Names_the_unclosed_session_and_every_rejected_release_when_a_warm_up_fails()
+    {
+        var releases = 0;
+        var cloud = new ToyCloud
+        {
+            OnRelease = _ =>
+                Task.FromException(
+                    new InvalidOperationException(
+                        Interlocked.Increment(ref releases) == 1 ? "access denied" : "service unavailable"
+                    )
+                ),
+        };
+        var h = Over(cloud);
+        h.Fake.Respond(DeviceMethods.DevicesBoot, _ => throw new InvalidOperationException("boot refused"));
+        h.Fake.Respond(DeviceMethods.SessionsClose, _ => throw new InvalidOperationException("close refused"));
+        var detail = string.Join(
+            '\n',
+            $"agent-device could not close session \"{Harness.SessionFor("ios", 0)}\" (close refused)",
+            "device provider \"toy-cloud\" could not release device lease-0: access denied; could not release device lease-1: service unavailable"
+        );
+        var failure = await Assert.ThrowsAsync<EngineException>(() =>
+            h.Engine.PrepareAsync(h.PrepareInfo(2), CancellationToken.None)
+        );
+        Assert.Contains($"boot refused\n{detail}", failure.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Drops_a_refused_close_from_a_warm_up_failure_once_the_rollback_released_the_lease()
+    {
+        var cloud = new ToyCloud();
+        var h = Over(cloud);
+        h.Fake.Respond(DeviceMethods.DevicesBoot, _ => throw new InvalidOperationException("boot refused"));
+        h.Fake.Respond(DeviceMethods.SessionsClose, _ => throw new InvalidOperationException("close refused"));
+        var lines = new List<string>();
+        var failure = await Assert.ThrowsAsync<EngineException>(() =>
+            h.Engine.PrepareAsync(h.PrepareInfo(1, log: lines.Add), CancellationToken.None)
+        );
+        Assert.Equal("boot failed: boot refused", failure.Message);
+        Assert.Equal(["lease-0"], cloud.Released.Select(lease => lease.Id));
+        Assert.DoesNotContain(lines, line => line.StartsWith("cleanup after failed prepare", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Releases_the_leases_at_once_when_a_warm_up_fails_and_names_a_session_whose_close_outlasts_the_30_second_rollback()
+    {
+        var cloud = new ToyCloud();
+        var h = Over(cloud);
+        h.Clock.ManualTimers = true;
+        h.Fake.Respond(DeviceMethods.DevicesBoot, _ => throw new InvalidOperationException("boot refused"));
+        h.Fake.RespondAsync(DeviceMethods.SessionsClose, (_, _) => new TaskCompletionSource<JsonNode?>().Task);
+        var lines = new List<string>();
+        var preparing = h.Engine.PrepareAsync(h.PrepareInfo(1, log: lines.Add), CancellationToken.None);
+        await Eventually(() => cloud.Released.Count == 1);
+        // Both the close and the release have started: the close reports 250ms ahead of the deadline, so the rollback can name it.
+        await Task.Delay(100);
+        h.Clock.Spend(TimeSpan.FromMilliseconds(29_749));
+        Assert.False(cloud.ReleaseTokens[0].IsCancellationRequested);
+        Assert.False(preparing.IsCompleted);
+        h.Clock.Spend(TimeSpan.FromMilliseconds(1));
+        var detail =
+            $"agent-device could not close session \"{Harness.SessionFor("ios", 0)}\" (the close did not finish in time)";
+        var failure = await Assert.ThrowsAsync<EngineException>(() => preparing);
+        Assert.Equal("ENGINE_FAILURE", failure.Code);
+        Assert.EndsWith($"boot refused\n{detail}", failure.Message, StringComparison.Ordinal);
+        Assert.Contains($"cleanup after failed prepare: {detail}", lines);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Stops_waiting_for_a_prepared_release_once_the_dispose_signal_aborts_close_pending(
+        bool closePending
+    )
+    {
+        var cloud = new ToyCloud { OnRelease = _ => new TaskCompletionSource().Task };
+        var h = Over(cloud);
+        var prepared = await h.Engine.PrepareAsync(h.PrepareInfo(1), CancellationToken.None);
+        if (closePending)
+        {
+            h.Fake.RespondAsync(DeviceMethods.SessionsClose, (_, _) => new TaskCompletionSource<JsonNode?>().Task);
+        }
+
+        using var abort = new CancellationTokenSource();
+        var finishing = h.Engine.FinishAsync(
+            Harness.FinishInfo() with
+            {
+                CleanupTimeout = Timeout.InfiniteTimeSpan,
+            },
+            abort.Token
+        );
+        await Eventually(() => cloud.Released.Count == 1);
+        await abort.CancelAsync();
+        const string timedOut =
+            "device provider \"toy-cloud\" did not release device lease-0 before cleanup was cancelled";
+        var failure = await Assert.ThrowsAsync<EngineException>(() => finishing);
+        Assert.Equal("ENGINE_FAILURE", failure.Code);
+        Assert.Equal(
+            closePending
+                ? $"{timedOut}\nagent-device could not close session \"{Harness.SessionFor("ios", 0)}\" (the close did not finish in time)"
+                : timedOut,
+            failure.Message
+        );
+        Assert.NotNull(prepared);
+    }
+
+    [Fact]
+    public async Task Reports_ENGINE_FAILURE_when_a_configuration_error_settles_first_but_another_release_failed_otherwise()
+    {
+        var cloud = new ToyCloud
+        {
+            OnRelease = async lease =>
+            {
+                if (lease.Id == "lease-0")
+                {
+                    throw new ConfigurationException("INVALID_CONFIG", "TOY_API_KEY was revoked");
+                }
+
+                await Task.Delay(10);
+                throw new InvalidOperationException("stop failed");
+            },
+        };
+        var h = Over(cloud);
+        await h.Engine.PrepareAsync(h.PrepareInfo(2), CancellationToken.None);
+        var failure = await Assert.ThrowsAsync<EngineException>(() =>
+            h.Engine.FinishAsync(Harness.FinishInfo(), CancellationToken.None)
+        );
+        Assert.Equal("ENGINE_FAILURE", failure.Code);
+        Assert.Equal(
+            "device provider \"toy-cloud\" could not release device lease-0: TOY_API_KEY was revoked; could not release device lease-1: stop failed",
+            failure.Message
+        );
+    }
+
+    /// <summary>Waits for what a stalled call does on another thread, bounded so a test that never gets there fails.</summary>
+    private static async Task Eventually(Func<bool> condition)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        while (!condition())
+        {
+            Assert.True(DateTime.UtcNow < deadline, "the condition never held");
+            await Task.Delay(5);
+        }
+    }
+
+    [Fact]
     public async Task Keeps_a_configuration_error_from_release_as_one_once_every_lease_was_tried()
     {
         var cloud = new ReleaseThrows(new ConfigurationException("INVALID_CONFIG", "TOY_API_KEY was revoked"));
@@ -600,7 +795,7 @@ public sealed class DeviceProviderTests
         );
         Assert.Equal("INVALID_CONFIG", failure.Code);
         Assert.Equal(
-            "device provider \"toy-cloud\" could not release a device: TOY_API_KEY was revoked",
+            "device provider \"toy-cloud\" could not release device lease-0: TOY_API_KEY was revoked; could not release device lease-1: TOY_API_KEY was revoked",
             failure.Message
         );
         Assert.Equal(["lease-0", "lease-1"], cloud.Released.Select(lease => lease.Id));
@@ -638,7 +833,7 @@ public sealed class DeviceProviderTests
         var failure = await Assert.ThrowsAsync<EngineException>(() =>
             h.Engine.FinishAsync(Harness.FinishInfo(), CancellationToken.None)
         );
-        Assert.Contains("could not release a device: stop failed", failure.Message, StringComparison.Ordinal);
+        Assert.Contains("could not release device lease-0: stop failed", failure.Message, StringComparison.Ordinal);
         Assert.Equal(["lease-0", "lease-1"], cloud.Released.Select(lease => lease.Id));
 
         var again = Over(cloud);
