@@ -1831,11 +1831,11 @@ internal static partial class Runner
             return;
         }
 
-        // A task nobody observed faulted while the body ran: the body is cut with its rejection (upstream's `strayFailure` calling `cutBody`).
+        // A task nobody observed faulted while the body ran: the body is cut with its rejection (upstream's `strayFailure` calling `attemptAbort.abort()`, then `cutBody`).
         if (!gone.Task.IsCompleted && session?.TakeStray() is { } stray)
         {
             _ = running.ContinueWith(static task => _ = task.Exception, TaskContinuationOptions.OnlyOnFaulted);
-            await session.AbortAttemptAsync().ConfigureAwait(false);
+            await session.Budget.AbortAsync().ConfigureAwait(false);
             caller.ThrowIfCancellationRequested();
             System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(stray).Throw();
         }

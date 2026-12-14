@@ -1369,9 +1369,6 @@ public sealed class E2ESession : IAsyncDisposable
         }
     }
 
-    /// <summary>Aborts the attempt's budget, so the steps the body had running fail on it (upstream's <c>attemptAbort.abort()</c> in <c>strayFailure</c>).</summary>
-    internal Task AbortAttemptAsync() => _budget.CancelCurrentAsync();
-
     /// <summary>Takes the first stray rejection that landed and has not been taken, which the cut body fails with.</summary>
     internal Exception? TakeStray() => _strays.TryDequeue(out var cause) ? cause : null;
 
@@ -1763,7 +1760,7 @@ public sealed class E2ESession : IAsyncDisposable
         TestException? abandoned = null;
 
         // Read before the close cancels the test's own signal. .NET timers can fire a few milliseconds ahead of the clock the attempt's timeout reads, so the timer having fired is the deadline having passed.
-        var timerFired = _timeout.IsCancellationRequested && !_openToken.IsCancellationRequested;
+        var timerFired = _timeout.IsCancellationRequested && !_openToken.IsCancellationRequested && !_budget.Aborted;
         try
         {
             soft = CloseSoftFailures();
