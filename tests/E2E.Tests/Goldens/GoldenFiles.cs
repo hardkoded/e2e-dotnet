@@ -16,7 +16,9 @@ namespace E2E.Tests.Goldens;
 /// intake returns different nodes or order than the reference. <c>E2E_DOM_GOLDENS_UPDATE=1</c> rewrites all four from the run; a new line of an
 /// expected file is marked <c>TODO</c> and fails until someone writes its reason. <c>E2E_DOM_INTAKES=web,electron</c> runs only the intakes
 /// named, and the reference always; a name that is no intake fails. A test of an intake not named returns at once, as xUnit 2 cannot skip
-/// at run time.
+/// at run time. Of the boxes files only
+/// <c>boxes/linux/web.json</c> is committed (#3456): on Linux an intake reads under <c>fonts.conf</c> beside them, which resolves
+/// every family to DejaVu, so the file is the same here and in CI; upstream commits its <c>boxes/darwin/</c> files instead.
 /// </summary>
 public static class GoldenFiles
 {
