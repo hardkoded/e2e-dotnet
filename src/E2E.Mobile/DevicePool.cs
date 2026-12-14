@@ -396,6 +396,12 @@ public sealed partial class DevicePool
             finishes = _finishes.GetValueOrDefault((info.TargetName, info.HostId));
         }
 
+        // Closes an earlier run of this target left unreported belong to that run.
+        lock (_warmed)
+        {
+            _abandoned.Remove((info.TargetName, info.HostId));
+        }
+
         IReadOnlyList<SlotBinding> bindings;
         try
         {
@@ -522,26 +528,25 @@ public sealed partial class DevicePool
             );
         }
 
+        Exception? failure = null;
+        var releasing = ReleaseAsync();
+        async Task ReleaseAsync()
+        {
+            try
+            {
+                await _source.FinishAsync(info, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception cause)
+            {
+                failure = cause;
+            }
+        }
+
         var closing = CleanupBudget.WithinAsync(
             token => Task.WhenAll(sessions.Select(warmed => CloseTrackedAsync(warmed, open, token))),
             closeBudget,
             cancellationToken,
             Clock
-        );
-        Exception? failure = null;
-        var releasing = Task.Run(
-            async () =>
-            {
-                try
-                {
-                    await _source.FinishAsync(info, cancellationToken).ConfigureAwait(false);
-                }
-                catch (Exception cause)
-                {
-                    failure = cause;
-                }
-            },
-            CancellationToken.None
         );
         await Task.WhenAll(closing, releasing).ConfigureAwait(false);
         return (
@@ -566,6 +571,28 @@ public sealed partial class DevicePool
         var leased = _source is LeasedDevices;
         try
         {
+            return await RollbackCoreAsync(cause, info, leased, deadline.Token).ConfigureAwait(false);
+        }
+        catch (Exception cleanup)
+        {
+            // The prepare's own failure is the one the caller needs; the cleanup's is its detail.
+            info.Log($"cleanup after failed prepare: {cleanup.Message}");
+            return WithDetail(cause, cleanup.Message);
+        }
+        finally
+        {
+            await deadline.CancelAsync().ConfigureAwait(false);
+        }
+    }
+
+    private async Task<Exception> RollbackCoreAsync(
+        Exception cause,
+        MobilePrepareInfo info,
+        bool leased,
+        CancellationToken token
+    )
+    {
+        {
             var (unclosed, failure) = await ReleaseRunAsync(
                     new MobileFinishInfo
                     {
@@ -576,7 +603,7 @@ public sealed partial class DevicePool
                         Log = info.Log,
                         CleanupTimeout = RollbackTimeout,
                     },
-                    deadline.Token
+                    token
                 )
                 .ConfigureAwait(false);
             List<string> problems = [];
@@ -611,11 +638,6 @@ public sealed partial class DevicePool
             var detail = string.Join('\n', problems);
             info.Log($"cleanup after failed prepare: {detail}");
             return WithDetail(cause, detail);
-        }
-        finally
-        {
-            // A cleanup that reported ahead of its deadline may leave a close or a release running: tell it to stop.
-            await deadline.CancelAsync().ConfigureAwait(false);
         }
     }
 
