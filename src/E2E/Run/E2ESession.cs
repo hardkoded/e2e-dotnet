@@ -1504,7 +1504,7 @@ public sealed class E2ESession : IAsyncDisposable
         }
     }
 
-    /// <summary>The phase the attempt's verdict failed in, (upstream's <c>failurePhase</c>): <c>beforeEach</c>, <c>body</c>, or <c>afterEach</c>. Null leaves the error without a phase.</summary>
+    /// <summary>The phase the attempt's verdict failed in (upstream's <c>failurePhase</c>): <c>beforeEach</c>, <c>body</c>, or <c>afterEach</c>. Null leaves the error without a phase.</summary>
     internal string? FailurePhase { get; set; }
 
     /// <summary>Records a hook that failed after the body (a failed <c>[TearDown]</c>), which the report tells as an <c>afterEach</c> secondary error beside the body's error.</summary>

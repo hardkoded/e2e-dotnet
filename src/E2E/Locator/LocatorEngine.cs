@@ -1223,8 +1223,8 @@ internal sealed class LocatorEngine
 
         if (deadline.Expired(Clock.GetUtcNow()))
         {
-            var late = LateAction("scrollTo", "the screen");
-            Record(StepEventStatus.Failed, late.Code);
+            var late = LateAction("scrollTo", "the screen", token);
+            Record(token.IsCancellationRequested ? StepEventStatus.Cancelled : StepEventStatus.Failed, late.Code);
             throw late;
         }
 

@@ -241,9 +241,18 @@ internal sealed class TestAttemptFixtures(
     public async Task RunAsync(Action<string, string> running, CancellationToken signal)
     {
         running("beforeEach", "the beforeEach hook");
-        await bound
-            .SetUpAsync(fixture => running("beforeEach", FixturePool.FixtureSetup(fixture)))
-            .ConfigureAwait(false);
+        try
+        {
+            await bound
+                .SetUpAsync(fixture => running("beforeEach", FixturePool.FixtureSetup(fixture)))
+                .ConfigureAwait(false);
+        }
+        catch (ConfigurationException) when (signal.IsCancellationRequested)
+        {
+            // Setup stopped because the phase was cut, which is what the attempt failed of (.NET-only: the timeout can fire before setup starts, ahead of the race).
+            signal.ThrowIfCancellationRequested();
+        }
+
         signal.ThrowIfCancellationRequested();
         foreach (var hook in hooks.BeforeEach)
         {

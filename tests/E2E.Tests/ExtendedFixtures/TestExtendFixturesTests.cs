@@ -139,20 +139,15 @@ public sealed class TestExtendFixturesTests
             }
         }
 
-        string[] Entries()
-        {
-            lock (entries)
-            {
-                return [.. entries];
-            }
-        }
-
+        var setup = Signal();
+        var tornDown = Signal();
         var slow = Fixture("slow", [], async (_, use) =>
         {
             Log("setup:slow");
-            await Task.Delay(1000);
+            await setup.Task;
             await use("slow");
             Log("teardown:slow");
+            tornDown.TrySetResult();
         });
         var later = Fixture(
             "later",
@@ -166,7 +161,14 @@ public sealed class TestExtendFixturesTests
         );
         FixtureDefinition[] chain = [slow, later];
         // Keep failure capture in flight until the timed-out fixture reaches use().
-        var engine = new CoreFakeEngine { OnObserve = () => Task.Delay(800) };
+        var engine = new CoreFakeEngine
+        {
+            OnObserve = () =>
+            {
+                setup.TrySetResult();
+                return tornDown.Task;
+            },
+        };
         var outcome = await RunAsync(engine, [Test("times out in setup", chain, ["slow", "later"], (_, fixtures) =>
                 {
                     Log($"unreachable:body:{fixtures["slow"]}{fixtures["later"]}");
@@ -176,13 +178,9 @@ public sealed class TestExtendFixturesTests
         Assert.Equal(E2E.Reports.ResultStatus.TimedOut, result.Status);
         Assert.Equal(ErrorPhase.BeforeEach, result.Attempts[0].Error?.Phase);
         // The abandoned setup is still running in this process; its `use` is released on arrival, so the teardown lands after the run finished.
-        var deadline = DateTime.UtcNow.AddSeconds(10);
-        while (Entries().Length < 2 && DateTime.UtcNow < deadline)
-        {
-            await Task.Delay(100);
-        }
+        await tornDown.Task.WaitAsync(TimeSpan.FromSeconds(10));
 
-        Assert.Equal(["setup:slow", "teardown:slow"], Entries());
+        Assert.Equal(["setup:slow", "teardown:slow"], entries);
     }
 
     [Fact]
@@ -223,7 +221,7 @@ public sealed class TestExtendFixturesTests
             {
                 release.TrySetResult();
                 await hookFinished.Task;
-                await Task.Delay(50);
+                await Task.Yield();
             },
         };
         var outcome = await RunAsync(engine, [new InMemoryTest("times out in hook", _ =>
@@ -247,7 +245,8 @@ public sealed class TestExtendFixturesTests
         var outcome = await RunAsync(engine, [Test("times out", [guard], ["app"], async (_, fixtures) =>
                 {
                     await release.Task;
-                    await IgnoreFailureAsync(() => OpenAsync(fixtures["app"], "/late"));
+                    // Upstream's `.catch(() => undefined)`: what matters is what the engine saw.
+                    await Record.ExceptionAsync(() => OpenAsync(fixtures["app"], "/late"));
                     finished.TrySetResult();
                 }) with { Timeout = TimeSpan.FromMilliseconds(300) }, Test("next test", [guard], ["app"], async (_, fixtures) =>
                 {
@@ -285,7 +284,8 @@ public sealed class TestExtendFixturesTests
         var outcome = await RunAsync(engine, [Test("times out", [], ["app"], async (_, fixtures) =>
                 {
                     await release.Task;
-                    await IgnoreFailureAsync(() => OpenAsync(fixtures["app"], "/late"));
+                    // Upstream's `.catch(() => undefined)`: what matters is what the engine saw.
+                    await Record.ExceptionAsync(() => OpenAsync(fixtures["app"], "/late"));
                     finished.TrySetResult();
                 }) with { Timeout = TimeSpan.FromMilliseconds(300), Scopes = [group] }]);
         Assert.Equal(E2E.Reports.ResultStatus.TimedOut, RunProject.ResultByTitle(outcome, "times out").Status);
@@ -316,7 +316,8 @@ public sealed class TestExtendFixturesTests
                 {
                     var late = (Func<Task>)fixtures["nav"]!;
                     await release.Task;
-                    await IgnoreFailureAsync(late);
+                    // Upstream's `.catch(() => undefined)`: what matters is what the engine saw.
+                    await Record.ExceptionAsync(late);
                     finished.TrySetResult();
                 }) with { Timeout = TimeSpan.FromMilliseconds(300) }, Test("next test", [nav], ["app", "nav"], async (_, fixtures) =>
                 {
@@ -338,19 +339,6 @@ public sealed class TestExtendFixturesTests
     private static TaskCompletionSource Signal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     private static Task OpenAsync(object? app, string url) => ((App)app!).OpenAsync(url);
-
-    // Upstream's `.catch(() => undefined)`: what matters is what the engine saw.
-    private static async Task IgnoreFailureAsync(Func<Task> call)
-    {
-        try
-        {
-            await call();
-        }
-        catch (Exception)
-        {
-            // The late call is cut.
-        }
-    }
 
     private static List<bool> AbortedAtCall(CoreFakeEngine engine, string path) =>
         [

@@ -612,6 +612,10 @@ it on the serial class, or one around it).
 
 ## Habits
 
+- Do not rely on the test timeout to stop a body. A timed-out body may keep
+  running: its `App`, `Browser`, and `Screen` calls are cancelled until teardown
+  starts, and its other code still runs.
+
 - Prefer `Agent.ActAsync` for user flows when a model is configured; one
   behavior and one goal per test, and end the test with a check of the
   outcome ("Structure").

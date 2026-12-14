@@ -115,13 +115,12 @@ Text downloads are redacted only when they are UTF-8 without NUL bytes; other fi
   `OPERATION_TIMEOUT`. Any other failure of the screenshot leaves the
   observation with the tree alone.
 
-- A test body, `beforeEach` hook, or fixture setup that its timeout gave up on
-  is not stopped, but no later fixture, hook, or body starts after it. An `App`,
-  `Browser`, or `Screen` call it makes once its phase ended, during its own
-  teardown or a later test, gets an already cancelled signal and is not recorded
-  as a step. It fails with the reason the phase was cut, or as cancelled. A call
-  from an abandoned `afterAll` hook is cancelled the same way. Its other code,
-  such as an `HttpClient` call, still runs.
+- A test body that its timeout gave up on may keep running. An `App`,
+  `Browser`, or `Screen` call it makes after the cut and before teardown starts
+  gets an already cancelled signal, is not recorded as a step, and fails with the
+  reason of the cut or as cancelled. Under a test adapter, a call it makes while a
+  teardown hook runs can still reach the app. Its other code, such as an
+  `HttpClient` call, still runs.
 
 ## URL patterns, screenshots, and recordings
 
