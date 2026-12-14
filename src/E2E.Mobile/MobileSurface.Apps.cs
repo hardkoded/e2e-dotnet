@@ -146,22 +146,33 @@ internal sealed partial class MobileSurface
     )
     {
         var launchArgs = DeviceLaunchArguments.LaunchArgumentList(Options.Platform, launchArguments);
-        var result = await CommandAsync(
-                $"open {app}",
-                DeviceMethods.AppsOpen,
-                Selection.ToArgs(
-                    ("app", JsonValue.Create(app)),
-                    ("relaunch", relaunch ? JsonValue.Create(true) : null),
-                    (
-                        "launchArgs",
-                        launchArgs is { Count: > 0 }
-                            ? new JsonArray([.. launchArgs.Select(argument => (JsonNode?)JsonValue.Create(argument))])
-                            : null
-                    )
-                ),
-                cancellationToken
-            )
-            .ConfigureAwait(false);
+        JsonNode? result;
+        try
+        {
+            result = await CommandAsync(
+                    $"open {app}",
+                    DeviceMethods.AppsOpen,
+                    Selection.ToArgs(
+                        ("app", JsonValue.Create(app)),
+                        ("relaunch", relaunch ? JsonValue.Create(true) : null),
+                        (
+                            "launchArgs",
+                            launchArgs is { Count: > 0 }
+                                ? new JsonArray(
+                                    [.. launchArgs.Select(argument => (JsonNode?)JsonValue.Create(argument))]
+                                )
+                                : null
+                        )
+                    ),
+                    cancellationToken
+                )
+                .ConfigureAwait(false);
+        }
+        catch (Exception error) when (DeviceErrors.IsAppNotInstalled(error))
+        {
+            throw DeviceErrors.AppNotInstalled(error, app, _where);
+        }
+
         Launched(Text(result?["appBundleId"]) ?? Text(result?["appName"]) ?? app);
     }
 
@@ -290,18 +301,25 @@ internal sealed partial class MobileSurface
     /// <summary>The one <c>all</c> grant of <c>app.permissions: 'all'</c>, on <paramref name="app"/>; <see cref="MobileApp.AllPermissions"/> says what it grants on each platform.</summary>
     private async Task SetAllPermissionsAsync(string app, CancellationToken cancellationToken)
     {
-        await CommandAsync(
-                "permission all grant",
-                DeviceMethods.SettingsUpdate,
-                Selection.ToArgs(
-                    ("setting", JsonValue.Create("permission")),
-                    ("permission", JsonValue.Create("all")),
-                    ("state", JsonValue.Create(PermissionState.Grant.WireName())),
-                    ("app", JsonValue.Create(app))
-                ),
-                cancellationToken
-            )
-            .ConfigureAwait(false);
+        try
+        {
+            await CommandAsync(
+                    "permission all grant",
+                    DeviceMethods.SettingsUpdate,
+                    Selection.ToArgs(
+                        ("setting", JsonValue.Create("permission")),
+                        ("permission", JsonValue.Create("all")),
+                        ("state", JsonValue.Create(PermissionState.Grant.WireName())),
+                        ("app", JsonValue.Create(app))
+                    ),
+                    cancellationToken
+                )
+                .ConfigureAwait(false);
+        }
+        catch (Exception error) when (DeviceErrors.IsAppNotInstalled(error))
+        {
+            throw DeviceErrors.AppNotInstalled(error, app, _where, "permission all grant for");
+        }
     }
 
     /// <summary>One permission change on <paramref name="app"/>, which needs no running app and no open in the session.</summary>
@@ -312,18 +330,30 @@ internal sealed partial class MobileSurface
         CancellationToken cancellationToken
     )
     {
-        await CommandAsync(
-                $"permission {permission.WireName()} {state.WireName()}",
-                DeviceMethods.SettingsUpdate,
-                Selection.ToArgs(
-                    ("setting", JsonValue.Create("permission")),
-                    ("permission", JsonValue.Create(permission.WireName())),
-                    ("state", JsonValue.Create(state.WireName())),
-                    ("app", app is null ? null : JsonValue.Create(app))
-                ),
-                cancellationToken
-            )
-            .ConfigureAwait(false);
+        try
+        {
+            await CommandAsync(
+                    $"permission {permission.WireName()} {state.WireName()}",
+                    DeviceMethods.SettingsUpdate,
+                    Selection.ToArgs(
+                        ("setting", JsonValue.Create("permission")),
+                        ("permission", JsonValue.Create(permission.WireName())),
+                        ("state", JsonValue.Create(state.WireName())),
+                        ("app", app is null ? null : JsonValue.Create(app))
+                    ),
+                    cancellationToken
+                )
+                .ConfigureAwait(false);
+        }
+        catch (Exception error) when (app is not null && DeviceErrors.IsAppNotInstalled(error))
+        {
+            throw DeviceErrors.AppNotInstalled(
+                error,
+                app,
+                _where,
+                $"permission {permission.WireName()} {state.WireName()} for"
+            );
+        }
     }
 
     /// <summary>
@@ -355,13 +385,21 @@ internal sealed partial class MobileSurface
         var args = target is null
             ? Selection.ToArgs(("app", JsonValue.Create(url.AbsoluteUri)))
             : Selection.ToArgs(("app", JsonValue.Create(target)), ("url", JsonValue.Create(url.AbsoluteUri)));
-        var result = await CommandAsync(
-                "context.openLink",
-                (client, token) =>
-                    SendInputAsync(input, () => client.CallAsync(DeviceMethods.AppsOpen, args, token), token),
-                cancellationToken
-            )
-            .ConfigureAwait(false);
+        JsonNode? result;
+        try
+        {
+            result = await CommandAsync(
+                    "context.openLink",
+                    (client, token) =>
+                        SendInputAsync(input, () => client.CallAsync(DeviceMethods.AppsOpen, args, token), token),
+                    cancellationToken
+                )
+                .ConfigureAwait(false);
+        }
+        catch (Exception error) when (target is not null && DeviceErrors.IsAppNotInstalled(error))
+        {
+            throw DeviceErrors.AppNotInstalled(error, target, _where);
+        }
         Launched(Text(result?["appBundleId"]) ?? (target is null ? null : Text(result?["appName"]) ?? target));
     }
 
