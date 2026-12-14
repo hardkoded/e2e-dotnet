@@ -214,10 +214,6 @@ public static class Launch
         var cacheConfig = LaunchFamily.ResolveCacheConfig(options.Cache, projectRoot, options);
         var given = options.ArtifactsDir is null ? null : Path.GetFullPath(options.ArtifactsDir, projectRoot);
 
-        // What the test launching the worker offers, when one is, and the seats in it: reserved before anything is awaited, so what opens is that test's and no later one's.
-        var owner = SessionGuests.CurrentGuests();
-        var seat = owner?.Host();
-        var guest = SessionGuests.SessionGuest();
         LaunchFamily? family = null;
         Action withdrawSecrets = static () => { };
         try
@@ -231,7 +227,7 @@ public static class Launch
                                 options,
                                 projectRoot,
                                 secrets,
-                                Time.Link(signal, seat?.Signal ?? default),
+                                signal,
                                 shared => withdrawSecrets = shared,
                                 concurrent: true
                             )
@@ -261,24 +257,12 @@ public static class Launch
                         );
                     }))
                 .ConfigureAwait(false);
-            return await opened.OpenFirstAsync(guest, owner, seat).ConfigureAwait(false);
+            return await opened.OpenFirstAsync().ConfigureAwait(false);
         }
-        catch (Exception opening) when (family is null)
+        catch (Exception) when (family is null)
         {
             linkedSignal.Dispose();
             withdrawSecrets();
-
-            // The seats are settled whatever the opening failed with.
-            guest.Failed(opening);
-            if (seat?.Signal.IsCancellationRequested == true)
-            {
-                owner?.GaveUp(opening);
-            }
-            else
-            {
-                seat?.Release();
-            }
-
             throw;
         }
     }
@@ -474,9 +458,6 @@ internal sealed class LaunchFamily
     private Task<List<Exception>>? _hostClose;
     private readonly IDisposable _ownedSignal;
 
-    /// <summary>Whether the test that launched the worker has taken charge of its end.</summary>
-    private bool _owned;
-
     public LaunchFamily(
         StandaloneHost host,
         IEngine? engine,
@@ -592,54 +573,19 @@ internal sealed class LaunchFamily
     /// <summary>What every call on a context closed fails with, as the docs promise for each operation after <c>close()</c>. Upstream's <c>disposedOf</c>.</summary>
     private static InfrastructureException DisposedOf() => new("CANCELLED", "the context is closed");
 
-    /// <summary>Hands a test the worker this seat was reserved for; false when the test gave the seat up.</summary>
-    public bool TakeBy(IGuestSeat<IGuestHost, bool> seat) => _owned = seat.Take(new FamilyHost(this));
-
-    /// <summary>Closes every context still open, then the engine, then the output directory: what a test's end does with a worker it launched. Upstream's <c>disposeAll</c>.</summary>
+    /// <summary>Closes every context the launch made, then the engine, then the output directory. Upstream's <c>disposeAll</c>.</summary>
     public Task DisposeAllAsync() => _disposing.Value;
 
-    /// <summary>Opens the first context, on the guest decided when <c>launch</c> was called.</summary>
-    public async Task<Context> OpenFirstAsync(
-        ISessionGuest guest,
-        IAttemptGuests? owner,
-        IGuestSeat<IGuestHost, bool>? seat
-    )
+    /// <summary>Opens the first context.</summary>
+    public async Task<Context> OpenFirstAsync()
     {
-        // A worker a test launched is the test's to end: the attempt closes it if the test does not.
-        if (seat is not null && !TakeBy(seat))
-        {
-            var gaveUp = new InfrastructureException(
-                "CANCELLED",
-                "the test that launched the context ended before it was open"
-            );
-            try
-            {
-                await DisposeAllAsync().ConfigureAwait(false);
-            }
-            finally
-            {
-                owner?.GaveUp(gaveUp);
-            }
-
-            throw gaveUp;
-        }
-
         try
         {
-            return await guest
-                .Opening(
-                    OpenContextAsync(
-                        new ContextRequest("launch()", null, null, _options.Storage, default),
-                        guest,
-                        first: true
-                    )
-                )
+            return await OpenContextAsync(new ContextRequest("launch()", null, _options.Storage, default), first: true)
                 .ConfigureAwait(false);
         }
         catch (Exception cause)
         {
-            // The caller meets this rejection: the seat of the context that never opened is released.
-            guest.Failed(cause);
             try
             {
                 await DisposeAllAsync().ConfigureAwait(false);
@@ -656,11 +602,12 @@ internal sealed class LaunchFamily
         }
     }
 
-    /// <summary><c>create()</c> on any context of the family: a sibling on the same worker, for the guest decided when the call was made. Upstream's <c>createSibling</c>.</summary>
+    /// <summary>Opens a sibling context on the same worker. Upstream's <c>createSibling</c>.</summary>
     private Task<Context> CreateSiblingAsync(ContextOptions options)
     {
-        NamedContext? named;
-        ISessionGuest guest;
+        string? name;
+        Blob? storage;
+        CancellationToken signal;
         try
         {
             if (options is null)
@@ -676,24 +623,12 @@ internal sealed class LaunchFamily
                 );
             }
 
-            var name = options.Name is null ? null : ContextOptionChecks.CheckContextName(options.Name);
-            var (storage, _) = ContextOptionChecks.ContextState("context.create()", options);
+            name = options.Name is null ? null : ContextOptionChecks.CheckContextName(options.Name);
+            (storage, _) = ContextOptionChecks.ContextState("context.create()", options);
+            signal = options.Signal ?? default;
             if (storage is not null)
             {
                 StorageBlob.RestorableStorage("context.create()", storage, _storageIdentity, _target);
-            }
-
-            var owner = SessionGuests.CurrentGuests();
-            if (owner is null)
-            {
-                named = null;
-                guest = SessionGuests.SessionGuest();
-            }
-            else
-            {
-                // Reserved across the test, whichever create() made the context, before anything is awaited: a second one of the name is refused however long this one takes.
-                named = name is null ? owner.Names.TakeUnnamed() : owner.Names.Take(name);
-                guest = SessionGuests.OwnedGuestOf(owner, named, "context.CreateAsync()");
             }
         }
 #pragma warning disable CA1031 // A create() refused before anything is awaited rejects as one nobody handled, whatever refused it.
@@ -703,45 +638,11 @@ internal sealed class LaunchFamily
             return Task.FromException<Context>(cause);
         }
 
-        return guest.Opening(OpenSiblingAsync(named, guest, options));
+        return OpenContextAsync(new ContextRequest("context.create()", name, storage, signal), first: false);
     }
 
-    private async Task<Context> OpenSiblingAsync(NamedContext? named, ISessionGuest guest, ContextOptions options)
-    {
-        try
-        {
-            return await OpenContextAsync(
-                    new ContextRequest(
-                        "context.create()",
-                        named,
-                        options.Name,
-                        options.Storage,
-                        options.Signal ?? default
-                    ),
-                    guest,
-                    first: false
-                )
-                .ConfigureAwait(false);
-        }
-        catch (Exception cause)
-        {
-            // Nothing was recorded under the key of a context never seated: the next of its name takes it.
-            if (guest is IOwnedGuest { Attached: true })
-            {
-                named?.Release();
-            }
-            else
-            {
-                named?.GiveBack();
-            }
-
-            guest.Failed(cause);
-            throw;
-        }
-    }
-
-    /// <summary>Opens one context of the family for <paramref name="guest"/>. Upstream's <c>openContext</c>.</summary>
-    private async Task<Context> OpenContextAsync(ContextRequest request, ISessionGuest guest, bool first)
+    /// <summary>Opens one context of the family. Upstream's <c>openContext</c>.</summary>
+    private async Task<Context> OpenContextAsync(ContextRequest request, bool first)
     {
         if (Closing)
         {
@@ -749,13 +650,8 @@ internal sealed class LaunchFamily
         }
 
         var abandoned = new CancellationTokenSource();
-        var linked = CancellationTokenSource.CreateLinkedTokenSource(
-            request.Signal,
-            guest.Signal,
-            abandoned.Token,
-            _signal
-        );
-        var own = new ContextLifetime(this, guest, request.Named, abandoned, linked, first);
+        var linked = CancellationTokenSource.CreateLinkedTokenSource(request.Signal, abandoned.Token, _signal);
+        var own = new ContextLifetime(this, abandoned, linked, first);
         lock (_gate)
         {
             // Counted among the family's contexts while it opens: the first context's close ends it too.
@@ -856,14 +752,7 @@ internal sealed class LaunchFamily
             throw cancelled;
         }
 
-        var context = attempt.Session.Context.Context!;
-        if (!guest.Attach(new GuestSession(_projectRoot, attempt, () => own.Closing.Value)))
-        {
-            await own.Closing.Value.ConfigureAwait(false);
-            throw new InfrastructureException("CANCELLED", "the test that opened the context ended before it was open");
-        }
-
-        return context;
+        return attempt.Session.Context.Context!;
     }
 
     /// <summary>
@@ -934,9 +823,7 @@ internal sealed class LaunchFamily
                                 E2EDefaults.CleanupTimeout
                             ),
                     ];
-                errors.AddRange(
-                    await HostLifecycle.CloseGuestSessionAsync(opened, own.Guest, closers).ConfigureAwait(false)
-                );
+                errors.AddRange(await HostLifecycle.CloseSessionAsync(opened, closers ?? []).ConfigureAwait(false));
             }
         }
         catch (Exception cause)
@@ -961,7 +848,6 @@ internal sealed class LaunchFamily
             }
         }
 
-        own.Named?.Release();
         own.Linked.Dispose();
         own.Abandoned.Dispose();
         if (last)
@@ -1011,11 +897,7 @@ internal sealed class LaunchFamily
         }
         finally
         {
-            // A test that launched the worker keeps its secrets shared until the test ends.
-            if (!_owned)
-            {
-                _withdrawSecrets();
-            }
+            _withdrawSecrets();
 
             _ownedSignal.Dispose();
         }
@@ -1064,7 +946,6 @@ internal sealed class LaunchFamily
 
     private E2ESessionOptions SessionOptions(ContextLifetime own, ContextRequest request, SavedSession? restored)
     {
-        var named = request.Named;
         var agents = _options.Agents;
         var maker = new SiblingMaker(this, own);
         Func<Task> close = () => own.Closing.Value;
@@ -1084,7 +965,7 @@ internal sealed class LaunchFamily
             LaunchArgumentValues = LaunchArgumentRules.WithoutNulls(_options.App?.LaunchArgumentValues),
             Permissions = _options.App?.Permissions,
             AllPermissions = _options.App?.AllPermissions ?? false,
-            TestTitle = $"core:{named?.Name ?? Context.DefaultName}",
+            TestTitle = $"core:{request.Name ?? Context.DefaultName}",
             Trace = new ResolvedRecording(RecordingMode.Off, RecordingSource.Default),
             Video = new ResolvedRecording(RecordingMode.Off, RecordingSource.Default),
             Model = _agent.Model,
@@ -1132,53 +1013,29 @@ internal sealed class LaunchFamily
             RedactThrown = true,
             RetainSteps = Launch.RetainedSteps,
             OnProgress = own.Failures.OnProgress,
-            Mirror = own.Guest.Mirror,
-            OnScreenshot = own.Guest.Screenshot,
-            OnRecording = own.Guest.Recording,
-            OnRecordingLink = own.Guest.RecordingLink,
-            OnDownload = own.Guest.Download,
-            // A test that keeps videos keeps one of each context it opens too, when the engine can record it; a program's own context records none.
-            VideoRecording = own.Guest.RecordsVideo ? new VideoRecording(Keep.Always, VideoPolicy.BestEffort) : null,
             State = restored,
-            ContextOwner = new ContextOwner(maker, request.Name, named?.Key ?? request.Name ?? "default", close)
-            {
-                Launched = true,
-            },
+            ContextOwner = new ContextOwner(maker, request.Name, request.Name ?? "default", close) { Launched = true },
         };
     }
 
     /// <summary>What opens a context: the call, the name it took, the storage it restores, and the signal that cancels it.</summary>
-    private sealed record ContextRequest(
-        string Api,
-        NamedContext? Named,
-        string? Name,
-        Blob? Storage,
-        CancellationToken Signal
-    );
+    private sealed record ContextRequest(string Api, string? Name, Blob? Storage, CancellationToken Signal);
 
     /// <summary>What a context holds of its own, from the start of its opening until its close finished. Upstream's <c>ContextLifetime</c> (<c>closeOwn</c>'s closure).</summary>
     private sealed class ContextLifetime
     {
         public ContextLifetime(
             LaunchFamily family,
-            ISessionGuest guest,
-            NamedContext? named,
             CancellationTokenSource abandoned,
             CancellationTokenSource linked,
             bool first
         )
         {
-            Guest = guest;
-            Named = named;
             First = first;
             Abandoned = abandoned;
             Linked = linked;
             Closing = new Lazy<Task>(() => family.CloseOwnAsync(this));
         }
-
-        public ISessionGuest Guest { get; }
-
-        public NamedContext? Named { get; }
 
         /// <summary>Whether this is the first context, whose opener closes the family when it fails to open.</summary>
         public bool First { get; }
@@ -1189,7 +1046,7 @@ internal sealed class LaunchFamily
         /// <summary>Aborts the opening when the context is closed before it is open.</summary>
         public CancellationTokenSource Abandoned { get; }
 
-        /// <summary>The signal of the context: the caller's, the guest's, the abandoned one, and the launch's.</summary>
+        /// <summary>The signal of the context: the caller's, the abandoned one, and the launch's.</summary>
         public CancellationTokenSource Linked { get; }
 
         public FailureWatch Failures { get; } = new();
@@ -1224,28 +1081,5 @@ internal sealed class LaunchFamily
 
             return family.CreateSiblingAsync(options);
         }
-    }
-
-    // What the attempt a test runs in takes charge of: closing the worker. Upstream's GuestHost.
-    private sealed class FamilyHost(LaunchFamily family) : IGuestHost
-    {
-        public Task CloseAsync() => family.DisposeAllAsync();
-
-        public void Release() => family._withdrawSecrets();
-    }
-
-    // What the attempt a test runs in takes charge of: closing the context's session and cutting what it left running.
-    private sealed class GuestSession(string root, StandaloneAttempt attempt, Func<Task> close) : IGuestSession
-    {
-        public string Root { get; } = root;
-
-        public bool Busy() => attempt.Session.Recorder.Busy;
-
-        public Exception? AbandonRunning() => attempt.Session.Recorder.AbandonRunning();
-
-        public Task CloseAsync() => close();
-
-        // A launched session's secrets are its host's: the host's own `Release` stops sharing them.
-        public void Release() { }
     }
 }

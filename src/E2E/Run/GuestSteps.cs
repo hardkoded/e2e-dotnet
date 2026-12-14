@@ -21,16 +21,7 @@ internal interface IGuestSession
     /// <summary>Closes the session: cancels what runs on it, and hands over the video it recorded.</summary>
     Task CloseAsync();
 
-    /// <summary>Stops sharing the secrets the session knew. The attempt calls it at its own end, not at the session's: a test may close the context early and go on reading screens that show them.</summary>
-    void Release();
-}
-
-/// <summary>What a host a test launched offers the attempt that takes charge of it. Upstream's <c>GuestHost</c> (<c>run/guest-steps.ts</c>).</summary>
-internal interface IGuestHost
-{
-    Task CloseAsync();
-
-    /// <summary>Stops sharing the host's secrets. The attempt calls it at its own end, not at the host's: a test may close the host early and go on reading screens that show them.</summary>
+    /// <summary>Stops sharing the secrets the session knew. The attempt calls it at its own end, not at the session's: a test may close the context and go on reading screens that show them.</summary>
     void Release();
 }
 
@@ -63,17 +54,17 @@ internal interface IGuestSteps
 
     /// <summary>
     /// Says a check passed on the session: the step at <paramref name="index"/> of the session's own record confirms what every session of the test did
-    /// before it. Read only for a context the attempt made itself (<see cref="MadeContexts"/>).
+    /// before it.
     /// </summary>
     void Verified(int index);
 
-    /// <summary>Where the session's step at <paramref name="index"/> of its own record stands in the test's record; null for one never told here. Read as <see cref="Verified"/> is.</summary>
+    /// <summary>Where the session's step at <paramref name="index"/> of its own record stands in the test's record; null for one never told here.</summary>
     int? Placed(int index);
 }
 
 /// <summary>
-/// A place in an attempt, reserved the moment a test starts opening a host or a session, so what is opened is that test's however long the opening
-/// takes, and sessions are named in the order the test opened them. Upstream's <c>GuestSeat</c> (<c>run/guest-steps.ts</c>).
+/// A place in an attempt, reserved the moment a test starts making a context, so what is opened is that test's however long the opening
+/// takes. Upstream's <c>GuestSeat</c> (<c>run/guest-steps.ts</c>).
 /// </summary>
 /// <typeparam name="TOpened">What the opening produces.</typeparam>
 /// <typeparam name="TTaken">What the attempt hands back when it takes it; the default value when the attempt gave the seat up.</typeparam>
@@ -106,30 +97,14 @@ internal interface IGuestSeat<in TOpened, out TTaken>
 /// <param name="Key">What its files are named after: the name, told apart from a context that had the name before it (<c>MadeContexts</c>).</param>
 internal record MadeGuest(string Name, string Key);
 
-/// <summary>What an attempt offers the hosts and sessions a test opens beside its own with <see cref="Launch"/>. Upstream's <c>AttemptGuests</c> (<c>run/guest-steps.ts</c>).</summary>
+/// <summary>What an attempt offers the contexts a test makes beside its own with <see cref="Context.CreateAsync"/>. Upstream's <c>AttemptGuests</c> (<c>run/guest-steps.ts</c>).</summary>
 internal interface IAttemptGuests
 {
-    /// <summary>Whether the attempt keeps a video of each session opened in it, so one opened now records.</summary>
+    /// <summary>Whether the attempt keeps a video of each context made in it, so one made now records.</summary>
     bool Video { get; }
 
-    /// <summary>The names of the contexts the test made, by either <c>create()</c> (<see cref="ContextNames"/>): both name files beside each other.</summary>
-    ContextNames Names { get; }
-
-    /// <summary>
-    /// The next <c>launch()</c> session's name, <c>launch-&lt;n&gt;</c>, taken when <c>launch()</c> is called: two launches racing in one test
-    /// keep the names of the order they were called in, whichever opens first.
-    /// </summary>
-    MadeGuest LaunchName();
-
-    /// <summary>Reserves a seat for a host the test is launching. Taking it returns <c>true</c>.</summary>
-    IGuestSeat<IGuestHost, bool> Host();
-
-    /// <summary>
-    /// Reserves a seat for a session the test is opening: <paramref name="made"/>, the context with its name (one
-    /// <see cref="Context.CreateAsync"/> makes, or <see cref="LaunchName"/>'s); <paramref name="call"/> is what opens it, as a failure
-    /// to await it names it, else a made context's own call.
-    /// </summary>
-    IGuestSeat<IGuestSession, IGuestSteps> Session(MadeGuest? made = null, string? call = null);
+    /// <summary>Reserves a seat for the session of <paramref name="made"/>, the context the test is making.</summary>
+    IGuestSeat<IGuestSession, IGuestSteps> Session(MadeGuest made);
 
     /// <summary>
     /// Says an opening failed because the attempt gave up its seat: the error is the attempt's doing and already told, so a caller that never awaited the
@@ -142,12 +117,6 @@ internal interface IAttemptGuests
     /// silently, so the attempt remembers the error and fails the test with it when nobody awaited the opening by the body's end).
     /// </summary>
     void OpeningFailed(Exception error);
-
-    /// <summary>
-    /// Takes in a session opened outside every test, for the steps it runs during this attempt. Nothing else of it is the attempt's: it is neither closed
-    /// nor recorded on video, and a step it still runs when the attempt ends is told as cancelled and left running.
-    /// </summary>
-    IGuestSteps Visit(string root);
 }
 
 /// <summary>
@@ -269,9 +238,9 @@ internal sealed class GuestMirror
 }
 
 /// <summary>
-/// The steps of another session a test drives beside its own, kept in the test's own record: a <see cref="Launch"/> host's session tells the attempt
-/// running around it of each step it takes, the way the test's own steps are told. So the report, the live output, and the model usage of the test
-/// cover every session it drove, each step under its session's name. Upstream's <c>run/guest-steps.ts</c>.
+/// The steps of a context a test makes beside its own with <see cref="Context.CreateAsync"/>, kept in the test's own record: the context's session tells
+/// the attempt of each step it takes, the way the test's own steps are told. So the report, the live output, and the model usage of the test
+/// cover every context it drove, each step under its context's name. Upstream's <c>run/guest-steps.ts</c>.
 /// </summary>
 internal static class GuestSteps
 {

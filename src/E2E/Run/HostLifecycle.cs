@@ -39,8 +39,18 @@ internal sealed class HostOutput
     }
 }
 
+/// <summary>What the session of a context a test made hands the test as it closes. Upstream's <c>ClosingHandoff</c> (<c>run/host-lifecycle.ts</c>).</summary>
+internal interface IClosingHandoff
+{
+    /// <summary>Waits for the screenshots, recordings, and downloads still being handed on.</summary>
+    Task SettleScreenshotsAsync();
+
+    /// <summary>Hands on the videos the session recorded.</summary>
+    Task VideosAsync(IReadOnlyList<SessionVideo> recordings);
+}
+
 /// <summary>
-/// The output directory and the end of a host with a session on it, as a <c>launch()</c> host (<c>core/launch.ts</c>) and a context
+/// The output directory and the end of a host with a session on it, as a <c>launch()</c> worker (<c>core/launch.ts</c>) and a context
 /// <c>context.create()</c> makes share them, so the order of the cleanup lives once. Upstream's <c>run/host-lifecycle.ts</c>.
 /// </summary>
 internal static class HostLifecycle
@@ -70,33 +80,30 @@ internal static class HostLifecycle
     }
 
     /// <summary>
-    /// Ends a session a guest takes part in: the attempt first, which cancels the calls still running on it, then
-    /// <paramref name="closers"/> in order (a launched context's cache settlement, whose snapshot the caller took before
-    /// this call), then the screenshots and the videos it hands the test, which must hold its copies before the host
-    /// removes the originals. Returns what it found. Upstream's <c>closeGuestSession</c>, whose caller cancels the
-    /// attempt before the closers run.
+    /// Ends a <c>launch()</c> context's session: the attempt first, which cancels the calls still running on it, then
+    /// <paramref name="closers"/> in order (the cache settlement, whose snapshot the caller took before this call). Returns what it
+    /// found. Upstream's <c>closeSession</c>, whose caller cancels the attempt before the closers run.
     /// </summary>
-    public static async Task<List<Exception>> CloseGuestSessionAsync(
+    public static async Task<List<Exception>> CloseSessionAsync(
         StandaloneAttempt attempt,
-        ISessionGuest guest,
-        IReadOnlyList<Func<Task>>? closers = null
+        IReadOnlyList<Func<Task>> closers
     )
     {
         ArgumentNullException.ThrowIfNull(attempt);
-        ArgumentNullException.ThrowIfNull(guest);
+        ArgumentNullException.ThrowIfNull(closers);
         var errors = new List<Exception>();
         try
         {
             errors.AddRange(await attempt.CloseAsync().ConfigureAwait(false));
         }
-#pragma warning disable CA1031 // The attempt's own close failing is reported with what the closers found; the guest's handoffs still run.
+#pragma warning disable CA1031 // The attempt's own close failing is reported with what the closers found.
         catch (Exception cause)
 #pragma warning restore CA1031
         {
             errors.Add(cause);
         }
 
-        foreach (var closer in closers ?? [])
+        foreach (var closer in closers)
         {
             try
             {
@@ -108,6 +115,29 @@ internal static class HostLifecycle
             {
                 errors.Add(cause);
             }
+        }
+
+        return errors;
+    }
+
+    /// <summary>
+    /// Ends the session of a context a test made: its attempt, then the screenshots and the videos it hands the test, which must hold
+    /// its copies before the host removes the originals. Returns what it found. Upstream's <c>closeGuestSession</c>.
+    /// </summary>
+    public static async Task<List<Exception>> CloseGuestSessionAsync(StandaloneAttempt attempt, IClosingHandoff guest)
+    {
+        ArgumentNullException.ThrowIfNull(attempt);
+        ArgumentNullException.ThrowIfNull(guest);
+        var errors = new List<Exception>();
+        try
+        {
+            errors.AddRange(await attempt.CloseAsync().ConfigureAwait(false));
+        }
+#pragma warning disable CA1031 // The attempt's own close failing is reported with what the handoffs found; they still run.
+        catch (Exception cause)
+#pragma warning restore CA1031
+        {
+            errors.Add(cause);
         }
 
         try

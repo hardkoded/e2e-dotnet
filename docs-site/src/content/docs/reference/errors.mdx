@@ -62,7 +62,7 @@ The codes an agent step may end with, from upstream's `AGENT_CODE_TABLE`. `block
 | `SERVICE_START_FAILED` | A [service's](/docs/services/) iterator threw before it yielded, finished without yielding, or did not yield within its `startupTimeout`. Any services already started are stopped | infrastructure | 3 |
 | `SERVICE_STOP_FAILED` | A [service's](/docs/services/) code after the yield threw, yielded a second time, or did not finish within the service's `shutdownTimeout`. Recorded as a cleanup error | infrastructure | 3 |
 | `INVALID_SERVICE_VALUE` | A [service](/docs/services/) yielded `null` | configuration | 2 |
-| `CLEANUP_TIMEOUT` | Attempt end exceeded `CleanupTimeout`, or a context the test opened with `Launch.LaunchAsync` did not close in that time | infrastructure | 3 |
+| `CLEANUP_TIMEOUT` | Attempt end exceeded `CleanupTimeout`, or a context the test made with `CreateAsync` did not close in that time | infrastructure | 3 |
 | `APP_ALREADY_RUNNING` | The ready URL answered before the target's app command was spawned | infrastructure | 3 |
 | `BROWSER_INSTALL_FAILED` | Browser provisioning failed: the first-launch Playwright install exited non-zero. The message names the exit code | infrastructure | 3 |
 | `MODEL_PROVIDER_FAILED` | Provider transport failure (network error, 5xx, rate limit, or no response within 120 s) after the adapter's transport retries | infrastructure | 3 |

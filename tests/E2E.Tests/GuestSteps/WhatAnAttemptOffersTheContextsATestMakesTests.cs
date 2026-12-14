@@ -7,7 +7,7 @@ using E2E.Internal;
 
 namespace E2E.Tests.GuestSteps;
 
-/// <summary>Upstream: packages/e2e/tests/unit/guest-steps.test.ts, describe('what an attempt offers the hosts and sessions a test opens').</summary>
+/// <summary>Upstream: packages/e2e/tests/unit/guest-steps.test.ts, describe('what an attempt offers the contexts a test makes').</summary>
 public sealed class WhatAnAttemptOffersTheContextsATestMakesTests : IDisposable
 {
     private static readonly string Root = Path.GetFullPath("/projects/shop");
@@ -112,32 +112,6 @@ public sealed class WhatAnAttemptOffersTheContextsATestMakesTests : IDisposable
     private static MadeGuest Made(string name, string? key = null) => new(name, key ?? name);
 
     [Fact]
-    public async Task Says_where_a_sessions_step_stands_in_the_tests_record_and_lets_its_checks_confirm_what_came_before()
-    {
-        var (steps, guests) = Attempt();
-        var guest = guests.Offer.Session(Made("reviewer")).Take(new FakeSession())!;
-        var theirs = new StepRecorder("reviewer-attempt", new StepRecorderOptions { Mirror = guest.Progress });
-        await steps.RunAsync(StepKind.App, "app.open", "/", () => Task.CompletedTask);
-        await theirs.RunAsync(StepKind.Agent, "agent.act", "post a note", () => Task.CompletedTask);
-        await steps.RunAsync(StepKind.Locator, "locator.tap", "Send", () => Task.CompletedTask);
-        await theirs.RunAsync(
-            StepKind.Assertion,
-            "expect.toBeVisible",
-            "note",
-            () => Task.CompletedTask,
-            new StepRunOptions { Verifies = true }
-        );
-
-        Assert.Equal([1, 3, null], new[] { guest.Placed(0), guest.Placed(1), guest.Placed(2) });
-        Assert.Equal(-1, steps.LastVerifiedStepIndex);
-        guest.Verified(theirs.LastVerifiedStepIndex);
-        // The check is the session's second step and the test's fourth: everything before it is confirmed.
-        Assert.Equal(3, steps.LastVerifiedStepIndex);
-        guest.Verified(7);
-        Assert.Equal(3, steps.LastVerifiedStepIndex);
-    }
-
-    [Fact]
     public async Task Closes_the_contexts_the_test_made_once_each_and_releases_their_secrets_only_at_the_attempts_own_end()
     {
         var (_, guests) = Attempt();
@@ -159,6 +133,31 @@ public sealed class WhatAnAttemptOffersTheContextsATestMakesTests : IDisposable
     }
 
     [Fact]
+    public async Task Keeps_each_failure_a_close_found_with_its_own_code_when_the_close_throws_them_as_one_AggregateError()
+    {
+        var (_, guests) = Attempt();
+        var stuck = new EngineException("CLEANUP_TIMEOUT", "the browser did not close");
+        var lost = new TestException("ACTION_FAILED", "the video was not written");
+        guests
+            .Offer.Session(Made("guest"))
+            .Take(new FakeSession { CloseFailure = new AggregateException("closing the session failed", stuck, lost) });
+        guests
+            .Offer.Session(Made("other"))
+            .Take(new FakeSession { CloseFailure = new InvalidOperationException("the engine crashed") });
+
+        var errors = await guests.SettleAsync(AttemptStatus.Passed);
+
+        Assert.Equal(
+            [
+                ("CLEANUP_TIMEOUT", "the browser did not close"),
+                ("ACTION_FAILED", "the video was not written"),
+                ("ERROR", "the engine crashed"),
+            ],
+            errors.Select(error => (error is E2EException coded ? coded.Code : "ERROR", error.Message))
+        );
+    }
+
+    [Fact]
     public async Task Fails_the_test_for_an_opening_the_body_left_in_flight_and_expects_the_rejection_of_the_opening_it_cancels()
     {
         var (_, guests) = Attempt();
@@ -173,6 +172,40 @@ public sealed class WhatAnAttemptOffersTheContextsATestMakesTests : IDisposable
         var cancelled = new InvalidOperationException("opening the e2e session was cancelled");
         guests.Offer.GaveUp(cancelled);
         Assert.True(AbandonedWork.IsRejection(cancelled));
+    }
+
+    // .NET-only: an opening nobody awaited reports its rejection when its task is collected, which the body's end forces.
+    [Fact]
+    public async Task Fails_the_test_with_an_opening_rejection_nobody_met_and_not_with_one_the_caller_caught()
+    {
+        var (_, guests) = Attempt();
+        var unmet = new InvalidOperationException("the context did not start");
+        UnawaitedOpening(guests, unmet);
+
+        var met = new InvalidOperationException("the browser did not start");
+        var metOpening = guests.Offer.Session(new MadeGuest("alice", "alice"));
+        var metTask = new TaskCompletionSource();
+        metOpening.Wait(metTask.Task);
+        guests.Offer.OpeningFailed(met);
+        metTask.SetException(met);
+        metOpening.Release();
+        Assert.Same(met, await Assert.ThrowsAsync<InvalidOperationException>(async () => await metTask.Task));
+
+        var errors = await guests.AbandonRunningAsync();
+
+        Assert.Single(errors);
+        Assert.Same(unmet, errors[0]);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void UnawaitedOpening(AttemptGuestSessions guests, Exception cause)
+    {
+        var seat = guests.Offer.Session(new MadeGuest("late", "late"));
+        var opening = new TaskCompletionSource();
+        seat.Wait(opening.Task);
+        guests.Offer.OpeningFailed(cause);
+        opening.SetException(cause);
+        seat.Release();
     }
 
     [Fact]
@@ -198,10 +231,36 @@ public sealed class WhatAnAttemptOffersTheContextsATestMakesTests : IDisposable
     }
 
     [Fact]
+    public async Task Says_where_a_sessions_step_stands_in_the_tests_record_and_lets_its_checks_confirm_what_came_before()
+    {
+        var (steps, guests) = Attempt();
+        var guest = guests.Offer.Session(new MadeGuest("reviewer", "reviewer")).Take(new FakeSession())!;
+        var theirs = new StepRecorder("reviewer-attempt", new StepRecorderOptions { Mirror = guest.Progress });
+        await steps.RunAsync(StepKind.App, "app.open", "/", () => Task.CompletedTask);
+        await theirs.RunAsync(StepKind.Agent, "agent.act", "post a note", () => Task.CompletedTask);
+        await steps.RunAsync(StepKind.Locator, "locator.tap", "Send", () => Task.CompletedTask);
+        await theirs.RunAsync(
+            StepKind.Assertion,
+            "expect.toBeVisible",
+            "note",
+            () => Task.CompletedTask,
+            new StepRunOptions { Verifies = true }
+        );
+
+        Assert.Equal([1, 3, null], new[] { guest.Placed(0), guest.Placed(1), guest.Placed(2) });
+        Assert.Equal(-1, steps.LastVerifiedStepIndex);
+        guest.Verified(theirs.LastVerifiedStepIndex);
+        // The check is the session's second step and the test's fourth: everything before it is confirmed.
+        Assert.Equal(3, steps.LastVerifiedStepIndex);
+        guest.Verified(7);
+        Assert.Equal(3, steps.LastVerifiedStepIndex);
+    }
+
+    [Fact]
     public async Task Waits_for_an_opening_it_cancelled_until_that_has_closed_what_it_opened()
     {
         var (_, guests) = Attempt();
-        var seat = guests.Offer.Session(Made("late"));
+        var seat = guests.Offer.Session(new MadeGuest("late", "late"));
         var opening = new TaskCompletionSource();
         seat.Wait(opening.Task);
         var settling = guests.SettleAsync(AttemptStatus.Passed);
@@ -218,7 +277,7 @@ public sealed class WhatAnAttemptOffersTheContextsATestMakesTests : IDisposable
     public async Task Gives_a_cancelled_opening_the_cleanup_budget_and_names_the_call_that_outlasts_it()
     {
         var (_, guests) = Attempt(cleanup: TimeSpan.FromMilliseconds(20));
-        guests.Offer.Session(Made("late")).Wait(new TaskCompletionSource().Task);
+        guests.Offer.Session(new MadeGuest("late", "late")).Wait(new TaskCompletionSource().Task);
 
         // An opening that ended in time is not waited for again.
         guests.Offer.Session(Made("done")).Wait(Task.CompletedTask);
@@ -241,7 +300,7 @@ public sealed class WhatAnAttemptOffersTheContextsATestMakesTests : IDisposable
     {
         var (_, guests) = Attempt(cleanup: TimeSpan.FromMilliseconds(20));
         Func<Task> stuck = () => new TaskCompletionSource().Task;
-        guests.Offer.Session(Made("guest", "guest~2")).Take(new FakeSession { CloseWith = stuck });
+        guests.Offer.Session(new MadeGuest("guest", "guest~2")).Take(new FakeSession { CloseWith = stuck });
 
         var errors = await guests.SettleAsync(AttemptStatus.Passed);
 
@@ -258,11 +317,11 @@ public sealed class WhatAnAttemptOffersTheContextsATestMakesTests : IDisposable
         await File.WriteAllTextAsync(recorded, "video");
         var sink = new RecordingSink(_dir);
         var (_, guests) = Attempt(sink, keep: Keep.Always);
-        var first = guests.Offer.Session(Made("guest")).Take(new FakeSession())!;
-        var again = guests.Offer.Session(Made("guest", "guest~2")).Take(new FakeSession())!;
+        var first = guests.Offer.Session(new MadeGuest("guest", "guest")).Take(new FakeSession())!;
+        var again = guests.Offer.Session(new MadeGuest("guest", "guest~2")).Take(new FakeSession())!;
 
         // A name a part's file had before parts were told apart by `~`.
-        var other = guests.Offer.Session(Made("guest-part2")).Take(new FakeSession())!;
+        var other = guests.Offer.Session(new MadeGuest("guest-part2", "guest-part2")).Take(new FakeSession())!;
         var video = new SessionVideoFile(recorded);
         await first.VideoAsync(video);
         await again.VideoAsync(video);
@@ -296,14 +355,14 @@ public sealed class WhatAnAttemptOffersTheContextsATestMakesTests : IDisposable
                 var png = Path.Combine(source, "fake.png");
                 await File.WriteAllTextAsync(png, "png-one");
                 var theirs = new StepRecorder("guest-attempt", new StepRecorderOptions { Mirror = guest.Progress });
-                await theirs.RunAsync(StepKind.App, "screen.screenshot", "first", async () =>
+                await theirs.RunAsync(StepKind.App, "app.screenshot", "first", async () =>
                 {
                     await guest.ScreenshotAsync(
                         new SessionScreenshot(png, "screenshots/fake.png", theirs.CurrentStepId)
                     );
                 });
                 await File.WriteAllTextAsync(png, "png-two");
-                await theirs.RunAsync(StepKind.App, "screen.screenshot", "second", async () =>
+                await theirs.RunAsync(StepKind.App, "app.screenshot", "second", async () =>
                 {
                     await guest.ScreenshotAsync(
                         new SessionScreenshot(png, "screenshots/fake.png", theirs.CurrentStepId)
@@ -353,64 +412,5 @@ public sealed class WhatAnAttemptOffersTheContextsATestMakesTests : IDisposable
         {
             Directory.Delete(source, recursive: true);
         }
-    }
-
-    [Fact]
-    public async Task Keeps_each_failure_a_close_found_with_its_own_code_when_the_close_throws_them_as_one_AggregateError()
-    {
-        var (_, guests) = Attempt();
-        var stuck = new EngineException("CLEANUP_TIMEOUT", "the browser did not close");
-        var lost = new TestException("ACTION_FAILED", "the video was not written");
-        guests
-            .Offer.Session(Made("guest"))
-            .Take(new FakeSession { CloseFailure = new AggregateException("closing the session failed", stuck, lost) });
-        guests
-            .Offer.Session(Made("other"))
-            .Take(new FakeSession { CloseFailure = new InvalidOperationException("the engine crashed") });
-
-        var errors = await guests.SettleAsync(AttemptStatus.Passed);
-
-        Assert.Equal(
-            [
-                ("CLEANUP_TIMEOUT", "the browser did not close"),
-                ("ACTION_FAILED", "the video was not written"),
-                ("ERROR", "the engine crashed"),
-            ],
-            errors.Select(error => (error is E2EException coded ? coded.Code : "ERROR", error.Message))
-        );
-    }
-
-    // .NET-only, no upstream `it`: an opening nobody awaited reports its rejection when its task is collected, which the body's end forces.
-    [Fact]
-    public async Task Fails_the_test_with_an_opening_rejection_nobody_met_and_not_with_one_the_caller_caught()
-    {
-        var (_, guests) = Attempt();
-        var unmet = new InvalidOperationException("the context did not start");
-        UnawaitedOpening(guests, unmet);
-
-        var met = new InvalidOperationException("the browser did not start");
-        var metOpening = guests.Offer.Session(new MadeGuest("alice", "alice"));
-        var metTask = new TaskCompletionSource();
-        metOpening.Wait(metTask.Task);
-        guests.Offer.OpeningFailed(met);
-        metTask.SetException(met);
-        metOpening.Release();
-        Assert.Same(met, await Assert.ThrowsAsync<InvalidOperationException>(async () => await metTask.Task));
-
-        var errors = await guests.AbandonRunningAsync();
-
-        Assert.Single(errors);
-        Assert.Same(unmet, errors[0]);
-    }
-
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private static void UnawaitedOpening(AttemptGuestSessions guests, Exception cause)
-    {
-        var seat = guests.Offer.Session(new MadeGuest("late", "late"));
-        var opening = new TaskCompletionSource();
-        seat.Wait(opening.Task);
-        guests.Offer.OpeningFailed(cause);
-        opening.SetException(cause);
-        seat.Release();
     }
 }

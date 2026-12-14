@@ -126,7 +126,7 @@ Cypress, Detox, Maestro, or TesterArmy suite to e2e one slice at a time.
   `CancellationToken`) cancels the opening and every operation on the context;
   without `Session` or `Storage` the context starts signed out. `Name` is 1 to
   64 letters, digits, `_`, `-`, `.`, unique in the test whatever the case, never
-  `default`, `video`, or `launch-<n>`. It closes with the test, or with
+  `default` or `video`. It closes with the test, or with
   `CloseAsync()` (the test's own context throws there). Await it: a test that
   returns first fails with `STEP_NOT_AWAITED`, and an opening that rejects
   while the test runs fails it with the opening's own error even when nobody

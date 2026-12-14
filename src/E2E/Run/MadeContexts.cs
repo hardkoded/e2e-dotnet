@@ -65,24 +65,7 @@ internal sealed class ContextNames
     /// agent's recordings, the unnamed screenshots, and the video are all named after the key, so a name taken again after its context closed starts apart
     /// from the first in each. <c>~</c> is in no name, so no key is another's.
     /// </summary>
-    public NamedContext Take(string name) => Hold(name);
-
-    /// <summary>Takes the first <c>context-&lt;n&gt;</c> no context of the test is open under or made before, so a name the test gave one is skipped.</summary>
-    public NamedContext TakeUnnamed()
-    {
-        lock (_gate)
-        {
-            var count = 1;
-            while (_open.Contains($"context-{count}") || _made.GetValueOrDefault($"context-{count}") > 0)
-            {
-                count++;
-            }
-
-            return HoldLocked($"context-{count}");
-        }
-    }
-
-    private NamedContext Hold(string name)
+    public NamedContext Take(string name)
     {
         lock (_gate)
         {
@@ -154,8 +137,8 @@ internal sealed class ContextNames
 
 /// <summary>
 /// The contexts a test makes beside its own with <see cref="Context.CreateAsync"/>: each a second host of the test's target, with one session on a handle the
-/// test's own engine worker opens beside the test's. It joins the attempt the way a <c>launch()</c> session does (<see cref="AttemptGuestSessions"/>): its
-/// steps are in the test's record under its name, its video and screenshots among the test's artifacts, and it closes with the test. Unlike one, it is built
+/// test's own engine worker opens beside the test's. It joins the attempt (<see cref="AttemptGuestSessions"/>): its
+/// steps are in the test's record under its name, its video and screenshots among the test's artifacts, and it closes with the test. It is built
 /// from the attempt's own options, so its agent is the test's. Upstream's <c>MadeContexts</c> (<c>run/made-contexts.ts</c>).
 /// </summary>
 internal sealed class MadeContexts : IContextMaker
@@ -163,8 +146,7 @@ internal sealed class MadeContexts : IContextMaker
     private readonly E2ESessionOptions _environment;
     private readonly ContextHosting _hosting;
     private readonly Lock _gate = new();
-
-    // The names come from the attempt's guests, which the contexts launch() opens in the test share: one open context per name, whatever made it.
+    private readonly ContextNames _names = new();
 
     /// <summary><paramref name="environment"/> is the one the test's own session is built from, without its owner, which holds this.</summary>
     public MadeContexts(E2ESessionOptions environment, ContextHosting hosting)
@@ -179,8 +161,7 @@ internal sealed class MadeContexts : IContextMaker
         try
         {
             // Taken before anything is awaited, so a second create() of the same name is refused however long this one takes.
-            var name = CheckOptions(options);
-            made = name is null ? _hosting.Guests.Names.TakeUnnamed() : _hosting.Guests.Names.Take(name);
+            made = _names.Take(CheckOptions(options));
         }
         catch (Exception cause) when (cause is E2EException)
         {
@@ -189,11 +170,11 @@ internal sealed class MadeContexts : IContextMaker
 
         // The seat is reserved before anything is awaited too, so what opens is this test's however long it takes.
         // One seat for the host and its session: the context is both, and its close ends both.
-        var guest = SessionGuests.OwnedGuestOf(_hosting.Guests, made);
+        var guest = new OwnedGuest(_hosting.Guests, made);
         return guest.Opening(OpenGuardedAsync(made, guest, options));
     }
 
-    private async Task<Context> OpenGuardedAsync(NamedContext made, IOwnedGuest guest, ContextOptions options)
+    private async Task<Context> OpenGuardedAsync(NamedContext made, OwnedGuest guest, ContextOptions options)
     {
         try
         {
@@ -216,7 +197,7 @@ internal sealed class MadeContexts : IContextMaker
         }
     }
 
-    private string? CheckOptions(ContextOptions? options)
+    private string CheckOptions(ContextOptions? options)
     {
         if (options is null)
         {
@@ -226,7 +207,7 @@ internal sealed class MadeContexts : IContextMaker
             );
         }
 
-        var name = options.Name is null ? null : ContextOptionChecks.CheckContextName(options.Name);
+        var name = ContextOptionChecks.CheckContextName(options.Name);
 
         // Upstream's contextState: a storage that is not a Blob cannot be held by this typed record, and its signal check is
         // ContextOptionChecks.CheckSignal; an already-cancelled signal is refused before a name is taken, a session is read,
@@ -260,7 +241,7 @@ internal sealed class MadeContexts : IContextMaker
                 throw new ConfigurationException(
                     "INVALID_CONFIG",
                     TextRules.WithHint(
-                        $"context.create({{ {(name is null ? "" : $"name: \"{name}\", ")}session: \"{session}\" }}) starts from a session the test does not list, so the setup test that saves it may not have run",
+                        $"context.create({{ name: \"{name}\", session: \"{session}\" }}) starts from a session the test does not list, so the setup test that saves it may not have run",
                         $"add [E2ESessions(\"{session}\")] to the test"
                     )
                 );
@@ -270,7 +251,7 @@ internal sealed class MadeContexts : IContextMaker
         return name;
     }
 
-    private async Task<Context> OpenAsync(NamedContext made, IOwnedGuest guest, ContextOptions options)
+    private async Task<Context> OpenAsync(NamedContext made, OwnedGuest guest, ContextOptions options)
     {
         // The app's processes run for the test's own target already; this host only drives the app, so it has no command to start.
         var (opened, _) = await HostLifecycle
@@ -284,7 +265,7 @@ internal sealed class MadeContexts : IContextMaker
         NamedContext made,
         HostOutput output,
         ContextOptions options,
-        IOwnedGuest guest
+        OwnedGuest guest
     )
     {
         var (name, key) = (made.Name, made.Key);
@@ -297,43 +278,51 @@ internal sealed class MadeContexts : IContextMaker
         StandaloneAttempt? attempt = null;
         Task? closing = null;
         CancellationTokenSource? linked = null;
-        var held = new List<Action>();
         var released = false;
-        // .NET-only: what a session learns is visible beside it only while a host is open (`Secrecy.Beside`), and a context the test made is open beside the test's own.
-        Action? withdrawBeside = Secrecy.ShareStaticSecrets([]);
-        var gate = new Lock();
-
-        // What the context learned stays shared until the attempt's own end: a test may close the context early and go on reading screens that show it.
-        void releaseSecrets()
+        var held = new List<Action>();
+        // The context is a host of the test's target while it lives: what it learns is redacted from the sessions beside it, the test's own among them.
+        var withdrawShare = Secrecy.ShareStaticSecrets([]);
+        // What the context came to know stays shared until the test ends: it may close the context and go on reading screens that show it.
+        void Release()
         {
             Action[] each;
-            lock (gate)
+            lock (held)
             {
                 released = true;
                 each = [.. held];
                 held.Clear();
             }
 
-            foreach (var withdraw in each)
+            try
             {
-                withdraw();
+                foreach (var release in each)
+                {
+                    release();
+                }
             }
-
-            Interlocked.Exchange(ref withdrawBeside, null)?.Invoke();
+            finally
+            {
+                withdrawShare();
+            }
         }
 
-        void holdSecrets(Action withdraw)
+        // A secret the context comes to know after the attempt released its others is withdrawn at once, not leaked into later tests.
+        void Hold(Action release)
         {
-            lock (gate)
+            bool now;
+            lock (held)
             {
-                if (!released)
+                now = released;
+                if (!now)
                 {
-                    held.Add(withdraw);
-                    return;
+                    held.Add(release);
                 }
             }
 
-            withdraw();
+            if (now)
+            {
+                release();
+            }
         }
 
         Task Close()
@@ -428,14 +417,14 @@ internal sealed class MadeContexts : IContextMaker
                         () => Close(),
                         () => attempt,
                         sibling,
-                        holdSecrets
+                        Hold
                     ),
                     openingSignal,
                     hosted: true
                 )
                 .ConfigureAwait(false);
             var opened = attempt;
-            if (!guest.Attach(new GuestSession(environment.ProjectRoot ?? "", opened, Close, releaseSecrets)))
+            if (!guest.Attach(new GuestSession(environment.ProjectRoot ?? "", opened, Close, Release)))
             {
                 throw new EngineException(
                     EngineErrorCodes.Cancelled,
@@ -450,8 +439,6 @@ internal sealed class MadeContexts : IContextMaker
         }
         catch
         {
-            // Never attached, so the attempt will not release what it shared.
-            releaseSecrets();
             try
             {
                 await Close().ConfigureAwait(false);
@@ -462,6 +449,14 @@ internal sealed class MadeContexts : IContextMaker
             {
                 // Read, so it never faults unobserved; the guest's own cleanup reports it.
                 _ = closeFailure.Message;
+            }
+            finally
+            {
+                // The attempt never took the context, so nothing will release it at the test's end.
+                if (!guest.Attached)
+                {
+                    Release();
+                }
             }
 
             throw;
@@ -479,7 +474,7 @@ internal sealed class MadeContexts : IContextMaker
         HostOutput output,
         string? session,
         SavedSession? state,
-        IOwnedGuest guest,
+        OwnedGuest guest,
         Func<Task> close,
         Func<StandaloneAttempt?> attempt,
         EngineHandle? sibling,
@@ -507,9 +502,8 @@ internal sealed class MadeContexts : IContextMaker
                 : null,
             State = state,
             Shared = null,
-            // A secret the context comes to know after the attempt released its others is withdrawn at once, not leaked into later tests.
-            HoldSecrets = holdSecrets,
             OffersGuests = false,
+            HoldSecrets = holdSecrets,
             PublishesAttempt = false,
             LaunchesSerialGroup = false,
             EmitRunEvents = false,
@@ -566,5 +560,172 @@ internal sealed class MadeContexts : IContextMaker
         public Task CloseAsync() => close();
 
         public void Release() => release();
+    }
+
+    /// <summary>
+    /// A context's part in the test that made it: the seat it holds in the attempt, and where its steps and files go once the test takes it. Upstream's
+    /// <c>OwnedGuest</c> and <c>ownedGuest</c> (<c>run/made-contexts.ts</c>).
+    /// </summary>
+    private sealed class OwnedGuest : IClosingHandoff
+    {
+        private readonly IAttemptGuests _opener;
+        private readonly IGuestSeat<IGuestSession, IGuestSteps> _seat;
+        private readonly PendingScreenshots _screenshots = new();
+        private IGuestSteps? _steps;
+
+        public OwnedGuest(IAttemptGuests opener, MadeGuest made)
+        {
+            _opener = opener;
+            _seat = opener.Session(made);
+        }
+
+        /// <summary>Whether the test took the open session (<see cref="Attach"/>).</summary>
+        public bool Attached => Volatile.Read(ref _steps) is not null;
+
+        /// <summary>Whether the context records a video for the test.</summary>
+        public bool RecordsVideo => _opener.Video;
+
+        /// <summary>Cancelled when the test gives the context up while it opens.</summary>
+        public CancellationToken Signal => _seat.Signal;
+
+        /// <summary>
+        /// Hands the opening to the attempt to wait out (<c>GuestSeat.wait</c>), and returns the caller's task of it: a fork, so the attempt's wait marks
+        /// the opening handled and the caller's task rejects as one nobody handled when the caller never awaits it.
+        /// </summary>
+        public Task<T> Opening<T>(Task<T> work)
+        {
+            var fork = OpeningAsync(work);
+            _seat.Wait(fork);
+            return fork;
+        }
+
+        // The caller's fork of the opening: its rejection is the caller's to meet, so the attempt remembers it in case nobody does. An opening the
+        // attempt cancelled was given up on already (Failed), and is not remembered.
+        private async Task<T> OpeningAsync<T>(Task<T> work)
+        {
+            try
+            {
+                return await work.ConfigureAwait(false);
+            }
+            catch (Exception cause)
+            {
+                if (!_seat.Signal.IsCancellationRequested)
+                {
+#pragma warning disable CA1031 // The opening's rejection is remembered whole, whatever it is.
+                    _opener.OpeningFailed(cause);
+#pragma warning restore CA1031
+                }
+
+                throw;
+            }
+        }
+
+        /// <summary>Takes the error the opening failed with: told already when the test gave the context up, else the caller's to meet, and the test's seat is given back.</summary>
+        public void Failed(Exception error)
+        {
+            if (_seat.Signal.IsCancellationRequested)
+            {
+                _opener.GaveUp(error);
+            }
+            else
+            {
+                // The caller meets this rejection, so nothing of the opening is left running in the test.
+                _seat.Release();
+            }
+        }
+
+        public void Mirror(StepProgress progress, StepRecord record) =>
+            Volatile.Read(ref _steps)?.Progress(progress, record);
+
+        /// <summary>Hands over the open session. False when the test gave the context up meanwhile: it is the caller's to close.</summary>
+        public bool Attach(IGuestSession session)
+        {
+            var steps = _seat.Take(session);
+            Volatile.Write(ref _steps, steps);
+            return steps is not null;
+        }
+
+        public void Screenshot(SessionScreenshot capture) =>
+            _screenshots.Track(Volatile.Read(ref _steps)?.ScreenshotAsync(capture));
+
+        public void Recording(SessionRecording capture) =>
+            _screenshots.Track(Volatile.Read(ref _steps)?.RecordingAsync(capture));
+
+        public void RecordingLink(SessionRecordingLink link) =>
+            _screenshots.Track(Volatile.Read(ref _steps)?.RecordingLinkAsync(link));
+
+        public void Download(SessionDownload capture) =>
+            _screenshots.Track(Volatile.Read(ref _steps)?.DownloadAsync(capture));
+
+        /// <summary>See <see cref="IGuestSteps.Verified"/>. Nothing before the session is attached.</summary>
+        public void Verified(int index) => Volatile.Read(ref _steps)?.Verified(index);
+
+        /// <summary>See <see cref="IGuestSteps.Placed"/>. Null before the session is attached.</summary>
+        public int? Placed(int index) => Volatile.Read(ref _steps)?.Placed(index);
+
+        public Task SettleScreenshotsAsync() => _screenshots.SettleAsync();
+
+        public async Task VideosAsync(IReadOnlyList<SessionVideo> recordings)
+        {
+            foreach (var recording in recordings)
+            {
+                if (Volatile.Read(ref _steps) is { } steps)
+                {
+                    await steps.VideoAsync(recording).ConfigureAwait(false);
+                }
+            }
+        }
+    }
+
+    // The screenshot, recording and download handoffs in flight, which closing the context waits for.
+    private sealed class PendingScreenshots
+    {
+        private readonly Lock _gate = new();
+        private readonly HashSet<Task> _pending = [];
+
+        public void Track(Task? work)
+        {
+            if (work is null)
+            {
+                return;
+            }
+
+            lock (_gate)
+            {
+                _pending.Add(work);
+            }
+
+            _ = work.ContinueWith(
+                finished =>
+                {
+                    lock (_gate)
+                    {
+                        _pending.Remove(finished);
+                    }
+                },
+                CancellationToken.None,
+                TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default
+            );
+        }
+
+        public async Task SettleAsync()
+        {
+            while (true)
+            {
+                Task[] pending;
+                lock (_gate)
+                {
+                    pending = [.. _pending];
+                }
+
+                if (pending.Length == 0)
+                {
+                    return;
+                }
+
+                await Task.WhenAll(pending).ConfigureAwait(false);
+            }
+        }
     }
 }

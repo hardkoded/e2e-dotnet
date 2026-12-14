@@ -100,12 +100,7 @@ public sealed class ContextCreateInsideATestTests(ContextCreateInsideATestTests.
                 _refused = new Dictionary<string, string>
                 {
                     ["none"] = await Refusal(() => context.CreateAsync(null!)),
-                    ["named"] = (await Make("Context-1")).Name,
-                    ["unnamed"] = string.Join(
-                        ',',
-                        (await Make(null)).Name,
-                        (await context.CreateAsync(new ContextOptions())).Name
-                    ),
+                    ["unnamed"] = await Refusal(() => Make(null)),
                     ["blank"] = await Refusal(() => Make("")),
                     ["path"] = await Refusal(() => Make("../up")),
                     ["own"] = await Refusal(() => Make("default")),
@@ -318,9 +313,7 @@ public sealed class ContextCreateInsideATestTests(ContextCreateInsideATestTests.
         var refused = _refused!;
 
         Assert.Matches(@"^INVALID_ARGUMENT: context\.create\(\) takes \{ name \}", refused["none"]);
-        Assert.Equal("Context-1", refused["named"]);
-        Assert.Equal("context-2,context-3", refused["unnamed"]);
-        foreach (var key in new[] { "blank", "path" })
+        foreach (var key in new[] { "unnamed", "blank", "path" })
         {
             Assert.Matches(@"^INVALID_ARGUMENT: context\.create\(\) needs a name", refused[key]);
         }

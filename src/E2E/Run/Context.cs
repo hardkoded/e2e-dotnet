@@ -173,9 +173,9 @@ public class Context : IAsyncDisposable
 public sealed record ContextOptions
 {
     /// <summary>
-    /// The context's name, 1 through 64 ASCII letters, numbers, <c>_</c>, <c>-</c>, or <c>.</c>: its steps are told under it in the report, and its video,
-    /// screenshots, and recordings are named after it. Case does not tell two names apart. <c>default</c>, <c>video</c>, and <c>launch-&lt;n&gt;</c> are the
-    /// test's own.
+    /// What scopes the context's replay recordings, and what a context a test makes is called in the test's report: 1 through 64 ASCII letters, numbers,
+    /// <c>_</c>, <c>-</c>, or <c>.</c>; never <c>default</c> or <c>video</c>, in any letter case. On a <c>launch()</c> context, left out, the context shares
+    /// the first context's recordings. In a test it is required and unique among the test's open contexts by more than case.
     /// </summary>
     public string? Name { get; init; }
 
