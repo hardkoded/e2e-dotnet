@@ -36,13 +36,13 @@ Upstream's `EngineArtifacts`: screenshots and videos.
 
 
 ```csharp
-public Func<EngineScreenshotOptions?, EngineCall, Task<byte[]>>? Screenshot { get; init; }
+public Func<EngineScreenshotOptions?, EngineCall, Task<Blob>>? Screenshot { get; init; }
 ```
 
 
-A PNG screenshot with secure fields masked at the source. Required. The bytes stand for upstream's `Blob`.
+A PNG screenshot with secure fields masked at the source, as a `Blob`. Required.
 
-**Value:** [Func&lt;EngineScreenshotOptions, EngineCall, Task&lt;byte\[\]&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.func-3)
+**Value:** [Func&lt;EngineScreenshotOptions, EngineCall, Task&lt;Blob&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.func-3)
 
 <a id="E2E_Engine_EngineArtifacts_StartVideo_"></a>
 <a id="E2E_Engine_EngineArtifacts_StartVideo"></a>

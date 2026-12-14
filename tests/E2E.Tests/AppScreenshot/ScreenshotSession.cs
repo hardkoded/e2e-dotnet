@@ -70,7 +70,7 @@ internal sealed class ScreenshotSession : IEngineSession
         EngineSessionFactory.CreateEngineSession(
             new EngineSessionOptions
             {
-                Engine = Handle(session),
+                Engine = EngineHandleBridge.ToSessionHandle(Handle(session)),
                 TargetName = "fake",
                 ArtifactsDir = session._artifactsDir,
             }

@@ -53,6 +53,12 @@ the app command, secrets, reporters, the artifact store), `reference/test-behavi
 judgments), `features/project-tools`, `features/custom-executors`,
 `reference/engine`, and `features/caching`.
 
+Writing your own engine (`reference/engine`): a session is built over the
+`EngineSessionHandle` the engine opens, so `EngineSessionOptions.Engine` takes
+that handle (with `EngineName` for messages), not an `EngineHandle`; wrap one
+with `EngineHandleBridge.ToSessionHandle`. `EngineArtifacts.Screenshot` returns
+a `Blob`, not bytes. `switchTab` and `closeTab` come from a handle's `Screens`.
+
 Two sibling skills install with `npx skills add hardkoded/e2e-dotnet --skill <name>`.
 `create-verification-skill` writes a project-local `verify-<app>` skill.
 `migrate-to-e2e` moves an existing Playwright .NET, Selenium .NET, Appium,

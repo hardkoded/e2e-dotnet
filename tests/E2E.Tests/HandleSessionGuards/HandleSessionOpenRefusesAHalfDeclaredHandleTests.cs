@@ -104,7 +104,7 @@ public sealed class HandleSessionOpenRefusesAHalfDeclaredHandleTests
                 {
                     Artifacts = new EngineArtifacts
                     {
-                        Screenshot = (_, _) => Task.FromResult<byte[]>([]),
+                        Screenshot = (_, _) => Task.FromResult(Blob.FromBytes([], "image/png")),
                         StartVideo = Noop,
                     },
                 },
@@ -183,7 +183,7 @@ public sealed class HandleSessionOpenRefusesAHalfDeclaredHandleTests
                 },
                 Artifacts = new EngineArtifacts
                 {
-                    Screenshot = (_, _) => Task.FromResult<byte[]>([1]),
+                    Screenshot = (_, _) => Task.FromResult(Blob.FromBytes([1], "image/png")),
                     StartVideo = Noop,
                     StopVideo = _ => Task.FromResult<IReadOnlyList<VideoSegment>>([]),
                 },

@@ -33,7 +33,7 @@ public sealed class AgentObservationTests
             }
         );
         var target = EngineSessionFactory.CreateEngineSession(
-            new EngineSessionOptions { Engine = engine.Handle, TargetName = "feed" }
+            new EngineSessionOptions { Engine = EngineHandleBridge.ToSessionHandle(engine.Handle), TargetName = "feed" }
         );
         await target.App.OpenAsync("https://billing.test/", OperationContext.Test);
         var scope = new AttemptScope
