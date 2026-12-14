@@ -85,6 +85,7 @@ public static class EngineHandleBridge
         new(call.Origin)
         {
             Signal = call.Signal,
+            TimeoutSignal = call.TimeoutSignal,
             Timeout = call.Timeout,
             Screen = call.ScreenId,
         };

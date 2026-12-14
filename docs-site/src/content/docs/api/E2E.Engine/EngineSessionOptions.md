@@ -36,13 +36,13 @@ Upstream's `createEngineSession` options (`engine/session.ts`).
 
 
 ```csharp
-public EngineHandle? Engine { get; init; }
+public EngineSessionHandle? Engine { get; init; }
 ```
 
 
-The engine handle, or null for a target that declares none.
+The handle the engine opened, or null for a target that declares none. Upstream's `engine`.
 
-**Value:** [EngineHandle](/api/E2E.Engine/EngineHandle/)
+**Value:** [EngineSessionHandle](/api/E2E.Engine/EngineSessionHandle/)
 
 <a id="E2E_Engine_EngineSessionOptions_TargetName_"></a>
 <a id="E2E_Engine_EngineSessionOptions_TargetName"></a>

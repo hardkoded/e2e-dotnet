@@ -382,6 +382,7 @@ public static class EngineSessionFactory
             new(operation.Signal, operation.Timeout ?? E2E.Internal.Time.Unbounded, operation.Origin)
             {
                 ScreenId = operation.Screen,
+                TimeoutSignal = operation.TimeoutSignal,
             };
 
         public ISessionKeyboard Keyboard { get; }
@@ -1049,13 +1050,17 @@ public static class EngineSessionFactory
             }
         }
 
+        private Task<IReadOnlyList<EngineScreen>> OpenedScreensAsync(OperationContext operation) =>
+            ((SessionWindows)Windows).ListOpenedAsync(operation);
+
         private sealed class SessionWindows(EngineSession session) : ISessionWindows
         {
             public bool Addressable => session._engine?.Screens is not null;
 
             public bool Opens => session._engine?.Screens?.Open is not null;
 
-            public async Task<IReadOnlyList<EngineScreen>> ListAsync(OperationContext operation)
+            /// <summary>The open screens in the order the engine listed them, which is the order they opened: how the agent counts tabs.</summary>
+            public async Task<IReadOnlyList<EngineScreen>> ListOpenedAsync(OperationContext operation)
             {
                 var list = session._engine?.Screens?.List ?? throw session.Unsupported("screens");
                 var listed = (
@@ -1064,6 +1069,12 @@ public static class EngineSessionFactory
                     .Select(session.CheckScreen)
                     .ToArray();
                 session.ForgetClosedScreens(listed);
+                return listed;
+            }
+
+            public async Task<IReadOnlyList<EngineScreen>> ListAsync(OperationContext operation)
+            {
+                var listed = (await ListOpenedAsync(operation).ConfigureAwait(false)).ToArray();
                 var first = Array.FindIndex(listed, screen => screen.First);
                 return first <= 0 ? listed : [listed[first], .. listed[..first], .. listed[(first + 1)..]];
             }
@@ -1165,7 +1176,7 @@ public static class EngineSessionFactory
             /// <summary>The open screen at a zero-based index, in the order the screens opened, as the agent counts tabs. Upstream's <c>screenAt</c>.</summary>
             private async Task<EngineScreen> ScreenAtAsync(int index, OperationContext operation)
             {
-                var listed = await session.Windows.ListAsync(operation).ConfigureAwait(false);
+                var listed = await session.OpenedScreensAsync(operation).ConfigureAwait(false);
                 return index >= 0 && index < listed.Count
                     ? listed[index]
                     : throw new TestException(
@@ -1191,7 +1202,7 @@ public static class EngineSessionFactory
                 try
                 {
                     var listed = await session
-                        .Windows.ListAsync(session.LeftSince(operation, startedAt))
+                        .OpenedScreensAsync(session.LeftSince(operation, startedAt))
                         .ConfigureAwait(false);
                     if (listed.Count <= 1)
                     {
