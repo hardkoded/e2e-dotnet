@@ -9,7 +9,9 @@ namespace E2E.Engine;
 /// runs (an assertion, <c>waitForURL</c>) aborts that step's call, so its wait ends at once and it fails with the reported error, even when its
 /// read matched. Any other waits for the next step that enters the handle, or for the settle: an action that opened a dialog
 /// (<c>evaluate('confirm()')</c>) still answers what the dialog's dismissal gave it. Upstream's <c>PendingErrors</c>
-/// (<c>engine/pending-errors.ts</c>). Safe for concurrent use: an engine reports from its own threads.
+/// (<c>engine/pending-errors.ts</c>). Safe for concurrent use: an engine reports from its own threads. <see cref="StepAsync"/> serves the steps an
+/// engine's <c>Extend</c> builds, which core does not run yet (#3352, #3655); the session's own calls use <see cref="ThrowFirst"/> and
+/// <see cref="ThrowOver"/>.
 /// </summary>
 public sealed class PendingErrors
 {
@@ -77,10 +79,10 @@ public sealed class PendingErrors
         {
             handed?.Reported.Cancel();
         }
-        catch (ObjectDisposedException)
-        {
-            // The step ended meanwhile: it threw nothing and the failure stays queued for the next step or the settle.
-        }
+#pragma warning disable CA1031 // The failure is queued already: a callback that throws, or a step that ended meanwhile, must not break the engine's event pump.
+        catch (Exception)
+#pragma warning restore CA1031
+        { }
     }
 
     /// <summary>Throws the oldest failure no step threw yet, if any, save one a running step holds.</summary>

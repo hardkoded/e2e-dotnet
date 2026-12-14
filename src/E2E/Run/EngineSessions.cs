@@ -579,7 +579,9 @@ internal sealed class EngineSessions
     public async Task SettleAttemptAsync(LaunchedSession launched, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(launched);
-        var settling = SettleCoreAsync(launched, cancellationToken);
+        // A settle the budget cut off stops, so it never drains a failure the attempt's close still reads.
+        using var cut = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var settling = SettleCoreAsync(launched, cut.Token);
         try
         {
             await (
@@ -591,6 +593,7 @@ internal sealed class EngineSessions
         catch (TimeoutException ex) when (!settling.IsCompleted)
         {
             // Only the wait timing out: a TimeoutException a handler threw (a Playwright timeout) is the engine-to-session adapter's ENGINE_FAILURE, not this.
+            await cut.CancelAsync().ConfigureAwait(false);
             throw new EngineException("CLEANUP_TIMEOUT", "settling the attempt timed out", ex);
         }
     }
