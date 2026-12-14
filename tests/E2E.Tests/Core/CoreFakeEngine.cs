@@ -26,7 +26,13 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
     private int _finishes;
 
     private readonly List<string> _openedLinks = [];
-    private readonly List<(string Method, TimeSpan? Timeout, bool AbortedAtCall, string? Url)> _operations = [];
+    private readonly List<(
+        string Method,
+        TimeSpan? Timeout,
+        bool AbortedAtCall,
+        string? Url,
+        string? AttemptId
+    )> _operations = [];
 
     public CoreFakeEngine(
         IReadOnlyList<SemanticNode>? scene = null,
@@ -165,8 +171,14 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
         }
     }
 
-    /// <summary>The engine calls that carry an operation, in order, with the timeout each was given. Upstream's <c>operations</c> (<c>timeoutMs</c>, <c>abortedAtCall</c>); <c>Url</c> is the argument of <c>session.open</c>.</summary>
-    public IReadOnlyList<(string Method, TimeSpan? Timeout, bool AbortedAtCall, string? Url)> Operations
+    /// <summary>The engine calls that carry an operation, in order, with the timeout each was given. Upstream's <c>operations</c> (<c>timeoutMs</c>, <c>abortedAtCall</c>, <c>attemptId</c>); <c>Url</c> is the argument of <c>session.open</c>.</summary>
+    public IReadOnlyList<(
+        string Method,
+        TimeSpan? Timeout,
+        bool AbortedAtCall,
+        string? Url,
+        string? AttemptId
+    )> Operations
     {
         get
         {
@@ -309,7 +321,9 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
     {
         lock (_operations)
         {
-            _operations.Add((method, timeout ?? context.Timeout, context.Signal.IsCancellationRequested, url));
+            _operations.Add(
+                (method, timeout ?? context.Timeout, context.Signal.IsCancellationRequested, url, context.AttemptId)
+            );
         }
     }
 

@@ -257,7 +257,8 @@ public sealed class TestExtendFixturesTests
         Assert.Equal(E2E.Reports.ResultStatus.TimedOut, RunProject.ResultByTitle(outcome, "times out").Status);
         Assert.Equal(E2E.Reports.ResultStatus.Passed, RunProject.ResultByTitle(outcome, "next test").Status);
         // The teardown's budget was the last one the attempt entered, and it never aborted.
-        Assert.Equal([true], AbortedAtCall(engine, "/late"));
+        var abandoned = RunProject.ResultByTitle(outcome, "times out").Attempts[0].Id;
+        Assert.Equal([true], AbortedAtCall(engine, "/late", abandoned));
     }
 
     [Fact]
@@ -340,10 +341,13 @@ public sealed class TestExtendFixturesTests
 
     private static Task OpenAsync(object? app, string url) => ((App)app!).OpenAsync(url);
 
-    private static List<bool> AbortedAtCall(CoreFakeEngine engine, string path) =>
+    private static List<bool> AbortedAtCall(CoreFakeEngine engine, string path, string? attemptId = null) =>
         [
             .. engine
-                .Operations.Where(operation => operation.Url?.EndsWith(path, StringComparison.Ordinal) == true)
+                .Operations.Where(operation =>
+                    (attemptId is null || operation.AttemptId == attemptId)
+                    && operation.Url?.EndsWith(path, StringComparison.Ordinal) == true
+                )
                 .Select(operation => operation.AbortedAtCall),
         ];
 
