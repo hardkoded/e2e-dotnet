@@ -262,14 +262,15 @@ public sealed class AgentToolPackTests
     }
 
     [Fact]
-    public async Task Keeps_the_device_error_when_the_app_under_test_is_not_installed()
+    public async Task Reports_a_setup_error_when_the_app_under_test_is_not_installed()
     {
         var (h, open) = await AttemptTools(app => app with { BundleId = "dev.e2e.benchmark" });
         h.Fake.Respond(DeviceMethods.AppsOpen, _ =>
             throw new AgentDeviceError("APP_NOT_INSTALLED", "No app found matching \"dev.e2e.benchmark\"")
         );
-        var failure = await Assert.ThrowsAsync<EngineException>(() => open("{}"));
-        Assert.Contains("No app found matching \"dev.e2e.benchmark\"", failure.Message, StringComparison.Ordinal);
+        var failure = await Assert.ThrowsAsync<ConfigurationException>(() => open("{}"));
+        Assert.Equal("TEST_SETUP_FAILED", failure.Code);
+        Assert.Contains("dev.e2e.benchmark is not installed on the device", failure.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("Omit app", failure.Message, StringComparison.Ordinal);
     }
 

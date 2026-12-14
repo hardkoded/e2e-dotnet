@@ -1312,6 +1312,79 @@ public sealed class ContextAppsAndSettingsTests
         JsonAssert.Calls(android.Fake.Calls, count, ("command.fold", """{"platform":"android","pose":"half-open"}"""));
     }
 
+    [Fact]
+    public async Task Fails_an_open_a_clear_state_and_a_permission_change_of_an_app_the_device_does_not_have_as_a_setup_error_in_e2e_words()
+    {
+        var h = Harness.Create(app: app => app with { BundleId = "Settings" });
+        var session = await OpenAttempt(h);
+        var device = session.Device;
+        const string hint =
+            "Run apps --all for the exact bundle id or package name, or install the app, then retry with that id in --app.";
+        Func<JsonNode?> missing = () =>
+            throw new AgentDeviceError(
+                "APP_NOT_INSTALLED",
+                "No app found matching \"Settings\"",
+                new Dictionary<string, object?> { ["hint"] = hint }
+            );
+        h.Fake.Respond(DeviceMethods.AppsOpen, _ => missing());
+        var restart = await Assert.ThrowsAsync<ConfigurationException>(() =>
+            session.RestartAsync(CancellationToken.None)
+        );
+        Assert.Equal("TEST_SETUP_FAILED", restart.Code);
+        Assert.StartsWith(
+            "open Settings failed: Settings is not installed on the device ",
+            restart.Message,
+            StringComparison.Ordinal
+        );
+        Assert.Contains("MobileContext.InstallAppAsync(path)", restart.Message, StringComparison.Ordinal);
+        Assert.Contains(
+            "set the target's app.appPath and call MobileContext.InstallAppAsync()",
+            restart.Message,
+            StringComparison.Ordinal
+        );
+        Assert.DoesNotContain(hint, restart.Message, StringComparison.Ordinal);
+        var open = await Assert.ThrowsAsync<ConfigurationException>(() =>
+            device.OpenAppAsync("Settings", new OpenAppOptions { Relaunch = true })
+        );
+        Assert.Equal("TEST_SETUP_FAILED", open.Code);
+        Assert.StartsWith("open Settings failed: Settings is not installed", open.Message, StringComparison.Ordinal);
+        var link = await Assert.ThrowsAsync<ConfigurationException>(() =>
+            device.OpenLinkAsync("https://example.com/verify", "Settings")
+        );
+        Assert.StartsWith("open Settings failed: Settings is not installed", link.Message, StringComparison.Ordinal);
+        h.Fake.Respond(DeviceMethods.SettingsUpdate, _ => missing());
+        var permission = await Assert.ThrowsAsync<ConfigurationException>(() =>
+            device.SetPermissionAsync(DevicePermission.Camera, PermissionState.Grant)
+        );
+        Assert.StartsWith(
+            "permission camera grant for Settings failed: Settings is not installed on the device ",
+            permission.Message,
+            StringComparison.Ordinal
+        );
+        var clear = await Assert.ThrowsAsync<ConfigurationException>(() =>
+            session.ClearStateAsync(CancellationToken.None)
+        );
+        Assert.StartsWith(
+            "clear app state of Settings failed: Settings is not installed on the device ",
+            clear.Message,
+            StringComparison.Ordinal
+        );
+        // Any other launch failure is still the device's.
+        h.Fake.Respond(DeviceMethods.AppsOpen, _ =>
+            throw new AgentDeviceError(
+                "COMMAND_FAILED",
+                "Simulator device failed to launch com.example.missing.",
+                new Dictionary<string, object?>
+                {
+                    ["hint"] = "The app bundle is not installed on this simulator. Run install before open.",
+                }
+            )
+        );
+        var other = await Assert.ThrowsAsync<EngineException>(() => device.OpenAppAsync("com.example.missing"));
+        Assert.Equal("ENGINE_FAILURE", other.Code);
+        Assert.Contains("Run install before open.", other.Message, StringComparison.Ordinal);
+    }
+
     // Upstream reads the labels off the declared `openApp`, `openLink`, and `setClipboard` operations. The port records each fixture call as a step, so the labels are read off the steps.
     [Fact]
     public async Task Labels_openApp_and_openLink_steps_without_the_link_query_and_setClipboard_by_length_so_a_token_never_enters_the_report()

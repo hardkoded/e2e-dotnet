@@ -517,17 +517,24 @@ internal sealed partial class MobileSurface
             ?? throw DeviceSupport.Unsupported(
                 $"app.clearState needs the target's `app.bundleId`, or {UninstalledBuild}"
             );
-        await CommandAsync(
-                "clear app state",
-                DeviceMethods.SettingsUpdate,
-                Selection.ToArgs(
-                    ("setting", JsonValue.Create("clear-app-state")),
-                    ("state", JsonValue.Create("clear")),
-                    ("app", JsonValue.Create(app))
-                ),
-                cancellationToken
-            )
-            .ConfigureAwait(false);
+        try
+        {
+            await CommandAsync(
+                    "clear app state",
+                    DeviceMethods.SettingsUpdate,
+                    Selection.ToArgs(
+                        ("setting", JsonValue.Create("clear-app-state")),
+                        ("state", JsonValue.Create("clear")),
+                        ("app", JsonValue.Create(app))
+                    ),
+                    cancellationToken
+                )
+                .ConfigureAwait(false);
+        }
+        catch (Exception error) when (DeviceErrors.IsAppNotInstalled(error))
+        {
+            throw DeviceErrors.AppNotInstalled(error, app, _where, "clear app state of");
+        }
         await OpenAppAsync(app, new OpenAppOptions { Relaunch = true }, cancellationToken).ConfigureAwait(false);
     }
 
