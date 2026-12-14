@@ -151,33 +151,12 @@ internal sealed class AttemptBudget : IDisposable
     /// Cancels the body's operations without ending the session or timing the test out (upstream's <c>attemptAbort.abort()</c>, which
     /// <c>strayFailure</c> calls before it cuts the body): the steps the body had running fail on the aborted budget.
     /// </summary>
-    public async Task AbortAsync()
-    {
-        CancellationTokenSource current;
-        CancellationTokenSource test;
-        lock (_gate)
-        {
-            current = _current;
-            test = _sources.Count > 0 ? _sources[0] : current;
-            _aborted = true;
-        }
-
-        try
-        {
-            await current.CancelAsync().ConfigureAwait(false);
-            if (ReferenceEquals(current, _body))
-            {
-                await test.CancelAsync().ConfigureAwait(false);
-            }
-        }
-        catch (ObjectDisposedException)
-        {
-            // The session was released already.
-        }
-    }
+    public Task AbortAsync() => CancelAsync(byOwner: false);
 
     /// <summary>Cancels the running phase's operations, as upstream's close does for the operations the test left running.</summary>
-    public async Task CancelCurrentAsync()
+    public Task CancelCurrentAsync() => CancelAsync(byOwner: true);
+
+    private async Task CancelAsync(bool byOwner)
     {
         CancellationTokenSource current;
         CancellationTokenSource test;
@@ -185,7 +164,8 @@ internal sealed class AttemptBudget : IDisposable
         {
             current = _current;
             test = _sources.Count > 0 ? _sources[0] : current;
-            _cancelledByOwner = true;
+            _cancelledByOwner |= byOwner;
+            _aborted |= !byOwner;
         }
 
         try
