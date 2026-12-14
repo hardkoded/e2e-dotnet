@@ -124,7 +124,7 @@ public sealed class CreateAgentTests : IAsyncLifetime
 
     private async Task<Host> HostOf(IEngine engine)
     {
-        var opened = await Launch.LaunchAsync(
+        var opened = await Launch.LaunchHostAsync(
             engine,
             new LaunchOptions
             {

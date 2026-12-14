@@ -26,7 +26,7 @@ public sealed class ALaunchSessionOpenedInsideATUnitTestTests : E2E.TUnit.E2ETes
     public async Task Records_the_steps_of_a_launched_session_in_the_test()
     {
         await App.OpenAsync();
-        var host = await Launch.LaunchAsync(
+        var host = await Launch.LaunchHostAsync(
             new WebEngine(new WebEngineOptions()),
             new LaunchOptions { App = new LaunchApp { Url = E2E.Playground.Testbed.Url } }
         );

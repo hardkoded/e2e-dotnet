@@ -28,6 +28,9 @@ internal sealed record StandaloneHostOptions
     /// </summary>
     public EngineSessions? BorrowsWorker { get; init; }
 
+    /// <summary>Whether the host opens attempts beside each other, as a <c>launch()</c> worker does, instead of one at a time. Upstream's <c>hostOn</c> always does.</summary>
+    public bool Concurrent { get; init; }
+
     public required string TargetName { get; init; }
 
     /// <summary>The budget of a handle's worker init. Upstream's <c>config.launchTimeout</c>.</summary>
@@ -220,10 +223,11 @@ internal sealed class StandaloneHost
     private EngineSessions? _workerSessions;
     private bool _joined;
     private readonly TaskCompletionSource _released = new(TaskCreationOptions.RunContinuationsAsynchronously);
-    private Task<StandaloneAttempt>? _opening;
-    private StandaloneAttempt? _live;
+    private readonly HashSet<Task<StandaloneAttempt>> _openings = [];
+    private readonly HashSet<StandaloneAttempt> _lives = [];
     private bool _closed;
     private bool _unsafeToReuse;
+    private readonly bool _concurrent;
 
     internal StandaloneHost(StandaloneHostOptions options, AttemptPolicy? policy = null)
     {
@@ -232,6 +236,7 @@ internal sealed class StandaloneHost
         _runId = options.RunId ?? Guid.NewGuid().ToString("n");
         _env = options.Env ?? PreparedEngines.ProcessEnvironment();
         _workerEnv = options.Env;
+        _concurrent = options.Concurrent;
         _hostEnd = CancellationTokenSource.CreateLinkedTokenSource(options.CancellationToken);
         _signal = _hostEnd.Token;
         _closing = new Lazy<Task<IReadOnlyList<Exception>>>(CloseOnceAsync);
@@ -276,14 +281,18 @@ internal sealed class StandaloneHost
                 );
             }
 
-            if (_opening is not null || _live is not null)
+            // Upstream's `hostOn` opens attempts beside each other, until one whose cleanup failed retires the worker.
+            if (_openings.Count > 0 || _lives.Count > 0)
             {
-                return Task.FromException<StandaloneAttempt>(
-                    new EngineException("WORKER_PROTOCOL", "the e2e host already has an opening or live session")
-                );
+                if (!_concurrent)
+                {
+                    return Task.FromException<StandaloneAttempt>(
+                        new EngineException("WORKER_PROTOCOL", "the e2e host already has an opening or live session")
+                    );
+                }
             }
 
-            _opening = result.Task;
+            _openings.Add(result.Task);
         }
 
         _ = LaunchAsync(session, cancellationToken, result, hosted);
@@ -444,8 +453,8 @@ internal sealed class StandaloneHost
             var attempt = Wrap(started, scope, hosted);
             lock (_gate)
             {
-                _live = attempt;
-                _opening = null;
+                _lives.Add(attempt);
+                _openings.Remove(result.Task);
             }
 
             result.SetResult(attempt);
@@ -465,7 +474,7 @@ internal sealed class StandaloneHost
             await RetireAsync(launchErrors).ConfigureAwait(false);
             lock (_gate)
             {
-                _opening = null;
+                _openings.Remove(result.Task);
             }
 
             result.SetException(cause);
@@ -510,10 +519,18 @@ internal sealed class StandaloneHost
         }
 
         // Recorded before teardown counts its own failures.
+        int others;
         lock (_gate)
         {
             _errors.AddRange(failures);
             _unsafeToReuse = true;
+            // The others open on the worker keep it until they close; with none, it is disposed of now.
+            others = _lives.Count + _openings.Count - 1;
+        }
+
+        if (others > 0)
+        {
+            return;
         }
 
         await _hostEnd.CancelAsync().ConfigureAwait(false);
@@ -548,9 +565,9 @@ internal sealed class StandaloneHost
                 scope.Dispose();
                 lock (_gate)
                 {
-                    if (ReferenceEquals(_live, attempt))
+                    if (attempt is not null)
                     {
-                        _live = null;
+                        _lives.Remove(attempt);
                     }
                 }
             }
@@ -580,27 +597,30 @@ internal sealed class StandaloneHost
     {
         // Cancel a launch before awaiting it, then end the attempt before finishing the engine it ran on. A live attempt closes before the
         // host's token ends, so its own cleanup does not run under a cancelled session.
-        Task<StandaloneAttempt>? opening;
+        Task<StandaloneAttempt>[] opening;
         lock (_gate)
         {
-            opening = _opening;
+            opening = [.. _openings];
         }
 
-        if (opening is not null)
+        if (opening.Length > 0)
         {
             await _hostEnd.CancelAsync().ConfigureAwait(false);
-            await ((Task)opening).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            foreach (var pending in opening)
+            {
+                await ((Task)pending).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            }
         }
 
-        StandaloneAttempt? live;
+        StandaloneAttempt[] live;
         lock (_gate)
         {
-            live = _live;
+            live = [.. _lives];
         }
 
-        if (live is not null)
+        foreach (var closed in await Task.WhenAll(live.Select(attempt => attempt.CloseAsync())).ConfigureAwait(false))
         {
-            Add(await live.CloseAsync().ConfigureAwait(false));
+            Add(closed);
         }
 
         await _hostEnd.CancelAsync().ConfigureAwait(false);

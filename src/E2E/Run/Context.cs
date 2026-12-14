@@ -169,7 +169,24 @@ internal sealed class ContextOwner
         Close = close;
     }
 
+    /// <summary>
+    /// A context <c>Launch.LaunchAsync</c> returned or one its <see cref="Context.CreateAsync"/> made: <paramref name="close"/> closes it (the first
+    /// context's closes every context the launch made, then the engine). Upstream's <c>{ kind: 'launched' }</c> owner (<c>run/fixtures.ts</c>).
+    /// </summary>
+    public ContextOwner(IContextMaker contexts, Func<Task> close, bool launched)
+        : this(contexts)
+    {
+        Close = close;
+        Launched = launched;
+    }
+
     public IContextMaker Contexts { get; }
+
+    /// <summary>Whether the context is a launched one. Upstream's <c>isLaunchedContext</c> (<c>run/context.ts</c>) reads it.</summary>
+    public bool Launched { get; init; }
+
+    /// <summary>Whether <paramref name="context"/> is the <c>context</c> of an attempt a launched owner holds. Upstream's <c>isLaunchedContext</c> (<c>run/context.ts</c>).</summary>
+    public static bool IsLaunchedContext(Context? context) => context?.Owner is { Launched: true };
 
     /// <summary>The made context's name; null for the test's own.</summary>
     public string? Name { get; }

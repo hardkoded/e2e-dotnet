@@ -47,7 +47,7 @@ public static class IsolatedHost
     public static async Task<string?> RunAsync(string cwd)
     {
         var engine = new CoreFakeEngine();
-        await using var opened = await Launch.LaunchAsync(
+        await using var opened = await Launch.LaunchHostAsync(
             (IEngine)engine,
             new LaunchOptions { Cwd = cwd, Env = new Dictionary<string, string?>() }
         );

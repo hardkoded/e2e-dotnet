@@ -11,7 +11,7 @@ namespace E2E.Tests.LaunchInTestSecrets;
 
 /// <summary>
 /// Upstream: packages/e2e/tests/integration/launch-in-test-secrets.test.ts, describe('secrets of a launch() host opened inside a test'): a test that
-/// opens a second session with <c>Launch.LaunchAsync</c>. The run and the host each know secrets the other was never given, and neither prints the
+/// opens a second session with <c>Launch.LaunchHostAsync</c>. The run and the host each know secrets the other was never given, and neither prints the
 /// other's, a value the test's own session resolved from a provider included.
 /// </summary>
 [Collection(E2E.Tests.SessionSecrecy.SharedSecretsCollection.Name)]
@@ -59,7 +59,7 @@ public sealed class SecretsOfALaunchHostOpenedInsideATestTests : IAsyncLifetime
 
     private async Task<Host> Launched(IReadOnlyDictionary<string, string>? secrets = null, TimeSpan? timeout = null)
     {
-        var host = await Launch.LaunchAsync(
+        var host = await Launch.LaunchHostAsync(
             (IEngine)Second(),
             new LaunchOptions
             {
