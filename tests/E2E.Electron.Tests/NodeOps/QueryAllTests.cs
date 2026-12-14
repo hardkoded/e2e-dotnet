@@ -45,12 +45,11 @@ public sealed class QueryAllTests(NodeOpsWindow fixture) : IClassFixture<NodeOps
     }
 
     [Fact]
-    public async Task Reads_computed_styles_and_how_much_of_a_box_its_scrollers_and_the_window_leave_in_view()
+    public async Task Measures_how_much_of_a_box_its_scrollers_and_the_window_leave_in_view()
     {
         await Window.SetContentAsync(
             """
                   <body style="margin:0">
-                  <p id="styled" style="color:rgb(255, 0, 0);font-weight:700">S</p>
                   <div style="width:100px;height:100px;overflow:hidden;position:relative">
                     <div id="half" style="width:100px;height:100px;margin-top:50px"></div>
                     <div id="scrolled-out" style="width:100px;height:50px;margin-top:500px"></div>
@@ -59,10 +58,6 @@ public sealed class QueryAllTests(NodeOpsWindow fixture) : IClassFixture<NodeOps
                   <div id="below" style="margin-top:5000px;width:10px;height:10px"></div>
                   <span id="boxless" style="display:none">N</span>
             """
-        );
-        AssertEqual(
-            """{"color":"rgb(255, 0, 0)","font-weight":"700"}""",
-            await Run(await Element("#styled"), Ops.ReadStyle, (object)new[] { "color", "font-weight" })
         );
         AssertEqual("""{"intersects":true,"ratio":0.5}""", await Run(await Element("#half"), Ops.ViewportIntersection));
         AssertEqual(

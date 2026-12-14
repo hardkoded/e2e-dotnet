@@ -246,20 +246,6 @@ What [PerformAt](#E2E_Engine_EngineSessionHandle_PerformAt) honors. Required wit
 
 **Value:** [EnginePointerActions](/api/E2E.Engine/EnginePointerActions/)
 
-<a id="E2E_Engine_EngineSessionHandle_ReadStyle_"></a>
-<a id="E2E_Engine_EngineSessionHandle_ReadStyle"></a>
-
-### ReadStyle
-
-
-```csharp
-public Func<NodeRef, IReadOnlyList<string>, EngineCall, Task<IReadOnlyDictionary<string, string>>>? ReadStyle { get; init; }
-```
-
-
-Requires [Observe](#E2E_Engine_EngineSessionHandle_Observe). Reads only requested, allow-listed rendered properties of a node this engine minted, without changing app state.
-
-**Value:** [Func&lt;NodeRef, IReadOnlyList&lt;string&gt;, EngineCall, Task&lt;IReadOnlyDictionary&lt;string, string&gt;&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.func-4)
 
 <a id="E2E_Engine_EngineSessionHandle_Reset_"></a>
 <a id="E2E_Engine_EngineSessionHandle_Reset"></a>

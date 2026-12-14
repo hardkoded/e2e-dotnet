@@ -138,17 +138,6 @@ public sealed record EngineSpec
     public Func<OperationContext, ObserveOptions?, Task<EngineSnapshot>>? Observe { get; init; }
 
     /// <summary>
-    /// Reads only the requested, allow-listed rendered properties of a node the engine minted, without changing app state; needs
-    /// <see cref="Observe"/>. Throw a retryable <c>NODE_STALE</c> if the node no longer binds. The harness redacts the values.
-    /// </summary>
-    public Func<
-        NodeRef,
-        IReadOnlyList<string>,
-        OperationContext,
-        Task<IReadOnlyDictionary<string, string>>
-    >? ReadStyle { get; init; }
-
-    /// <summary>
     /// Measures how much of a node <see cref="Locate"/> returned is inside the viewport, for <c>toBeInViewport</c>, without scrolling or changing
     /// app state; needs <see cref="Locate"/>. Throw <c>NODE_STALE</c> if the node no longer binds, and <c>UNSUPPORTED_CAPABILITY</c> for a
     /// node whose geometry the platform does not report.
@@ -289,7 +278,7 @@ public sealed class EngineHandle
 
     public int? Workers => Spec.Workers;
 
-    /// <summary>The capabilities the spec declares: <c>observation</c>, <c>computed-style</c>, <c>actions</c>, <c>location</c>, <c>viewport-intersection</c>, <c>pointer</c>, <c>keyboard</c>, <c>state</c>, <c>artifacts</c>, and each fixture name.</summary>
+    /// <summary>The capabilities the spec declares: <c>observation</c>, <c>actions</c>, <c>location</c>, <c>viewport-intersection</c>, <c>pointer</c>, <c>keyboard</c>, <c>state</c>, <c>artifacts</c>, and each fixture name.</summary>
     public IReadOnlySet<string> Capabilities { get; }
 
     /// <summary>The action kinds <see cref="Perform"/> honors, or null without the actions capability.</summary>
@@ -314,13 +303,6 @@ public sealed class EngineHandle
     public string? Isolation => Spec.Isolation == EngineIsolation.Worker ? EngineIsolation.Worker : null;
 
     public Func<OperationContext, ObserveOptions?, Task<EngineSnapshot>>? Observe => Spec.Observe;
-
-    public Func<
-        NodeRef,
-        IReadOnlyList<string>,
-        OperationContext,
-        Task<IReadOnlyDictionary<string, string>>
-    >? ReadStyle => Spec.ReadStyle;
 
     public Func<NodeRef, OperationContext, Task<ViewportIntersection>>? ViewportIntersection =>
         Spec.ViewportIntersection;
@@ -389,9 +371,6 @@ public sealed class EngineHandle
             spec with
             {
                 Observe = spec.Observe is { } observe ? (context, options) => observe(Stamp(context), options) : null,
-                ReadStyle = spec.ReadStyle is { } readStyle
-                    ? (node, properties, context) => readStyle(node, properties, Stamp(context))
-                    : null,
                 ViewportIntersection = spec.ViewportIntersection is { } intersect
                     ? (node, context) => intersect(node, Stamp(context))
                     : null,
@@ -538,16 +517,6 @@ public static partial class EngineManifest
         if (spec.Observe is not null)
         {
             capabilities.Add("observation");
-        }
-
-        if (spec.ReadStyle is not null)
-        {
-            if (!capabilities.Contains("observation"))
-            {
-                throw Invalid(name, "declares readStyle without observe: style targets are observation refs");
-            }
-
-            capabilities.Add("computed-style");
         }
 
         if (spec.Perform is not null)

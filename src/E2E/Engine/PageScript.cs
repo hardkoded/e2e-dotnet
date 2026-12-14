@@ -663,17 +663,6 @@ internal static class PageScript
         }
         """;
 
-    // The computed values of the requested properties of one element, or null when it left its document (upstream's readStyle in
-    // web/src/surface.ts). The owning document's view computes them, so an element of a frame or a shadow root reads its own.
-    public const string ComputedStyle = """
-        (element, names) => {
-          const view = element.ownerDocument.defaultView;
-          if (!element.isConnected || view === null) return null;
-          const computed = view.getComputedStyle(element);
-          return Object.fromEntries(names.map((name) => [name, computed.getPropertyValue(name)]));
-        }
-        """;
-
     // The in-page half of viewportIntersection (upstream's measureViewportIntersection in web/src/surface.ts): one IntersectionObserver
     // callback, which reports the element's first intersection right after it is observed. The empty animation frame makes Firefox deliver
     // it. The callback's own entry decides: an element the page replaced before it fired is stale, and its box and ratio come from that one

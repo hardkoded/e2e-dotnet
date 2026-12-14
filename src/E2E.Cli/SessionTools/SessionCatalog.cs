@@ -938,8 +938,6 @@ internal sealed class SessionCatalog
                                     : new ExecutorObservation(text);
                             },
                             tool.Mutates,
-                            (target, options, readToken) =>
-                                context.Session.Agent.ReadNodeAsync(target, options, readToken),
                             context.AttachScreenshotAsync
                         ),
                         token

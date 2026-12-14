@@ -1064,30 +1064,6 @@ internal sealed partial class ElectronSurface
 
     // --- reads of one node ---
 
-    /// <summary>Reads the computed style of a node. Upstream's <c>readStyle</c>.</summary>
-    public async Task<IReadOnlyDictionary<string, string>> ReadStyleAsync(
-        NodeRef nodeRef,
-        IReadOnlyList<string> properties,
-        OperationContext operation
-    )
-    {
-        var requested = ComputedStyles.ValidateComputedStyleProperties(properties);
-        var (window, node) = _windows.Bind(nodeRef, operation.Screen);
-        var value = await Budgets
-            .WithBudgetAsync(operation, "read computed style", async _ =>
-                await _devtools
-                    .CallOnAsync(
-                        window.Page,
-                        await _devtools.BackendNodeOfAsync(window.Page, node).ConfigureAwait(false),
-                        "readStyle",
-                        (object)requested
-                    )
-                    .ConfigureAwait(false)
-            )
-            .ConfigureAwait(false);
-        return value.Deserialize<Dictionary<string, string>>(s_json) ?? [];
-    }
-
     /// <summary>Measures how much of a node is in the viewport. Upstream's <c>viewportIntersection</c>.</summary>
     public async Task<ViewportIntersection> ViewportIntersectionAsync(NodeRef nodeRef, OperationContext operation)
     {

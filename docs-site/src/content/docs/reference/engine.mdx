@@ -84,7 +84,6 @@ One attempt's session with the app, disposed at the end of the attempt after `af
 | `ObserveAsync(ct)`, `ObserveAsync(timeout, ct)`, `ObserveAsync(options, timeout, ct)` | `Observation` | `observe` |
 | `PerformAsync(node, action, ct)`, `PerformAsync(node, action, context, ct)` | `Actions` | `perform` |
 | `ActionKinds` | `Actions`. Defaults to every kind | `actions` |
-| `ReadStyleAsync(node, properties, context, ct)` | `ComputedStyle`. Defaults to `UNSUPPORTED_CAPABILITY` | `readStyle` |
 | `MeasuresViewport`, `ViewportIntersectionAsync(node, context, ct)` | `ViewportIntersection`. Default to false and `UNSUPPORTED_CAPABILITY` | `viewportIntersection` |
 | `PerformAtAsync(point, action, ct)`, `PerformAtAsync(point, action, context, ct)` | pointer kinds | `performAt` |
 | `PointerActionKinds` | defaults to none | `pointerActions` |
@@ -142,7 +141,6 @@ public enum OperationOrigin { Test, Agent }
 | Flag | Needs | Unlocks |
 | --- | --- | --- |
 | `Observation` | `ObserveAsync` | The judgment tier, prompt snapshots, trace replay. |
-| `ComputedStyle` | `ReadStyleAsync` | Allow-listed rendered properties of an observed node for read-only project tools (`AgentToolContext.ReadAsync`). Named `computed-style` in `requires`. |
 | `ViewportIntersection` | `MeasuresViewport`, `ViewportIntersectionAsync` | `Expect.That(locator).ToBeInViewportAsync()`. Named `viewport-intersection` in `requires`. |
 | `Actions` | `PerformAsync`, `ActionKinds` | Node actions of the declared kinds. |
 | `Location` | `LocateAsync` | Locator resolution by the engine. Core always resolves queries through it. |
@@ -161,7 +159,7 @@ public enum OperationOrigin { Test, Agent }
 | `CloseTab` | `CloseTabAsync` | The agent's `close_tab`. .NET-only name for the optional `session.closeTab`. |
 | `OpenLink` | `OpenLinkAsync` | `App.OpenAsync(path)` on a target that declares `app.linkBase`. .NET-only name for the optional `session.openLink`. A target can declare `linkBase` only when its engine has it. |
 
-#### Rendered node properties
+#### Viewport intersection
 
 `EngineSpec.ViewportIntersection` measures how much of a node `Locate` returned is inside the viewport, as a `ViewportIntersection(Intersects, Ratio)`, after clipping by the viewport and by every ancestor that clips its content. It needs `Locate` (`viewportIntersection without locate` is `INVALID_CONFIG`) and adds `viewport-intersection` to `Capabilities`. `ToBeInViewportAsync` calls it. Throw `NODE_STALE` if the node no longer binds, and `UNSUPPORTED_CAPABILITY` for a node whose geometry the platform does not report. Leave `Ratio` null when the platform reports only the visible part of a box, as a device does: `ToBeInViewportAsync(ratio: > 0)` then fails with `UNSUPPORTED_CAPABILITY`. A `Ratio` is above 0 exactly when `Intersects` is true; the harness fails the step with `ENGINE_FAILURE` on any other answer.
 
@@ -179,10 +177,6 @@ An engine that cannot capture the whole scrollable page refuses it itself: `IEng
 `EngineScreenshotOptions(FullPage, Clip)` (upstream's `EngineScreenshotOptions`) carries `FullPage`, the whole scrollable page, and `Clip`, the part of the page to keep in CSS pixels from the page's top-left corner: finite, with a width and height above 0, as the harness checked. Throw `UNSUPPORTED_CAPABILITY` when the engine cannot capture `FullPage`. Keep the part of the clip on the page and throw `INVALID_ARGUMENT` when none of it is. `EngineArtifactsSpec.Screenshot` takes the options as its first argument (and the protocol's `artifacts/screenshot` `{ label?, operation, options? }`, options `{ fullPage?, clip? }`).
 
 A file app has no origin, site, or port: `EngineAppInfo.Origin` and `EngineAppInfo.Site` are unset, `{port}` in `app.command` is `INVALID_CONFIG`, and `app.command` beside it needs `app.readyUrl` (`APP_URL_REQUIRED`), since a file answers no readiness poll. The `environment` defaults to `test`, and the identity is the file's URL.
-
-`ReadStyleAsync(node, properties, context, ct)` returns computed CSS strings for the requested properties without changing app state. Its `ComputedStyle` capability requires `ObserveAsync`, and `node` comes from the newest observation. Return a string for every requested property. Throw retryable `NODE_STALE` if the node no longer binds. The harness redacts values before returning them to tools. A property name is a plain string, in kebab case, where upstream's `ComputedStyleProperty` is a union of literals, and `ComputedStyleValues` is an `IReadOnlyDictionary<string, string>`.
-
-`ComputedStyles.ComputedStyleProperties` lists the allow-list: `color`, `background-color`, `font-size`, `font-weight`, `font-style`, `text-align`, `text-decoration-line`, `display`, `visibility`, and `opacity`. `ComputedStyles.ValidateComputedStyleProperties(properties)` returns a deduplicated copy and throws `INVALID_ARGUMENT` for an empty list or a property outside the allow-list. `EngineSpec.ReadStyle` declares the read on a `DefineEngine` handle: it needs `Observe` (`readStyle without observe` is `INVALID_CONFIG`) and adds `computed-style` to `Capabilities`. The web engine implements it; the mobile engine does not, so a read there is `POLICY_DENIED` in an agent step. The port has no JSON-RPC engine client, so `engine/readStyle` is not in the engine protocol.
 
 Selection also grades a target by the kind of app it declares: a target with `app.url` has `browser`, and one with `bundleId` or `appPath` has `native-app`.
 
@@ -837,12 +831,7 @@ An engine that has more than one tab or window declares `EngineSpec.Screens` (up
   mints the refs' revisions, routes each verb to the member that implements it,
   and refuses an action kind the engine did not declare. It sits beside `IEngine`;
   the test runner and the agent still take an `IEngine`. `EngineSpec.StartAttempt`
-  takes an `EngineAttemptContext` and `EngineSpec.Dispose` an `EngineDisposeContext`. `EngineSpec.ReadStyle`
-  (upstream's `readStyle`) adds the `computed-style` capability, which needs `Observe`:
-  an engine reads allow-listed rendered properties of an observed node
-  (`ComputedStyles.ComputedStyleProperties`) for a read-only project tool's
-  `AgentToolContext.ReadAsync`.
-  `EngineSpec.ViewportIntersection` (upstream's `viewportIntersection`) adds the
+  takes an `EngineAttemptContext` and `EngineSpec.Dispose` an `EngineDisposeContext`. `EngineSpec.ViewportIntersection` (upstream's `viewportIntersection`) adds the
   `viewport-intersection` capability, which needs `Locate`: it measures how much of
   a located node is inside the viewport as a `ViewportIntersection`, which
   `ToBeInViewportAsync` calls (an `IEngine` declares `EngineCapabilities.ViewportIntersection`
