@@ -584,8 +584,8 @@ public sealed class DeterministicActionsTests
         await TapsAtOnce(h, session, await Observed(session, "Save"), """{"ref":"@e11"}""");
     }
 
-    private static LocatorAction Swipe(ScrollDirection direction = ScrollDirection.Down) =>
-        new LocatorAction.Swipe(direction);
+    private static LocatorAction Swipe(ScrollDirection direction = ScrollDirection.Down, bool continuation = false) =>
+        new LocatorAction.Swipe(direction, Continuation: continuation);
 
     /// <summary>The screen root as a swipe names it, without a look: a swipe of the screen needs only its ref.</summary>
     private static SemanticNode ScreenRoot() => new SemanticNode(new NodeRef(SnapshotProjection.RootId, ""));
@@ -676,6 +676,60 @@ public sealed class DeterministicActionsTests
 
         Assert.Equal(TimeSpan.FromMilliseconds(120), h.Clock.GetUtcNow() - firstSwipeAt);
         Assert.Equal(2, Scrolls(h));
+    }
+
+    [Fact]
+    public async Task Shortens_only_repeat_swipes_counting_the_read_and_preserving_the_next_transition()
+    {
+        var h = WithTransition(1_500);
+        var session = await OpenAttempt(h);
+        var screen = await RootOf(session);
+        var startedAt = h.Clock.GetUtcNow();
+
+        await session.PerformAsync(screen, Swipe(), OperationContext.Test, CancellationToken.None);
+        Assert.Equal(TimeSpan.FromMilliseconds(1_500), h.Clock.GetUtcNow() - startedAt);
+
+        h.Clock.Advance(TimeSpan.FromMilliseconds(200));
+        await session.PerformAsync(screen, Swipe(continuation: true), OperationContext.Test, CancellationToken.None);
+        Assert.Equal(TimeSpan.FromMilliseconds(2_000), h.Clock.GetUtcNow() - startedAt);
+
+        await session.PerformAsync(screen, Swipe(), OperationContext.Test, CancellationToken.None);
+        Assert.Equal(TimeSpan.FromMilliseconds(3_500), h.Clock.GetUtcNow() - startedAt);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(120)]
+    [InlineData(500)]
+    public async Task Never_extends_a_ms_transition_for_a_repeat_swipe(int transition)
+    {
+        var h = WithTransition(transition);
+        var session = await OpenAttempt(h);
+        var screen = await RootOf(session);
+        await session.PerformAsync(screen, Swipe(), OperationContext.Test, CancellationToken.None);
+        var startedAt = h.Clock.GetUtcNow();
+
+        await session.PerformAsync(screen, Swipe(continuation: true), OperationContext.Test, CancellationToken.None);
+
+        Assert.Equal(TimeSpan.FromMilliseconds(transition), h.Clock.GetUtcNow() - startedAt);
+    }
+
+    // The action budget of a screen swipe is the session's action timeout here, not a per-call timeout, so the first swipe is an
+    // agent swipe (no wait) and the repeat swipe runs under a 200 ms budget that cannot fit its 500 ms interval.
+    [Fact]
+    public async Task Does_not_dispatch_a_repeat_swipe_when_the_remaining_deadline_cannot_fit_the_interval()
+    {
+        var h = WithTransition(1_500);
+        var session = await OpenAttempt(h, actionTimeout: TimeSpan.FromMilliseconds(200));
+        var screen = await RootOf(session);
+        await session.PerformAsync(screen, Swipe(), OperationContext.Agent, CancellationToken.None);
+
+        var timeout = await Assert.ThrowsAsync<EngineException>(() =>
+            session.PerformAsync(screen, Swipe(continuation: true), OperationContext.Test, CancellationToken.None)
+        );
+
+        Assert.Equal("OPERATION_TIMEOUT", timeout.Code);
+        Assert.Equal(1, Scrolls(h));
     }
 
     [Fact]

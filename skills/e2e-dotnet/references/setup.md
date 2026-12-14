@@ -338,6 +338,10 @@ agent-device session holds (agent-device boots a shut-down one when none is
 booted). For device selection, `MobileContext.UnstableRaw`,
 hosted Limrun devices, and known limits, read [mobile.md](mobile.md).
 
+Raising `TransitionMilliseconds` gives moving controls longer to settle.
+Within one `Screen.ScrollUntilVisibleAsync` call, repeat swipes cap that wait
+at 500 ms. The first swipe and later taps keep the configured budget.
+
 Full reference: docs/get-started/mobile.mdx.
 
 ## Windows targets

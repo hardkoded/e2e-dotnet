@@ -629,7 +629,18 @@ internal sealed partial class MobileSurface
     /// cannot cover the rest of the transition, it throws <c>OPERATION_TIMEOUT</c> rather than sending an input the
     /// transition has not finished for. Upstream's <c>waitOutTransition</c>.
     /// </summary>
-    internal async Task WaitOutTransitionAsync(InputBudget? input, CancellationToken cancellationToken)
+    internal Task WaitOutTransitionAsync(InputBudget? input, CancellationToken cancellationToken) =>
+        WaitOutTransitionAsync(input, TimeSpan.FromMilliseconds(Options.TransitionMilliseconds), cancellationToken);
+
+    /// <summary>
+    /// <see cref="WaitOutTransitionAsync(InputBudget?, CancellationToken)"/> for an <paramref name="interval"/> since the last action, which
+    /// is the transition budget unless the caller shortens it (upstream's <c>waitOutTransition(operation, budget, interval)</c>).
+    /// </summary>
+    internal async Task WaitOutTransitionAsync(
+        InputBudget? input,
+        TimeSpan interval,
+        CancellationToken cancellationToken
+    )
     {
         // The wait resolves on cancellation, and the clock can move before a cancelled wait is noticed. Nothing waits and
         // nothing goes out once the caller has already been told the operation was cancelled.
@@ -639,7 +650,7 @@ internal sealed partial class MobileSurface
         }
 
         var since = _runtime.Clock.GetUtcNow() - _lastActionAt;
-        var remaining = TimeSpan.FromMilliseconds(Options.TransitionMilliseconds) - since;
+        var remaining = interval - since;
         if (remaining <= TimeSpan.Zero)
         {
             return;

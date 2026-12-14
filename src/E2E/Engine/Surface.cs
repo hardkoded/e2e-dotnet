@@ -45,6 +45,13 @@ public interface ITargetSession
     Task SwipeAsync(ScrollDirection direction, Momentum? momentum, OperationContext operation);
 
     /// <summary>
+    /// <see cref="SwipeAsync(ScrollDirection, Momentum?, OperationContext)"/> with upstream's <c>continuation</c> hint: a further swipe of the same
+    /// <c>Screen.ScrollUntilVisibleAsync</c> search, which an engine may pace more tightly (<see cref="LocatorAction.Swipe.Continuation"/>).
+    /// </summary>
+    Task SwipeAsync(ScrollDirection direction, Momentum? momentum, OperationContext operation, bool continuation) =>
+        SwipeAsync(direction, momentum, operation);
+
+    /// <summary>
     /// The observation root's ref, which a screen-wide action such as <see cref="LocatorAction.ScrollTo"/> is performed on; observes first when no
     /// observation has named it yet. Upstream's <c>rootRef</c>.
     /// </summary>

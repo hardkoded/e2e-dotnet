@@ -18,7 +18,7 @@ namespace E2E;
 public class Screen
 {
     private readonly Action _verified;
-    private readonly Func<ScrollDirection, Momentum?, CancellationToken, Task>? _swipe;
+    private readonly Func<ScrollDirection, Momentum?, bool, CancellationToken, Task>? _swipe;
     private readonly Screen? _scopeOf;
     private readonly Func<LocatorExpression, LocatorExpression>? _wrap;
     private ScreenshotContext? _screenshots;
@@ -40,7 +40,7 @@ public class Screen
         SoftFailures? softFailures = null,
         TimeProvider? clock = null,
         Func<LocatorExpression, TimeSpan, CancellationToken, Task<IReadOnlyList<SemanticNode>>>? locate = null,
-        Func<ScrollDirection, Momentum?, CancellationToken, Task>? swipe = null,
+        Func<ScrollDirection, Momentum?, bool, CancellationToken, Task>? swipe = null,
         Func<TimeSpan, CancellationToken, Task<Observation>>? observeWithin = null,
         Func<Point, PointerAction, CancellationToken, Task>? performAt = null,
         Func<string, bool, OperationContext, CancellationToken, Task>? typeText = null,
@@ -83,7 +83,7 @@ public class Screen
         LocatorEngine engine,
         Action verified,
         SoftFailures? softFailures = null,
-        Func<ScrollDirection, Momentum?, CancellationToken, Task>? swipe = null
+        Func<ScrollDirection, Momentum?, bool, CancellationToken, Task>? swipe = null
     )
     {
         Engine = engine;
@@ -384,7 +384,9 @@ public class Screen
         return RunStepAsync(StepKind.Screen, "screen.swipe", DirectionName(options.Direction), async () =>
         {
             var token = Token(cancellationToken);
-            await AppNotOpen.GuardAsync(() => swipe(options.Direction, options.Momentum, token)).ConfigureAwait(false);
+            await AppNotOpen
+                .GuardAsync(() => swipe(options.Direction, options.Momentum, false, token))
+                .ConfigureAwait(false);
         });
     }
 
@@ -571,7 +573,8 @@ public class Screen
                 }
 
                 var reads = Reads(deadline);
-                var sampled = false;
+                // Whether this search has swiped yet: only a further swipe is a continuation of it.
+                var swiped = false;
                 while (true)
                 {
                     token.ThrowIfCancellationRequested();
@@ -580,12 +583,11 @@ public class Screen
                     {
                         node = await target.ResolveSingleAsync(token, reads).ConfigureAwait(false);
                     }
-                    catch (Exception ex) when (sampled && reads.CutOff(ex))
+                    catch (Exception ex) when (swiped && reads.CutOff(ex))
                     {
                         throw NotVisible(ex);
                     }
 
-                    sampled = true;
                     if (LocatorEngine.IsNodeVisible(node))
                     {
                         return;
@@ -601,7 +603,9 @@ public class Screen
                     bounded.CancelAfter(deadline.Remaining(Clock.GetUtcNow()));
                     try
                     {
-                        await SwipeStepAsync(scope, direction, momentum, deadline, bounded.Token).ConfigureAwait(false);
+                        await SwipeStepAsync(scope, direction, momentum, deadline, swiped, bounded.Token)
+                            .ConfigureAwait(false);
+                        swiped = true;
                     }
                     catch (Exception ex) when (bounded.IsCancellationRequested && !token.IsCancellationRequested)
                     {
@@ -641,12 +645,13 @@ public class Screen
         ScrollDirection direction,
         Momentum momentum,
         Deadline deadline,
+        bool continuation,
         CancellationToken token
     ) =>
         scope is null
             ? (
                 _swipe ?? throw new EngineException("UNSUPPORTED_CAPABILITY", "scroll is not supported by this engine.")
-            ).Invoke(direction, momentum, token)
+            ).Invoke(direction, momentum, continuation, token)
             : scope.PerformUntilAsync(new LocatorAction.Swipe(direction, momentum), deadline, token);
 
     /// <summary>

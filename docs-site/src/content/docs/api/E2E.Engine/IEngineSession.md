@@ -1323,6 +1323,32 @@ through `perform(root, swipe, operation)`. The default drops the context, as `Pe
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
 <a id="E2E_Engine_IEngineSession_SwipeAsync_E2E_Engine_ScrollDirection_System_Nullable_E2E_Engine_Momentum__System_Threading_CancellationToken_"></a>
+<a id="E2E_Engine_IEngineSession_SwipeAsync_E2E_Engine_ScrollDirection_System_Nullable_E2E_Engine_Momentum__E2E_Engine_OperationContext_System_Boolean_System_Threading_CancellationToken_"></a>
+
+### SwipeAsync(ScrollDirection, Momentum?, OperationContext, bool, CancellationToken)
+
+
+```csharp
+Task SwipeAsync(ScrollDirection direction, Momentum? momentum, OperationContext context, bool continuation, CancellationToken cancellationToken)
+```
+
+
+`SwipeAsync` with upstream's `continuation` hint
+([Continuation](/api/E2E.Engine/LocatorAction.Swipe/#E2E_Engine_LocatorAction_Swipe_Continuation)): a further swipe of the same `Screen.ScrollUntilVisibleAsync` search, after a fresh check
+of the target. An engine can use it to shorten the wait between swipes. The default drops the hint, as an engine that does not pace its swipes does.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `direction` | [ScrollDirection](/api/E2E.Engine/ScrollDirection/) |  |
+| `momentum` | `Momentum?` |  |
+| `context` | [OperationContext](/api/E2E.Engine/OperationContext/) |  |
+| `continuation` | [bool](https://learn.microsoft.com/dotnet/api/system.boolean) |  |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
 
 ### SwipeAsync(ScrollDirection, Momentum?, CancellationToken)
 

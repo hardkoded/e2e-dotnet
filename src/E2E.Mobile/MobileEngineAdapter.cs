@@ -50,6 +50,15 @@ internal interface IDeviceActions
         CancellationToken cancellationToken
     ) => SwipeAsync(session, direction, cancellationToken);
 
+    /// <summary><see cref="SwipeAsync(MobileSurface, ScrollDirection, OperationContext, CancellationToken)"/> with upstream's <c>continuation</c> hint (<see cref="LocatorAction.Swipe.Continuation"/>). The default drops it.</summary>
+    Task SwipeAsync(
+        MobileSurface session,
+        ScrollDirection direction,
+        OperationContext context,
+        bool continuation,
+        CancellationToken cancellationToken
+    ) => SwipeAsync(session, direction, context, cancellationToken);
+
     Task<EngineScreenshot> ScreenshotAsync(MobileSurface session, CancellationToken cancellationToken);
 
     /// <summary>

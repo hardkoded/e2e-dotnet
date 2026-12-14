@@ -657,7 +657,19 @@ internal sealed partial class MobileSurface
         Momentum? momentum,
         OperationContext context,
         CancellationToken cancellationToken
-    ) => _runtime.Actions.SwipeAsync(this, direction, context, cancellationToken);
+    ) => SwipeAsync(direction, momentum, context, continuation: false, cancellationToken);
+
+    /// <summary>
+    /// <see cref="SwipeAsync(ScrollDirection, Momentum?, OperationContext, CancellationToken)"/> with upstream's <c>continuation</c> hint:
+    /// a further swipe of one <c>Screen.ScrollUntilVisibleAsync</c> search waits at most the default transition (500 ms) since the last action.
+    /// </summary>
+    public Task SwipeAsync(
+        ScrollDirection direction,
+        Momentum? momentum,
+        OperationContext context,
+        bool continuation,
+        CancellationToken cancellationToken
+    ) => _runtime.Actions.SwipeAsync(this, direction, context, continuation, cancellationToken);
 
     /// <summary>
     /// <see cref="LocatorAction.ScrollTo"/> on the screen: upstream's <c>perform(rootRef, scrollTo, operation)</c> on the observation root,

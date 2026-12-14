@@ -596,6 +596,7 @@ public static class EngineHandleAdapter
                         swipe.Direction,
                         swipe.Momentum,
                         operation,
+                        swipe.Continuation,
                         operation.Signal
                     ),
                     _ => throw new EngineException("NODE_STALE", "the screen root takes only a swipe or a scrollTo."),

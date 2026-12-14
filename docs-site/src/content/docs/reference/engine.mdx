@@ -422,13 +422,17 @@ When a semantic read fails, an engine may return masked pixels in place of the t
 | `setInputFiles` | `SetInputFiles(Paths)`, absolute; empty clears the input | yes | - |
 | `setInputFilePayloads` | `SetInputFilePayloads(Files)`: `FilePayload`s with `Name`, `MimeType`, and `Buffer`. An empty `Files` clears the input. The runner uses it to clear when the engine declares this kind without `setInputFiles`. | yes | - |
 | `dragTo` | `DragTo(Target)`: a `NodeRef` (the ref of the observation or locate that named the node, which a session refuses when a later locate superseded it); `PointerAction.DragTo(Target)`: a `Point` | yes | yes |
-| `swipe` | `Swipe(Direction, Momentum?)` | yes | yes |
+| `swipe` | `Swipe(Direction, Momentum?, Continuation)` | yes | yes |
 | `scrollTo` | `ScrollTo(Edge)`: `ScrollEdge.Top`, `Bottom`, `Left`, or `Right`. On a node, the node or its nearest ancestor that scrolls along that axis; on the screen, its main scrolling content, else what is under the viewport's center. Resolves once nothing scrolls further toward `Edge`, at once when nothing does, within the operation's budget. Not in SPI v1, so list it explicitly. `IEngineSession.ScrollToAsync(edge, context, ct)` is the screen form: upstream performs it on the observation root, which this interface has no node for, as for `SwipeAsync`. | yes | - |
 | `swipeTo` | - | - | `SwipeTo(Target, Duration?)` |
 
 The grammar is closed. `Momentum` is `None`, `Slow`, or `Fast`: how far a swipe travels. `ScrollDirection` is `Up`, `Down`, `Left`, or `Right`, and `Down` reveals what is below. `ScrollEdge` is `Top`, `Bottom`, `Left`, or `Right`. The default `ActionKinds` declares every kind, so narrow it to what the node actions honor.
 
 #### Locator actions
+
+On a viewport swipe, `Continuation` is `true` when the same `Screen.ScrollUntilVisibleAsync` call has already swiped and checked the target
+again. Engines can use it to shorten the wait between swipes. `IEngineSession.SwipeAsync(direction, momentum, context, continuation, ct)` is the
+screen form, and an engine that does not override it drops the hint. The first swipe, standalone swipes and agent replay leave it `false`.
 
 ```csharp
 public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken) => action switch
