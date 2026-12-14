@@ -179,7 +179,8 @@ internal sealed class AttemptBudget : IDisposable
         }
         catch (ObjectDisposedException)
         {
-            // The session was released already.
+            // The session was released already: its operations are cancelled with it.
+            return;
         }
     }
 
