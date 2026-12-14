@@ -100,15 +100,18 @@ public sealed class ContextCreateInsideATestTests(ContextCreateInsideATestTests.
                 _refused = new Dictionary<string, string>
                 {
                     ["none"] = await Refusal(() => context.CreateAsync(null!)),
-                    ["unnamed"] = await Refusal(() => Make(null)),
+                    ["named"] = (await Make("Context-1")).Name,
+                    ["unnamed"] = string.Join(
+                        ',',
+                        (await Make(null)).Name,
+                        (await context.CreateAsync(new ContextOptions())).Name
+                    ),
                     ["blank"] = await Refusal(() => Make("")),
                     ["path"] = await Refusal(() => Make("../up")),
                     ["own"] = await Refusal(() => Make("default")),
                     ["ownCase"] = await Refusal(() => Make("Default")),
-                    ["launch"] = await Refusal(() => Make("launch-1")),
                     ["twice"] = await Refusal(() => Make("open")),
                     ["otherCase"] = await Refusal(() => Make("OPEN")),
-                    ["launchCase"] = await Refusal(() => Make("Launch-2")),
                     ["video"] = await Refusal(() => Make("Video")),
                     ["part"] = await Refusal(() => Make("guest-part2")),
                     ["both"] = await Refusal(() =>
@@ -315,24 +318,21 @@ public sealed class ContextCreateInsideATestTests(ContextCreateInsideATestTests.
         var refused = _refused!;
 
         Assert.Matches(@"^INVALID_ARGUMENT: context\.create\(\) takes \{ name \}", refused["none"]);
-        foreach (var key in new[] { "unnamed", "blank", "path" })
+        Assert.Equal("Context-1", refused["named"]);
+        Assert.Equal("context-2,context-3", refused["unnamed"]);
+        foreach (var key in new[] { "blank", "path" })
         {
             Assert.Matches(@"^INVALID_ARGUMENT: context\.create\(\) needs a name", refused[key]);
         }
 
         Assert.Matches("^INVALID_ARGUMENT: .*\"default\": that is the test's own", refused["own"]);
         Assert.Matches("^INVALID_ARGUMENT: .*\"Default\": that is the test's own", refused["ownCase"]);
-        Assert.Matches("^INVALID_ARGUMENT: .*\"launch-1\"", refused["launch"]);
         Assert.Matches("^INVALID_ARGUMENT: .*already made a context named \"open\"", refused["twice"]);
 
         // Two names that differ only in case would share a video file and a screenshot name.
         Assert.Matches(
             "^INVALID_ARGUMENT: .*already made a context named \"OPEN\".*case does not tell two names apart",
             refused["otherCase"]
-        );
-        Assert.Matches(
-            @"^INVALID_ARGUMENT: .*""Launch-2"": a session opened with launch\(\) is called that",
-            refused["launchCase"]
         );
         Assert.Matches("^INVALID_ARGUMENT: .*\"Video\": the test's own video is called that", refused["video"]);
 
