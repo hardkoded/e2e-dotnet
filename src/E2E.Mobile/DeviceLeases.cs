@@ -425,14 +425,10 @@ internal sealed class DeviceLeases(IDeviceProvider provider, MobilePlatform plat
     {
         // A task that throws before its first await is a failed task like any other, not an escape.
         var running = tasks.Select(async task => await task().ConfigureAwait(false)).ToList();
-        try
-        {
-            await Task.WhenAll(running).ConfigureAwait(false);
-        }
-        catch (Exception)
-        {
-            // Every task has finished; the first failure in order is reported below.
-        }
+
+        // Every task has finished once this returns, failed or not; the first failure in order is reported below.
+        await Task.WhenAll(running.Select(task => task.ContinueWith(static _ => { }, TaskScheduler.Default)))
+            .ConfigureAwait(false);
 
         if (running.Find(task => task.IsFaulted || task.IsCanceled) is { } failed)
         {
