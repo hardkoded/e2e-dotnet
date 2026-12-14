@@ -154,14 +154,6 @@ public sealed record EngineSessionHandle
     /// <summary>What <see cref="PerformAt"/> honors. Required with it.</summary>
     public EnginePointerActions? PointerActions { get; init; }
 
-    /// <summary>Requires <see cref="Observe"/>. Reads only requested, allow-listed rendered properties of a node this engine minted, without changing app state.</summary>
-    public Func<
-        NodeRef,
-        IReadOnlyList<string>,
-        EngineCall,
-        Task<IReadOnlyDictionary<string, string>>
-    >? ReadStyle { get; init; }
-
     /// <summary>Requires <see cref="Locate"/>. How much of a node <see cref="Locate"/> returned is inside the viewport, without scrolling.</summary>
     public Func<NodeRef, EngineCall, Task<ViewportIntersection>>? MeasureViewportIntersection { get; init; }
 

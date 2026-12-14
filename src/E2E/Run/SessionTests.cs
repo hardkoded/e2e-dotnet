@@ -4,6 +4,7 @@
 
 using System.Reflection;
 using E2E.Engine;
+using E2E.Internal;
 
 namespace E2E;
 
@@ -146,6 +147,33 @@ internal static class StrayRejections
 {
     private static readonly Lock Gate = new();
     private static readonly List<LiveRun> LiveRuns = [];
+    private static readonly List<(
+        string Test,
+        string Id,
+        Action<Exception> Take,
+        Action<string, Exception>? Between
+    )> Attempts = [];
+
+    /// <summary>The attempts that ended, by id, with the run error handler of the run they belonged to.</summary>
+    private static readonly Dictionary<string, (string Test, Action<string, Exception>? Between)> Finished = [];
+
+    /// <summary>The run error handler of the run whose flow this is; an attempt takes it when it starts.</summary>
+    private static readonly AsyncLocal<Action<string, Exception>?> RunBetween = new();
+
+    /// <summary>How many exceptions each attempt's flow threw while it was in flight: an attempt that threw none left no faulted task, so no collection is worth forcing for it.</summary>
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, int> Thrown = new();
+
+    /// <summary>The attempt whose flow threw each exception (.NET-only: a Node rejection is charged to the attempt in flight of a worker that runs one test, a .NET task cannot say which test made it).</summary>
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Exception, Origin> Origins = new();
+
+    /// <summary>The last test of each run that finished, for what lands from a flow that is no attempt's (a suite hook) between its attempts.</summary>
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<
+        Action<string, Exception>,
+        string
+    > LastOfRun = new();
+
+    private sealed record Origin(string? Id, Action<string, Exception>? Between);
+
     private static Action<Exception>? _inTurn;
     private static string? _lastTest;
     private static bool _installed;
@@ -172,6 +200,32 @@ internal static class StrayRejections
             _installed = true;
         }
 
+        AppDomain.CurrentDomain.FirstChanceException += (_, args) =>
+        {
+            var id = E2E.Attempts.CurrentAttempt()?.AttemptId;
+            if (id is not null)
+            {
+                // Only an attempt that registered has an entry, so a hosted session never leaves one behind, and a late callback cannot bring back one that was removed.
+                while (Thrown.TryGetValue(id, out var count) && !Thrown.TryUpdate(id, count + 1, count)) { }
+            }
+
+            var run = RunBetween.Value;
+            if (id is not null || run is not null)
+            {
+                var origin = new Origin(id, run);
+                Origins.TryAdd(args.Exception, origin);
+
+                // A task reports its fault as the exceptions inside the aggregate it threw, so those carry the origin too.
+                if (args.Exception is AggregateException aggregate)
+                {
+                    foreach (var inner in aggregate.Flatten().InnerExceptions)
+                    {
+                        Origins.TryAdd(inner, origin);
+                    }
+                }
+            }
+        };
+
         TaskScheduler.UnobservedTaskException += (_, args) =>
         {
             var cause = args.Exception.Flatten().InnerExceptions is [var only] ? only : args.Exception;
@@ -182,18 +236,141 @@ internal static class StrayRejections
         };
     }
 
+    /// <summary>
+    /// Charges what lands while the attempt of <paramref name="test"/> is in flight to <paramref name="take"/> (upstream's <c>strayFailure</c>, <c>run/execute.ts</c>).
+    /// The attempt that took it is the one whose async flow threw the exception (<see cref="Origins"/>), so tests running in parallel never take each other's. Dispose to end the attempt, which then
+    /// names the last test that finished.
+    /// </summary>
+    public static IDisposable Attempt(string test, string id, Action<Exception> take)
+    {
+        ArgumentNullException.ThrowIfNull(take);
+        Install();
+        Thrown[id] = 0;
+        var entry = (test, id, take, RunBetween.Value);
+        lock (Gate)
+        {
+            Attempts.Add(entry);
+        }
+
+        return new Ended(() =>
+        {
+            lock (Gate)
+            {
+                Attempts.Remove(entry);
+                Thrown.TryRemove(id, out _);
+                // Only an attempt of a run with a handler is remembered (the run releases it when it ends); an adapter's attempt has nobody to report to.
+                if (entry.Value is { } run)
+                {
+                    Finished[id] = (test, run);
+                    LastOfRun.AddOrUpdate(run, test);
+                }
+                _lastTest = test;
+            }
+        });
+    }
+
+    /// <summary>
+    /// Sends what lands between attempts, with the name of the test that left it, to <paramref name="take"/>, for the attempts started in the flow
+    /// that called this, until the returned scope is disposed (upstream's run error <c>UNHANDLED_REJECTION</c>, naming the last test that finished).
+    /// Call it from a method that is not async, so the flows that follow inherit it.
+    /// </summary>
+    public static IDisposable OnBetween(Action<string, Exception> take)
+    {
+        ArgumentNullException.ThrowIfNull(take);
+        RunBetween.Value = take;
+        return new Ended(() =>
+        {
+            // The run is over: what it remembers of its attempts goes with it.
+            lock (Gate)
+            {
+                // The handler is closed: a rejection that lands later has nobody to report to, so it is the operator's warning.
+                LastOfRun.Remove(take);
+                foreach (
+                    var id in Finished
+                        .Where(each => ReferenceEquals(each.Value.Between, take))
+                        .Select(each => each.Key)
+                        .ToList()
+                )
+                {
+                    Finished.Remove(id);
+                }
+            }
+        });
+    }
+
+    // The exception itself, else the first of the exceptions a task wrapped (a task with several faults reports an aggregate of its own).
+    private static Origin? OriginOf(Exception cause)
+    {
+        if (Origins.TryGetValue(cause, out var origin))
+        {
+            return origin;
+        }
+
+        if (cause is AggregateException aggregate)
+        {
+            foreach (var inner in aggregate.Flatten().InnerExceptions)
+            {
+                if (Origins.TryGetValue(inner, out origin))
+                {
+                    return origin;
+                }
+            }
+        }
+
+        return null;
+    }
+
     /// <summary>Takes a rejection nobody handled; false before any session ran a test.</summary>
     public static bool Claim(Exception cause)
     {
         ArgumentNullException.ThrowIfNull(cause);
         Action<Exception>? inTurn;
+        Action<Exception>? attempt;
+        (string Test, Action<string, Exception>? Between) finished = default;
         LiveRun? newest;
         string? last;
         lock (Gate)
         {
             inTurn = _inTurn;
+            // Charged to the attempt whose flow threw it; a rejection nobody's flow threw is no attempt's.
+            attempt = null;
+            if (OriginOf(cause) is { } origin)
+            {
+                attempt = origin.Id is null ? null : Attempts.FindLast(each => each.Id == origin.Id).Take;
+                if (attempt is null && origin.Id is not null)
+                {
+                    Finished.TryGetValue(origin.Id, out finished);
+
+                    // It names the last test the run finished by now, not the one its task was made in.
+                    if (finished.Between is { } owner && LastOfRun.TryGetValue(owner, out var latest))
+                    {
+                        finished = (latest, owner);
+                    }
+                }
+
+                if (
+                    attempt is null
+                    && finished.Between is null
+                    && origin.Between is { } run
+                    && LastOfRun.TryGetValue(run, out var lastOfRun)
+                )
+                {
+                    finished = (lastOfRun, run);
+                }
+            }
+
             newest = LiveRuns.Count > 0 ? LiveRuns[^1] : null;
             last = _lastTest;
+        }
+
+        // What an abandoned step or poll rejects with once it is cancelled is not a stray (upstream's isAbandonedRejection); before any test ran it is the process's.
+        if (AbandonedWork.IsRejection(cause))
+        {
+            return inTurn is not null
+                || attempt is not null
+                || newest is not null
+                || finished.Between is not null
+                || last is not null;
         }
 
         if (inTurn is not null)
@@ -202,9 +379,23 @@ internal static class StrayRejections
             return true;
         }
 
+        // The run of a kept-open session reports at its close, as it did before attempts were charged.
         if (newest is not null)
         {
             newest.Late(cause);
+            return true;
+        }
+
+        if (attempt is not null)
+        {
+            attempt(cause);
+            return true;
+        }
+
+        // A rejection an ended attempt's flow threw is a run error of the run it belonged to, naming that test (upstream's `lastAttemptTestId`).
+        if (finished.Between is { } between)
+        {
+            between(finished.Test!, cause);
             return true;
         }
 
@@ -277,6 +468,18 @@ internal static class StrayRejections
                 Volatile.Write(ref _looking, 0);
             }
         });
+    }
+
+    /// <summary>
+    /// Collects the garbage for the attempt <paramref name="attemptId"/> when its flow threw anything, so a task it left faulted reports now; an attempt
+    /// that threw nothing has none, and a forced collection per test would slow a large suite down.
+    /// </summary>
+    public static void CollectFor(string attemptId)
+    {
+        if (Thrown.TryGetValue(attemptId, out var count) && count > 0)
+        {
+            Collect();
+        }
     }
 
     /// <summary>Collects the garbage so the tasks nobody observed report their failure now.</summary>

@@ -388,6 +388,19 @@ internal sealed class RealmManager(
         catch
         {
             _ = polls.Close();
+            // The hook was given up on: what its work rejects with afterwards is the abandoned work's, already told as the hook's failure, not a stray.
+            _ = work.ContinueWith(
+                static task =>
+                {
+                    foreach (var inner in task.Exception!.Flatten().InnerExceptions)
+                    {
+                        AbandonedWork.MarkRejection(inner);
+                    }
+                },
+                CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted,
+                TaskScheduler.Default
+            );
             throw;
         }
 

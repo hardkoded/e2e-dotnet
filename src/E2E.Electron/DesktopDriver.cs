@@ -109,7 +109,7 @@ internal static class DesktopDriverCalls
         ArgumentNullException.ThrowIfNull(budget);
         ArgumentNullException.ThrowIfNull(start);
         uint? inputId = input ? driver.InputId() : null;
-        var registration = budget.Operation.Signal.Register(() =>
+        var registration = budget.Call.Signal.Register(() =>
         {
             if (inputId is not null)
             {

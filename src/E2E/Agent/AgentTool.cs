@@ -205,14 +205,13 @@ public sealed class AgentTool
 }
 
 /// <summary>
-/// What a project tool reaches of the step it runs in (upstream's <c>ToolContext</c>): a look at the screen, the rendered properties of a node,
-/// and a screenshot kept as evidence of the step. A tool that changes the app may not look: it observes in a separate call.
+/// What a project tool reaches of the step it runs in (upstream's <c>ToolContext</c>): a look at the screen and a screenshot kept
+/// as evidence of the step. A tool that changes the app may not look: it observes in a separate call.
 /// </summary>
 public sealed class AgentToolContext
 {
     private readonly StepExecutorContext? _context;
     private readonly Func<ExecutorObserveOptions?, CancellationToken, Task<ExecutorObservation>>? _observe;
-    private readonly Func<ExecutorTarget, ExecutorReadOptions, CancellationToken, Task<ExecutorReadResult>>? _read;
     private readonly Func<ExecutorPixels, string, CancellationToken, Task<string>>? _attach;
     private readonly bool _mutates;
 
@@ -227,20 +226,18 @@ public sealed class AgentToolContext
 
     /// <summary>
     /// The context of a tool a live session serves over MCP (upstream's <c>createProjectTools(context, defined)</c> of the session catalog): it
-    /// can look at the screen through <paramref name="observe"/>, read node properties through <paramref name="read"/> and keep a screenshot
-    /// through <paramref name="attach"/>. A host that passes none of the last two refuses them with <c>POLICY_DENIED</c>.
+    /// can look at the screen through <paramref name="observe"/> and keep a screenshot through <paramref name="attach"/>. A host
+    /// that passes no attach refuses it with <c>POLICY_DENIED</c>.
     /// </summary>
     internal AgentToolContext(
         Func<ExecutorObserveOptions?, CancellationToken, Task<ExecutorObservation>> observe,
         bool mutates,
-        Func<ExecutorTarget, ExecutorReadOptions, CancellationToken, Task<ExecutorReadResult>>? read = null,
         Func<ExecutorPixels, string, CancellationToken, Task<string>>? attach = null
     )
     {
         ArgumentNullException.ThrowIfNull(observe);
         _observe = observe;
         _mutates = mutates;
-        _read = read;
         _attach = attach;
     }
 
@@ -269,38 +266,6 @@ public sealed class AgentToolContext
         return _observe is { } observe
             ? observe(options, cancellationToken)
             : Context.ObserveAsync(options, cancellationToken);
-    }
-
-    /// <summary>
-    /// Upstream's <c>read</c>: reads allow-listed computed styles of a node in the newest observation, with no action slot. A mutating tool
-    /// is refused with <c>POLICY_DENIED</c>, and so is an engine that cannot read (the mobile engine).
-    /// </summary>
-    public Task<ExecutorReadResult> ReadAsync(
-        ExecutorTarget target,
-        ExecutorReadOptions options,
-        CancellationToken cancellationToken = default
-    )
-    {
-        if (_mutates)
-        {
-            return Task.FromException<ExecutorReadResult>(
-                new AgentException("POLICY_DENIED", "only read-only tools may read node properties", blocked: true)
-            );
-        }
-
-        if (_observe is not null && _read is { } read)
-        {
-            return read(target, options, cancellationToken);
-        }
-
-        if (_observe is not null)
-        {
-            return Task.FromException<ExecutorReadResult>(
-                new AgentException("POLICY_DENIED", "this tool host cannot read node properties", blocked: true)
-            );
-        }
-
-        return Context.ReadAsync(target, options, cancellationToken);
     }
 
     /// <summary>Upstream's <c>attachScreenshot</c>: keeps pixels the tool saw as a screenshot of the step, and returns where it landed.</summary>

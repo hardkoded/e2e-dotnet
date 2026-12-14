@@ -44,7 +44,6 @@ internal sealed class RefRegistry(RefIds? ids = null)
     // Located ids in the order they were stored: a Dictionary keeps no order once an entry is removed.
     private readonly Queue<string> _locatedOrder = new();
     private int _capture;
-    private Func<ActionTarget, Task>? _afterObservedLookup;
     private Dictionary<string, ListedTarget> _observation = new(StringComparer.Ordinal);
 
     public string MintId()
@@ -147,60 +146,6 @@ internal sealed class RefRegistry(RefIds? ids = null)
             throw;
         }
     }
-
-    /// <summary>
-    /// <see cref="LookupPinnedAsync"/> for a node the newest observation listed. A located ref names no such node, so it is refused with a
-    /// non-retryable <c>NODE_STALE</c>: a style target is an observation ref (upstream's <c>lookup</c> returns a <c>locator</c> target for
-    /// it, which <c>readStyle</c> refuses; the port's located refs can hold an element too, so the lookup keeps to the observation).
-    /// </summary>
-    public async Task<(ActionTarget Target, IDisposable Pin)> LookupObservedPinnedAsync(string id)
-    {
-        var after = Interlocked.Exchange(ref _afterObservedLookup, null);
-        ListedTarget observed;
-        IDisposable pin;
-        lock (_gate)
-        {
-            if (_located.ContainsKey(id))
-            {
-                throw new EngineException(
-                    EngineErrorCodes.NodeStale,
-                    $"node reference {id} is not from an observation",
-                    retryable: false
-                );
-            }
-
-            if (!_observation.TryGetValue(id, out var listed))
-            {
-                throw new EngineException(EngineErrorCodes.NodeStale, $"node reference {id} is stale", retryable: true);
-            }
-
-            observed = listed;
-            pin = observed.List.Pin();
-        }
-
-        try
-        {
-            var resolved = new ElementTarget(await observed.List.AtAsync(observed.Index).ConfigureAwait(false));
-            if (after is not null)
-            {
-                await after(resolved).ConfigureAwait(false);
-            }
-
-            return (resolved, pin);
-        }
-        catch
-        {
-            pin.Dispose();
-            throw;
-        }
-    }
-
-    /// <summary>
-    /// Runs <paramref name="work"/> once, with the target the next <see cref="LookupObservedPinnedAsync"/> resolved, before that lookup
-    /// returns. .NET-only test seam: upstream's tests wrap <c>RefRegistry.prototype.lookup</c> with <c>vi.spyOn(...).mockImplementationOnce</c>
-    /// to act between the lookup and the page call, and the port has no prototype to spy on.
-    /// </summary>
-    internal void OnceAfterObservedLookup(Func<ActionTarget, Task> work) => _afterObservedLookup = work;
 
     /// <summary>Starts a capture, preventing older in-flight observations from publishing afterward.</summary>
     /// <summary>How many observed nodes the latest observation published (upstream's <c>generation.size</c>). .NET-only: tests read it where upstream's read the capture's generation.</summary>

@@ -21,7 +21,6 @@ internal static class EngineHandleWrap
             Platform = inner.Platform,
             Workers = inner.Workers,
             Observe = inner.Observe,
-            ReadStyle = inner.ReadStyle,
             ViewportIntersection = inner.ViewportIntersection,
             Locate = inner.Locate,
             Perform = inner.Perform,

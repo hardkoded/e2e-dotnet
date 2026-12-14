@@ -21,6 +21,10 @@ public partial class AppShell : Shell
         Routing.RegisterRoute(nameof(DebouncedSearch), typeof(DebouncedSearch));
         Routing.RegisterRoute(nameof(ErrorRecovery), typeof(ErrorRecovery));
         Routing.RegisterRoute(nameof(ChoiceControls), typeof(ChoiceControls));
+        Routing.RegisterRoute(nameof(BrokenAccessibility), typeof(BrokenAccessibility));
+        Routing.RegisterRoute(nameof(VisionOnly), typeof(VisionOnly));
+        Routing.RegisterRoute(nameof(FlattenedForm), typeof(FlattenedForm));
+        Routing.RegisterRoute(nameof(FlattenedLogin), typeof(FlattenedLogin));
         Routing.RegisterRoute(nameof(PermissionPrompt), typeof(PermissionPrompt));
         Routing.RegisterRoute(nameof(PhotoPicker), typeof(PhotoPicker));
         Routing.RegisterRoute(nameof(ApplePay), typeof(ApplePay));

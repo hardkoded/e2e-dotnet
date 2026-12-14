@@ -54,9 +54,6 @@ public static class EngineHandleBridge
                 engine.PerformAt is null || engine.PointerActions is not { Count: > 0 } pointer
                     ? null
                     : new EnginePointerActions { Kinds = pointer },
-            ReadStyle = engine.ReadStyle is { } readStyle
-                ? (node, properties, call) => readStyle(node, properties, Operation(call))
-                : null,
             MeasureViewportIntersection = engine.ViewportIntersection is { } intersect
                 ? (node, call) => intersect(node, Operation(call))
                 : null,

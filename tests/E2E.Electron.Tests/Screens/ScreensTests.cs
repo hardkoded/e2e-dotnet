@@ -209,10 +209,6 @@ public sealed class ScreensTests : IAsyncDisposable
             WindowReading.Json<string>(await inFirst.EvaluateAsync("() => document.querySelector('input').value"))
         );
 
-        Assert.Equal(
-            "inline-block",
-            (await app.Surface.ReadStyleAsync(field.Ref, ["display"], Call(second.Id)))["display"]
-        );
         Assert.True((await app.Surface.ViewportIntersectionAsync(field.Ref, Call(second.Id))).Ratio > 0);
         var box = button.Rect!;
         await app.Surface.PerformAtAsync(
@@ -262,7 +258,7 @@ public sealed class ScreensTests : IAsyncDisposable
             EngineErrorCodes.NodeStale,
             (
                 await Assert.ThrowsAnyAsync<EngineException>(() =>
-                    app.Surface.ReadStyleAsync(button.Ref, ["display"], Call(first.Id))
+                    app.Surface.ViewportIntersectionAsync(button.Ref, Call(first.Id))
                 )
             ).Code
         );
