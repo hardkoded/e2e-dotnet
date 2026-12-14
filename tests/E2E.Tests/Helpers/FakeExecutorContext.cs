@@ -203,8 +203,12 @@ internal sealed class FakeExecutorContext
         public Task PerformAsync(NodeRef reference, LocatorAction action, OperationContext operation) =>
             throw new NotSupportedException();
 
-        public Task SwipeAsync(ScrollDirection direction, Momentum? momentum, OperationContext operation) =>
-            throw new NotSupportedException();
+        public Task SwipeAsync(
+            ScrollDirection direction,
+            Momentum? momentum,
+            OperationContext operation,
+            bool continuation
+        ) => throw new NotSupportedException();
 
         public Task<NodeRef> RootRefAsync(OperationContext operation) => throw new NotSupportedException();
 

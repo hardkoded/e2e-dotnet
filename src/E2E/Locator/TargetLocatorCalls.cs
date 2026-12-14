@@ -134,8 +134,9 @@ internal static class TargetLocatorCalls
         ScrollDirection direction,
         Momentum? momentum,
         CancellationToken token,
-        string? screen = null
-    ) => target.SwipeAsync(direction, momentum, Operation(token, screen: screen));
+        string? screen = null,
+        bool continuation = false
+    ) => target.SwipeAsync(direction, momentum, Operation(token, screen: screen), continuation);
 
     /// <summary>Upstream's <c>session.keyboard.type</c>.</summary>
     internal static Task TypeTextAsync(

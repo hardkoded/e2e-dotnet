@@ -79,40 +79,70 @@ internal static partial class DeviceLocator
         MobilePlatform platform
     )
     {
-        var source = ResolveExpression(expression.Source!, index, platform);
-        return source
-            .Where(entry =>
+        var source = new HashSet<ProjectedNode>(
+            ResolveExpression(expression.Source!, index, platform),
+            ReferenceEqualityComparer.Instance
+        );
+        var kept = new List<ProjectedNode>();
+        for (var position = 0; position < index.Count; position++)
+        {
+            var entry = index[position];
+            if (!source.Contains(entry))
             {
-                if (
-                    expression.HasText is not null
-                    && !SubtreeHasText(entry, index, expression.HasText, expression.HasTextExact)
-                )
+                continue;
+            }
+
+            List<ProjectedNode>? descendants = null;
+
+            // Share the subtree across filters, skipping it when the node's own text decides the match.
+            IReadOnlyList<ProjectedNode> Within()
+            {
+                if (descendants is not null)
                 {
-                    return false;
+                    return descendants;
                 }
 
-                if (
-                    expression.HasNotText is not null
-                    && SubtreeHasText(entry, index, expression.HasNotText, expression.HasNotTextExact)
-                )
+                // Projection visits children immediately after their parent.
+                var end = position + 1;
+                while (end < index.Count && SnapshotProjection.IsWithin(index[end], entry))
                 {
-                    return false;
+                    end++;
                 }
 
-                if (expression.Has is null && expression.HasNot is null)
-                {
-                    return true;
-                }
+                descendants = [.. index.Skip(position + 1).Take(end - position - 1)];
+                return descendants;
+            }
 
-                var within = DescendantsOf([entry], index);
-                if (expression.Has is not null && ResolveExpression(expression.Has, within, platform).Count == 0)
-                {
-                    return false;
-                }
+            if (
+                expression.HasText is not null
+                && !SubtreeHasText(entry, Within, expression.HasText, expression.HasTextExact)
+            )
+            {
+                continue;
+            }
 
-                return expression.HasNot is null || ResolveExpression(expression.HasNot, within, platform).Count == 0;
-            })
-            .ToList();
+            if (
+                expression.HasNotText is not null
+                && SubtreeHasText(entry, Within, expression.HasNotText, expression.HasNotTextExact)
+            )
+            {
+                continue;
+            }
+
+            if (expression.Has is not null && ResolveExpression(expression.Has, Within(), platform).Count == 0)
+            {
+                continue;
+            }
+
+            if (expression.HasNot is not null && ResolveExpression(expression.HasNot, Within(), platform).Count > 0)
+            {
+                continue;
+            }
+
+            kept.Add(entry);
+        }
+
+        return kept;
     }
 
     private static List<ProjectedNode> Pick(
@@ -175,12 +205,20 @@ internal static partial class DeviceLocator
     /// it with the same label, and a container view inherits its descendants' labels, so without this rule
     /// every <c>GetByText</c> and <c>GetByLabel</c> on such a screen is ambiguous.
     /// </summary>
-    private static List<ProjectedNode> InnermostOnly(List<ProjectedNode> matches) =>
-        matches
-            .Where(entry =>
-                !matches.Any(other => !ReferenceEquals(other, entry) && SnapshotProjection.IsWithin(other, entry))
-            )
-            .ToList();
+    private static List<ProjectedNode> InnermostOnly(List<ProjectedNode> matches)
+    {
+        // In depth-first order any matching descendant must precede the next match outside the subtree.
+        var kept = new List<ProjectedNode>();
+        for (var position = 0; position < matches.Count; position++)
+        {
+            if (position + 1 == matches.Count || !SnapshotProjection.IsWithin(matches[position + 1], matches[position]))
+            {
+                kept.Add(matches[position]);
+            }
+        }
+
+        return kept;
+    }
 
     /// <summary>Strict descendants of any node in <paramref name="ancestors"/>, in document order.</summary>
     private static List<ProjectedNode> DescendantsOf(
@@ -193,12 +231,32 @@ internal static partial class DeviceLocator
             return [];
         }
 
-        return index.Where(entry => ancestors.Any(ancestor => SnapshotProjection.IsWithin(entry, ancestor))).ToList();
+        if (ancestors.Count == 1)
+        {
+            return index.Where(entry => SnapshotProjection.IsWithin(entry, ancestors[0])).ToList();
+        }
+
+        var scopes = new HashSet<ProjectedNode>(ancestors, ReferenceEqualityComparer.Instance);
+        return index
+            .Where(entry =>
+            {
+                for (var parent = entry.Parent; parent is not null; parent = parent.Parent)
+                {
+                    if (scopes.Contains(parent))
+                    {
+                        return true;
+                    }
+                }
+
+                return false;
+            })
+            .ToList();
     }
 
+    /// <summary>Whether the node itself or any of its strict descendants contains the requested text.</summary>
     private static bool SubtreeHasText(
         ProjectedNode entry,
-        IReadOnlyList<ProjectedNode> index,
+        Func<IReadOnlyList<ProjectedNode>> within,
         TextMatch pattern,
         bool exact
     )
@@ -208,7 +266,7 @@ internal static partial class DeviceLocator
                 text is not null && pattern.Matches(text, exact)
             );
 
-        return Has(entry) || DescendantsOf([entry], index).Any(Has);
+        return Has(entry) || within().Any(Has);
     }
 
     /// <summary>

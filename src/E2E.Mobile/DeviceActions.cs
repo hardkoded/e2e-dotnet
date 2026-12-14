@@ -117,7 +117,14 @@ internal sealed class DeviceActions : IDeviceActions
                 );
             }
 
-            await ScrollScreenAsync(session, screenSwipe.Direction, context, input, cancellationToken)
+            await ScrollScreenAsync(
+                    session,
+                    screenSwipe.Direction,
+                    context,
+                    screenSwipe.Continuation,
+                    input,
+                    cancellationToken
+                )
                 .ConfigureAwait(false);
             return;
         }
@@ -463,14 +470,20 @@ internal sealed class DeviceActions : IDeviceActions
         MobileSurface session,
         ScrollDirection direction,
         OperationContext context,
+        bool continuation,
         InputBudget? input,
         CancellationToken cancellationToken
     )
     {
         // A test's swipe of the screen waits out the transition the last action started, as a test's tap waits for its control.
+        // The search just checked the viewport again, so a further swipe of it caps the wait; the first swipe and a tap keep the budget.
         if (context.Origin == OperationOrigin.Test)
         {
-            await session.WaitOutTransitionAsync(input, cancellationToken).ConfigureAwait(false);
+            var transition = TimeSpan.FromMilliseconds(session.Options.TransitionMilliseconds);
+            var cap = TimeSpan.FromMilliseconds(MobileOptions.DefaultTransitionMilliseconds);
+            await session
+                .WaitOutTransitionAsync(input, continuation && cap < transition ? cap : transition, cancellationToken)
+                .ConfigureAwait(false);
         }
 
         var before = session.LatestScreen;
@@ -538,6 +551,14 @@ internal sealed class DeviceActions : IDeviceActions
         ScrollDirection direction,
         OperationContext context,
         CancellationToken cancellationToken
+    ) => SwipeAsync(session, direction, context, continuation: false, cancellationToken);
+
+    public Task SwipeAsync(
+        MobileSurface session,
+        ScrollDirection direction,
+        OperationContext context,
+        bool continuation,
+        CancellationToken cancellationToken
     )
     {
         ArgumentNullException.ThrowIfNull(session);
@@ -546,6 +567,7 @@ internal sealed class DeviceActions : IDeviceActions
             session,
             direction,
             context,
+            continuation,
             session.InputBudget("swipe", cancellationToken),
             cancellationToken
         );
@@ -696,6 +718,7 @@ internal sealed class DeviceActions : IDeviceActions
                 session,
                 direction,
                 OperationContext.Test,
+                continuation: false,
                 session.InputBudget("swipe", cancellationToken),
                 cancellationToken
             )

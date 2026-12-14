@@ -85,7 +85,7 @@ internal sealed class LocatorEngineOptions
     public Func<OperationContext, CancellationToken, Task>? DismissKeyboard { get; init; }
 
     /// <summary>The viewport swipe (upstream's <c>session.swipe</c>); null when a screen is given its own at construction.</summary>
-    public Func<ScrollDirection, Momentum?, CancellationToken, Task>? Swipe { get; init; }
+    public Func<ScrollDirection, Momentum?, bool, CancellationToken, Task>? Swipe { get; init; }
 
     /// <summary>The session's tabs or windows (upstream's <c>session.windows</c>); null for an engine built over bare functions.</summary>
     public ISessionWindows? Windows { get; init; }
@@ -168,7 +168,7 @@ internal sealed class LocatorEngine
     internal string? Screen { get; }
 
     /// <summary>The viewport swipe of this engine's screen; null when the engine was given none.</summary>
-    internal Func<ScrollDirection, Momentum?, CancellationToken, Task>? Swipe => _options.Swipe;
+    internal Func<ScrollDirection, Momentum?, bool, CancellationToken, Task>? Swipe => _options.Swipe;
 
     /// <summary>The session's tabs or windows; null when the engine has no session to list them from (a screen built over bare functions).</summary>
     internal ISessionWindows? Windows => _options.Windows;

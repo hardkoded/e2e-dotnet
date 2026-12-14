@@ -372,7 +372,6 @@ Reads one node from the resolution that minted its ref.
 
 **Returns:** [Task&lt;SemanticNode&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
 
-
 <a id="E2E_Engine_ITargetSession_RootRefAsync_"></a>
 <a id="E2E_Engine_ITargetSession_RootRefAsync_E2E_Engine_OperationContext_"></a>
 
@@ -436,6 +435,30 @@ Performs a viewport swipe: `perform(root, swipe)`, observing first when no obser
 | `direction` | [ScrollDirection](/api/E2E.Engine/ScrollDirection/) |  |
 | `momentum` | `Momentum?` |  |
 | `operation` | [OperationContext](/api/E2E.Engine/OperationContext/) |  |
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
+<a id="E2E_Engine_ITargetSession_SwipeAsync_E2E_Engine_ScrollDirection_System_Nullable_E2E_Engine_Momentum__E2E_Engine_OperationContext_System_Boolean_"></a>
+
+### SwipeAsync(ScrollDirection, Momentum?, OperationContext, bool)
+
+
+```csharp
+Task SwipeAsync(ScrollDirection direction, Momentum? momentum, OperationContext operation, bool continuation)
+```
+
+
+`SwipeAsync` with upstream's `continuation` hint: a further swipe of the same
+`Screen.ScrollUntilVisibleAsync` search, which an engine may pace more tightly ([Continuation](/api/E2E.Engine/LocatorAction.Swipe/#E2E_Engine_LocatorAction_Swipe_Continuation)).
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `direction` | [ScrollDirection](/api/E2E.Engine/ScrollDirection/) |  |
+| `momentum` | `Momentum?` |  |
+| `operation` | [OperationContext](/api/E2E.Engine/OperationContext/) |  |
+| `continuation` | [bool](https://learn.microsoft.com/dotnet/api/system.boolean) |  |
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 

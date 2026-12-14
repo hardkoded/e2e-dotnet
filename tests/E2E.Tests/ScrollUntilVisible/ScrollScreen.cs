@@ -6,8 +6,8 @@ using E2E.Engine;
 
 namespace E2E.Tests.ScrollUntilVisible;
 
-/// <summary>One swipe a fake engine took: where it was addressed, which way, and how far.</summary>
-internal sealed record Swipe(string Ref, ScrollDirection Direction, Momentum? Momentum);
+/// <summary>One swipe a fake engine took: where it was addressed, which way, how far, and whether it continued a search.</summary>
+internal sealed record Swipe(string Ref, ScrollDirection Direction, Momentum? Momentum, bool Continuation = false);
 
 /// <summary>What a screen shows before any swipe, then after each; the last entry stays.</summary>
 internal sealed class ScrollScript
@@ -68,7 +68,13 @@ internal sealed class ScrollScreen
             }
         }
 
-        async Task Swipe(string reference, ScrollDirection direction, Momentum? momentum, CancellationToken token)
+        async Task Swipe(
+            string reference,
+            ScrollDirection direction,
+            Momentum? momentum,
+            bool continuation,
+            CancellationToken token
+        )
         {
             if (script.Hang)
             {
@@ -89,7 +95,7 @@ internal sealed class ScrollScreen
             await Task.Delay(SwipeTime, CancellationToken.None);
             lock (_swipes)
             {
-                _swipes.Add(new Swipe(reference, direction, momentum));
+                _swipes.Add(new Swipe(reference, direction, momentum, continuation));
             }
         }
 
@@ -102,14 +108,15 @@ internal sealed class ScrollScreen
                     throw new InvalidOperationException("unexpected " + action);
                 }
 
-                await Swipe(node.Ref.Id, swipe.Direction, swipe.Momentum, token);
+                await Swipe(node.Ref.Id, swipe.Direction, swipe.Momentum, swipe.Continuation, token);
             },
             () => CancellationToken.None,
             () => { },
             script.ActionTimeout,
             script.ActionTimeout,
             swipe: script.Swipeable
-                ? (direction, momentum, token) => Swipe("viewport", direction, momentum, token)
+                ? (direction, momentum, continuation, token) =>
+                    Swipe("viewport", direction, momentum, continuation, token)
                 : null
         )
         {

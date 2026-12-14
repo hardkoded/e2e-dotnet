@@ -420,6 +420,17 @@ internal sealed class EngineSession : IEngineSession, IEngineFixtureHost
             _engine.SwipeAsync(direction, momentum, Stamp(context), cancellationToken)
         );
 
+    public Task SwipeAsync(
+        ScrollDirection direction,
+        Momentum? momentum,
+        OperationContext context,
+        bool continuation,
+        CancellationToken cancellationToken
+    ) =>
+        Guard("actions", cancellationToken, () =>
+            _engine.SwipeAsync(direction, momentum, Stamp(context), continuation, cancellationToken)
+        );
+
     public Task ScrollToAsync(ScrollEdge edge, OperationContext context, CancellationToken cancellationToken) =>
         Guard("actions", cancellationToken, () => _engine.ScrollToAsync(edge, Stamp(context), cancellationToken));
 
