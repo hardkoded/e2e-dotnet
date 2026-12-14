@@ -25,7 +25,7 @@ public sealed class LocatorEngineReadsThatDoNotWaitTests
         );
         var watch = Stopwatch.StartNew();
 
-        var matches = await scripted.Engine.ResolveNowAsync(Expression, CancellationToken.None);
+        var matches = await scripted.Engine.ReadAllNowAsync(Expression, CancellationToken.None);
 
         Assert.Empty(matches);
         Assert.Equal(1, scripted.Resolves);
@@ -38,7 +38,7 @@ public sealed class LocatorEngineReadsThatDoNotWaitTests
     {
         var scripted = ScriptedLocatorEngine.Make([ScriptedLocatorEngine.Stale, ScriptedLocatorEngine.Nodes(Node)]);
 
-        var matches = await scripted.Engine.ResolveNowAsync(Expression, CancellationToken.None);
+        var matches = await scripted.Engine.ReadAllNowAsync(Expression, CancellationToken.None);
 
         Assert.Equal([Node.Ref], matches.Select(match => match.Ref));
         Assert.Equal(2, scripted.Resolves);
@@ -50,7 +50,7 @@ public sealed class LocatorEngineReadsThatDoNotWaitTests
         var scripted = ScriptedLocatorEngine.Make([ScriptedLocatorEngine.Failure]);
 
         var error = await Assert.ThrowsAnyAsync<Exception>(() =>
-            scripted.Engine.ResolveNowAsync(Expression, CancellationToken.None)
+            scripted.Engine.ReadAllNowAsync(Expression, CancellationToken.None)
         );
 
         Assert.Equal("ENGINE_FAILURE", ErrorSerializer.Classify(error).Code);

@@ -2434,6 +2434,11 @@ internal static class LocatorResolver
         bool includeHidden = false
     )
     {
+        if (IsSingleQuery(query))
+        {
+            return QueryTree(query, observation.Roots, includeHidden, false, null, null);
+        }
+
         var tree = new TreeIndex(observation.Roots);
         return Resolve(query, tree.Whole, tree, includeHidden);
     }
@@ -2451,8 +2456,91 @@ internal static class LocatorResolver
         Func<SemanticNode, IReadOnlyList<string>?>? labels = null
     )
     {
+        if (IsSingleQuery(query))
+        {
+            return QueryTree(query, nodes, query.IncludeHidden, textOnly, offTree, labels);
+        }
+
         var tree = new TreeIndex(nodes, custom, textOnly, offTree, labels);
         return Resolve(query, tree.Whole, tree, query.IncludeHidden);
+    }
+
+    /// <summary>A query with no scope and no combinator: one walk answers it, with no index of every subtree for later lookups.</summary>
+    private static bool IsSingleQuery(LocatorExpression query) =>
+        query.Parent is null && query.Kind is not ("union" or "filter" or "index" or "custom");
+
+    /// <summary>
+    /// Resolves a single query in one walk. Upstream's <c>queryTree</c>. A text or label query keeps only the innermost matches, as
+    /// <c>InnermostOnly</c> does: a match is dropped when a descendant in its own document also matched.
+    /// </summary>
+    private static List<SemanticNode> QueryTree(
+        LocatorExpression query,
+        IEnumerable<SemanticNode> roots,
+        bool includeHidden,
+        bool textOnly,
+        Func<SemanticNode, bool>? offTree,
+        Func<SemanticNode, IReadOnlyList<string>?>? labels
+    )
+    {
+        var matchesQuery = CompileQueryMatcher(query, includeHidden, textOnly, offTree, labels);
+        var matches = new List<SemanticNode>();
+        void Collect(SemanticNode node)
+        {
+            if (matchesQuery(node))
+            {
+                matches.Add(node);
+            }
+
+            foreach (var child in node.Children ?? [])
+            {
+                Collect(child);
+            }
+        }
+
+        foreach (var root in roots)
+        {
+            Collect(root);
+        }
+
+        var innermost = query.Kind == "text" || (query.Kind == "label" && labels is null);
+        if (!innermost)
+        {
+            return matches;
+        }
+
+        if (query.Kind == "text")
+        {
+            matches = BoxedFirst(matches);
+        }
+
+        var matched = new HashSet<SemanticNode>(matches, ReferenceEqualityComparer.Instance);
+        var contains = new Dictionary<SemanticNode, bool>(ReferenceEqualityComparer.Instance);
+
+        // Whether a match sits below the node in its own document: a frame's children are another document's.
+        bool HasMatchBelow(SemanticNode node)
+        {
+            if (contains.TryGetValue(node, out var known))
+            {
+                return known;
+            }
+
+            var found = false;
+            foreach (var child in node.Children ?? [])
+            {
+                if (!EntersFrame(node, child) && (matched.Contains(child) || HasMatchBelow(child)))
+                {
+                    found = true;
+                    break;
+                }
+            }
+
+            contains[node] = found;
+            return found;
+        }
+
+        return matches
+            .Where(node => (node.Children ?? []).Any(child => EntersFrame(node, child)) || !HasMatchBelow(node))
+            .ToList();
     }
 
     /// <summary>Every node of the trees, each before its children, in document order.</summary>
