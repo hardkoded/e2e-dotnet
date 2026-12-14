@@ -82,7 +82,9 @@ public static partial class Program
         }
         catch (E2EException ex)
         {
-            await Console.Error.WriteAsync(E2E.Cli.Report.Format.FailureLine(ex.Code, ex.Message)).ConfigureAwait(false);
+            await Console
+                .Error.WriteAsync(E2E.Cli.Report.Format.FailureLine(ex.Code, ex.Message))
+                .ConfigureAwait(false);
             return 1;
         }
     }
