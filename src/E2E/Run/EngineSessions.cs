@@ -405,7 +405,7 @@ internal sealed class EngineSessions
             target = EngineSessionFactory.CreateEngineSession(
                 new EngineSessionOptions
                 {
-                    Engine = EngineHandleBridge.ToSessionHandle(bound),
+                    Engine = EngineHandleBridge.ToSessionHandle(bound, _options.RunId, attemptId),
                     EngineName = engineName,
                     TargetName = TargetName,
                     Traced = plan.Traced,
