@@ -115,6 +115,13 @@ Text downloads are redacted only when they are UTF-8 without NUL bytes; other fi
   `OPERATION_TIMEOUT`. Any other failure of the screenshot leaves the
   observation with the tree alone.
 
+- A test body that its timeout gave up on may keep running. An `App`,
+  `Browser`, or `Screen` call it makes after the cut and before teardown starts
+  gets an already cancelled signal, is not recorded as a step, and fails with the
+  reason of the cut or as cancelled. Under a test adapter, a call it makes while a
+  teardown hook runs can still reach the app. Its other code, such as an
+  `HttpClient` call, still runs.
+
 ## URL patterns, screenshots, and recordings
 
 - URL patterns (`WebContext.WaitForURLAsync`, `RouteAsync`, `UnrouteAsync`, `WaitForResponseAsync`, `WaitForRequestAsync`) use
