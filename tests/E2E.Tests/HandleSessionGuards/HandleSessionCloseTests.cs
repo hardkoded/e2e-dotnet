@@ -54,8 +54,20 @@ public sealed class HandleSessionCloseTests
     {
         var (session, counts, release) = OpenHeld();
         var settled = new List<string>();
-        var first = session.CloseAsync(Op).ContinueWith(_ => { lock (settled) settled.Add("first"); });
-        var second = session.CloseAsync(Op).ContinueWith(_ => { lock (settled) settled.Add("second"); });
+        var first = session
+            .CloseAsync(Op)
+            .ContinueWith(_ =>
+            {
+                lock (settled)
+                    settled.Add("first");
+            });
+        var second = session
+            .CloseAsync(Op)
+            .ContinueWith(_ =>
+            {
+                lock (settled)
+                    settled.Add("second");
+            });
         await Task.Delay(10);
         lock (settled)
         {

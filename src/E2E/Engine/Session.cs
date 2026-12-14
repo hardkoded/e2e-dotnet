@@ -360,10 +360,7 @@ public static class EngineSessionFactory
                 : null;
             RestoreState = _engine?.Storage is not null
                 ? (captured, operation) =>
-                    Call(
-                        "state restore",
-                        Live?.Storage?.Set is { } set ? () => set(captured, Of(operation)) : null
-                    )
+                    Call("state restore", Live?.Storage?.Set is { } set ? () => set(captured, Of(operation)) : null)
                 : null;
         }
 
@@ -761,8 +758,7 @@ public static class EngineSessionFactory
 
         public async Task<ViewportIntersection> ViewportIntersectionAsync(NodeRef reference, OperationContext operation)
         {
-            var measure = Live?.MeasureViewportIntersection
-                ?? throw Unsupported("viewport geometry (toBeInViewport)");
+            var measure = Live?.MeasureViewportIntersection ?? throw Unsupported("viewport geometry (toBeInViewport)");
             RejectSupersededLocate(reference, operation);
             return CheckIntersection(
                 await Call("viewport geometry (toBeInViewport)", () => measure(reference, Of(operation)))
@@ -1243,16 +1239,10 @@ public static class EngineSessionFactory
             }
 
             public Task RestartAsync(OperationContext operation) =>
-                session.Call(
-                    "app restart",
-                    session.Live?.Restart is { } restart ? () => restart(Of(operation)) : null
-                );
+                session.Call("app restart", session.Live?.Restart is { } restart ? () => restart(Of(operation)) : null);
 
             public Task ResetAsync(OperationContext operation) =>
-                session.Call(
-                    "app state reset",
-                    session.Live?.Reset is { } reset ? () => reset(Of(operation)) : null
-                );
+                session.Call("app state reset", session.Live?.Reset is { } reset ? () => reset(Of(operation)) : null);
         }
 
         private sealed class SessionArtifacts(EngineSession session) : ISessionArtifacts
