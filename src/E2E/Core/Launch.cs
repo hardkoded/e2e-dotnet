@@ -624,11 +624,7 @@ internal sealed class LaunchFamily
         }
 
         var abandoned = new CancellationTokenSource();
-        var linked = CancellationTokenSource.CreateLinkedTokenSource(
-            request.Signal,
-            abandoned.Token,
-            _signal
-        );
+        var linked = CancellationTokenSource.CreateLinkedTokenSource(request.Signal, abandoned.Token, _signal);
         var own = new ContextLifetime(this, abandoned, linked, first);
         lock (_gate)
         {
@@ -952,20 +948,12 @@ internal sealed class LaunchFamily
             RetainSteps = Launch.RetainedSteps,
             OnProgress = own.Failures.OnProgress,
             State = restored,
-            ContextOwner = new ContextOwner(maker, request.Name, request.Name ?? "default", close)
-            {
-                Launched = true,
-            },
+            ContextOwner = new ContextOwner(maker, request.Name, request.Name ?? "default", close) { Launched = true },
         };
     }
 
     /// <summary>What opens a context: the call, the name it took, the storage it restores, and the signal that cancels it.</summary>
-    private sealed record ContextRequest(
-        string Api,
-        string? Name,
-        Blob? Storage,
-        CancellationToken Signal
-    );
+    private sealed record ContextRequest(string Api, string? Name, Blob? Storage, CancellationToken Signal);
 
     /// <summary>What a context holds of its own, from the start of its opening until its close finished. Upstream's <c>ContextLifetime</c> (<c>closeOwn</c>'s closure).</summary>
     private sealed class ContextLifetime

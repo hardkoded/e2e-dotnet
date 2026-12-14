@@ -36,18 +36,12 @@ public sealed class LaunchAndARunningE2eTestTests
                 project,
                 new RunProjectOptions
                 {
-                    Tests =
-                    [
-                        new InMemoryTest(
-                            "launch inside a test",
-                            async session =>
-                            {
-                                await session.App.OpenAsync("/reported");
-                                standalone = await Launched(new CoreFakeEngine(video: true));
-                                await standalone.App.OpenAsync("/standalone");
-                            }
-                        ),
-                    ],
+                    Tests = [new InMemoryTest("launch inside a test", async session =>
+                        {
+                            await session.App.OpenAsync("/reported");
+                            standalone = await Launched(new CoreFakeEngine(video: true));
+                            await standalone.App.OpenAsync("/standalone");
+                        })],
                     EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new CoreFakeEngine(video: true)),
                     Config = JsonSerializer.Serialize(new Dictionary<string, object> { ["video"] = "on" }),
                 }
@@ -83,9 +77,7 @@ public sealed class LaunchAndARunningE2eTestTests
                 var launched = await Launched(new CoreFakeEngine());
                 try
                 {
-                    await use(
-                        new Func<string, Task>(async target => await launched.App.OpenAsync(target))
-                    );
+                    await use(new Func<string, Task>(async target => await launched.App.OpenAsync(target)));
                 }
                 finally
                 {
@@ -138,11 +130,21 @@ public sealed class LaunchAndARunningE2eTestTests
 
             var first = RunProject.ResultByTitle(outcome, First);
             var second = RunProject.ResultByTitle(outcome, Second);
-            Assert.True(first.Status == E2E.Reports.ResultStatus.Passed, JsonSerializer.Serialize(first.Attempts[0].Error));
-            Assert.True(second.Status == E2E.Reports.ResultStatus.Passed, JsonSerializer.Serialize(second.Attempts[0].Error));
+            Assert.True(
+                first.Status == E2E.Reports.ResultStatus.Passed,
+                JsonSerializer.Serialize(first.Attempts[0].Error)
+            );
+            Assert.True(
+                second.Status == E2E.Reports.ResultStatus.Passed,
+                JsonSerializer.Serialize(second.Attempts[0].Error)
+            );
             Assert.Contains(first.Attempts[0].Steps, step => step.Actor == "launch-1");
-            Assert.DoesNotContain(first.Attempts[0].Steps, step => step.Label.Contains("/standalone-1", StringComparison.Ordinal));
-            Assert.DoesNotContain(second.Attempts[0].Steps, step => step.Label.Contains("/standalone-2", StringComparison.Ordinal));
+            Assert.DoesNotContain(first.Attempts[0].Steps, step =>
+                step.Label.Contains("/standalone-1", StringComparison.Ordinal)
+            );
+            Assert.DoesNotContain(second.Attempts[0].Steps, step =>
+                step.Label.Contains("/standalone-2", StringComparison.Ordinal)
+            );
         }
         finally
         {

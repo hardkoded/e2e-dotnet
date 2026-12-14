@@ -954,19 +954,16 @@ internal sealed class AttemptGuestSessions
         public IGuestSeat<IGuestSession, IGuestSteps> Session(MadeGuest made)
         {
             var name = new GuestName(made.Name, made.Key);
-            return owner.SeatFor<IGuestSession, IGuestSteps>(
-                "context.CreateAsync()",
-                session =>
+            return owner.SeatFor<IGuestSession, IGuestSteps>("context.CreateAsync()", session =>
+            {
+                lock (owner._gate)
                 {
-                    lock (owner._gate)
-                    {
-                        owner._sessions.Add(session);
-                        owner._labels[session] = $"the context \"{made.Name}\" the test made with context.CreateAsync()";
-                    }
-
-                    return owner.MirrorOf(name, session.Root);
+                    owner._sessions.Add(session);
+                    owner._labels[session] = $"the context \"{made.Name}\" the test made with context.CreateAsync()";
                 }
-            );
+
+                return owner.MirrorOf(name, session.Root);
+            });
         }
 
         public void GaveUp(Exception error) => AbandonedWork.MarkRejection(error);

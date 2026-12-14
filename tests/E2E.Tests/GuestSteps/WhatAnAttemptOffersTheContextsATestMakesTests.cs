@@ -305,9 +305,7 @@ public sealed class WhatAnAttemptOffersTheContextsATestMakesTests : IDisposable
         var errors = await guests.SettleAsync(AttemptStatus.Passed);
 
         Assert.Equal(
-            [
-                ("CLEANUP_TIMEOUT", "the context \"guest\" the test made with context.CreateAsync() did not close"),
-            ],
+            [("CLEANUP_TIMEOUT", "the context \"guest\" the test made with context.CreateAsync() did not close")],
             errors.Select(error => (((E2EException)error).Code, error.Message))
         );
     }

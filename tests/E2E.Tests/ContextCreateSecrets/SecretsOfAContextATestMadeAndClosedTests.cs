@@ -22,8 +22,13 @@ public sealed class SecretsOfAContextATestMadeAndClosedTests
     // Upstream's run config holds `CODE: () => value`; the config JSON holds no function, so the context resolves it through this provider.
     private static readonly SecretProvider CodeProvider = _ => Task.FromResult(CodeValue);
 
-    private static SemanticNode Node(string reference, string role, string name, string text = "", string? value = null) =>
-        new(new NodeRef(reference, ""), Role: role, Name: name, Text: text, Value: value);
+    private static SemanticNode Node(
+        string reference,
+        string role,
+        string name,
+        string text = "",
+        string? value = null
+    ) => new(new NodeRef(reference, ""), Role: role, Name: name, Text: text, Value: value);
 
     [Fact]
     public async Task Stay_redacted_on_the_tests_own_screen_until_the_test_ends()
@@ -41,24 +46,18 @@ public sealed class SecretsOfAContextATestMadeAndClosedTests
                 project,
                 new RunProjectOptions
                 {
-                    Tests =
-                    [
-                        new InMemoryTest(
-                            Title,
-                            async session =>
-                            {
-                                await session.App.OpenAsync();
-                                var guest = await session.Context.Context!.CreateAsync(
-                                    new ContextOptions { Name = "guest" }
-                                );
-                                await guest.App.OpenAsync("/");
-                                await guest.Screen.GetByLabel("Code").FillAsync(code);
-                                await guest.CloseAsync();
-                                tree = await session.Screen.TreeAsync();
-                                await Expect.That(session.Screen.GetByText("never on the screen")).ToBeVisibleAsync();
-                            }
-                        ),
-                    ],
+                    Tests = [new InMemoryTest(Title, async session =>
+                        {
+                            await session.App.OpenAsync();
+                            var guest = await session.Context.Context!.CreateAsync(
+                                new ContextOptions { Name = "guest" }
+                            );
+                            await guest.App.OpenAsync("/");
+                            await guest.Screen.GetByLabel("Code").FillAsync(code);
+                            await guest.CloseAsync();
+                            tree = await session.Screen.TreeAsync();
+                            await Expect.That(session.Screen.GetByText("never on the screen")).ToBeVisibleAsync();
+                        })],
                     EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(
                         new CoreFakeEngine(
                             [

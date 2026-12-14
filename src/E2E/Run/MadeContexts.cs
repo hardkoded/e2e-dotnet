@@ -408,7 +408,17 @@ internal sealed class MadeContexts : IContextMaker
                 )
                 .ConfigureAwait(false);
             attempt = await host.OpenAttemptAsync(
-                    SessionOptions(made, output, options.Session, state, guest, () => Close(), () => attempt, sibling, Hold),
+                    SessionOptions(
+                        made,
+                        output,
+                        options.Session,
+                        state,
+                        guest,
+                        () => Close(),
+                        () => attempt,
+                        sibling,
+                        Hold
+                    ),
                     openingSignal,
                     hosted: true
                 )
@@ -538,7 +548,8 @@ internal sealed class MadeContexts : IContextMaker
     }
 
     // What the attempt a test runs in takes charge of: closing the context's session and cutting what it left running. Upstream's GuestSession.
-    private sealed class GuestSession(string root, StandaloneAttempt attempt, Func<Task> close, Action release) : IGuestSession
+    private sealed class GuestSession(string root, StandaloneAttempt attempt, Func<Task> close, Action release)
+        : IGuestSession
     {
         public string Root { get; } = root;
 
