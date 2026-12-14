@@ -87,9 +87,10 @@ internal sealed class ContextNames
             {
                 return Take(NextName());
             }
-            catch (TestException)
+            catch (TestException taken)
             {
                 // The name was taken meanwhile.
+                _ = taken;
             }
         }
     }

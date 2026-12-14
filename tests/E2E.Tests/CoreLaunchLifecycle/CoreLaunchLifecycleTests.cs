@@ -30,9 +30,10 @@ public sealed class CoreLaunchLifecycleTests : IAsyncLifetime
             {
                 await opened.CloseAsync();
             }
-            catch (AggregateException)
+            catch (AggregateException cause)
             {
                 // Closing is checked by the tests that look at it.
+                _ = cause;
             }
         }
 

@@ -1307,9 +1307,10 @@ internal sealed class LaunchFamily
             {
                 await own.Closing.Value.ConfigureAwait(false);
             }
-            catch (Exception)
+            catch (Exception cause)
             {
                 // The context was disposed of while it opened: that is what the caller meets.
+                _ = cause;
             }
 
             throw new InfrastructureException("CANCELLED", "the context was disposed of while it was opening");
@@ -1397,8 +1398,10 @@ internal sealed class LaunchFamily
                     // An opening still running is waited out, so what it opened is closed here and not left behind.
                     opened = await opening.ConfigureAwait(false);
                 }
-                catch (Exception)
+                catch (Exception cause)
                 {
+                    // The opening failed: nothing was opened to close, and the opener met its failure.
+                    _ = cause;
                     opened = null;
                 }
             }
