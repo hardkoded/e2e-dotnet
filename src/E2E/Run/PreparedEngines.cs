@@ -256,7 +256,7 @@ internal sealed class PreparedEngines
         ReferenceEqualityComparer.Instance
     );
 
-    // The handles whose worker init ran or is running, so a handle serves one worker per run (upstream's initEngineOnce).
+    // The handles whose worker init ran or is running, so a handle serves one worker per run (upstream's startWorkerOnce).
     private readonly Dictionary<EngineHandle, EngineSessions> _workers = new(ReferenceEqualityComparer.Instance);
 
     // Cancels the shared prepares still running when the run ends. Upstream's prepare is cancelled by an interrupt of the run, which is the one caller there is.
@@ -383,9 +383,9 @@ internal sealed class PreparedEngines
     /// <summary>
     /// Initializes the worker of an engine handle once, with the environment prepare left it: the handle's <see cref="EngineSessions"/> runs the
     /// hook, and a later call waits for the first call's result, failure included. A caller who cancels stops waiting. Upstream's
-    /// <c>initEngineOnce</c> (<c>run/engine-sessions.ts</c>), called through <see cref="EngineSessions.InitEngineOnceAsync"/>.
+    /// <c>startWorkerOnce</c> (<c>run/engine-sessions.ts</c>), called through <see cref="EngineSessions.StartWorkerOnceAsync"/>.
     /// </summary>
-    public Task InitEngineOnceAsync(
+    public Task StartWorkerOnceAsync(
         EngineHandle engine,
         string targetName,
         PrepareScope scope,
@@ -432,7 +432,7 @@ internal sealed class PreparedEngines
             }
         }
 
-        return worker.InitEngineOnceAsync().WaitAsync(cancellationToken);
+        return worker.StartWorkerOnceAsync().WaitAsync(cancellationToken);
     }
 
     private Task<EnginePrepareResult?> PrepareCoreAsync(
