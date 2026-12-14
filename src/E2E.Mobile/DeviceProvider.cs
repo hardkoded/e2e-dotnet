@@ -431,9 +431,10 @@ internal sealed class LeasedDevices(IDeviceProvider provider, MobilePlatform pla
                 .RaceAbortAsync(() => releases, cancellationToken, $"releasing devices of \"{provider.Name}\"")
                 .ConfigureAwait(false);
         }
-        catch (EngineException)
+        catch (EngineException abandoned)
         {
             // A budget that ended first is reported below, with what each lease did before it.
+            context.Log($"stopped waiting: {abandoned.Message}");
         }
 
         List<(DeviceLease Lease, Exception Cause)> failed;

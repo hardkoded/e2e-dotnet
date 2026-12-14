@@ -494,9 +494,10 @@ internal sealed partial class LeasedBrowsers(IBrowserProvider provider)
                 .RaceAbortAsync(() => releases, cancellationToken, $"releasing browsers of \"{Name}\"")
                 .ConfigureAwait(false);
         }
-        catch (EngineException)
+        catch (EngineException abandoned)
         {
             // A budget that ended first is reported below, with what each lease did before it.
+            context.Log($"stopped waiting: {abandoned.Message}");
         }
 
         List<(BrowserLease Lease, Exception Cause)> failed;
