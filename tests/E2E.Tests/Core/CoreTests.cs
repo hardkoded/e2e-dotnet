@@ -222,9 +222,12 @@ public sealed class CoreTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Partial_Hands_onEvent_the_engines_notices_redacted_the_apps_events_and_ignores_what_it_throws()
+    public async Task Hands_onEvent_the_engines_notices_redacted_the_apps_events_and_background_failures_and_ignores_what_it_throws()
     {
-        var fake = new CoreFakeEngine { OnPrepare = info => info.Log("booting with launch-notice-token-1") };
+        var fake = new CoreFakeEngine
+        {
+            OnStart = options => options.OnEvent!(new EngineEvent.Notice("booting with launch-notice-token-1")),
+        };
         var heard = new List<SessionEvent>();
         var opened = await HostOf(
             fake,
@@ -232,23 +235,33 @@ public sealed class CoreTests : IAsyncLifetime
             {
                 App = FakeApp,
                 Secrets = new Dictionary<string, string> { ["NOTICE_TOKEN"] = "launch-notice-token-1" },
-                OnEvent = heard.Add,
+                OnEvent = heardEvent =>
+                {
+                    heard.Add(heardEvent);
+                    throw new InvalidOperationException("the listener broke");
+                },
             }
         );
         var session = await opened.NewSessionAsync();
-        fake.Emit(0, new AppLogEntry(AppLogSource.Console, AppLogLevel.Error, "boom"));
-        await session.CloseAsync();
+        fake.Emit(0, new EngineEvent.Notice("leased launch-notice-token-1"));
+        fake.Emit(0, new EngineEvent.Console(AppLogLevel.Error, "boom"));
+        fake.Emit(0, new EngineEvent.Download(Blob.FromBytes([97]), "a.txt"));
+        fake.Emit(0, new EngineEvent.Failure(new InvalidOperationException("a route handler threw")));
+        var failure = await Assert.ThrowsAnyAsync<Exception>(() => session.CloseAsync());
 
+        Assert.Contains("a route handler threw", failure.Message, StringComparison.Ordinal);
         Assert.Equal(
-            ["booting with <secret:NOTICE_TOKEN>"],
-            heard.OfType<SessionEvent.Notice>().Select(notice => notice.Message)
+            [
+                typeof(SessionEvent.Notice),
+                typeof(SessionEvent.Notice),
+                typeof(SessionEvent.Console),
+                typeof(SessionEvent.Failure),
+            ],
+            heard.Select(heardEvent => heardEvent.GetType())
         );
-        Assert.Contains(new SessionEvent.Console(AppLogLevel.Error, "boom"), heard);
-        Assert.DoesNotContain(
-            "launch-notice-token-1",
-            string.Join("\n", heard.Select(heard => heard.ToString())),
-            StringComparison.Ordinal
-        );
+        var notices = heard.OfType<SessionEvent.Notice>().Select(notice => notice.Message).ToList();
+        Assert.Equal(["booting with <secret:NOTICE_TOKEN>", "leased <secret:NOTICE_TOKEN>"], notices);
+        Assert.DoesNotContain("launch-notice-token-1", string.Join("\n", notices), StringComparison.Ordinal);
     }
 
     [Fact]

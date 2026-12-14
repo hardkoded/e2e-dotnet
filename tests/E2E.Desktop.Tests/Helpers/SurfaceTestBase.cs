@@ -28,9 +28,6 @@ internal sealed record LaunchOptions
 
     public string? ProjectRoot { get; init; }
 
-    /// <summary>Whether the worker serves an <c>e2e mcp</c> session, as <c>init</c> receives it.</summary>
-    public bool LiveSession { get; init; }
-
     /// <summary>The OS the surface drives; macOS unless a test says otherwise.</summary>
     public string Platform { get; init; } = "macos";
 
@@ -272,7 +269,6 @@ public abstract class SurfaceTestBase : IAsyncLifetime
                         ["E2E_PROBE_SECRET"] = "hunter2",
                     },
                 Headed = launch.RunHeaded,
-                LiveSession = launch.LiveSession,
                 TargetName = launch.Platform,
                 Log = Logs.Add,
             }

@@ -120,7 +120,6 @@ public static class EngineHandleBridge
                                     WorkerSlot = start.WorkerSlot,
                                     Env = start.Env ?? new Dictionary<string, string?>(),
                                     Headed = options.Headed,
-                                    LiveSession = start.LiveSession,
                                     ProjectRoot = options.ProjectRoot,
                                     App = options.App,
                                     Log = options.OnNotice,
@@ -222,6 +221,7 @@ public static class EngineHandleBridge
                         Navigation = opening.Sinks.Navigation,
                         Environment = opening.Sinks.Environment,
                         OnTiming = opening.OnTiming,
+                        OnEvent = open.OnEvent,
                         Download = opening.Sinks.Download,
                         // A handle's screens go to the target's route, which exists once the attempt has started; an in-tree engine's go through its own sink.
                         Screen =
@@ -328,8 +328,6 @@ internal sealed record BridgeStart(string RunId, string TargetName)
     public int WorkerSlot { get; init; }
 
     public IReadOnlyDictionary<string, string?>? Env { get; init; }
-
-    public bool LiveSession { get; init; }
 }
 
 /// <summary>

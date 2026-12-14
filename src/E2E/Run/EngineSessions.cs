@@ -48,9 +48,6 @@ internal sealed record EngineSessionsOptions
     /// <summary>Whether the run asked for a visible surface. Upstream's <c>headed</c>.</summary>
     public bool Headed { get; init; }
 
-    /// <summary>Whether the worker serves a live <c>e2e mcp</c> session; see <see cref="EngineInitInfo.LiveSession"/>. Upstream's <c>liveSession</c>.</summary>
-    public bool LiveSession { get; init; }
-
     /// <summary>This worker's slot among the target's workers; see <see cref="EngineInitInfo.WorkerSlot"/>. Upstream's <c>workerSlot</c>.</summary>
     public int WorkerSlot { get; init; }
 
@@ -141,6 +138,12 @@ internal sealed record EngineAttemptSinks
 
     /// <summary>Takes the screen an action left for the attempt's trace; used when the plan is traced.</summary>
     public Action<Observation>? Screen { get; init; }
+
+    /// <summary>Takes a line of progress the engine reports after it started (<c>notice</c>); a program's <c>OnEvent</c> hears it. Null hears nothing.</summary>
+    public Action<string>? Notice { get; init; }
+
+    /// <summary>Takes a failure on a path no call awaited (<c>error</c>); the attempt fails with it when it closes.</summary>
+    public Action<Exception>? Failure { get; init; }
 
     /// <summary>The secret values the engine registers while it starts, with the ones a restored session learned.</summary>
     public required List<(string Name, string Value)> Ledger { get; init; }
@@ -245,7 +248,6 @@ internal sealed class EngineSessions
                 HostId = _options.HostId,
                 WorkerSlot = _options.WorkerSlot,
                 Env = _options.Env,
-                LiveSession = _options.LiveSession,
             },
             attemptId => _openings[attemptId]
         );
@@ -467,6 +469,7 @@ internal sealed class EngineSessions
                             AttemptId = attemptId,
                             BasicAuth = start.BasicAuth,
                             Traced = plan.Traced,
+                            OnEvent = Route(sinks, opening, plan.Traced),
                             Signal = launchSignal,
                         }
                     )
@@ -952,6 +955,118 @@ internal sealed class EngineSessions
             : ErrorSerializer.TranslateProvisioningError(cause, " while ending the attempt", CancellationToken.None);
 
     private TimeSpan CleanupBudget() => Bounded(_options.CleanupTimeout) ? _options.CleanupTimeout : Time.Unbounded;
+
+    /// <summary>
+    /// Routes one event a handle reports to the attempt's sinks, and tells the program what it hears of it; a malformed one is dropped and a sink
+    /// that throws never fails what reported. An <c>error</c> is kept, never thrown here: the attempt fails with it when it settles. Upstream's
+    /// <c>route</c> in <c>HandleSession</c> (<c>engine/session.ts</c>).
+    /// </summary>
+    private static Action<EngineEvent> Route(EngineAttemptSinks sinks, AttemptOpening opening, bool traced) =>
+        engineEvent =>
+        {
+            if (engineEvent is null)
+            {
+                return;
+            }
+
+            try
+            {
+                switch (engineEvent)
+                {
+                    case EngineEvent.Notice notice:
+                        sinks.Notice?.Invoke(notice.Message);
+                        break;
+                    case EngineEvent.Failure error:
+                        sinks.Failure?.Invoke(error.Cause);
+                        break;
+                    case EngineEvent.Console console:
+                        sinks.AppLog(new AppLogEntry(AppLogSource.Console, console.Level, console.Text));
+                        break;
+                    case EngineEvent.PageError pageError:
+                        sinks.AppLog(new AppLogEntry(AppLogSource.Error, AppLogLevel.Error, pageError.Text));
+                        break;
+                    case EngineEvent.Network network:
+                        sinks.AppLog(AppLogEntryOf(network));
+                        break;
+                    case EngineEvent.System system:
+                        sinks.AppLog(new AppLogEntry(AppLogSource.System, system.Level, system.Text));
+                        break;
+                    case EngineEvent.Navigation navigation:
+                        sinks.Navigation(navigation.Line);
+                        break;
+                    case EngineEvent.Download download when sinks.Download is { } keep:
+                        _ = KeepDownloadAsync(keep, download, sinks.Failure);
+                        break;
+                    case EngineEvent.Snapshot snapshot when traced:
+                        opening.Screen?.Invoke(snapshot.Screen);
+                        break;
+                }
+            }
+#pragma warning disable CA1031 // A sink that throws never fails what reported.
+            catch (Exception)
+#pragma warning restore CA1031
+            {
+                // Dropped.
+            }
+        };
+
+    /// <summary>The line a failed or error-status request leaves in the app log, with the request itself. Upstream's <c>appLogEntry</c> (<c>engine/session-routes.ts</c>).</summary>
+    private static AppLogEntry AppLogEntryOf(EngineEvent.Network network) =>
+        new(
+            AppLogSource.Network,
+            AppLogLevel.Error,
+            network.Error is { } error
+                ? $"{network.Method} {network.Url} failed: {error}"
+                : $"{network.Method} {network.Url} {network.Status?.ToString(CultureInfo.InvariantCulture)}{(string.IsNullOrEmpty(network.StatusText) ? "" : " " + network.StatusText)}",
+            new AppLogRequest(network.Method, network.Url, network.Status, network.Error)
+        );
+
+    // The sink takes a file on disk (the port's shape of upstream's Blob download): a blob over a file the engine keeps is handed over as it is,
+    // any other is spooled to a file of its own, removed once the sink is done with it.
+    private static async Task KeepDownloadAsync(
+        Func<EngineDownload, Task> keep,
+        EngineEvent.Download download,
+        Action<Exception>? fail
+    )
+    {
+        var suggested = download.SuggestedFilename ?? "";
+        var kept = download.Data.SourceFile;
+        var path = kept ?? Path.Combine(Path.GetTempPath(), "e2e-download-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            if (kept is null)
+            {
+                var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                await using (stream.ConfigureAwait(false))
+                {
+                    using var source = download.Data.OpenRead();
+                    await source.CopyToAsync(stream).ConfigureAwait(false);
+                }
+            }
+
+            await keep(new EngineDownload(path, suggested)).ConfigureAwait(false);
+        }
+#pragma warning disable CA1031 // Nothing awaits this write: a failure is the attempt's, kept for its close.
+        catch (Exception cause)
+#pragma warning restore CA1031
+        {
+            fail?.Invoke(cause);
+        }
+        finally
+        {
+            if (kept is null)
+            {
+                try
+                {
+                    File.Delete(path);
+                }
+                catch (IOException)
+                {
+                    // The temporary file stays for the system to clean.
+                }
+            }
+        }
+    }
 
     private static bool Bounded(TimeSpan timeout) => timeout > TimeSpan.Zero && timeout != Timeout.InfiniteTimeSpan;
 

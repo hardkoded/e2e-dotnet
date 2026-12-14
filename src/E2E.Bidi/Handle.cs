@@ -184,24 +184,13 @@ internal sealed class BidiHandle(ResolvedBidiOptions options)
         {
             switch (engineEvent)
             {
-                case EngineEvent.ConsoleLine console:
-                    attempt.AppLog(
-                        new AppLogEntry(
-                            E2E.AppLogSource.Console,
-                            console.Level switch
-                            {
-                                "error" => AppLogLevel.Error,
-                                "warning" => AppLogLevel.Warning,
-                                _ => AppLogLevel.Info,
-                            },
-                            console.Text
-                        )
-                    );
+                case EngineEvent.Console console:
+                    attempt.AppLog(new AppLogEntry(E2E.AppLogSource.Console, console.Level, console.Text));
                     break;
                 case EngineEvent.PageError error:
                     attempt.AppLog(new AppLogEntry(E2E.AppLogSource.Error, AppLogLevel.Error, error.Text));
                     break;
-                case EngineEvent.NetworkFailure network:
+                case EngineEvent.Network network:
                     attempt.AppLog(
                         new AppLogEntry(
                             E2E.AppLogSource.Network,
@@ -213,14 +202,8 @@ internal sealed class BidiHandle(ResolvedBidiOptions options)
                         )
                     );
                     break;
-                case EngineEvent.SystemLine system:
-                    attempt.AppLog(
-                        new AppLogEntry(
-                            E2E.AppLogSource.System,
-                            system.Level == "error" ? AppLogLevel.Error : AppLogLevel.Info,
-                            system.Text
-                        )
-                    );
+                case EngineEvent.System system:
+                    attempt.AppLog(new AppLogEntry(E2E.AppLogSource.System, system.Level, system.Text));
                     break;
                 case EngineEvent.Navigation navigation:
                     attempt.Navigation(navigation.Line);
