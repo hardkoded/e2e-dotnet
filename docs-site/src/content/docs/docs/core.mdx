@@ -87,9 +87,9 @@ await using var context = await Launch.LaunchAsync(
     new LaunchOptions
     {
         App = new LaunchApp { Url = "https://shop.example.com" },
-        Agents = new Dictionary<string, AgentConfig>
+        Agents = new Dictionary<string, AgentOptions>
         {
-            ["default"] = new AgentConfig { Model = modelId },
+            ["default"] = new AgentOptions { Model = new AgentConfig { Model = modelId }.CreateModel() },
         },
         Cache = new CacheConfig { Mode = CacheMode.ReadWrite, Directory = ".shop-bot/cache" },
     }
@@ -125,7 +125,7 @@ else
 record Order(int Total);
 ```
 
-An `Agents` entry is an `AgentConfig`, as `e2e.config.json` declares one: a model id and provider, or a model, judge, or executor instance through `WithModel(...)` / `WithExecutor(...)`. Its `Tools` take `AgentTool` values only: a tool factory in an entry is `INVALID_CONFIG`, since a program starts no services. There is no default model: an agent without one fails its first call with `MODEL_UNAVAILABLE`, unless its executor answers judgments itself (`IStepExecutor.Answers`). An `ActAsync` step has its own timeout, 120000 ms: set it per call with `Timeout`. A call names another agent with the `Agent` option.
+An `Agents` entry is an `AgentOptions`: a model instance (from `AgentConfig.CreateModel()` for a model id and provider), judge, or executor on the entry. Its `Tools` take `AgentTool` values only: a tool factory in an entry is `INVALID_CONFIG`, since a program starts no services. There is no default model: an agent without one fails its first call with `MODEL_UNAVAILABLE`, unless its executor answers judgments itself (`IStepExecutor.Answers`). An `ActAsync` step has its own timeout, 120000 ms: set it per call with `Timeout`. A call names another agent with the `Agent` option.
 
 ### Replay recorded steps
 
@@ -180,7 +180,7 @@ The desktop engine is [experimental](/get-started/macos/) and runs on macOS 13 o
 
 ## Keep a signed-in state
 
-`context.Storage.GetAsync()` reads a browser context's cookies and local storage, or an app's data, as one `Blob`. Pass it to `context.CreateAsync(new ContextOptions { Storage = blob })`, to `LaunchOptions.Storage` of a later launch, or to `context.Storage.SetAsync(blob)` to replace an open context's storage; `context.Storage.ClearAsync()` empties it. The Blob holds credentials in plaintext: keep it out of logs and version control. An engine with no storage capability, such as the mobile engine, fails those calls with `UNSUPPORTED_CAPABILITY`.
+`context.Storage.GetAsync()` reads a browser context's cookies and local storage, or an app's data, as one `Blob`. Pass it to `context.CreateAsync(new ContextOptions { Storage = blob })`, to `LaunchOptions.Storage` of a later launch, or to `context.Storage.SetAsync(blob)` to replace an open context's storage; `context.Storage.ClearAsync()` empties it. After `SetAsync` or `ClearAsync`, call `App.OpenAsync()` before using locators: both replace the browser user context and discard its tabs without reopening the app. The Blob holds credentials in plaintext: keep it out of logs and version control. An engine with no storage capability, such as the mobile engine, fails those calls with `UNSUPPORTED_CAPABILITY`.
 
 ```csharp
 var storage = await context.Storage.GetAsync();
