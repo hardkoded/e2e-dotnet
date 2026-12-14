@@ -569,4 +569,250 @@ public sealed class CreateEngineSessionTests
         Assert.Contains("no engine capability for observation", error.Message, StringComparison.Ordinal);
         Assert.Empty(session.Verbs);
     }
+
+    private static EngineScreen[] TwoTabs() => [new("s1", "One", true, true), new("s2", "Two", false, false)];
+
+    /// <summary>Upstream's <c>observingHandle</c> and <c>sessionOver</c>: a session over a handle that observes two buttons, with <paramref name="members"/> beside it.</summary>
+    private static ITargetSession SessionOver(
+        EngineSessionHandle members,
+        TimeProvider? clock = null,
+        Func<EngineSnapshot>? snapshot = null
+    ) =>
+        EngineSessionFactory.CreateEngineSession(
+            new EngineSessionOptions
+            {
+                Engine = members with
+                {
+                    Observe = members.Observe
+                        ?? (
+                            (_, _) =>
+                                Task.FromResult(
+                                    snapshot?.Invoke()
+                                        ?? Snapshot.Of([Snapshot.Node("n1", "Save"), Snapshot.Node("n2", "Cancel")])
+                                )
+                        ),
+                    Dispose = members.Dispose ?? (_ => Task.CompletedTask),
+                },
+                TargetName = "toy-target",
+            },
+            clock ?? TimeProvider.System
+        );
+
+    [Fact]
+    public async Task Gives_the_call_after_a_read_only_what_the_read_left_of_one_budget_the_focus_or_close_of_a_tab()
+    {
+        var budgets = new List<(string Method, TimeSpan Timeout)>();
+        var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider();
+        var session = SessionOver(
+            new EngineSessionHandle
+            {
+                Screens = new EngineScreens
+                {
+                    List = call =>
+                    {
+                        budgets.Add(("list", call.Timeout));
+                        return Task.FromResult<IReadOnlyList<EngineScreen>>(TwoTabs());
+                    },
+                    Focus = (_, call) =>
+                    {
+                        budgets.Add(("focus", call.Timeout));
+                        return Task.CompletedTask;
+                    },
+                    Close = (_, call) =>
+                    {
+                        budgets.Add(("close", call.Timeout));
+                        return Task.CompletedTask;
+                    },
+                },
+            },
+            clock
+        );
+        // Each clock read is 100 ms later, so every call after the first starts with less of the step's budget.
+        clock.AutoAdvanceAmount = TimeSpan.FromMilliseconds(100);
+
+        await session.App.SwitchTabAsync(1, OneSecond);
+        await session.App.CloseTabAsync(1, OneSecond);
+
+        // A listing that opens a step has the whole budget; what follows it, a close's wait for its turn included, has only what the step left.
+        Assert.Equal(
+            [("list", false), ("focus", true), ("list", true), ("close", true)],
+            budgets.Select(entry => (entry.Method, entry.Timeout < OneSecond.Timeout))
+        );
+    }
+
+    [Fact]
+    public async Task Closes_tabs_one_at_a_time_so_two_closes_at_once_leave_one_tab_open()
+    {
+        var closed = new List<string>();
+        var session = SessionOver(
+            new EngineSessionHandle
+            {
+                Screens = new EngineScreens
+                {
+                    List = _ =>
+                        Task.FromResult<IReadOnlyList<EngineScreen>>([
+                            .. TwoTabs().Where(screen => !closed.Contains(screen.Id)),
+                        ]),
+                    Focus = (_, _) => Task.CompletedTask,
+                    Close = async (target, _) =>
+                    {
+                        await Task.Delay(10);
+                        closed.Add(target.Id);
+                    },
+                },
+            }
+        );
+
+        var first = session.App.CloseTabAsync(1, Snapshot.Operation);
+        var second = session.App.CloseTabAsync(0, Snapshot.Operation);
+        await first;
+        var error = await Assert.ThrowsAsync<TestException>(() => second);
+
+        Assert.Equal("ACTION_FAILED", error.Code);
+        Assert.Equal("the last open tab cannot be closed", error.Message);
+        Assert.Equal(["s2"], closed);
+    }
+
+    public static TheoryData<string> QueuedCloseGivesUp => ["its signal aborts", "its budget runs out"];
+
+    [Theory]
+    [MemberData(nameof(QueuedCloseGivesUp))]
+    public async Task Drops_a_queued_tab_close_once_it_gives_up_and_the_close_ahead_of_it_still_runs_alone(string gives)
+    {
+        EngineScreen[] open =
+        [
+            .. new[] { "s1", "s2", "s3" }.Select((id, index) => new EngineScreen(id, id, index == 0, index == 0)),
+        ];
+        var calls = new List<string>();
+        var held = new TaskCompletionSource();
+        var session = SessionOver(
+            new EngineSessionHandle
+            {
+                Screens = new EngineScreens
+                {
+                    List = _ =>
+                    {
+                        lock (calls)
+                        {
+                            calls.Add("list");
+                        }
+
+                        return Task.FromResult<IReadOnlyList<EngineScreen>>(open);
+                    },
+                    Focus = (_, _) => Task.CompletedTask,
+                    Close = async (target, _) =>
+                    {
+                        lock (calls)
+                        {
+                            calls.Add("close " + target.Id);
+                        }
+
+                        await held.Task;
+                    },
+                },
+            }
+        );
+        var first = session.App.CloseTabAsync(2, Snapshot.Operation);
+        await WaitUntilAsync(() => calls.SequenceEqual(["list", "close s3"]));
+
+        using var controller = new CancellationTokenSource();
+        var queued =
+            gives == "its signal aborts"
+                ? Snapshot.Operation with
+                {
+                    Signal = controller.Token,
+                }
+                : Snapshot.Operation with
+                {
+                    Timeout = TimeSpan.FromMilliseconds(20),
+                };
+        var second = session.App.CloseTabAsync(1, queued);
+        if (gives == "its signal aborts")
+        {
+            controller.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => second);
+        }
+        else
+        {
+            var error = await Assert.ThrowsAsync<EngineException>(() => second);
+            Assert.Equal(EngineErrorCodes.OperationTimeout, error.Code);
+        }
+
+        // A third close waits for the first, not for the second that gave up.
+        var third = session.App.CloseTabAsync(1, Snapshot.Operation);
+        await Task.Delay(20);
+        Assert.Equal(["list", "close s3"], calls);
+        held.SetResult();
+        await first;
+        await third;
+        Assert.Equal(["list", "close s3", "list", "close s2"], calls);
+    }
+
+    private static async Task WaitUntilAsync(Func<bool> condition)
+    {
+        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(5);
+        while (!condition())
+        {
+            Assert.True(DateTime.UtcNow < deadline, "the condition never held");
+            await Task.Delay(5);
+        }
+    }
+
+    [Fact]
+    public async Task Takes_the_tabs_of_an_observation_from_the_screens_its_snapshot_reports_two_or_more_and_never_lists_the_screens()
+    {
+        var listed = 0;
+        EngineTabs? screens = new(3, 2);
+        var session = SessionOver(
+            new EngineSessionHandle
+            {
+                Observe = (_, _) => Task.FromResult(Snapshot.Of([Snapshot.Node("n1", "Save")]) with { Tabs = screens }),
+                Screens = new EngineScreens
+                {
+                    List = _ =>
+                    {
+                        listed++;
+                        return Task.FromResult<IReadOnlyList<EngineScreen>>([]);
+                    },
+                    Focus = (_, _) => Task.CompletedTask,
+                    Close = (_, _) => Task.CompletedTask,
+                },
+            }
+        );
+
+        Assert.Equal(new EngineTabs(3, 2), (await session.ObserveAsync(Snapshot.Operation)).Tabs);
+        // Omitted, one tab, none, an active tab past the count, a negative one. (A fractional or NaN count is not an int: C# cannot spell it.)
+        foreach (var omitted in new EngineTabs?[] { null, new(1, 0), new(0, 0), new(2, 2), new(2, -1) })
+        {
+            screens = omitted;
+            Assert.Null((await session.ObserveAsync(Snapshot.Operation)).Tabs);
+        }
+
+        Assert.Equal(0, listed);
+    }
+
+    [Fact]
+    public async Task Disposes_the_handle_exactly_once_on_close_under_the_close_calls_signal()
+    {
+        var disposals = new List<EngineDisposeOptions>();
+        var session = SessionOver(
+            new EngineSessionHandle
+            {
+                Dispose = options =>
+                {
+                    disposals.Add(options);
+                    return Task.CompletedTask;
+                },
+            }
+        );
+        using var controller = new CancellationTokenSource();
+        var operation = Snapshot.Operation with { Timeout = TimeSpan.FromSeconds(7), Signal = controller.Token };
+
+        await session.CloseAsync(operation);
+        await session.CloseAsync(operation);
+
+        var disposed = Assert.Single(disposals);
+        Assert.Equal(controller.Token, disposed.Signal);
+        Assert.False(disposed.Signal.IsCancellationRequested);
+    }
 }
