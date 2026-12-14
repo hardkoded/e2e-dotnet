@@ -296,22 +296,6 @@ The link base `app.open(path)` joins a path to on a device, as the target declar
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
-<a id="E2E_Engine_EngineStartOptions_LiveSession_"></a>
-<a id="E2E_Engine_EngineStartOptions_LiveSession"></a>
-
-### LiveSession
-
-
-```csharp
-public bool LiveSession { get; init; }
-```
-
-
-Whether the worker serves a live `e2e mcp` session; see [LiveSession](/api/E2E.Engine/EngineInitInfo/#E2E_Engine_EngineInitInfo_LiveSession). .NET-only place, as
-[Headed](#E2E_Engine_EngineStartOptions_Headed): upstream hands it to `init`, which the port does not call per worker.
-
-**Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
-
 <a id="E2E_Engine_EngineStartOptions_Log_"></a>
 <a id="E2E_Engine_EngineStartOptions_Log"></a>
 
@@ -343,6 +327,23 @@ Takes one line saying where the app went on its own, such as `navigated to /chec
 Upstream's `EngineAttemptContext.navigation`. A navigation the engine started itself is not told: its step says it.
 
 **Value:** [Action&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.action-1)
+
+<a id="E2E_Engine_EngineStartOptions_OnEvent_"></a>
+<a id="E2E_Engine_EngineStartOptions_OnEvent"></a>
+
+### OnEvent
+
+
+```csharp
+public Action<EngineEvent>? OnEvent { get; init; }
+```
+
+
+Takes what the handle reports as it runs (`notice`, `error`, and the app's events), as [OnEvent](/api/E2E.Engine/EngineOpenOptions/#E2E_Engine_EngineOpenOptions_OnEvent)
+does. .NET-only, temporary: an in-tree engine reports beside its other sinks until it moves onto [EngineSessionHandle](/api/E2E.Engine/EngineSessionHandle/), which
+opens with [OnEvent](/api/E2E.Engine/EngineOpenOptions/#E2E_Engine_EngineOpenOptions_OnEvent) alone. A sink that throws never fails the attempt.
+
+**Value:** [Action&lt;EngineEvent&gt;](https://learn.microsoft.com/dotnet/api/system.action-1)
 
 <a id="E2E_Engine_EngineStartOptions_OnTiming_"></a>
 <a id="E2E_Engine_EngineStartOptions_OnTiming"></a>

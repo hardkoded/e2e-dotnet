@@ -20,7 +20,7 @@ public sealed record WebMedia : IEquatable<WebMedia>
 
 
 User preferences a page reads through `@media` rules and `matchMedia`, as Playwright's
-`emulateMedia` sets them. A feature left &lt;a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null"&gt;null&lt;/a&gt; keeps the browser's own value,
+`emulateMedia` sets them. A feature left null keeps the browser's own value,
 or the one an earlier call set.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)

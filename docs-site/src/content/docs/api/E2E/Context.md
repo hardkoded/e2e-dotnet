@@ -94,7 +94,7 @@ public virtual object? Metadata { get; }
 ```
 
 
-Facts about what the context runs on, none of them the platform: a [WebMetadata](/api/E2E/WebMetadata/) on the web. &lt;a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null"&gt;null&lt;/a&gt; where the
+Facts about what the context runs on, none of them the platform: a [WebMetadata](/api/E2E/WebMetadata/) on the web. null where the
 context's type declares none. Upstream's `context.metadata`.
 
 **Value:** [object](https://learn.microsoft.com/dotnet/api/system.object)
