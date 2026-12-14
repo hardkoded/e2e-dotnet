@@ -72,12 +72,6 @@ public enum EngineCapabilities
     CloseTab = 16384,
 
     /// <summary>
-    /// <see cref="IEngineSession.ReadStyleAsync(SemanticNode, IReadOnlyList{string}, OperationContext, CancellationToken)"/>: the engine reads allow-listed
-    /// rendered properties of an observed node. Upstream's <c>computed-style</c> capability (named <c>computed-style</c> in <c>requires</c>).
-    /// </summary>
-    ComputedStyle = 32768,
-
-    /// <summary>
     /// <see cref="IEngineSession.OpenLinkAsync(string, OperationContext, CancellationToken)"/>: the engine opens a link in the app under test, which
     /// <c>app.open(path)</c> needs on a target that declares <c>app.linkBase</c>. .NET-only name for upstream's optional <c>session.openLink</c>;
     /// C# has no optional member to test, so this declares it.
@@ -146,7 +140,12 @@ public sealed class EngineFixtureContext
             () =>
             {
                 var bound = BoundOf(timeout ?? EngineStepBudget.Action);
-                var call = FixtureRecording.Translated(api, label, body);
+                // A fixture's code does not start on an ended budget (upstream's `withAbort(() => run(call), budget.signal)`); the step ends with the
+                // cut's own reason, which the recorder reads from the signal.
+                var ended = _screen.Steps?.PhaseSignal ?? default;
+                var call = FixtureRecording.Translated(api, label, () =>
+                    ended.IsCancellationRequested ? Task.FromCanceled<T>(ended) : body()
+                );
                 // Upstream's withTimeout abandons the call the same way: a call that outlives its budget is not awaited, so its later fault is observed here.
                 _ = call.ContinueWith(
                     static task => _ = task.Exception,
@@ -490,16 +489,6 @@ public interface IEngine
     bool OpensScreens => false;
 
     /// <summary>
-    /// The engine captures the whole scrollable page: <see cref="IEngineSession.ScreenshotArtifactAsync(string?, EngineScreenshotOptions, OperationContext, CancellationToken)"/>
-    /// honors <see cref="EngineScreenshotOptions"/>, and <see cref="IEngineSession.ObserveAsync(ObserveOptions?, TimeSpan, OperationContext, CancellationToken)"/> honors
-    /// <see cref="ObserveOptions.FullPage"/> beside <see cref="ObserveOptions.Pixels"/>, for <c>App.ScreenshotAsync(new AppScreenshotOptions { FullPage = true })</c> and
-    /// <c>ToHaveScreenshotAsync(new ScreenScreenshotOptions { FullPage = true })</c>. Requires <see cref="EngineCapabilities.Screenshot"/>. A full-page
-    /// capture masks every secure field on the page, not only those in the viewport. Without it the harness fails a full-page capture with
-    /// <c>UNSUPPORTED_CAPABILITY</c> before it reaches the engine. Upstream's <c>Engine.fullPageScreenshots</c>.
-    /// </summary>
-    bool FullPageScreenshots => false;
-
-    /// <summary>
     /// Every secret the engine's options hold (a <c>Secrets.Get</c> handle that went into an engine option), so the
     /// config can check each against <c>secrets</c>. Upstream's <c>EngineHandle.secrets</c>. The default holds none, so an engine without a secret option keeps compiling.
     /// </summary>
@@ -641,22 +630,6 @@ public interface IEngineSession : IAsyncDisposable
         OperationContext context,
         CancellationToken cancellationToken
     ) => PerformAtAsync(point, action, cancellationToken);
-
-    /// <summary>
-    /// Reads only the requested, allow-listed rendered properties (<see cref="ComputedStyles.ComputedStyleProperties"/>) of a node this engine
-    /// minted, without changing app state, and returns a string for every property requested. Throw <c>NODE_STALE</c> if the node no longer
-    /// binds. The harness redacts the values before a tool sees them. Engines that declare <see cref="EngineCapabilities.ComputedStyle"/>
-    /// implement it; the default refuses with <c>UNSUPPORTED_CAPABILITY</c>. Upstream's <c>readStyle(ref, properties, operation)</c>.
-    /// </summary>
-    Task<IReadOnlyDictionary<string, string>> ReadStyleAsync(
-        SemanticNode node,
-        IReadOnlyList<string> properties,
-        OperationContext context,
-        CancellationToken cancellationToken
-    ) =>
-        Task.FromException<IReadOnlyDictionary<string, string>>(
-            new EngineException("UNSUPPORTED_CAPABILITY", "computed styles is not supported by this engine.")
-        );
 
     /// <summary>
     /// Whether this engine implements <see cref="ViewportIntersectionAsync"/>, so <c>ToBeInViewportAsync</c> can refuse before it waits for a
@@ -931,7 +904,8 @@ public interface IEngineSession : IAsyncDisposable
 
     /// <summary>
     /// <see cref="ScreenshotArtifactAsync(string?, OperationContext, CancellationToken)"/> of the whole page, cut to the clip when there is one:
-    /// upstream's <c>artifacts.screenshot</c> with <c>options</c>. Only an engine that declares <see cref="IEngine.FullPageScreenshots"/> receives it.
+    /// upstream's <c>artifacts.screenshot</c> with <c>options</c>. An engine that cannot capture <see cref="EngineScreenshotOptions.FullPage"/> throws
+    /// <c>UNSUPPORTED_CAPABILITY</c>.
     /// </summary>
     Task<string> ScreenshotArtifactAsync(
         string? label,
@@ -1046,14 +1020,14 @@ public interface IEngineSession : IAsyncDisposable
 public sealed record EngineScreenshot(byte[] Png, double Scale, int? MaskedRegionCount = null, Point? Scroll = null);
 
 /// <summary>
-/// What <c>ScreenshotArtifactAsync</c> captures when it is not the viewport. Upstream's <c>EngineScreenshotOptions</c>: <c>fullPage</c> is always
-/// true there, so an instance of this type is a full-page capture.
+/// What <c>ScreenshotArtifactAsync</c> captures when it is not the viewport. Upstream's <c>EngineScreenshotOptions</c>.
 /// </summary>
+/// <param name="FullPage">The whole scrollable page, every secure field on it masked. An engine that cannot capture it throws <c>UNSUPPORTED_CAPABILITY</c>.</param>
 /// <param name="Clip">
 /// The part of the page to keep, in CSS pixels from the page's top-left corner: finite, with a width and height above 0, as the harness checked.
 /// Keep the part of it on the page; throw <c>INVALID_ARGUMENT</c> when none of it is. Null keeps the whole page.
 /// </param>
-public sealed record EngineScreenshotOptions(BoundingBox? Clip = null);
+public sealed record EngineScreenshotOptions(bool FullPage = false, BoundingBox? Clip = null);
 
 /// <summary>
 /// The facts handed to an engine's prepare (<see cref="IPreparableEngine.PrepareAsync"/>), once per run and target in the runner

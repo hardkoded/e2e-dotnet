@@ -18,6 +18,8 @@ public static class MauiProgram
                 fonts.AddFont("OpenSans-Semibold.ttf", "OpenSansSemibold");
             });
 
+        AccessibilityStacks.Register();
+
 #if DEBUG
         builder.Logging.AddDebug();
         // Starts the DevFlow agent with the app, so E2E.Mobile.DevFlow can read the visual tree and drive the controls.

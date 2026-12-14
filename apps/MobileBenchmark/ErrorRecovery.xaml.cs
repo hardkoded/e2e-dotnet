@@ -1,48 +1,48 @@
 namespace MobileBenchmark;
 
 /// <summary>
-/// Upstream's Error Recovery scenario: the first load always fails with a retryable error banner, the
-/// retry always succeeds, and finishing requires confirming a destructive delete through a modal.
+/// Upstream's Error Recovery scenario: the first load always fails with a retryable error banner, the retry always
+/// succeeds, and finishing the flow requires confirming a destructive action through a modal.
 /// </summary>
 public partial class ErrorRecovery : ContentPage
 {
-    private const int LoadMilliseconds = 1500;
+    private const int LoadMs = 1500;
 
     private int _attempts;
 
     public ErrorRecovery()
     {
         InitializeComponent();
-        _ = LoadAsync();
+    }
+
+    protected override async void OnAppearing()
+    {
+        base.OnAppearing();
+        await LoadAsync();
     }
 
     private async Task LoadAsync()
     {
-        ShowSection(LoadingSection);
-        await Task.Delay(LoadMilliseconds);
+        LoadingState.IsVisible = true;
+        ErrorState.IsVisible = false;
+        await Task.Delay(LoadMs);
         _attempts++;
-        ShowSection(_attempts >= 2 ? LoadedSection : ErrorSection);
+        LoadingState.IsVisible = false;
+        // The second attempt deterministically succeeds.
+        LoadedState.IsVisible = _attempts >= 2;
+        ErrorState.IsVisible = _attempts < 2;
     }
 
-    private void OnRetryClicked(object? sender, EventArgs e) => _ = LoadAsync();
+    private async void OnRetry(object? sender, EventArgs e) => await LoadAsync();
 
-    private void OnDeleteDraftClicked(object? sender, EventArgs e) => ConfirmOverlay.IsVisible = true;
+    private void OnDeleteDraft(object? sender, EventArgs e) => Backdrop.IsVisible = true;
 
-    private void OnConfirmCancelClicked(object? sender, EventArgs e) => ConfirmOverlay.IsVisible = false;
+    private void OnConfirmCancel(object? sender, EventArgs e) => Backdrop.IsVisible = false;
 
-    private void OnConfirmDeleteClicked(object? sender, EventArgs e)
+    private void OnConfirmDelete(object? sender, EventArgs e)
     {
-        ConfirmOverlay.IsVisible = false;
-        DeleteDraftButton.IsVisible = false;
-        DraftTitle.IsVisible = false;
-        DraftRow.IsVisible = false;
+        Backdrop.IsVisible = false;
+        Drafts.IsVisible = false;
         Success.IsVisible = true;
-    }
-
-    private void ShowSection(View section)
-    {
-        LoadingSection.IsVisible = section == LoadingSection;
-        ErrorSection.IsVisible = section == ErrorSection;
-        LoadedSection.IsVisible = section == LoadedSection;
     }
 }

@@ -189,7 +189,7 @@ internal static class ErrorSerializer
         return new SerializedError(
             category,
             code,
-            TextRules.TruncateUtf8(TextRules.SanitizeRecordedText(redact(message)), MaxMessageBytes),
+            TextRules.RecordedText(message, redact, MaxMessageBytes),
             retryable,
             source ?? LocateIn(cause, projectRoot),
             cause is E2EException { Details: { } details } ? BoundedDetails(details, redact) : null
@@ -232,9 +232,7 @@ internal static class ErrorSerializer
     // Details as the report carries them: text redacted, sanitized, and bounded, empty text dropped, nothing when nothing is left.
     private static ErrorDetails? BoundedDetails(ErrorDetails details, Func<string, string> redact)
     {
-        var bounded = MapDetailText(details, text =>
-            TextRules.TruncateUtf8(TextRules.SanitizeRecordedText(redact(text)), MaxDetailBytes)
-        );
+        var bounded = MapDetailText(details, text => TextRules.RecordedText(text, redact, MaxDetailBytes));
         return bounded == new ErrorDetails() ? null : bounded;
     }
 

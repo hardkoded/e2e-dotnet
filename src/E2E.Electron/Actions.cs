@@ -278,7 +278,7 @@ internal static class Actions
         {
             if (!first && delay > TimeSpan.Zero)
             {
-                await Time.Sleep(delay, budget.Clock, budget.Operation.Signal).ConfigureAwait(false);
+                await Time.Sleep(delay, budget.Clock, budget.Call.Signal).ConfigureAwait(false);
             }
 
             first = false;
@@ -1100,7 +1100,7 @@ internal static class Actions
         var held = Min(wanted, room > TimeSpan.Zero ? room : TimeSpan.Zero);
         try
         {
-            await Time.Sleep(held, budget.Clock, budget.Operation.Signal).ConfigureAwait(false);
+            await Time.Sleep(held, budget.Clock, budget.Call.Signal).ConfigureAwait(false);
         }
         finally
         {
@@ -1147,8 +1147,7 @@ internal static class Actions
                 await budget.SendAsync(() => mouse.MoveAsync(x, y)).ConfigureAwait(false);
                 if (duration is not null)
                 {
-                    await Time.Sleep(duration.Value / steps, budget.Clock, budget.Operation.Signal)
-                        .ConfigureAwait(false);
+                    await Time.Sleep(duration.Value / steps, budget.Clock, budget.Call.Signal).ConfigureAwait(false);
                 }
             }
 
@@ -1199,7 +1198,7 @@ internal static class Actions
     private sealed record Step : WaitTarget
     {
         public Step(ActionContext context, Budget budget, AppWindow window, int backendNodeId)
-            : base(context.DevTools, window, backendNodeId, budget.Operation, budget.Waits, budget.Clock)
+            : base(context.DevTools, window, backendNodeId, budget.Call, budget.Waits, budget.Clock)
         {
             Context = context;
             Budget = budget;

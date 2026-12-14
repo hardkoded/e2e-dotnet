@@ -27,6 +27,11 @@
       >24.0</SupportedOSPlatformVersion>
   </PropertyGroup>
 
+  <PropertyGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios'">
+    <!-- The Apple Pay scenarios need the in-app-payments entitlement. -->
+    <CodesignEntitlements>Platforms/iOS/Entitlements.plist</CodesignEntitlements>
+  </PropertyGroup>
+
   <ItemGroup>
     <MauiIcon
       Include="Resources/AppIcon/appicon.svg"

@@ -113,13 +113,21 @@ Cypress, Detox, Maestro, or TesterArmy suite to e2e one slice at a time.
 - **A second user:** `await Context.Context!.CreateAsync(new ContextOptions { Name = "reviewer", Session = "reviewer" })`
   makes another context of the test: its own cookies, `App`, `Screen`, and
   `Agent`. List a saved `Session` with `[E2ESessions("reviewer")]`, else
-  `INVALID_CONFIG`; without it the context starts signed out. `Name` is 1 to
+  `INVALID_CONFIG`; `Storage` (a `Blob`) in place of `Session` restores those
+  bytes instead, never both (`INVALID_ARGUMENT`), and `Signal` (a
+  `CancellationToken`) cancels the opening and every operation on the context;
+  without `Session` or `Storage` the context starts signed out. `Name` is 1 to
   64 letters, digits, `_`, `-`, `.`, unique in the test whatever the case, never
   `default`, `video`, or `launch-<n>`. It closes with the test, or with
   `CloseAsync()` (the test's own context throws there). Await it: a test that
   returns first fails with `STEP_NOT_AWAITED`, and an opening that rejects
   while the test runs fails it with the opening's own error even when nobody
-  awaited it (topic `writing-tests`).
+  awaited it (topic `writing-tests`). A task the body starts and never
+  awaits fails the test with its own error when the exception was thrown in
+  the test's own code (a task made with `Task.FromException` has no origin and
+  does not); it is reported when the garbage collector collects the task, so a
+  task kept alive past the test may report later, as a run error
+  `UNHANDLED_REJECTION` between tests.
   Its steps, `App.StartRecordingAsync` recordings (and hosted links), and
   downloads are in the test's report under its name, kept whatever `video`
   says. A name made again after its context closed is keyed `<name>~2`, and an

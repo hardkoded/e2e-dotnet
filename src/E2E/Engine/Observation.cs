@@ -219,7 +219,7 @@ public sealed record ObserveOptions
     /// With <see cref="Pixels"/>, the whole scrollable page rather than the viewport, with <see cref="EngineScreenshot.Scroll"/> set to where the
     /// viewport sits in it. The engine masks every secure field on the page and counts them all in
     /// <see cref="Observation.MaskedRegionCount"/>: the harness checks the count against the tree's secure nodes, so a tree read only to the
-    /// viewport proves nothing below it. Only an engine that declares <see cref="IEngine.FullPageScreenshots"/> receives it.
+    /// viewport proves nothing below it. An engine that cannot capture beyond the viewport throws <c>UNSUPPORTED_CAPABILITY</c>.
     /// </summary>
     public bool FullPage { get; init; }
 }

@@ -26,17 +26,8 @@ internal sealed class EngineSession : IEngineSession, IEngineFixtureHost
     private readonly OrderedDictionary<string, SemanticNode> _located = new(StringComparer.Ordinal);
     private readonly System.Runtime.CompilerServices.ConditionalWeakTable<SemanticNode, object> _minted = new();
 
-    private readonly string? _fullPageRefusal;
-
-    private EngineSession(
-        IEngineSession engine,
-        string runId,
-        string attemptId,
-        string engineName,
-        string? fullPageRefusal
-    )
+    private EngineSession(IEngineSession engine, string runId, string attemptId, string engineName)
     {
-        _fullPageRefusal = fullPageRefusal;
         _engine = engine;
         _runId = runId;
         _attemptId = attemptId;
@@ -48,17 +39,10 @@ internal sealed class EngineSession : IEngineSession, IEngineFixtureHost
     /// <param name="runId">The run the session belongs to.</param>
     /// <param name="attemptId">The attempt the session belongs to.</param>
     /// <param name="engineName">The engine's name.</param>
-    /// <param name="fullPageRefusal">Why a full-page capture is refused (the engine does not declare <c>FullPageScreenshots</c>); null lets one through. Upstream's <c>requireFullPage</c>.</param>
-    internal static IEngineSession Create(
-        IEngineSession engine,
-        string runId,
-        string attemptId,
-        string engineName = "",
-        string? fullPageRefusal = null
-    )
+    internal static IEngineSession Create(IEngineSession engine, string runId, string attemptId, string engineName = "")
     {
         ArgumentNullException.ThrowIfNull(engine);
-        return engine as EngineSession ?? new EngineSession(engine, runId, attemptId, engineName, fullPageRefusal);
+        return engine as EngineSession ?? new EngineSession(engine, runId, attemptId, engineName);
     }
 
     /// <summary>
@@ -143,30 +127,12 @@ internal sealed class EngineSession : IEngineSession, IEngineFixtureHost
     ) =>
         Guard("observation", cancellationToken, () => _engine.ObserveAsync(timeout, Stamp(context), cancellationToken));
 
-    /// <summary>Why a full-page capture of <paramref name="target"/> is refused on an engine that does not declare <c>FullPageScreenshots</c>; the <c>fullPageRefusal</c> of <see cref="Create"/>.</summary>
-    internal static string FullPageRefusal(string target, string engineName) =>
-        $"target \"{target}\" cannot capture the whole page: engine {engineName} does not declare fullPageScreenshots; capture the viewport, or a clip of it";
-
-    /// <summary>A full-page capture reaches only an engine that declared it, so one that predates the option never returns the viewport in its place. Upstream's <c>requireFullPage</c>.</summary>
-    private void RequireFullPage()
-    {
-        if (_fullPageRefusal is not null)
-        {
-            throw new ConfigurationException("UNSUPPORTED_CAPABILITY", _fullPageRefusal);
-        }
-    }
-
     public Task<Observation> ObserveAsync(
         ObserveOptions? options,
         TimeSpan timeout,
         CancellationToken cancellationToken
     ) => Guard("observation", cancellationToken, async () =>
         {
-            if (options?.FullPage == true)
-            {
-                RequireFullPage();
-            }
-
             return DecidePixels(
                 await _engine.ObserveAsync(options, timeout, cancellationToken).ConfigureAwait(false),
                 options
@@ -180,11 +146,6 @@ internal sealed class EngineSession : IEngineSession, IEngineFixtureHost
         CancellationToken cancellationToken
     ) => Guard("observation", cancellationToken, async () =>
         {
-            if (options?.FullPage == true)
-            {
-                RequireFullPage();
-            }
-
             return DecidePixels(
                 await _engine.ObserveAsync(options, timeout, Stamp(context), cancellationToken).ConfigureAwait(false),
                 options
@@ -253,17 +214,6 @@ internal sealed class EngineSession : IEngineSession, IEngineFixtureHost
         Guard("point actions", cancellationToken, () =>
             _engine.PerformAtAsync(point, action, Stamp(context), cancellationToken)
         );
-
-    public Task<IReadOnlyDictionary<string, string>> ReadStyleAsync(
-        SemanticNode node,
-        IReadOnlyList<string> properties,
-        OperationContext context,
-        CancellationToken cancellationToken
-    ) => Guard("computed styles", cancellationToken, () =>
-        {
-            RejectSuperseded(node);
-            return _engine.ReadStyleAsync(node, properties, Stamp(context), cancellationToken);
-        });
 
     public bool MeasuresViewport => _engine.MeasuresViewport;
 
@@ -570,7 +520,6 @@ internal sealed class EngineSession : IEngineSession, IEngineFixtureHost
         CancellationToken cancellationToken
     ) => Guard("screenshots", cancellationToken, () =>
         {
-            RequireFullPage();
             return _engine.ScreenshotArtifactAsync(label, options, Stamp(context), cancellationToken);
         });
 
@@ -580,11 +529,6 @@ internal sealed class EngineSession : IEngineSession, IEngineFixtureHost
         CancellationToken cancellationToken
     ) => Guard("screenshots", cancellationToken, () =>
         {
-            if (options is not null)
-            {
-                RequireFullPage();
-            }
-
             return _engine.ScreenshotBlobAsync(options, Stamp(context), cancellationToken);
         });
 

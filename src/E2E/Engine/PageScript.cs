@@ -22,6 +22,7 @@ internal static class PageScript
     // hidden state down.
     public const string Collect = $$"""
         ({ seed, max, testIdAttribute, publish }) => {
+        {{ReadSemantics.EscapedAttributeKey}}
         {{ReadSemantics.Prelude}}
         {{ReadSemantics.NodeMode}}
         {{ReadSemantics.HiddenMode}}
@@ -659,17 +660,6 @@ internal static class PageScript
             return false;
           }
           return true;
-        }
-        """;
-
-    // The computed values of the requested properties of one element, or null when it left its document (upstream's readStyle in
-    // web/src/surface.ts). The owning document's view computes them, so an element of a frame or a shadow root reads its own.
-    public const string ComputedStyle = """
-        (element, names) => {
-          const view = element.ownerDocument.defaultView;
-          if (!element.isConnected || view === null) return null;
-          const computed = view.getComputedStyle(element);
-          return Object.fromEntries(names.map((name) => [name, computed.getPropertyValue(name)]));
         }
         """;
 

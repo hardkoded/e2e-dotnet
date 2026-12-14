@@ -5,178 +5,96 @@
   x:Class="MobileBenchmark.ProductCatalog"
   Title="Product Catalog"
 >
-  <ScrollView>
-    <VerticalStackLayout>
-      <VerticalStackLayout x:Name="ListSection" Padding="16" Spacing="8">
-        <Label
-          Text="Add exactly 2 × Trail Mix 500 g to the cart, then review the cart"
-          FontSize="14"
-          TextColor="#666666"
-        />
+  <Grid>
+    <ScrollView x:Name="ListView">
+      <VerticalStackLayout x:Name="Cards" Padding="16" Spacing="8">
+        <Label x:Name="Hint" FontSize="14" TextColor="#666666" />
         <Button
-          x:Name="OpenCartButton"
+          x:Name="OpenCart"
           AutomationId="open-cart"
-          Text="Cart (0)"
-          SemanticProperties.Description="Cart"
           HorizontalOptions="End"
-          Clicked="OnOpenCartClicked"
-        />
-        <HorizontalStackLayout Spacing="8">
-          <Button
-            AutomationId="product-trail-mix-250"
-            Text="Trail Mix&#10;250 g · $3.99"
-            SemanticProperties.Description="Trail Mix 250 g"
-            HorizontalOptions="FillAndExpand"
-            BindingContext="trail-mix-250"
-            Clicked="OnProductClicked"
-          />
-          <Button
-            AutomationId="favorite-trail-mix-250"
-            Text="♡"
-            BindingContext="trail-mix-250"
-            Clicked="OnFavoriteClicked"
-          />
-        </HorizontalStackLayout>
-        <HorizontalStackLayout Spacing="8">
-          <Button
-            AutomationId="product-trail-mix-500"
-            Text="Trail Mix&#10;500 g · $6.99"
-            SemanticProperties.Description="Trail Mix 500 g"
-            HorizontalOptions="FillAndExpand"
-            BindingContext="trail-mix-500"
-            Clicked="OnProductClicked"
-          />
-          <Button
-            AutomationId="favorite-trail-mix-500"
-            Text="♡"
-            BindingContext="trail-mix-500"
-            Clicked="OnFavoriteClicked"
-          />
-        </HorizontalStackLayout>
-        <HorizontalStackLayout Spacing="8">
-          <Button
-            AutomationId="product-trail-mix-1000"
-            Text="Trail Mix&#10;1 kg · $11.99"
-            SemanticProperties.Description="Trail Mix 1 kg"
-            HorizontalOptions="FillAndExpand"
-            BindingContext="trail-mix-1000"
-            Clicked="OnProductClicked"
-          />
-          <Button
-            AutomationId="favorite-trail-mix-1000"
-            Text="♡"
-            BindingContext="trail-mix-1000"
-            Clicked="OnFavoriteClicked"
-          />
-        </HorizontalStackLayout>
-        <HorizontalStackLayout Spacing="8">
-          <Button
-            AutomationId="product-granola-500"
-            Text="Granola&#10;500 g · $5.49"
-            SemanticProperties.Description="Granola 500 g"
-            HorizontalOptions="FillAndExpand"
-            BindingContext="granola-500"
-            Clicked="OnProductClicked"
-          />
-          <Button
-            AutomationId="favorite-granola-500"
-            Text="♡"
-            BindingContext="granola-500"
-            Clicked="OnFavoriteClicked"
-          />
-        </HorizontalStackLayout>
-        <HorizontalStackLayout Spacing="8">
-          <Button
-            AutomationId="product-almonds-250"
-            Text="Almonds&#10;250 g · $7.99"
-            SemanticProperties.Description="Almonds 250 g"
-            HorizontalOptions="FillAndExpand"
-            BindingContext="almonds-250"
-            Clicked="OnProductClicked"
-          />
-          <Button
-            AutomationId="favorite-almonds-250"
-            Text="♡"
-            BindingContext="almonds-250"
-            Clicked="OnFavoriteClicked"
-          />
-        </HorizontalStackLayout>
-        <HorizontalStackLayout Spacing="8">
-          <Button
-            AutomationId="product-cashews-250"
-            Text="Cashews&#10;250 g · $8.49"
-            SemanticProperties.Description="Cashews 250 g"
-            HorizontalOptions="FillAndExpand"
-            BindingContext="cashews-250"
-            Clicked="OnProductClicked"
-          />
-          <Button
-            AutomationId="favorite-cashews-250"
-            Text="♡"
-            BindingContext="cashews-250"
-            Clicked="OnFavoriteClicked"
-          />
-        </HorizontalStackLayout>
-      </VerticalStackLayout>
-      <VerticalStackLayout x:Name="DetailSection" Padding="24" Spacing="12" IsVisible="False">
-        <Button
-          AutomationId="back-to-list"
-          Text="‹ Back to catalog"
-          SemanticProperties.Description="Back to catalog"
-          HorizontalOptions="Start"
-          BackgroundColor="Transparent"
-          TextColor="#0066CC"
-          Clicked="OnBackToListClicked"
-        />
-        <Label x:Name="DetailTitle" FontSize="22" FontAttributes="Bold" />
-        <Label x:Name="DetailPrice" FontSize="17" TextColor="#333333" />
-        <HorizontalStackLayout Spacing="16">
-          <Button
-            AutomationId="quantity-decrease"
-            Text="−"
-            WidthRequest="44"
-            HeightRequest="44"
-            Clicked="OnQuantityDecreaseClicked"
-          />
-          <Label x:Name="QuantityValue" AutomationId="quantity-value" Text="1" FontSize="20" FontAttributes="Bold" />
-          <Button
-            AutomationId="quantity-increase"
-            Text="+"
-            WidthRequest="44"
-            HeightRequest="44"
-            Clicked="OnQuantityIncreaseClicked"
-          />
-        </HorizontalStackLayout>
-        <Button
-          AutomationId="add-to-cart"
-          Text="Add to cart"
-          SemanticProperties.Description="Add to cart"
-          Clicked="OnAddToCartClicked"
+          BackgroundColor="#EEEEEE"
+          TextColor="Black"
+          Clicked="OnOpenCart"
         />
       </VerticalStackLayout>
-      <VerticalStackLayout x:Name="CartSection" Padding="24" Spacing="12" IsVisible="False">
+    </ScrollView>
+
+    <VerticalStackLayout x:Name="DetailView" IsVisible="False" Padding="24" Spacing="12">
+      <Button
+        AutomationId="back-to-list"
+        Text="‹ Back to catalog"
+        BackgroundColor="Transparent"
+        TextColor="#0066CC"
+        HorizontalOptions="Start"
+        Clicked="OnBack"
+      />
+      <Label x:Name="DetailTitle" FontSize="22" FontAttributes="Bold" />
+      <Label x:Name="DetailPrice" FontSize="17" TextColor="#333333" />
+      <HorizontalStackLayout Spacing="16">
         <Button
-          AutomationId="back-to-list"
-          Text="‹ Back to catalog"
-          SemanticProperties.Description="Back to catalog"
-          HorizontalOptions="Start"
-          BackgroundColor="Transparent"
-          TextColor="#0066CC"
-          Clicked="OnBackToListClicked"
+          AutomationId="quantity-decrease"
+          Text="−"
+          SemanticProperties.Description="Decrease quantity"
+          WidthRequest="44"
+          HeightRequest="44"
+          Padding="0"
+          CornerRadius="22"
+          BackgroundColor="#EEEEEE"
+          TextColor="Black"
+          Clicked="OnDecrease"
         />
-        <Label Text="Cart" FontSize="22" FontAttributes="Bold" />
-        <Label x:Name="CartEmpty" Text="The cart is empty" FontSize="14" TextColor="#666666" />
-        <VerticalStackLayout x:Name="CartLines" Spacing="4" />
         <Label
-          x:Name="Success"
-          AutomationId="success-message"
-          IsVisible="False"
-          Text="Order ready: 2 × Trail Mix 500 g"
+          x:Name="QuantityValue"
+          AutomationId="quantity-value"
           FontSize="20"
           FontAttributes="Bold"
-          TextColor="#00AA00"
+          VerticalOptions="Center"
+          MinimumWidthRequest="24"
+          HorizontalTextAlignment="Center"
         />
-      </VerticalStackLayout>
+        <Button
+          AutomationId="quantity-increase"
+          Text="+"
+          SemanticProperties.Description="Increase quantity"
+          WidthRequest="44"
+          HeightRequest="44"
+          Padding="0"
+          CornerRadius="22"
+          BackgroundColor="#EEEEEE"
+          TextColor="Black"
+          Clicked="OnIncrease"
+        />
+      </HorizontalStackLayout>
+      <Button
+        AutomationId="add-to-cart"
+        Text="Add to cart"
+        BackgroundColor="Black"
+        TextColor="White"
+        Clicked="OnAddToCart"
+      />
     </VerticalStackLayout>
-  </ScrollView>
+
+    <VerticalStackLayout x:Name="CartView" IsVisible="False" Padding="24" Spacing="12">
+      <Button
+        AutomationId="back-to-list"
+        Text="‹ Back to catalog"
+        BackgroundColor="Transparent"
+        TextColor="#0066CC"
+        HorizontalOptions="Start"
+        Clicked="OnBack"
+      />
+      <Label Text="Cart" FontSize="22" FontAttributes="Bold" />
+      <VerticalStackLayout x:Name="CartLines" Spacing="4" />
+      <Label
+        x:Name="Success"
+        AutomationId="success-message"
+        Text="Order ready: 2 × Trail Mix 500 g"
+        IsVisible="False"
+        FontSize="20"
+        FontAttributes="Bold"
+        TextColor="#00AA00"
+      />
+    </VerticalStackLayout>
+  </Grid>
 </ContentPage>

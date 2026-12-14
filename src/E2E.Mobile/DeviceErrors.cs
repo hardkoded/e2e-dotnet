@@ -24,6 +24,7 @@ namespace E2E.Mobile;
 /// <item><term>a covered or keyboard-occluded target, <c>dispatched: no</c></term><description>NOT_ACTIONABLE, with the hint</description></item>
 /// <item><term>a target with no screen origin to aim at, <c>dispatched: no</c></term><description>NOT_ACTIONABLE, with the hint</description></item>
 /// <item><term>the iOS runner busy, wedged, or past its watchdog; a snapshot the runner acquired but could not present</term><description>ENGINE_FAILURE, naming the runner and the recovery</description></item>
+/// <item><term>APP_NOT_INSTALLED on an open, clear-state, or app-targeted permission</term><description>TEST_SETUP_FAILED, naming the app</description></item>
 /// <item><term>anything else, agent-device's own timeouts included</term><description>ENGINE_FAILURE with the text</description></item>
 /// </list>
 /// <c>OPERATION_TIMEOUT</c> is never produced here. In the contract it means the harness budget expired,
@@ -337,10 +338,32 @@ public static partial class DeviceErrors
             _ => null,
         };
 
-    /// <summary>True for a translated <c>open</c> agent-device refused because no installed app matches the name.</summary>
+    /// <summary>
+    /// True for a translated failure agent-device refused as <c>APP_NOT_INSTALLED</c> (an <c>open</c>, or the <c>settings.update</c> of a
+    /// permission or clear-state wrap), or the <c>TEST_SETUP_FAILED</c> that <see cref="AppNotInstalled"/> builds from one (it keeps that error as its inner exception).
+    /// </summary>
     public static bool IsAppNotInstalled(Exception? error) =>
         error?.InnerException is AgentDeviceError cause
         && AgentDeviceErrors.Normalize(cause).Code == "APP_NOT_INSTALLED";
+
+    /// <summary>
+    /// Reports a missing app as a setup failure with e2e install instructions.
+    /// Keeps the original cause and passes other failures through unchanged.
+    /// </summary>
+    public static Exception AppNotInstalled(Exception error, string app, string? where, string operation = "open")
+    {
+        if (!IsAppNotInstalled(error))
+        {
+            return error;
+        }
+
+        var location = where is null ? "" : $" ({where})";
+        return new ConfigurationException(
+            "TEST_SETUP_FAILED",
+            $"{operation} {app} failed: {app} is not installed on the device{location}. Check the bundle id or package name. Install the build with MobileContext.InstallAppAsync(path), or set the target's app.appPath and call MobileContext.InstallAppAsync().",
+            error.InnerException!
+        );
+    }
 
     /// <summary>
     /// Runs one agent-device command under a cancellation token and translates its failure onto the engine
@@ -350,13 +373,33 @@ public static partial class DeviceErrors
         string label,
         Func<CancellationToken, Task<T>> work,
         CancellationToken cancellationToken,
-        string? where = null
+        string? where = null,
+        CancellationToken timeoutSignal = default,
+        Func<bool>? inputSent = null
     )
     {
+        Task<T>? running = null;
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
-            return await work(cancellationToken).WaitAsync(cancellationToken).ConfigureAwait(false);
+            running = work(cancellationToken);
+            return await running.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+            when (Timing.CallAborted(cancellationToken, timeoutSignal, label).Code == EngineErrorCodes.OperationTimeout)
+        {
+            // The operation's own budget ended the wait (upstream's `callAborted`), not the caller. A command that already failed with its own
+            // classified error (an input that may have landed) keeps it,
+            // and one whose input went out may have landed.
+            throw running is { IsFaulted: true } && running.Exception!.InnerException is { } failed
+                ? TranslateError(failed, label, where)
+            : inputSent?.Invoke() == true
+                ? new EngineException(
+                    EngineErrorCodes.ActionMayHaveCommitted,
+                    $"{label} timed out before the device answered; its input may have been dispatched",
+                    retryable: false
+                )
+            : new EngineException(EngineErrorCodes.OperationTimeout, $"{label} timed out", retryable: false);
         }
         catch (Exception cause)
         {

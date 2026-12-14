@@ -1,14 +1,14 @@
 namespace MobileBenchmark;
 
 /// <summary>
-/// Upstream's Sticky Chrome Target scenario: the agreement is a plain scrolling page, so the accept
-/// button is in the tree off-screen from the first snapshot, under a sticky footer whose Continue
-/// button stays a decoy until the terms are accepted.
+/// Upstream's Sticky Chrome Target scenario: an off-screen target under sticky chrome. The accept button sits about three
+/// screens down in a plain scroll, and the footer's Continue button is a decoy until the terms are accepted.
 /// </summary>
 public partial class StickyChrome : ContentPage
 {
     private const int SectionCount = 14;
 
+    private readonly Button _accept;
     private bool _accepted;
 
     public StickyChrome()
@@ -16,42 +16,57 @@ public partial class StickyChrome : ContentPage
         InitializeComponent();
         for (var section = 1; section <= SectionCount; section++)
         {
-            var block = new VerticalStackLayout { Spacing = 4 };
-            block.Children.Add(
-                new Label
+            Sections.Add(
+                new VerticalStackLayout
                 {
-                    Text = $"Section {section}",
-                    FontSize = 15,
-                    FontAttributes = FontAttributes.Bold,
+                    Spacing = 4,
+                    Children =
+                    {
+                        new Label
+                        {
+                            Text = $"Section {section}",
+                            FontSize = 15,
+                            FontAttributes = FontAttributes.Bold,
+                        },
+                        new Label
+                        {
+                            Text =
+                                $"Deterministic agreement paragraph {section} of {SectionCount}. Nothing in this section is actionable; it only adds scroll distance between the top of the screen and the accept button.",
+                            FontSize = 14,
+                            TextColor = Color.FromArgb("#444444"),
+                        },
+                    },
                 }
             );
-            block.Children.Add(
-                new Label
-                {
-                    Text =
-                        $"Deterministic agreement paragraph {section} of {SectionCount}. Nothing in this section is actionable; it only adds scroll distance between the top of the screen and the accept button.",
-                    FontSize = 14,
-                    TextColor = Color.FromArgb("#444444"),
-                }
-            );
-            Sections.Children.Add(block);
         }
+
+        _accept = new Button
+        {
+            AutomationId = "accept-terms",
+            Text = "Accept terms",
+            BackgroundColor = Color.FromArgb("#2a9d2a"),
+            TextColor = Colors.White,
+        };
+        _accept.Clicked += OnAccept;
+        Sections.Add(_accept);
     }
 
-    private void OnAcceptClicked(object? sender, EventArgs e)
+    private void OnAccept(object? sender, EventArgs e)
     {
         _accepted = true;
-        AcceptButton.Text = "Terms accepted ✓";
-        SemanticProperties.SetDescription(AcceptButton, "Terms accepted ✓");
+        _accept.Text = "Terms accepted ✓";
+        _accept.BackgroundColor = Color.FromArgb("#1d7a1d");
+        Continue.BackgroundColor = Colors.Black;
         FooterError.IsVisible = false;
     }
 
-    private void OnContinueClicked(object? sender, EventArgs e)
+    private void OnContinue(object? sender, EventArgs e)
     {
         if (_accepted)
         {
-            Content.IsVisible = false;
             Success.IsVisible = true;
+            Content.IsVisible = false;
+            Footer.IsVisible = false;
         }
         else
         {

@@ -1,110 +1,146 @@
 namespace MobileBenchmark;
 
 /// <summary>
-/// Upstream's Product Catalog scenario: disambiguate near-identical cards, drill into Trail Mix 500 g,
-/// set the quantity to 2, add it to the cart, and review it. Favorite hearts are interactive decoys.
+/// Upstream's Product Catalog scenario: a master-detail drill-in with near-identical repeated cards. Trail Mix 500 g has to be
+/// told from its sibling variants, opened, set to a quantity of 2 with the stepper, added to the cart and found in the cart.
+/// The favorite hearts are decoys.
 /// </summary>
 public partial class ProductCatalog : ContentPage
 {
     private const string TargetId = "trail-mix-500";
     private const int TargetQuantity = 2;
 
-    private static readonly (string Id, string Name, string Size, string Price)[] s_products =
+    private static readonly Product[] Products =
     [
-        ("trail-mix-250", "Trail Mix", "250 g", "$3.99"),
-        ("trail-mix-500", "Trail Mix", "500 g", "$6.99"),
-        ("trail-mix-1000", "Trail Mix", "1 kg", "$11.99"),
-        ("granola-500", "Granola", "500 g", "$5.49"),
-        ("almonds-250", "Almonds", "250 g", "$7.99"),
-        ("cashews-250", "Cashews", "250 g", "$8.49"),
+        new("trail-mix-250", "Trail Mix", "250 g", "$3.99"),
+        new("trail-mix-500", "Trail Mix", "500 g", "$6.99"),
+        new("trail-mix-1000", "Trail Mix", "1 kg", "$11.99"),
+        new("granola-500", "Granola", "500 g", "$5.49"),
+        new("almonds-250", "Almonds", "250 g", "$7.99"),
+        new("cashews-250", "Cashews", "250 g", "$8.49"),
     ];
 
     private readonly Dictionary<string, int> _cart = [];
     private readonly Dictionary<string, bool> _favorites = [];
-    private string? _selectedId;
+    private Product? _selected;
     private int _quantity = 1;
 
     public ProductCatalog()
     {
         InitializeComponent();
-    }
-
-    private void OnProductClicked(object? sender, EventArgs e)
-    {
-        if (sender is not Button { BindingContext: string id })
+        Hint.Text = $"Add exactly {TargetQuantity} × Trail Mix 500 g to the cart, then review the cart";
+        foreach (var product in Products)
         {
-            return;
+            Cards.Add(BuildCard(product));
         }
 
-        var product = s_products.FirstOrDefault(p => p.Id == id);
-        if (product.Id is null)
-        {
-            return;
-        }
-
-        _selectedId = id;
-        _quantity = 1;
-        QuantityValue.Text = "1";
-        DetailTitle.Text = $"{product.Name} {product.Size}";
-        DetailPrice.Text = product.Price;
-        ShowSection(DetailSection);
+        UpdateCartButton();
     }
 
-    private void OnFavoriteClicked(object? sender, EventArgs e)
+    private Grid BuildCard(Product product)
     {
-        if (sender is Button { BindingContext: string id } button)
+        var body = new Button
         {
-            var favorite = !_favorites.TryGetValue(id, out var current) || !current;
-            _favorites[id] = favorite;
-            button.Text = favorite ? "♥" : "♡";
-        }
+            AutomationId = $"product-{product.Id}",
+            Text = $"{product.Name}\n{product.Size} · {product.Price}",
+            HorizontalOptions = LayoutOptions.Fill,
+            BackgroundColor = Colors.Transparent,
+            TextColor = Colors.Black,
+        };
+        body.Clicked += (_, _) =>
+        {
+            _selected = product;
+            _quantity = 1;
+            DetailTitle.Text = $"{product.Name} {product.Size}";
+            DetailPrice.Text = product.Price;
+            QuantityValue.Text = "1";
+            Show(DetailView);
+        };
+
+        var favorite = new Button
+        {
+            AutomationId = $"favorite-{product.Id}",
+            Text = "♡",
+            FontSize = 22,
+            TextColor = Color.FromArgb("#CC0000"),
+            BackgroundColor = Colors.Transparent,
+        };
+        SemanticProperties.SetDescription(favorite, $"Favorite {product.Name} {product.Size}");
+        favorite.Clicked += (_, _) =>
+        {
+            // A decoy interaction that never contributes to the success state.
+            _favorites[product.Id] = !_favorites.GetValueOrDefault(product.Id);
+            favorite.Text = _favorites[product.Id] ? "♥" : "♡";
+        };
+
+        var card = new Grid
+        {
+            ColumnDefinitions = [new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto)],
+        };
+        card.Add(body, 0);
+        card.Add(favorite, 1);
+        return card;
     }
 
-    private void OnQuantityDecreaseClicked(object? sender, EventArgs e) => SetQuantity(Math.Max(1, _quantity - 1));
-
-    private void OnQuantityIncreaseClicked(object? sender, EventArgs e) => SetQuantity(_quantity + 1);
-
-    private void SetQuantity(int quantity)
+    private void Show(View view)
     {
-        _quantity = quantity;
-        QuantityValue.Text = quantity.ToString();
+        ListView.IsVisible = view == ListView;
+        DetailView.IsVisible = view == DetailView;
+        CartView.IsVisible = view == CartView;
     }
 
-    private void OnAddToCartClicked(object? sender, EventArgs e)
-    {
-        if (_selectedId is null)
-        {
-            return;
-        }
+    private void UpdateCartButton() => OpenCart.Text = $"Cart ({_cart.Values.Sum()})";
 
-        _cart[_selectedId] = (_cart.TryGetValue(_selectedId, out var quantity) ? quantity : 0) + _quantity;
-        OpenCartButton.Text = $"Cart ({_cart.Values.Sum()})";
-        ShowSection(ListSection);
-    }
-
-    private void OnOpenCartClicked(object? sender, EventArgs e)
+    private void OnOpenCart(object? sender, EventArgs e)
     {
-        CartLines.Children.Clear();
-        foreach (var product in s_products.Where(p => _cart.TryGetValue(p.Id, out var quantity) && quantity > 0))
+        CartLines.Clear();
+        if (_cart.Count == 0)
         {
-            CartLines.Children.Add(
-                new Label { Text = $"{_cart[product.Id]} × {product.Name} {product.Size}", FontSize = 16 }
+            CartLines.Add(
+                new Label
+                {
+                    Text = "The cart is empty",
+                    FontSize = 14,
+                    TextColor = Color.FromArgb("#666666"),
+                }
             );
         }
 
-        CartEmpty.IsVisible = _cart.Count == 0;
-        var succeeded =
-            _cart.TryGetValue(TargetId, out var targetQuantity) && targetQuantity == TargetQuantity && _cart.Count == 1;
-        Success.IsVisible = succeeded;
-        ShowSection(CartSection);
+        foreach (var product in Products.Where(product => _cart.ContainsKey(product.Id)))
+        {
+            CartLines.Add(new Label { Text = $"{_cart[product.Id]} × {product.Name} {product.Size}", FontSize = 16 });
+        }
+
+        Success.IsVisible = _cart.GetValueOrDefault(TargetId) == TargetQuantity && _cart.Count == 1;
+        Show(CartView);
     }
 
-    private void OnBackToListClicked(object? sender, EventArgs e) => ShowSection(ListSection);
+    private void OnBack(object? sender, EventArgs e) => Show(ListView);
 
-    private void ShowSection(View section)
+    private void OnDecrease(object? sender, EventArgs e)
     {
-        ListSection.IsVisible = section == ListSection;
-        DetailSection.IsVisible = section == DetailSection;
-        CartSection.IsVisible = section == CartSection;
+        _quantity = Math.Max(1, _quantity - 1);
+        QuantityValue.Text = _quantity.ToString(System.Globalization.CultureInfo.InvariantCulture);
     }
+
+    private void OnIncrease(object? sender, EventArgs e)
+    {
+        _quantity++;
+        QuantityValue.Text = _quantity.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>Adds the selected product and quantity to the cart, then returns to the list.</summary>
+    private void OnAddToCart(object? sender, EventArgs e)
+    {
+        if (_selected is null)
+        {
+            return;
+        }
+
+        _cart[_selected.Id] = _cart.GetValueOrDefault(_selected.Id) + _quantity;
+        UpdateCartButton();
+        Show(ListView);
+    }
+
+    private sealed record Product(string Id, string Name, string Size, string Price);
 }

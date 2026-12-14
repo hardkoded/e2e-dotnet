@@ -6,47 +6,47 @@
   Title="Modal Flow"
 >
   <Grid>
-    <VerticalStackLayout Padding="24" Spacing="12" VerticalOptions="Center">
+    <VerticalStackLayout VerticalOptions="Center" HorizontalOptions="Center" Padding="24">
       <Button
-        x:Name="OpenModalButton"
+        x:Name="OpenModal"
         AutomationId="open-modal-button"
         Text="Open modal"
         SemanticProperties.Description="Open modal"
-        Clicked="OnOpenModalClicked"
+        Clicked="OnOpenModal"
       />
       <Label
         x:Name="Success"
         AutomationId="success-message"
-        IsVisible="False"
         Text="Flow completed"
+        IsVisible="False"
         FontSize="20"
         FontAttributes="Bold"
-        TextColor="#00AA00"
-        HorizontalOptions="Center"
+        TextColor="#00aa00"
       />
     </VerticalStackLayout>
-    <!-- Upstream's RN Modal: a card over a dimmed backdrop. Continue presents the native alert over it. -->
-    <Grid x:Name="ModalOverlay" IsVisible="False" BackgroundColor="#66000000">
+    <!-- The bottom sheet over a dimmed backdrop, upstream's slide-in Modal. -->
+    <Grid x:Name="Backdrop" BackgroundColor="#66000000" IsVisible="False">
       <VerticalStackLayout
+        x:Name="ModalCard"
         AutomationId="modal-card"
+        VerticalOptions="End"
         BackgroundColor="White"
         Padding="24"
         Spacing="12"
-        VerticalOptions="End"
       >
-        <Label Text="Benchmark modal" FontSize="18" FontAttributes="Bold" />
+        <Label Text="Benchmark modal" FontSize="18" FontAttributes="Bold" TextColor="Black" />
         <Label Text="Tap Continue, then accept the native alert to finish." FontSize="15" TextColor="#444444" />
         <Button
           AutomationId="continue-button"
           Text="Continue"
           SemanticProperties.Description="Continue"
-          Clicked="OnContinueClicked"
+          Clicked="OnContinue"
         />
         <Button
           AutomationId="close-modal-button"
           Text="Close"
           SemanticProperties.Description="Close"
-          Clicked="OnCloseModalClicked"
+          Clicked="OnClose"
         />
       </VerticalStackLayout>
     </Grid>

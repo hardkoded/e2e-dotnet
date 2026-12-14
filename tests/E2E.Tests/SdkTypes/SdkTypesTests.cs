@@ -132,45 +132,22 @@ public sealed class SdkTypesTests
         Assert.Null(typeof(AssertOptions).GetProperty("OnBeforeAction"));
     }
 
-    // The lines the computed-style commit adds (tester-army/e2e#1633): a project tool and an executor read the allow-listed style of a node
-    // by `{ id }` and `{ style }`. Upstream's `@ts-expect-error` lines for `content` and `--token` (a property outside the allow-list) have no
-    // counterpart: a property name is a string here, refused when the read is made (see `ComputedStylePropertiesTests`); the target is
-    // a node id and never a selector, and the options hold the style list and nothing that evaluates code.
+    // Upstream tester-army/e2e#3007 removes the computed-style reads: a project tool observes, an executor observes, and neither has
+    // a style reader; `readStyle` is not a member of the engine handle, and the read options and result types are gone.
     [Fact]
-    public void Partial_a_tool_and_an_executor_read_the_style_of_a_listed_node_and_nothing_else()
+    public void A_tool_and_an_executor_have_no_computed_style_reader()
     {
-        var tool = typeof(AgentToolContext).GetMethod(
-            nameof(AgentToolContext.ReadAsync),
-            BindingFlags.Public | BindingFlags.Instance
-        )!;
-        var executor = typeof(StepExecutorContext).GetMethod(
-            nameof(StepExecutorContext.ReadAsync),
-            BindingFlags.Public | BindingFlags.Instance
-        )!;
-        foreach (var read in new[] { tool, executor })
-        {
-            Assert.Equal(
-                [typeof(ExecutorTarget), typeof(ExecutorReadOptions), typeof(CancellationToken)],
-                read.GetParameters().Select(parameter => parameter.ParameterType)
-            );
-            Assert.Equal(typeof(Task<ExecutorReadResult>), read.ReturnType);
-        }
-
-        Assert.Equal(
-            [nameof(ExecutorReadOptions.Style)],
-            typeof(ExecutorReadOptions)
-                .GetProperties(BindingFlags.Public | BindingFlags.Instance)
-                .Select(property => property.Name)
+        Assert.NotNull(
+            typeof(AgentToolContext).GetMethod(
+                nameof(AgentToolContext.ObserveAsync),
+                BindingFlags.Public | BindingFlags.Instance
+            )
         );
-        Assert.Equal(
-            typeof(IReadOnlyList<string>),
-            typeof(ExecutorReadOptions).GetProperty(nameof(ExecutorReadOptions.Style))!.PropertyType
-        );
-        Assert.Equal(
-            typeof(IReadOnlyDictionary<string, string>),
-            typeof(ExecutorReadResult).GetProperty(nameof(ExecutorReadResult.Style))!.PropertyType
-        );
-        Assert.Null(typeof(ExecutorTarget).GetMethod("op_Implicit"));
+        Assert.Null(typeof(AgentToolContext).GetMethod("ReadAsync", BindingFlags.Public | BindingFlags.Instance));
+        Assert.Null(typeof(StepExecutorContext).GetMethod("ReadAsync", BindingFlags.Public | BindingFlags.Instance));
+        Assert.Null(typeof(EngineSessionHandle).GetProperty("ReadStyle"));
+        Assert.Null(typeof(AgentToolContext).Assembly.GetType("E2E.ExecutorReadOptions"));
+        Assert.Null(typeof(AgentToolContext).Assembly.GetType("E2E.ExecutorReadResult"));
     }
 
     // The lines the toBeEditable commit adds (tester-army/e2e#1962): "toBeEditable takes Playwright's editable flag and a timeout" (also

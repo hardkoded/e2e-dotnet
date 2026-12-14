@@ -1116,7 +1116,8 @@ internal sealed partial class UiAutomationDriver : IWindowDriver
     /// <summary>
     /// Runs a focus or activation call (<c>SetFocus</c>, <c>SetActiveWindow</c>) on a window of another app as that app's own thread would,
     /// without making its window the foreground one: a thread of its own shares the app's input state for the call (<c>AttachThreadInput</c>),
-    /// so the window becomes the active one of its app, and the foreground window and the keyboard stay where they were. The call waits
+    /// so the window becomes the active one of its app, and the foreground window and the keyboard stay where they were. A window its app
+    /// never activated is the exception: Windows raises it and can make it the foreground one (#3403). The call waits
     /// for the app, so it is not made for an app Windows reads as hung, and is waited for no longer than <see cref="InvokeWait"/>. False when
     /// the app's input state cannot be shared (an app that runs as administrator refuses it), and nothing was sent. Upstream's <c>in_app</c>.
     /// </summary>

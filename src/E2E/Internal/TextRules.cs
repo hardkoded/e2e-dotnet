@@ -46,8 +46,27 @@ public static partial class TextRules
 
     public static string Normalize(string text)
     {
-        var parts = text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-        return string.Join(' ', parts).Trim();
+        // Most node labels already use single ASCII spaces: trimming alone is the whole normalization, and
+        // splitting and joining them would only allocate (upstream's `normalizeText` fast path).
+        var previousWasWhitespace = false;
+        foreach (var character in text)
+        {
+            if (!char.IsWhiteSpace(character))
+            {
+                previousWasWhitespace = false;
+                continue;
+            }
+
+            if (previousWasWhitespace || character != ' ')
+            {
+                var parts = text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+                return string.Join(' ', parts).Trim();
+            }
+
+            previousWasWhitespace = true;
+        }
+
+        return text.Trim();
     }
 
     public static bool Matches(string? actual, string expected, bool exact)
@@ -90,6 +109,10 @@ public static partial class TextRules
         Func<string, string> read = normalize ? Normalize : static text => text;
         if (expected.Pattern is { } pattern)
         {
+            // The caller's Regex is the compiled pattern, reused for every candidate (upstream's `compilePattern`,
+            // which caches one test per wire pattern so a query compiles it once). A .NET Regex carries no global
+            // or sticky state, so IsMatch starts at the beginning for every candidate, and an invalid source has
+            // already failed when the caller constructed the Regex, before any candidate is tested.
             return actual => pattern.IsMatch(read(actual));
         }
 
@@ -153,6 +176,18 @@ public static partial class TextRules
     /// </summary>
     public static string SanitizeRecordedText(string text) =>
         RecordedControlCharacters().Replace(AnsiSequences().Replace(text, ""), "�");
+
+    /// <summary>
+    /// Upstream's <c>recordedText</c> (<c>internal/errors.ts</c>): text the run records, in the one order that keeps a value out of it. Redact,
+    /// strip terminal controls, redact again, then bound. Stripping can join the halves of a value an escape split, so the second redaction
+    /// catches it; the first still catches a value the strip itself would mangle. A caller that records raw text goes through here rather than
+    /// spelling the order itself.
+    /// </summary>
+    public static string RecordedText(string text, Func<string, string> redact, int? maxBytes = null)
+    {
+        var recorded = redact(SanitizeRecordedText(redact(text)));
+        return maxBytes is { } max ? TruncateUtf8(recorded, max) : recorded;
+    }
 
     /// <summary>Upstream's <c>truncateUtf8</c>: cuts the text so its UTF-8 encoding fits <paramref name="maxBytes"/>, never inside a character.</summary>
     public static string TruncateUtf8(string text, int maxBytes)

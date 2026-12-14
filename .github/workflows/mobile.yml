@@ -44,7 +44,7 @@ jobs:
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: "21"
 
       # The Linux runner image carries the Android SDK (cmdline-tools and
       # platforms) the MAUI Android workload builds against; workload restore

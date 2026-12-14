@@ -509,7 +509,7 @@ internal sealed partial class DesktopSurface
             // A call that ended after `open` ran may have delivered the event, so the line never claims it did not.
             _log(
                 cause.NotDelivered
-                    ? $"{app} shows no window, and the session could not send it the reopen event that opens one ({cause.Message}); it opens on an empty screen"
+                    ? $"{app} shows no window, and the session could not send it the reopen event that opens one ({cause.Message}); it opens with no window"
                     : $"{app} shows no window, and the reopen event the session sent may or may not have reached it ({cause.Message}); it opens on the screen it shows now"
             );
             return;
@@ -523,7 +523,7 @@ internal sealed partial class DesktopSurface
         _log(
             reopened.Window
                 ? $"{app} showed no window, so the session sent it the reopen event a click on its Dock icon sends, and it opened one in the background"
-                : $"{app} showed no window and opened none on the reopen event a click on its Dock icon sends; the session opens on an empty screen"
+                : $"{app} showed no window and opened none on the reopen event a click on its Dock icon sends; the session opens with no window"
         );
     }
 

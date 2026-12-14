@@ -1,48 +1,41 @@
 namespace MobileBenchmark;
 
-/// <summary>
-/// Upstream's Async States scenario: wait out the initial loading screen, pull to refresh to reveal
-/// the claim button, then claim through a transient toast into the success state.
-/// </summary>
+/// <summary>Upstream's Async States scenario: a loading screen, a pull to refresh that reveals the reward, and a transient toast the claim leaves behind a message for.</summary>
 public partial class AsyncStates : ContentPage
 {
     private const int InitialLoadMilliseconds = 2000;
     private const int RefreshMilliseconds = 1200;
     private const int ToastMilliseconds = 2500;
 
-    private bool _claimed;
-
     public AsyncStates()
     {
         InitializeComponent();
-        _ = LoadAsync();
+        Loaded += async (_, _) => await LoadAsync();
     }
 
     private async Task LoadAsync()
     {
         await Task.Delay(InitialLoadMilliseconds);
         LoadingSection.IsVisible = false;
-        ContentSection.IsVisible = true;
+        Refresh.IsVisible = true;
     }
 
-    private async void OnRewardRefreshing(object? sender, EventArgs e)
+    /// <summary>Simulates a pull-to-refresh fetch that reveals the claim button once the refresh completes.</summary>
+    private async void OnRefreshing(object? sender, EventArgs e)
     {
         await Task.Delay(RefreshMilliseconds);
-        RewardRefresh.IsRefreshing = false;
-        if (!_claimed)
-        {
-            Hint.IsVisible = false;
-            ClaimButton.IsVisible = true;
-        }
+        Refresh.IsRefreshing = false;
+        Hint.IsVisible = false;
+        Claim.IsVisible = !Success.IsVisible;
     }
 
-    private async void OnClaimClicked(object? sender, EventArgs e)
+    /// <summary>Claims the reward: shows a transient toast, then settles into the persistent success state once the toast is gone.</summary>
+    private async void OnClaim(object? sender, EventArgs e)
     {
-        _claimed = true;
         Toast.IsVisible = true;
         await Task.Delay(ToastMilliseconds);
         Toast.IsVisible = false;
-        ClaimButton.IsVisible = false;
+        Claim.IsVisible = false;
         Success.IsVisible = true;
     }
 }

@@ -4,57 +4,76 @@
   xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
   x:Class="MobileBenchmark.BottomTabs"
   Title="Bottom Tabs"
+  Shell.NavBarIsVisible="False"
 >
-  <!-- Upstream's bottom tab navigator: three tabs over a tab bar, the content above it. -->
+  <!-- The one scenario without a header: its home tab is what shows it is up. -->
   <Grid RowDefinitions="*,Auto">
-    <VerticalStackLayout x:Name="HomeTab" Grid.Row="0" Padding="24" Spacing="8">
-      <Label AutomationId="home-tab-content" Text="Home" FontSize="20" FontAttributes="Bold" />
-      <Label Text="Go to the Actions tab and press the button there." FontSize="13" TextColor="#666666" />
-    </VerticalStackLayout>
-    <VerticalStackLayout x:Name="FeedTab" Grid.Row="0" Padding="24" Spacing="8" IsVisible="False">
-      <Label AutomationId="feed-tab-content" Text="Feed" FontSize="20" FontAttributes="Bold" />
-    </VerticalStackLayout>
-    <VerticalStackLayout x:Name="ActionsTab" Grid.Row="0" Padding="24" Spacing="8" IsVisible="False">
+    <Grid Grid.Row="0" Padding="24">
+      <VerticalStackLayout x:Name="HomeTab" VerticalOptions="Center" Spacing="8">
+        <Label
+          AutomationId="home-tab-content"
+          Text="Home"
+          FontSize="20"
+          FontAttributes="Bold"
+          HorizontalOptions="Center"
+        />
+        <Label
+          Text="Go to the Actions tab and press the button there."
+          FontSize="13"
+          TextColor="#666666"
+          HorizontalTextAlignment="Center"
+        />
+      </VerticalStackLayout>
+      <VerticalStackLayout x:Name="FeedTab" VerticalOptions="Center" IsVisible="False">
+        <Label
+          AutomationId="feed-tab-content"
+          Text="Feed"
+          FontSize="20"
+          FontAttributes="Bold"
+          HorizontalOptions="Center"
+        />
+      </VerticalStackLayout>
+      <VerticalStackLayout x:Name="ActionsTab" VerticalOptions="Center" HorizontalOptions="Center" IsVisible="False">
+        <Button
+          x:Name="CompleteAction"
+          AutomationId="complete-action-button"
+          Text="Complete action"
+          SemanticProperties.Description="Complete action"
+          Clicked="OnCompleteAction"
+        />
+        <Label
+          x:Name="Success"
+          AutomationId="success-message"
+          Text="Action completed"
+          IsVisible="False"
+          FontSize="20"
+          FontAttributes="Bold"
+          TextColor="#00aa00"
+        />
+      </VerticalStackLayout>
+    </Grid>
+    <Grid Grid.Row="1" ColumnDefinitions="*,*,*" BackgroundColor="#f2f2f2">
       <Button
-        x:Name="CompleteActionButton"
-        AutomationId="complete-action-button"
-        Text="Complete action"
-        SemanticProperties.Description="Complete action"
-        Clicked="OnCompleteActionClicked"
-      />
-      <Label
-        x:Name="Success"
-        AutomationId="success-message"
-        IsVisible="False"
-        Text="Action completed"
-        FontSize="20"
-        FontAttributes="Bold"
-        TextColor="#00AA00"
-        HorizontalOptions="Center"
-      />
-    </VerticalStackLayout>
-    <HorizontalStackLayout Grid.Row="1" Spacing="0" BackgroundColor="#F0F0F0">
-      <Button
+        Grid.Column="0"
         AutomationId="tab-home"
         Text="Home"
-        SemanticProperties.Description="Home"
-        HorizontalOptions="FillAndExpand"
-        Clicked="OnHomeTabClicked"
+        SemanticProperties.Description="Home, tab, 1 of 3"
+        Clicked="OnTab"
       />
       <Button
+        Grid.Column="1"
         AutomationId="tab-feed"
-        Text="Feed"
-        SemanticProperties.Description="Feed"
-        HorizontalOptions="FillAndExpand"
-        Clicked="OnFeedTabClicked"
+        Text="Feed (3)"
+        SemanticProperties.Description="Feed, tab, 2 of 3"
+        Clicked="OnTab"
       />
       <Button
+        Grid.Column="2"
         AutomationId="tab-actions"
         Text="Actions"
-        SemanticProperties.Description="Actions"
-        HorizontalOptions="FillAndExpand"
-        Clicked="OnActionsTabClicked"
+        SemanticProperties.Description="Actions, tab, 3 of 3"
+        Clicked="OnTab"
       />
-    </HorizontalStackLayout>
+    </Grid>
   </Grid>
 </ContentPage>

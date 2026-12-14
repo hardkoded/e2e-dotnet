@@ -70,7 +70,7 @@ internal static class ExpectedFailure
             return;
         }
 
-        var reason = TextRules.TruncateUtf8(TextRules.SanitizeRecordedText(serializer.Redact(mark)), MaxReasonBytes);
+        var reason = TextRules.RecordedText(mark, serializer.Redact, MaxReasonBytes);
         if (record.Status == AttemptStatus.Passed)
         {
             record.Status = AttemptStatus.Failed;

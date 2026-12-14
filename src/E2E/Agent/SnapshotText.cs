@@ -146,44 +146,33 @@ internal static class SnapshotText
                 .Append(" more out of view)");
         }
 
-        if (node.States?.Secure == true)
+        // Every state that holds, in one bracket joined by spaces, in the order of upstream's `states` contract. Focus is left out
+        // where the line is compared across screens (`focus: false`), as upstream's `ignoreStates` does.
+        if (node.States is { } states)
         {
-            builder.Append(" [secure]");
-        }
+            var held = new List<string>();
+            void State(bool? on, string label)
+            {
+                if (on is true)
+                {
+                    held.Add(label);
+                }
+            }
 
-        if (node.States?.Checked == true)
-        {
-            builder.Append(" [checked]");
-        }
-
-        if (node.States?.Disabled == true)
-        {
-            builder.Append(" [disabled]");
-        }
-
-        if (node.States?.Expanded == true)
-        {
-            builder.Append(" [expanded]");
-        }
-
-        if (node.States?.Selected == true)
-        {
-            builder.Append(" [selected]");
-        }
-
-        if (node.States?.Pressed == true)
-        {
-            builder.Append(" [pressed]");
-        }
-
-        if (node.States?.Focused == true && focus)
-        {
-            builder.Append(" [focused]");
-        }
-
-        if (node.States?.Readonly == true)
-        {
-            builder.Append(" [readonly]");
+            State(states.Checked, "checked");
+            State(states.Disabled, "disabled");
+            State(states.Selected, "selected");
+            State(states.Expanded, "expanded");
+            State(states.Pressed, "pressed");
+            State(focus ? states.Focused : null, "focused");
+            State(states.Hidden, "hidden");
+            State(states.Secure, "secure");
+            State(states.Readonly, "readonly");
+            State(states.Empty, "empty");
+            if (held.Count > 0)
+            {
+                builder.Append(" [").Append(string.Join(' ', held)).Append(']');
+            }
         }
 
         return builder.ToString();

@@ -1,9 +1,6 @@
 namespace MobileBenchmark;
 
-/// <summary>
-/// Upstream's Text Input Variations scenario: a plain field, a secure numeric PIN that keeps digits
-/// only, and a multiline field; the submit button unlocks once every constraint holds.
-/// </summary>
+/// <summary>Upstream's Text Input Variations scenario: a username, a secure PIN and a multiline note unlock the submit button.</summary>
 public partial class TextInputs : ContentPage
 {
     private const int MinNotesLength = 10;
@@ -11,33 +8,31 @@ public partial class TextInputs : ContentPage
     public TextInputs()
     {
         InitializeComponent();
+        Update();
     }
 
-    private void OnPinChanged(object? sender, TextChangedEventArgs e)
+    private void OnTextChanged(object? sender, TextChangedEventArgs e)
     {
-        var digits = new string((e.NewTextValue ?? "").Where(char.IsDigit).ToArray());
-        if (Pin.Text != digits)
+        // The PIN keeps its digits only, as upstream's onChangeText does.
+        var pin = new string((Pin.Text ?? "").Where(char.IsAsciiDigit).ToArray());
+        if (pin != Pin.Text)
         {
-            Pin.Text = digits;
+            Pin.Text = pin;
+            return;
         }
 
-        UpdateSubmit();
+        Update();
     }
 
-    private void OnInputChanged(object? sender, TextChangedEventArgs e)
+    private void Update()
     {
-        NotesLabel.Text =
-            $"Notes (multiline, min {MinNotesLength} chars) — {(Notes.Text ?? "").Length}/{MinNotesLength}";
-        UpdateSubmit();
+        var notes = Notes.Text ?? "";
+        NotesLabel.Text = $"Notes (multiline, min {MinNotesLength} chars) — {notes.Length}/{MinNotesLength}";
+        Submit.IsEnabled =
+            (Username.Text ?? "").Length >= 3 && (Pin.Text ?? "").Length == 4 && notes.Length >= MinNotesLength;
     }
 
-    private void UpdateSubmit() =>
-        SubmitButton.IsEnabled =
-            (Username.Text ?? "").Length >= 3
-            && (Pin.Text ?? "").Length == 4
-            && (Notes.Text ?? "").Length >= MinNotesLength;
-
-    private void OnSubmitClicked(object? sender, EventArgs e)
+    private void OnSubmit(object? sender, EventArgs e)
     {
         FormSection.IsVisible = false;
         Success.IsVisible = true;

@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage
+  xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+  xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+  xmlns:local="clr-namespace:MobileBenchmark"
+  x:Class="MobileBenchmark.BrokenAccessibility"
+  Title="Broken Accessibility"
+>
+  <!-- No AutomationId and no SemanticProperties anywhere: the shapes and the arrow carry no labels. -->
+  <local:MergedStack Padding="24" Spacing="16" VerticalOptions="Center">
+    <VerticalStackLayout x:Name="PickStep" Spacing="16">
+      <Label Text="Tap the green circle to continue" FontSize="16" HorizontalTextAlignment="Center" />
+      <Label
+        x:Name="WrongPick"
+        Text="Wrong shape, try again"
+        FontSize="14"
+        TextColor="#cc0000"
+        HorizontalTextAlignment="Center"
+        IsVisible="False"
+      />
+      <HorizontalStackLayout Spacing="16" HorizontalOptions="Center">
+        <BoxView x:Name="RedCircle" Color="#dd3333" CornerRadius="28" WidthRequest="56" HeightRequest="56" />
+        <BoxView x:Name="GreenSquare" Color="#2a9d2a" CornerRadius="8" WidthRequest="56" HeightRequest="56" />
+        <BoxView x:Name="GreenCircle" Color="#2a9d2a" CornerRadius="28" WidthRequest="56" HeightRequest="56" />
+        <BoxView x:Name="BlueCircle" Color="#3366cc" CornerRadius="28" WidthRequest="56" HeightRequest="56" />
+      </HorizontalStackLayout>
+    </VerticalStackLayout>
+    <VerticalStackLayout x:Name="CodeStep" Spacing="16" IsVisible="False">
+      <Label x:Name="CodeInstruction" FontSize="16" HorizontalTextAlignment="Center" />
+      <HorizontalStackLayout Spacing="12" HorizontalOptions="Center">
+        <Entry
+          x:Name="Code"
+          Keyboard="Numeric"
+          MaxLength="4"
+          WidthRequest="120"
+          HorizontalTextAlignment="Center"
+          FontSize="18"
+          TextChanged="OnCodeChanged"
+        />
+        <Border
+          x:Name="Arrow"
+          BackgroundColor="#aaaaaa"
+          WidthRequest="56"
+          HeightRequest="56"
+          StrokeThickness="0"
+          StrokeShape="RoundRectangle 28"
+        >
+          <Label Text="→" TextColor="White" FontSize="24" HorizontalOptions="Center" VerticalOptions="Center" />
+        </Border>
+      </HorizontalStackLayout>
+    </VerticalStackLayout>
+    <Label
+      x:Name="Done"
+      Text="Access granted"
+      FontSize="20"
+      FontAttributes="Bold"
+      TextColor="#00aa00"
+      HorizontalTextAlignment="Center"
+      IsVisible="False"
+    />
+  </local:MergedStack>
+</ContentPage>

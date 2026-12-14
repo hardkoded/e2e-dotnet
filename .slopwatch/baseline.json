@@ -1402,7 +1402,7 @@
     {
       "hash": "e4b2a0f057b307d3",
       "ruleId": "SW004",
-      "filePath": "tests/E2E.Mobile.Tests/Engine/DeterministicActionsTests.cs",
+      "filePath": "tests/E2E.Mobile.Tests/EngineInput/DeterministicActionsTests.cs",
       "lineNumber": 469,
       "codeSnippet": "Task.Delay(Timeout.Infinite, token)",
       "message": "Test uses Task.Delay(Timeout.Infinite) which may indicate a timing-dependent test",
@@ -1411,7 +1411,7 @@
     {
       "hash": "18e1e97ebfec087f",
       "ruleId": "SW004",
-      "filePath": "tests/E2E.Mobile.Tests/Engine/DeterministicActionsTests.cs",
+      "filePath": "tests/E2E.Mobile.Tests/EngineInput/DeterministicActionsTests.cs",
       "lineNumber": 568,
       "codeSnippet": "Task.Delay(Timeout.Infinite, token)",
       "message": "Test uses Task.Delay(Timeout.Infinite) which may indicate a timing-dependent test",
@@ -1420,7 +1420,7 @@
     {
       "hash": "39e2b597b7717e80",
       "ruleId": "SW004",
-      "filePath": "tests/E2E.Mobile.Tests/Engine/DeterministicActionsTests.cs",
+      "filePath": "tests/E2E.Mobile.Tests/EngineInput/DeterministicActionsTests.cs",
       "lineNumber": 660,
       "codeSnippet": "Task.Delay(Timeout.Infinite, token)",
       "message": "Test uses Task.Delay(Timeout.Infinite) which may indicate a timing-dependent test",
@@ -1429,7 +1429,7 @@
     {
       "hash": "918376d2da990f36",
       "ruleId": "SW004",
-      "filePath": "tests/E2E.Mobile.Tests/Engine/InputFreshnessTests.cs",
+      "filePath": "tests/E2E.Mobile.Tests/EngineInput/InputFreshnessTests.cs",
       "lineNumber": 515,
       "codeSnippet": "Task.Delay(Timeout.Infinite, token)",
       "message": "Test uses Task.Delay(Timeout.Infinite) which may indicate a timing-dependent test",

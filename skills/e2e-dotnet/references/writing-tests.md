@@ -627,6 +627,7 @@ it on the serial class, or one around it).
 - Never add a sleep: wait for the condition with a matcher, a locator
   `WaitForAsync()`, or `Agent.WaitForAsync(...)`.
 - `await` every step, `Expect.Poll`, and `ToPassAsync`, else `STEP_NOT_AWAITED`.
+- A task you start and never await fails the test with its own error when it faults while the test runs or right after it returns (the first failure wins); after that it is a run error `UNHANDLED_REJECTION` naming the last test that finished.
 - Assert required literal fragments with a matcher such as
   `ToContainTextAsync`, and semantic outcomes where negation or phrasing can
   flip the meaning with `Agent.AssertAsync`.

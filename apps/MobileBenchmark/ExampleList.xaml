@@ -5,166 +5,155 @@
   x:Class="MobileBenchmark.ExampleList"
   Title="Benchmark Examples"
 >
-  <!-- The home list, two columns of compact rows so every scenario fits on screen: a suite reaches one
-       with a tap and no scrolling, as upstream's home list lays its rows out. A row is found by its
-       label, "<name>. " and the description. -->
-  <Grid
-    Padding="12"
-    ColumnSpacing="8"
-    RowSpacing="8"
-    ColumnDefinitions="*,*"
-    RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto"
-    VerticalOptions="Start"
-  >
-    <Button
-      Grid.Row="0"
-      Grid.Column="0"
-      AutomationId="Login Form"
-      Text="Login Form"
-      FontSize="13"
-      HeightRequest="48"
-      SemanticProperties.Description="Login Form. A two-field form that validates a hardcoded account."
-      Clicked="OnLoginFormClicked"
-    />
-    <Button
-      Grid.Row="0"
-      Grid.Column="1"
-      AutomationId="Infinite Scroll List"
-      Text="Infinite Scroll List"
-      FontSize="13"
-      HeightRequest="48"
-      SemanticProperties.Description="Infinite Scroll List. Scroll a paginated list until a target item deep in the list is found."
-      Clicked="OnInfiniteScrollListClicked"
-    />
-    <Button
-      Grid.Row="1"
-      Grid.Column="0"
-      AutomationId="Modal Flow"
-      Text="Modal Flow"
-      FontSize="13"
-      HeightRequest="48"
-      SemanticProperties.Description="Modal Flow. Open a modal, confirm a native alert, and land on the success state."
-      Clicked="OnModalFlowClicked"
-    />
-    <Button
-      Grid.Row="1"
-      Grid.Column="1"
-      AutomationId="Bottom Tabs"
-      Text="Bottom Tabs"
-      FontSize="13"
-      HeightRequest="48"
-      SemanticProperties.Description="Bottom Tabs. Navigate between tabs and complete an action on the last tab."
-      Clicked="OnBottomTabsClicked"
-    />
-    <Button
-      Grid.Row="2"
-      Grid.Column="0"
-      AutomationId="Text Input Variations"
-      Text="Text Input Variations"
-      FontSize="13"
-      HeightRequest="48"
-      SemanticProperties.Description="Text Input Variations. Fill secure, multiline, and numeric inputs to unlock the submit button."
-      Clicked="OnTextInputsClicked"
-    />
-    <Button
-      Grid.Row="2"
-      Grid.Column="1"
-      AutomationId="Gestures"
-      Text="Gestures"
-      FontSize="13"
-      HeightRequest="48"
-      SemanticProperties.Description="Gestures. Long-press, swipe left, and double-tap targets in sequence."
-      Clicked="OnGesturesClicked"
-    />
-    <Button
-      Grid.Row="3"
-      Grid.Column="0"
-      AutomationId="Async States"
-      Text="Async States"
-      FontSize="13"
-      HeightRequest="48"
-      SemanticProperties.Description="Async States. Wait out a loading screen, pull to refresh, and catch a transient toast."
-      Clicked="OnAsyncStatesClicked"
-    />
-    <Button
-      Grid.Row="3"
-      Grid.Column="1"
-      AutomationId="Debounced Search"
-      Text="Debounced Search"
-      FontSize="13"
-      HeightRequest="48"
-      SemanticProperties.Description="Debounced Search. Type into a debounced search field, wait for async results, select the target."
-      Clicked="OnDebouncedSearchClicked"
-    />
-    <Button
-      Grid.Row="4"
-      Grid.Column="0"
-      AutomationId="Huge Virtualized List"
-      Text="Huge Virtualized List"
-      FontSize="13"
-      HeightRequest="48"
-      SemanticProperties.Description="Huge Virtualized List. 600 preloaded virtualized rows — the target sits ~28,000px down and off-screen rows never enter the a11y tree, so the agent must size long scroll jumps from the scroll extent."
-      Clicked="OnHugeVirtualizedListClicked"
-    />
-    <Button
-      Grid.Row="4"
-      Grid.Column="1"
-      AutomationId="Sticky Chrome Target"
-      Text="Sticky Chrome Target"
-      FontSize="13"
-      HeightRequest="48"
-      SemanticProperties.Description="Sticky Chrome Target. Accept button ~3 screens down in a non-virtualized scroll (present as an off-screen ref) under a sticky footer — tapping it must scroll it clear of the footer."
-      Clicked="OnStickyChromeClicked"
-    />
-    <Button
-      Grid.Row="5"
-      Grid.Column="0"
-      AutomationId="Product Catalog"
-      Text="Product Catalog"
-      FontSize="13"
-      HeightRequest="48"
-      SemanticProperties.Description="Product Catalog. Disambiguate near-identical cards, drill into Trail Mix 500 g, set quantity 2, add to cart, review it."
-      Clicked="OnProductCatalogClicked"
-    />
-    <Button
-      Grid.Row="5"
-      Grid.Column="1"
-      AutomationId="Error Recovery"
-      Text="Error Recovery"
-      FontSize="13"
-      HeightRequest="48"
-      SemanticProperties.Description="Error Recovery. Recover from a failed load via retry, then delete a draft through a destructive-confirm modal."
-      Clicked="OnErrorRecoveryClicked"
-    />
-    <Button
-      Grid.Row="6"
-      Grid.Column="0"
-      AutomationId="Choice Controls"
-      Text="Choice Controls"
-      FontSize="13"
-      HeightRequest="48"
-      SemanticProperties.Description="Choice Controls. Select the exact size, toppings, and switch combination, dismiss the keyboard, place the order."
-      Clicked="OnChoiceControlsClicked"
-    />
-    <Button
-      Grid.Row="6"
-      Grid.Column="1"
-      AutomationId="Sequential Onboarding"
-      Text="Sequential Onboarding"
-      FontSize="13"
-      HeightRequest="48"
-      SemanticProperties.Description="Sequential Onboarding. Multi-step signup wizard where each step auto-focuses a field, so the keyboard covers the Continue button (and the second name field) from the moment the screen opens — occluded taps land on keyboard keys and corrupt the values, and the success screen echoes them exactly."
-      Clicked="OnSequentialOnboardingClicked"
-    />
-    <Button
-      Grid.Row="7"
-      Grid.Column="0"
-      AutomationId="Control Inventory"
-      Text="Control Inventory"
-      FontSize="13"
-      HeightRequest="48"
-      SemanticProperties.Description="Control Inventory. The deterministic contract surface: plain controls with every state exposed, one exercise per runner verb. Not a hard surface."
-      Clicked="OnControlInventoryClicked"
-    />
-  </Grid>
+  <ScrollView>
+    <!-- The home list. Every scenario is a row on screen, so a suite reaches one with a tap and no scrolling. The row is found by its label, "<name>. " and the description. -->
+    <VerticalStackLayout Padding="12" Spacing="8">
+      <Button
+        AutomationId="Control Inventory"
+        Text="Control Inventory"
+        SemanticProperties.Description="Control Inventory. The deterministic contract surface: plain controls with every state exposed, one exercise per runner verb. Not a hard surface."
+        Clicked="OnControlInventoryClicked"
+      />
+      <Button
+        AutomationId="Login Form"
+        Text="Login Form"
+        SemanticProperties.Description="Login Form. A two-field form that validates a hardcoded account."
+        Clicked="OnLoginFormClicked"
+      />
+      <Button
+        AutomationId="Sequential Onboarding"
+        Text="Sequential Onboarding"
+        SemanticProperties.Description="Sequential Onboarding. Multi-step signup wizard where each step auto-focuses a field, so the keyboard covers the Continue button (and the second name field) from the moment the screen opens — occluded taps land on keyboard keys and corrupt the values, and the success screen echoes them exactly."
+        Clicked="OnSequentialOnboardingClicked"
+      />
+      <Button
+        AutomationId="Huge Virtualized List"
+        Text="Huge Virtualized List"
+        SemanticProperties.Description="Huge Virtualized List. 600 preloaded virtualized rows — the target sits ~28,000px down and off-screen rows never enter the a11y tree, so the agent must size long scroll jumps from the scroll extent."
+        Clicked="OnHugeVirtualizedListClicked"
+      />
+      <Button
+        AutomationId="Infinite Scroll List"
+        Text="Infinite Scroll List"
+        SemanticProperties.Description="Infinite Scroll List. Scroll a paginated list until a target item deep in the list is found."
+        Clicked="OnInfiniteScrollListClicked"
+      />
+      <Button
+        AutomationId="Product Catalog"
+        Text="Product Catalog"
+        SemanticProperties.Description="Product Catalog. Disambiguate near-identical cards, drill into Trail Mix 500 g, set quantity 2, add to cart, review it."
+        Clicked="OnProductCatalogClicked"
+      />
+      <Button
+        AutomationId="Broken Accessibility"
+        Text="Broken Accessibility"
+        SemanticProperties.Description="Broken Accessibility. Whole screen merged into one a11y node (accessible=true) — snapshot is useless, vision required."
+        Clicked="OnBrokenAccessibilityClicked"
+      />
+      <Button
+        AutomationId="Vision Only"
+        Text="Vision Only"
+        SemanticProperties.Description="Vision Only. A11y tree fully hidden like a canvas-rendered (Flutter-style) app — pure pixel-driven flow."
+        Clicked="OnVisionOnlyClicked"
+      />
+      <Button
+        AutomationId="Gestures"
+        Text="Gestures"
+        SemanticProperties.Description="Gestures. Long-press, swipe left, and double-tap targets in sequence."
+        Clicked="OnGesturesClicked"
+      />
+      <Button
+        AutomationId="Flattened Registration Form"
+        Text="Flattened Registration Form"
+        SemanticProperties.Description="Flattened Registration Form. Multi-field registration form merged into one a11y node (accessible=true) — fields must be focused from vision and typed into via focused typing."
+        Clicked="OnFlattenedFormClicked"
+      />
+      <Button
+        AutomationId="Flattened Login"
+        Text="Flattened Login"
+        SemanticProperties.Description="Flattened Login. Login form merged into one a11y node (accessible=true) - credentials must be filled from vision via focused fill, success visible only in pixels."
+        Clicked="OnFlattenedLoginClicked"
+      />
+      <Button
+        AutomationId="Sticky Chrome Target"
+        Text="Sticky Chrome Target"
+        SemanticProperties.Description="Sticky Chrome Target. Accept button ~3 screens down in a non-virtualized scroll (present as an off-screen ref) under a sticky footer — tapping it must scroll it clear of the footer."
+        Clicked="OnStickyChromeClicked"
+      />
+      <Button
+        AutomationId="Async States"
+        Text="Async States"
+        SemanticProperties.Description="Async States. Wait out a loading screen, pull to refresh, and catch a transient toast."
+        Clicked="OnAsyncStatesClicked"
+      />
+      <Button
+        AutomationId="WebView Accessibility"
+        Text="WebView Accessibility"
+        SemanticProperties.Description="WebView Accessibility. Read a coupon code inside a WebView, fill the web form, accept the terms, and apply it."
+        Clicked="OnWebViewAccessibilityClicked"
+      />
+      <Button
+        AutomationId="Permission Prompt"
+        Text="Permission Prompt"
+        SemanticProperties.Description="Permission Prompt. Trigger the microphone permission request and handle the OS dialog to reach the granted state."
+        Clicked="OnPermissionPromptClicked"
+      />
+      <Button
+        AutomationId="Photo Picker"
+        Text="Photo Picker"
+        SemanticProperties.Description="Photo Picker. Open the system photo picker (outside the app a11y tree), select the seeded receipt photo, land back with it attached."
+        Clicked="OnPhotoPickerClicked"
+      />
+      <Button
+        AutomationId="Modal Flow"
+        Text="Modal Flow"
+        SemanticProperties.Description="Modal Flow. Open a modal, confirm a native alert, and land on the success state."
+        Clicked="OnModalFlowClicked"
+      />
+      <Button
+        AutomationId="Bottom Tabs"
+        Text="Bottom Tabs"
+        SemanticProperties.Description="Bottom Tabs. Navigate between tabs and complete an action on the last tab."
+        Clicked="OnBottomTabsClicked"
+      />
+      <Button
+        AutomationId="Text Input Variations"
+        Text="Text Input Variations"
+        SemanticProperties.Description="Text Input Variations. Fill secure, multiline, and numeric inputs to unlock the submit button."
+        Clicked="OnTextInputsClicked"
+      />
+      <Button
+        AutomationId="Debounced Search"
+        Text="Debounced Search"
+        SemanticProperties.Description="Debounced Search. Type into a debounced search field, wait for async results, select the target."
+        Clicked="OnDebouncedSearchClicked"
+      />
+      <Button
+        AutomationId="Error Recovery"
+        Text="Error Recovery"
+        SemanticProperties.Description="Error Recovery. Recover from a failed load via retry, then delete a draft through a destructive-confirm modal."
+        Clicked="OnErrorRecoveryClicked"
+      />
+      <Button
+        AutomationId="Choice Controls"
+        Text="Choice Controls"
+        SemanticProperties.Description="Choice Controls. Select the exact size, toppings, and switch combination, dismiss the keyboard, place the order."
+        Clicked="OnChoiceControlsClicked"
+      />
+      <Button
+        AutomationId="Apple Pay"
+        Text="Apple Pay"
+        SemanticProperties.Description="Apple Pay. Start an Apple Pay payment and authorize it inside the out-of-process PassKit sheet."
+        IsVisible="{OnPlatform iOS=True, Default=False}"
+        Clicked="OnApplePayClicked"
+      />
+      <Button
+        AutomationId="Apple Pay Billing Address"
+        Text="Apple Pay Billing Address"
+        SemanticProperties.Description="Apple Pay Billing Address. PassKit requires a billing address before authorizing — fill the in-sheet address form from vision, then pay."
+        IsVisible="{OnPlatform iOS=True, Default=False}"
+        Clicked="OnApplePayBillingAddressClicked"
+      />
+    </VerticalStackLayout>
+  </ScrollView>
 </ContentPage>

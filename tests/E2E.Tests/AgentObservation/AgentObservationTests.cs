@@ -65,6 +65,14 @@ public sealed class AgentObservationTests
         Assert.Equal(0, engine.Shots);
         Assert.Null(view.Pixels);
         Assert.Null(view.PixelsWithheld);
+        var rootId = feed.Latest!.Nodes.Keys.First();
+        var viewport = feed.Latest.Viewport;
+        await feed.ObserveAsync(SettleMode.Raw, CancellationToken.None);
+        var previous = feed.LastSeen(rootId);
+        Assert.Equal(rootId, previous?.Node.Ref.Id);
+        Assert.Equal(viewport, previous?.Observation.Viewport);
+        Assert.Null(previous?.Observation.Pixels);
+        Assert.Empty(previous!.Observation.Text);
 
         (engine.TreeUnavailable, engine.IgnoresPixelFallback) = (true, true);
         var denied = await Assert.ThrowsAsync<TestException>(() => feed.ObserveAsync(null, CancellationToken.None));

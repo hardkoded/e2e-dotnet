@@ -10,19 +10,19 @@
       x:Name="List"
       AutomationId="benchmark-list"
       ItemSizingStrategy="MeasureFirstItem"
-      RemainingItemsThreshold="10"
-      RemainingItemsThresholdReached="OnRemainingItemsReached"
+      RemainingItemsThreshold="15"
+      RemainingItemsThresholdReached="OnEndReached"
     >
       <CollectionView.Header>
-        <Label Text="Scroll down and tap Item 137 to complete" Padding="16" FontSize="13" TextColor="#666666" />
+        <Label x:Name="Hint" Padding="16" FontSize="13" TextColor="#666666" />
       </CollectionView.Header>
       <CollectionView.Footer>
         <ActivityIndicator
           x:Name="Loader"
           AutomationId="list-loading"
-          IsRunning="True"
+          Margin="0,16"
+          IsRunning="False"
           IsVisible="False"
-          Margin="0,16,0,16"
         />
       </CollectionView.Footer>
       <CollectionView.ItemTemplate>
@@ -43,7 +43,6 @@
       x:Name="Success"
       AutomationId="success-message"
       IsVisible="False"
-      Text="Found item 137"
       FontSize="20"
       FontAttributes="Bold"
       TextColor="#00AA00"

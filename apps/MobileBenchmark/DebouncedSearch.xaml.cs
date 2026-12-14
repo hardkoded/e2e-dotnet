@@ -1,13 +1,10 @@
 namespace MobileBenchmark;
 
-/// <summary>
-/// Upstream's Debounced Search scenario: typing waits out a debounce, then a simulated fetch, before
-/// the filtered results land; selecting the target completes the scenario.
-/// </summary>
+/// <summary>Upstream's Debounced Search scenario: a debounced field, then a delayed fetch, then results to select the target from.</summary>
 public partial class DebouncedSearch : ContentPage
 {
-    private const int DebounceMilliseconds = 400;
-    private const int FetchMilliseconds = 800;
+    private const int DebounceMs = 400;
+    private const int FetchMs = 800;
     private const string Target = "Benchmark Target";
 
     private static readonly string[] s_dataset =
@@ -22,75 +19,78 @@ public partial class DebouncedSearch : ContentPage
         "Echo Environment",
     ];
 
-    private int _generation;
+    private CancellationTokenSource? _search;
 
     public DebouncedSearch()
     {
         InitializeComponent();
     }
 
-    private void OnSearchChanged(object? sender, TextChangedEventArgs e) =>
-        _ = SearchAsync(e.NewTextValue ?? "", ++_generation);
-
-    private async Task SearchAsync(string query, int generation)
-    {
-        await Task.Delay(DebounceMilliseconds);
-        if (generation != _generation)
-        {
-            return;
-        }
-
-        if (string.IsNullOrWhiteSpace(query))
-        {
-            ShowResults([]);
-            Loader.IsVisible = false;
-            return;
-        }
-
-        Loader.IsVisible = true;
-        await Task.Delay(FetchMilliseconds);
-        if (generation != _generation)
-        {
-            return;
-        }
-
-        Loader.IsVisible = false;
-        ShowResults(SearchDataset(query));
-    }
-
-    /// <summary>Filters the deterministic dataset with a case-insensitive substring match, as upstream's search endpoint does.</summary>
     private static string[] SearchDataset(string query)
     {
-        var normalized = query.Trim().ToLowerInvariant();
-        return s_dataset.Where(item => item.ToLowerInvariant().Contains(normalized)).ToArray();
+        var normalized = query.Trim();
+        return normalized.Length == 0
+            ? []
+            : s_dataset.Where(item => item.Contains(normalized, StringComparison.OrdinalIgnoreCase)).ToArray();
     }
 
-    private void ShowResults(string[] results)
+    private async void OnQueryChanged(object? sender, TextChangedEventArgs e)
     {
-        Results.Children.Clear();
-        Empty.IsVisible = results.Length == 0 && !string.IsNullOrWhiteSpace(SearchInput.Text);
-        foreach (var item in results)
+        _search?.Cancel();
+        _search?.Dispose();
+        var source = _search = new CancellationTokenSource();
+        var query = e.NewTextValue ?? "";
+        try
+        {
+            await Task.Delay(DebounceMs, source.Token);
+            if (query.Trim().Length == 0)
+            {
+                Show([], query);
+                return;
+            }
+
+            Results.Clear();
+            Empty.IsVisible = false;
+            Loading.IsVisible = true;
+            await Task.Delay(FetchMs, source.Token);
+            Show(SearchDataset(query), query);
+        }
+        catch (OperationCanceledException)
+        {
+            // A newer keystroke replaced this search.
+            System.Diagnostics.Debug.WriteLine($"search for '{query}' superseded");
+        }
+    }
+
+    private void Show(string[] items, string query)
+    {
+        Loading.IsVisible = false;
+        Results.Clear();
+        foreach (var item in items)
         {
             var row = new Button
             {
                 AutomationId = $"result-{item}",
                 Text = item,
-                BindingContext = item,
-                HorizontalOptions = LayoutOptions.Fill,
                 BackgroundColor = Colors.Transparent,
                 TextColor = Colors.Black,
+                HorizontalOptions = LayoutOptions.Start,
             };
-            row.Clicked += OnResultClicked;
-            Results.Children.Add(row);
+            row.Clicked += (_, _) => OnSelected(item);
+            Results.Add(row);
         }
+
+        Empty.IsVisible = items.Length == 0 && query.Trim().Length > 0;
     }
 
-    private void OnResultClicked(object? sender, EventArgs e)
+    private void OnSelected(string item)
     {
-        if (sender is Button { BindingContext: string item } && item == Target)
+        if (item != Target)
         {
-            SearchSection.IsVisible = false;
-            Success.IsVisible = true;
+            return;
         }
+
+        SearchSection.IsVisible = false;
+        Success.IsVisible = true;
     }
 }

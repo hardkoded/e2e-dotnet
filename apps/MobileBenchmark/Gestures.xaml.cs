@@ -2,84 +2,85 @@ using System.Diagnostics;
 
 namespace MobileBenchmark;
 
-/// <summary>
-/// Upstream's Gestures scenario: long-press, swipe left, and double-tap targets in sequence, so the
-/// flow only completes when all three gestures land.
-/// </summary>
+/// <summary>Upstream's Gestures scenario: a long press, a swipe to the left and a double tap, in sequence.</summary>
 public partial class Gestures : ContentPage
 {
     private const double SwipeThreshold = -80;
     private const int DoubleTapWindowMilliseconds = 300;
-    private const int LongPressMilliseconds = 500;
+    private const int LongPressMilliseconds = 800;
 
     private readonly Stopwatch _held = new();
     private int _step;
-    private long _lastTapTicks = long.MinValue;
-    private double _swipeX;
+    private long _lastTapTicks;
 
     public Gestures()
     {
         InitializeComponent();
+        Render();
     }
 
-    private void OnLongPressPressed(object? sender, EventArgs e) => _held.Restart();
+    /// <summary>Shows the current step's instruction and target, and the success state after the last one.</summary>
+    private void Render()
+    {
+        if (_step == 3)
+        {
+            StepIndicator.IsVisible = false;
+            Instruction.IsVisible = false;
+            LongPressTarget.IsVisible = false;
+            SwipeTarget.IsVisible = false;
+            DoubleTapTarget.IsVisible = false;
+            Success.IsVisible = true;
+            return;
+        }
 
-    private void OnLongPressReleased(object? sender, EventArgs e)
+        StepIndicator.Text = $"Step {_step + 1} of 3";
+        Instruction.Text = _step switch
+        {
+            0 => "Long-press the button below (hold ~1 second)",
+            1 => "Swipe the card below to the left",
+            _ => "Double-tap the button below",
+        };
+        LongPressTarget.IsVisible = _step == 0;
+        SwipeTarget.IsVisible = _step == 1;
+        DoubleTapTarget.IsVisible = _step == 2;
+    }
+
+    private void OnHoldPressed(object? sender, EventArgs e) => _held.Restart();
+
+    private void OnHoldReleased(object? sender, EventArgs e)
     {
         if (_step == 0 && _held.ElapsedMilliseconds >= LongPressMilliseconds)
         {
-            ShowStep(1);
+            _step = 1;
+            Render();
         }
     }
 
-    // MAUI 11 reports Completed without translation, so the displacement is read from the Running
-    // events and judged when the gesture completes.
-    private void OnSwipePanUpdated(object? sender, PanUpdatedEventArgs e)
+    private void OnSwiped(object? sender, SwipeEventArgs e)
     {
-        if (e.StatusType == GestureStatus.Running)
+        if (_step == 1 && e.ToX - e.FromX < SwipeThreshold)
         {
-            _swipeX = e.TotalX;
-        }
-        else if (e.StatusType == GestureStatus.Completed)
-        {
-            if (_step == 1 && _swipeX < SwipeThreshold)
-            {
-                ShowStep(2);
-            }
-
-            _swipeX = 0;
-        }
-        else if (e.StatusType == GestureStatus.Canceled)
-        {
-            _swipeX = 0;
+            _step = 2;
+            Render();
         }
     }
 
-    /// <summary>Detects a double tap by comparing timestamps of consecutive presses, as upstream's candidate handler does.</summary>
+    /// <summary>Detects a double tap by comparing the timestamps of consecutive presses and advances the flow when two land within the window.</summary>
     private void OnDoubleTapCandidate(object? sender, EventArgs e)
     {
         var now = Stopwatch.GetTimestamp();
-        var withinWindow =
-            _lastTapTicks != long.MinValue
-            && Stopwatch.GetElapsedTime(_lastTapTicks, now).TotalMilliseconds <= DoubleTapWindowMilliseconds;
-        _lastTapTicks = now;
-        if (_step == 2 && withinWindow)
+        if (
+            _lastTapTicks != 0
+            && Stopwatch.GetElapsedTime(_lastTapTicks, now).TotalMilliseconds <= DoubleTapWindowMilliseconds
+        )
         {
-            ShowStep(3);
+            if (_step == 2)
+            {
+                _step = 3;
+                Render();
+            }
         }
-    }
 
-    private void ShowStep(int step)
-    {
-        _step = step;
-        StepIndicator.Text = $"Step {Math.Min(step + 1, 3)} of 3";
-        LongPressStep.IsVisible = step == 0;
-        SwipeStep.IsVisible = step == 1;
-        DoubleTapStep.IsVisible = step == 2;
-        if (step >= 3)
-        {
-            FlowSection.IsVisible = false;
-            Success.IsVisible = true;
-        }
+        _lastTapTicks = now;
     }
 }

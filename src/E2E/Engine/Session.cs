@@ -85,6 +85,13 @@ public static class EngineSessionFactory
         return new EngineSession(options, clock);
     }
 
+    /// <summary>
+    /// Whether closing <paramref name="session"/> ends <paramref name="engine"/>'s attempt, so the worker's own end must not end it a second time.
+    /// .NET-only: upstream disposes a handle once.
+    /// </summary>
+    internal static bool ClosingEnds(ITargetSession? session, EngineHandle engine) =>
+        session is EngineSession { Source: { } own } && ReferenceEquals(own, engine);
+
     /// <summary>Counts the secure nodes of a tree, as the redaction counts of an observation do.</summary>
     internal static int CountSecure(SemanticNode node)
     {
@@ -288,6 +295,9 @@ public static class EngineSessionFactory
     private sealed class EngineSession : ITargetSession
     {
         private readonly EngineHandle? _engine;
+
+        // The handle the session was built over, before it was stamped with the attempt.
+        internal EngineHandle? Source { get; }
         private readonly string _targetName;
         private readonly string? _artifactsDir;
         private int _videos;
@@ -332,6 +342,7 @@ public static class EngineSessionFactory
                 options.RunId is { Length: > 0 } runId && options.AttemptId is { Length: > 0 } attemptId
                     ? options.Engine?.Stamped(runId, attemptId)
                     : options.Engine;
+            Source = options.Engine;
             _targetName = options.TargetName;
             _artifactsDir = options.ArtifactsDir;
             _redact = options.Redact;
@@ -584,27 +595,8 @@ public static class EngineSessionFactory
             return safe.Length == 0 ? fallback : safe;
         }
 
-        /// <summary>A full-page capture reaches only an engine that declared it, so one that predates the option never returns the viewport in its place. Upstream's <c>requireFullPage</c>.</summary>
-        private void RequireFullPage()
-        {
-            if (_engine?.FullPageScreenshots == true)
-            {
-                return;
-            }
-
-            throw new ConfigurationException(
-                "UNSUPPORTED_CAPABILITY",
-                $"target \"{_targetName}\" cannot capture the whole page: engine {_engine?.Name ?? "none"} does not declare fullPageScreenshots; capture the viewport, or a clip of it"
-            );
-        }
-
         public async Task<SessionObservation> ObserveAsync(OperationContext operation, ObserveOptions? options = null)
         {
-            if (options?.FullPage == true)
-            {
-                RequireFullPage();
-            }
-
             var m = Memory(operation);
             var observe = _engine?.Observe ?? throw Unsupported("observation");
             var snapshot = await Call("observation", () => observe(operation, options)).ConfigureAwait(false);
@@ -766,17 +758,6 @@ public static class EngineSessionFactory
             }
 
             return Task.FromResult(node);
-        }
-
-        public async Task<IReadOnlyDictionary<string, string>> ReadStyleAsync(
-            NodeRef reference,
-            IReadOnlyList<string> properties,
-            OperationContext operation
-        )
-        {
-            var readStyle = _engine?.ReadStyle ?? throw Unsupported("computed styles");
-            return await Call("computed styles", () => readStyle(reference, properties, operation))
-                .ConfigureAwait(false);
         }
 
         public async Task<ViewportIntersection> ViewportIntersectionAsync(NodeRef reference, OperationContext operation)
@@ -1188,11 +1169,6 @@ public static class EngineSessionFactory
                 EngineScreenshotOptions? options = null
             )
             {
-                if (options is not null)
-                {
-                    session.RequireFullPage();
-                }
-
                 return session.Call<string>(
                     "screenshots",
                     session._engine?.Artifacts?.Screenshot is { } screenshot

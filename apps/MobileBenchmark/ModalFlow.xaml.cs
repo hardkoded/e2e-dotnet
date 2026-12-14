@@ -1,9 +1,6 @@
 namespace MobileBenchmark;
 
-/// <summary>
-/// Upstream's Modal Flow scenario: open a modal, then confirm through the platform's native alert,
-/// which closes the modal and lands on the success state.
-/// </summary>
+/// <summary>Upstream's Modal Flow scenario: a modal, then a native alert whose Confirm closes the modal and completes the flow.</summary>
 public partial class ModalFlow : ContentPage
 {
     public ModalFlow()
@@ -11,11 +8,12 @@ public partial class ModalFlow : ContentPage
         InitializeComponent();
     }
 
-    private void OnOpenModalClicked(object? sender, EventArgs e) => ModalOverlay.IsVisible = true;
+    private void OnOpenModal(object? sender, EventArgs e) => Backdrop.IsVisible = true;
 
-    private void OnCloseModalClicked(object? sender, EventArgs e) => ModalOverlay.IsVisible = false;
+    private void OnClose(object? sender, EventArgs e) => Backdrop.IsVisible = false;
 
-    private async void OnContinueClicked(object? sender, EventArgs e)
+    // Presents the platform's alert on top of the modal; accepting it closes the modal and moves the screen into the success state.
+    private async void OnContinue(object? sender, EventArgs e)
     {
         var confirmed = await DisplayAlertAsync(
             "Confirm action",
@@ -23,11 +21,13 @@ public partial class ModalFlow : ContentPage
             "Confirm",
             "Cancel"
         );
-        if (confirmed)
+        if (!confirmed)
         {
-            ModalOverlay.IsVisible = false;
-            OpenModalButton.IsVisible = false;
-            Success.IsVisible = true;
+            return;
         }
+
+        Backdrop.IsVisible = false;
+        OpenModal.IsVisible = false;
+        Success.IsVisible = true;
     }
 }

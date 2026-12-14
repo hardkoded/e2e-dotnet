@@ -1,71 +1,58 @@
 namespace MobileBenchmark;
 
 /// <summary>
-/// Upstream's Choice Controls scenario: a radio-style size group, checkboxes, a switch, and a notes
-/// field whose keyboard must be dismissed before the submit button becomes reachable. Success
-/// requires the exact Medium with Cheese and Olives, rush delivery, combination.
+/// Upstream's Choice Controls scenario: a size group, a set of checkboxes, a switch and a notes field whose keyboard must
+/// be dismissed before the submit button becomes reachable. Success requires the exact combination the instructions describe.
 /// </summary>
 public partial class ChoiceControls : ContentPage
 {
-    private string? _size;
-    private bool _notesFocused;
+    private bool _keyboardVisible;
 
     public ChoiceControls()
     {
         InitializeComponent();
     }
 
-    private void OnSizeChecked(object? sender, CheckedChangedEventArgs e)
-    {
-        if (e.Value && sender is RadioButton { Content: string size })
-        {
-            _size = size;
-        }
+    private void OnChoiceChanged(object? sender, CheckedChangedEventArgs e) => Update();
 
-        UpdateOrder();
-    }
+    private void OnRushToggled(object? sender, ToggledEventArgs e) => Update();
 
-    private void OnToppingsChecked(object? sender, CheckedChangedEventArgs e) => UpdateOrder();
-
-    private void OnRushToggled(object? sender, ToggledEventArgs e) => UpdateOrder();
-
-    // MAUI has no cross-platform keyboard-visible event, so the notes field holding focus stands in
-    // for upstream's keyboardDidShow: the warning shows and Place order stays disabled until it blurs.
     private void OnNotesFocused(object? sender, FocusEventArgs e)
     {
-        _notesFocused = true;
-        KeyboardWarning.IsVisible = true;
-        UpdateOrder();
+        _keyboardVisible = true;
+        Update();
     }
 
     private void OnNotesUnfocused(object? sender, FocusEventArgs e)
     {
-        _notesFocused = false;
-        KeyboardWarning.IsVisible = false;
-        UpdateOrder();
+        _keyboardVisible = false;
+        Update();
     }
 
-    private void UpdateOrder()
-    {
-        var toppings = new[]
-        {
-            CheeseTopping.IsChecked,
-            OlivesTopping.IsChecked,
-            MushroomsTopping.IsChecked,
-            OnionsTopping.IsChecked,
-        };
-        var orderValid =
-            _size == "Medium"
-            && toppings.Count(checkedTopping => checkedTopping) == 2
-            && CheeseTopping.IsChecked
-            && OlivesTopping.IsChecked
-            && RushDelivery.IsToggled;
-        PlaceOrderButton.IsEnabled = orderValid && !_notesFocused;
-    }
-
-    private void OnPlaceOrderClicked(object? sender, EventArgs e)
+    private void OnPlaceOrder(object? sender, EventArgs e)
     {
         FormSection.IsVisible = false;
         Success.IsVisible = true;
+    }
+
+    private bool IsChecked(string id) =>
+        FormSection.GetVisualTreeDescendants().OfType<CheckBox>().Single(c => c.AutomationId == id).IsChecked;
+
+    private void Update()
+    {
+        var medium = FormSection
+            .GetVisualTreeDescendants()
+            .OfType<RadioButton>()
+            .Single(r => r.AutomationId == "size-medium")
+            .IsChecked;
+        var orderValid =
+            medium
+            && IsChecked("topping-cheese")
+            && IsChecked("topping-olives")
+            && !IsChecked("topping-mushrooms")
+            && !IsChecked("topping-onions")
+            && FormSection.GetVisualTreeDescendants().OfType<Switch>().Single().IsToggled;
+        KeyboardWarning.IsVisible = _keyboardVisible;
+        PlaceOrder.IsEnabled = orderValid && !_keyboardVisible;
     }
 }

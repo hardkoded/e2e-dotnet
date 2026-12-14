@@ -165,6 +165,14 @@ public sealed class SettleExpectedFailureTests
     }
 
     [Fact]
+    public void Redacts_a_reason_the_control_character_strip_would_otherwise_reassemble()
+    {
+        string Redact(string text) => text.Replace("hunter2", "[REDACTED]");
+        var covered = Settle(Attempt(AttemptStatus.Failed, Failure("test")), "token hunter\u001b[31m2 leaks", Redact);
+        Assert.Equal("token [REDACTED] leaks", covered.ExpectedFailure?.Reason);
+    }
+
+    [Fact]
     public void Keeps_a_CRLF_line_break_in_the_reason_and_replaces_a_lone_carriage_return()
     {
         var settled = Settle(Attempt(AttemptStatus.Failed, Failure("test")), "known\r\ngap\rhere");

@@ -8,88 +8,14 @@ using E2E.Internal;
 namespace E2E.Electron;
 
 /// <summary>
-/// One operation's budget: its deadline, the check every input passes, and whether any input went out, which decides how a failure is
-/// reported. Port of upstream's <c>Budget</c> in <c>budget.ts</c>.
+/// One operation's budget, as core's <see cref="CallBudget"/> keeps it, with this engine's failure translation. Port of upstream's
+/// <c>Budget</c> in <c>budget.ts</c>.
 /// </summary>
-public sealed class Budget
+public sealed class Budget(OperationContext operation, string label, TimeProvider? clock = null)
+    : CallBudget(operation, label, ElectronErrors.Translate, clock)
 {
-    /// <summary>How long before the operation's end a wait inside it gives up, at most.</summary>
-    private static readonly TimeSpan WaitMargin = TimeSpan.FromMilliseconds(250);
-
-    private readonly TimeSpan _timeout;
-    private bool _sent;
-
-    /// <summary>Set when the timeout fired. The timer and the deadline read different clocks, so the timer can fire before the deadline says it expired.</summary>
-    private volatile bool _ended;
-
-    /// <summary>Creates the budget of <paramref name="operation"/>, named <paramref name="label"/> in its errors.</summary>
-    /// <param name="operation">The operation. Its <see cref="OperationContext.Timeout"/> is the budget; none means unbounded.</param>
-    /// <param name="label">What the operation does, for its errors.</param>
-    /// <param name="clock">.NET-only: the clock the deadlines read, so a test can drive it. Default: the system's.</param>
-    public Budget(OperationContext operation, string label, TimeProvider? clock = null)
-    {
-        Operation = operation;
-        Label = label;
-        Clock = clock ?? TimeProvider.System;
-        _timeout = operation.Timeout ?? Time.Unbounded;
-        Deadline = new Deadline(_timeout, Clock);
-        var margin = _timeout / 10 < WaitMargin ? _timeout / 10 : WaitMargin;
-        Waits = new Deadline(_timeout > margin ? _timeout - margin : TimeSpan.Zero, Clock);
-    }
-
-    /// <summary>The operation.</summary>
-    public OperationContext Operation { get; }
-
-    /// <summary>What the operation does, for its errors.</summary>
-    public string Label { get; }
-
-    /// <summary>The operation's end.</summary>
-    public Deadline Deadline { get; }
-
     /// <summary>
-    /// The deadline a wait inside the operation gives up at: a little before the operation's own, so the wait reports what it waited for
-    /// rather than a bare timeout.
-    /// </summary>
-    public Deadline Waits { get; }
-
-    /// <summary>.NET-only: the clock the deadlines read. Upstream reads <c>Date.now()</c>.</summary>
-    public TimeProvider Clock { get; }
-
-    /// <summary>Throws once the operation ended: its caller stopped waiting, and nothing more may reach the app.</summary>
-    public void Check()
-    {
-        if (Operation.Signal.IsCancellationRequested)
-        {
-            throw new EngineException(EngineErrorCodes.Cancelled, $"{Label} was cancelled", retryable: false);
-        }
-
-        if (_ended || Deadline.Expired(Clock.GetUtcNow()))
-        {
-            throw TimedOut();
-        }
-    }
-
-    /// <summary>
-    /// Sends one input, through the check. From here on a timeout or a vanished node is <c>ACTION_MAY_HAVE_COMMITTED</c>, which the harness
-    /// never retries.
-    /// </summary>
-    public Task<T> SendAsync<T>(Func<Task<T>> input)
-    {
-        Check();
-        _sent = true;
-        return input();
-    }
-
-    /// <inheritdoc cref="SendAsync{T}(Func{Task{T}})"/>
-    public Task SendAsync(Func<Task> input)
-    {
-        Check();
-        _sent = true;
-        return input();
-    }
-
-    /// <summary>
-    /// Sends one input as <see cref="SendAsync{T}(Func{Task{T}})"/> does, but when <paramref name="refused"/> says its answer is a
+    /// Sends one input as <see cref="CallBudget.SendAsync{T}(Func{Task{T}})"/> does, but when <paramref name="refused"/> says its answer is a
     /// refusal that reached nothing, leaves the budget as it was before, so a later timeout in a retry is not reported as one that
     /// may have committed. Upstream's <c>sendUnlessRefused</c>.
     /// </summary>
@@ -97,63 +23,15 @@ public sealed class Budget
     {
         ArgumentNullException.ThrowIfNull(input);
         ArgumentNullException.ThrowIfNull(refused);
-        var before = _sent;
+        var before = Sent;
         var answer = await SendAsync(input).ConfigureAwait(false);
-        if (refused(answer))
+        if (refused(answer) && !before)
         {
-            _sent = before;
+            Withdraw();
         }
 
         return answer;
     }
-
-    /// <summary>Runs <paramref name="work"/> within the budget and the operation's signal, its failures translated into engine errors.</summary>
-    public async Task<T> RunAsync<T>(Func<Task<T>> work)
-    {
-        try
-        {
-            return await Timing
-                .RaceAbortAsync(
-                    () =>
-                        Time.WithTimeout(
-                            work(),
-                            Max(TimeSpan.FromMilliseconds(1), Deadline.Remaining(Clock.GetUtcNow())),
-                            End
-                        ),
-                    Operation.Signal,
-                    Label
-                )
-                .ConfigureAwait(false);
-        }
-        catch (Exception cause)
-        {
-            throw ElectronErrors.Translate(cause, Label, _sent);
-        }
-    }
-
-    /// <inheritdoc cref="RunAsync{T}(Func{Task{T}})"/>
-    public async Task RunAsync(Func<Task> work) =>
-        await RunAsync(async () =>
-            {
-                await work().ConfigureAwait(false);
-                return true;
-            })
-            .ConfigureAwait(false);
-
-    private static TimeSpan Max(TimeSpan first, TimeSpan second) => first >= second ? first : second;
-
-    private EngineException End()
-    {
-        _ended = true;
-        return TimedOut();
-    }
-
-    private EngineException TimedOut() =>
-        new(
-            EngineErrorCodes.OperationTimeout,
-            $"{Label} timed out after {(long)_timeout.TotalMilliseconds}ms",
-            retryable: false
-        );
 }
 
 /// <summary>
@@ -162,27 +40,27 @@ public sealed class Budget
 public static class Budgets
 {
     /// <summary>Runs <paramref name="work"/> on a budget of the operation's own. Upstream's <c>withBudget</c>.</summary>
-    public static Task<T> WithBudgetAsync<T>(
+    public static async Task<T> WithBudgetAsync<T>(
         OperationContext operation,
         string label,
         Func<Budget, Task<T>> work,
         TimeProvider? clock = null
     )
     {
-        var budget = new Budget(operation, label, clock);
-        return budget.RunAsync(() => work(budget));
+        using var budget = new Budget(operation, label, clock);
+        return await budget.RunAsync(() => work(budget)).ConfigureAwait(false);
     }
 
     /// <inheritdoc cref="WithBudgetAsync{T}(OperationContext, string, Func{Budget, Task{T}}, TimeProvider?)"/>
-    public static Task WithBudgetAsync(
+    public static async Task WithBudgetAsync(
         OperationContext operation,
         string label,
         Func<Budget, Task> work,
         TimeProvider? clock = null
     )
     {
-        var budget = new Budget(operation, label, clock);
-        return budget.RunAsync(() => work(budget));
+        using var budget = new Budget(operation, label, clock);
+        await budget.RunAsync(() => work(budget)).ConfigureAwait(false);
     }
 
     /// <summary>

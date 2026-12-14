@@ -169,9 +169,6 @@ internal static class NodeOps
     /// <summary>Whether the node, the focused element, takes typed text, typed keys as a widget's typeahead, or keys the app handles itself.</summary>
     public const string TakesText = "takesText";
 
-    /// <summary>The element's computed value of each named CSS property.</summary>
-    public const string ReadStyle = "readStyle";
-
     /// <summary>How much of the element's box is inside the window, past what its scrolling ancestors clip. Answers a <see cref="NodeIntersection"/>.</summary>
     public const string ViewportIntersection = "viewportIntersection";
 
@@ -510,10 +507,6 @@ internal static class NodeOps
             isFileInput() {
               const target = live();
               return target instanceof HTMLInputElement && target.type === 'file';
-            },
-            readStyle(names) {
-              const computed = getComputedStyle(live());
-              return Object.fromEntries(names.map((property) => [property, computed.getPropertyValue(property)]));
             },
             // Measured from the boxes rather than with an IntersectionObserver, which answers at the page's next frame: a
             // window the app keeps hidden draws none.

@@ -15,6 +15,22 @@ namespace MobileBenchmark.E2ETests.Device;
 /// </summary>
 public sealed class DeviceTests : BenchmarkTest
 {
+    // `permissions: 'all'` grants the microphone before the launch, so the request resolves without a system dialog: a
+    // dialog left up would keep the scenario on its prompt and fail the check.
+    [Test]
+    [Category("RealModel")]
+    public async Task Permissions_all_grants_the_microphone_without_a_system_dialog()
+    {
+        await MobileContext.SetPermissionAsync(DevicePermission.Microphone, PermissionState.Reset);
+        await MobileContext.OpenAppAsync(
+            "dev.e2e.benchmark",
+            new OpenAppOptions { Relaunch = true, AllPermissions = true }
+        );
+        await OpenScenarioAsync("Permission Prompt");
+        await Screen.GetByTestId("request-permission").TapAsync();
+        await Expect.That(Screen.GetByTestId("success-message")).ToHaveTextAsync("Microphone enabled");
+    }
+
     // Every step auto-focuses its field and keeps the keyboard up on Return, so the keyboard covers Continue from the
     // start and DismissKeyboardAsync is the way past it: Android hides the keyboard directly, iOS takes a short drag,
     // which the wizard's scroll view turns into a dismissal. The success screen echoes the values, so a stray key press

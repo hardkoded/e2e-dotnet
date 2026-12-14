@@ -6,52 +6,40 @@
   Title="Text Input Variations"
 >
   <ScrollView>
-    <VerticalStackLayout>
-      <VerticalStackLayout x:Name="FormSection" Padding="24" Spacing="8">
-        <Label Text="Username (min 3 chars)" FontSize="13" TextColor="#666666" />
-        <Entry
-          x:Name="Username"
-          AutomationId="username-input"
-          SemanticProperties.Description="Username"
-          TextChanged="OnInputChanged"
-        />
-        <Label Text="PIN (exactly 4 digits, secure)" FontSize="13" TextColor="#666666" />
+    <VerticalStackLayout Padding="24" Spacing="8">
+      <VerticalStackLayout x:Name="FormSection" Spacing="8">
+        <Label Text="Username (min 3 chars)" FontSize="13" TextColor="#666666" Margin="0,8,0,0" />
+        <Entry x:Name="Username" AutomationId="username-input" Keyboard="Plain" TextChanged="OnTextChanged" />
+        <Label Text="PIN (exactly 4 digits, secure)" FontSize="13" TextColor="#666666" Margin="0,8,0,0" />
         <Entry
           x:Name="Pin"
           AutomationId="pin-input"
-          SemanticProperties.Description="PIN"
           Keyboard="Numeric"
           IsPassword="True"
           MaxLength="4"
-          TextChanged="OnPinChanged"
+          TextChanged="OnTextChanged"
         />
-        <Label x:Name="NotesLabel" Text="Notes (multiline, min 10 chars) — 0/10" FontSize="13" TextColor="#666666" />
-        <Editor
-          x:Name="Notes"
-          AutomationId="notes-input"
-          SemanticProperties.Description="Notes"
-          HeightRequest="96"
-          TextChanged="OnInputChanged"
-        />
+        <Label x:Name="NotesLabel" FontSize="13" TextColor="#666666" Margin="0,8,0,0" />
+        <Editor x:Name="Notes" AutomationId="notes-input" HeightRequest="96" TextChanged="OnTextChanged" />
         <Button
-          x:Name="SubmitButton"
+          x:Name="Submit"
           AutomationId="submit-button"
           Text="Submit"
           SemanticProperties.Description="Submit"
           IsEnabled="False"
           Margin="0,16,0,0"
-          Clicked="OnSubmitClicked"
+          Clicked="OnSubmit"
         />
       </VerticalStackLayout>
       <Label
         x:Name="Success"
         AutomationId="success-message"
-        IsVisible="False"
         Text="Form submitted"
+        IsVisible="False"
         FontSize="20"
         FontAttributes="Bold"
-        TextColor="#00AA00"
-        HorizontalOptions="Center"
+        TextColor="#00aa00"
+        HorizontalTextAlignment="Center"
         Margin="0,48,0,0"
       />
     </VerticalStackLayout>

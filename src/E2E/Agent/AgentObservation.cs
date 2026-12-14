@@ -148,7 +148,7 @@ internal static partial class AgentObservation
         RegexOptions.CultureInvariant | RegexOptions.Multiline
     );
 
-    private static readonly Regex Focus = new(@" \[focused\]", RegexOptions.CultureInvariant);
+    private static readonly Regex States = new(@" \[([^\]]*)\]", RegexOptions.CultureInvariant);
 
     /// <summary><c>12:05</c>, <c>0:59</c>, <c>23:59:59</c>, <c>5:42pm</c>: a value that changes on its own once a second or minute.</summary>
     private static readonly Regex Clock = Dates.ClockTime;
@@ -218,9 +218,16 @@ internal static partial class AgentObservation
     private static partial Regex ListedRole();
 
     /// <summary>The shape of a screen already rendered as text.</summary>
-    public static string Shape(string text) => MaskClocks(Focus.Replace(Reference.Replace(text, "$1"), ""));
+    public static string Shape(string text) => MaskClocks(States.Replace(Reference.Replace(text, "$1"), WithoutFocus));
 
     private const string ClockMask = "<time>";
+
+    // A states bracket without its focus state, or none when focus was the only one: focus moves with every action.
+    private static string WithoutFocus(Match match)
+    {
+        var stable = match.Groups[1].Value.Split(' ').Where(state => state != "focused").ToList();
+        return stable.Count == 0 ? "" : " [" + string.Join(' ', stable) + "]";
+    }
 
     /// <summary>
     /// The text with its clock-like values masked, so two looks at a screen that has not moved read the same however the

@@ -343,7 +343,10 @@ A project tool is a function the model can call during a goal, such as a
 request to your test API. Build an `AgentTool` and return it from the fixture's
 `AgentTools`, keyed by the name the model calls it by. `mutates: true` marks a
 tool that changes state: it takes a slot of the action budget and the replay
-cache cannot replay it. Outside a fixture, `AgentOptions.Tools` and
+cache cannot replay it. A read-only tool (`mutates: false`) can call
+`ObserveAsync(new ExecutorObserveOptions { Tree = true })` for the redacted
+screen. For exact CSS values, use `context.EvaluateAsync<T>(...)` in a web
+test. Outside a fixture, `AgentOptions.Tools` and
 `E2ESession.AgentTools` take the same dictionary. A tool with an
 `AgentToolContext` can keep a screenshot as evidence with
 `AttachScreenshotAsync(pixels, label)`. It writes `<label>.png` into the

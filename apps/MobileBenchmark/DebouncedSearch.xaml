@@ -9,39 +9,39 @@
     <VerticalStackLayout x:Name="SearchSection" Padding="16" Spacing="12">
       <Label Text="Search for and select &quot;Benchmark Target&quot;" FontSize="13" TextColor="#666666" />
       <Entry
-        x:Name="SearchInput"
+        x:Name="Query"
         AutomationId="search-input"
-        SemanticProperties.Description="Search"
         Placeholder="Search…"
-        TextChanged="OnSearchChanged"
+        Keyboard="Plain"
+        TextChanged="OnQueryChanged"
       />
       <ActivityIndicator
-        x:Name="Loader"
+        x:Name="Loading"
         AutomationId="search-loading"
         IsRunning="True"
         IsVisible="False"
         Margin="0,24,0,0"
       />
-      <VerticalStackLayout x:Name="Results" AutomationId="search-results" Spacing="0" />
       <Label
         x:Name="Empty"
         Text="No results"
+        TextColor="#666666"
+        HorizontalTextAlignment="Center"
         IsVisible="False"
         Margin="0,24,0,0"
-        HorizontalOptions="Center"
-        TextColor="#666666"
       />
+      <VerticalStackLayout x:Name="Results" AutomationId="search-results" />
     </VerticalStackLayout>
     <Label
       x:Name="Success"
       AutomationId="success-message"
-      IsVisible="False"
       Text="Selected Benchmark Target"
+      IsVisible="False"
       FontSize="20"
       FontAttributes="Bold"
-      TextColor="#00AA00"
-      HorizontalOptions="Center"
+      TextColor="#00aa00"
       VerticalOptions="Center"
+      HorizontalOptions="Center"
     />
   </Grid>
 </ContentPage>

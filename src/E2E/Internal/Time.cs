@@ -183,7 +183,7 @@ public static class Time
             return session;
         }
 
-        return session.CanBeCanceled ? CancellationTokenSource.CreateLinkedTokenSource(caller, session).Token : caller;
+        return session.CanBeCanceled ? TimeoutSignals.Link(caller, session) : caller;
     }
 
     /// <summary>
@@ -428,6 +428,30 @@ public static class Time
         }
 
         return await work.ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Waits for <paramref name="work"/> up to <paramref name="timeout"/>, then stops waiting. A failure before then is thrown; what the work does
+    /// after is left to it. Upstream's <c>waitAtMost</c> (<c>internal/time.ts</c>).
+    /// </summary>
+    public static async Task WaitAtMost(Task work, TimeSpan timeout)
+    {
+        ArgumentNullException.ThrowIfNull(work);
+        using var timer = new CancellationTokenSource();
+        try
+        {
+            if (await Task.WhenAny(work, Task.Delay(timeout, timer.Token)).ConfigureAwait(false) != work)
+            {
+                return;
+            }
+        }
+        finally
+        {
+            timer.Cancel();
+        }
+
+        // Settled before the time was up: its failure is the caller's.
+        await work.ConfigureAwait(false);
     }
 
     /// <summary>

@@ -5,54 +5,54 @@
   x:Class="MobileBenchmark.StickyChrome"
   Title="Sticky Chrome Target"
 >
+  <!-- Upstream's agreement: a plain (non-virtualized) scroll, so every section, and the accept button about three screens down, is in the tree from the first snapshot. The sticky footer overlaps the bottom of the scroll area. -->
   <Grid>
-    <!-- The footer overlays the scroll viewport, as upstream's sticky footer does; the content's bottom
-         padding is what lets the accept button scroll clear of it. -->
-    <Grid x:Name="Content">
-      <ScrollView>
-        <VerticalStackLayout Padding="16,16,16,140" Spacing="12">
-          <Label
-            Text="Read the agreement, tap Accept terms at the bottom, then Continue."
-            FontSize="13"
-            TextColor="#666666"
-          />
-          <VerticalStackLayout x:Name="Sections" Spacing="12" />
-          <Button
-            x:Name="AcceptButton"
-            AutomationId="accept-terms"
-            Text="Accept terms"
-            SemanticProperties.Description="Accept terms"
-            Clicked="OnAcceptClicked"
-          />
-        </VerticalStackLayout>
-      </ScrollView>
-      <VerticalStackLayout Padding="16" Spacing="8" BackgroundColor="White" VerticalOptions="End">
+    <ScrollView x:Name="Content">
+      <VerticalStackLayout x:Name="Sections" Padding="16,16,16,140" Spacing="12">
         <Label
-          x:Name="FooterError"
-          Text="Accept the terms at the bottom first"
+          Text="Read the agreement, tap Accept terms at the bottom, then Continue."
           FontSize="13"
-          TextColor="#CC0000"
-          HorizontalOptions="Center"
-          IsVisible="False"
-        />
-        <Button
-          AutomationId="continue-button"
-          Text="Continue"
-          SemanticProperties.Description="Continue"
-          Clicked="OnContinueClicked"
+          TextColor="#666666"
         />
       </VerticalStackLayout>
-    </Grid>
+    </ScrollView>
+    <VerticalStackLayout
+      x:Name="Footer"
+      VerticalOptions="End"
+      BackgroundColor="White"
+      Padding="16,16,16,28"
+      Spacing="8"
+    >
+      <Label
+        x:Name="FooterError"
+        Text="Accept the terms at the bottom first"
+        TextColor="#CC0000"
+        FontSize="13"
+        HorizontalTextAlignment="Center"
+        IsVisible="False"
+      />
+      <Button
+        x:Name="Continue"
+        AutomationId="continue-button"
+        Text="Continue"
+        BackgroundColor="#999999"
+        TextColor="White"
+        Clicked="OnContinue"
+      />
+    </VerticalStackLayout>
     <Label
       x:Name="Success"
       AutomationId="success-message"
-      IsVisible="False"
       Text="Terms accepted"
+      IsVisible="False"
       FontSize="20"
       FontAttributes="Bold"
       TextColor="#00AA00"
-      HorizontalOptions="Center"
-      VerticalOptions="Center"
+      BackgroundColor="White"
+      HorizontalOptions="Fill"
+      VerticalOptions="Fill"
+      HorizontalTextAlignment="Center"
+      VerticalTextAlignment="Center"
     />
   </Grid>
 </ContentPage>

@@ -161,6 +161,8 @@ public static partial class DeviceSupport
 /// returns the promise it is given; the port's registers the task and the budget keeps its own reference, so it returns nothing.
 /// <paramref name="signal"/> is the cancellation of the whole operation, shared by every input it sends (upstream's <c>signal</c>). An input that
 /// takes it is cancelled when the operation is, and when its wait for an answer expires.
+/// <paramref name="timeoutSignal"/> is .NET-only: <see cref="OperationContext.TimeoutSignal"/>, cancelled when <paramref name="signal"/> ended because the
+/// operation's budget ran out (upstream tells it by the abort reason of <c>signal</c>), so a read that ended with it is a timeout, not a cancel.
 /// Its <paramref name="time"/> is the .NET stand-in for the fake timers upstream's tests install (<c>vi.useFakeTimers()</c>): the budget and the wait for an answer both run on it, so a test drives them without real time.
 /// </remarks>
 internal sealed class InputBudget(
@@ -169,11 +171,18 @@ internal sealed class InputBudget(
     Action<Task> track,
     TimeProvider? time = null,
     CancellationToken signal = default,
-    Action<string, double>? timing = null
+    Action<string, double>? timing = null,
+    CancellationToken timeoutSignal = default
 )
 {
     /// <summary>The least time an input gets to answer once sent, however little budget was left: a tap that lands is then not reported as cut off.</summary>
     private static readonly TimeSpan MinAnswer = TimeSpan.FromMilliseconds(250);
+
+    /// <summary>.NET-only: the token that cancels when the operation's budget ran out, as opposed to its caller stopping it.</summary>
+    public CancellationToken TimeoutSignal => timeoutSignal;
+
+    /// <summary>Whether an input of this operation went out, so a timeout after it may have landed.</summary>
+    public bool Sent => _sent;
 
     private readonly TimeProvider _time = time ?? TimeProvider.System;
     private readonly long _startedAt = (time ?? TimeProvider.System).GetTimestamp();
@@ -268,6 +277,12 @@ internal sealed class InputBudget(
                 throw MaybeCommitted();
             }
 
+            // An input the operation's own budget cancelled may have landed, as one that ran out of time; a caller's cancel stays a cancel.
+            if (Timing.CallAborted(signal, timeoutSignal, label).Code == EngineErrorCodes.OperationTimeout)
+            {
+                throw MaybeCommitted();
+            }
+
             throw;
         }
     }
@@ -324,6 +339,21 @@ internal sealed class InputBudget(
         {
             return await pending.WaitAsync(Bound(remaining), _time, cancellationToken).ConfigureAwait(false);
         }
+        catch (EngineException cancelled)
+            when (cancelled.Code == EngineErrorCodes.Cancelled
+                && pending.IsCompleted
+                && Timing.CallAborted(signal, timeoutSignal, label).Code == EngineErrorCodes.OperationTimeout
+            )
+        {
+            // The command itself ended as cancelled, but the operation's own budget did it: a timeout (upstream's `callAborted`).
+            throw _sent
+                ? MaybeCommitted()
+                : new EngineException(
+                    EngineErrorCodes.OperationTimeout,
+                    $"{label} timed out before the device answered",
+                    retryable: false
+                );
+        }
         catch (Exception ex) when (!pending.IsCompleted && ex is TimeoutException or OperationCanceledException)
         {
             // The abandoned command may still fail later; nothing is left to read it.
@@ -334,6 +364,18 @@ internal sealed class InputBudget(
                 TaskScheduler.Default
             );
             if (ex is TimeoutException)
+            {
+                throw _sent
+                    ? MaybeCommitted()
+                    : new EngineException(
+                        EngineErrorCodes.OperationTimeout,
+                        $"{label} timed out before the device answered",
+                        retryable: false
+                    );
+            }
+
+            // A read the operation's own budget cancelled (upstream's `callAborted`) timed out; one the caller cancelled is a cancel.
+            if (Timing.CallAborted(signal, timeoutSignal, label).Code == EngineErrorCodes.OperationTimeout)
             {
                 throw _sent
                     ? MaybeCommitted()

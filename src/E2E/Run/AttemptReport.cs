@@ -146,10 +146,9 @@ internal static class AttemptReport
                 status == AttemptStatus.Skipped || (failed && skipReason is not null)
                     ? new ReportSkip(
                         skipCause,
-                        TextRules.TruncateUtf8(
-                            TextRules.SanitizeRecordedText(
-                                scope.Redactor.Redact(skipReason ?? serialized?.Message ?? "skipped")
-                            ),
+                        TextRules.RecordedText(
+                            skipReason ?? serialized?.Message ?? "skipped",
+                            scope.Redactor.Redact,
                             TextRules.MaxSkipReasonBytes
                         )
                     )
