@@ -300,8 +300,7 @@ internal sealed class EngineSessions
 #pragma warning disable CA1031 // Nobody else disposes it, and the start's own failure is the one thrown.
         catch (Exception)
 #pragma warning restore CA1031
-        {
-        }
+        { }
     }
 
     /// <summary>

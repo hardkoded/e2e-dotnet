@@ -197,9 +197,7 @@ public static class EngineHandleBridge
                         Download = opening.Sinks.Download,
                         // A handle's screens go to the target's route, which exists once the attempt has started; an in-tree engine's go through its own sink.
                         Screen =
-                            opening.Traced && handle is not null
-                                ? snapshot => opening.Screen?.Invoke(snapshot)
-                                : null,
+                            opening.Traced && handle is not null ? snapshot => opening.Screen?.Invoke(snapshot) : null,
                     }
                 )
                 .ConfigureAwait(false);
