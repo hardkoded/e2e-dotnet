@@ -13,7 +13,7 @@ namespace E2E.Agent.Tests.Act;
 /// "act taps a pin painted on a canvas through the pixel tier" is not ported: the port has no pixel tools for act, so no pixel tier.
 /// </summary>
 [Category("RealModel")]
-public sealed class ActTests : E2ETest
+public sealed class ActTests : ClaudeSwitchTest
 {
     protected override string? BaseUrl => Testbed.Url;
 

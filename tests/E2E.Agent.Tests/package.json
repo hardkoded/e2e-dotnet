@@ -1,0 +1,7 @@
+{
+  "private": true,
+  "description": "The adapter the tests run with node when E2E_TESTS_AGENT is claude.",
+  "devDependencies": {
+    "@agentclientprotocol/claude-agent-acp": "0.99.1"
+  }
+}

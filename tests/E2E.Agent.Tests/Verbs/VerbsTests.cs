@@ -15,7 +15,7 @@ namespace E2E.Agent.Tests.Verbs;
 /// project files", as this project has no fixture files to name yet.
 /// </summary>
 [Category("RealModel")]
-public sealed class VerbsTests : E2ETest
+public sealed class VerbsTests : ClaudeSwitchTest
 {
     protected override string? BaseUrl => Testbed.Url;
 

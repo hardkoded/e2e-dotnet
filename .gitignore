@@ -63,3 +63,5 @@ log.txt
 
 ## e2e runs
 .e2e/
+tests/E2E.Agent.Tests/node_modules/
+tests/E2E.Agent.Tests/package-lock.json

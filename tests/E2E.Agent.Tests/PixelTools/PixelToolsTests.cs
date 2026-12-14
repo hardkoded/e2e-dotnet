@@ -13,7 +13,7 @@ namespace E2E.Agent.Tests.PixelTools;
 /// ordinary marked-up page where the tree alone should carry the step.
 /// </summary>
 [Category("RealModel")]
-public sealed class PixelToolsTests : E2ETest
+public sealed class PixelToolsTests : ClaudeSwitchTest
 {
     protected override string? BaseUrl => Testbed.Url;
 

@@ -13,7 +13,7 @@ namespace E2E.Agent.Tests.Judgments;
 /// judgment cannot pass silently.
 /// </summary>
 [Category("RealModel")]
-public sealed class JudgmentsTests : E2ETest
+public sealed class JudgmentsTests : ClaudeSwitchTest
 {
     protected override string? BaseUrl => Testbed.Url;
 
@@ -123,6 +123,11 @@ public sealed class JudgmentsTests : E2ETest
     [Test]
     public async Task A_vision_judgment_reads_drawn_pixels_the_tree_cannot_show()
     {
+        if (OnClaude)
+        {
+            Assert.Ignore("A custom executor has no vision judgment.");
+        }
+
         await WebContext.GotoAsync("/canvas");
         // The chart exists only as canvas pixels, so the tree alone cannot answer.
         await Agent.AssertAsync(
