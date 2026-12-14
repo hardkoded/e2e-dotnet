@@ -54,7 +54,9 @@ public sealed class PreparedEnginesDisposeTests
         });
         var failures = new List<Exception>();
 
-        await engines.DisposeAsync(new PreparedDisposeScope { Timeout = TimeSpan.FromMilliseconds(300), OnFailure = failures.Add });
+        await engines.DisposeAsync(
+            new PreparedDisposeScope { Timeout = TimeSpan.FromMilliseconds(300), OnFailure = failures.Add }
+        );
 
         var failure = Assert.Single(failures);
         Assert.Contains("farm did not release browser lease-1 within 300ms", failure.Message, StringComparison.Ordinal);
@@ -72,7 +74,9 @@ public sealed class PreparedEnginesDisposeTests
         });
         var failures = new List<Exception>();
 
-        await engines.DisposeAsync(new PreparedDisposeScope { Timeout = TimeSpan.FromSeconds(60), OnFailure = failures.Add });
+        await engines.DisposeAsync(
+            new PreparedDisposeScope { Timeout = TimeSpan.FromSeconds(60), OnFailure = failures.Add }
+        );
 
         var failure = Assert.Single(failures);
         Assert.Contains("farm refused release", failure.Message, StringComparison.Ordinal);
@@ -88,7 +92,9 @@ public sealed class PreparedEnginesDisposeTests
         });
         var failures = new List<Exception>();
 
-        await engines.DisposeAsync(new PreparedDisposeScope { Timeout = TimeSpan.FromMilliseconds(50), OnFailure = failures.Add });
+        await engines.DisposeAsync(
+            new PreparedDisposeScope { Timeout = TimeSpan.FromMilliseconds(50), OnFailure = failures.Add }
+        );
 
         var failure = Assert.IsType<EngineException>(Assert.Single(failures));
         Assert.Equal("CLEANUP_TIMEOUT", failure.Code);
@@ -105,7 +111,9 @@ public sealed class PreparedEnginesDisposeTests
         var engines = await PreparedOnSignal(_ => new TaskCompletionSource().Task);
         var failures = new List<Exception>();
 
-        await engines.DisposeAsync(new PreparedDisposeScope { Timeout = TimeSpan.FromMilliseconds(50), OnFailure = failures.Add });
+        await engines.DisposeAsync(
+            new PreparedDisposeScope { Timeout = TimeSpan.FromMilliseconds(50), OnFailure = failures.Add }
+        );
 
         var failure = Assert.IsType<EngineException>(Assert.Single(failures));
         Assert.Equal("CLEANUP_TIMEOUT", failure.Code);

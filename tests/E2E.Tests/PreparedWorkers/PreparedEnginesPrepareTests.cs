@@ -141,7 +141,9 @@ public sealed class PreparedEnginesPrepareTests
 
         var engines = new PreparedEngines();
         await Assert.ThrowsAsync<EngineException>(() => engines.PrepareWorkersAsync(engine, Options(1)));
-        await engines.DisposeAsync(new PreparedDisposeScope { Timeout = TimeSpan.FromSeconds(60), OnFailure = _ => { } });
+        await engines.DisposeAsync(
+            new PreparedDisposeScope { Timeout = TimeSpan.FromSeconds(60), OnFailure = _ => { } }
+        );
 
         Assert.Equal(["fake"], disposed);
     }

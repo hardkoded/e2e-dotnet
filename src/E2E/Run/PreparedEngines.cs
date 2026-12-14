@@ -259,12 +259,12 @@ internal sealed class PreparedEngines
                     try
                     {
                         var timeout = bounded
-                            ? TimeSpan.FromTicks(Math.Max((scope.Timeout - clock.Elapsed).Ticks, TimeSpan.TicksPerMillisecond))
+                            ? TimeSpan.FromTicks(
+                                Math.Max((scope.Timeout - clock.Elapsed).Ticks, TimeSpan.TicksPerMillisecond)
+                            )
                             : Timeout.InfiniteTimeSpan;
-                        await DisposeWithinAsync(
-                                timeout,
-                                label,
-                                signal => entry.Dispose(new EngineDisposeOptions { Signal = signal, Timeout = timeout })
+                        await DisposeWithinAsync(timeout, label, signal =>
+                                entry.Dispose(new EngineDisposeOptions { Signal = signal, Timeout = timeout })
                             )
                             .ConfigureAwait(false);
                     }
@@ -334,7 +334,11 @@ internal sealed class PreparedEngines
     internal static readonly TimeSpan DisposeGrace = TimeSpan.FromMilliseconds(100);
 
     // What each PrepareWorkersAsync provisioned, until DisposeAsync releases it. Upstream's `prepared`.
-    private readonly List<(string Engine, string TargetName, Func<EngineDisposeOptions, Task> Dispose)> _preparedWorkers = [];
+    private readonly List<(
+        string Engine,
+        string TargetName,
+        Func<EngineDisposeOptions, Task> Dispose
+    )> _preparedWorkers = [];
 
     // The key is an IEngine or an EngineHandle: both are prepared and finished by identity.
     private readonly List<(object Engine, string TargetName)> _targets = [];
