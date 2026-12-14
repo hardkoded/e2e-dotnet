@@ -158,9 +158,9 @@ internal sealed partial class MobileSurface
                         (
                             "launchArgs",
                             launchArgs is { Count: > 0 }
-                                ? new JsonArray(
-                                    [.. launchArgs.Select(argument => (JsonNode?)JsonValue.Create(argument))]
-                                )
+                                ? new JsonArray([
+                                    .. launchArgs.Select(argument => (JsonNode?)JsonValue.Create(argument)),
+                                ])
                                 : null
                         )
                     ),

@@ -1327,7 +1327,9 @@ public sealed class ContextAppsAndSettingsTests
                 new Dictionary<string, object?> { ["hint"] = hint }
             );
         h.Fake.Respond(DeviceMethods.AppsOpen, _ => missing());
-        var restart = await Assert.ThrowsAsync<ConfigurationException>(() => session.RestartAsync(CancellationToken.None));
+        var restart = await Assert.ThrowsAsync<ConfigurationException>(() =>
+            session.RestartAsync(CancellationToken.None)
+        );
         Assert.Equal("TEST_SETUP_FAILED", restart.Code);
         Assert.StartsWith(
             "open Settings failed: Settings is not installed on the device ",
