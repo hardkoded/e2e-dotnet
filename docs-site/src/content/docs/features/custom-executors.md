@@ -117,6 +117,10 @@ public sealed class TapOnlyTests : E2ETest
   from `AgentTools.CreateVerdictTool(context.Step.Kind)`: give the model its
   `Tool` and `AgentTools.VerdictRules`, run each `complete_step` call with
   `Execute(call)`, and return `Verdict` once `Concluded`.
+- `StepExecutors.DefineExecutor(executor)` returns the executor as its own
+  type, so a custom executor keeps its members where an `IStepExecutor` is
+  expected. `DefaultAgent.CreateBuiltInAgent(new BuiltInAgentOptions { ... })`
+  builds the built-in agent, to wrap in a custom executor.
 - A blocked verdict needs a code from `StepExecutors.BlockableCodes`.
   `STEP_BUDGET_EXHAUSTED`, `STEP_TIMEOUT`, or `CANCELLED` are for a spent
   budget, a passed deadline, or a cancelled test only: any other use, and an

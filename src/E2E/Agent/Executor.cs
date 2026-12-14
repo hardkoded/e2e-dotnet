@@ -971,4 +971,11 @@ public static class StepExecutors
         error
             is AgentException { Code: "STEP_BUDGET_EXHAUSTED" or "STEP_TIMEOUT" or "CANCELLED" }
                 or EngineException { Code: EngineErrorCodes.Cancelled };
+
+    /// <summary>
+    /// Returns <paramref name="executor"/> as given, typed as its own class so a custom executor keeps its members where a <see cref="IStepExecutor"/>
+    /// is expected. Upstream's <c>defineExecutor</c> (<c>agent/executor.ts</c>).
+    /// </summary>
+    public static TExecutor DefineExecutor<TExecutor>(TExecutor executor)
+        where TExecutor : IStepExecutor => executor;
 }

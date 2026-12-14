@@ -240,8 +240,7 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
     public EngineCapabilities Capabilities { get; }
 
     /// <summary>Contributes the <c>gadget</c> fixture. Upstream's <c>fixtures: true</c>.</summary>
-    public CoreFakeFixtures CreateFixtures(IEngineSession session, E2E.Session controls) =>
-        new("gadget on " + Platform);
+    public CoreFakeFixtures CreateFixtures(IEngineSession session, Context context) => new("gadget on " + Platform);
 
     public async Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken)
     {

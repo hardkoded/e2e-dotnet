@@ -227,7 +227,7 @@ public sealed class ElectronEngineAdapter : IEngine<ElectronFixtures>, IDoctorEn
     }
 
     /// <summary>The fixtures of a session on this engine: nothing of its own. A session no Electron engine started is a <c>WORKER_PROTOCOL</c> failure.</summary>
-    public ElectronFixtures CreateFixtures(IEngineSession session, Session controls) =>
+    public ElectronFixtures CreateFixtures(IEngineSession session, Context context) =>
         session is ElectronSession
             ? new ElectronFixtures()
             : throw new EngineException(

@@ -282,23 +282,6 @@ public sealed class E2EHost : IAsyncDisposable
     }
 
     /// <summary>
-    /// The <see cref="Session"/> the engine's fixtures of a typed host are built over: its <c>Screen</c>, <c>App</c>, and <c>Browser</c> are the hosted
-    /// session's own. It is never closed by itself: the hosted session closes the attempt.
-    /// </summary>
-    internal Session ControlsOf(StandaloneAttempt attempt, IEngine engine)
-    {
-        var failures = new FailureWatch();
-        failures.Watch(attempt.Session.Recorder);
-        return new(
-            attempt,
-            new StateIdentity(engine.Name, _declared.Platform, ""),
-            new SessionInternals(attempt, _config.ProjectRoot, failures),
-            () => { },
-            SessionGuests.SessionGuest()
-        );
-    }
-
-    /// <summary>
     /// Cancels or ends a pending or active session, then disposes the worker and releases resources, once. A second call returns what the first did.
     /// Upstream's <c>close</c>, which returns <c>SerializedError[]</c>: see <see cref="E2ESession.CloseAsync"/>.
     /// </summary>
@@ -537,7 +520,13 @@ public sealed class E2EHost<TFixtures> : IAsyncDisposable
     ) =>
         _host.OpenAsync(options, cancellationToken, attempt => new E2ESession<TFixtures>(
             attempt.Session,
-            _engine.CreateFixtures(EngineSession.Unwrap(attempt.Session.Engine), _host.ControlsOf(attempt, _engine))
+            _engine.CreateFixtures(
+                EngineSession.Unwrap(attempt.Session.Engine),
+                attempt.Session.Context.Context
+                    ?? throw new InvalidOperationException(
+                        "the session has no context to build the engine's fixtures from"
+                    )
+            )
         ));
 
     /// <inheritdoc cref="E2EHost.CloseAsync"/>

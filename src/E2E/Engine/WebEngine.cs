@@ -286,13 +286,13 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
     public IReadOnlyCollection<string> PointerActionKinds => EngineActionKinds.Pointer;
 
     /// <summary>The fixtures of a session on this engine: its <c>Browser</c> and its <c>App</c> with the base URL set. A web target always declares <c>app.url</c>, so a session with none is a <c>WORKER_PROTOCOL</c> failure.</summary>
-    public WebFixtures CreateFixtures(IEngineSession session, Session controls)
+    public WebFixtures CreateFixtures(IEngineSession session, Context context)
     {
-        ArgumentNullException.ThrowIfNull(controls);
+        ArgumentNullException.ThrowIfNull(context);
         return new WebFixtures(
             new WebApp(
-                controls.App,
-                controls.App.BaseUrl
+                context.App,
+                context.App.BaseUrl
                     ?? throw new EngineException("WORKER_PROTOCOL", "a web target always declares app.url")
             )
         );
