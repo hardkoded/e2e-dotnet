@@ -47,7 +47,11 @@ public sealed class ASelectOptionForAnOptionTheSelectDoesNotHaveTests
                 var late = await Assert.ThrowsAsync<EngineException>(() =>
                     session.PerformAsync(select, new LocatorAction.Select("Poland"), CancellationToken.None)
                 );
-                Assert.StartsWith("selectOption found no option labeled \"Poland\": ", late.Message, StringComparison.Ordinal);
+                Assert.StartsWith(
+                    "selectOption found no option labeled \"Poland\": ",
+                    late.Message,
+                    StringComparison.Ordinal
+                );
 
                 // An option the select has is still selected.
                 await session.PerformAsync(select, new LocatorAction.Select("France"), CancellationToken.None);

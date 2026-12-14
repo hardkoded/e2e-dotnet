@@ -257,9 +257,11 @@ public sealed class ClassifyActionErrorTests
     [Fact]
     public void Says_a_select_has_no_such_option_when_that_is_why_selectOption_timed_out()
     {
-        var missing = SelectTimeout(
-            ["attempting select option action", "did not find some options", "retrying select option action"]
-        );
+        var missing = SelectTimeout([
+            "attempting select option action",
+            "did not find some options",
+            "retrying select option action",
+        ]);
         (LocatorAction Action, string Wanted)[] cases =
         [
             (new LocatorAction.Select("Poland"), "labeled \"Poland\""),
@@ -276,9 +278,11 @@ public sealed class ClassifyActionErrorTests
         }
 
         // A select that was disabled while its options loaded, then enabled without the option.
-        var loaded = SelectTimeout(
-            ["element is not enabled", "retrying select option action", "did not find some options"]
-        );
+        var loaded = SelectTimeout([
+            "element is not enabled",
+            "retrying select option action",
+            "did not find some options",
+        ]);
         Assert.StartsWith(
             "selectOption found no option labeled \"Poland\": ",
             WebErrors.ClassifyAction(loaded, new LocatorAction.Select("Poland")).Message,
@@ -289,15 +293,13 @@ public sealed class ClassifyActionErrorTests
     [Fact]
     public void Reports_a_select_that_became_disabled_after_an_earlier_attempt_found_no_option()
     {
-        var disabled = SelectTimeout(
-            [
-                "did not find some options",
-                "retrying select option action",
-                "element is not enabled",
-                "retrying select option action",
-                "waiting 500ms",
-            ]
-        );
+        var disabled = SelectTimeout([
+            "did not find some options",
+            "retrying select option action",
+            "element is not enabled",
+            "retrying select option action",
+            "waiting 500ms",
+        ]);
         Assert.Equal(
             "selectOption did not become actionable in time: Timeout 5000ms exceeded. element is not enabled",
             WebErrors.ClassifyAction(disabled, new LocatorAction.Select("Poland")).Message
@@ -309,9 +311,12 @@ public sealed class ClassifyActionErrorTests
     {
         foreach (var blocker in new[] { "option being selected is not enabled", "element is inert" })
         {
-            var later = SelectTimeout(
-                ["did not find some options", "retrying select option action", blocker, "retrying select option action"]
-            );
+            var later = SelectTimeout([
+                "did not find some options",
+                "retrying select option action",
+                blocker,
+                "retrying select option action",
+            ]);
             Assert.Equal(
                 $"selectOption did not become actionable in time: Timeout 5000ms exceeded. {blocker}",
                 WebErrors.ClassifyAction(later, new LocatorAction.Select("Poland")).Message
