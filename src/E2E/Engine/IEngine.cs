@@ -145,10 +145,13 @@ public sealed class EngineFixtureContext
             label,
             () =>
             {
-                // A fixture's code does not start on an ended budget (upstream's `withAbort(() => run(call), budget.signal)`).
-                Operation().Signal.ThrowIfCancellationRequested();
                 var bound = BoundOf(timeout ?? EngineStepBudget.Action);
-                var call = FixtureRecording.Translated(api, label, body);
+                // A fixture's code does not start on an ended budget (upstream's `withAbort(() => run(call), budget.signal)`); the step ends with the
+                // cut's own reason, which the recorder reads from the signal.
+                var ended = _screen.Steps?.PhaseSignal ?? default;
+                var call = FixtureRecording.Translated(api, label, () =>
+                    ended.IsCancellationRequested ? Task.FromCanceled<T>(ended) : body()
+                );
                 // Upstream's withTimeout abandons the call the same way: a call that outlives its budget is not awaited, so its later fault is observed here.
                 _ = call.ContinueWith(
                     static task => _ = task.Exception,

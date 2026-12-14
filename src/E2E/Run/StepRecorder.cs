@@ -323,6 +323,13 @@ internal sealed class StepRecorder
             return refused;
         }
 
+        // A body that resumes after its phase was cut reaches the engine with the ended signal, as upstream's does, and fails with the cut's reason;
+        // the timeline keeps the steps that ran, so the call is not recorded.
+        if (PollScopes.LeftRunning() && ReadSignal() is { IsCancellationRequested: true } cut)
+        {
+            return RunLeftRunning(body, cut);
+        }
+
         // The label is published, reported, and traced as is: a secret the test spelled into an instruction or a locator stops here, once.
         var label = RedactText(rawLabel);
         var group = EnclosingGroup();
@@ -382,6 +389,9 @@ internal sealed class StepRecorder
             options
         );
 
+    /// <summary>The running phase's signal now (upstream's <c>budget.signal</c>), which a fixture call reads before it starts its code.</summary>
+    internal CancellationToken PhaseSignal => ReadSignal();
+
     // The running phase's signal. A phase that ended for a reason of its own (a closed session) has no signal to give: it reads as cancelled, and the step the
     // body starts fails with that reason when it reads the signal itself, recorded as cancelled (upstream's closed-session signal is an aborted one).
     private CancellationToken ReadSignal()
@@ -409,6 +419,20 @@ internal sealed class StepRecorder
 
         Secrecy.RegisterProviderKeys();
         return null;
+    }
+
+    private Task<T> RunLeftRunning<T>(Func<Task<T>> body, CancellationToken cut)
+    {
+        var work = body();
+        Observe(work);
+        Exception? reason;
+        lock (_gate)
+        {
+            reason = _closeReason;
+        }
+
+        reason ??= ReadReason();
+        return reason is null ? Task.FromCanceled<T>(cut) : Task.FromException<T>(reason);
     }
 
     private async Task<T> ExecuteGroupAsync<T>(
@@ -954,6 +978,12 @@ internal sealed class StepRecorder
             {
                 reason = _closeReason;
             }
+        }
+
+        // A caller's own cancel before the call surfaces as cancellation, as it did when such a step was refused.
+        if (cutAtCall && (reason ?? ReadReason()) is null)
+        {
+            throw new OperationCanceledException(signal);
         }
 
         throw reason ?? ReadReason() ?? new TestException(ErrorSerializer.Cancelled, record.Api + " cancelled");
