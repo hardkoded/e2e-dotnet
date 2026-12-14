@@ -1123,8 +1123,8 @@ internal sealed class SessionCatalog
 
     /// <summary>
     /// Saves the engine's masked screenshot, the one <c>app.ScreenshotAsync</c> keeps, to <paramref name="file"/> resolved against the project root,
-    /// and returns the absolute path (upstream's <c>saveScreenshot</c> in <c>session-tools/catalog.ts</c>). As with <c>upload</c>, a path outside the project or
-    /// under a hidden directory is <c>POLICY_DENIED</c>.
+    /// and returns the absolute path (upstream's <c>saveScreenshot</c> in <c>session-tools/catalog.ts</c>). As with <c>upload</c>, the path is checked as the filesystem spells it
+    /// (<c>Paths.ProjectEntry</c>) and the file is written to that spelling; a path outside the project or under a hidden directory is <c>POLICY_DENIED</c>.
     /// </summary>
     private static async Task<string> SaveScreenshotAsync(
         ISessionContext context,
@@ -1135,25 +1135,30 @@ internal sealed class SessionCatalog
     )
     {
         var redactor = context.Session.Redactor;
-        var destination = Path.GetFullPath(file, projectRoot);
-        var relative = Paths.RelativeToProjectRoot(projectRoot, destination)
-            ?? throw new ConfigurationException(
-                "POLICY_DENIED",
-                redactor.Redact(Quote(file)) + " is outside the project root; screenshots are saved inside the project"
-            );
-        if (
-            relative
-                .Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
-                .Any(segment => segment.StartsWith('.'))
-        )
+        var found = Paths.ProjectEntry(projectRoot, Path.GetFullPath(file, projectRoot));
+        switch (found.Kind)
         {
-            throw new ConfigurationException(
-                "POLICY_DENIED",
-                redactor.Redact(Quote(file))
-                    + " is a hidden file or sits under a hidden directory; screenshots are never saved there"
-            );
+            case ProjectEntryKind.Outside:
+                throw new ConfigurationException(
+                    "POLICY_DENIED",
+                    redactor.Redact(Quote(file))
+                        + " is outside the project root; screenshots are saved inside the project"
+                );
+            case ProjectEntryKind.Unresolvable:
+                throw new ConfigurationException(
+                    "INVALID_ARGUMENT",
+                    redactor.Redact(Quote(file))
+                        + " cannot be resolved under the project root (a symlink loop, an unreadable directory, or a malformed name)"
+                );
+            case ProjectEntryKind.Hidden:
+                throw new ConfigurationException(
+                    "POLICY_DENIED",
+                    redactor.Redact(Quote(file))
+                        + " is a hidden file or sits under a hidden directory; screenshots are never saved there"
+                );
         }
 
+        var destination = found.OnDisk;
         var label = Path.GetFileNameWithoutExtension(destination);
         var source = ArtifactPaths.ArtifactFile(
             attemptDir,

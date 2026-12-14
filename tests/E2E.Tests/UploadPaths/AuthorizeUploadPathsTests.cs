@@ -31,6 +31,23 @@ public sealed class AuthorizeUploadPathsTests : IDisposable
         try
         {
             File.CreateSymbolicLink(Path.Combine(_root, "fixtures", "link.txt"), _outside);
+            File.CreateSymbolicLink(
+                Path.Combine(_root, "fixtures", "alias.txt"),
+                Path.Combine(_root, "fixtures", "a.txt")
+            );
+            File.CreateSymbolicLink(Path.Combine(_root, "fixtures", "env-link.txt"), Path.Combine(_root, ".env"));
+            File.CreateSymbolicLink(
+                Path.Combine(_root, "fixtures", "dangling-outside.txt"),
+                Path.Combine(_baseDirectory, "missing-outside.txt")
+            );
+            File.CreateSymbolicLink(
+                Path.Combine(_root, "fixtures", "dangling-hidden.txt"),
+                Path.Combine(_root, ".env-missing")
+            );
+            File.CreateSymbolicLink(
+                Path.Combine(_root, "fixtures", "dangling-inside.txt"),
+                Path.Combine(_root, "fixtures", "missing-inside.txt")
+            );
             _linked = true;
         }
         catch (Exception error) when (error is UnauthorizedAccessException or IOException)
@@ -54,9 +71,28 @@ public sealed class AuthorizeUploadPathsTests : IDisposable
     }
 
     [Fact]
+    public void Uploads_an_in_project_symlink_to_a_file_by_its_own_path_so_the_file_keeps_the_name_the_step_gave()
+    {
+        if (!_linked)
+        {
+            return;
+        }
+
+        var host = new RecordingHost();
+
+        var authorized = E2E.UploadPaths.AuthorizeUploadPaths(host, ["fixtures/alias.txt"], _root);
+
+        Assert.Equal(["fixtures/alias.txt"], authorized.Given);
+        Assert.Equal([Path.Combine(_root, "fixtures", "alias.txt")], authorized.Resolved);
+        Assert.Equal(["upload.path allowed"], host.Recorded);
+    }
+
+    [Fact]
     public void Refuses_a_path_that_leaves_the_project_by_dots_or_by_a_symlink_and_records_the_refusal()
     {
-        string[] given = _linked ? ["../outside.txt", _outside, "fixtures/link.txt"] : ["../outside.txt", _outside];
+        string[] given = _linked
+            ? ["../outside.txt", _outside, "fixtures/link.txt", "fixtures/dangling-outside.txt"]
+            : ["../outside.txt", _outside];
         foreach (var path in given)
         {
             var (code, recorded) = Authorize([path]);
@@ -67,16 +103,60 @@ public sealed class AuthorizeUploadPathsTests : IDisposable
     }
 
     [Fact]
-    public void Refuses_hidden_files_and_anything_under_a_hidden_directory()
+    public void Refuses_hidden_files_and_anything_under_a_hidden_directory_through_symlinks_too()
     {
-        Assert.Equal("POLICY_DENIED", Authorize([".env"]).Code);
-        Assert.Equal("POLICY_DENIED", Authorize(["fixtures/.hidden/b.txt"]).Code);
+        string[] given = _linked
+            ? [".env", "fixtures/.hidden/b.txt", "fixtures/env-link.txt", "fixtures/dangling-hidden.txt"]
+            : [".env", "fixtures/.hidden/b.txt"];
+        foreach (var path in given)
+        {
+            var (code, recorded) = Authorize([path]);
+
+            Assert.Equal("POLICY_DENIED", code);
+            Assert.Equal(["upload.path denied POLICY_DENIED"], recorded);
+        }
+    }
+
+    /// <summary>Upstream stubs <c>realpathSync.native</c> to answer as NTFS does for 8.3 names, which .NET cannot do; this runs against a real short name, on Windows only.</summary>
+    [Fact]
+    public void Partial_Checks_dot_segments_on_the_names_the_filesystem_gives_not_the_names_as_typed()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        var short_ = ShortName(Path.Combine(_root, ".env"));
+        if (short_ is null || short_.StartsWith('.'))
+        {
+            return;
+        }
+
+        var (code, recorded) = Authorize([short_]);
+
+        Assert.Equal("POLICY_DENIED", code);
+        Assert.Equal(["upload.path denied POLICY_DENIED"], recorded);
     }
 
     [Fact]
     public void Reports_a_missing_file_or_a_directory_as_a_wrong_argument_not_a_policy_refusal_recording_nothing()
     {
-        foreach (var path in new[] { "fixtures/missing.txt", "fixtures" })
+        string[] given = _linked
+            ? ["fixtures/missing.txt", "fixtures/dangling-inside.txt", "fixtures"]
+            : ["fixtures/missing.txt", "fixtures"];
+        foreach (var path in given)
+        {
+            var (code, recorded) = Authorize([path]);
+
+            Assert.Equal("INVALID_ARGUMENT", code);
+            Assert.Empty(recorded);
+        }
+    }
+
+    [Fact]
+    public void Reports_a_name_the_filesystem_cannot_resolve_as_a_wrong_argument_recording_no_policy_refusal()
+    {
+        foreach (var path in new[] { "fixtures/bad\0name.txt", $"fixtures/{new string('x', 300)}.txt" })
         {
             var (code, recorded) = Authorize([path]);
 
@@ -144,6 +224,33 @@ public sealed class AuthorizeUploadPathsTests : IDisposable
 
         Assert.Equal("POLICY_DENIED", code);
         Assert.Equal(["upload.path denied POLICY_DENIED"], recorded);
+    }
+
+    // The 8.3 short name of a file, as `cmd` prints it; null where there is none.
+    private static string? ShortName(string file)
+    {
+        using var process = System.Diagnostics.Process.Start(
+            new System.Diagnostics.ProcessStartInfo("cmd.exe")
+            {
+                ArgumentList =
+                {
+                    "/d",
+                    "/c",
+                    "for",
+                    "%I",
+                    "in",
+                    "(" + Path.GetFileName(file) + ")",
+                    "do",
+                    "@echo",
+                    "%~sI",
+                },
+                WorkingDirectory = Path.GetDirectoryName(file)!,
+                RedirectStandardOutput = true,
+            }
+        );
+        var output = process?.StandardOutput.ReadToEnd().Trim();
+        process?.WaitForExit();
+        return string.IsNullOrEmpty(output) ? null : Path.GetFileName(output);
     }
 
     // Runs the policy against a recording host; returns the code it threw and what it recorded.

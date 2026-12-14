@@ -4,6 +4,7 @@
 
 using System.Text.RegularExpressions;
 using E2E.Cli.Tests.Helpers;
+using E2E.Internal;
 using ModelContextProtocol.Protocol;
 
 namespace E2E.Cli.Tests.McpServer;
@@ -364,7 +365,7 @@ public sealed class E2EMcpTests : IClassFixture<E2EMcpTests.Served>
             .Match(saved.Text, @"^Saved to (.+)$", RegexOptions.Multiline, TimeSpan.FromSeconds(5))
             .Groups[1]
             .Value;
-        Assert.Matches(new Regex(@"[\\/]shots[\\/]after-fill\.png$", RegexOptions.None, TimeSpan.FromSeconds(5)), file);
+        Assert.Equal(Path.Combine(Paths.OnDiskPath(_served.Project.Directory), "shots", "after-fill.png"), file);
         Assert.Equal("PNG", System.Text.Encoding.ASCII.GetString(File.ReadAllBytes(file), 1, 3));
         var notPng = await _served.CallAsync("screenshot", new() { ["path"] = "shots/after-fill.jpg" });
         Assert.True(notPng.IsError);
@@ -377,6 +378,17 @@ public sealed class E2EMcpTests : IClassFixture<E2EMcpTests.Served>
         }
 
         Assert.False(File.Exists(Path.Combine(_served.Project.Directory, "..", "outside.png")));
+        // On Windows, `.e2e` also has an 8.3 short name such as `E2E~1`, which starts with no dot.
+        // `%~sI` is the whole short path; its last segment is the short name.
+        var e2eShort = OperatingSystem.IsWindows() ? ShortName(Path.Combine(_served.Project.Directory, ".e2e")) : "";
+        if (!string.IsNullOrEmpty(e2eShort) && !e2eShort.StartsWith('.'))
+        {
+            var refused = await _served.CallAsync("screenshot", new() { ["path"] = $"{e2eShort}/shot.png" });
+            Assert.True(refused.IsError, refused.Text);
+            Assert.Contains("POLICY_DENIED", refused.Text, StringComparison.Ordinal);
+            Assert.Contains("hidden", refused.Text, StringComparison.Ordinal);
+            Assert.False(File.Exists(Path.Combine(_served.Project.Directory, ".e2e", "shot.png")));
+        }
 
         foreach (
             var url in new[]
@@ -887,5 +899,32 @@ public sealed class E2EMcpTests : IClassFixture<E2EMcpTests.Served>
             Project.Dispose();
             App.Dispose();
         }
+    }
+
+    // The 8.3 short name of an entry, as `cmd` prints it; empty where there is none.
+    private static string ShortName(string entry)
+    {
+        using var process = System.Diagnostics.Process.Start(
+            new System.Diagnostics.ProcessStartInfo("cmd.exe")
+            {
+                ArgumentList =
+                {
+                    "/d",
+                    "/c",
+                    "for",
+                    "%I",
+                    "in",
+                    "(" + Path.GetFileName(entry) + ")",
+                    "do",
+                    "@echo",
+                    "%~sI",
+                },
+                WorkingDirectory = Path.GetDirectoryName(entry)!,
+                RedirectStandardOutput = true,
+            }
+        );
+        var output = process?.StandardOutput.ReadToEnd().Trim();
+        process?.WaitForExit();
+        return string.IsNullOrEmpty(output) ? "" : Path.GetFileName(output);
     }
 }
