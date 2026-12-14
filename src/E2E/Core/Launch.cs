@@ -668,11 +668,13 @@ public static class Launch
             throw new TestException("INVALID_ARGUMENT", "launch timeout must be a positive, finite time span");
         }
 
-        var signal = Time.Link(cancellationToken, options.Signal);
+        var linkedSignal = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, options.Signal);
+        var signal = linkedSignal.Token;
 
         // Before anything is prepared: a cancelled launch downloads no browser and leases no device.
         if (signal.IsCancellationRequested)
         {
+            linkedSignal.Dispose();
             throw new InfrastructureException("CANCELLED", "launch was cancelled before it started");
         }
 
@@ -727,7 +729,8 @@ public static class Launch
                             signal,
                             worker.HostId,
                             worker.OnEvent,
-                            worker.WithdrawSecrets
+                            worker.WithdrawSecrets,
+                            linkedSignal
                         );
                     }))
                 .ConfigureAwait(false);
@@ -735,6 +738,7 @@ public static class Launch
         }
         catch (Exception opening) when (family is null)
         {
+            linkedSignal.Dispose();
             withdrawSecrets();
 
             // The seats are settled whatever the opening failed with.
@@ -1076,6 +1080,7 @@ internal sealed class LaunchFamily
     private readonly List<Exception> _lostCleanups = [];
 
     private readonly Lazy<Task> _disposing;
+    private readonly IDisposable _ownedSignal;
 
     /// <summary>Whether the test that launched the worker has taken charge of its end.</summary>
     private bool _owned;
@@ -1094,9 +1099,11 @@ internal sealed class LaunchFamily
         CancellationToken signal,
         string hostId,
         Action<SessionEvent>? onEvent,
-        Action withdrawSecrets
+        Action withdrawSecrets,
+        IDisposable ownedSignal
     )
     {
+        _ownedSignal = ownedSignal;
         _host = host;
         _engine = engine;
         _handle = handle;
@@ -1136,12 +1143,19 @@ internal sealed class LaunchFamily
         // A worker a test launched is the test's to end: the attempt closes it if the test does not.
         if (seat is not null && !TakeBy(seat))
         {
-            await DisposeAllAsync().ConfigureAwait(false);
             var gaveUp = new InfrastructureException(
                 "CANCELLED",
                 "the test that launched the context ended before it was open"
             );
-            owner?.GaveUp(gaveUp);
+            try
+            {
+                await DisposeAllAsync().ConfigureAwait(false);
+            }
+            finally
+            {
+                owner?.GaveUp(gaveUp);
+            }
+
             throw gaveUp;
         }
 
@@ -1462,6 +1476,8 @@ internal sealed class LaunchFamily
             {
                 _withdrawSecrets();
             }
+
+            _ownedSignal.Dispose();
         }
 
         HostLifecycle.ThrowClosingErrors(errors, "disposing of the context");

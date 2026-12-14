@@ -78,7 +78,21 @@ internal sealed class ContextNames
     }
 
     /// <summary>Takes the next <c>context-&lt;n&gt;</c> for a context opened unnamed, past every one the test's contexts took. Upstream's <c>takeUnnamed</c>.</summary>
-    public NamedContext TakeUnnamed() => Take(NextName());
+    public NamedContext TakeUnnamed()
+    {
+        // A concurrent caller may take the name between NextName and Take: the loser asks again and gets the next one.
+        while (true)
+        {
+            try
+            {
+                return Take(NextName());
+            }
+            catch (TestException)
+            {
+                // The name was taken meanwhile.
+            }
+        }
+    }
 
     /// <summary>
     /// Takes <paramref name="name"/> for a context opening now, with its key: the name, and from the second context of that name on, its count too. The

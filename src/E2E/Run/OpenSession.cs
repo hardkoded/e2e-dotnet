@@ -139,7 +139,7 @@ public sealed class E2EHost : IAsyncDisposable
             var cwd = Path.GetFullPath(options.Cwd ?? Directory.GetCurrentDirectory());
             var config = OpenSession.LoadHostConfig(cwd, options.Config, options.ConfigPath, options.Env);
             // Not shared with other sessions: upstream shares a run's config for the life of its worker, which runs one test at a time, and a
-            // .NET process runs hosts side by side. A test's own launch host shares its secrets (Launch.LaunchAsync).
+            // .NET process runs hosts side by side. A test's own launch host shares its secrets (Launch.LaunchHostAsync).
             OpenSession.SeedProcess(config.AllSecrets);
             var declared = SelectTarget.Select(config.Targets, options.Target, "pass `Target` to E2EHost.OpenAsync");
             // A target that declares an engine handle runs it as it is (upstream's target.engine is always a handle).

@@ -581,6 +581,19 @@ internal sealed class StandaloneHost
                 }
             }
 
+            // A worker retired while others were open is disposed of once the last of them closes.
+            bool retireNow;
+            lock (_gate)
+            {
+                retireNow = _concurrent && _unsafeToReuse && _lives.Count == 0 && _openings.Count == 0;
+            }
+
+            if (retireNow)
+            {
+                await _hostEnd.CancelAsync().ConfigureAwait(false);
+                await _tearingDown.Value.ConfigureAwait(false);
+            }
+
             return errors;
         });
         session.Scope.Steps.Owner = "the hosted session";
