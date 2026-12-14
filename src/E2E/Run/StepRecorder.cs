@@ -325,8 +325,10 @@ internal sealed class StepRecorder
 
         // A body (not a suite hook) that calls after its phase was cut reaches the engine with the ended signal, as upstream's does, and fails with the cut's reason;
         // the timeline keeps the steps that ran, so the call is not recorded.
+        // A closed context or session is not a cut phase: a step called on it is recorded as cancelled, as upstream records it.
         if (
             (PollScopes.LeftRunning() || TestTimeout.CurrentSuiteHook() is null)
+            && Volatile.Read(ref _closeReason) is null
             && ReadSignal() is { IsCancellationRequested: true } cut
         )
         {
