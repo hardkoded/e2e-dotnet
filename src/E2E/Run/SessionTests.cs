@@ -205,7 +205,8 @@ internal static class StrayRejections
             var id = E2E.Attempts.CurrentAttempt()?.AttemptId;
             if (id is not null)
             {
-                Thrown.AddOrUpdate(id, 1, static (_, count) => count + 1);
+                // Only an attempt that registered has an entry, so a hosted session never leaves one behind, and a late callback cannot bring back one that was removed.
+                while (Thrown.TryGetValue(id, out var count) && !Thrown.TryUpdate(id, count + 1, count)) { }
             }
 
             var run = RunBetween.Value;
@@ -244,6 +245,7 @@ internal static class StrayRejections
     {
         ArgumentNullException.ThrowIfNull(take);
         Install();
+        Thrown[id] = 0;
         var entry = (test, id, take, RunBetween.Value);
         lock (Gate)
         {

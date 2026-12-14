@@ -13,7 +13,7 @@ public sealed class InProcessStraysCollection;
 
 /// <summary>
 /// Upstream's <c>describe('an in-process run')</c> in <c>in-process-strays.test.ts</c>, the two rows about a rejection nobody handled. A .NET task that
-/// faults unobserved is reported when it is collected, so the tests force the collection where upstream's event loop reports at once. Not ported:
+/// faults unobserved is reported when it is collected, so the tests force the collection where upstream's event loop reports at once. The third test, <c>Fails_the_test_that_left_a_task_with_several_faults_unobserved</c>, is .NET-only: no upstream <c>it</c> covers how a task with several faults finds the test that threw them. Not ported:
 /// the host's listeners (so the first row is <c>Partial_</c>) (a .NET host has no process handler to leave behind), and the uncaught-exception and before-any-test rows (a .NET task
 /// exception is never fatal).
 /// </summary>
@@ -105,7 +105,7 @@ public sealed class AnInProcessRunTests
     }
 
     [Fact]
-    public async Task Partial_Fails_the_test_that_left_a_task_with_several_faults_unobserved()
+    public async Task Fails_the_test_that_left_a_task_with_several_faults_unobserved()
     {
         var project = RunProject.CreateProject();
         try

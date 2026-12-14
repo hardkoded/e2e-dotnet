@@ -119,9 +119,12 @@ Cypress, Detox, Maestro, or TesterArmy suite to e2e one slice at a time.
   `CloseAsync()` (the test's own context throws there). Await it: a test that
   returns first fails with `STEP_NOT_AWAITED`, and an opening that rejects
   while the test runs fails it with the opening's own error even when nobody
-  awaited it (topic `writing-tests`). Any task the body starts and never
-  awaits fails the test with its own error when it faults, as a run error
-  `UNHANDLED_REJECTION` when it faults between tests.
+  awaited it (topic `writing-tests`). A task the body starts and never
+  awaits fails the test with its own error when the exception was thrown in
+  the test's own code (a task made with `Task.FromException` has no origin and
+  does not); it is reported when the garbage collector collects the task, so a
+  task kept alive past the test may report later, as a run error
+  `UNHANDLED_REJECTION` between tests.
   Its steps, `App.StartRecordingAsync` recordings (and hosted links), and
   downloads are in the test's report under its name, kept whatever `video`
   says. A name made again after its context closed is keyed `<name>~2`, and an
