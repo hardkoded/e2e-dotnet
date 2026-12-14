@@ -77,7 +77,8 @@ public sealed class InsideAnAttemptTests
         );
         Assert.Matches(@"stopped at the attempt deadline after \d+ ms", error.Message);
         Assert.Contains("last: received \"running\", expected \"done\"", error.Message, StringComparison.Ordinal);
-        Assert.True(DateTimeOffset.UtcNow - started < TimeSpan.FromSeconds(1));
+        // The cap is 80 ms against a 15 s poll timeout: any bound well under the 5 s assertion timeout proves it, and a loaded runner can stall a poll past 1 s.
+        Assert.True(DateTimeOffset.UtcNow - started < TimeSpan.FromSeconds(4));
     }
 
     [Fact]

@@ -182,19 +182,24 @@ internal sealed class DialogRouter
     public void Dispatch(OpenedDialog dialog)
     {
         ArgumentNullException.ThrowIfNull(dialog);
-        var work = RouteAsync(dialog);
+        // Registered before the handler starts: RouteAsync runs it synchronously, and a flush that looks between the handler's first
+        // line and the registration would see nothing running.
+        var registered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         lock (_gate)
         {
-            _running.Add(work);
+            _running.Add(registered.Task);
         }
 
+        var work = RouteAsync(dialog);
         _ = work.ContinueWith(
             finished =>
             {
                 lock (_gate)
                 {
-                    _running.Remove(finished);
+                    _running.Remove(registered.Task);
                 }
+
+                registered.SetResult();
             },
             CancellationToken.None,
             TaskContinuationOptions.ExecuteSynchronously,
