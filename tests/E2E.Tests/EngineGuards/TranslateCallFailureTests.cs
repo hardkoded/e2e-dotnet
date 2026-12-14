@@ -13,7 +13,7 @@ namespace E2E.Tests.EngineGuards;
 public sealed class TranslateCallFailureTests
 {
     [Fact]
-    public void Keeps_an_engine_error_from_another_copy_of_the_contract_as_it_is_retryable_included()
+    public void Partial_Keeps_an_engine_error_from_another_copy_of_the_contract_as_it_is_retryable_included()
     {
         var stale = new EngineException(EngineErrorCodes.NodeStale, "NODE_STALE elsewhere", retryable: true);
 
@@ -21,7 +21,7 @@ public sealed class TranslateCallFailureTests
     }
 
     [Fact]
-    public void Reports_one_after_input_went_out_as_ACTION_MAY_HAVE_COMMITTED_as_its_own_copys()
+    public void Partial_Reports_one_after_input_went_out_as_ACTION_MAY_HAVE_COMMITTED_as_its_own_copys()
     {
         var stale = new EngineException(EngineErrorCodes.NodeStale, "NODE_STALE elsewhere", retryable: true);
         var committed = Assert.IsType<EngineException>(Timing.TranslateCallFailure(stale, "tap", committed: true));
