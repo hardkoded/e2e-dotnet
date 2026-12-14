@@ -551,13 +551,55 @@ Upstream exports helpers that keep behavior consistent across engines. The port 
 | `matchesText`, `toTextPattern`, `describePattern` | `TextRules.MatchesText(actual, TextMatch, exact)`. A `TextMatch` is the pattern, so `toTextPattern` and `describePattern` have no counterpart. |
 | `urlMatches`, `siteOf`, `sameSite` | `Urls.UrlMatches` (a string or a `Regex`), `Urls.SiteOf`, and `Urls.SameSite`. |
 | `pollCondition`, `Deadline`, `withTimeout`, `withinCleanupBudget` | `Time.PollConditionAsync(PollConditionOptions)`, `Deadline`, `Time.WithTimeout`, and `Time.WithinCleanupBudget`. |
-| `raceAbort` | `Timing.RaceAbortAsync`. |
+| `raceAbort`, `callAborted` | `Timing.RaceAbortAsync` and `Timing.CallAborted(signal, timeoutSignal, label)`. `CallAborted` is `OPERATION_TIMEOUT` when `OperationContext.TimeoutSignal` is cancelled too (a `CancellationToken` carries no abort reason, so the budget's owner hands it separately), and `CANCELLED` otherwise. |
+| `CallBudget`, `waitDeadline`, `translateCallFailure`, `CallFailureTranslation` | `CallBudget`, `Timing.WaitDeadline`, `Timing.TranslateCallFailure`, and the `CallFailureTranslation` delegate. See [CallBudget](#callbudget). |
 | `isSecret` | `Secret.IsSecret(object?)`. |
 | `validateJsonValue` | `JsonValueValidation.ValidateJsonValue(value, label, JsonValueRules?)`. It refuses a non-finite number, a cycle, a container that is not a plain dictionary or list, and a `Secret`, with `POLICY_DENIED` unless `JsonValueRules.OnSecret` throws. |
 | `rejectUnknownKeys`, `rejectUnknownOptions`, `obj` | Not in the port: typed options need no key check. |
 | `isProviderRecording`, `stopProviderRecording` | `ProviderRecordings.StopProviderRecordingAsync`, public. See [Provider recordings](#provider-recordings). |
 
 An engine resolves queries in `LocateAsync` and returns `SemanticNode`s, as upstream's `locate` returns its `SemanticNode`s. Over a semantic tree, `ExpressionResolution.ResolveExpression` applies the same rules the first-party engines use.
+
+### CallBudget
+
+One call's budget: its deadline, the check each input passes, and whether any input went out, which decides how a failure is reported.
+
+```csharp
+public class CallBudget : IDisposable
+{
+    public CallBudget(OperationContext call, string label, CallFailureTranslation? translate = null, TimeProvider? clock = null);
+    public OperationContext Call { get; }
+    public string Label { get; }
+    public Deadline Deadline { get; }
+    public Deadline Waits { get; }
+    public bool Sent { get; }
+    public bool Live();
+    public void Check();
+    public virtual Task<T> SendAsync<T>(Func<Task<T>> input);
+    public Action Withdraw();
+    public Task<T> RunAsync<T>(Func<Task<T>> work);
+}
+```
+
+```csharp
+var budget = new CallBudget(call, "kiosk tap", KioskTranslate);
+await budget.RunAsync(async () =>
+{
+    var node = await session.FindAsync(reference.Id); // nothing sent yet: a timeout here is OPERATION_TIMEOUT
+    await budget.SendAsync(() => session.TapAsync(node));
+});
+```
+
+| Member | Description |
+| --- | --- |
+| `Deadline` | When the call ends. |
+| `Waits` | A little before `Deadline` (`Timing.WaitDeadline`), for a wait inside the call, so it reports what it waited for rather than a bare timeout. |
+| `Check()` | Throws `CANCELLED` once the call is cancelled, and `OPERATION_TIMEOUT` once its budget ran out. `Live()` asks the same without throwing. |
+| `SendAsync(input)` | Checks, then runs one input. From here on `Sent` is `true`, and a timeout, a cancellation, or a retryable failure is `ACTION_MAY_HAVE_COMMITTED`, which the runner never retries. |
+| `Withdraw()` | Takes back what `SendAsync` marked, for an input that reached nothing after all, such as a refusal; returns what marks it sent again. Only for the call's first input. |
+| `RunAsync(work)` | Checks, then runs `work` within the deadline and the call's signal, and passes a failure to `translate` with `Sent`. A call that already ended never runs `work`. |
+
+`translate` defaults to `Timing.TranslateCallFailure`, which keeps a runner error and an `EngineException` as they are, applies the rule `SendAsync` describes, and makes anything else `ENGINE_FAILURE`, or `ACTION_MAY_HAVE_COMMITTED` once input went out. An engine with its own failures, such as a protocol's "node is gone", maps those first and hands the rest to `TranslateCallFailure`. The Bidi and Electron engines derive their budgets from `CallBudget`.
 
 ### State
 
