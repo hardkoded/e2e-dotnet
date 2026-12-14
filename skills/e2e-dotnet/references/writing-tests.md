@@ -483,6 +483,11 @@ keyboard covers is hidden for `ToBeVisibleAsync` and `ToBeHiddenAsync`, except t
 own keys, suggestion bar, and dock, the focused field, and a container with a
 child still showing (topic `mobile`).
 
+In `ToMatchObject`, use `Expect.StringMatching(new Regex("^paid$"))` to test a
+string; a bare `Regex` there expects a `Regex` with the same pattern and
+options. You can reuse an `Expect.StringMatching(...)` across fields and
+`Expect.Poll` reads: each comparison starts at the beginning.
+
 More: docs/reference/test-behavior.mdx, "Expect details".
 
 ## Sign-in
