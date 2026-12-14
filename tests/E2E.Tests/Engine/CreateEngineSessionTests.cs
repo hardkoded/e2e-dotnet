@@ -112,6 +112,7 @@ public sealed class CreateEngineSessionTests
             new EngineSessionOptions
             {
                 Engine = EngineHandleBridge.ToSessionHandle(EngineManifest.DefineEngine(spec)),
+                EngineName = spec.Name ?? "",
                 TargetName = "toy-target",
             }
         );
@@ -202,7 +203,7 @@ public sealed class CreateEngineSessionTests
         );
         Assert.Equal("UNSUPPORTED_CAPABILITY", check.Code);
         Assert.Contains(
-            "no engine capability for the \"check\" action: engine toy does not implement it",
+            "no engine capability for the \"check\" action: the handle engine toy opened does not implement it",
             check.Message,
             StringComparison.Ordinal
         );
@@ -486,13 +487,20 @@ public sealed class CreateEngineSessionTests
         );
         Assert.Empty(VerbsOf(Toy() with { Session = new EngineSessionSpec { Restart = _ => Done() } }));
         Assert.Equal(["resize"], VerbsOf(Toy() with { Session = new EngineSessionSpec { Resize = (_, _) => Done() } }));
+        // Upstream's declaredVerbs derives both tab verbs from the handle's screens.
         Assert.Equal(
-            ["switchTab"],
-            VerbsOf(Toy() with { Session = new EngineSessionSpec { SwitchTab = (_, _) => Done() } })
-        );
-        Assert.Equal(
-            ["closeTab"],
-            VerbsOf(Toy() with { Session = new EngineSessionSpec { CloseTab = (_, _) => Done() } })
+            ["closeTab", "switchTab"],
+            VerbsOf(
+                Toy() with
+                {
+                    Screens = new EngineScreensSpec
+                    {
+                        List = _ => Task.FromResult<IReadOnlyList<EngineScreen>>([]),
+                        Activate = (_, _) => Done(),
+                        Close = (_, _) => Done(),
+                    },
+                }
+            )
         );
     }
 
