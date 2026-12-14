@@ -91,7 +91,7 @@ public sealed record MobileStartInfo
     /// </summary>
     internal (SlotBinding Binding, string Session)? Another { get; init; }
 
-    /// <summary>The <c>launch()</c> host this worker belongs to; see <see cref="IEngineHostIdentity.HostId"/>.</summary>
+    /// <summary>The <c>launch()</c> host this worker belongs to; the target is held by one host.</summary>
     public string? HostId { get; init; }
 
     public string ProjectRoot { get; init; } = Directory.GetCurrentDirectory();

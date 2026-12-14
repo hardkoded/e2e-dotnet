@@ -13,7 +13,7 @@ internal sealed record PrepareScope
 {
     public required string RunId { get; init; }
 
-    /// <summary>The <c>launch()</c> host preparing its target; see <see cref="IEngineHostIdentity.HostId"/>.</summary>
+    /// <summary>The <c>launch()</c> host preparing its target; the target is held by one host.</summary>
     public string? HostId { get; init; }
 
     /// <summary>The config's directory, where an engine resolves a relative option.</summary>

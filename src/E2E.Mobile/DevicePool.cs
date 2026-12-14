@@ -18,7 +18,7 @@ public sealed record MobilePrepareInfo
 
     public required string TargetName { get; init; }
 
-    /// <summary>The <c>launch()</c> host preparing the target; see <see cref="IEngineHostIdentity.HostId"/>.</summary>
+    /// <summary>The <c>launch()</c> host preparing the target; the target is held by one host.</summary>
     public string? HostId { get; init; }
 
     public required string ProjectRoot { get; init; }
@@ -49,7 +49,7 @@ public sealed record MobileFinishInfo
 
     public required string TargetName { get; init; }
 
-    /// <summary>The <c>launch()</c> host finishing the target; see <see cref="IEngineHostIdentity.HostId"/>.</summary>
+    /// <summary>The <c>launch()</c> host finishing the target; the target is held by one host.</summary>
     public string? HostId { get; init; }
 
     public required IReadOnlyDictionary<string, string?> Env { get; init; }
