@@ -28,11 +28,7 @@ public sealed class DescribeDeltaTests
     [Fact]
     public void Still_checks_all_candidates_sharing_a_field_and_accepts_extra_fields_on_the_end_node()
     {
-        var start = new[]
-        {
-            Node("button", "Open", testId: "old"),
-            Node("textbox", "City", value: "Paris"),
-        };
+        var start = new[] { Node("button", "Open", testId: "old"), Node("textbox", "City", value: "Paris") };
         var end = new[]
         {
             Node("link", "Open"),

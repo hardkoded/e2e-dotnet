@@ -13,7 +13,11 @@ public sealed class ObservationByteBudgetTests
     [Fact]
     public void Counts_UTF8_bytes_for_multibyte_labels_and_either_truncation_marker()
     {
-        var link = new SemanticNode(new NodeRef("link", ""), Role: "link", Name: string.Concat(Enumerable.Repeat("東京🧭", 12)));
+        var link = new SemanticNode(
+            new NodeRef("link", ""),
+            Role: "link",
+            Name: string.Concat(Enumerable.Repeat("東京🧭", 12))
+        );
         foreach (var truncated in new[] { false, true })
         {
             foreach (var maxBytes in new[] { 128, 512 })

@@ -373,11 +373,7 @@ internal static class Anchors
         var all = announcements.Concat(leaves).Concat(containers).ToList();
         return new DeltaSide(
             all,
-            all.Where(anchor =>
-                    IsAlert(anchor)
-                    || !IsVolatile(anchor, CountIsData)
-                )
-                .ToList(),
+            all.Where(anchor => IsAlert(anchor) || !IsVolatile(anchor, CountIsData)).ToList(),
             all.Where(anchor => IsAlert(anchor) || !IsTextVolatile(anchor)).ToList()
         );
     }
