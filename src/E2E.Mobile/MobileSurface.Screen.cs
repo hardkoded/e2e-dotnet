@@ -823,7 +823,7 @@ internal sealed partial class MobileSurface
 
     /// <summary>
     /// Where a node swipe runs: the region <c>scrollTo</c> drags, read from a fresh capture. A capture that lost the window origin is
-    /// refused with the swipe's own message. Upstream's <c>swipe</c> case in <c>perform</c>.
+    /// refused with the swipe's own message. .NET-only helper: upstream reads this inline in the <c>swipe</c> case of <c>perform</c>, but the capture and projection members are private here.
     /// </summary>
     internal async Task<Rect> SwipeRegionAsync(
         NodeBinding target,
