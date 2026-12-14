@@ -22,6 +22,7 @@ internal static class PageScript
     // hidden state down.
     public const string Collect = $$"""
         ({ seed, max, testIdAttribute, publish }) => {
+        {{ReadSemantics.EscapedAttributeKey}}
         {{ReadSemantics.Prelude}}
         {{ReadSemantics.NodeMode}}
         {{ReadSemantics.HiddenMode}}
