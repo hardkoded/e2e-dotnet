@@ -499,6 +499,28 @@ public sealed class E2ESession : IAsyncDisposable
 
         // The worker-scoped instance the caller holds (upstream's one EngineSessions per worker) is used when given, so the attempt's
         // launch, settle and close run on the worker's instance; otherwise a fresh one is built for the attempt.
+        var attemptStart = new EngineStartOptions
+        {
+            BaseUrl = baseUrl,
+            TargetName = options.TargetName,
+            HostId = options.HostId,
+            Headed = options.Headed,
+            LiveSession = options.LiveSession,
+            Log = options.OnNotice,
+            RunId = AttemptReport.RunId,
+            Permissions = options.Permissions,
+            AllPermissions = options.AllPermissions,
+            BasicAuth = options.BasicAuth,
+            BundleId = options.BundleId,
+            AppPath = options.AppPath,
+            LinkBase = options.LinkBase,
+            LaunchArguments = options.LaunchArguments,
+            LaunchArgumentValues = options.LaunchArgumentValues,
+            ActionTimeout = options.ActionTimeout,
+            ProjectRoot = projectRoot,
+            Env = env,
+        };
+
         var engineSessions = workerEngineSessions
             ?? new EngineSessions(
                 new EngineSessionsOptions
@@ -511,27 +533,7 @@ public sealed class E2ESession : IAsyncDisposable
                     CleanupTimeout = options.CleanupTimeout,
                     LiveSession = options.LiveSession,
                     OnNotice = options.OnNotice,
-                    Start = new EngineStartOptions
-                    {
-                        BaseUrl = baseUrl,
-                        TargetName = options.TargetName,
-                        HostId = options.HostId,
-                        Headed = options.Headed,
-                        LiveSession = options.LiveSession,
-                        Log = options.OnNotice,
-                        RunId = AttemptReport.RunId,
-                        Permissions = options.Permissions,
-                        AllPermissions = options.AllPermissions,
-                        BasicAuth = options.BasicAuth,
-                        BundleId = options.BundleId,
-                        AppPath = options.AppPath,
-                        LinkBase = options.LinkBase,
-                        LaunchArguments = options.LaunchArguments,
-                        LaunchArgumentValues = options.LaunchArgumentValues,
-                        ActionTimeout = options.ActionTimeout,
-                        ProjectRoot = projectRoot,
-                        Env = env,
-                    },
+                    Start = attemptStart,
                     Debug = new DebugTrace(options.Debug),
                     Services = options.Services,
                 }
@@ -551,6 +553,7 @@ public sealed class E2ESession : IAsyncDisposable
                                 Identity = options.Sessions?.Identity,
                                 Video = recording,
                                 Traced = screens.Traced,
+                                Start = attemptStart,
                             },
                             attemptId,
                             attemptDir,

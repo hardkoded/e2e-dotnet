@@ -399,6 +399,12 @@ internal sealed class PreparedEngines
         ArgumentNullException.ThrowIfNull(engine);
         ArgumentNullException.ThrowIfNull(scope);
         ArgumentNullException.ThrowIfNull(env);
+        if (engine.Init is null)
+        {
+            // .NET-only: a handle with nothing to start is not shared, so each attempt opens its own (the in-tree handle runs one attempt at a time).
+            return Task.CompletedTask;
+        }
+
         EngineSessions worker;
         lock (_targets)
         {
@@ -663,7 +669,7 @@ internal sealed class PreparedEngines
             }
             else
             {
-                await new EngineSessions(
+                var unshared = new EngineSessions(
                     new EngineSessionsOptions
                     {
                         Handle = disposable,
@@ -672,7 +678,10 @@ internal sealed class PreparedEngines
                         CleanupTimeout = disposeBudget,
                         Start = new EngineStartOptions { TargetName = targetName, RunId = scope.RunId },
                     }
-                ).DisposeAsync(onFailure: scope.OnFailure).ConfigureAwait(false);
+                );
+                // Nothing started this handle's worker yet: start it, so its dispose is the one the contract runs.
+                await unshared.StartWorkerOnceAsync().ConfigureAwait(false);
+                await unshared.DisposeAsync(onFailure: scope.OnFailure).ConfigureAwait(false);
             }
         }
         else if (engine is IDisposableEngine disposableEngine && !scope.SharesWorker)

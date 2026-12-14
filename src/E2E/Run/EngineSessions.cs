@@ -103,6 +103,12 @@ internal sealed record SessionPlan
 
     /// <summary>Whether the attempt keeps a trace. Upstream's <c>recordings.trace !== undefined</c>.</summary>
     public bool Traced { get; init; }
+
+    /// <summary>
+    /// .NET-only: the attempt's start options as the session built them, for a worker that was started before the attempt (its own
+    /// <see cref="EngineSessionsOptions.Start"/> only names the target and the run). Null: the worker's.
+    /// </summary>
+    public EngineStartOptions? Start { get; init; }
 }
 
 /// <summary>What closing an attempt's session needs besides its verdict: the video it started. Upstream's <c>SessionClose</c>.</summary>
@@ -397,7 +403,7 @@ internal sealed class EngineSessions
         // The target's app.basicAuth, resolved before the engine starts: a password provider is user code, bounded like the
         // start it feeds by the launch budget, and its plaintext and base64 forms are registered for redaction under their
         // secret's name before the engine sees them. Upstream's resolveBasicAuth in worker-engine.ts.
-        var start = _options.Start;
+        var start = plan.Start ?? _options.Start;
         if (start.BasicAuth is not null)
         {
             start = await Launch("resolving app.basicAuth", signal, token =>
