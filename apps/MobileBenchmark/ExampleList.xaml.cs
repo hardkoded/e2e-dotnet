@@ -66,4 +66,16 @@ public partial class ExampleList : ContentPage
 
     private async void OnFlattenedLoginClicked(object? sender, EventArgs e) =>
         await Shell.Current.GoToAsync(nameof(FlattenedLogin));
+
+    private async void OnPermissionPromptClicked(object? sender, EventArgs e) =>
+        await Shell.Current.GoToAsync(nameof(PermissionPrompt));
+
+    private async void OnPhotoPickerClicked(object? sender, EventArgs e) =>
+        await Shell.Current.GoToAsync(nameof(PhotoPicker));
+
+    private async void OnApplePayClicked(object? sender, EventArgs e) =>
+        await Shell.Current.GoToAsync(nameof(ApplePay));
+
+    private async void OnApplePayBillingAddressClicked(object? sender, EventArgs e) =>
+        await Shell.Current.GoToAsync(nameof(ApplePayBillingAddress));
 }

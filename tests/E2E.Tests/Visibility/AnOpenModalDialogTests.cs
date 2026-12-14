@@ -31,6 +31,7 @@ public sealed class AnOpenModalDialogTests(ChromiumPage chromium) : IClassFixtur
         var reader = await behind.EvaluateAsync<bool>(
             $$"""
             (el) => {
+            {{ReadSemantics.PlainAttributeKey}}
             {{ReadSemantics.Prelude}}
             {{ReadSemantics.NodeMode}}
               return nodeOf(el, "data-testid").hidden;

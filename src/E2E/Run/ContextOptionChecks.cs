@@ -1,0 +1,105 @@
+// Copyright 2026 TesterArmy.
+// Modified by Dario Kondratiuk.
+// SPDX-License-Identifier: Apache-2.0
+
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using E2E.Internal;
+
+namespace E2E;
+
+/// <summary>
+/// The checks on what <c>context.create()</c> is given before a context reserves its name or opens an engine handle:
+/// its name (upstream's <c>checkContextName</c>) and its cancellation (upstream's <c>checkSignal</c>), from
+/// <c>run/context-options.ts</c>. .NET-only holder name: C# has no free functions.
+/// </summary>
+internal static class ContextOptionChecks
+{
+    /// <summary>1 through 64 characters of the filename alphabet, and never only dots: the name is a video's file name.</summary>
+    private static readonly Regex ContextNamePattern = new(
+        @"^(?!\.+\z)[A-Za-z0-9_.-]{1,64}\z",
+        RegexOptions.CultureInvariant,
+        TimeSpan.FromSeconds(1)
+    );
+
+    /// <summary>
+    /// The names a context may not take, each with why: a context's files are named after it beside the test's own and its <c>launch()</c> sessions', on a
+    /// disk that may not tell case apart. A later part of a video needs none: it is <c>&lt;key&gt;~part&lt;n&gt;</c>, and <c>~</c> is in no name.
+    /// </summary>
+    private static readonly (Regex Pattern, string Why)[] TakenNames =
+    [
+        (
+            new Regex(
+                "^" + Regex.Escape(Context.DefaultName) + @"\z",
+                RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
+                TimeSpan.FromSeconds(1)
+            ),
+            "that is the test's own"
+        ),
+        (
+            new Regex(
+                @"^launch-\d+\z",
+                RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
+                TimeSpan.FromSeconds(1)
+            ),
+            "a session opened with launch() is called that in the report"
+        ),
+        (
+            new Regex(@"^video\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1)),
+            "the test's own video is called that"
+        ),
+    ];
+
+    /// <summary>
+    /// Refuses a name <c>context.create()</c> cannot give a context: one outside the filename alphabet, or one the report already uses. Returns the name it
+    /// checked (upstream's <c>checkContextName</c>, whose assertion narrows the <c>unknown</c> it is handed to a string).
+    /// </summary>
+    public static string CheckContextName(string? name)
+    {
+        if (name is null || !SafeMatch(ContextNamePattern, name))
+        {
+            throw new TestException(
+                "INVALID_ARGUMENT",
+                $"context.create() needs a name of 1 through 64 ASCII letters, numbers, \"_\", \"-\", or \".\", got {JsonSerializer.Serialize(name)}: it names the context's steps, video, and recordings"
+            );
+        }
+
+        foreach (var (pattern, why) in TakenNames)
+        {
+            if (SafeMatch(pattern, name))
+            {
+                throw new TestException(
+                    "INVALID_ARGUMENT",
+                    $"context.create() cannot name a context \"{name}\": {why}"
+                );
+            }
+        }
+
+        return name;
+    }
+
+    /// <summary>
+    /// Validates cancellation before a context reserves its name or starts an engine (upstream's <c>checkSignal</c>). Upstream's signal is an
+    /// <c>unknown</c> beside <c>undefined</c>; here it is an <see cref="object"/> beside null, and a <see cref="CancellationToken"/> stands for the
+    /// <c>AbortSignal</c>, so a <see cref="ContextOptions.Signal"/> handed over typed always passes: the refusal stands for a signal handed over untyped.
+    /// </summary>
+    public static void CheckSignal(string api, object? signal)
+    {
+        if (signal is not null and not CancellationToken)
+        {
+            throw new TestException("INVALID_ARGUMENT", $"{api} signal must be an AbortSignal");
+        }
+    }
+
+    private static bool SafeMatch(Regex pattern, string text)
+    {
+        try
+        {
+            return pattern.IsMatch(text);
+        }
+        catch (RegexMatchTimeoutException)
+        {
+            return false;
+        }
+    }
+}

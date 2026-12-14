@@ -164,4 +164,28 @@ public sealed class ObservationMetadataTests
 
         Assert.Equal("{\"", Prefix(Assert.Single(answers)));
     }
+
+    // .NET-only (no upstream it): Playwright for .NET tags each object it returns with `$id`, which the engine drops (#3498).
+    [Theory]
+    [InlineData("", "{\"")]
+    [InlineData("JSON.stringify = (() => 'not JSON').bind(null);", null)]
+    public async Task Keeps_a_page_attribute_named_id_apart_from_the_reference_tag(string script, string? prefix)
+    {
+        var answers = new List<JsonElement>();
+        using var site = await TinySite.StartAsync(
+            """<!doctype html><button $$id="twice" $id="mine" data-x="y">Go</button>"""
+        );
+        await using var session = await RecordingEngine(answers, BrowserName.Chromium)
+            .StartAsync(new EngineStartOptions(), CancellationToken.None);
+        await session.OpenAsync(site.Url, CancellationToken.None);
+        await WebEngine.SurfaceOf(session)!.Page().EvaluateAsync($"() => {{ {script} }}");
+
+        var observation = await session.ObserveAsync(CancellationToken.None);
+
+        Assert.Equal(prefix, Prefix(Assert.Single(answers)));
+        var attributes = Assert.Single(observation.Roots).Attributes!;
+        Assert.Equal("mine", attributes["$id"]);
+        Assert.Equal("twice", attributes["$$id"]);
+        Assert.Equal("y", attributes["data-x"]);
+    }
 }

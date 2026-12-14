@@ -25,5 +25,9 @@ public partial class AppShell : Shell
         Routing.RegisterRoute(nameof(VisionOnly), typeof(VisionOnly));
         Routing.RegisterRoute(nameof(FlattenedForm), typeof(FlattenedForm));
         Routing.RegisterRoute(nameof(FlattenedLogin), typeof(FlattenedLogin));
+        Routing.RegisterRoute(nameof(PermissionPrompt), typeof(PermissionPrompt));
+        Routing.RegisterRoute(nameof(PhotoPicker), typeof(PhotoPicker));
+        Routing.RegisterRoute(nameof(ApplePay), typeof(ApplePay));
+        Routing.RegisterRoute(nameof(ApplePayBillingAddress), typeof(ApplePayBillingAddress));
     }
 }

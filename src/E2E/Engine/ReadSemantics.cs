@@ -14,6 +14,20 @@ namespace E2E.Engine;
 // reader, with its tree and all modes, for an engine that holds no element handles to call as a whole.
 internal static class ReadSemantics
 {
+    /// <summary>
+    /// The name an attribute is read under, for the web engine only (.NET-only): Playwright for .NET tags each object it returns with a
+    /// <c>$id</c> reference tag, so a <c>$</c>-leading name gains one more <c>$</c> to stay apart from it, and
+    /// <c>WebEngine.DropReferenceTags</c> takes it back after deserializing. The shared reader (<see cref="Function"/>) keeps the name.
+    /// </summary>
+    public const string EscapedAttributeKey = """
+          const attributeKey = (name) => (name.startsWith("$") ? "$" + name : name);
+        """;
+
+    /// <summary>The name an attribute is read under everywhere but the web engine's tree reader: as the page spells it.</summary>
+    public const string PlainAttributeKey = """
+          const attributeKey = (name) => name;
+        """;
+
     public const string Prelude = """
           // Named as upstream's SKIP_TAGS in read-semantics.ts, which also lists next-route-announcer: Next.js App
           // Router's route announcer echoes the title on a hydration schedule of its own, which an observation must
@@ -880,7 +894,7 @@ internal static class ReadSemantics
               if (attr.name === testIdAttribute) continue;
               // Observations expose href origin and path only: query strings and
               // fragments routinely carry tokens.
-              out[attr.name] = attr.name === "href" ? originAndPath(attr.value, el.ownerDocument.baseURI) : attr.value;
+              out[attributeKey(attr.name)] = attr.name === "href" ? originAndPath(attr.value, el.ownerDocument.baseURI) : attr.value;
             }
             return out;
           };
@@ -1113,6 +1127,7 @@ internal static class ReadSemantics
     /// </summary>
     public const string Function = $$"""
         (element, options) => {
+        {{PlainAttributeKey}}
         {{Prelude}}
         {{NodeMode}}
         {{HiddenMode}}

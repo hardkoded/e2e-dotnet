@@ -93,6 +93,18 @@
         Clicked="OnWebViewAccessibilityClicked"
       />
       <Button
+        AutomationId="Permission Prompt"
+        Text="Permission Prompt"
+        SemanticProperties.Description="Permission Prompt. Trigger the microphone permission request and handle the OS dialog to reach the granted state."
+        Clicked="OnPermissionPromptClicked"
+      />
+      <Button
+        AutomationId="Photo Picker"
+        Text="Photo Picker"
+        SemanticProperties.Description="Photo Picker. Open the system photo picker (outside the app a11y tree), select the seeded receipt photo, land back with it attached."
+        Clicked="OnPhotoPickerClicked"
+      />
+      <Button
         AutomationId="Modal Flow"
         Text="Modal Flow"
         SemanticProperties.Description="Modal Flow. Open a modal, confirm a native alert, and land on the success state."
@@ -127,6 +139,20 @@
         Text="Choice Controls"
         SemanticProperties.Description="Choice Controls. Select the exact size, toppings, and switch combination, dismiss the keyboard, place the order."
         Clicked="OnChoiceControlsClicked"
+      />
+      <Button
+        AutomationId="Apple Pay"
+        Text="Apple Pay"
+        SemanticProperties.Description="Apple Pay. Start an Apple Pay payment and authorize it inside the out-of-process PassKit sheet."
+        IsVisible="{OnPlatform iOS=True, Default=False}"
+        Clicked="OnApplePayClicked"
+      />
+      <Button
+        AutomationId="Apple Pay Billing Address"
+        Text="Apple Pay Billing Address"
+        SemanticProperties.Description="Apple Pay Billing Address. PassKit requires a billing address before authorizing — fill the in-sheet address form from vision, then pay."
+        IsVisible="{OnPlatform iOS=True, Default=False}"
+        Clicked="OnApplePayBillingAddressClicked"
       />
     </VerticalStackLayout>
   </ScrollView>

@@ -2413,7 +2413,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 }
 
                 var reads = taken.Select(raw => raw!).ToList();
-                DropReferenceTags(reads);
+                DropReferenceTags(reads, true);
                 foreach (var raw in reads)
                 {
                     if (frame.Hidden)
@@ -6171,10 +6171,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 var dto = Transfer.DecodeJsonTransfer<WebObservation>(sent, JsonDefaults.Options);
                 // A JSON text answer carries no tag, so a page attribute named `$id` stays; only a structured answer, the one a page that
                 // overrides JSON.stringify leaves, is tagged.
-                if (sent.ValueKind != System.Text.Json.JsonValueKind.String)
-                {
-                    DropReferenceTags(dto?.Roots);
-                }
+                DropReferenceTags(dto?.Roots, sent.ValueKind != System.Text.Json.JsonValueKind.String);
                 if (dto is null || !walk.Publish)
                 {
                     return (dto, null);
@@ -7287,8 +7284,10 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             };
 
         // Playwright for .NET tags each object it returns with a reference id (`$id`) that differs on every read. Nothing of the page says
-        // it, and the read is JSON the page can shadow (JSON.stringify), so the tag is dropped after deserializing.
-        private static void DropReferenceTags(List<WebNode>? nodes)
+        // it, and the read is JSON the page can shadow (JSON.stringify), so the tag is dropped after deserializing. The page script
+        // escapes a `$`-leading attribute name with one more `$`, so a page attribute named `$id` is told apart from the tag; this takes
+        // that `$` back. A JSON text answer carries no tag, so only a structured read (tagged) drops one.
+        private static void DropReferenceTags(List<WebNode>? nodes, bool tagged)
         {
             if (nodes is null)
             {
@@ -7297,9 +7296,27 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
 
             foreach (var node in nodes)
             {
-                node.Attributes?.Remove("$id");
-                DropReferenceTags(node.Inline);
-                DropReferenceTags(node.Children);
+                if (node.Attributes is { } attributes)
+                {
+                    if (tagged)
+                    {
+                        attributes.Remove("$id");
+                    }
+
+                    var unescaped = attributes.ToDictionary(
+                        pair => pair.Key.StartsWith("$$", StringComparison.Ordinal) ? pair.Key[1..] : pair.Key,
+                        pair => pair.Value,
+                        StringComparer.Ordinal
+                    );
+                    attributes.Clear();
+                    foreach (var pair in unescaped)
+                    {
+                        attributes[pair.Key] = pair.Value;
+                    }
+                }
+
+                DropReferenceTags(node.Inline, tagged);
+                DropReferenceTags(node.Children, tagged);
             }
         }
 

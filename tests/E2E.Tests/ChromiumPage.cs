@@ -187,6 +187,7 @@ public sealed class ChromiumPage : IAsyncLifetime
 
     private static readonly string NodeRead = $$"""
         (el, testIdAttribute) => {
+        {{ReadSemantics.PlainAttributeKey}}
         {{ReadSemantics.Prelude}}
         {{ReadSemantics.NodeMode}}
           return nodeOf(el, testIdAttribute);

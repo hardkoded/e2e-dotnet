@@ -57,6 +57,7 @@ internal static class ReadSelector
     public static readonly string ReadSelectorEngineSource = $$"""
         () => {
           const readerOf = () => {
+        {{ReadSemantics.EscapedAttributeKey}}
         {{ReadSemantics.Prelude}}
         {{ReadSemantics.NodeMode}}
             return nodeOf;
