@@ -5,25 +5,6 @@
 namespace E2E;
 
 /// <summary>
-/// What <see cref="CoreAgents.CreateAgent"/> reads off a session it did not create: the attempt behind it, the host's project root, and the
-/// session's close hooks. Upstream's <c>SessionInternals</c> (<c>core/internals.ts</c>), which keeps it in a <c>WeakMap</c> so that a session
-/// object carries none of it; the port's <see cref="Session"/> holds it in an internal member.
-/// </summary>
-internal sealed class SessionInternals(StandaloneAttempt attempt, string projectRoot, FailureWatch failures)
-{
-    public StandaloneAttempt Attempt { get; } = attempt;
-
-    /// <summary>The directory the host was launched from, which a relative cache directory resolves against. Upstream's <c>config.projectRoot</c>.</summary>
-    public string ProjectRoot { get; } = projectRoot;
-
-    /// <summary>Run in order when the session closes, before its attempt ends: an agent settles its replay cache here.</summary>
-    public List<Func<Task>> Closers { get; } = [];
-
-    /// <summary>How the session's steps went, as the replay cache settles what its agents recorded.</summary>
-    public AttemptSettlement Settlement() => failures.Settlement(Attempt.Session.Recorder);
-}
-
-/// <summary>
 /// Watches a session's steps for the agent steps that failed. A test ends at its failure; a program may catch one and go on. So each failure
 /// settles only the recordings it found unconfirmed, as a run's failure does: dropped, unless only a missing model explains it. Recordings made
 /// after it are confirmed by the checks that pass after them. Upstream's <c>FailureWatch</c> (<c>core/internals.ts</c>).
@@ -159,9 +140,16 @@ internal static class SessionGuests
     public static ISessionGuest SessionGuest() =>
         CurrentGuests() is { } opener ? OwnedGuestOf(opener) : new VisitingGuest();
 
-    /// <summary>The guest of a session a running test is opening: <paramref name="made"/> for a context the test made, else a <c>launch()</c> session, told under the next <c>launch-N</c>. Upstream's <c>ownedGuest</c>.</summary>
+    /// <summary>The guest of a session a running test is opening: <paramref name="made"/> for a context with its name, else the next <c>launch-N</c>. Upstream's <c>ownedGuest</c>.</summary>
     public static IOwnedGuest OwnedGuestOf(IAttemptGuests opener, MadeGuest? made = null) =>
         new OwnedGuest(opener, made);
+
+    /// <summary>
+    /// The guest of the first context a <c>launch()</c> in a running test opened, told under <paramref name="made"/> (the name
+    /// <c>launch()</c> took when it was called) and named by its call. Upstream's <c>ownedGuest(owner, name, 'launch()')</c>.
+    /// </summary>
+    public static IOwnedGuest OwnedGuestOf(IAttemptGuests opener, MadeGuest made, string call) =>
+        new OwnedGuest(opener, made, call);
 
     // The screenshot handoffs in flight, which closing the session waits for.
     private sealed class PendingScreenshots
@@ -223,9 +211,12 @@ internal static class SessionGuests
         private IGuestSteps? _steps;
 
         public OwnedGuest(IAttemptGuests opener, MadeGuest? made)
+            : this(opener, made, null) { }
+
+        public OwnedGuest(IAttemptGuests opener, MadeGuest? made, string? call)
         {
             _opener = opener;
-            _seat = opener.Session(made);
+            _seat = opener.Session(made, call);
         }
 
         public bool Attached => Volatile.Read(ref _steps) is not null;

@@ -11,7 +11,7 @@ namespace E2E.Tests.LaunchInTestSecrets;
 
 /// <summary>
 /// Upstream: packages/e2e/tests/integration/launch-in-test-secrets.test.ts, describe('secrets of a launch() host opened inside a test'): a test that
-/// opens a second session with <c>Launch.LaunchHostAsync</c>. The run and the host each know secrets the other was never given, and neither prints the
+/// opens a second session with <c>Launch.LaunchAsync</c>. The run and the host each know secrets the other was never given, and neither prints the
 /// other's, a value the test's own session resolved from a provider included.
 /// </summary>
 [Collection(E2E.Tests.SessionSecrecy.SharedSecretsCollection.Name)]
@@ -57,9 +57,9 @@ public sealed class SecretsOfALaunchHostOpenedInsideATestTests : IAsyncLifetime
             fills: true
         );
 
-    private async Task<Host> Launched(IReadOnlyDictionary<string, string>? secrets = null, TimeSpan? timeout = null)
+    private async Task<Context> Launched(IReadOnlyDictionary<string, string>? secrets = null, TimeSpan? timeout = null)
     {
-        var host = await Launch.LaunchHostAsync(
+        var host = await Launch.LaunchAsync(
             (IEngine)Second(),
             new LaunchOptions
             {
@@ -97,9 +97,9 @@ public sealed class SecretsOfALaunchHostOpenedInsideATestTests : IAsyncLifetime
                 var host = await Launched(invite);
                 try
                 {
-                    var second = await host.NewSessionAsync();
+                    var second = host;
                     await second.App.OpenAsync("/");
-                    await second.Screen.GetByLabel("Code").FillAsync(host.Secret("INVITE"));
+                    await second.Screen.GetByLabel("Code").FillAsync(Secret.Create("INVITE", HostValue));
                     Expect.That(await second.Screen.GetByLabel("Code").InputValueAsync()).ToBe("another value");
                 }
                 finally
@@ -125,7 +125,7 @@ public sealed class SecretsOfALaunchHostOpenedInsideATestTests : IAsyncLifetime
                 var host = await Launched(invite, TimeSpan.FromMilliseconds(300));
                 try
                 {
-                    var second = await host.NewSessionAsync();
+                    var second = host;
                     await second.App.OpenAsync("/");
                     Assert.Contains(
                         "your code is <secret:CODE>",
@@ -145,7 +145,7 @@ public sealed class SecretsOfALaunchHostOpenedInsideATestTests : IAsyncLifetime
                 var host = await Launched();
                 try
                 {
-                    var second = await host.NewSessionAsync();
+                    var second = host;
                     await second.App.OpenAsync("/");
                     Assert.Contains(
                         "the run sent <secret:RUN_ONLY>",

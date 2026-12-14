@@ -181,7 +181,7 @@ public sealed class WhatAnAttemptOffersTheHostsAndSessionsATestOpensTests : IDis
 
         Assert.Equal(2, errors.Count);
         Assert.All(errors, error => Assert.Equal("STEP_NOT_AWAITED", ((E2EException)error).Code));
-        Assert.Contains("host.NewSessionAsync()", errors[0].Message, StringComparison.Ordinal);
+        Assert.Contains("launch()", errors[0].Message, StringComparison.Ordinal);
         Assert.Contains("launch()", errors[1].Message, StringComparison.Ordinal);
         Assert.Equal([true, true], [opening.Signal.IsCancellationRequested, launching.Signal.IsCancellationRequested]);
         var cancelled = new InvalidOperationException("opening the e2e session was cancelled");
@@ -351,7 +351,7 @@ public sealed class WhatAnAttemptOffersTheHostsAndSessionsATestOpensTests : IDis
         Assert.Equal(
             [
                 ("CLEANUP_TIMEOUT", "the context \"guest\" the test made with context.CreateAsync() did not close"),
-                ("CLEANUP_TIMEOUT", "the session the test opened with host.NewSessionAsync() did not close"),
+                ("CLEANUP_TIMEOUT", "the context the test opened with launch() did not close"),
                 ("CLEANUP_TIMEOUT", "the host the test opened with launch() did not close"),
             ],
             errors.Select(error => (((E2EException)error).Code, error.Message))

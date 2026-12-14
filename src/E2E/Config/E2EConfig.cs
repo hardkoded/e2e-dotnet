@@ -2846,7 +2846,22 @@ public sealed class AgentConfig
     /// <summary>The model for <see cref="Judge"/>, or null when no judge is set. A judge instance <see cref="E2EConfig.WithModel"/> gave wins.</summary>
     public IAgentModel? CreateJudge() => _judgeInstance ?? Create(Judge);
 
-    internal AgentConfig WithExecutor(IStepExecutor executor)
+    /// <summary>
+    /// This entry with its model and judge given as instances instead of provider and id: a program's model is code, so
+    /// <c>launch()</c> takes it here, as <see cref="E2EConfig.WithModel"/> sets it on a config. .NET-only: upstream's
+    /// <c>agents</c> entry takes a model instance or an id alike.
+    /// </summary>
+    public AgentConfig WithModel(IAgentModel model, IAgentModel? judge = null)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        return WithModelInstances(model, judge);
+    }
+
+    /// <summary>
+    /// This entry with its executor given: a program's executor is code, so <c>launch()</c> takes it here, as
+    /// <see cref="E2EConfig.WithExecutor"/> sets it on a config. .NET-only, for the same reason.
+    /// </summary>
+    public AgentConfig WithExecutor(IStepExecutor executor)
     {
         var copy = (AgentConfig)MemberwiseClone();
         copy._executor = executor;

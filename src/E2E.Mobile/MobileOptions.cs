@@ -142,7 +142,7 @@ public sealed record MobileOptions
     /// agent-device session name prefix: worker <c>n</c> drives its device under
     /// <c>&lt;session&gt;-h&lt;host&gt;-p&lt;pid&gt;-&lt;run id&gt;-t&lt;target hash&gt;-&lt;n&gt;</c> (<c>e2e-</c> by default), and a second context
     /// beside it under the worker's session with <c>-ctx-&lt;id&gt;</c> added, owned by the worker's own pid. Every run and nested
-    /// <c>Launch.LaunchHostAsync</c> has its own run id, and a later run on the same machine closes sessions left by a killed pid.
+    /// <c>Launch.LaunchAsync</c> has its own run id, and a later run on the same machine closes sessions left by a killed pid.
     /// </summary>
     public string? Session { get; init; }
 

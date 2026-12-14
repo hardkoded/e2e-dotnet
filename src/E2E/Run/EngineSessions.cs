@@ -506,6 +506,9 @@ internal sealed class EngineSessions
                         )
                         .ConfigureAwait(false);
 
+                // Checked again immediately before the engine restores it: a Blob that expired while the engine prepared is refused here.
+                saved.Check?.Invoke();
+
                 // The values the saving session learned come back with its state, so a stored value the app echoes is redacted here too.
                 sinks.Ledger.AddRange(saved.Secrets.Where(secret => !sinks.Ledger.Contains(secret)));
                 await LaunchStep("restoring the session", signal, launchSignal =>

@@ -8,15 +8,17 @@ using static E2E.Tests.AgentAct.ExecutorKit;
 
 namespace E2E.Tests.Core;
 
-/// <summary>Upstream's <c>describe('createAgent')</c> (<c>tests/integration/core.test.ts</c>): an agent over a core session, and the replay cache it keeps by <c>cacheKey</c>.</summary>
+/// <summary>Upstream's <c>describe('context.agent')</c> (<c>tests/integration/core.test.ts</c>): the agent of a launched context and the replay cache it keeps by context name, and the tool-factory refusal of <c>core-launch-lifecycle.test.ts</c>.</summary>
 [Collection(E2E.Tests.SessionSecrecy.SharedSecretsCollection.Name)]
-public sealed class CreateAgentTests : IAsyncLifetime
+public sealed class ContextAgentTests : IAsyncLifetime
 {
     private static readonly LaunchApp FakeApp = new() { Url = "http://127.0.0.1:4500" };
 
     private readonly string _dir = Directory.CreateTempSubdirectory("e2e-core-agent-tests-").FullName;
 
-    private readonly List<Host> _hosts = [];
+    private readonly List<Context> _hosts = [];
+
+    private readonly List<Exception> _cleanupErrors = [];
 
     public Task InitializeAsync() => Task.CompletedTask;
 
@@ -26,11 +28,12 @@ public sealed class CreateAgentTests : IAsyncLifetime
         {
             try
             {
-                await opened.CloseAsync();
+                await opened.DisposeAsync();
             }
-            catch (Exception)
+            catch (Exception ex)
             {
-                // Closing is checked by the tests that look at it.
+                // Closing is checked by the tests that look at it; a cleanup failure here is not the test's to report.
+                _cleanupErrors.Add(ex);
             }
         }
 
@@ -38,9 +41,10 @@ public sealed class CreateAgentTests : IAsyncLifetime
         {
             Directory.Delete(_dir, recursive: true);
         }
-        catch (IOException)
+        catch (IOException ex)
         {
             // A directory a process still holds is the system's to clean.
+            _cleanupErrors.Add(ex);
         }
     }
 
@@ -122,11 +126,11 @@ public sealed class CreateAgentTests : IAsyncLifetime
             ? [.. Directory.EnumerateFiles(cacheDir, "*.json", SearchOption.AllDirectories)]
             : [];
 
-    private async Task<Host> HostOf(IEngine engine)
+    private async Task<Context> HostOf(IEngine engine, LaunchOptions? options = null)
     {
-        var opened = await Launch.LaunchHostAsync(
+        var opened = await Launch.LaunchAsync(
             engine,
-            new LaunchOptions
+            (options ?? new LaunchOptions()) with
             {
                 App = FakeApp,
                 Cwd = _dir,
@@ -137,11 +141,16 @@ public sealed class CreateAgentTests : IAsyncLifetime
         return opened;
     }
 
+    private static LaunchOptions Cached(TestExecutor brain, string cacheDir) =>
+        new()
+        {
+            Agents = new Dictionary<string, AgentOptions> { ["default"] = new AgentOptions { Executor = brain } },
+            Cache = new CacheConfig { Mode = CacheMode.ReadWrite, Directory = cacheDir },
+        };
+
     [Fact]
-    public async Task Refuses_a_tool_factory_since_a_program_starts_no_services_for_one_to_read()
+    public async Task Refuses_a_tool_factory_in_launch_agents_since_a_program_starts_no_services_for_one_to_read()
     {
-        var opened = await HostOf(new DocumentEngineAdapter(Shop()));
-        var session = await opened.NewSessionAsync();
         var lookup = new AgentTool(
             "looks up",
             new System.Text.Json.Nodes.JsonObject { ["type"] = "object" },
@@ -149,43 +158,40 @@ public sealed class CreateAgentTests : IAsyncLifetime
             (_, _) => Task.FromResult("found")
         );
 
-        var error = Assert.Throws<ConfigurationException>(() =>
-            CoreAgents.CreateAgent(
-                session,
-                new CreateAgentOptions
+        var error = await Assert.ThrowsAsync<ConfigurationException>(() =>
+            Launch.LaunchAsync(
+                new DocumentEngineAdapter(Shop()),
+                new LaunchOptions
                 {
-                    ToolFactories = new Dictionary<string, AgentToolFactory> { ["lookup"] = _ => lookup },
+                    App = FakeApp,
+                    Cwd = _dir,
+                    Env = new Dictionary<string, string?>(),
+                    Agents = new Dictionary<string, AgentOptions>
+                    {
+                        ["default"] = new AgentOptions
+                        {
+                            ToolFactories = new Dictionary<string, AgentToolFactory> { ["lookup"] = _ => lookup },
+                        },
+                    },
                 }
             )
         );
 
         Assert.Equal("INVALID_CONFIG", error.Code);
-        Assert.Contains("createAgent.tools.lookup", error.Message, StringComparison.Ordinal);
-        await session.CloseAsync();
+        Assert.Contains("agents.default.tools.lookup", error.Message, StringComparison.Ordinal);
     }
 
     [Fact]
-    public async Task Records_a_flow_under_its_cacheKey_and_replays_it_with_no_model()
+    public async Task Records_a_flow_under_its_context_name_and_replays_it_with_no_model()
     {
         var (brain, calls) = Scripted();
         var cacheDir = Path.Combine(_dir, "cache");
-        var opened = await HostOf(new DocumentEngineAdapter(Shop()));
+        var opened = await HostOf(new DocumentEngineAdapter(Shop()), Cached(brain, cacheDir));
         foreach (var round in new[] { 1, 2 })
         {
-            var session = await opened.NewSessionAsync();
+            var session = await opened.CreateAsync(new ContextOptions { Name = "checkout" });
             await session.App.OpenAsync("/");
-            var agent = CoreAgents.CreateAgent(
-                session,
-                new CreateAgentOptions
-                {
-                    Executor = brain,
-                    Cache = new AgentCacheOptions { Dir = cacheDir },
-                }
-            );
-            var result = await agent.ActAsync(
-                "checkout with the coupon",
-                new CachingActOptions { CacheKey = "checkout" }
-            );
+            var result = await session.Agent.ActAsync("checkout with the coupon");
             Assert.True(await session.Screen.GetByRole("checkbox").IsCheckedAsync());
             // A check after the step confirms its recording.
             await session.Screen.GetByRole("status", "Paid").WaitForAsync();
@@ -198,27 +204,16 @@ public sealed class CreateAgentTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Replays_a_recording_another_host_made_since_a_hosts_token_is_not_part_of_the_key()
+    public async Task Replays_a_recording_another_launch_made_since_a_launches_token_is_not_part_of_the_key()
     {
         var (brain, calls) = Scripted();
         var cacheDir = Path.Combine(_dir, "cache");
         foreach (var round in new[] { 1, 2 })
         {
-            var opened = await HostOf(new DocumentEngineAdapter(Shop()));
-            var session = await opened.NewSessionAsync();
+            var opened = await HostOf(new DocumentEngineAdapter(Shop()), Cached(brain, cacheDir));
+            var session = await opened.CreateAsync(new ContextOptions { Name = "checkout" });
             await session.App.OpenAsync("/");
-            var agent = CoreAgents.CreateAgent(
-                session,
-                new CreateAgentOptions
-                {
-                    Executor = brain,
-                    Cache = new AgentCacheOptions { Dir = cacheDir },
-                }
-            );
-            var result = await agent.ActAsync(
-                "checkout with the coupon",
-                new CachingActOptions { CacheKey = "checkout" }
-            );
+            var result = await session.Agent.ActAsync("checkout with the coupon");
             await session.Screen.GetByRole("status", "Paid").WaitForAsync();
             Assert.Equal(round == 1 ? "missed" : "self-finalized", result.Cache?.Mode);
             await opened.CloseAsync();
@@ -230,22 +225,14 @@ public sealed class CreateAgentTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Keeps_a_confirmed_recording_when_the_host_closes_the_session_and_after_a_failure_the_program_caught()
+    public async Task Keeps_a_confirmed_recording_when_the_first_context_closes_and_after_a_failure_the_program_caught()
     {
         var (brain, _) = Scripted();
         var cacheDir = Path.Combine(_dir, "cache");
-        var opened = await HostOf(new DocumentEngineAdapter(Shop()));
-        var session = await opened.NewSessionAsync();
+        var opened = await HostOf(new DocumentEngineAdapter(Shop()), Cached(brain, cacheDir));
+        var session = await opened.CreateAsync(new ContextOptions { Name = "checkout" });
         await session.App.OpenAsync("/");
-        var agent = CoreAgents.CreateAgent(
-            session,
-            new CreateAgentOptions
-            {
-                Executor = brain,
-                Cache = new AgentCacheOptions { Dir = cacheDir },
-            }
-        );
-        await agent.ActAsync("checkout with the coupon", new CachingActOptions { CacheKey = "checkout" });
+        await session.Agent.ActAsync("checkout with the coupon");
         await session.Screen.GetByRole("button", "Pay now").WaitForAsync();
         var caught = await Assert.ThrowsAnyAsync<E2EException>(() =>
             session
@@ -259,7 +246,7 @@ public sealed class CreateAgentTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Drops_only_what_a_caught_agent_failure_found_unconfirmed_and_evicts_nothing_when_a_session_closes_before_its_check()
+    public async Task Drops_only_what_a_caught_agent_failure_found_unconfirmed_and_evicts_nothing_when_a_context_closes_before_its_check()
     {
         var (brain, calls) = Scripted();
         var flaky = new TestExecutor("scripted", (context, token) =>
@@ -271,32 +258,19 @@ public sealed class CreateAgentTests : IAsyncLifetime
             Version = "1",
         };
         var cacheDir = Path.Combine(_dir, "cache");
-        var opened = await HostOf(new DocumentEngineAdapter(Shop()));
-        CoreAgent AgentOn(Session session) =>
-            CoreAgents.CreateAgent(
-                session,
-                new CreateAgentOptions
-                {
-                    Executor = flaky,
-                    Cache = new AgentCacheOptions { Dir = cacheDir },
-                }
-            );
-        async Task Round(Func<CoreAgent, Session, Task> steps)
+        var opened = await HostOf(new DocumentEngineAdapter(Shop()), Cached(flaky, cacheDir));
+        async Task Round(Func<global::E2E.Agent, Context, Task> steps, string name = "checkout")
         {
-            var session = await opened.NewSessionAsync();
+            var session = await opened.CreateAsync(new ContextOptions { Name = name });
             await session.App.OpenAsync("/");
-            await steps(AgentOn(session), session);
+            await steps(session.Agent, session);
             await session.CloseAsync();
         }
 
-        async Task Fails(CoreAgent agent) =>
+        static async Task Fails(global::E2E.Agent agent) =>
             Assert.Equal(
                 "ACTION_FAILED",
-                (
-                    await Assert.ThrowsAsync<AgentException>(() =>
-                        agent.ActAsync("find the sale", new CachingActOptions { CacheKey = "sale" })
-                    )
-                ).Code
+                (await Assert.ThrowsAsync<AgentException>(() => agent.ActAsync("find the sale"))).Code
             );
 
         // A recording made after a failure the program caught is confirmed by the check after it.
@@ -304,25 +278,15 @@ public sealed class CreateAgentTests : IAsyncLifetime
             async (agent, session) =>
             {
                 await Fails(agent);
-                Assert.Equal(
-                    "missed",
-                    (await agent.ActAsync("checkout with the coupon", new CachingActOptions { CacheKey = "checkout" }))
-                        .Cache
-                        ?.Mode
-                );
+                Assert.Equal("missed", (await agent.ActAsync("checkout with the coupon")).Cache?.Mode);
                 await session.Screen.GetByRole("button", "Pay now").WaitForAsync();
             }
         );
         Assert.Single(Recordings(cacheDir));
-        // A session that closes between a replay and its check leaves the recording alone.
+        // A context that closes between a replay and its check leaves the recording alone.
         await Round(
             async (agent, _) =>
-                Assert.Equal(
-                    "self-finalized",
-                    (await agent.ActAsync("checkout with the coupon", new CachingActOptions { CacheKey = "checkout" }))
-                        .Cache
-                        ?.Mode
-                )
+                Assert.Equal("self-finalized", (await agent.ActAsync("checkout with the coupon")).Cache?.Mode)
         );
         Assert.Single(Recordings(cacheDir));
         // So does a replay that a check confirms after a failure.
@@ -330,12 +294,7 @@ public sealed class CreateAgentTests : IAsyncLifetime
             async (agent, session) =>
             {
                 await Fails(agent);
-                Assert.Equal(
-                    "self-finalized",
-                    (await agent.ActAsync("checkout with the coupon", new CachingActOptions { CacheKey = "checkout" }))
-                        .Cache
-                        ?.Mode
-                );
+                Assert.Equal("self-finalized", (await agent.ActAsync("checkout with the coupon")).Cache?.Mode);
                 await session.Screen.GetByRole("button", "Pay now").WaitForAsync();
             }
         );
@@ -344,62 +303,36 @@ public sealed class CreateAgentTests : IAsyncLifetime
         await Round(
             async (agent, session) =>
             {
-                Assert.Equal(
-                    "missed",
-                    (await agent.ActAsync("checkout with the coupon", new CachingActOptions { CacheKey = "again" }))
-                        .Cache
-                        ?.Mode
-                );
+                Assert.Equal("missed", (await agent.ActAsync("checkout with the coupon")).Cache?.Mode);
                 await Fails(agent);
                 await session.Screen.GetByRole("button", "Pay now").WaitForAsync();
-            }
+            },
+            "again"
         );
         Assert.Single(Recordings(cacheDir));
         Assert.Equal(2, calls());
     }
 
     [Fact]
-    public async Task Requires_a_cacheKey_on_an_agent_with_a_cache_refuses_one_without_and_fails_a_call_with_no_model_as_MODEL_UNAVAILABLE()
+    public async Task Rejects_removed_act_options_and_runs_a_named_agent_without_a_default_model()
     {
-        var opened = await HostOf(new DocumentEngineAdapter(Shop()));
-        var session = await opened.NewSessionAsync();
-        var caching = CoreAgents.CreateAgent(
-            session,
-            new CreateAgentOptions
+        var context = await HostOf(
+            new DocumentEngineAdapter(Shop()),
+            new LaunchOptions
             {
-                Executor = Scripted().Brain,
-                Cache = new AgentCacheOptions { Dir = Path.Combine(_dir, "cache") },
+                Agents = new Dictionary<string, AgentOptions>
+                {
+                    ["checkout"] = new AgentOptions { Executor = Scripted().Brain },
+                },
             }
         );
-        // An agent with a cache names its recording.
-        Assert.Equal(
-            "INVALID_ARGUMENT",
-            (await Assert.ThrowsAsync<TestException>(() => caching.ActAsync("checkout"))).Code
-        );
-        var live = CoreAgents.CreateAgent(session, new CreateAgentOptions { Executor = Scripted().Brain });
-        // CacheKey needs an agent with a cache.
-        Assert.Equal(
-            "INVALID_ARGUMENT",
-            (
-                await Assert.ThrowsAsync<TestException>(() =>
-                    live.ActAsync("checkout", new CachingActOptions { CacheKey = "checkout" })
-                )
-            ).Code
-        );
-        var noModel = await Assert.ThrowsAsync<AgentException>(() =>
-            CoreAgents.CreateAgent(session, new CreateAgentOptions()).ActAsync("anything")
-        );
+        await context.App.OpenAsync("/");
+
+        // The removed cacheKey/cache act options have no member to pass: a named agent runs live, and the default has no model.
+        var result = await context.Agent.ActAsync("checkout", new ActOptions { Agent = "checkout" });
+        Assert.Null(result.Cache);
+        var noModel = await Assert.ThrowsAsync<AgentException>(() => context.Agent.ActAsync("anything"));
         Assert.Equal("MODEL_UNAVAILABLE", noModel.Code);
-        Assert.Contains("pass one to CreateAgent", noModel.Message, StringComparison.Ordinal);
-        // The C# types hold both forms of act, so the runtime refuses the wrong one, as it does for options held in a variable upstream.
-        Assert.Equal(
-            "INVALID_ARGUMENT",
-            (await Assert.ThrowsAsync<TestException>(() => caching.ActAsync("checkout", new CachingActOptions()))).Code
-        );
-        Assert.Equal(
-            "INVALID_ARGUMENT",
-            Assert.Throws<TestException>(() => CoreAgents.CreateAgent(null!, new CreateAgentOptions())).Code
-        );
-        await session.CloseAsync();
+        await context.CloseAsync();
     }
 }

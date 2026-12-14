@@ -15,8 +15,9 @@ public sealed class WebApp : App
 }
 
 /// <summary>
-/// What a session on a <see cref="WebEngine"/> holds beside <c>Screen</c>: <see cref="App"/> with its
-/// <see cref="WebApp.BaseUrl"/> always set. Read it from <see cref="Session{TFixtures}.Fixtures"/>. Upstream's <c>WebFixtures</c> (<c>web/fixtures.ts</c>).
+/// What a context on a <see cref="WebEngine"/> holds beside <c>Screen</c>: <see cref="App"/> with its
+/// <see cref="WebApp.BaseUrl"/> always set. Read it from <c>context.Members&lt;WebFixtures&gt;()</c> after a typed
+/// <c>Launch.LaunchAsync&lt;WebFixtures&gt;</c>. Upstream's <c>WebFixtures</c> (<c>web/fixtures.ts</c>).
 /// </summary>
 public sealed class WebFixtures
 {

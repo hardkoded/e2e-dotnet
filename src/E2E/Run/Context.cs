@@ -13,10 +13,11 @@ namespace E2E;
 /// built-in ones, which a test's own <c>App</c>, <c>Screen</c>, and <c>Agent</c> are too. Upstream's <c>Context</c> (<c>types.ts</c>), the <c>context</c> fixture
 /// (<c>run/context.ts</c>).
 /// </summary>
-public class Context
+public class Context : IAsyncDisposable
 {
     private readonly Func<Agent> _agent;
     private readonly EngineMembers? _members;
+    private ContextStorage? _storage;
 
     /// <summary>
     /// Makes the context an engine's <see cref="EngineMembersSpec.ContextFactory"/> builds, over what the harness made for the attempt. .NET-only:
@@ -83,12 +84,37 @@ public class Context
     public Screen Screen { get; }
 
     /// <summary>
+    /// The context's persisted storage: cookies and local storage on a browser, app data on a device. Only a context
+    /// <c>launch()</c> opened has one; a test's own context has none, as upstream's <c>TestContext</c> declares no <c>storage</c>
+    /// member, and reading it here refuses with <c>UNSUPPORTED_CAPABILITY</c>. Upstream's <c>context.storage</c>
+    /// (<c>types/context.ts</c>), which only the launched <c>Context</c> carries; one C# class serves both here.
+    /// </summary>
+    public ContextStorage Storage =>
+        _storage
+        ?? throw new ConfigurationException(
+            "UNSUPPORTED_CAPABILITY",
+            "context.storage exists only on a context launch() opened: a test's own context has no storage member"
+        );
+
+    /// <summary>Sets the storage of a context <c>launch()</c> opened, which the harness builds over its session when it opens.</summary>
+    internal void SetStorage(ContextStorage storage) => _storage = storage;
+
+    /// <summary>
+    /// The fixtures a typed <c>launch&lt;TFixtures&gt;</c> built for this context, read by <see cref="Members{T}"/> ahead of the engine's
+    /// declared members. .NET-only: upstream types the launched context by its engine (<c>Context&lt;Engine&gt;</c>), which C# cannot spell.
+    /// </summary>
+    internal object? FixturesSlot { get; set; }
+
+    /// <summary>
     /// What the engine adds to the <c>context</c> (<see cref="EngineMembersSpec.Context"/>), as <typeparamref name="T"/>, the type it declares: the web
     /// engine's <c>goto</c> and <c>url</c> of the tab shown, an app's own <c>newPage</c>. Built on first read and kept. Throws <c>UNSUPPORTED_CAPABILITY</c>
     /// when the engine adds none. Upstream's <c>addMembers</c> copies them onto the context; a C# object takes no members at run time.
     /// </summary>
     public T Members<T>()
-        where T : class => (_members ?? EngineMembers.None("the context")).Get<T>("context.Members");
+        where T : class =>
+        FixturesSlot is T fixtures
+            ? fixtures
+            : (_members ?? EngineMembers.None("the context")).Get<T>("context.Members");
 
     /// <summary>The name of a test's own context, which no context <c>context.create()</c> makes may take. Upstream's <c>DEFAULT_CONTEXT</c>.</summary>
     internal const string DefaultName = "default";
@@ -116,8 +142,9 @@ public class Context
             );
 
     /// <summary>
-    /// Closes a context <see cref="CreateAsync"/> made, and cancels the calls still running on it. Idempotent. The test's own context closes with the test,
-    /// and throws here. Upstream's <c>context.close()</c>.
+    /// Closes a context <see cref="CreateAsync"/> made, and cancels the calls still running on it. Idempotent. On a context
+    /// <c>launch()</c> opened it closes that context; on the first one, every sibling and the engine too. The test's own context closes
+    /// with the test, and throws here. Upstream's <c>context.close()</c>.
     /// </summary>
     public Task CloseAsync() =>
         Owner?.Close is { } close
@@ -128,6 +155,15 @@ public class Context
                     "context.close() closes a context that context.create() made: the test's own context closes with the test"
                 )
             );
+
+    /// <summary>Closes the context, as <see cref="CloseAsync"/> does; on a test's own context it does nothing, as it closes with the test. Upstream's <c>[Symbol.asyncDispose]</c>.</summary>
+    public virtual async ValueTask DisposeAsync()
+    {
+        if (Owner?.Close is { } close)
+        {
+            await close().ConfigureAwait(false);
+        }
+    }
 }
 
 /// <summary>What <see cref="Context.CreateAsync"/> takes. Upstream's <c>ContextOptions</c> (<c>types.ts</c>).</summary>
@@ -160,8 +196,8 @@ internal sealed class ContextOwner
     /// <summary>The test's own context: <paramref name="contexts"/> makes its siblings, and it closes with the test.</summary>
     public ContextOwner(IContextMaker contexts) => Contexts = contexts;
 
-    /// <summary>A context <see cref="Context.CreateAsync"/> made, with the name and the key its files are named after, and what closes it.</summary>
-    public ContextOwner(IContextMaker contexts, string name, string key, Func<Task> close)
+    /// <summary>A context <see cref="Context.CreateAsync"/> made, with the name and the key its files are named after, and what closes it. A <c>launch()</c> context passes neither name nor a made key, only what closes it.</summary>
+    public ContextOwner(IContextMaker contexts, string? name, string? key, Func<Task> close)
         : this(contexts)
     {
         Name = name;
