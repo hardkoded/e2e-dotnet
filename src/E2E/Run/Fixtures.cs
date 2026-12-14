@@ -337,6 +337,9 @@ public class App
                     _steps?.AttachArtifact(id);
                 }
 
+                // Save the recording before surfacing a pending engine error.
+                recordings.ThrowPending();
+
                 videos = stopped.Videos;
             })
             .ConfigureAwait(false);

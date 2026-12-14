@@ -3173,13 +3173,13 @@
       "baselinedAt": "2026-11-18T15:41:48.2152513+00:00"
     },
     {
-      "hash": "0fe467a0d43a1614",
+      "hash": "e98ce2c3de91bd16",
       "ruleId": "SW003",
       "filePath": "src/E2E/Run/E2ESession.cs",
-      "lineNumber": 1241,
+      "lineNumber": 1843,
       "codeSnippet": "catch (ObjectDisposedException)\n            {\n                // The session was released already.\n            }",
       "message": "Empty catch block swallows exceptions without handling",
-      "baselinedAt": "2026-11-23T11:00:49.4499336+00:00"
+      "baselinedAt": "2026-12-14T20:41:42.9874555+00:00"
     },
     {
       "hash": "aa92f0bccac579ef",

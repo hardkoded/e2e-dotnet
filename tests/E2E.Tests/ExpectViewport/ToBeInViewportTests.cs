@@ -179,6 +179,24 @@ public sealed class ToBeInViewportTests
             error.Message,
             StringComparison.Ordinal
         );
+
+        // A non-retryable NODE_STALE (such as one delivered from a pending error event) is never retried or swallowed.
+        var nonRetryableCalls = 0;
+        var nonRetryable = (
+            await ScreenMeasuringAsync(_ =>
+            {
+                Interlocked.Increment(ref nonRetryableCalls);
+                throw new EngineException(EngineErrorCodes.NodeStale, "route handler failed", retryable: false);
+            })
+        ).GetByTestId("target");
+        var delivered = await FailureAsync(() =>
+            Expect.That(nonRetryable).ToBeInViewportAsync(timeout: TimeSpan.FromMilliseconds(200))
+        );
+        Assert.Equal("LOCATOR_NOT_FOUND", delivered.Code);
+        var cause = Assert.IsType<EngineException>(delivered.InnerException);
+        Assert.Equal(EngineErrorCodes.NodeStale, cause.Code);
+        Assert.Equal("route handler failed", cause.Message);
+        Assert.Equal(1, nonRetryableCalls);
     }
 
     [Fact]

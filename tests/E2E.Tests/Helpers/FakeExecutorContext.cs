@@ -212,6 +212,8 @@ internal sealed class FakeExecutorContext
 
         public Task SettleAsync(OperationContext operation) => Task.CompletedTask;
 
+        public void ThrowPending() { }
+
         public Task CloseAsync(OperationContext operation) => Task.CompletedTask;
     }
 }
