@@ -1295,14 +1295,20 @@ public sealed class E2ESession : IAsyncDisposable
             );
         }
 
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _scope.Token());
+        // The action timeout ends the call through its own token, so the engine tells a timeout from the caller stopping (OperationContext.TimeoutSignal).
+        using var timeout = new CancellationTokenSource();
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(
+            cancellationToken,
+            _scope.Token(),
+            timeout.Token
+        );
         if (Bounded(_scope.ActionTimeout))
         {
-            linked.CancelAfter(_scope.ActionTimeout);
+            timeout.CancelAfter(_scope.ActionTimeout);
         }
 
         var state = await _scope
-            .Target.CaptureState!(OperationContext.Test with { Signal = linked.Token })
+            .Target.CaptureState!(OperationContext.Test with { Signal = linked.Token, TimeoutSignal = timeout.Token })
             .ConfigureAwait(false);
         staging.Stage(name, state, Secrecy.CarriedSecrets(_scope, _config?.AllSecrets ?? []));
     }
@@ -1333,14 +1339,20 @@ public sealed class E2ESession : IAsyncDisposable
             );
         }
 
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _scope.Token());
+        // The action timeout ends the call through its own token, so the engine tells a timeout from the caller stopping (OperationContext.TimeoutSignal).
+        using var timeout = new CancellationTokenSource();
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(
+            cancellationToken,
+            _scope.Token(),
+            timeout.Token
+        );
         if (Bounded(_scope.ActionTimeout))
         {
-            linked.CancelAfter(_scope.ActionTimeout);
+            timeout.CancelAfter(_scope.ActionTimeout);
         }
 
         var state = await _scope
-            .Target.CaptureState!(OperationContext.Test with { Signal = linked.Token })
+            .Target.CaptureState!(OperationContext.Test with { Signal = linked.Token, TimeoutSignal = timeout.Token })
             .ConfigureAwait(false);
         return new SavedSession(state, Secrecy.CarriedSecrets(_scope, _config?.AllSecrets ?? []));
     }
