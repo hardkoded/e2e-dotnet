@@ -1003,10 +1003,11 @@ internal sealed class EngineSessions
                 }
             }
 #pragma warning disable CA1031 // A sink that throws never fails what reported.
-            catch (Exception)
+            catch (Exception cause)
 #pragma warning restore CA1031
             {
-                // Dropped.
+                // Only the type is traced: the message may quote what the app printed.
+                System.Diagnostics.Trace.TraceWarning("e2e: an engine event sink threw " + cause.GetType().Name);
             }
         };
 
@@ -1049,9 +1050,12 @@ internal sealed class EngineSessions
                 {
                     File.Delete(path);
                 }
-                catch (IOException)
+                catch (IOException cause)
                 {
                     // The temporary file stays for the system to clean.
+                    System.Diagnostics.Trace.TraceWarning(
+                        "e2e: a spooled download was not removed: " + cause.GetType().Name
+                    );
                 }
             }
         }
