@@ -40,9 +40,9 @@ public string? Name { get; init; }
 ```
 
 
-The context's name, 1 through 64 ASCII letters, numbers, `_`, `-`, or `.`: its steps are told under it in the report, and its video,
-screenshots, and recordings are named after it. Case does not tell two names apart. `default`, `video`, and `launch-<n>` are the
-test's own.
+What scopes the context's replay recordings, and what a context a test makes is called in the test's report: 1 through 64 ASCII letters, numbers,
+`_`, `-`, or `.`; never `default` or `video`, in any letter case. On a `launch()` context, left out, the context shares
+the first context's recordings. In a test it is required and unique among the test's open contexts by more than case.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 

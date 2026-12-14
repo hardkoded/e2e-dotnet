@@ -267,7 +267,7 @@ internal static class ReportFormat
     }
 
     /// <summary>
-    /// A step's call under the session it ran on when that is not the test's own, <c>launch-1 › locator.tap</c>: how the terminal and the
+    /// A step's call under the session it ran on when that is not the test's own, <c>reviewer › locator.tap</c>: how the terminal and the
     /// trace page list such a step. <paramref name="actor"/> and <paramref name="call"/> come already escaped for the format (upstream's <c>withActor</c>).
     /// </summary>
     public static string WithActor(string? actor, string call) => actor is null ? call : actor + " › " + call;
