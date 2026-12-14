@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8" ?>
-<ContentPage
+<local:BottomTabsPage
   xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
   xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+  xmlns:local="clr-namespace:MobileBenchmark"
   x:Class="MobileBenchmark.BottomTabsFeed"
   Title="Feed (3)"
   Shell.NavBarIsVisible="False"
@@ -9,4 +10,4 @@
   <VerticalStackLayout VerticalOptions="Center" Padding="24">
     <Label AutomationId="feed-tab-content" Text="Feed" FontSize="20" FontAttributes="Bold" HorizontalOptions="Center" />
   </VerticalStackLayout>
-</ContentPage>
+</local:BottomTabsPage>

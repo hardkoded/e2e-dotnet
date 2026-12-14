@@ -9,6 +9,7 @@ public partial class ErrorRecovery : ContentPage
     private const int LoadMs = 1500;
 
     private int _attempts;
+    private bool _started;
 
     public ErrorRecovery()
     {
@@ -18,6 +19,13 @@ public partial class ErrorRecovery : ContentPage
     protected override async void OnAppearing()
     {
         base.OnAppearing();
+        // Closing the confirmation modal raises Appearing again; the initial load runs once.
+        if (_started)
+        {
+            return;
+        }
+
+        _started = true;
         await LoadAsync();
     }
 
