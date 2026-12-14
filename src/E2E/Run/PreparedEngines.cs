@@ -13,7 +13,7 @@ internal sealed record PrepareScope
 {
     public required string RunId { get; init; }
 
-    /// <summary>The <c>launch()</c> host preparing its target; see <see cref="IEngineHostIdentity.HostId"/>.</summary>
+    /// <summary>The <c>launch()</c> host preparing its target; the target is held by one host.</summary>
     public string? HostId { get; init; }
 
     /// <summary>The config's directory, where an engine resolves a relative option.</summary>
@@ -27,12 +27,6 @@ internal sealed record PrepareScope
 
     /// <summary>Whether the run would show the surface. Upstream's <c>headed</c> of <c>ProvisionScope</c>.</summary>
     public bool Headed { get; init; }
-
-    /// <summary>
-    /// Whether the worker serves a live <c>e2e mcp</c> session; see <see cref="EngineInitInfo.LiveSession"/>. .NET-only place: upstream's
-    /// <c>WorkerPolicy.liveSession</c> reaches the worker's <c>EngineSessionsOptions</c>, and the port's worker is built from this scope.
-    /// </summary>
-    public bool LiveSession { get; init; }
 }
 
 /// <summary>What <see cref="PreparedEngines.FinishAsync"/> is given. Upstream's <c>FinishScope</c> (<c>run/provision.ts</c>).</summary>
@@ -256,7 +250,7 @@ internal sealed class PreparedEngines
         ReferenceEqualityComparer.Instance
     );
 
-    // The handles whose worker init ran or is running, so a handle serves one worker per run (upstream's initEngineOnce).
+    // The handles whose worker init ran or is running, so a handle serves one worker per run (upstream's startWorkerOnce).
     private readonly Dictionary<EngineHandle, EngineSessions> _workers = new(ReferenceEqualityComparer.Instance);
 
     // Cancels the shared prepares still running when the run ends. Upstream's prepare is cancelled by an interrupt of the run, which is the one caller there is.
@@ -383,9 +377,9 @@ internal sealed class PreparedEngines
     /// <summary>
     /// Initializes the worker of an engine handle once, with the environment prepare left it: the handle's <see cref="EngineSessions"/> runs the
     /// hook, and a later call waits for the first call's result, failure included. A caller who cancels stops waiting. Upstream's
-    /// <c>initEngineOnce</c> (<c>run/engine-sessions.ts</c>), called through <see cref="EngineSessions.InitEngineOnceAsync"/>.
+    /// <c>startWorkerOnce</c> (<c>run/engine-sessions.ts</c>), called through <see cref="EngineSessions.StartWorkerOnceAsync"/>.
     /// </summary>
-    public Task InitEngineOnceAsync(
+    public Task StartWorkerOnceAsync(
         EngineHandle engine,
         string targetName,
         PrepareScope scope,
@@ -401,6 +395,7 @@ internal sealed class PreparedEngines
         ArgumentNullException.ThrowIfNull(env);
         if (engine.Init is null)
         {
+            // .NET-only: a handle with nothing to start is not shared, so each attempt opens its own (the in-tree handle runs one attempt at a time).
             return Task.CompletedTask;
         }
 
@@ -419,7 +414,6 @@ internal sealed class PreparedEngines
                         CleanupTimeout = cleanupTimeout,
                         HostId = scope.HostId,
                         Headed = scope.Headed,
-                        LiveSession = scope.LiveSession,
                         Env = env,
                         App = app,
                         ProjectRoot = scope.ProjectRoot,
@@ -432,7 +426,7 @@ internal sealed class PreparedEngines
             }
         }
 
-        return worker.InitEngineOnceAsync().WaitAsync(cancellationToken);
+        return worker.StartWorkerOnceAsync().WaitAsync(cancellationToken);
     }
 
     private Task<EnginePrepareResult?> PrepareCoreAsync(
@@ -677,7 +671,7 @@ internal sealed class PreparedEngines
                         CleanupTimeout = disposeBudget,
                         Start = new EngineStartOptions { TargetName = targetName, RunId = scope.RunId },
                     }
-                ).DisposeAsync(onFailure: scope.OnFailure).ConfigureAwait(false);
+                ).DisposeUnstartedAsync(onFailure: scope.OnFailure).ConfigureAwait(false);
             }
         }
         else if (engine is IDisposableEngine disposableEngine && !scope.SharesWorker)

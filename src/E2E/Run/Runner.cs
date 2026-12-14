@@ -1624,10 +1624,11 @@ internal static partial class Runner
                 await StartSessionAsync(test.Title, attempt, null, () => false, cancellationToken)
                     .ConfigureAwait(false);
                 current = TakeSession();
+                // The attempt's signal, which its timeout aborts too: setup stops there (upstream's `attemptAbort.signal`).
                 attemptFixtures = plan.Open(
                     AttemptBuiltIns(workerTarget, "this test's fixtures", current),
                     workers,
-                    cancellationToken
+                    current!.TimeoutSignal
                 );
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
@@ -1638,6 +1639,8 @@ internal static partial class Runner
 
             var session = current!;
             Exception? error = null;
+            // The phase a failure of the main work landed in (upstream's `phase`): fixture setup counts as `beforeEach`.
+            var phaseEntered = "beforeEach";
             IReadOnlyList<Exception> cleanup;
             try
             {
@@ -1645,16 +1648,21 @@ internal static partial class Runner
                 {
                     // The fixtures the test names are set up, then its beforeEach hooks and body run, under the test's own timeout.
                     using var leave = attemptFixtures.Enter() is var restore ? new Leaving(restore) : null;
+                    Task MainWork() =>
+                        attemptFixtures.RunAsync(
+                            (phase, owner) =>
+                            {
+                                phaseEntered = phase;
+                                // The code that starts steps from now on, as `StepRecorder.owner` names it.
+                                session.Phase = phase == "beforeEach" ? StepPhase.BeforeEach : null;
+                                session.Scope.Steps.Owner = owner;
+                            },
+                            session.TimeoutSignal
+                        );
                     await CutBodyAsync(
-                            attemptFixtures.RunAsync(
-                                (phase, owner) =>
-                                {
-                                    // The code that starts steps from now on, as `StepRecorder.owner` names it.
-                                    session.Phase = phase == "beforeEach" ? StepPhase.BeforeEach : null;
-                                    session.Scope.Steps.Owner = owner;
-                                },
-                                session.TimeoutSignal
-                            ),
+                            session.BodyPolls is { } bodyPolls
+                                ? PollScopes.RunInPollScope(bodyPolls, MainWork)
+                                : MainWork(),
                             session,
                             cancellationToken
                         )
@@ -1666,6 +1674,7 @@ internal static partial class Runner
                 {
                     // Whatever the body throws fails the test, as upstream's runner reads any error a test throws.
                     error = ex;
+                    session.FailurePhase = phaseEntered;
                     await session.CaptureFailureEvidenceAsync(ex).ConfigureAwait(false);
                 }
 
@@ -1687,6 +1696,9 @@ internal static partial class Runner
                         .Scope.Steps.WaitForRunningAsync(TimeSpan.FromSeconds(5), named: false)
                         .ConfigureAwait(false);
                 }
+
+                // The body's phase is over: what it left running reads an ended budget from here, in this attempt's teardown too.
+                _ = session.BodyPolls?.Close();
 
                 // Upstream's enter('afterEach'): the hooks run under a budget of their own, so a body its timeout cut short can still drive the session.
                 session.EnterTeardownBudget(cancellationToken);
@@ -1831,10 +1843,11 @@ internal static partial class Runner
             return;
         }
 
-        // A task nobody observed faulted while the body ran: the body is cut with its rejection (upstream's `strayFailure` calling `cutBody`).
+        // A task nobody observed faulted while the body ran: the body is cut with its rejection (upstream's `strayFailure` calling `attemptAbort.abort()`, then `cutBody`).
         if (!gone.Task.IsCompleted && session?.TakeStray() is { } stray)
         {
             _ = running.ContinueWith(static task => _ = task.Exception, TaskContinuationOptions.OnlyOnFaulted);
+            await session.Budget.AbortAsync().ConfigureAwait(false);
             caller.ThrowIfCancellationRequested();
             System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(stray).Throw();
         }

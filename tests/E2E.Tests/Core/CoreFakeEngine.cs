@@ -26,7 +26,13 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
     private int _finishes;
 
     private readonly List<string> _openedLinks = [];
-    private readonly List<(string Method, TimeSpan? Timeout, bool AbortedAtCall, string? Url)> _operations = [];
+    private readonly List<(
+        string Method,
+        TimeSpan? Timeout,
+        bool AbortedAtCall,
+        string? Url,
+        string? AttemptId
+    )> _operations = [];
 
     public CoreFakeEngine(
         IReadOnlyList<SemanticNode>? scene = null,
@@ -165,8 +171,14 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
         }
     }
 
-    /// <summary>The engine calls that carry an operation, in order, with the timeout each was given. Upstream's <c>operations</c> (<c>timeoutMs</c>, <c>abortedAtCall</c>); <c>Url</c> is the argument of <c>session.open</c>.</summary>
-    public IReadOnlyList<(string Method, TimeSpan? Timeout, bool AbortedAtCall, string? Url)> Operations
+    /// <summary>The engine calls that carry an operation, in order, with the timeout each was given. Upstream's <c>operations</c> (<c>timeoutMs</c>, <c>abortedAtCall</c>, <c>attemptId</c>); <c>Url</c> is the argument of <c>session.open</c>.</summary>
+    public IReadOnlyList<(
+        string Method,
+        TimeSpan? Timeout,
+        bool AbortedAtCall,
+        string? Url,
+        string? AttemptId
+    )> Operations
     {
         get
         {
@@ -188,6 +200,9 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
     /// <c>createFakeEngine</c>. The engine then declares the location capability, and records each call as <c>locate</c> in <see cref="Operations"/>.
     /// </summary>
     public Func<LocatorExpression, OperationContext, Task<IReadOnlyList<SemanticNode>>>? OnLocate { get; init; }
+
+    /// <summary>Runs before a session answers an observation. Upstream's <c>observe</c> option of <c>createFakeEngine</c>.</summary>
+    public Func<Task>? OnObserve { get; init; }
 
     /// <summary>Throws when a session captures its state.</summary>
     public Func<Exception?>? OnCapture { get; init; }
@@ -240,8 +255,7 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
     public EngineCapabilities Capabilities { get; }
 
     /// <summary>Contributes the <c>gadget</c> fixture. Upstream's <c>fixtures: true</c>.</summary>
-    public CoreFakeFixtures CreateFixtures(IEngineSession session, E2E.Session controls) =>
-        new("gadget on " + Platform);
+    public CoreFakeFixtures CreateFixtures(IEngineSession session, Context context) => new("gadget on " + Platform);
 
     public async Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken)
     {
@@ -257,6 +271,8 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
         {
             _startOptions.Add(options);
         }
+
+        OnStart?.Invoke(options);
 
         if (StartupLogLine is { } line)
         {
@@ -280,6 +296,18 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
 
     /// <summary>Told to a session's app log while it starts, before any step: what an app prints as it boots.</summary>
     public string? StartupLogLine { get; init; }
+
+    /// <summary>Runs when a session starts, with what its start was given: where a test tells a notice through <see cref="EngineStartOptions.OnEvent"/>. Upstream's <c>onStart(options)</c>.</summary>
+    public Action<EngineStartOptions>? OnStart { get; init; }
+
+    /// <summary>Reports one event to the session started <paramref name="index"/>th, through the <c>OnEvent</c> it opened with. Upstream's <c>fake.emit(index, event)</c>.</summary>
+    public void Emit(int index, EngineEvent engineEvent)
+    {
+        lock (_startOptions)
+        {
+            _startOptions[index].OnEvent!(engineEvent);
+        }
+    }
 
     /// <summary>Runs when the engine prepares, with what its prepare was given: where a test tells a notice through <see cref="EnginePrepareInfo.Log"/>, as upstream's <c>onStart(options)</c> does with <c>options.onEvent</c>.</summary>
     public Action<EnginePrepareInfo>? OnPrepare { get; init; }
@@ -306,7 +334,9 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
     {
         lock (_operations)
         {
-            _operations.Add((method, timeout ?? context.Timeout, context.Signal.IsCancellationRequested, url));
+            _operations.Add(
+                (method, timeout ?? context.Timeout, context.Signal.IsCancellationRequested, url, context.AttemptId)
+            );
         }
     }
 
@@ -375,8 +405,15 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
                 ),
             ];
 
-        public Task<Observation> ObserveAsync(CancellationToken cancellationToken) =>
-            Task.FromResult(new Observation { Route = "/", Roots = [.. (owner.Observed()).Select(n => n)] });
+        public async Task<Observation> ObserveAsync(CancellationToken cancellationToken)
+        {
+            if (owner.OnObserve is { } observe)
+            {
+                await observe().ConfigureAwait(false);
+            }
+
+            return new Observation { Route = "/", Roots = [.. (owner.Observed()).Select(n => n)] };
+        }
 
         public Task<Observation> ObserveAsync(OperationContext context, CancellationToken cancellationToken)
         {

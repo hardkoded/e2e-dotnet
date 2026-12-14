@@ -245,7 +245,7 @@ public string? HostId { get; init; }
 ```
 
 
-The `launch()` host this worker belongs to; see [HostId](/api/E2E.Engine/IEngineHostIdentity/#E2E_Engine_IEngineHostIdentity_HostId). Upstream's `EngineInitInfo.hostId`.
+The `launch()` host this worker belongs to; hosts name their targets alike, so this keeps them apart. Upstream's `EngineInitInfo.hostId`.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 

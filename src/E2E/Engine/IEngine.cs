@@ -219,8 +219,8 @@ public interface IEngineFixtureHost
 public interface IEngine<out TFixtures> : IEngine
     where TFixtures : class
 {
-    /// <summary>The fixtures of one session, over the engine's own <paramref name="session"/> and the <paramref name="controls"/> the harness built (its <c>Browser</c> and <c>App</c>).</summary>
-    TFixtures CreateFixtures(IEngineSession session, Session controls);
+    /// <summary>The fixtures of one session, over the engine's own <paramref name="session"/> and the <paramref name="context"/> the harness built for it (its <see cref="Context.App"/> and <see cref="Context.Screen"/>). Upstream's engine fixtures read the context the same way.</summary>
+    TFixtures CreateFixtures(IEngineSession session, Context context);
 }
 
 /// <summary>Passed to <see cref="IEngine.StartAsync"/> once per test attempt.</summary>
@@ -231,7 +231,7 @@ public sealed class EngineStartOptions
     /// <summary>The target's name, for the errors an engine raises about its <c>app</c>. Upstream's <c>EngineInitContext.targetName</c>.</summary>
     public string? TargetName { get; init; }
 
-    /// <summary>The <c>launch()</c> host this worker belongs to; see <see cref="IEngineHostIdentity.HostId"/>. Upstream's <c>EngineInitInfo.hostId</c>.</summary>
+    /// <summary>The <c>launch()</c> host this worker belongs to; hosts name their targets alike, so this keeps them apart. Upstream's <c>EngineInitInfo.hostId</c>.</summary>
     public string? HostId { get; init; }
 
     /// <summary>
@@ -239,12 +239,6 @@ public sealed class EngineStartOptions
     /// which the port does not call per worker, so a session start carries it.
     /// </summary>
     public bool Headed { get; init; }
-
-    /// <summary>
-    /// Whether the worker serves a live <c>e2e mcp</c> session; see <see cref="EngineInitInfo.LiveSession"/>. .NET-only place, as
-    /// <see cref="Headed"/>: upstream hands it to <c>init</c>, which the port does not call per worker.
-    /// </summary>
-    public bool LiveSession { get; init; }
 
     /// <summary>
     /// Takes a progress line the engine logs while it starts, as <see cref="EngineInitInfo.Log"/> does. .NET-only place, as <see cref="Headed"/>:
@@ -300,7 +294,6 @@ public sealed class EngineStartOptions
             TargetName = TargetName,
             HostId = HostId,
             Headed = Headed,
-            LiveSession = LiveSession,
             Log = Log,
             BundleId = BundleId,
             AppPath = AppPath,
@@ -397,6 +390,13 @@ public sealed class EngineStartOptions
     /// app content out of phase names.
     /// </summary>
     public Action<string, double>? OnTiming { get; init; }
+
+    /// <summary>
+    /// Takes what the handle reports as it runs (<c>notice</c>, <c>error</c>, and the app's events), as <see cref="EngineOpenOptions.OnEvent"/>
+    /// does. .NET-only, temporary: an in-tree engine reports beside its other sinks until it moves onto <see cref="EngineSessionHandle"/>, which
+    /// opens with <see cref="EngineOpenOptions.OnEvent"/> alone. A sink that throws never fails the attempt.
+    /// </summary>
+    public Action<EngineEvent>? OnEvent { get; init; }
 }
 
 /// <summary>What an engine asks of <see cref="EngineStartOptions.ResolveSecret"/> beside the value. Upstream's <c>ResolveSecretOptions</c>.</summary>
@@ -1046,9 +1046,9 @@ public sealed record EngineScreenshotOptions(bool FullPage = false, BoundingBox?
 /// The facts handed to an engine's prepare (<see cref="IPreparableEngine.PrepareAsync"/>), once per run and target in the runner
 /// process, before any worker exists. Upstream's <c>EnginePrepareInfo</c>.
 /// </summary>
-public sealed record EnginePrepareInfo : IEngineHostIdentity
+public sealed record EnginePrepareInfo
 {
-    /// <inheritdoc/>
+    /// <summary>Set when a <c>launch()</c> host holds the target: a token no other host has. Upstream's <c>hostId</c>.</summary>
     public string? HostId { get; init; }
 
     /// <summary>The run id.</summary>
@@ -1121,9 +1121,9 @@ public sealed record EnginePrepareResult
 /// The facts handed to an engine's finish (<see cref="IPreparableEngine.FinishAsync"/>), once per run and target after the last worker is
 /// gone, with the cleanup budget of one hook. Upstream's <c>EngineFinishInfo</c>.
 /// </summary>
-public sealed record EngineFinishInfo : IEngineHostIdentity
+public sealed record EngineFinishInfo
 {
-    /// <inheritdoc/>
+    /// <summary>Set when a <c>launch()</c> host holds the target: a token no other host has. Upstream's <c>hostId</c>.</summary>
     public string? HostId { get; init; }
 
     /// <summary>The run id.</summary>
@@ -1332,9 +1332,9 @@ public enum EngineDoctorStatus
 public sealed record EngineDoctorCheck(string Id, EngineDoctorStatus Status, string? Message = null);
 
 /// <summary>What a worker's init is given, once per worker, before its first attempt. Upstream's <c>EngineInitInfo</c>.</summary>
-public sealed record EngineInitInfo : IEngineHostIdentity
+public sealed record EngineInitInfo
 {
-    /// <inheritdoc/>
+    /// <summary>Set when a <c>launch()</c> host holds the target: a token no other host has. Upstream's <c>hostId</c>.</summary>
     public string? HostId { get; init; }
 
     public required string RunId { get; init; }
@@ -1350,14 +1350,6 @@ public sealed record EngineInitInfo : IEngineHostIdentity
     /// <summary>Whether the run asked for a visible surface (<c>--headed</c>). Upstream's <c>headed</c>.</summary>
     public bool Headed { get; init; }
 
-    /// <summary>
-    /// True when the worker serves a live session that a coding agent drives (<c>e2e mcp</c>), and never for a test run (<c>e2e run</c>,
-    /// <c>OpenHost</c>, a <c>launch()</c> host, or an <c>e2e mcp</c> session that runs a test first, <c>open_session {test}</c>). An engine can offer a
-    /// session what a test must not do, such as driving an app the user already has open. False from a harness older than this field: treat
-    /// false as a test run. Upstream's <c>liveSession</c>.
-    /// </summary>
-    public bool LiveSession { get; init; }
-
     /// <summary>The directory relative paths in the config resolve against, as <see cref="EnginePrepareInfo.ProjectRoot"/>. Upstream's <c>projectRoot</c>.</summary>
     public string? ProjectRoot { get; init; }
 
@@ -1371,14 +1363,4 @@ public sealed record EngineInitInfo : IEngineHostIdentity
     /// in process takes its own token, and this stays the default, never canceled.
     /// </summary>
     public CancellationToken Signal { get; init; }
-}
-
-/// <summary>Who holds a target, for the lifecycle hooks: prepare, init, finish. Upstream's <c>EngineHostIdentity</c> (<c>engine/contract.ts</c>).</summary>
-public interface IEngineHostIdentity
-{
-    /// <summary>
-    /// Set when a <c>launch()</c> host holds the target: a token no other host has. Hosts name their targets alike, so an engine that names
-    /// what it holds after the target (a device session) adds this to keep hosts apart. Upstream's <c>hostId</c>.
-    /// </summary>
-    string? HostId { get; }
 }

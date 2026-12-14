@@ -91,7 +91,7 @@ public sealed record MobileStartInfo
     /// </summary>
     internal (SlotBinding Binding, string Session)? Another { get; init; }
 
-    /// <summary>The <c>launch()</c> host this worker belongs to; see <see cref="IEngineHostIdentity.HostId"/>.</summary>
+    /// <summary>The <c>launch()</c> host this worker belongs to; the target is held by one host.</summary>
     public string? HostId { get; init; }
 
     public string ProjectRoot { get; init; } = Directory.GetCurrentDirectory();
@@ -159,15 +159,15 @@ public sealed partial class MobileEngineAdapter
     public const string EngineVersion = "0.11.0";
 
     /// <summary>The fixtures of a session on this engine: its <see cref="MobileContext"/> and <see cref="Screen"/>. A session no device engine started is a <c>WORKER_PROTOCOL</c> failure.</summary>
-    public MobileFixtures CreateFixtures(IEngineSession session, Session controls) =>
+    public MobileFixtures CreateFixtures(IEngineSession session, Context context) =>
         session is DeviceSession
             ? new MobileFixtures(
-                controls.E2E.Context.Context as MobileContext
+                context as MobileContext
                     ?? throw new EngineException(
                         "WORKER_PROTOCOL",
                         "a mobile engine builds its fixtures from the mobile context it started"
                     ),
-                controls.Screen
+                context.Screen
             )
             : throw new EngineException(
                 "WORKER_PROTOCOL",

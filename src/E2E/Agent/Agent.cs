@@ -1886,8 +1886,19 @@ internal sealed class AttemptScope : ISecretFillRuntime
 
     public void Implicate() => ImplicatesUnconfirmed = true;
 
+    /// <summary>The worker's models: a model the provider refused is reported through it once (upstream's <c>runtime.reportUnservedModel</c>).</summary>
+    public WorkerModels Models { get; init; } = new();
+
     public static bool KeepsCache(Exception? error) =>
         StepTraceSession.FailedStepOutcome(error) == StepOutcome.NoVerdict;
+
+    private void ReportUnservedModel(AgentException error)
+    {
+        if (ModelHttp.UnservedModelError(error) is { } unserved)
+        {
+            Models.UnservedModel(unserved);
+        }
+    }
 
     public async Task Track(Task call)
     {
@@ -1897,11 +1908,13 @@ internal sealed class AttemptScope : ISecretFillRuntime
         }
         catch (AgentException ex) when (KeepsCache(ex))
         {
+            ReportUnservedModel(ex);
             KeepCache = true;
             throw;
         }
-        catch (AgentException)
+        catch (AgentException ex)
         {
+            ReportUnservedModel(ex);
             Implicate();
             throw;
         }
@@ -1919,11 +1932,13 @@ internal sealed class AttemptScope : ISecretFillRuntime
         }
         catch (AgentException ex) when (KeepsCache(ex))
         {
+            ReportUnservedModel(ex);
             KeepCache = true;
             throw;
         }
-        catch (AgentException)
+        catch (AgentException ex)
         {
+            ReportUnservedModel(ex);
             Implicate();
             throw;
         }

@@ -226,9 +226,17 @@ public sealed class Session<TFixtures> : Session
         SessionInternals internals,
         Action onClosed,
         ISessionGuest guest,
-        Func<IEngineSession, Session, TFixtures> fixtures
+        Func<IEngineSession, Context, TFixtures> fixtures
     )
-        : base(attempt, identity, internals, onClosed, guest) => Fixtures = fixtures(EngineSession, this);
+        : base(attempt, identity, internals, onClosed, guest) =>
+        Fixtures = fixtures(
+            EngineSession,
+            E2E.Context.Context
+                ?? throw new EngineException(
+                    "WORKER_PROTOCOL",
+                    "the session has no context to build the engine's fixtures from"
+                )
+        );
 
     /// <summary>What the engine contributes beside <see cref="Session.Screen"/>, <see cref="Session.App"/>, and <see cref="Session.Platform"/>.</summary>
     public TFixtures Fixtures { get; }

@@ -32,6 +32,7 @@ public sealed class E2ESession : IAsyncDisposable
     private int _disposed;
     private ExecuteVideo? _video;
     private EngineSessions _engineSessions = null!;
+    private EngineSessions? _ownedWorker;
     private LaunchedSession _launched = null!;
     private bool _sharesLaunch;
     private TraceOutput? _trace;
@@ -168,6 +169,9 @@ public sealed class E2ESession : IAsyncDisposable
 
     /// <summary>The attempt's step timeline as the report tells it. Upstream's <c>steps()</c>, which returns <c>StepRecord[]</c>.</summary>
     public IReadOnlyList<E2E.Reports.ReportStep> Steps() => [.. StepRecords.Select(StepProgressWire.Public)];
+
+    /// <summary>The scope the body's polls belong to; closed once the body's phase is over (upstream's <c>bodyPolls</c>).</summary>
+    internal PollScope? BodyPolls => _publishedAttempt?.Polls;
 
     /// <summary>The attempt's step timeline, which a program's agent reads the verified steps off (upstream's <c>attempt.steps</c>).</summary>
     internal StepRecorder Recorder => _scope.Steps;
@@ -477,19 +481,22 @@ public sealed class E2ESession : IAsyncDisposable
         var ledger = new List<(string Name, string Value)>();
         // What a program hears of the app: redacted by the session's ledger once it exists, and by the process's before.
         var hearing = new AttemptScope?[1];
+        Action<SessionEvent>? tell = null;
         if (options.OnEvent is { } hear)
         {
+            tell = heard =>
+                hear(
+                    HeardEvents.Redacted(heard, text =>
+                        Volatile.Read(ref hearing[0]) is { } own
+                            ? own.Redactor.Redact(OpenSession.Redact(text))
+                            : RedactWithStartupLedger(ledger, text)
+                    )
+                );
             appLog.Heard = appEvent =>
             {
                 if (HeardEvents.Of(appEvent) is { } heard)
                 {
-                    hear(
-                        HeardEvents.Redacted(heard, text =>
-                            Volatile.Read(ref hearing[0]) is { } own
-                                ? own.Redactor.Redact(OpenSession.Redact(text))
-                                : RedactWithStartupLedger(ledger, text)
-                        )
-                    );
+                    tell(heard);
                 }
             };
         }
@@ -499,6 +506,27 @@ public sealed class E2ESession : IAsyncDisposable
 
         // The worker-scoped instance the caller holds (upstream's one EngineSessions per worker) is used when given, so the attempt's
         // launch, settle and close run on the worker's instance; otherwise a fresh one is built for the attempt.
+        var attemptStart = new EngineStartOptions
+        {
+            BaseUrl = baseUrl,
+            TargetName = options.TargetName,
+            HostId = options.HostId,
+            Headed = options.Headed,
+            Log = options.OnNotice,
+            RunId = AttemptReport.RunId,
+            Permissions = options.Permissions,
+            AllPermissions = options.AllPermissions,
+            BasicAuth = options.BasicAuth,
+            BundleId = options.BundleId,
+            AppPath = options.AppPath,
+            LinkBase = options.LinkBase,
+            LaunchArguments = options.LaunchArguments,
+            LaunchArgumentValues = options.LaunchArgumentValues,
+            ActionTimeout = options.ActionTimeout,
+            ProjectRoot = projectRoot,
+            Env = env,
+        };
+
         var engineSessions = workerEngineSessions
             ?? new EngineSessions(
                 new EngineSessionsOptions
@@ -509,29 +537,8 @@ public sealed class E2ESession : IAsyncDisposable
                     RunId = AttemptReport.RunId,
                     LaunchTimeout = options.LaunchTimeout,
                     CleanupTimeout = options.CleanupTimeout,
-                    LiveSession = options.LiveSession,
                     OnNotice = options.OnNotice,
-                    Start = new EngineStartOptions
-                    {
-                        BaseUrl = baseUrl,
-                        TargetName = options.TargetName,
-                        HostId = options.HostId,
-                        Headed = options.Headed,
-                        LiveSession = options.LiveSession,
-                        Log = options.OnNotice,
-                        RunId = AttemptReport.RunId,
-                        Permissions = options.Permissions,
-                        AllPermissions = options.AllPermissions,
-                        BasicAuth = options.BasicAuth,
-                        BundleId = options.BundleId,
-                        AppPath = options.AppPath,
-                        LinkBase = options.LinkBase,
-                        LaunchArguments = options.LaunchArguments,
-                        LaunchArgumentValues = options.LaunchArgumentValues,
-                        ActionTimeout = options.ActionTimeout,
-                        ProjectRoot = projectRoot,
-                        Env = env,
-                    },
+                    Start = attemptStart,
                     Debug = new DebugTrace(options.Debug),
                     Services = options.Services,
                 }
@@ -551,6 +558,7 @@ public sealed class E2ESession : IAsyncDisposable
                                 Identity = options.Sessions?.Identity,
                                 Video = recording,
                                 Traced = screens.Traced,
+                                Start = attemptStart,
                             },
                             attemptId,
                             attemptDir,
@@ -561,6 +569,17 @@ public sealed class E2ESession : IAsyncDisposable
                                 Environment = environment.Push,
                                 Download = downloads.Push,
                                 Screen = screens.Push,
+                                // A notice after the engine started, and a failure no call awaited: the close fails with the failure.
+                                Notice = tell is null ? null : message => tell(new SessionEvent.Notice(message)),
+                                Failure = cause =>
+                                {
+                                    if (unsettled.Count < MaxUnsettled)
+                                    {
+                                        unsettled.Enqueue(cause);
+                                    }
+
+                                    tell?.Invoke(new SessionEvent.Failure(cause));
+                                },
                                 Ledger = ledger,
                             },
                             timeout.Token,
@@ -570,6 +589,12 @@ public sealed class E2ESession : IAsyncDisposable
         }
         catch
         {
+            // A launch that failed after the worker started leaves a worker nobody else ends: it is this launch's own.
+            if (OwnsWorker(options, workerEngineSessions))
+            {
+                await engineSessions.DisposeAsync(onFailure: onCleanupFailure).ConfigureAwait(false);
+            }
+
             budget.Dispose();
             timeout.Dispose();
             WriteDebug(debug, options.DebugOutput);
@@ -1056,6 +1081,7 @@ public sealed class E2ESession : IAsyncDisposable
                     _cancelsOnClose = options.CancelsOnClose,
                     _video = video,
                     _engineSessions = engineSessions,
+                    _ownedWorker = OwnsWorker(options, workerEngineSessions) ? engineSessions : null,
                     _launched = launched,
                     _sharesLaunch = options.Shared is not null,
                     _trace = trace,
@@ -1174,6 +1200,12 @@ public sealed class E2ESession : IAsyncDisposable
 #pragma warning restore CA1031
             {
                 onCleanupFailure?.Invoke(EngineSessions.CleanupError(cleanupFailure));
+            }
+
+            // The worker this launch started for itself goes with it; one the host supplied, or the host's prepared engines own, is not this launch's.
+            if (OwnsWorker(options, workerEngineSessions))
+            {
+                await engineSessions.DisposeAsync(onFailure: onCleanupFailure).ConfigureAwait(false);
             }
 
             budget.Dispose();
@@ -1501,7 +1533,7 @@ public sealed class E2ESession : IAsyncDisposable
         }
     }
 
-    /// <summary>The phase the attempt's verdict failed in, when a hook failed it (upstream's <c>failurePhase</c>): <c>afterEach</c>. Null leaves the error without a phase.</summary>
+    /// <summary>The phase the attempt's verdict failed in (upstream's <c>failurePhase</c>): <c>beforeEach</c>, <c>body</c>, or <c>afterEach</c>. Null leaves the error without a phase.</summary>
     internal string? FailurePhase { get; set; }
 
     /// <summary>Records a hook that failed after the body (a failed <c>[TearDown]</c>), which the report tells as an <c>afterEach</c> secondary error beside the body's error.</summary>
@@ -1760,7 +1792,7 @@ public sealed class E2ESession : IAsyncDisposable
         TestException? abandoned = null;
 
         // Read before the close cancels the test's own signal. .NET timers can fire a few milliseconds ahead of the clock the attempt's timeout reads, so the timer having fired is the deadline having passed.
-        var timerFired = _timeout.IsCancellationRequested && !_openToken.IsCancellationRequested;
+        var timerFired = _timeout.IsCancellationRequested && !_openToken.IsCancellationRequested && !_budget.Aborted;
         try
         {
             soft = CloseSoftFailures();
@@ -2063,6 +2095,18 @@ public sealed class E2ESession : IAsyncDisposable
         }
         finally
         {
+            // The worker this session started for itself ends with its attempt.
+            if (_ownedWorker is { } ownedWorker)
+            {
+                await ownedWorker
+                    .DisposeAsync(onFailure: failure =>
+                    {
+                        _cleanupErrors.Add(EngineSessions.CleanupError(failure));
+                        CleanupFailed = true;
+                    })
+                    .ConfigureAwait(false);
+            }
+
             _errorRedaction.Dispose();
             _credentials?.Dispose();
             _scope.ReleaseSessionLedger();
@@ -2086,6 +2130,11 @@ public sealed class E2ESession : IAsyncDisposable
             System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(videoFailure);
         }
     }
+
+    // .NET-only: a session started without a host owns the worker it starts when the engine has an Init to undo (its start may open a browser).
+    // A handle with nothing to start is disposed by the prepared engines' finish, as is every handle a host prepared.
+    private static bool OwnsWorker(E2ESessionOptions options, EngineSessions? supplied) =>
+        supplied is null && options.Shared is null && options.EngineHandle?.Init is not null;
 
     // Tells the executors that hold state for the attempt it is over.
     private void EndAttempt()
@@ -2923,9 +2972,6 @@ public sealed record E2ESessionOptions
     /// <summary>Whether the engine shows its surface; handed to the engine's start. Upstream's <c>headed</c>.</summary>
     internal bool Headed { get; init; }
 
-    /// <summary>Whether the session is a live <c>e2e mcp</c> session that runs no test first; handed to the engine's init. Upstream's <c>liveSession</c> of <c>WorkerPolicy</c>.</summary>
-    internal bool LiveSession { get; init; }
-
     /// <summary>Takes a progress line an engine hook logs while the session opens. Upstream's <c>events.onNotice</c>.</summary>
     internal Action<string>? OnNotice { get; init; }
 
@@ -3193,7 +3239,7 @@ public sealed record E2ESessionOptions
     /// </summary>
     internal string? RerunDir { get; init; }
 
-    /// <summary>The <c>launch()</c> host this session belongs to, handed to the engine; see <see cref="IEngineHostIdentity.HostId"/>.</summary>
+    /// <summary>The <c>launch()</c> host this session belongs to, handed to the engine; the target is held by one host.</summary>
     internal string? HostId { get; init; }
 
     /// <summary>

@@ -48,9 +48,6 @@ internal sealed record EngineSessionsOptions
     /// <summary>Whether the run asked for a visible surface. Upstream's <c>headed</c>.</summary>
     public bool Headed { get; init; }
 
-    /// <summary>Whether the worker serves a live <c>e2e mcp</c> session; see <see cref="EngineInitInfo.LiveSession"/>. Upstream's <c>liveSession</c>.</summary>
-    public bool LiveSession { get; init; }
-
     /// <summary>This worker's slot among the target's workers; see <see cref="EngineInitInfo.WorkerSlot"/>. Upstream's <c>workerSlot</c>.</summary>
     public int WorkerSlot { get; init; }
 
@@ -103,6 +100,12 @@ internal sealed record SessionPlan
 
     /// <summary>Whether the attempt keeps a trace. Upstream's <c>recordings.trace !== undefined</c>.</summary>
     public bool Traced { get; init; }
+
+    /// <summary>
+    /// .NET-only: the attempt's start options as the session built them, for a worker that was started before the attempt (its own
+    /// <see cref="EngineSessionsOptions.Start"/> only names the target and the run). Null: the worker's.
+    /// </summary>
+    public EngineStartOptions? Start { get; init; }
 }
 
 /// <summary>What closing an attempt's session needs besides its verdict: the video it started. Upstream's <c>SessionClose</c>.</summary>
@@ -135,6 +138,12 @@ internal sealed record EngineAttemptSinks
 
     /// <summary>Takes the screen an action left for the attempt's trace; used when the plan is traced.</summary>
     public Action<Observation>? Screen { get; init; }
+
+    /// <summary>Takes a line of progress the engine reports after it started (<c>notice</c>); a program's <c>OnEvent</c> hears it. Null hears nothing.</summary>
+    public Action<string>? Notice { get; init; }
+
+    /// <summary>Takes a failure on a path no call awaited (<c>error</c>); the attempt fails with it when it closes.</summary>
+    public Action<Exception>? Failure { get; init; }
 
     /// <summary>The secret values the engine registers while it starts, with the ones a restored session learned.</summary>
     public required List<(string Name, string Value)> Ledger { get; init; }
@@ -169,8 +178,10 @@ internal sealed class EngineSessions
     private readonly ServiceValues? _services;
 
     // Memoized for the worker's lifetime, failure included.
-    private Task? _engineReady;
-    private bool _engineInitFailed;
+    private Task<EngineWorker>? _worker;
+    private bool _workerFailed;
+    private Engine<object>? _engine;
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, AttemptOpening> _openings = new();
 
     public EngineSessions(EngineSessionsOptions options)
     {
@@ -196,99 +207,188 @@ internal sealed class EngineSessions
     /// Whether another attempt on this worker can end differently. False once the engine failed to boot: the failure is memoized, so a retry would
     /// only record it again. Upstream's <c>canRetry</c>.
     /// </summary>
-    public bool CanRetry => !Volatile.Read(ref _engineInitFailed);
+    public bool CanRetry => !Volatile.Read(ref _workerFailed);
 
     /// <summary>
-    /// Runs the engine's init hook once per worker, before the first session. Boot work is bounded by the launch timeout but never charged against a
-    /// step budget. Memoized for the worker's lifetime, failure included: an engine that could not boot fails every attempt on this worker with the
-    /// same cause. Init outlives any single attempt, so it aborts on <see cref="EngineSessionsOptions.InterruptSignal"/>, not on one test's deadline.
-    /// Upstream's <c>initEngineOnce</c>.
+    /// Starts the engine's worker scope once per worker, before the first session. Boot work is bounded by the launch timeout but never charged
+    /// against a step budget. Memoized for the worker's lifetime, failure included: an engine that could not boot fails every attempt on this worker
+    /// with the same cause. The scope outlives any single attempt, so it aborts on <see cref="EngineSessionsOptions.InterruptSignal"/>, not on one
+    /// test's deadline. Upstream's <c>startWorkerOnce</c>.
     /// </summary>
-    public Task InitEngineOnceAsync()
+    public Task<EngineWorker> StartWorkerOnceAsync()
     {
-        if (_options.Handle is not { Init: { } init } handle)
-        {
-            return Task.CompletedTask;
-        }
-
         lock (_initGate)
         {
-            if (_engineReady is null)
+            if (_worker is null)
             {
-                _engineReady = InitAsync(handle, init);
+                var engine = _engine ??= Bridge();
+                _worker = StartAsync(engine);
+                _ = _worker.ContinueWith(
+                    _ => Volatile.Write(ref _workerFailed, true),
+                    CancellationToken.None,
+                    TaskContinuationOptions.NotOnRanToCompletion | TaskContinuationOptions.ExecuteSynchronously,
+                    TaskScheduler.Default
+                );
             }
 
-            return _engineReady;
+            return _worker;
         }
     }
 
-    private async Task InitAsync(EngineHandle handle, Func<EngineInitInfo, Task> init)
+    // .NET-only, temporary: the in-tree engine as the Engine<object> core starts (see EngineHandleBridge.ToEngine).
+    private Engine<object> Bridge() =>
+        EngineHandleBridge.ToEngine(
+            _options.Engine?.Name ?? _options.Handle!.Name,
+            _options.Engine?.Version ?? _options.Handle!.Version,
+            _options.Engine?.Platform ?? _options.Handle!.Platform,
+            _options.Handle,
+            _options.Engine,
+            new BridgeStart(_options.RunId, _options.TargetName)
+            {
+                HostId = _options.HostId,
+                WorkerSlot = _options.WorkerSlot,
+                Env = _options.Env,
+            },
+            attemptId => _openings[attemptId]
+        );
+
+    private async Task<EngineWorker> StartAsync(Engine<object> engine)
     {
-        try
-        {
-            await _debug
-                .Time("engine.init", () =>
-                    Lifecycle(
-                        "initializing engine " + handle.Name,
-                        _options.LaunchTimeout,
-                        "launch",
-                        _options.InterruptSignal,
-                        signal =>
-                            init(
-                                new EngineInitInfo
+        var worker = await _debug
+            .Time("engine.start", () =>
+                Lifecycle(
+                    "starting engine " + engine.Name,
+                    _options.LaunchTimeout,
+                    "launch",
+                    _options.InterruptSignal,
+                    async signal =>
+                    {
+                        var started = await engine
+                            .Start!(
+                                new EngineStartOptions<object>
                                 {
-                                    RunId = _options.RunId,
-                                    TargetName = _options.TargetName,
-                                    HostId = _options.HostId,
-                                    WorkerSlot = _options.WorkerSlot,
-                                    Env = _options.Env ?? new Dictionary<string, string?>(),
-                                    Headed = _options.Headed,
-                                    LiveSession = _options.LiveSession,
-                                    ProjectRoot = _options.ProjectRoot,
                                     App = _options.App,
-                                    Log = line => _options.OnNotice?.Invoke(line),
+                                    ProjectRoot = _options.ProjectRoot,
+                                    Headed = _options.Headed,
                                     Signal = signal,
+                                    OnNotice = line => _options.OnNotice?.Invoke(line),
                                 }
                             )
-                    )
+                            .ConfigureAwait(false);
+
+                        // A start that outlived its budget or an interrupt: the lifecycle already failed, and no one else disposes it.
+                        if (signal.IsCancellationRequested)
+                        {
+                            await DisposeStartedAsync(started).ConfigureAwait(false);
+                            signal.ThrowIfCancellationRequested();
+                        }
+
+                        return started;
+                    }
                 )
+            )
+            .ConfigureAwait(false);
+        return worker;
+    }
+
+    private async Task DisposeStartedAsync(EngineWorker worker)
+    {
+        using var cleanup = new CancellationTokenSource();
+        if (Bounded(_options.CleanupTimeout))
+        {
+            cleanup.CancelAfter(_options.CleanupTimeout);
+        }
+
+        try
+        {
+            await worker
+                .Dispose(new EngineDisposeOptions { Signal = cleanup.Token, Timeout = _options.CleanupTimeout })
                 .ConfigureAwait(false);
         }
-        catch
+#pragma warning disable CA1031 // Nobody else disposes it, and the start's own failure is the one thrown.
+        catch (Exception cause)
+#pragma warning restore CA1031
         {
-            Volatile.Write(ref _engineInitFailed, true);
-            throw;
+            lock (_runErrors)
+            {
+                _runErrors.Add(
+                    ReportError.Of(ErrorSerializer.Serialize(cause, _options.ProjectRoot, _options.Redact), "cleanup")
+                );
+            }
         }
     }
 
     /// <summary>
-    /// Disposes the engine at worker end of life, bounded by the cleanup budget. A failure is a run error, and <paramref name="onFailure"/> (.NET-only)
-    /// hears it too. Upstream's <c>dispose</c>.
+    /// Disposes the worker scope at worker end of life, bounded by the cleanup budget. A worker that never started, or failed to, holds nothing.
+    /// A failure is a run error, and <paramref name="onFailure"/> (.NET-only) hears it too. Upstream's <c>dispose</c>.
     /// </summary>
     public async Task DisposeAsync(CancellationToken? reuseSignal = null, Action<Exception>? onFailure = null)
     {
-        if (_options.Handle?.Dispose is not { } dispose)
+        if (_worker is not { } started)
         {
             return;
         }
 
+        EngineWorker worker;
         try
         {
-            await Lifecycle(
-                    "disposing the engine",
-                    _options.CleanupTimeout,
-                    "cleanup",
-                    CancellationToken.None,
-                    signal =>
-                        dispose(
-                            new EngineDisposeContext
-                            {
-                                CleanupTimeout = _options.CleanupTimeout,
-                                Signal = signal,
-                                ReuseSignal = reuseSignal,
-                            }
-                        )
-                )
+            worker = await started.ConfigureAwait(false);
+        }
+#pragma warning disable CA1031 // A worker that failed to start holds nothing.
+        catch (Exception)
+#pragma warning restore CA1031
+        {
+            return;
+        }
+
+        await DisposeWithinBudgetAsync(worker.Dispose, "disposing the engine worker", reuseSignal, onFailure)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// .NET-only: disposes the engine handle of a worker nobody started (the run's prepare failed first), as the in-tree handle's own dispose, within
+    /// the cleanup budget. Starting a worker would run the handle's <c>Init</c> during teardown, with no budget of its own.
+    /// </summary>
+    public Task DisposeUnstartedAsync(Action<Exception>? onFailure = null)
+    {
+        if (_worker is not null || _options.Handle?.Dispose is not { } dispose)
+        {
+            return Task.CompletedTask;
+        }
+
+        return DisposeWithinBudgetAsync(
+            options =>
+                dispose(
+                    new EngineDisposeContext
+                    {
+                        CleanupTimeout = _options.CleanupTimeout,
+                        Signal = options.Signal,
+                        ReuseSignal = options.ReuseSignal,
+                    }
+                ),
+            "disposing the engine",
+            null,
+            onFailure
+        );
+    }
+
+    private async Task DisposeWithinBudgetAsync(
+        Func<EngineDisposeOptions, Task> dispose,
+        string label,
+        CancellationToken? reuseSignal,
+        Action<Exception>? onFailure
+    )
+    {
+        try
+        {
+            await Lifecycle(label, _options.CleanupTimeout, "cleanup", CancellationToken.None, signal => dispose(
+                        new EngineDisposeOptions
+                        {
+                            Timeout = _options.CleanupTimeout,
+                            Signal = signal,
+                            ReuseSignal = reuseSignal,
+                        }
+                    ))
                 .ConfigureAwait(false);
         }
 #pragma warning disable CA1031 // A failed dispose is a run error; the worker's end goes on.
@@ -336,7 +436,7 @@ internal sealed class EngineSessions
         // The target's app.basicAuth, resolved before the engine starts: a password provider is user code, bounded like the
         // start it feeds by the launch budget, and its plaintext and base64 forms are registered for redaction under their
         // secret's name before the engine sees them. Upstream's resolveBasicAuth in worker-engine.ts.
-        var start = _options.Start;
+        var start = plan.Start ?? _options.Start;
         if (start.BasicAuth is not null)
         {
             start = await Launch("resolving app.basicAuth", signal, token =>
@@ -345,67 +445,43 @@ internal sealed class EngineSessions
                 .ConfigureAwait(false);
         }
 
-        // A handle an adapter built over an in-tree engine gets the attempt's start as the in-tree path builds it (the
-        // target's start options, the wrapped session, and the trace's raw screen), so the two paths start the same way.
-        if (handle is not null)
+        // The attempt's start, as the engine reads it while it opens: the sinks it reports to, and where its screens go once the target exists.
+        var opening = new AttemptOpening
         {
-            EngineHandleAdapter.TryBindStart(
-                handle,
-                start,
-                raw => EngineSession.Create(raw, _options.RunId, attemptId, handle.Name),
-                plan.Traced ? sinks.Screen : null
-            );
-        }
-
-        // The engine booted once per worker; the adapter is per attempt, so refs never cross attempts.
-        var starter = handle
-            ?? EngineHandleAdapter.ToHandle(
-                engine!,
-                start,
-                raw => EngineSession.Create(raw, _options.RunId, attemptId, engine!.Name),
-                plan.Traced ? sinks.Screen : null
-            );
+            AttemptId = attemptId,
+            ArtifactsDir = artifactsDir,
+            Start = start,
+            Sinks = sinks,
+            Traced = plan.Traced,
+            OnTiming = _debug.Enabled ? _debug.Record : null,
+            ResolveSecret = (secret, options, token) => ResolveEngineSecretAsync(secret, options, sinks.Ledger, token),
+        };
+        _openings[attemptId] = opening;
         ITargetSession? target = null;
+        opening.Screen = snapshot => target?.Screens.Push(snapshot);
         try
         {
-            if (starter.StartAttempt is { } startAttempt)
-            {
-                await LaunchStep("starting an attempt on engine " + engineName, signal, launchSignal => startAttempt(
-                            new EngineAttemptContext
-                            {
-                                AttemptId = attemptId,
-                                ArtifactsDir = artifactsDir,
-                                Signal = launchSignal,
-                                ResolveSecret = (secret, options) =>
-                                    ResolveEngineSecretAsync(secret, options, sinks.Ledger, launchSignal),
-                                AppLog = sinks.AppLog,
-                                Navigation = sinks.Navigation,
-                                Environment = sinks.Environment,
-                                OnTiming = _debug.Enabled ? _debug.Record : null,
-                                Download = sinks.Download,
-                                // A handle's screens go to the target's route, which exists once the attempt has started; an in-tree engine's go through its own sink.
-                                Screen =
-                                    plan.Traced && handle is not null
-                                        ? snapshot => target?.Screens.Push(snapshot)
-                                        : null,
-                            }
-                        ))
-                    .ConfigureAwait(false);
-            }
-
-            // A handle starts its own attempt and is the target's engine as it is; an in-tree engine's started session is bound to its handle.
-            // A handle an adapter built over an in-tree engine keeps its started session for the launch record, as the in-tree path does.
-            var started = EngineHandleAdapter.StartedSession(starter);
-            if (handle is null && started is null)
-            {
-                throw new EngineException("ENGINE_FAILURE", "the engine declared no session for the attempt.");
-            }
-
-            var bound = handle is null ? EngineHandleAdapter.ToHandle(engine!, started!, artifactsDir) : starter;
+            var worker = await StartWorkerOnceAsync().ConfigureAwait(false);
+            var sessionHandle = await Launch("opening a session on engine " + engineName, signal, launchSignal =>
+                    worker.Open(
+                        new EngineOpenOptions
+                        {
+                            AttemptId = attemptId,
+                            BasicAuth = start.BasicAuth,
+                            Traced = plan.Traced,
+                            OnEvent = Route(sinks, opening, plan.Traced),
+                            Signal = launchSignal,
+                        }
+                    )
+                )
+                .ConfigureAwait(false);
+            var starter = opening.Starter!;
+            var started = opening.Started;
+            var bound = opening.Bound!;
             target = EngineSessionFactory.CreateEngineSession(
                 new EngineSessionOptions
                 {
-                    Engine = EngineHandleBridge.ToSessionHandle(bound, _options.RunId, attemptId),
+                    Engine = sessionHandle,
                     EngineName = engineName,
                     TargetName = TargetName,
                     Traced = plan.Traced,
@@ -458,7 +534,10 @@ internal sealed class EngineSessions
             // second one.
             try
             {
-                await EndAttemptAsync(starter, target, attemptId).ConfigureAwait(false);
+                if (opening.Starter is { } opened)
+                {
+                    await EndAttemptAsync(opened, target, attemptId).ConfigureAwait(false);
+                }
             }
 #pragma warning disable CA1031 // Reported to the host, which retires itself; the launch's own error is the one thrown.
             catch (Exception cleanupFailure)
@@ -468,6 +547,10 @@ internal sealed class EngineSessions
             }
 
             throw;
+        }
+        finally
+        {
+            _openings.TryRemove(attemptId, out _);
         }
     }
 
@@ -872,6 +955,111 @@ internal sealed class EngineSessions
             : ErrorSerializer.TranslateProvisioningError(cause, " while ending the attempt", CancellationToken.None);
 
     private TimeSpan CleanupBudget() => Bounded(_options.CleanupTimeout) ? _options.CleanupTimeout : Time.Unbounded;
+
+    /// <summary>
+    /// Routes one event a handle reports to the attempt's sinks, and tells the program what it hears of it; a malformed one is dropped and a sink
+    /// that throws never fails what reported. An <c>error</c> is kept, never thrown here: the attempt fails with it when it settles. Upstream's
+    /// <c>route</c> in <c>HandleSession</c> (<c>engine/session.ts</c>).
+    /// </summary>
+    private static Action<EngineEvent> Route(EngineAttemptSinks sinks, AttemptOpening opening, bool traced) =>
+        engineEvent =>
+        {
+            if (engineEvent is null)
+            {
+                return;
+            }
+
+            try
+            {
+                switch (engineEvent)
+                {
+                    case EngineEvent.Notice notice:
+                        sinks.Notice?.Invoke(notice.Message);
+                        break;
+                    case EngineEvent.Failure error:
+                        sinks.Failure?.Invoke(error.Cause);
+                        break;
+                    case EngineEvent.Console console:
+                        sinks.AppLog(new AppLogEntry(AppLogSource.Console, console.Level, console.Text));
+                        break;
+                    case EngineEvent.PageError pageError:
+                        sinks.AppLog(new AppLogEntry(AppLogSource.Error, AppLogLevel.Error, pageError.Text));
+                        break;
+                    case EngineEvent.Network network:
+                        sinks.AppLog(AppLogRoute.AppLogEntryOf(network));
+                        break;
+                    case EngineEvent.System system:
+                        sinks.AppLog(new AppLogEntry(AppLogSource.System, system.Level, system.Text));
+                        break;
+                    case EngineEvent.Navigation navigation:
+                        sinks.Navigation(navigation.Line);
+                        break;
+                    case EngineEvent.Download download when sinks.Download is { } keep:
+                        _ = KeepDownloadAsync(keep, download, sinks.Failure);
+                        break;
+                    case EngineEvent.Snapshot snapshot when traced:
+                        opening.Screen?.Invoke(snapshot.Screen);
+                        break;
+                }
+            }
+#pragma warning disable CA1031 // A sink that throws never fails what reported.
+            catch (Exception cause)
+#pragma warning restore CA1031
+            {
+                // Only the type is traced: the message may quote what the app printed.
+                System.Diagnostics.Trace.TraceWarning("e2e: an engine event sink threw " + cause.GetType().Name);
+            }
+        };
+
+    // The sink takes a file on disk (the port's shape of upstream's Blob download): a blob over a file the engine keeps is handed over as it is,
+    // any other is spooled to a file of its own, removed once the sink is done with it.
+    private static async Task KeepDownloadAsync(
+        Func<EngineDownload, Task> keep,
+        EngineEvent.Download download,
+        Action<Exception>? fail
+    )
+    {
+        var suggested = download.SuggestedFilename ?? "";
+        var kept = download.Data.SourceFile;
+        var path = kept ?? Path.Combine(Path.GetTempPath(), "e2e-download-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            if (kept is null)
+            {
+                var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                await using (stream.ConfigureAwait(false))
+                {
+                    using var source = download.Data.OpenRead();
+                    await source.CopyToAsync(stream).ConfigureAwait(false);
+                }
+            }
+
+            await keep(new EngineDownload(path, suggested)).ConfigureAwait(false);
+        }
+#pragma warning disable CA1031 // Nothing awaits this write: a failure is the attempt's, kept for its close.
+        catch (Exception cause)
+#pragma warning restore CA1031
+        {
+            fail?.Invoke(cause);
+        }
+        finally
+        {
+            if (kept is null)
+            {
+                try
+                {
+                    File.Delete(path);
+                }
+                catch (IOException cause)
+                {
+                    // The temporary file stays for the system to clean.
+                    System.Diagnostics.Trace.TraceWarning(
+                        "e2e: a spooled download was not removed: " + cause.GetType().Name
+                    );
+                }
+            }
+        }
+    }
 
     private static bool Bounded(TimeSpan timeout) => timeout > TimeSpan.Zero && timeout != Timeout.InfiniteTimeSpan;
 
