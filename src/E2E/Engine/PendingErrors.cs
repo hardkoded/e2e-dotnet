@@ -80,9 +80,14 @@ public sealed class PendingErrors
             handed?.Reported.Cancel();
         }
 #pragma warning disable CA1031 // The failure is queued already: a callback that throws, or a step that ended meanwhile, must not break the engine's event pump.
-        catch (Exception)
+        catch (Exception cause)
 #pragma warning restore CA1031
-        { }
+        {
+            // Only the type is traced: the message may quote what the app printed.
+            System.Diagnostics.Trace.TraceWarning(
+                "e2e: aborting a step on a reported failure threw " + cause.GetType().Name
+            );
+        }
     }
 
     /// <summary>Throws the oldest failure no step threw yet, if any, save one a running step holds.</summary>
