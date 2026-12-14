@@ -1857,6 +1857,14 @@ internal sealed class AttemptScope : ISecretFillRuntime
     /// scope of a live session, which releases it when it ends. Upstream shares from <c>sessionLedger</c>, which only a session creates.
     /// </summary>
     public bool SharesSecrets { get; init; }
+
+    /// <summary>
+    /// What a launched context's scope shares through instead of its own share: the one of its launch, which keeps what any context learned shared until the
+    /// last context closes and the worker ends. Upstream's <c>launchSharing</c> (<c>run/secrecy.ts</c>).
+    /// </summary>
+    internal Secrecy.Sharing? LaunchSharing { get; init; }
+
+    private Secrecy.Sharing Sharing => LaunchSharing ?? _sharing;
     private Built? _redactor;
 
     /// <summary>
@@ -2502,7 +2510,7 @@ internal sealed class AttemptScope : ISecretFillRuntime
                 // A value the session was handed is known to it from now on: shared with the sessions beside it until it ends, as one it learned is.
                 if (SharesSecrets)
                 {
-                    _sharing.Add(secret.Name, secret.Value);
+                    Sharing.Add(secret.Name, secret.Value);
                 }
             }
         }
@@ -2520,7 +2528,7 @@ internal sealed class AttemptScope : ISecretFillRuntime
             // Shared with the sessions open beside this one from this moment, until it ends.
             if (SharesSecrets)
             {
-                _sharing.Add(name, value);
+                Sharing.Add(name, value);
             }
         }
 
@@ -2529,9 +2537,15 @@ internal sealed class AttemptScope : ISecretFillRuntime
 
     /// <summary>
     /// Stops sharing what this attempt's session knows, once it has ended: its values are its own again, redacted by its own redactor in what
-    /// is still reported of it. Upstream's <c>releaseSessionLedger</c> (<c>run/secrecy.ts</c>).
+    /// is still reported of it. A launch keeps sharing until its worker closes. Upstream's <c>releaseSessionLedger</c> (<c>run/secrecy.ts</c>).
     /// </summary>
-    public void ReleaseSessionLedger() => _sharing.Withdraw();
+    public void ReleaseSessionLedger()
+    {
+        if (LaunchSharing is null)
+        {
+            _sharing.Withdraw();
+        }
+    }
 
     Secret? ISecretFillRuntime.RegisteredSecret(string name) =>
         _secrets.FirstOrDefault(item => string.Equals(item.Name, name, StringComparison.Ordinal));

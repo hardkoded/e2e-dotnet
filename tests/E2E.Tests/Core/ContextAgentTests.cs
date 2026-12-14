@@ -211,7 +211,7 @@ public sealed class ContextAgentTests : IAsyncLifetime
         foreach (var round in new[] { 1, 2 })
         {
             var opened = await HostOf(new DocumentEngineAdapter(Shop()), Cached(brain, cacheDir));
-            var session = await opened.CreateAsync(new ContextOptions { Name = "checkout" });
+            await using var session = await opened.CreateAsync(new ContextOptions { Name = "checkout" });
             await session.App.OpenAsync("/");
             var result = await session.Agent.ActAsync("checkout with the coupon");
             await session.Screen.GetByRole("status", "Paid").WaitForAsync();
@@ -225,7 +225,7 @@ public sealed class ContextAgentTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Keeps_a_confirmed_recording_when_the_first_context_closes_and_after_a_failure_the_program_caught()
+    public async Task Keeps_a_confirmed_recording_when_the_sibling_closes_after_a_failure_the_program_caught()
     {
         var (brain, _) = Scripted();
         var cacheDir = Path.Combine(_dir, "cache");
@@ -241,6 +241,7 @@ public sealed class ContextAgentTests : IAsyncLifetime
         );
         Assert.Equal("LOCATOR_NOT_FOUND", caught.Code);
         await opened.CloseAsync();
+        await session.CloseAsync();
 
         Assert.Single(Recordings(cacheDir));
     }

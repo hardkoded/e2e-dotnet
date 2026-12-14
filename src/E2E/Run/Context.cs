@@ -209,8 +209,8 @@ internal sealed class ContextOwner
     }
 
     /// <summary>
-    /// A context <c>Launch.LaunchAsync</c> returned or one its <see cref="Context.CreateAsync"/> made: <paramref name="close"/> closes it (the first
-    /// context's closes every context the launch made, then the engine). Upstream's <c>{ kind: 'launched' }</c> owner (<c>run/fixtures.ts</c>).
+    /// A context <c>Launch.LaunchAsync</c> returned or one its <see cref="Context.CreateAsync"/> made: <paramref name="close"/> closes it (the last
+    /// open context's close also ends the engine). Upstream's <c>{ kind: 'launched' }</c> owner (<c>run/fixtures.ts</c>).
     /// </summary>
     public ContextOwner(IContextMaker contexts, Func<Task> close, bool launched)
         : this(contexts)

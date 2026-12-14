@@ -18,7 +18,7 @@ import { Aside } from '@astrojs/starlight/components';
 
 ## Launch straight into a context
 
-`Launch.LaunchAsync` prepares an engine, starts one worker, and returns the first `Context` on it: `Screen`, `App`, `Agent`, and `Platform`, with no host or session between. `context.CreateAsync()` opens a sibling beside it on the same worker, any number at once; give one a `Name` (1 through 64 ASCII letters, numbers, `_`, `-`, or `.`), or it is called `context-<n>`, and it may restore a `Storage` blob and take its own `Signal`. Closing the first context closes every context the launch made, then the engine, and throws an `AggregateException` of what closing found. A sibling closes alone with its own `CloseAsync`. Contexts may share one engine instance: each `LaunchAsync` call starts a worker of its own.
+`Launch.LaunchAsync` prepares an engine, starts one worker, and returns the first `Context` on it: `Screen`, `App`, `Agent`, and `Platform`, with no host or session between. `context.CreateAsync()` opens a sibling beside it on the same worker, any number at once; give one a `Name` (1 through 64 ASCII letters, numbers, `_`, `-`, or `.`), or it is called `context-<n>`, and it may restore a `Storage` blob and take its own `Signal`. Each context closes alone with its own `CloseAsync`, and the worker ends when the last open context closes, which throws an `AggregateException` of what closing found (the failures of a context that failed to open too). Contexts may share one engine instance: each `LaunchAsync` call starts a worker of its own.
 
 ```csharp
 using E2E;
@@ -31,7 +31,8 @@ var shop = await Launch.LaunchAsync(
 var admin = await shop.CreateAsync(new ContextOptions { Name = "admin" });
 await shop.App.OpenAsync("/");
 await admin.App.OpenAsync("/admin");
-await shop.CloseAsync(); // closes admin too, then the engine
+await shop.CloseAsync(); // admin stays usable
+await admin.CloseAsync(); // the last context: ends the engine
 ```
 
 `LaunchOptions` takes `Agents` (`default` is the agent `context.Agent` runs), `Cache` (the replay cache of `Agent.ActAsync`; default off), `Signal` (cancels opening and every operation on every context), `Timeout`, `Headed`, `ArtifactsDir`, `Cwd`, `OnEvent`, `Secrets`, and `App`. A tool factory in `Agents` is `INVALID_CONFIG`: a program starts no services for one to read.
@@ -58,19 +59,19 @@ foreach (var sku in new[] { "A-1001", "B-2040" })
 }
 ```
 
-`Screen` and `App` are the same API as in a test. `await using` closes each context at the end of its block, and the first context, with its browser, at the end of the scope.
+`Screen` and `App` are the same API as in a test. `await using` closes each context at the end of its block, and the last context to close, with its browser, ends the engine.
 
 | Rule | Behavior |
 | --- | --- |
 | Ownership | Launches may share one engine instance: each `LaunchAsync` call starts a worker of its own, and the last launch to close shuts it down. |
-| Contexts | `context.CreateAsync(...)` opens another context on the same worker, any number at once. Closing the first context closes every sibling and the engine. |
+| Contexts | `context.CreateAsync(...)` opens another context on the same worker, any number at once. Each context closes alone; the last one to close ends the engine. |
 | Devices | Each `MobileEngine` launch claims its own device session. See [Several launches on devices](#several-launches-on-devices). |
 | Timeouts | Actions, waits, and reads default to 30 seconds; `App.OpenAsync()` and `App.RestartAsync()` default to 120 seconds, and the engine's start to 60 seconds. Override with `LaunchOptions.Timeout`. |
 | Cancellation | Pass a `CancellationToken` to `LaunchAsync` (`LaunchOptions.Signal` or its token) or to `context.CreateAsync(...)` to stop what is running. |
 | App links | On a device, `LaunchApp.LinkBase` (an absolute URL or a scheme such as `shopapp://`, with no query or fragment) makes `context.App.OpenAsync("/orders/42")` open `shopapp://orders/42` in the pinned app. An absolute link opens as given; a `file:`, `data:`, `javascript:`, `view-source:`, `blob:`, or `filesystem:` link is `POLICY_DENIED`. An engine with no link hook, such as `WebEngine`, refuses a link base with `INVALID_CONFIG`. |
 | Events | `LaunchOptions.OnEvent` hears progress as `SessionEvent.Notice`, and what the app does on its own as `Console`, `PageError`, `Network`, `System`, and `Navigation`, each with the launch's secrets redacted. A listener that throws is ignored. Launches may share one engine instance, each on a worker of its own. |
 | Window | `LaunchOptions.Headed` shows the browser window; the default is hidden. A device ignores it. |
-| Files | Screenshots and downloads go to a temp folder that's deleted when the first context closes. Set `ArtifactsDir` to keep them; a relative path resolves from `Cwd`. A launch's folders under it are named `core/host-<token>-<attempt id>`, so an engine platform that is a secret's value never reaches a path on disk. |
+| Files | Screenshots and downloads go to a temp folder that's deleted when the last context closes. Set `ArtifactsDir` to keep them; a relative path resolves from `Cwd`. A launch's folders under it are named `core/host-<token>-<attempt id>`, so an engine platform that is a secret's value never reaches a path on disk. |
 | Closing | `CloseAsync` is idempotent and throws an `AggregateException` of the failures closing found. It cancels the calls still running: each fails with `CANCELLED`, and an action, a wait, or an `App` or agent call names itself in the message, such as `the context was disposed of while app.open "/" was running`. A cut call is not a failure of the close. |
 
 <Aside type="note">
