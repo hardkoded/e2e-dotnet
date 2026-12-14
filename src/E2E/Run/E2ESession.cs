@@ -853,11 +853,71 @@ public sealed class E2ESession : IAsyncDisposable
                     scope.AttemptId
                 );
             var memberSpec = launched.Starter.Members;
-            EngineMembers? ScreenMembersOf(WindowScreen windowScreen, string id) =>
+            // What the engine adds over the session (`Engine.extend`), built on first read with its steps in this attempt, over the screen the
+            // context's members act on (the focused one). Upstream's `extension` of `createFixtures`.
+            var lifecycleFallback = Bounded(options.TestTimeout) ? options.TestTimeout : E2EDefaults.TestTimeout;
+            var extensionGate = new object();
+            EngineExtension? extended = null;
+            Exception? extensionFailure = null;
+            var extensionRead = false;
+            EngineExtension? Extension()
+            {
+                lock (extensionGate)
+                {
+                    if (!extensionRead)
+                    {
+                        // Read once: a failure is kept, so every reader sees the first one and the engine's `Extend` never runs twice.
+                        extensionRead = true;
+                        try
+                        {
+                            extended = target.Extend(
+                                EngineSteps.Factory(scope.Steps, locatorEngine, lifecycleFallback),
+                                unpinnedScreen
+                            );
+                        }
+#pragma warning disable CA1031 // Kept and rethrown below, as the reader that asked sees it.
+                        catch (Exception cause)
+#pragma warning restore CA1031
+                        {
+                            extensionFailure = cause;
+                        }
+                    }
+
+                    if (extensionFailure is not null)
+                    {
+                        System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(extensionFailure).Throw();
+                    }
+
+                    return extended;
+                }
+            }
+
+            scope.EngineAgentTools = () => Extension()?.AgentTools;
+            // `Engine.members` (the port's in-tree engines) first, then what `extend` adds.
+            EngineMembers ContextMembers() =>
+                memberSpec?.Context is { } declaredContext
+                    ? new EngineMembers("the context", declaredContext, () => MembersContext(unpinnedScreen, null))
+                    : EngineMembers.Extended("the context", () => Extension()?.Context);
+            EngineMembers? ScreenMembersOf(WindowScreen windowScreen, EngineScreen info) =>
                 memberSpec?.Screen is { } declared
-                    ? new EngineMembers("each screen", declared, () => MembersContext(windowScreen, id))
-                    : null;
-            if (addressable && ScreenMembersOf((WindowScreen)screen, OperationContext.FirstScreen) is { } firstMembers)
+                    ? new EngineMembers("each screen", declared, () => MembersContext(windowScreen, info.Id))
+                    : EngineMembers.Extended("each screen", () =>
+                        Extension()?.Screen is { } build
+                            ? build(
+                                windowScreen,
+                                info,
+                                EngineSteps.Factory(scope.Steps, windowScreen.Engine, lifecycleFallback)
+                            )
+                            : null
+                    );
+            if (
+                addressable
+                && ScreenMembersOf(
+                    (WindowScreen)screen,
+                    new EngineScreen(OperationContext.FirstScreen, "", false, true)
+                )
+                    is { } firstMembers
+            )
             {
                 ((WindowScreen)screen).EngineMembers = firstMembers;
             }
@@ -973,11 +1033,7 @@ public sealed class E2ESession : IAsyncDisposable
                                     locatorEngine,
                                     () => agent,
                                     browser,
-                                    memberSpec?.Context is { } declaredWeb
-                                        ? new EngineMembers("the context", declaredWeb, () =>
-                                            MembersContext(unpinnedScreen, null)
-                                        )
-                                        : null,
+                                    ContextMembers(),
                                     ScreenMembersOf
                                 )
                                 : (
@@ -1003,11 +1059,7 @@ public sealed class E2ESession : IAsyncDisposable
                                         app,
                                         screen,
                                         () => agent,
-                                        memberSpec?.Context is { } declaredContext
-                                            ? new EngineMembers("the context", declaredContext, () =>
-                                                MembersContext(unpinnedScreen, null)
-                                            )
-                                            : null,
+                                        ContextMembers(),
                                         locatorEngine,
                                         ScreenMembersOf
                                     )
@@ -1034,17 +1086,14 @@ public sealed class E2ESession : IAsyncDisposable
                                 app,
                                 screen,
                                 () => agent,
-                                memberSpec?.Context is { } declaredPlain
-                                    ? new EngineMembers("the context", declaredPlain, () =>
-                                        MembersContext(unpinnedScreen, null)
-                                    )
-                                    : null
+                                ContextMembers()
                             )
                         )
                 ).WithPlatform(options.EnginePlatform),
                 Services = options.Services,
                 CancellationToken = budget.Token,
             };
+            context.Context.ExtensionMetadata = () => Extension()?.Metadata;
             // A context another one made is owned by what made it; the test's own gets its owner once the attempt's guests exist.
             if (options.ContextOwner is { } owned)
             {

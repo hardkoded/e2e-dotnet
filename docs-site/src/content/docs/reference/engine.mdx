@@ -696,6 +696,18 @@ Upstream lets an engine contribute named surfaces to the test fixtures through `
 
 An engine outside the `E2E` assembly can build and expose its own fixture type through the test class, but it cannot record its methods as steps, attach artifacts to the step, or add `expect(fixture)` matchers. `fixture`, `operation(timeoutMs)`, `attachArtifact`, `attachViewport`, `screen(scope)`, `expectable`, `resolveUrl`, `timeouts`, `signal`, the `FixtureOperation` policy, and `requires: ['<name>']` have no port: see [Not in the port](#not-in-the-port).
 
+### Extend
+
+`EngineSessionHandle.Extend` (upstream's `extend`) adds platform-specific test APIs and agent tools over the handle. It takes an `EngineStepFactory` and the focused `Screen`, and returns an `EngineExtension`. Core reads it once per attempt, on first use, and holds the result to its shape (`EngineResults.CheckExtension`, upstream's `checkExtension`). While the in-tree engines are still `EngineHandle`s, `EngineSpec.Extend` carries it, and `EngineHandleBridge` hands it to the handle.
+
+- **Steps.** Each function `EngineStepFactory.Step` builds records one step per call, named by `EngineStepOptions.Name` (a dotted lower-camel API such as `gadget.attach`, else `INVALID_CONFIG`). `Assertion` makes it an assertion, which verifies. `Timeout` picks the budget (`EngineStepBudget.Action`, `Assertion`, `Lifecycle`, `Navigation`, `Test`, `None`, or `Of(timeout)`), and the `EngineCall` the engine's code receives is bounded by it. A step that outlives its budget is `ACTION_FAILED`. An `EngineException` it throws is mapped onto the runner's errors (`INVALID_STATE` is `APP_NOT_OPEN`, `OPERATION_TIMEOUT` is `ACTION_FAILED`); any other exception is thrown as it was.
+- **Viewport.** `EngineStepOptions.Viewport` is read when the step is called. A successful step keeps it only when both dimensions are positive and the scale is finite and positive. A callback that throws leaves the step's result alone.
+- **Context.** `EngineExtension.Context` is what `context.Members<T>()` reads, where upstream copies the members onto `context`. A C# context takes no members at run time, so no member can shadow a core one. `EngineExtension.Metadata` is `context.Metadata` for a context whose type declares none. `EngineExtension.Screen` builds the members of each screen, and `screen.Members<T>()` reads them.
+- **Expectations.** `EngineExtend.Expectable(member, matchers)` attaches a surface to a member, and `Expect.Of<TSurface>(member)` returns it (upstream's `expect(member)`). `INVALID_ARGUMENT` when the member has none.
+- **Agent tools.** `EngineExtension.AgentTools` are offered to every agent beside its own. A name an agent's configured tools hold too is `INVALID_CONFIG`.
+
+`EngineExtension.Aliases` has no effect: the port removed the `browser`, `device`, `electron`, and `desktop` aliases.
+
 ## Types
 
 ### Exported names

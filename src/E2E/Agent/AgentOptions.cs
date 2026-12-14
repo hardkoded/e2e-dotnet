@@ -259,6 +259,37 @@ internal sealed class ResolvedAgent
             );
     }
 
+    /// <summary>
+    /// This agent's project tools with the engine's (<see cref="E2E.Engine.EngineExtension.AgentTools"/>) beside them, each held to what a project tool is held to.
+    /// A name both hold is <c>INVALID_CONFIG</c>: which of the two the model would call is not the project's to guess. Upstream's <c>withEngineTools</c>
+    /// (<c>run/fixtures.ts</c>).
+    /// </summary>
+    internal ResolvedAgent WithEngineTools(IReadOnlyDictionary<string, AgentTool>? engineTools, string engineName)
+    {
+        if (engineTools is not { Count: > 0 })
+        {
+            return this;
+        }
+
+        CheckTools(engineTools, $"engine {engineName}'s extend().agentTools");
+        var merged = new Dictionary<string, AgentTool>(
+            Tools ?? new Dictionary<string, AgentTool>(),
+            StringComparer.Ordinal
+        );
+        foreach (var (name, tool) in engineTools)
+        {
+            if (!merged.TryAdd(name, tool))
+            {
+                throw new ConfigurationException(
+                    "INVALID_CONFIG",
+                    $"agents.{Name}.tools.{name}: engine {engineName} offers the agent a tool of that name; rename it"
+                );
+            }
+        }
+
+        return CopyWith(merged, ServiceTools);
+    }
+
     private ResolvedAgent CopyWith(IReadOnlyDictionary<string, AgentTool> tools, IReadOnlySet<string> serviceTools) =>
         new()
         {

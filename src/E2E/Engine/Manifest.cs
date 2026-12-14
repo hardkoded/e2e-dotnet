@@ -193,6 +193,12 @@ public sealed record EngineSpec
     public EngineMembersSpec? Members { get; init; }
 
     /// <summary>
+    /// Platform-specific test APIs and agent tools built over this engine's attempt (<see cref="EngineSessionHandle.Extend"/>), temporary while
+    /// <see cref="EngineHandle"/> stands in for the contract-v2 handle: <see cref="EngineHandleBridge"/> forwards it. Core calls it once per attempt.
+    /// </summary>
+    public Func<EngineStepFactory, Screen, EngineExtension>? Extend { get; init; }
+
+    /// <summary>
     /// A fresh handle with the same options: a host on it is isolated from this one's, with cookies, storage, and app data of its own, and both run
     /// at once. <c>context.create()</c> hosts the context it makes on one. Without it the engine cannot host a second context beside the test's.
     /// Read in the process that holds the handle, never over the protocol. Upstream's <c>sibling</c>.
@@ -320,6 +326,9 @@ public sealed class EngineHandle
 
     /// <summary>What the engine adds to the core <c>context</c> and to each <c>screen</c>; null when it adds none.</summary>
     public EngineMembersSpec? Members => Spec.Members;
+
+    /// <summary>What this engine adds over an attempt (<see cref="EngineSpec.Extend"/>); null when it adds none.</summary>
+    public Func<EngineStepFactory, Screen, EngineExtension>? Extend => Spec.Extend;
 
     /// <summary>A fresh handle with the same options, for a second isolated host; null when the engine cannot host one.</summary>
     public Func<EngineHandle>? Sibling => Spec.Sibling;
