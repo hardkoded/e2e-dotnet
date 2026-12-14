@@ -68,6 +68,12 @@ internal sealed record FakeEngineBehavior
     /// </summary>
     public bool Counter { get; init; }
 
+    /// <summary>
+    /// The shop scene of upstream's <c>core-shop</c> helper: an <c>Add to cart</c> button, a <c>sale-price</c> of <c>39,000</c>, and a <c>Cart</c> region that a
+    /// tap on the button shows on the screen it was tapped on only (upstream's <c>shop</c> over screens).
+    /// </summary>
+    public bool Shop { get; init; }
+
     /// <summary>Declares the storage capability: a capture reads <c>{"ok":true}</c>, and a restore is recorded in <see cref="FakeScreensEngine.RestoredStates"/> (upstream's <c>storage</c>).</summary>
     public bool Storage { get; init; }
 
@@ -218,6 +224,49 @@ internal sealed class FakeScreensEngine
                 States: new SemanticNodeStates(Hidden: false)
             ),
         ];
+    }
+
+    private readonly HashSet<string?> _carts = [];
+
+    /// <summary>The shop scene as the screen an operation goes to shows it: the cart is there once its button was tapped on that screen.</summary>
+    private IReadOnlyList<SemanticNode> ShopNodes(OperationContext operation)
+    {
+        var screen = Windows?.Resolve(operation.Screen).Id;
+        bool carted;
+        lock (_attemptIds)
+        {
+            carted = _carts.Contains(screen);
+        }
+
+        List<SemanticNode> nodes =
+        [
+            new SemanticNode(
+                new NodeRef("add", ""),
+                Role: "button",
+                Name: "Add to cart",
+                States: new SemanticNodeStates(Hidden: false)
+            ),
+            new SemanticNode(
+                new NodeRef("price", ""),
+                Role: "paragraph",
+                Text: "39,000",
+                TestId: "sale-price",
+                States: new SemanticNodeStates(Hidden: false)
+            ),
+        ];
+        if (carted)
+        {
+            nodes.Add(
+                new SemanticNode(
+                    new NodeRef("cart", ""),
+                    Role: "region",
+                    Name: "Cart",
+                    States: new SemanticNodeStates(Hidden: false)
+                )
+            );
+        }
+
+        return nodes;
     }
 
     private static bool Names(LocatorExpression expression, SemanticNode node) =>
@@ -419,7 +468,9 @@ internal sealed class FakeScreensEngine
                         new SemanticNode(
                             new NodeRef("root", ""),
                             Role: "document",
-                            Children: _behavior.Counter ? [.. CounterNodes(operation)] : [ShownOn(operation)]
+                            Children: _behavior.Shop ? [.. ShopNodes(operation)]
+                                : _behavior.Counter ? [.. CounterNodes(operation)]
+                                : [ShownOn(operation)]
                         ),
                         new ViewportSize { Width = 1280, Height = 720 }
                     )
@@ -439,15 +490,23 @@ internal sealed class FakeScreensEngine
                 return Task.FromResult<IReadOnlyList<SemanticNode>>(
                     _behavior.Locate?.Invoke(expression)
                         ?? (
-                            _behavior.Counter
-                                ? [.. CounterNodes(operation).Where(node => Names(expression, node))]
-                                : [ShownOn(operation)]
+                            _behavior.Shop ? [.. ShopNodes(operation).Where(node => Names(expression, node))]
+                            : _behavior.Counter ? [.. CounterNodes(operation).Where(node => Names(expression, node))]
+                            : [ShownOn(operation)]
                         )
                 );
             },
             Perform = (reference, action, operation) =>
             {
                 Record($"perform({reference.Id},{EngineActionKinds.Of(action)})", operation);
+                if (_behavior.Shop && reference.Id == "add" && EngineActionKinds.Of(action) == "tap")
+                {
+                    lock (_attemptIds)
+                    {
+                        _carts.Add(Windows?.Resolve(operation.Screen).Id);
+                    }
+                }
+
                 if (_behavior.Counter && reference.Id == "increment" && EngineActionKinds.Of(action) == "tap")
                 {
                     lock (_attemptIds)

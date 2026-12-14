@@ -426,41 +426,34 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
         AssertCache(played.Results[1], "self-finalized", replayed: 4, total: 4);
     }
 
-    [Fact]
-    public async Task Hands_every_later_checkout_to_the_model_at_a_call_to_a_tool_that_rewrites_its_result_for_the_model_and_keeps_the_entry_as_it_is()
+    // The row of upstream's "a tool whose JSON schema has no runtime validator" is not ported: the port checks a recorded input with the JSON schema, which is its validator.
+    public static TheoryData<string> LaterCheckoutsHandedOff =>
+        new()
+        {
+            "a tool that decides per call whether to ask for approval",
+            "a tool that rewrites its result for the model",
+        };
+
+    [Theory]
+    [MemberData(nameof(LaterCheckoutsHandedOff))]
+    public async Task Hands_every_later_checkout_to_the_model_at_a_call_to_and_keeps_the_entry_as_it_is(string label)
     {
-        var tool = new AgentTool(
-            "looks an item up",
-            ItemSchema(),
-            false,
-            (_, _, _) => Task.FromResult<JsonNode?>(new JsonObject { ["stock"] = 3 }),
-            toModelOutput: (_, _) => new AgentToolModelOutput.Text("in stock")
-        );
-
-        var played = await CheckoutAsync(
-            _ => [Turn.Add, LookupBook, Turn.Pay],
-            _ => Tools(("lookup_item", tool)),
-            rounds: 3
-        );
-
-        AssertCache(played.Results[0], "missed");
-        AssertCache(played.Results[1], reason: "gap", replayed: 1, total: 2);
-        AssertCache(played.Results[2], reason: "gap", replayed: 1, total: 2);
-        Assert.True(played.Results[1].ModelCalls > 0);
-        Assert.Equal(played.Stored[0], played.Stored[1]);
-        Assert.Equal(played.Stored[0], played.Stored[2]);
-    }
-
-    [Fact]
-    public async Task Hands_every_later_checkout_to_the_model_at_a_call_to_a_tool_that_decides_per_call_whether_to_ask_for_approval_and_keeps_the_entry_as_it_is()
-    {
-        var tool = new AgentTool(
-            "looks an item up",
-            ItemSchema(),
-            false,
-            (_, _, _) => Task.FromResult<JsonNode?>(new JsonObject { ["stock"] = 3 }),
-            needsApproval: (_, _) => Task.FromResult(false)
-        );
+        var tool =
+            label == "a tool that rewrites its result for the model"
+                ? new AgentTool(
+                    "looks an item up",
+                    ItemSchema(),
+                    false,
+                    (_, _, _) => Task.FromResult<JsonNode?>(new JsonObject { ["stock"] = 3 }),
+                    toModelOutput: (_, _) => new AgentToolModelOutput.Text("in stock")
+                )
+                : new AgentTool(
+                    "looks an item up",
+                    ItemSchema(),
+                    false,
+                    (_, _, _) => Task.FromResult<JsonNode?>(new JsonObject { ["stock"] = 3 }),
+                    needsApproval: (_, _) => Task.FromResult(false)
+                );
 
         var played = await CheckoutAsync(
             _ => [Turn.Add, LookupBook, Turn.Pay],
@@ -571,11 +564,7 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
 
     [Theory]
     [MemberData(nameof(Secrets))]
-    public async Task Never_stores_a_tool_call_whose_input_or_output_holds_a_secret_and_hands_off_there(
-        string label,
-        string secret,
-        string where
-    )
+    public async Task Never_stores_a_tool_call_whose_and_hands_off_there(string label, string secret, string where)
     {
         Assert.True(label.Length > 0);
         var tool =
@@ -630,7 +619,7 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
 
     [Theory]
     [MemberData(nameof(OnACachedRun))]
-    public async Task Checks_out_on_later_runs_when_a_read_only_tool_misbehaves_on_a_cached_run(string label)
+    public async Task Checks_out_on_later_runs_when_a_read_only_tool_on_a_cached_run(string label)
     {
         // The model's turns by run, what the tool does on a run's input, the three runs' cache results, the runs each call of the tool came in,
         // and whether the second run kept the recording of the first.
@@ -1005,7 +994,7 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
 
     [Theory]
     [MemberData(nameof(Changed))]
-    public async Task Re_records_the_checkout_when_the_recorded_tool_no_longer_runs_as_recorded(string label)
+    public async Task Re_records_the_checkout_when(string label)
     {
         var (tools, turns) = ChangedTools(label);
 
@@ -1017,9 +1006,7 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
 
     [Theory]
     [MemberData(nameof(Changed))]
-    public async Task Fails_the_checkout_as_stale_under_cache_strict_when_the_recorded_tool_no_longer_runs_as_recorded(
-        string label
-    )
+    public async Task Fails_the_checkout_as_stale_under_cache_strict_when(string label)
     {
         var (tools, turns) = ChangedTools(label);
 

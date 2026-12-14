@@ -168,9 +168,7 @@ public sealed class CoreLaunchLifecycleTests : IAsyncLifetime
         Assert.Equal(1, engine.WorkerDisposes);
     }
 
-    [Fact(
-        Skip = "Closing the first context closes every sibling and the engine in the port (LaunchFamily.DisposeAllAsync); upstream closes each context alone and the worker with the last (see the PR report)."
-    )]
+    [Fact]
     public async Task ReportsEachContextsFailuresOnItsOwnCloseAndWorkerFailuresOnTheLastClose()
     {
         var engine = new CoreFakeEngine
@@ -195,9 +193,7 @@ public sealed class CoreLaunchLifecycleTests : IAsyncLifetime
         Assert.Equal(1, engine.WorkerDisposes);
     }
 
-    [Fact(
-        Skip = "Closing the first context closes every sibling and the engine in the port (LaunchFamily.DisposeAllAsync); upstream closes each context alone and the worker with the last (see the PR report)."
-    )]
+    [Fact]
     public async Task ReportsAFailedHandleCloseOnlyToItsOwnerAndKeepsTheSiblingUsable()
     {
         var engine = new CoreFakeEngine
@@ -223,7 +219,6 @@ public sealed class CoreLaunchLifecycleTests : IAsyncLifetime
     [InlineData(true)]
     [InlineData(
         false,
-        Skip = "Closing the first context closes every sibling and the engine in the port (LaunchFamily.DisposeAllAsync); upstream closes each context alone and the worker with the last (see the PR report)."
     )]
     public async Task ReportsCleanupOfAFailedCreateOnceWithAnotherContextOpen(bool otherOpen)
     {
@@ -358,9 +353,7 @@ public sealed class CoreLaunchLifecycleTests : IAsyncLifetime
     }
 
     // Upstream's CODE secret is a provider function; the port's launch takes the value.
-    [Fact(
-        Skip = "Closing the first context closes every sibling and the engine in the port (LaunchFamily.DisposeAllAsync); upstream closes each context alone and the worker with the last (see the PR report)."
-    )]
+    [Fact]
     public async Task Partial_KeepsAGivenValueRedactedForExistingAndNewSiblingsUntilTheLastClose()
     {
         const string code = "one-time-code-73819";

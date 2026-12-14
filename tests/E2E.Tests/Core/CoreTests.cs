@@ -8,6 +8,7 @@ using System.Text.RegularExpressions;
 using E2E.Engine;
 using E2E.Tests.AgentAct;
 using E2E.Tests.OpenHostLifecycle;
+using E2E.Tests.ScreenPinning;
 
 namespace E2E.Tests.Core;
 
@@ -162,6 +163,108 @@ public sealed class CoreTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Gives_a_context_the_engines_screens_acted_on_and_read_each_by_itself()
+    {
+        var fake = new FakeScreensEngine(
+            new FakeEngineBehavior
+            {
+                Screens = true,
+                Shop = true,
+                Navigation = true,
+            }
+        );
+        var opened = await Launch.LaunchAsync(
+            fake.Handle,
+            new LaunchOptions
+            {
+                App = FakeApp,
+                Cwd = _dir,
+                Env = new Dictionary<string, string?>(),
+            }
+        );
+        _hosts.Add(opened);
+        var context = Assert.IsAssignableFrom<WindowContext>(opened);
+        Assert.Equal("fake", context.Platform);
+        await context.App.OpenAsync("/");
+        fake.Windows!.Add("Popup");
+        var screens = await context.ScreensAsync();
+        var first = screens[0];
+        var popup = screens[1];
+        var titles = new[] { await first.TitleAsync(), await popup.TitleAsync() };
+        Assert.Equal(["Main", "Popup"], titles);
+        await popup.GetByRole("button", "Add to cart").TapAsync();
+        var popupCart = await popup.GetByRole("region", "Cart").IsVisibleAsync();
+        var firstCart = await context.Screen.GetByRole("region", "Cart").IsVisibleAsync();
+        Assert.Equal((true, false), (popupCart, firstCart));
+    }
+
+    [Fact]
+    public async Task Retires_the_worker_when_a_launch_whose_fixtures_failed_cannot_end_its_attempt()
+    {
+        var fake = new LaunchFailureEngine(onEndAttempt: () =>
+            throw new InvalidOperationException("isolation did not close")
+        );
+        var worker = await Standalone.OpenWorkerAsync(
+            new StandaloneHostOptions
+            {
+                EngineHandle = fake.Handle,
+                TargetName = "kiosk",
+                ProjectRoot = _dir,
+            },
+            new AttemptPolicy { Launched = _ => throw new InvalidOperationException("fixtures broke") }
+        );
+        var attempt = new E2ESessionOptions
+        {
+            ResultsDirectory = Path.Combine(_dir, "results"),
+            TargetName = "kiosk",
+            EngineHandle = fake.Handle,
+            CacheEnabled = false,
+            TestTitle = "retire",
+        };
+        var failed = await Assert.ThrowsAnyAsync<Exception>(() => worker.OpenAttemptAsync(attempt));
+        Assert.Contains("fixtures broke", failed.Message, StringComparison.Ordinal);
+
+        var reuse = await Assert.ThrowsAsync<EngineException>(() => worker.OpenAttemptAsync(attempt));
+        Assert.Equal("WORKER_PROTOCOL", reuse.Code);
+        Assert.Equal((1, 1, 1), (fake.AttemptsStarted, fake.AttemptsEnded, fake.Disposes));
+        Assert.Contains(
+            "isolation did not close",
+            string.Join("\n", (await worker.CloseAsync()).Select(error => error.Message)),
+            StringComparison.Ordinal
+        );
+    }
+
+    [Fact]
+    public async Task Keeps_the_downloads_a_context_reported_before_it_was_disposed_of_and_none_the_engine_reports_after()
+    {
+        var fake = new FakeScreensEngine();
+        var artifactsDir = Path.Combine(_dir, "kept");
+        var context = await Launch.LaunchAsync(
+            fake.Handle,
+            new LaunchOptions
+            {
+                App = FakeApp,
+                Cwd = _dir,
+                Env = new Dictionary<string, string?>(),
+                ArtifactsDir = artifactsDir,
+            }
+        );
+        _hosts.Add(context);
+        var sibling = await context.CreateAsync(new ContextOptions());
+        await fake.EmitDownloadAsync(1, "before.txt", "before.txt");
+        await sibling.CloseAsync();
+        await fake.EmitDownloadAsync(1, "after.txt", "after.txt");
+        await context.CloseAsync();
+
+        var kept = Directory
+            .EnumerateFiles(artifactsDir, "*", SearchOption.AllDirectories)
+            .Where(entry => Regex.IsMatch(entry, @"[\\/]downloads[\\/]"))
+            .Select(File.ReadAllText)
+            .ToList();
+        Assert.Equal(["before.txt"], kept);
+    }
+
+    [Fact]
     public async Task Fails_a_launch_and_its_close_together_when_the_attempt_cannot_end()
     {
         var fake = new LaunchFailureEngine(
@@ -278,7 +381,7 @@ public sealed class CoreTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Partial_Redacts_a_basic_auth_password_an_app_prints_while_it_starts_before_OnEvent_hears_it()
+    public async Task Redacts_a_basic_auth_password_an_app_prints_while_it_starts_before_OnEvent_hears_it()
     {
         var fake = new CoreFakeEngine { StartupLogLine = "booting with unique-password-123" };
         var heard = new List<SessionEvent>();
@@ -835,8 +938,9 @@ public sealed class CoreTests : IAsyncLifetime
         }
     }
 
+    // Partial: the port has no deferred secrets.get handle to refuse by name (upstream's `fill(secrets.get('NOPE'))` is SECRET_UNAVAILABLE), so the fill takes a Secret.Create value.
     [Fact]
-    public async Task Hands_secrets_out_by_name_and_redacts_their_values_from_what_the_screen_reads()
+    public async Task Partial_Hands_secrets_out_by_name_and_redacts_their_values_from_what_the_screen_reads()
     {
         var fake = new CoreFakeEngine(Password());
         var context = await HostOf(
@@ -917,6 +1021,35 @@ public sealed class CoreTests : IAsyncLifetime
         }
 
         await context.CloseAsync();
+    }
+
+    [Fact]
+    public async Task Hands_screen_navigate_path_to_a_device_engine_as_written_for_its_navigate_to_resolve_against_its_link_base()
+    {
+        var fake = new CoreFakeEngine(device: true, links: true);
+        var context = await HostOf(
+            fake,
+            new LaunchOptions
+            {
+                App = new LaunchApp { BundleId = "com.example.shop", LinkBase = "shopapp://" },
+            }
+        );
+        await context.App.OpenAsync("/products/A-1001");
+        await context.App.OpenAsync("https://shop.example.com/orders/42");
+        Assert.Equal(["/products/A-1001", "https://shop.example.com/orders/42"], fake.OpenedLinks);
+
+        var nowhere = await HostOf(
+            new CoreFakeEngine(device: true),
+            new LaunchOptions { App = new LaunchApp { BundleId = "com.example.shop" } }
+        );
+        Assert.Equal(
+            "UNSUPPORTED_CAPABILITY",
+            (await Assert.ThrowsAnyAsync<E2EException>(() => nowhere.App.OpenAsync("/orders"))).Code
+        );
+        Assert.Equal(
+            "UNSUPPORTED_CAPABILITY",
+            (await Assert.ThrowsAnyAsync<E2EException>(() => nowhere.App.BackAsync())).Code
+        );
     }
 
     [Fact]

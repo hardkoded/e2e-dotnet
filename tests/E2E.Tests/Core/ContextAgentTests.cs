@@ -171,7 +171,7 @@ public sealed class ContextAgentTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Replays_a_recording_another_launch_made_since_a_launches_token_is_not_part_of_the_key()
+    public async Task Replays_a_recording_another_host_made_since_a_hosts_token_is_not_part_of_the_key()
     {
         var (brain, calls) = Scripted();
         var cacheDir = Path.Combine(_dir, "cache");
@@ -188,7 +188,7 @@ public sealed class ContextAgentTests : IAsyncLifetime
 
         Assert.Equal(1, calls());
         var entry = Assert.Single(Recordings(cacheDir));
-        Assert.Matches("\"targetId\":\\s*\"", File.ReadAllText(entry));
+        Assert.Matches("\"targetId\":\\s*\"document\"", File.ReadAllText(entry));
     }
 
     [Fact]
@@ -281,8 +281,9 @@ public sealed class ContextAgentTests : IAsyncLifetime
         Assert.Equal(2, calls());
     }
 
+    // Partial: C# has no member for the removed cacheKey and cache act options, so upstream's two INVALID_ARGUMENT refusals cannot be passed.
     [Fact]
-    public async Task Rejects_removed_act_options_and_runs_a_named_agent_without_a_default_model()
+    public async Task Partial_Rejects_removed_act_options_and_runs_a_named_agent_without_a_default_model()
     {
         var context = await HostOf(
             new DocumentEngineAdapter(Shop()),
