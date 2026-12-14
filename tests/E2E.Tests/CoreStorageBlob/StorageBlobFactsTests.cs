@@ -24,20 +24,25 @@ public sealed class StorageBlobFactsTests : IAsyncLifetime
 
     public async Task DisposeAsync()
     {
-        foreach (var opened in _launched)
+        try
         {
-            try
+            foreach (var opened in _launched)
             {
-                await opened.CloseAsync();
-            }
-            catch (AggregateException cause)
-            {
-                // Closing is checked by the tests that look at it.
-                _ = cause;
+                try
+                {
+                    await opened.CloseAsync();
+                }
+                catch (Exception cause)
+                {
+                    // Closing is checked by the tests that look at it.
+                    _ = cause;
+                }
             }
         }
-
-        Directory.Delete(_dir, recursive: true);
+        finally
+        {
+            Directory.Delete(_dir, recursive: true);
+        }
     }
 
     private async Task<Context> Host(IEngine engine, LaunchOptions? options = null)

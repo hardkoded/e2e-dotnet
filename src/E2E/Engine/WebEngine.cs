@@ -3680,6 +3680,11 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             _page = null;
             ForgetTabs();
             _context = candidate;
+            lock (_pageLock)
+            {
+                _pendingPage = null;
+            }
+
             if (previous is not null)
             {
                 await Within(budget, previous.CloseAsync()).ConfigureAwait(false);
