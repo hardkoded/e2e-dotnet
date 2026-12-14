@@ -298,9 +298,16 @@ internal sealed class EngineSessions
                 .ConfigureAwait(false);
         }
 #pragma warning disable CA1031 // Nobody else disposes it, and the start's own failure is the one thrown.
-        catch (Exception)
+        catch (Exception cause)
 #pragma warning restore CA1031
-        { }
+        {
+            lock (_runErrors)
+            {
+                _runErrors.Add(
+                    ReportError.Of(ErrorSerializer.Serialize(cause, _options.ProjectRoot, _options.Redact), "cleanup")
+                );
+            }
+        }
     }
 
     /// <summary>
