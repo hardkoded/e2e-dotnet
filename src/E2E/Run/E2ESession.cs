@@ -574,6 +574,12 @@ public sealed class E2ESession : IAsyncDisposable
         }
         catch
         {
+            // A launch that failed after the worker started leaves a worker nobody else ends: it is this launch's own.
+            if (OwnsWorker(options, workerEngineSessions))
+            {
+                await engineSessions.DisposeAsync(onFailure: onCleanupFailure).ConfigureAwait(false);
+            }
+
             budget.Dispose();
             timeout.Dispose();
             WriteDebug(debug, options.DebugOutput);
