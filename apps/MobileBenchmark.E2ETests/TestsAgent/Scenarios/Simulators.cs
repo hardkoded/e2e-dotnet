@@ -182,7 +182,11 @@ internal static class Simulators
             throw new TimeoutException($"{file} {string.Join(' ', args)} did not finish in 60 seconds.");
         }
 
-        Task.WaitAll(stdout, stderr);
+        if (!Task.WaitAll([stdout, stderr], TimeSpan.FromSeconds(10)))
+        {
+            throw new TimeoutException($"{file} {string.Join(' ', args)} left its output open.");
+        }
+
         return process.ExitCode == 0
             ? stdout.Result
             : throw new InvalidOperationException($"{file} {string.Join(' ', args)} failed: {stderr.Result}");

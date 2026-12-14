@@ -17,26 +17,31 @@ namespace MobileBenchmark.E2ETests.TestsAgent;
 [Category("RealModel")]
 public abstract class TestsAgentTest : BenchmarkTest
 {
-    private static readonly Lazy<E2EConfig> AgentConfig = new(() =>
-    {
-        var root = E2EConfig.Discover();
-        var config = JsonNode.Parse(File.ReadAllText(Path.Combine(root.ProjectRoot, "e2e.config.json")))!.AsObject();
-        config["timeout"] = 300000;
-        config["agents"] = JsonNode.Parse(
-            """
-            {
-              "default": {
-                "model": "claude-sonnet-5.5",
-                "provider": "copilot",
-                "maxSteps": 80,
-                "judgmentTimeout": 90000,
-                "context": "This is the e2e mobile benchmark: a list of self-contained scenarios observed through the accessibility tree of an iOS simulator or an Android emulator. A step plays out inside the scenario screen it starts on; the back button in the top bar leaves it, so never press it unless the step says so. The system may interrupt with sheets or permission dialogs: handle them as the step demands and resume."
-              }
-            }
-            """
-        );
-        return E2EConfig.Parse(config.ToJsonString(), root.ProjectRoot);
-    });
+    private static readonly Lazy<E2EConfig> AgentConfig = new(
+        () =>
+        {
+            var root = E2EConfig.Discover();
+            var config = JsonNode
+                .Parse(File.ReadAllText(Path.Combine(root.ProjectRoot, "e2e.config.json")))!
+                .AsObject();
+            config["timeout"] = 300000;
+            config["agents"] = JsonNode.Parse(
+                """
+                {
+                  "default": {
+                    "model": "claude-sonnet-5.5",
+                    "provider": "copilot",
+                    "maxSteps": 80,
+                    "judgmentTimeout": 90000,
+                    "context": "This is the e2e mobile benchmark: a list of self-contained scenarios observed through the accessibility tree of an iOS simulator or an Android emulator. A step plays out inside the scenario screen it starts on; the back button in the top bar leaves it, so never press it unless the step says so. The system may interrupt with sheets or permission dialogs: handle them as the step demands and resume."
+                  }
+                }
+                """
+            );
+            return E2EConfig.Parse(config.ToJsonString(), root.ProjectRoot);
+        },
+        LazyThreadSafetyMode.PublicationOnly
+    );
 
     protected override E2EConfig Config => AgentConfig.Value;
 
