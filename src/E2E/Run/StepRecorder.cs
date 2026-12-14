@@ -323,9 +323,12 @@ internal sealed class StepRecorder
             return refused;
         }
 
-        // A body that resumes after its phase was cut reaches the engine with the ended signal, as upstream's does, and fails with the cut's reason;
+        // A body (not a suite hook) that calls after its phase was cut reaches the engine with the ended signal, as upstream's does, and fails with the cut's reason;
         // the timeline keeps the steps that ran, so the call is not recorded.
-        if (PollScopes.LeftRunning() && ReadSignal() is { IsCancellationRequested: true } cut)
+        if (
+            (PollScopes.LeftRunning() || TestTimeout.CurrentSuiteHook() is null)
+            && ReadSignal() is { IsCancellationRequested: true } cut
+        )
         {
             return RunLeftRunning(body, cut);
         }
