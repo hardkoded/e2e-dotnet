@@ -67,6 +67,7 @@ public static class EngineHandleBridge
             Screens = engine.Screens is { } screens ? Screens(screens, Operation) : null,
             Storage = engine.State is { } state ? Storage(state, Operation) : null,
             Artifacts = engine.Artifacts is { } artifacts ? Artifacts(artifacts, Operation) : null,
+            Extend = engine.Extend,
             Dispose = options =>
                 engine.EndAttempt is { } end
                     ? end(

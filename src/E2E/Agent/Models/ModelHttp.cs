@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Reflection;
 using System.Runtime.InteropServices;
@@ -74,6 +75,34 @@ internal static class ModelHttp
         var text = string.Concat(parts);
         return text.Length == 0 ? null : text;
     }
+
+    /// <summary>
+    /// Upstream's <c>unservedModelError</c> (<c>agent/model/sdk.ts</c>): a marked failure (<see cref="UnservedModel"/>) as the run-stopping
+    /// <c>MODEL_UNAVAILABLE</c> the fixture reports once, or that error itself; null for any other failure.
+    /// </summary>
+    internal static AgentException? UnservedModelError(object? cause)
+    {
+        if (IsUnservedModelError(cause))
+        {
+            return (AgentException)cause;
+        }
+
+        var explanation = UnservedModel.UnservedModelExplanation(cause);
+        return explanation is null
+            ? null
+            : UnservedModel.MarkUnservedModel(
+                new AgentException(
+                    "MODEL_UNAVAILABLE",
+                    explanation,
+                    cause as Exception ?? new InvalidOperationException(explanation)
+                ),
+                explanation
+            );
+    }
+
+    /// <summary>Upstream's <c>isUnservedModelError</c>: true for an error <see cref="UnservedModelError"/> built.</summary>
+    internal static bool IsUnservedModelError([NotNullWhen(true)] object? value) =>
+        value is AgentException && UnservedModel.UnservedModelExplanation(value) is not null;
 
     /// <summary>The most characters of a provider's finish reason a refusal message quotes.</summary>
     private const int MaxFinishReasonChars = 128;

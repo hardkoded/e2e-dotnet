@@ -74,8 +74,7 @@ public string? HostId { get; init; }
 ```
 
 
-Set when a `launch()` host holds the target: a token no other host has. Hosts name their targets alike, so an engine that names
-what it holds after the target (a device session) adds this to keep hosts apart. Upstream's `hostId`.
+Set when a `launch()` host holds the target: a token no other host has. Upstream's `hostId`.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 

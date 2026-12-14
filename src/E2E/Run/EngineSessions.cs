@@ -520,8 +520,16 @@ internal sealed class EngineSessions
                         )
                         .ConfigureAwait(false);
 
+                // Checked again immediately before the engine restores it: a Blob that expired while the engine prepared is refused here.
+                saved.Check?.Invoke();
+
                 // The values the saving session learned come back with its state, so a stored value the app echoes is redacted here too.
                 sinks.Ledger.AddRange(saved.Secrets.Where(secret => !sinks.Ledger.Contains(secret)));
+                // The process ledger learns them too, so a restore failure quoting one is sanitized at the launch boundary, as a resolved secret's is.
+                foreach (var (secretName, secretValue) in saved.Secrets)
+                {
+                    OpenSession.Learned(secretName, secretValue);
+                }
                 await LaunchStep("restoring the session", signal, launchSignal =>
                         target.RestoreState!(
                             saved.State,

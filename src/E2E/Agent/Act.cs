@@ -344,7 +344,7 @@ public sealed partial class Agent
         try
         {
             // An act is cacheable unless its executor opted out. An assert must not change the app, so its recording would be empty.
-            var actCache = _binding is null ? _scope.ActCache() : _binding.Cache;
+            var actCache = _scope.ActCache();
             if (spec.Kind == ExecutorStepKind.Act && executor.Cache != ExecutorCache.Off && actCache is { } cache)
             {
                 var claimed = cache.ClaimKey(instruction, spec.Params, _scope.IdentityOf(agent));

@@ -260,6 +260,29 @@ Ends the attempt's isolation within the operation's budget. Idempotent.
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
+<a id="E2E_Engine_ITargetSession_Extend_"></a>
+<a id="E2E_Engine_ITargetSession_Extend_E2E_Engine_EngineStepFactory_E2E_Screen_"></a>
+
+### Extend(EngineStepFactory, Screen)
+
+
+```csharp
+EngineExtension? Extend(EngineStepFactory step, Screen screen)
+```
+
+
+What the engine adds over this session ([Extend](/api/E2E.Engine/EngineSessionHandle/#E2E_Engine_EngineSessionHandle_Extend)), held to its shape (`CheckExtension`);
+null when the engine declares none. Upstream's `extend`. A default member: the session fakes of the tests declare none.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `step` | [EngineStepFactory](/api/E2E.Engine/EngineStepFactory/) |  |
+| `screen` | [Screen](/api/E2E/Screen/) |  |
+
+**Returns:** [EngineExtension](/api/E2E.Engine/EngineExtension/)
+
 <a id="E2E_Engine_ITargetSession_LocateNodesAsync_"></a>
 <a id="E2E_Engine_ITargetSession_LocateNodesAsync_E2E_LocatorExpression_E2E_Engine_OperationContext_"></a>
 

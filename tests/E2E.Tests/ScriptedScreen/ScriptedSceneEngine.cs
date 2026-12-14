@@ -7,7 +7,7 @@ using E2E.Engine;
 namespace E2E.Tests.ScriptedScreen;
 
 /// <summary>
-/// .NET-only: a <see cref="ScriptedScene"/> as an <see cref="IEngine"/> that <see cref="Launch.LaunchHostAsync(IEngine, LaunchOptions?, CancellationToken)"/> takes,
+/// .NET-only: a <see cref="ScriptedScene"/> as an <see cref="IEngine"/> that <see cref="Launch.LaunchAsync(IEngine, LaunchOptions?, CancellationToken)"/> takes,
 /// declaring the actions of a mobile engine (tap, swipe, select) the way upstream's fake engine does with <c>platform: 'ios'</c> and
 /// <c>actions: ['tap', 'swipe', 'selectOption']</c>. A viewport swipe reveals what <see cref="ScriptedNode.AppearsAfterSwipes"/> hides.
 /// </summary>

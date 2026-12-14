@@ -99,6 +99,12 @@ public interface ITargetSession
     /// </summary>
     void ThrowPending();
 
+    /// <summary>
+    /// What the engine adds over this session (<see cref="EngineSessionHandle.Extend"/>), held to its shape (<see cref="EngineResults.CheckExtension"/>);
+    /// null when the engine declares none. Upstream's <c>extend</c>. A default member: the session fakes of the tests declare none.
+    /// </summary>
+    EngineExtension? Extend(EngineStepFactory step, Screen screen) => null;
+
     /// <summary>Ends the attempt's isolation within the operation's budget. Idempotent.</summary>
     Task CloseAsync(OperationContext operation);
 }

@@ -5,6 +5,7 @@
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
+using E2E.Internal;
 
 namespace E2E.Cli.Report;
 
@@ -123,6 +124,13 @@ internal static partial class Format
 
         return clean.Replace('\t', ' ');
     }
+
+    /// <summary>
+    /// A failure for stderr, <c>CODE: message</c>: how the CLI prints what stopped a command before its run. The message is redacted
+    /// through <see cref="TextRules.RecordedText"/> before it is cleaned, so a key a terminal escape split is still found. Upstream's <c>failureLine</c> (<c>report/format.ts</c>).
+    /// </summary>
+    public static string FailureLine(string code, string message) =>
+        Bounded(code) + ": " + Bounded(TextRules.RecordedText(message, Secrecy.RedactError)) + "\n";
 
     /// <summary>
     /// vitest's duration format: whole milliseconds under a second, two decimals from a second up.

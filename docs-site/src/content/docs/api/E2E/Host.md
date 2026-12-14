@@ -109,7 +109,7 @@ public Secret Secret(string name)
 ```
 
 
-The handle of a secret passed to `LaunchAsync`, for `FillAsync` or an agent's params. An unknown name throws `SECRET_UNAVAILABLE`.
+The handle of a secret passed to `LaunchHostAsync`, for `FillAsync` or an agent's params. An unknown name throws `SECRET_UNAVAILABLE`.
 
 **Parameters**
 

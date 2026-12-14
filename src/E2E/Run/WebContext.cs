@@ -32,7 +32,7 @@ public sealed class WebContext : WindowContext
         Func<Agent> agent,
         Browser browser,
         EngineMembers? members = null,
-        Func<WindowScreen, string, EngineMembers?>? screenMembers = null
+        Func<WindowScreen, EngineScreen, EngineMembers?>? screenMembers = null
     )
         : base(name, target, app, screen, engine, agent, members, screenMembers) => _browser = browser;
 

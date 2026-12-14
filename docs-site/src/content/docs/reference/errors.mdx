@@ -51,7 +51,7 @@ The codes an agent step may end with, from upstream's `AGENT_CODE_TABLE`. `block
 | --- | --- | --- | ---: |
 | `AUTH_CREDENTIAL_UNAVAILABLE` | A `Secret` or `Credentials.User(name)` names a credential the config does not declare, or `E2E_USER_<NAME>_USERNAME` or `_PASSWORD` is not set, or the password's provider returned no string of at least 6 characters (code points) | configuration | 2 |
 | `AUTH_CREDENTIAL_INVALID` | The application rejected a configured credential (blocked: credentials) | configuration | 2 |
-| `SECRET_UNAVAILABLE` | A `Secret` or `Secrets.Get` names a secret the config does not declare, `Host.Secret(name)` names a secret that was not passed to `Launch.LaunchAsync`, or the secret's provider returned no string of at least 6 characters (code points) | configuration | 2 |
+| `SECRET_UNAVAILABLE` | A `Secret` or `Secrets.Get` names a secret the config does not declare, the secret's provider returned no string of at least 6 characters (code points) | configuration | 2 |
 | `ENVIRONMENT_UNAVAILABLE` | The environment under test is down or unreachable beyond the app itself (blocked: environment) | infrastructure | 3 |
 | `SEED_DATA_MISSING` | Data the step depends on does not exist in the environment (blocked: seed_data) | configuration | 2 |
 | `TEST_SETUP_FAILED` | Test prerequisites outside the product failed to arrange (blocked: test_setup). On a device target, also `App.OpenAsync()`, `App.RestartAsync()`, `App.ClearStateAsync()`, `MobileContext.OpenAppAsync()`, `MobileContext.OpenLinkAsync()`, or `MobileContext.SetPermissionAsync()` into a named or pinned app that agent-device reports as not installed. A launch of a missing dotted iOS bundle id on a simulator with no permission to set or on a physical iPhone without `Relaunch`, and an Android `OpenLinkAsync` bound to a missing package, are still `ENGINE_FAILURE`: agent-device starts them without an install check | configuration | 2 |
@@ -62,11 +62,11 @@ The codes an agent step may end with, from upstream's `AGENT_CODE_TABLE`. `block
 | `SERVICE_START_FAILED` | A [service's](/docs/services/) iterator threw before it yielded, finished without yielding, or did not yield within its `startupTimeout`. Any services already started are stopped | infrastructure | 3 |
 | `SERVICE_STOP_FAILED` | A [service's](/docs/services/) code after the yield threw, yielded a second time, or did not finish within the service's `shutdownTimeout`. Recorded as a cleanup error | infrastructure | 3 |
 | `INVALID_SERVICE_VALUE` | A [service](/docs/services/) yielded `null` | configuration | 2 |
-| `CLEANUP_TIMEOUT` | Attempt end exceeded `CleanupTimeout`, or a host or session the test opened with `Launch.LaunchAsync` did not close in that time | infrastructure | 3 |
+| `CLEANUP_TIMEOUT` | Attempt end exceeded `CleanupTimeout`, or a context the test opened with `Launch.LaunchAsync` did not close in that time | infrastructure | 3 |
 | `APP_ALREADY_RUNNING` | The ready URL answered before the target's app command was spawned | infrastructure | 3 |
 | `BROWSER_INSTALL_FAILED` | Browser provisioning failed: the first-launch Playwright install exited non-zero. The message names the exit code | infrastructure | 3 |
 | `MODEL_PROVIDER_FAILED` | Provider transport failure (network error, 5xx, rate limit, or no response within 120 s) after the adapter's transport retries | infrastructure | 3 |
-| `CANCELLED` | The runner cancelled the operation without a process signal. In a core `Host`, an operation a token aborted, or one on a closed session. Some calls in test code fail with `CANCELLED` as a test error instead (see the `CANCELLED` (test) row below) | infrastructure | 3 |
+| `CANCELLED` | The runner cancelled the operation without a process signal. In a context `Launch.LaunchAsync` opened, an operation a token aborted, or one on a disposed context. Some calls in test code fail with `CANCELLED` as a test error instead (see the `CANCELLED` (test) row below) | infrastructure | 3 |
 | `CANCELLED` (test) | A `Step(...)`, or a call on `Screen`, `Browser`, or `Agent`, cut short while it ran, as at the test timeout. Also a `Step(...)` called from work its phase left running, such as a body or hook past its timeout | test | 1 |
 | `MODEL_OUTPUT_INVALID` | Structured output still failed validation after the repair budget was spent | test | 1 |
 | `APP_NOT_OPEN` | An operation needed an open app: `App.OpenAsync()` had not run, or the engine reported invalid state | test | 1 |
@@ -90,9 +90,9 @@ These come from the saved sessions of `SaveSessionAsync` and `[E2ESession]` (see
 
 | Code | When it happens | Class | Exit |
 | --- | --- | --- | ---: |
-| `SESSION_MISMATCH` | A stored session, or a `SessionState` given to `Host.NewSessionAsync`, does not match the current run, target, engine, platform, or app identity | configuration | 2 |
-| `SESSION_EXPIRED` | A stored session, or an imported or restored `SessionState`, is past its expiry at restore time (configuration, exit 2), or a setup test saved state whose expiry is not after its creation (test, exit 1) | configuration or test | 2 or 1 |
-| `SESSION_INVALID` | A stored session failed authentication, or its file is corrupt; or a `SessionState.ImportAsync` document is not `session-state-2` or failed authentication under the key | configuration | 2 |
+| `SESSION_MISMATCH` | A stored session, or a storage `Blob` restored into another engine, engine version, or app, does not match the current run, target, engine, platform, or app identity | configuration | 2 |
+| `SESSION_EXPIRED` | A stored session, or a restored storage `Blob`, is past its expiry at restore time (configuration, exit 2), or a setup test saved state whose expiry is not after its creation (test, exit 1) | configuration or test | 2 or 1 |
+| `SESSION_INVALID` | A stored session failed authentication, or its file is corrupt; or a storage `Blob` is malformed for the engine that restores it | configuration | 2 |
 | `SESSION_UNAVAILABLE` | A test requires a session no selected setup test produced | configuration | 2 |
 | `SESSION_CONTRACT` | A setup test saved a session twice, saved an undeclared name, or finished without saving a declared one | test | 1 |
 

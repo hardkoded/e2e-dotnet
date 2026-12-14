@@ -207,6 +207,9 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
     /// <summary>Throws when a session captures its state.</summary>
     public Func<Exception?>? OnCapture { get; init; }
 
+    /// <summary>The expiry a capture reports, as an engine's stored state carries one.</summary>
+    public string? StateExpiresAt { get; init; }
+
     public IReadOnlyList<SemanticNode> Scene { get; }
 
     // With <c>fills</c>, a field shows what was filled into it, as upstream's scripted scene does.
@@ -469,7 +472,9 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
         public Task<EngineStorageData> CaptureStateAsync(CancellationToken cancellationToken) =>
             owner.OnCapture?.Invoke() is { } failure
                 ? Task.FromException<EngineStorageData>(failure)
-                : Task.FromResult(new EngineStorageData(Encoding.UTF8.GetBytes("""{"ok":true}""")));
+                : Task.FromResult(
+                    new EngineStorageData(Encoding.UTF8.GetBytes("""{"ok":true}"""), owner.StateExpiresAt)
+                );
 
         public Task RestoreStateAsync(EngineStorageData state, CancellationToken cancellationToken)
         {

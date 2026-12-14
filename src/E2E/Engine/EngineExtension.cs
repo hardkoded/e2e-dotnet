@@ -16,6 +16,12 @@ public abstract record EngineStepBudget
     /// <summary>The harness's assertion timeout.</summary>
     public static EngineStepBudget Assertion { get; } = new HarnessBudget("assertion");
 
+    /// <summary>The lifecycle timeout (<c>launch({ timeout })</c> or the config's <c>timeout</c>), capped by the test.</summary>
+    public static EngineStepBudget Lifecycle { get; } = new HarnessBudget("lifecycle");
+
+    /// <summary>The navigation timeout, which is the lifecycle timeout where none is set; capped by the test.</summary>
+    public static EngineStepBudget Navigation { get; } = new HarnessBudget("navigation");
+
     /// <summary>The test's own timeout, for a step whose arguments ask for time on top of the action (a paced <c>keyboard.type</c>).</summary>
     public static EngineStepBudget Test { get; } = new HarnessBudget("test");
 

@@ -6,7 +6,7 @@ namespace E2E.Mobile.Tests.EngineDevice;
 
 /// <summary>
 /// Upstream's <c>MobileFixtures</c> type (<c>mobile/fixtures.ts</c>), whose <c>context</c> and <c>screen</c> a standalone launch hands out. Upstream has no
-/// <c>it</c> for it, so these are .NET-only tests of the port's <see cref="Session{TFixtures}.Fixtures"/>.
+/// <c>it</c> for it, so these are .NET-only tests of the port's <c>context.Members&lt;MobileFixtures&gt;()</c>.
 /// </summary>
 public sealed class MobileFixturesTests : IDisposable
 {
@@ -18,7 +18,7 @@ public sealed class MobileFixturesTests : IDisposable
     public async Task Hands_a_launched_session_its_mobile_context_and_screen()
     {
         var harness = Harness.Create();
-        await using var host = await Launch.LaunchHostAsync(
+        await using var session = await Launch.LaunchAsync(
             harness.Engine,
             new LaunchOptions
             {
@@ -27,9 +27,8 @@ public sealed class MobileFixturesTests : IDisposable
                 App = new LaunchApp { BundleId = "Settings" },
             }
         );
-        await using var session = await host.NewSessionAsync();
 
-        var fixtures = session.Fixtures;
+        var fixtures = session.Members<MobileFixtures>();
 
         Assert.Same(session.Screen, fixtures.Screen);
         Assert.Equal("ios", session.Platform);
