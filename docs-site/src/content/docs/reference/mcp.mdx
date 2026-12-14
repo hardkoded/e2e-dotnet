@@ -146,7 +146,7 @@ Each action answers with `Test line: await Screen.GetByRole("button", "Sign in")
 
 #### `screenshot`
 
-`screenshot {path?}` masks secure fields. `path` must be a `.png` inside the project, not hidden.
+`screenshot {path?}` masks secure fields. `path` must be a `.png` inside the project, not hidden. It is checked as the filesystem spells it, and the file is saved to that spelling, whose absolute path the tool returns. A path outside the project, a hidden file, or one under a hidden directory is `POLICY_DENIED`; one the filesystem cannot resolve (a symlink loop, an unreadable directory) is `INVALID_ARGUMENT`.
 
 #### Point tools
 
