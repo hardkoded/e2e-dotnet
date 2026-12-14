@@ -971,7 +971,7 @@ public sealed class CoreTests : IAsyncLifetime
         {
             await context.ObserveAsync();
             return ExecutorKit.Passed("looked");
-        }) { Version = "1" };
+        });
         var context = await HostOf(
             fake,
             new LaunchOptions

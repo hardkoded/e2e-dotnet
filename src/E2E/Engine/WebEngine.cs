@@ -3680,12 +3680,17 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             _page = null;
             ForgetTabs();
             _context = candidate;
+            lock (_pageLock)
+            {
+                _pendingPage = null;
+            }
+
             if (previous is not null)
             {
                 await Within(budget, previous.CloseAsync()).ConfigureAwait(false);
             }
 
-            await Within(budget, NewPageAsync(_context!)).ConfigureAwait(false);
+            // No page opens until the app does, as upstream's replace leaves `page: null`.
         }
 
         /// <summary>

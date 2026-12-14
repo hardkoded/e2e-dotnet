@@ -956,7 +956,10 @@ public sealed partial class Agent
         try
         {
             var relative = await _scope
-                .Target.Artifacts.ScreenshotAsync("assert", _scope.AgentOperation(token))
+                .Target.Artifacts.ScreenshotAsync(
+                    "assert",
+                    OperationContext.DiagnosticCall(_scope.AgentOperation(token))
+                )
                 .ConfigureAwait(false);
             _scope.Steps.AttachArtifact(artifacts.Sink.Register(Reports.ArtifactKind.Screenshot, relative));
             return relative;
@@ -1981,8 +1984,11 @@ internal sealed class AttemptScope : ISecretFillRuntime
     /// Upstream's <c>session.observe(operation, options)</c> for the agent: one capture of the attempt's <see cref="Target"/>, under the action timeout
     /// the engine bounds its reads by and the caller's cancellation. The session mints the revision and routes the screen to the trace.
     /// </summary>
-    public Task<SessionObservation> ObserveTargetAsync(ObserveOptions? options, CancellationToken token) =>
-        Target.ObserveAsync(AgentOperation(token), options);
+    public Task<SessionObservation> ObserveTargetAsync(
+        ObserveOptions? options,
+        CancellationToken token,
+        bool diagnostic = false
+    ) => Target.ObserveAsync(AgentOperation(token) with { Diagnostic = diagnostic }, options);
 
     /// <summary>.NET-only: the agent's <see cref="OperationContext"/> under the action timeout, which carries the caller's cancellation as upstream's <c>signal</c>.</summary>
     public OperationContext AgentOperation(CancellationToken token) =>

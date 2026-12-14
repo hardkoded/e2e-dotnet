@@ -221,17 +221,36 @@
         />
         <Label x:Name="SwipeStatus" AutomationId="swipe-status" Text="swipe: none" />
 
-        <!-- A three-row list. -->
-        <VerticalStackLayout AutomationId="fruit-list" Spacing="0">
-          <Grid AutomationId="fruit-row" ColumnDefinitions="*,Auto" Padding="12,10">
+        <!-- A three-row list. agent-device leaves an Android layout with no description out of the tree. On iOS a description would hide the children. -->
+        <VerticalStackLayout
+          AutomationId="fruit-list"
+          SemanticProperties.Description="{OnPlatform Android='Fruit list'}"
+          Spacing="0"
+        >
+          <Grid
+            AutomationId="fruit-row"
+            SemanticProperties.Description="{OnPlatform Android='Fruit row'}"
+            ColumnDefinitions="*,Auto"
+            Padding="12,10"
+          >
             <Label Text="Apple" />
             <Label Grid.Column="1" Text="$1" />
           </Grid>
-          <Grid AutomationId="fruit-row" ColumnDefinitions="*,Auto" Padding="12,10">
+          <Grid
+            AutomationId="fruit-row"
+            SemanticProperties.Description="{OnPlatform Android='Fruit row'}"
+            ColumnDefinitions="*,Auto"
+            Padding="12,10"
+          >
             <Label Text="Banana" />
             <Label Grid.Column="1" Text="$2" />
           </Grid>
-          <Grid AutomationId="fruit-row" ColumnDefinitions="*,Auto" Padding="12,10">
+          <Grid
+            AutomationId="fruit-row"
+            SemanticProperties.Description="{OnPlatform Android='Fruit row'}"
+            ColumnDefinitions="*,Auto"
+            Padding="12,10"
+          >
             <Label Text="Cherry" />
             <Label Grid.Column="1" Text="$3" />
           </Grid>

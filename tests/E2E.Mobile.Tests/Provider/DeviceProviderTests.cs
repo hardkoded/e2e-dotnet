@@ -148,7 +148,28 @@ public sealed class DeviceProviderTests
         Assert.Null(h.Engine.Pool.Size);
         var lines = new List<string>();
         var env = new Dictionary<string, string?> { ["DEVICE_SERVICE_TOKEN"] = "t" };
-        var result = await h.Engine.PrepareAsync(h.PrepareInfo(2, log: lines.Add, env: env), CancellationToken.None);
+
+        // Hold slot 0 until slot 1 finishes both steps. The workers must still be in slot order.
+        var firstBoot = new TaskCompletionSource<JsonNode?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var boots = 0;
+        h.Fake.RespondAsync(DeviceMethods.DevicesBoot, (_, _) =>
+            Interlocked.Increment(ref boots) == 1 ? firstBoot.Task : Task.FromResult<JsonNode?>(new JsonObject())
+        );
+        var result = await h.Engine.PrepareAsync(
+            h.PrepareInfo(
+                2,
+                log: line =>
+                {
+                    lines.Add(line);
+                    if (line.StartsWith("sim-1: boot", StringComparison.Ordinal))
+                    {
+                        firstBoot.TrySetResult(new JsonObject());
+                    }
+                },
+                env: env
+            ),
+            CancellationToken.None
+        );
         Assert.Equal(2, result.Workers);
         Assert.Equal(
             [(0, 2, MobilePlatform.Ios, "Settings", (string?)null), (1, 2, MobilePlatform.Ios, "Settings", null)],
@@ -174,17 +195,17 @@ public sealed class DeviceProviderTests
         var warm = lines.Skip(5).ToList();
         Assert.Equal(4, warm.Count);
         Assert.Equal("booting sim-0 (1 of 2)", warm[0]);
-        Assert.Matches(@"^sim-0: boot \d+\.\ds, iOS runner \d+\.\ds$", warm[1]);
-        Assert.Equal("booting sim-1 (2 of 2)", warm[2]);
-        Assert.Matches(@"^sim-1: boot \d+\.\ds, iOS runner \d+\.\ds$", warm[3]);
+        Assert.Equal("booting sim-1 (2 of 2)", warm[1]);
+        Assert.Matches(@"^sim-1: boot \d+\.\ds, iOS runner \d+\.\ds$", warm[2]);
+        Assert.Matches(@"^sim-0: boot \d+\.\ds, iOS runner \d+\.\ds$", warm[3]);
 
         // Warmed like a local device, through the leased daemon: a fresh hosted simulator is the coldest device there is.
         Assert.Equal(
             [new DeviceDaemon("https://0.example", "token-0"), new DeviceDaemon("https://1.example", "token-1")],
             h.Connections.Select(connection => connection?.Daemon)
         );
-        Assert.Equal(["devices.boot", "command.prepare", "devices.boot", "command.prepare"], h.Fake.Methods());
-        JsonAssert.Args("""{"action":"ios-runner","platform":"ios","device":"sim-0"}""", h.Fake.Calls[1].Args);
+        Assert.Equal(["devices.boot", "devices.boot", "command.prepare", "command.prepare"], h.Fake.Methods());
+        JsonAssert.Args("""{"action":"ios-runner","platform":"ios","device":"sim-0"}""", h.Fake.Calls[3].Args);
         var variable = Harness.PoolVariableIn(result.Env, "IOS");
         JsonAssert.Args(
             """
@@ -640,7 +661,7 @@ public sealed class DeviceProviderTests
     }
 
     [Fact]
-    public async Task Names_the_unclosed_session_and_every_rejected_release_when_a_warm_up_fails()
+    public async Task Names_both_unclosed_sessions_and_every_rejected_release_when_a_warm_up_fails()
     {
         var releases = 0;
         var cloud = new ToyCloud
@@ -657,7 +678,7 @@ public sealed class DeviceProviderTests
         h.Fake.Respond(DeviceMethods.SessionsClose, _ => throw new InvalidOperationException("close refused"));
         var detail = string.Join(
             '\n',
-            $"agent-device could not close session \"{Harness.SessionFor("ios", 0)}\" (close refused)",
+            $"agent-device could not close session \"{Harness.SessionFor("ios", 0)}\" (close refused), \"{Harness.SessionFor("ios", 1)}\" (close refused)",
             "device provider \"toy-cloud\" could not release device lease-0: access denied; could not release device lease-1: service unavailable"
         );
         var failure = await Assert.ThrowsAsync<EngineException>(() =>

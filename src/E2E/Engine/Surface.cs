@@ -87,8 +87,17 @@ public interface ITargetSession
     /// <summary>Replaces current app state with a captured state; null without the state capability.</summary>
     Func<EngineStorageData, OperationContext, Task>? RestoreState { get; }
 
-    /// <summary>Rethrows a failure the engine collected on a path no step awaited; a no-op without the hook.</summary>
+    /// <summary>
+    /// Waits for the engine's background handlers (<see cref="EngineSessionHandle.Flush"/>), then rethrows the first failure the engine reported as an
+    /// <c>error</c> event that no step or settle threw yet. Upstream's <c>settle</c>.
+    /// </summary>
     Task SettleAsync(OperationContext operation);
+
+    /// <summary>
+    /// Throws the first failure the engine reported as an <c>error</c> event that no step threw yet, as a step does before it starts:
+    /// <c>screen.StopRecording()</c> does once its recording is saved. Upstream's <c>throwPending</c>.
+    /// </summary>
+    void ThrowPending();
 
     /// <summary>
     /// What the engine adds over this session (<see cref="EngineSessionHandle.Extend"/>), held to its shape (<see cref="EngineResults.CheckExtension"/>);

@@ -9,7 +9,7 @@ namespace E2E.Tests.PreparedWorkers;
 
 /// <summary>
 /// Upstream: packages/e2e/tests/unit/prepared-workers.test.ts, <c>describe('PreparedEngines.prepare')</c>. Partial: the port prepares through
-/// <see cref="PreparedEngines.PrepareWorkersAsync{TWorkerData}"/>, since <c>PreparedEngines</c> still serves <c>IEngine</c> until #3284. The JSON-safety
+/// <see cref="PreparedEngines.PrepareWorkersAsync{TWorkerData}"/>, since <c>PreparedEngines</c> still serves <c>IEngine</c> until the engines move onto handles (#3090, #3019). The JSON-safety
 /// cases (<c>refuses %s as a non-retryable engine failure, and still disposes what it prepared</c>) cannot be written: a worker entry is a typed
 /// value that stays in-process, so a function, a class instance, <c>BigInt</c> or a hole is not an entry the type admits.
 /// </summary>
@@ -39,7 +39,7 @@ public sealed class PreparedEnginesPrepareTests
     {
         object?[] workers = [new Dictionary<string, object?> { ["device"] = "A", ["port"] = 4723 }, null, "B"];
 
-        var prepared = await PreparedEngines.PrepareWorkersAsync(Preparing(workers), Options(3));
+        var prepared = await new PreparedEngines().PrepareWorkersAsync(Preparing(workers), Options(3));
 
         Assert.Equal(3, prepared.Workers!.Count);
         Assert.Same(workers[0], prepared.Workers[0]);
@@ -96,7 +96,7 @@ public sealed class PreparedEnginesPrepareTests
         var notices = new List<string>();
         object?[] workers = ["A", "B", "C"];
 
-        var prepared = await PreparedEngines.PrepareWorkersAsync(Preparing(workers), Options(2, notices.Add));
+        var prepared = await new PreparedEngines().PrepareWorkersAsync(Preparing(workers), Options(2, notices.Add));
 
         Assert.Equal(workers[..2], prepared.Workers);
         Assert.Equal(
@@ -109,7 +109,7 @@ public sealed class PreparedEnginesPrepareTests
     public async Task A_result_with_no_worker_entry_is_a_non_retryable_engine_failure()
     {
         var error = await Assert.ThrowsAsync<EngineException>(() =>
-            PreparedEngines.PrepareWorkersAsync(Preparing(Array.Empty<object?>()), Options(1))
+            new PreparedEngines().PrepareWorkersAsync(Preparing(Array.Empty<object?>()), Options(1))
         );
 
         Assert.Equal("ENGINE_FAILURE", error.Code);
@@ -139,7 +139,11 @@ public sealed class PreparedEnginesPrepareTests
                 ),
         };
 
-        await Assert.ThrowsAsync<EngineException>(() => PreparedEngines.PrepareWorkersAsync(engine, Options(1)));
+        var engines = new PreparedEngines();
+        await Assert.ThrowsAsync<EngineException>(() => engines.PrepareWorkersAsync(engine, Options(1)));
+        await engines.DisposeAsync(
+            new PreparedDisposeScope { Timeout = TimeSpan.FromSeconds(60), OnFailure = _ => { } }
+        );
 
         Assert.Equal(["fake"], disposed);
     }

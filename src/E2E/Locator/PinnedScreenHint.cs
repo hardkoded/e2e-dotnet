@@ -48,7 +48,9 @@ internal static partial class PinnedScreenHint
         string title;
         try
         {
-            var listed = await windows.ListAsync(operation() with { Signal = cancellationToken }).ConfigureAwait(false);
+            var listed = await windows
+                .ListAsync(OperationContext.DiagnosticCall(operation() with { Signal = cancellationToken }))
+                .ConfigureAwait(false);
             var active = listed.FirstOrDefault(each => each.Active);
             if (active is null || active.First)
             {

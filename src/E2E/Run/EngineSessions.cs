@@ -142,8 +142,20 @@ internal sealed record EngineAttemptSinks
     /// <summary>Takes a line of progress the engine reports after it started (<c>notice</c>); a program's <c>OnEvent</c> hears it. Null hears nothing.</summary>
     public Action<string>? Notice { get; init; }
 
-    /// <summary>Takes a failure on a path no call awaited (<c>error</c>); the attempt fails with it when it closes.</summary>
+    /// <summary>Hears a failure on a path no call awaited (<c>error</c>), after <see cref="Pending"/> took it; a program's <c>OnEvent</c> hears it. Null hears nothing.</summary>
     public Action<Exception>? Failure { get; init; }
+
+    /// <summary>
+    /// Takes a download that could not be kept; the attempt fails with it when it settles, apart from <see cref="Pending"/>. Upstream's
+    /// <c>unkeptDownloads</c>.
+    /// </summary>
+    public Action<Exception>? UnkeptDownload { get; init; }
+
+    /// <summary>
+    /// The failures the engine reported as <c>error</c> events that nothing threw yet: a step throws each, and the settle what no step took.
+    /// .NET-only placement: upstream's <c>HandleSession</c> owns it, where the port opens the handle before it builds the session.
+    /// </summary>
+    public PendingErrors Pending { get; init; } = new();
 
     /// <summary>The secret values the engine registers while it starts, with the ones a restored session learned.</summary>
     public required List<(string Name, string Value)> Ledger { get; init; }
@@ -161,7 +173,8 @@ internal sealed record LaunchedSession(
     IEngineSession? Engine,
     EngineHandle Handle,
     SessionRecordings Recordings,
-    ExecuteVideo? Video
+    ExecuteVideo? Video,
+    PendingErrors Pending
 );
 
 /// <summary>
@@ -487,6 +500,7 @@ internal sealed class EngineSessions
                     Traced = plan.Traced,
                     ArtifactsDir = artifactsDir,
                     Redact = text => Redactor.For(sinks.Ledger.ToArray()).Redact(text),
+                    Pending = sinks.Pending,
                 }
             );
             if (restoring)
@@ -517,7 +531,10 @@ internal sealed class EngineSessions
                     OpenSession.Learned(secretName, secretValue);
                 }
                 await LaunchStep("restoring the session", signal, launchSignal =>
-                        target.RestoreState!(saved.State, Operation(attemptId, launchSignal))
+                        target.RestoreState!(
+                            saved.State,
+                            OperationContext.DiagnosticCall(Operation(attemptId, launchSignal))
+                        )
                     )
                     .ConfigureAwait(false);
             }
@@ -534,7 +551,7 @@ internal sealed class EngineSessions
             var video = await ExecuteVideo
                 .StartAsync(planned, recordings, artifactsDir, _options.LaunchTimeout, signal)
                 .ConfigureAwait(false);
-            return new LaunchedSession(starter, target, started, bound, recordings, video);
+            return new LaunchedSession(starter, target, started, bound, recordings, video, sinks.Pending);
         }
         catch
         {
@@ -564,17 +581,15 @@ internal sealed class EngineSessions
 
     /// <summary>
     /// Collects a failure the engine holds from a path no step awaited, within the cleanup budget. The error is the test's, thrown as it was so
-    /// its code is kept. Upstream's <c>settleAttempt</c>.
+    /// its code is kept. The flush is skipped while a failure waits, and the first failure reported comes before one the flush threw
+    /// (<see cref="ITargetSession.SettleAsync"/>). Upstream's <c>settleAttempt</c>.
     /// </summary>
     public async Task SettleAttemptAsync(LaunchedSession launched, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(launched);
-        if (launched.Starter.SettleAttempt is not { } settle)
-        {
-            return;
-        }
-
-        var settling = settle(new EngineCleanupContext(cancellationToken, CleanupBudget()));
+        // A settle the budget cut off stops, so it never drains a failure the attempt's close still reads.
+        using var cut = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var settling = SettleCoreAsync(launched, cut.Token);
         try
         {
             await (
@@ -586,9 +601,41 @@ internal sealed class EngineSessions
         catch (TimeoutException ex) when (!settling.IsCompleted)
         {
             // Only the wait timing out: a TimeoutException a handler threw (a Playwright timeout) is the engine-to-session adapter's ENGINE_FAILURE, not this.
+            await cut.CancelAsync().ConfigureAwait(false);
             throw new EngineException("CLEANUP_TIMEOUT", "settling the attempt timed out", ex);
         }
     }
+
+    private async Task SettleCoreAsync(LaunchedSession launched, CancellationToken cancellationToken)
+    {
+        Exception? flushed = null;
+        // The target's own handle flushes when it carries the settle; the starter's does when the handle is bound to the started session.
+        if (
+            launched.Handle.SettleAttempt is null
+            && launched.Starter.SettleAttempt is { } settle
+            && !launched.Pending.Waiting
+        )
+        {
+            try
+            {
+                await settle(new EngineCleanupContext(cancellationToken, CleanupBudget())).ConfigureAwait(false);
+            }
+            catch (Exception cause) when (cause is not OperationCanceledException)
+            {
+                flushed = cause;
+            }
+        }
+
+        await launched
+            .Target.SettleAsync(OperationContext.Test with { Signal = cancellationToken, Timeout = BoundedOrNull() })
+            .ConfigureAwait(false);
+        if (flushed is not null)
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(flushed).Throw();
+        }
+    }
+
+    private TimeSpan? BoundedOrNull() => Bounded(_options.CleanupTimeout) ? _options.CleanupTimeout : null;
 
     /// <summary>
     /// Ends one attempt's isolation within the cleanup budget; the session's secrets are its own again from here. A close that outlives the
@@ -985,6 +1032,8 @@ internal sealed class EngineSessions
                         sinks.Notice?.Invoke(notice.Message);
                         break;
                     case EngineEvent.Failure error:
+                        // Never thrown here: the step that runs, the next one, or the settle fails with it.
+                        sinks.Pending.Report(error.Cause);
                         sinks.Failure?.Invoke(error.Cause);
                         break;
                     case EngineEvent.Console console:
@@ -1003,7 +1052,7 @@ internal sealed class EngineSessions
                         sinks.Navigation(navigation.Line);
                         break;
                     case EngineEvent.Download download when sinks.Download is { } keep:
-                        _ = KeepDownloadAsync(keep, download, sinks.Failure);
+                        _ = KeepDownloadAsync(keep, download, sinks.UnkeptDownload);
                         break;
                     case EngineEvent.Snapshot snapshot when traced:
                         opening.Screen?.Invoke(snapshot.Screen);

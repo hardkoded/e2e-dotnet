@@ -111,7 +111,7 @@ public sealed class ContextAgentTests : IAsyncLifetime
             await context.Actions.CheckAsync(TargetFor(observation.Text, "checkbox \"Apply coupon SAVE10\""), true);
             await Tap(context, "button \"Pay now\"");
             return Passed("paid");
-        }) { Version = "1" };
+        });
         return (brain, () => Volatile.Read(ref calls));
     }
 
@@ -222,9 +222,7 @@ public sealed class ContextAgentTests : IAsyncLifetime
                 ? Task.FromResult(Failed("there is no sale"))
                 : brain.RunStepAsync(context, token)
         )
-        {
-            Version = "1",
-        };
+        { };
         var cacheDir = Path.Combine(_dir, "cache");
         var opened = await HostOf(new DocumentEngineAdapter(Shop()), Cached(flaky, cacheDir));
         async Task Round(Func<global::E2E.Agent, Context, Task> steps, string name = "checkout")

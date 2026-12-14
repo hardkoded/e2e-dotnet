@@ -71,18 +71,20 @@ public partial class ControlInventory : ContentPage
 
     /// <summary>
     /// Gives each section tab the tab role. Upstream's tabs carry <c>accessibilityRole="tab"</c>; MAUI has no such role, so on Android the
-    /// button reports the Material tab class to accessibility services, which the mobile engine projects to the tab role.
+    /// button describes itself as a <c>Tab</c> to accessibility services, which is the role description agent-device reads back.
     /// </summary>
     private static void MarkAsTabs(params Button[] tabs)
     {
 #if ANDROID
         foreach (var tab in tabs)
         {
-            tab.HandlerChanged += (sender, _) =>
+            // Loaded, not HandlerChanged: by then MAUI has set its own delegate, which this one must keep.
+            tab.Loaded += (sender, _) =>
             {
                 if (sender is Button { Handler.PlatformView: Android.Views.View view })
                 {
-                    view.SetAccessibilityDelegate(new TabRoleDelegate());
+                    var inner = AndroidX.Core.View.ViewCompat.GetAccessibilityDelegate(view);
+                    AndroidX.Core.View.ViewCompat.SetAccessibilityDelegate(view, new TabRoleDelegate(inner));
                 }
             };
         }
@@ -91,23 +93,27 @@ public partial class ControlInventory : ContentPage
 
 #if ANDROID
     /// <summary>
-    /// Describes the view it is set on as a <c>Tab</c>. Upstream's tabs carry <c>accessibilityRole="tab"</c>,
-    /// which React Native writes as the node's role description; the Android binding this app compiles against
-    /// has no <c>RoleDescription</c> property, so the delegate reports the Material tab class instead, which
-    /// the mobile engine projects to the tab role.
+    /// Describes the view it is set on as a <c>Tab</c>. It passes the node to <paramref name="inner"/> first, MAUI's delegate,
+    /// which gives the node its <c>AutomationId</c> as the resource id.
     /// </summary>
-    private sealed class TabRoleDelegate : Android.Views.View.AccessibilityDelegate
+    private sealed class TabRoleDelegate(AndroidX.Core.View.AccessibilityDelegateCompat? inner)
+        : AndroidX.Core.View.AccessibilityDelegateCompat
     {
         public override void OnInitializeAccessibilityNodeInfo(
             Android.Views.View? host,
-            Android.Views.Accessibility.AccessibilityNodeInfo? info
+            AndroidX.Core.View.Accessibility.AccessibilityNodeInfoCompat? info
         )
         {
-            base.OnInitializeAccessibilityNodeInfo(host, info);
-            if (info is not null)
+            if (inner is null)
             {
-                info.ClassName = "com.google.android.material.tabs.TabLayout$TabView";
+                base.OnInitializeAccessibilityNodeInfo(host!, info!);
             }
+            else
+            {
+                inner.OnInitializeAccessibilityNodeInfo(host!, info!);
+            }
+
+            info?.RoleDescription = "Tab";
         }
     }
 #endif

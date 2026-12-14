@@ -203,7 +203,8 @@ internal sealed class ObservationFeed(ITargetSession target, TimeProvider time)
     /// </summary>
     public async Task<SessionObservation> ProbeAsync(SettleMode mode, CancellationToken token)
     {
-        var observation = await ObserveAsync(mode, token).ConfigureAwait(false);
+        // Cache probes swallow non-hard-stop errors as cache misses, so a pending session error is kept for the step itself (diagnostic).
+        var observation = await ObserveAsync(mode, null, false, null, token, diagnostic: true).ConfigureAwait(false);
         if (Accounting?.ActionsUsed() is null or 0)
         {
             _opening = observation;
@@ -239,12 +240,13 @@ internal sealed class ObservationFeed(ITargetSession target, TimeProvider time)
         string? name,
         bool pixels,
         Func<SessionObservation, bool>? settledWhen,
-        CancellationToken token
+        CancellationToken token,
+        bool diagnostic = false
     ) =>
         Phases.InstrumentPhaseAsync(
             new PhaseHost(Scope?.Steps, Scope?.Debug ?? DebugTrace.Off, Scope is null ? null : Scope.Redactor.Redact),
             new PhaseSpec(StepEventKind.Observation, Phases.Observe, name),
-            () => LookAsync(mode, pixels, settledWhen, token),
+            () => LookAsync(mode, pixels, settledWhen, token, diagnostic),
             observation => Book(observation, pixels)
         );
 
@@ -269,7 +271,7 @@ internal sealed class ObservationFeed(ITargetSession target, TimeProvider time)
 
     // The engine's look, shown to the attempt's trace when the feed belongs to an attempt.
     // A settled look takes several; a truncated one among them marks the step even when the last one is whole.
-    private async Task<SessionObservation> SeeAsync(bool pixels, CancellationToken token)
+    private async Task<SessionObservation> SeeAsync(bool pixels, CancellationToken token, bool diagnostic = false)
     {
         // Retried at the engine while it reports a race, the step's clock checked each time it fails (upstream's retryingObserve).
         SessionObservation observation;
@@ -283,9 +285,16 @@ internal sealed class ObservationFeed(ITargetSession target, TimeProvider time)
                                 pixels ? new ObserveOptions { PixelFallback = PixelsAllowed, Pixels = true }
                                     : PixelsAllowed ? PixelFallbackLook
                                     : SemanticOnlyLook,
-                                token
+                                token,
+                                diagnostic
                             )
-                            : target.ObserveAsync(OperationContext.Agent with { Signal = token }),
+                            : target.ObserveAsync(
+                                OperationContext.Agent with
+                                {
+                                    Signal = token,
+                                    Diagnostic = diagnostic,
+                                }
+                            ),
                     cause => Accounting?.Checkpoint(cause),
                     token
                 )
@@ -350,14 +359,15 @@ internal sealed class ObservationFeed(ITargetSession target, TimeProvider time)
         SettleMode mode,
         bool pixels,
         Func<SessionObservation, bool>? settledWhen,
-        CancellationToken token
+        CancellationToken token,
+        bool diagnostic = false
     )
     {
         Looks.Add(mode);
         SessionObservation observation;
         if (mode == SettleMode.Raw)
         {
-            observation = await SeeAsync(pixels, token).ConfigureAwait(false);
+            observation = await SeeAsync(pixels, token, diagnostic).ConfigureAwait(false);
         }
         else
         {
@@ -365,7 +375,7 @@ internal sealed class ObservationFeed(ITargetSession target, TimeProvider time)
             _pending = null;
             observation = await AgentObservation
                 .SettleAsync(
-                    capture => SeeAsync(pixels, capture),
+                    capture => SeeAsync(pixels, capture, diagnostic),
                     AgentObservation.SettleShape,
                     new SettleOptions<SessionObservation>
                     {
@@ -477,6 +487,11 @@ internal sealed class ObservationFeed(ITargetSession target, TimeProvider time)
             && ReferenceEquals(opening, _latestLook)
             && Accounting?.ActionsUsed() is null or 0
             && (!wantsPixels || opening.Pixels is not null);
+        if (reusable)
+        {
+            scope.Target.ThrowPending();
+        }
+
         var observation = reusable
             ? opening!
             : await ObserveAsync(SettleMode.HeldStill, null, wantsPixels, null, token).ConfigureAwait(false);
