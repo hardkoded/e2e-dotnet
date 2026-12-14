@@ -1357,6 +1357,56 @@ public sealed class E2ESession : IAsyncDisposable
         return new SavedSession(state, Secrecy.CarriedSecrets(_scope, _config?.AllSecrets ?? []));
     }
 
+    /// <summary>Whether this session's engine can capture and restore its storage, which <c>context.storage</c> needs.</summary>
+    internal bool HasStorageCapability =>
+        _scope.Target.CaptureState is not null && _scope.Target.RestoreState is not null;
+
+    /// <summary>
+    /// Replaces this session's current state with <paramref name="saved"/>, adopting the secrets it carries into this
+    /// session's ledger before the engine has it, as the restored app can echo a value this context never configured.
+    /// What <c>context.storage.set()</c> reads. Fails with <c>UNSUPPORTED_CAPABILITY</c> on a session with no storage hooks.
+    /// </summary>
+    internal async Task RestoreStateAsync(SavedSession saved, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(saved);
+        if (_scope.Target.RestoreState is not { } restore)
+        {
+            throw new ConfigurationException(
+                "UNSUPPORTED_CAPABILITY",
+                $"engine {_scope.EngineName} has no storage capability, so a session on it cannot restore storage"
+            );
+        }
+
+        Secrecy.AdoptSecrets(_scope, saved.Secrets);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _scope.Token());
+        if (Bounded(_scope.ActionTimeout))
+        {
+            linked.CancelAfter(_scope.ActionTimeout);
+        }
+
+        await restore(saved.State, OperationContext.Test with { Signal = linked.Token }).ConfigureAwait(false);
+    }
+
+    /// <summary>Discards this session's cookies, storage, and history, without reopening the app. What <c>context.storage.clear()</c> reads.</summary>
+    internal async Task ResetStorageAsync(CancellationToken cancellationToken = default)
+    {
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _scope.Token());
+        if (Bounded(_scope.ActionTimeout))
+        {
+            linked.CancelAfter(_scope.ActionTimeout);
+        }
+
+        await _scope.Target.App.ResetAsync(OperationContext.Test with { Signal = linked.Token }).ConfigureAwait(false);
+    }
+
+    /// <summary>Runs one <c>context.storage.*</c> call as a recorded step of this session, as upstream's <c>steps.run('app', …)</c> does.</summary>
+    internal Task<T> RunStorageStepAsync<T>(string api, Func<Task<T>> body) =>
+        _scope.Steps.RunAsync(StepKind.App, api, "", body);
+
+    /// <summary>As <see cref="RunStorageStepAsync{T}"/>, for a call that returns nothing.</summary>
+    internal Task RunStorageStepAsync(string api, Func<Task> body) =>
+        _scope.Steps.RunAsync(StepKind.App, api, "", body);
+
     /// <summary>
     /// Ends a setup test's attempt: when it passed, fails with <c>SESSION_CONTRACT</c> if it left a declared session unsaved, and otherwise
     /// writes each staged session to the run's store. A failed attempt saves nothing. Does nothing for a test that is not a setup test.
@@ -1393,6 +1443,27 @@ public sealed class E2ESession : IAsyncDisposable
 
     /// <summary>The signal the test's own timeout cancels.</summary>
     internal CancellationToken TimeoutSignal => _timeout.Token;
+
+    /// <summary>Every secret value this session's ledger knows, the configured ones included: what a storage Blob remembers beside its bytes.</summary>
+    internal IReadOnlyList<(string Name, string Value)> LedgerEntries() => _scope.Entries();
+
+    /// <summary>Whether this session's budget signal has aborted, which ends its settlement when it closes. A disposed budget reads as aborted, as its token refuses to be read.</summary>
+    internal bool BudgetCancelled
+    {
+        get
+        {
+            try
+            {
+                return _scope.Token().IsCancellationRequested;
+            }
+#pragma warning disable CA1031 // A disposed budget is an aborted one; its token throws the close's own error instead of answering.
+            catch (Exception)
+#pragma warning restore CA1031
+            {
+                return true;
+            }
+        }
+    }
 
     /// <summary>
     /// Completes when a task nobody observed faults while this attempt is in flight: a running body is cut with it, as a timeout cuts it

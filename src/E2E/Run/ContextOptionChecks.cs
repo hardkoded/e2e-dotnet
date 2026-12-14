@@ -4,6 +4,7 @@
 
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using E2E.Engine;
 using E2E.Internal;
 
 namespace E2E;
@@ -89,6 +90,48 @@ internal static class ContextOptionChecks
         {
             throw new TestException("INVALID_ARGUMENT", $"{api} signal must be an AbortSignal");
         }
+    }
+
+    /// <summary>
+    /// Accepts only storage Blobs at the public API boundary (upstream's <c>checkStorage</c>). A <see cref="ContextOptions.Storage"/>
+    /// handed over typed always passes, as <see cref="CheckSignal"/> does; the refusal stands for a storage handed over untyped.
+    /// </summary>
+    public static Blob? CheckStorage(string api, object? storage)
+    {
+        if (storage is null)
+        {
+            return null;
+        }
+
+        return storage is Blob blob
+            ? blob
+            : throw new TestException(
+                "INVALID_ARGUMENT",
+                $"{api} storage must be the Blob context.storage.get() returned"
+            );
+    }
+
+    /// <summary>
+    /// Reads the storage and signal of <paramref name="options"/> before a context reserves a name or opens an engine handle
+    /// (upstream's <c>contextState</c>): both checked, and a signal already cancelled refused with <c>CANCELLED</c>.
+    /// </summary>
+    /// <param name="api">The call opening the context, as its refusals name it.</param>
+    /// <param name="options">What <c>context.create()</c> was given.</param>
+    public static (Blob? Storage, CancellationToken? Signal) ContextState(string api, ContextOptions? options)
+    {
+        if (options is null)
+        {
+            return (null, null);
+        }
+
+        var storage = CheckStorage(api, options.Storage);
+        CheckSignal(api, options.Signal);
+        if (options.Signal is { IsCancellationRequested: true })
+        {
+            throw new InfrastructureException("CANCELLED", $"{api} was cancelled before it started");
+        }
+
+        return (storage, options.Signal);
     }
 
     private static bool SafeMatch(Regex pattern, string text)

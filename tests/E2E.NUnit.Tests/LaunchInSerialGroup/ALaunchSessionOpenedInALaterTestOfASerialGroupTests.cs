@@ -32,14 +32,13 @@ public sealed class ALaunchSessionOpenedInALaterTestOfASerialGroupTests : E2ETes
     [Test, DependsOnTest(nameof(First_test_opens_the_page))]
     public async Task Records_the_steps_of_a_session_launched_in_the_second_test()
     {
-        var host = await Launch.LaunchHostAsync(
+        var host = await Launch.LaunchAsync(
             new WebEngine(new WebEngineOptions()),
             new LaunchOptions { App = new LaunchApp { Url = E2E.Playground.Testbed.Url } }
         );
         try
         {
-            var second = await host.NewSessionAsync();
-            await second.App.OpenAsync("/");
+            await host.App.OpenAsync("/");
         }
         finally
         {
@@ -52,11 +51,11 @@ public sealed class ALaunchSessionOpenedInALaterTestOfASerialGroupTests : E2ETes
     [Test, DependsOnTest(nameof(Records_the_steps_of_a_session_launched_in_the_second_test))]
     public async Task Abandons_what_the_third_test_left_running_on_a_host_it_launched()
     {
-        var host = await Launch.LaunchHostAsync(
+        var host = await Launch.LaunchAsync(
             new WebEngine(new WebEngineOptions()),
             new LaunchOptions { App = new LaunchApp { Url = E2E.Playground.Testbed.Url } }
         );
-        var pending = host.NewSessionAsync();
+        var pending = host.CreateAsync(new ContextOptions());
         try
         {
             // The earlier members already settled once; this member's body ends at its own first settle.

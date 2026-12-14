@@ -66,18 +66,14 @@ public sealed partial class Agent
     /// <summary>The looks of the newest act.</summary>
     internal ObservationFeed Feed => _feed;
 
-    // The agent a program created over a core session, which brings its own configuration and replay cache; null for a test's agent.
-    private readonly CoreAgentBinding? _binding;
-
-    internal Agent(AttemptScope scope, CoreAgentBinding? binding = null)
+    internal Agent(AttemptScope scope)
     {
         _scope = scope;
-        _binding = binding;
         _feed = new ObservationFeed(scope.Target, TimeProvider.System) { Scope = scope };
     }
 
-    // Upstream's `select` of the agent context: the agent a call runs as. A core agent is the one it was created with.
-    private ResolvedAgent Select(string? name) => _binding is null ? _scope.Select(name) : _binding.Select(name);
+    // Upstream's `select` of the agent context: the agent a call runs as.
+    private ResolvedAgent Select(string? name) => _scope.Select(name);
 
     public Task<ActResult> ActAsync(
         string instruction,
@@ -85,15 +81,6 @@ public sealed partial class Agent
         CancellationToken cancellationToken = default
     )
     {
-        // A test's agent has no cache of its own to name: a recording is keyed by the test, so CachingActOptions belongs to a core agent.
-        if (options is CachingActOptions)
-        {
-            throw new TestException(
-                "INVALID_ARGUMENT",
-                "CachingActOptions (CacheKey, Cache) is for an agent created with CoreAgents.CreateAgent; pass ActOptions"
-            );
-        }
-
         return _scope.Track(RunActStepAsync(instruction, options, cancellationToken));
     }
 

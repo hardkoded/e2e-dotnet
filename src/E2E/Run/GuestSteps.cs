@@ -109,14 +109,24 @@ internal interface IAttemptGuests
     /// <summary>Whether the attempt keeps a video of each session opened in it, so one opened now records.</summary>
     bool Video { get; }
 
+    /// <summary>The names of the contexts the test made, by either <c>create()</c> (<see cref="ContextNames"/>): both name files beside each other.</summary>
+    ContextNames Names { get; }
+
+    /// <summary>
+    /// The next <c>launch()</c> session's name, <c>launch-&lt;n&gt;</c>, taken when <c>launch()</c> is called: two launches racing in one test
+    /// keep the names of the order they were called in, whichever opens first.
+    /// </summary>
+    MadeGuest LaunchName();
+
     /// <summary>Reserves a seat for a host the test is launching. Taking it returns <c>true</c>.</summary>
     IGuestSeat<IGuestHost, bool> Host();
 
     /// <summary>
-    /// Reserves a seat for a session the test is opening: <paramref name="made"/>, the context <see cref="Context.CreateAsync"/> makes, else the next
-    /// <c>launch-N</c> by name.
+    /// Reserves a seat for a session the test is opening: <paramref name="made"/>, the context with its name (one
+    /// <see cref="Context.CreateAsync"/> makes, or <see cref="LaunchName"/>'s); <paramref name="call"/> is what opens it, as a failure
+    /// to await it names it, else a made context's own call.
     /// </summary>
-    IGuestSeat<IGuestSession, IGuestSteps> Session(MadeGuest? made = null);
+    IGuestSeat<IGuestSession, IGuestSteps> Session(MadeGuest? made = null, string? call = null);
 
     /// <summary>
     /// Says an opening failed because the attempt gave up its seat: the error is the attempt's doing and already told, so a caller that never awaited the

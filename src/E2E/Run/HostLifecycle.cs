@@ -70,8 +70,11 @@ internal static class HostLifecycle
     }
 
     /// <summary>
-    /// Ends a session a guest takes part in: <paramref name="closers"/> in order, then the attempt, then the screenshots and the videos it hands
-    /// the test, which must hold its copies before the host removes the originals. Returns what it found. Upstream's <c>closeGuestSession</c>.
+    /// Ends a session a guest takes part in: the attempt first, which cancels the calls still running on it, then
+    /// <paramref name="closers"/> in order (a launched context's cache settlement, whose snapshot the caller took before
+    /// this call), then the screenshots and the videos it hands the test, which must hold its copies before the host
+    /// removes the originals. Returns what it found. Upstream's <c>closeGuestSession</c>, whose caller cancels the
+    /// attempt before the closers run.
     /// </summary>
     public static async Task<List<Exception>> CloseGuestSessionAsync(
         StandaloneAttempt attempt,
@@ -82,6 +85,17 @@ internal static class HostLifecycle
         ArgumentNullException.ThrowIfNull(attempt);
         ArgumentNullException.ThrowIfNull(guest);
         var errors = new List<Exception>();
+        try
+        {
+            errors.AddRange(await attempt.CloseAsync().ConfigureAwait(false));
+        }
+#pragma warning disable CA1031 // The attempt's own close failing is reported with what the closers found; the guest's handoffs still run.
+        catch (Exception cause)
+#pragma warning restore CA1031
+        {
+            errors.Add(cause);
+        }
+
         foreach (var closer in closers ?? [])
         {
             try
@@ -94,17 +108,6 @@ internal static class HostLifecycle
             {
                 errors.Add(cause);
             }
-        }
-
-        try
-        {
-            errors.AddRange(await attempt.CloseAsync().ConfigureAwait(false));
-        }
-#pragma warning disable CA1031 // The attempt's own close failing is reported with what the closers found; the guest's handoffs still run.
-        catch (Exception cause)
-#pragma warning restore CA1031
-        {
-            errors.Add(cause);
         }
 
         try

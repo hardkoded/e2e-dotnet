@@ -11,7 +11,7 @@ namespace E2E.Tests.LaunchInTestReport;
 
 /// <summary>
 /// Upstream: packages/e2e/tests/integration/launch-in-test-report.test.ts, describe('a launch() session opened inside a test, in the test's report'):
-/// a test that opens a second session with <c>Launch.LaunchHostAsync</c>. The session's steps are in the test's record, each under the session's name and
+/// a test that opens a second session with <c>Launch.LaunchAsync</c>. The session's steps are in the test's record, each under the session's name and
 /// in the order they began, its video is among the test's artifacts, and the attempt owns its end: a session the test left open, or left a step
 /// running on, is closed with it.
 /// </summary>
@@ -27,16 +27,16 @@ public sealed class ALaunchSessionOpenedInsideATestInTheTestsReportTests : IAsyn
     private CoreFakeEngine? _left;
     private CoreFakeEngine? _workerFixtureEngine;
     private CoreFakeEngine? _fromHook;
-    private Session? _hookSession;
-    private Session? _timedOut;
+    private Context? _hookSession;
+    private Context? _timedOut;
     private string? _inTeardown;
     private int _tries;
     private RunOutcome _outcome = null!;
     private FixtureProject _project = null!;
     private IDisposable? _listening;
-    private Host? _shared;
-    private Host? _visitingHost;
-    private Session? _visiting;
+    private Context? _shared;
+    private Context? _visitingHost;
+    private Context? _visiting;
 
     private static SemanticNode Button(string reference, string name) =>
         new SemanticNode(new NodeRef(reference, ""), Role: "button", Name: name);
@@ -62,8 +62,8 @@ public sealed class ALaunchSessionOpenedInsideATestInTheTestsReportTests : IAsyn
         return engine;
     }
 
-    private static Task<Host> Launched(CoreFakeEngine engine, TimeSpan? timeout = null) =>
-        Launch.LaunchHostAsync(
+    private static Task<Context> Launched(CoreFakeEngine engine, TimeSpan? timeout = null) =>
+        Launch.LaunchAsync(
             (IEngine)engine,
             new LaunchOptions
             {
@@ -73,7 +73,7 @@ public sealed class ALaunchSessionOpenedInsideATestInTheTestsReportTests : IAsyn
             }
         );
 
-    private Task<Host> Open(IReadOnlyList<string>? videoLinks = null, Func<Task>? onStartAttempt = null) =>
+    private Task<Context> Open(IReadOnlyList<string>? videoLinks = null, Func<Task>? onStartAttempt = null) =>
         Launched(Second(videoLinks, onStartAttempt));
 
     private IReadOnlyList<InMemoryTest> Suite() =>
@@ -82,7 +82,7 @@ public sealed class ALaunchSessionOpenedInsideATestInTheTestsReportTests : IAsyn
             {
                 await session.App.OpenAsync();
                 var host = await Open();
-                var second = await host.NewSessionAsync();
+                var second = host;
                 await second.App.OpenAsync("/");
                 await second.Screen.GetByRole("button", "Confirm").TapAsync();
                 await host.CloseAsync();
@@ -93,24 +93,55 @@ public sealed class ALaunchSessionOpenedInsideATestInTheTestsReportTests : IAsyn
                 await session.App.OpenAsync();
                 var first = await Open();
                 var other = await Open();
-                var a = await first.NewSessionAsync();
-                var b = await other.NewSessionAsync();
+                var a = first;
+                var b = other;
                 await b.App.OpenAsync("/b");
                 await a.App.OpenAsync("/a");
                 await first.CloseAsync();
                 await other.CloseAsync();
             }),
+            new InMemoryTest("reserves a context name across both create() calls", async session =>
+            {
+                await session.App.OpenAsync();
+                var host = await Open();
+                var buyer = await session.Context.Context!.CreateAsync(new ContextOptions { Name = "buyer" });
+                var refused = await Assert.ThrowsAsync<TestException>(() =>
+                    host.CreateAsync(new ContextOptions { Name = "Buyer" })
+                );
+                Assert.Equal("INVALID_ARGUMENT", refused.Code);
+                await buyer.CloseAsync();
+                var again = await host.CreateAsync(new ContextOptions { Name = "buyer" });
+                await again.App.OpenAsync("/again");
+                await again.CloseAsync();
+                await host.CloseAsync();
+            }),
+            new InMemoryTest("skips a context-<n> the test named itself", async session =>
+            {
+                await session.App.OpenAsync();
+                var host = await Open();
+                var named = await session.Context.Context!.CreateAsync(new ContextOptions { Name = "context-1" });
+                var unnamed = await host.CreateAsync(new ContextOptions());
+                var refused = await Assert.ThrowsAsync<TestException>(() =>
+                    session.Context.Context!.CreateAsync(new ContextOptions { Name = "Context-2" })
+                );
+                Assert.Equal("INVALID_ARGUMENT", refused.Code);
+                await named.App.OpenAsync("/named");
+                await unnamed.App.OpenAsync("/unnamed");
+                await unnamed.CloseAsync();
+                await named.CloseAsync();
+                await host.CloseAsync();
+            }),
             new InMemoryTest("uses the host opened at the top of the file", async session =>
             {
                 await session.App.OpenAsync();
-                var second = await _shared!.NewSessionAsync();
+                var second = await _shared!.CreateAsync(new ContextOptions());
                 await second.App.OpenAsync("/shared");
                 await second.CloseAsync();
             }),
             new InMemoryTest("uses it again", async session =>
             {
                 await session.App.OpenAsync();
-                var second = await _shared!.NewSessionAsync();
+                var second = await _shared!.CreateAsync(new ContextOptions());
                 await second.App.OpenAsync("/shared-again");
                 await second.CloseAsync();
                 await _shared.CloseAsync();
@@ -131,7 +162,7 @@ public sealed class ALaunchSessionOpenedInsideATestInTheTestsReportTests : IAsyn
             {
                 await session.App.OpenAsync();
                 var host = await Open();
-                var second = await host.NewSessionAsync();
+                var second = host;
                 await second.App.OpenAsync("/");
                 await host.CloseAsync();
             }) { Video = RecordingMode.RetainOnFailure },
@@ -140,14 +171,14 @@ public sealed class ALaunchSessionOpenedInsideATestInTheTestsReportTests : IAsyn
                 await session.App.OpenAsync();
                 _left = Second(track: false);
                 var host = await Launched(_left);
-                var second = await host.NewSessionAsync();
+                var second = host;
                 await second.App.OpenAsync("/left-open");
             }),
             new InMemoryTest("keeps the link of a session a hosted service recorded", async session =>
             {
                 await session.App.OpenAsync();
                 var host = await Open(videoLinks: ["https://videos.example.test/session-2"]);
-                var second = await host.NewSessionAsync();
+                var second = host;
                 await second.App.OpenAsync("/");
                 await host.CloseAsync();
             }),
@@ -155,7 +186,7 @@ public sealed class ALaunchSessionOpenedInsideATestInTheTestsReportTests : IAsyn
             {
                 await session.App.OpenAsync();
                 var host = await Open();
-                var second = await host.NewSessionAsync();
+                var second = host;
                 await second.App.OpenAsync("/");
                 _ = second.Screen.GetByRole("button", "Never there").WaitForAsync();
             }),
@@ -163,13 +194,13 @@ public sealed class ALaunchSessionOpenedInsideATestInTheTestsReportTests : IAsyn
             {
                 await session.App.OpenAsync();
                 var host = await Open(onStartAttempt: () => Task.Delay(300));
-                _ = host.NewSessionAsync();
+                _ = host.CreateAsync(new ContextOptions());
             }),
             new InMemoryTest("fails a locator on the second session", async session =>
             {
                 await session.App.OpenAsync();
                 var host = await Launched(Second(), TimeSpan.FromMilliseconds(200));
-                var second = await host.NewSessionAsync();
+                var second = host;
                 await second.App.OpenAsync("/");
                 await second.Screen.GetByRole("button", "Send").TapAsync();
             }),
@@ -187,7 +218,7 @@ public sealed class ALaunchSessionOpenedInsideATestInTheTestsReportTests : IAsyn
             {
                 await session.App.OpenAsync();
                 var host = await Open();
-                var second = await host.NewSessionAsync();
+                var second = host;
                 _timedOut = second;
                 await second.App.OpenAsync("/");
                 await second.Screen.GetByRole("button", "Never there").WaitForAsync();
@@ -241,7 +272,7 @@ public sealed class ALaunchSessionOpenedInsideATestInTheTestsReportTests : IAsyn
                                 {
                                     _fromHook = Second(track: false);
                                     var host = await Launched(_fromHook);
-                                    _hookSession = await host.NewSessionAsync();
+                                    _hookSession = host;
                                 },
                             },
                         ],
@@ -253,7 +284,7 @@ public sealed class ALaunchSessionOpenedInsideATestInTheTestsReportTests : IAsyn
                 await session.App.OpenAsync("/");
                 await session.App.ScreenshotAsync("main");
                 var host = await Open();
-                var second = await host.NewSessionAsync();
+                var second = host;
                 await second.App.OpenAsync("/");
                 await second.App.ScreenshotAsync("second");
                 await second.App.ScreenshotAsync("third");
@@ -263,7 +294,7 @@ public sealed class ALaunchSessionOpenedInsideATestInTheTestsReportTests : IAsyn
             {
                 await session.App.OpenAsync("/");
                 _customArtifactsDir = Directory.CreateTempSubdirectory("e2e-guest-artifacts-").FullName;
-                var host = await Launch.LaunchHostAsync(
+                var host = await Launch.LaunchAsync(
                     (IEngine)Second(),
                     new LaunchOptions
                     {
@@ -273,7 +304,7 @@ public sealed class ALaunchSessionOpenedInsideATestInTheTestsReportTests : IAsyn
                         ArtifactsDir = _customArtifactsDir,
                     }
                 );
-                var second = await host.NewSessionAsync();
+                var second = host;
                 await second.App.OpenAsync("/");
                 _customScreenshot = await second.App.ScreenshotAsync("second");
                 await host.CloseAsync();
@@ -282,7 +313,7 @@ public sealed class ALaunchSessionOpenedInsideATestInTheTestsReportTests : IAsyn
             {
                 await session.App.OpenAsync("/");
                 var host = await Open();
-                var second = await host.NewSessionAsync();
+                var second = host;
                 await second.App.OpenAsync("/");
                 await second.App.ScreenshotAsync("left-open-shot");
             }),
@@ -293,7 +324,7 @@ public sealed class ALaunchSessionOpenedInsideATestInTheTestsReportTests : IAsyn
                 await session.App.OpenAsync();
                 var tries = Interlocked.Increment(ref _tries);
                 var host = await Open();
-                var second = await host.NewSessionAsync();
+                var second = host;
                 await second.App.OpenAsync("/try-" + tries);
                 await host.CloseAsync();
                 if (tries == 1)
@@ -309,7 +340,7 @@ public sealed class ALaunchSessionOpenedInsideATestInTheTestsReportTests : IAsyn
     private InMemoryTest SerialMember(string member) => new("the " + member + " opens a session", async _ =>
         {
             var host = await Open();
-            var session = await host.NewSessionAsync();
+            var session = host;
             await session.App.OpenAsync("/" + member);
             await session.App.ScreenshotAsync(member);
             await host.CloseAsync();
@@ -326,13 +357,13 @@ public sealed class ALaunchSessionOpenedInsideATestInTheTestsReportTests : IAsyn
                 var engine = new CoreFakeEngine(ConfirmScene, video: true);
                 _workerFixtureEngine = engine;
                 var host = await Launched(engine);
-                _phoneSession = await host.NewSessionAsync();
+                _phoneSession = host;
                 await use(_phoneSession);
                 await host.CloseAsync();
             },
         };
 
-    private Session? _phoneSession;
+    private Context? _phoneSession;
 
     private string? _customArtifactsDir;
 
@@ -351,7 +382,7 @@ public sealed class ALaunchSessionOpenedInsideATestInTheTestsReportTests : IAsyn
         _shared = await Open();
         // A session opened while no test runs: it visits the tests that use it, and is nobody's to close but the file's.
         _visitingHost = await Open();
-        _visiting = await _visitingHost.NewSessionAsync();
+        _visiting = await _visitingHost.CreateAsync(new ContextOptions());
         _project = RunProject.CreateProject();
         _listening = E2E.RunEvents.Subscribe(new RunEventSubscriber("launch-in-test-report", runEvent =>
             {
@@ -484,11 +515,20 @@ public sealed class ALaunchSessionOpenedInsideATestInTheTestsReportTests : IAsyn
         )
         {
             Assert.Equal(
-                [((string?)null, "/"), ("launch-1", label)],
+                [((string?)null, "/"), ("context-1", label)],
                 AttemptOf(title).Steps.Select(step => (step.Actor, step.Label))
             );
             Assert.Single(SessionVideos(title));
         }
+    }
+
+    [Fact]
+    public void Reserves_a_context_name_across_both_create_calls_and_skips_a_context_n_the_test_named_itself()
+    {
+        Assert.Equal(R.AttemptStatus.Passed, AttemptOf("reserves a context name across both create() calls").Status);
+        var skipped = AttemptOf("skips a context-<n> the test named itself");
+        Assert.Equal(R.AttemptStatus.Passed, skipped.Status);
+        Assert.Contains(skipped.Steps, step => step.Actor == "context-2" && step.Label == "/unnamed");
     }
 
     [Fact]
@@ -499,7 +539,10 @@ public sealed class ALaunchSessionOpenedInsideATestInTheTestsReportTests : IAsyn
         Assert.Equal(R.AttemptStatus.Passed, attempt.Status);
         Assert.Contains(attempt.Steps, step => step.Actor == "launch-1");
         Assert.DoesNotContain(attempt.Artifacts, artifact => artifact.Kind == R.ArtifactKind.Video);
-        // Every session video still on disk is one some attempt kept.
+        // Every session video still on disk is one some attempt kept. A session's, not a named context's: those are kept
+        // or dropped by the same rule, under their own names.
+        static bool OfSession(string file) =>
+            System.Text.RegularExpressions.Regex.IsMatch(file, @"/video/[^/]*(?:launch|context)-\d");
         var kept = _outcome
             .Report.Run.Results.SelectMany(result => result.Attempts)
             .SelectMany(each => each.Artifacts)
@@ -507,14 +550,17 @@ public sealed class ALaunchSessionOpenedInsideATestInTheTestsReportTests : IAsyn
                 _outcome.Report.Run.SerialGroups.SelectMany(group => group.Attempts).SelectMany(each => each.Artifacts)
             )
             .Where(artifact =>
-                artifact.Kind == R.ArtifactKind.Video && artifact.Actor is not null && artifact.Path is not null
+                artifact.Kind == R.ArtifactKind.Video
+                && artifact.Actor is not null
+                && artifact.Path is not null
+                && OfSession(artifact.Path!)
             )
             .Select(artifact => artifact.Path!)
             .Order(StringComparer.Ordinal);
         var onDisk = Directory
             .EnumerateFiles(Results, "*", SearchOption.AllDirectories)
             .Select(file => Path.GetRelativePath(Results, file).Replace('\\', '/'))
-            .Where(file => System.Text.RegularExpressions.Regex.IsMatch(file, @"/video/[^/]*launch-\d"))
+            .Where(OfSession)
             .Order(StringComparer.Ordinal);
         Assert.Equal(kept, onDisk);
     }
@@ -599,7 +645,7 @@ public sealed class ALaunchSessionOpenedInsideATestInTheTestsReportTests : IAsyn
         var attempt = AttemptOf("never awaits the session it opens");
 
         Assert.Equal("STEP_NOT_AWAITED", attempt.Error?.Code);
-        Assert.Contains("host.NewSessionAsync()", attempt.Error!.Message, StringComparison.Ordinal);
+        Assert.Contains("context.CreateAsync()", attempt.Error!.Message, StringComparison.Ordinal);
         Assert.Empty(attempt.SecondaryErrors);
         Assert.Empty(_outcome.Report.Run.Errors);
         Assert.DoesNotContain(_outcome.Report.Run.Results.SelectMany(result => result.Attempts), each =>

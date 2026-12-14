@@ -93,7 +93,7 @@ public class AgentOptions
     /// Project tools built from the config's services, by name: upstream's <c>({ services }) =&gt; defineTool(...)</c> entries of <c>tools</c>
     /// (<c>AgentToolFactory</c>), kept apart from <see cref="Tools"/> so existing callers keep their types. A factory tool is offered like
     /// any other, and a read-only call of it ends a cached replay as a gap, since it reads data the replay cannot check. A name may not
-    /// be in both <see cref="Tools"/> and here. <see cref="CreateAgentOptions"/> takes none: a program starts no services for a factory to read.
+    /// be in both <see cref="Tools"/> and here. A program's agents take none: <c>launch()</c> starts no services for a factory to read.
     /// </summary>
     public IReadOnlyDictionary<string, AgentToolFactory>? ToolFactories { get; init; }
 }
