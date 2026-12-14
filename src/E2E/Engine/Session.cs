@@ -1039,8 +1039,9 @@ public static class EngineSessionFactory
             }
         }
 
-        private Task<IReadOnlyList<EngineScreen>> OpenedScreensAsync(OperationContext operation) =>
-            ((SessionWindows)Windows).ListOpenedAsync(operation);
+        // Closes of screens take turns (upstream's `tabCloses`): an indexed close lists the open screens after the one before it closed its own, so
+        // two closes at once never both see a second tab and leave none open. An explicit screen close takes its turn too, and may close the last screen.
+        private readonly SemaphoreSlim _closes = new(1, 1);
 
         private sealed class SessionWindows(EngineSession session) : ISessionWindows
         {
@@ -1049,7 +1050,7 @@ public static class EngineSessionFactory
             public bool Opens => session._engine?.Screens?.Open is not null;
 
             /// <summary>The open screens in the order the engine listed them, which is the order they opened: how the agent counts tabs.</summary>
-            public async Task<IReadOnlyList<EngineScreen>> ListOpenedAsync(OperationContext operation)
+            public async Task<IReadOnlyList<EngineScreen>> ListScreensRawAsync(OperationContext operation)
             {
                 var list = session._engine?.Screens?.List ?? throw session.Unsupported("screens");
                 var listed = (
@@ -1063,7 +1064,7 @@ public static class EngineSessionFactory
 
             public async Task<IReadOnlyList<EngineScreen>> ListAsync(OperationContext operation)
             {
-                var listed = (await ListOpenedAsync(operation).ConfigureAwait(false)).ToArray();
+                var listed = (await ListScreensRawAsync(operation).ConfigureAwait(false)).ToArray();
                 var first = Array.FindIndex(listed, screen => screen.First);
                 return first <= 0 ? listed : [listed[first], .. listed[..first], .. listed[(first + 1)..]];
             }
@@ -1077,6 +1078,20 @@ public static class EngineSessionFactory
                 );
 
             public async Task CloseAsync(string id, OperationContext operation)
+            {
+                await session._closes.WaitAsync(operation.Signal).ConfigureAwait(false);
+                try
+                {
+                    await CloseUnqueuedAsync(id, operation).ConfigureAwait(false);
+                }
+                finally
+                {
+                    session._closes.Release();
+                }
+            }
+
+            /// <summary>Closes a screen with no turn taken: the caller holds <c>_closes</c>.</summary>
+            internal async Task CloseUnqueuedAsync(string id, OperationContext operation)
             {
                 await session
                     .Call(
@@ -1132,10 +1147,6 @@ public static class EngineSessionFactory
 
         private sealed class SessionApp(EngineSession session) : ISessionApp
         {
-            // Closes take turns, so each lists the open tabs after the one before it closed its own: two closes at once never both see a second
-            // tab and leave none open. Upstream's `tabCloses`.
-            private readonly SemaphoreSlim _tabCloses = new(1, 1);
-
             public Task OpenAsync(string url, OperationContext operation) =>
                 session.Call(
                     "navigation",
@@ -1165,7 +1176,9 @@ public static class EngineSessionFactory
             /// <summary>The open screen at a zero-based index, in the order the screens opened, as the agent counts tabs. Upstream's <c>screenAt</c>.</summary>
             private async Task<EngineScreen> ScreenAtAsync(int index, OperationContext operation)
             {
-                var listed = await session.OpenedScreensAsync(operation).ConfigureAwait(false);
+                var listed = await ((SessionWindows)session.Windows)
+                    .ListScreensRawAsync(operation)
+                    .ConfigureAwait(false);
                 return index >= 0 && index < listed.Count
                     ? listed[index]
                     : throw new TestException(
@@ -1187,11 +1200,11 @@ public static class EngineSessionFactory
             {
                 var startedAt = session._clock.GetTimestamp();
                 // Past its budget the queued close times out, as the engine call it never made would have.
-                await _tabCloses.WaitAsync(operation.Signal).ConfigureAwait(false);
+                await session._closes.WaitAsync(operation.Signal).ConfigureAwait(false);
                 try
                 {
-                    var listed = await session
-                        .OpenedScreensAsync(session.LeftSince(operation, startedAt))
+                    var listed = await ((SessionWindows)session.Windows)
+                        .ListScreensRawAsync(session.LeftSince(operation, startedAt))
                         .ConfigureAwait(false);
                     if (listed.Count <= 1)
                     {
@@ -1206,13 +1219,13 @@ public static class EngineSessionFactory
                         );
                     }
 
-                    await session
-                        .Windows.CloseAsync(listed[index].Id, session.LeftSince(operation, startedAt))
+                    await ((SessionWindows)session.Windows)
+                        .CloseUnqueuedAsync(listed[index].Id, session.LeftSince(operation, startedAt))
                         .ConfigureAwait(false);
                 }
                 finally
                 {
-                    _tabCloses.Release();
+                    session._closes.Release();
                 }
             }
 
