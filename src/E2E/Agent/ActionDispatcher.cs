@@ -1087,16 +1087,17 @@ internal sealed partial class ActionDispatcher : IExecutorActions
             return default;
         }
 
-        var within = AgentActions.ContainerKey(
+        var whole = AgentActions.ContainerText(
             seen.Node,
             AgentActions.ParentsOf(seen.Observation.Tree),
             _scope.Redactor
         );
+        var within = whole is null ? null : AgentActions.WithinKey(whole);
         var position = Relocate.DescribePosition(seen.Node, within, seen.Observation, _scope.Redactor);
         var twinned = Relocate.HasTwinsWithoutTestId(seen.Node, within, seen.Observation, _scope.Redactor);
         // A count taken on a look an earlier action of the step ran from is marked: that action may have changed the twins.
         var earlier = (position is not null || twinned) && _feed.IsLook(seen.Observation, _actedFrom);
-        return new Placement(within, position, twinned, earlier);
+        return new Placement(whole, position, twinned, earlier);
     }
 
     // Upstream's commitTargeted: the action is the step's own once it ran, so it is recorded and arms the next look.

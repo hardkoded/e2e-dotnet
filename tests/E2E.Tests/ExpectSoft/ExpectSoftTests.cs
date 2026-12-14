@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using E2E.Engine;
+using E2E.Internal;
 
 namespace E2E.Tests.ExpectSoft;
 
@@ -149,6 +150,25 @@ public sealed class ExpectSoftTests
                 TestTimeout = TimeSpan.FromSeconds(10),
             }
         );
+    }
+
+    /// <summary>Partial: the port carries no JavaScript stack, so the check that the first failure's frames carry over without its message is not ported.</summary>
+    [Fact]
+    public void Redacts_each_message_before_indenting_it_so_a_secret_that_spans_lines_is_still_matched_whole()
+    {
+        const string key = "-----BEGIN KEY-----\nMIIBOgIBAAJBAKj34GkxFhD9\n-----END KEY-----";
+        var ledger = Redactor.For([Secret.Create("deployKey", key)]);
+        var failures = new SoftFailures { Redact = ledger.Redact };
+        failures.Keep(new TestException("ASSERTION_FAILED", "expected \"" + key + "\" to be \"x\""));
+
+        var error = failures.Close();
+
+        Assert.Equal("1 soft assertion failed\n1. expected \"<secret:deployKey>\" to be \"x\"", error?.Message);
+        var text = error!.ToString();
+        foreach (var line in key.Split('\n'))
+        {
+            Assert.DoesNotContain(line, text, StringComparison.Ordinal);
+        }
     }
 
     [Fact]

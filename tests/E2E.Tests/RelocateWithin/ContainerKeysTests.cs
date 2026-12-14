@@ -80,6 +80,30 @@ public sealed class ContainerKeysTests
     }
 
     [Fact]
+    public void Masks_a_secret_learned_after_the_look_that_the_keys_length_limit_would_cut_and_replay_still_finds_the_row_by_it()
+    {
+        const string token = "tok_live_9f8e7d6c5b4a3210fedcba9876543210";
+        var cell = Node("cell", text: "Deploy key " + new string('x', 61) + " " + token + " rotated");
+        var button = Node("button", "Delete");
+        var row = Node("row", null, null, cell, button);
+        var tree = Node("table", "Keys", null, row);
+        // Observed before the secret resolved: the tree holds it as the app shows it, and the cut at 80 falls 6 characters into it.
+        var parents = AgentActions.ParentsOf([tree]);
+        var within = AgentActions.ContainerText(button, parents, Redactor.None);
+        Assert.Contains(token, within, StringComparison.Ordinal);
+
+        var ledger = Redactor.For([Secret.Create("deployToken", token)]);
+        var target = Recorder.DescribeTarget(button, ledger, within);
+        Assert.Equal("Deploy key " + new string('x', 61) + " <secre…", target.Within);
+        // The twins were counted on the key as seen, so the recording that keeps this cannot replay (TraceRecorder).
+        Assert.True(AgentActions.Regrouped(within, ledger));
+        Assert.DoesNotContain(token[..6], System.Text.Json.JsonSerializer.Serialize(target), StringComparison.Ordinal);
+        // Replay reads the row with the secret known, and its key comes out the same.
+        var live = Screen(tree);
+        Assert.Equal(new RelocationResult.Found(button.Ref.Id), Relocate.RelocateDescriptor(target, live, ledger));
+    }
+
+    [Fact]
     public void Relocates_a_same_named_control_by_its_row_instead_of_diverging_as_ambiguous()
     {
         var (table, _, _, delete2) = Table();

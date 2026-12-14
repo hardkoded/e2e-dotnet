@@ -74,6 +74,7 @@ internal sealed class TraceRecorder(
         bool countedOnEarlierLook = false
     )
     {
+        Regroup(within);
         var action = ActionOf(
             kind,
             DescribeTarget(node, redactor(), within, position, twinsWithoutTestId, countedOnEarlierLook)
@@ -91,6 +92,7 @@ internal sealed class TraceRecorder(
     {
         ArgumentNullException.ThrowIfNull(point);
         ArgumentNullException.ThrowIfNull(viewport);
+        Regroup(point.Within);
         return Record(
             new RecordedAction
             {
@@ -109,6 +111,8 @@ internal sealed class TraceRecorder(
         ArgumentNullException.ThrowIfNull(from);
         ArgumentNullException.ThrowIfNull(to);
         ArgumentNullException.ThrowIfNull(viewport);
+        Regroup(from.Within);
+        Regroup(to.Within);
         // A swipe keeps its path from wherever its start lands, so only the start is placed inside a node.
         return Record(
             new RecordedAction
@@ -121,6 +125,21 @@ internal sealed class TraceRecorder(
             DescribePlaced(from),
             DescribePlaced(to)
         );
+    }
+
+    /// <summary>
+    /// Poisons the trace when the redactor as it is now changes the container key <paramref name="within"/> once cut (upstream's <c>regrouped</c>
+    /// in <c>record</c>): its twins were counted on the key as the look read it. Nothing is recorded after a gap, so nothing is poisoned there.
+    /// </summary>
+    private void Regroup(string? within)
+    {
+        lock (_gate)
+        {
+            if (!EndsAtGap && AgentActions.Regrouped(within, redactor()))
+            {
+                _truncated = true;
+            }
+        }
     }
 
     /// <summary>Upstream's <c>describePlaced</c> for a point: the listed node that held it, described whether or not a replay could re-find it, for the summary alone.</summary>
@@ -663,7 +682,7 @@ internal sealed class TraceRecorder(
             ),
             Selector = NonEmpty(Trace.BoundDescriptor(Redact(node.Selector, redactor))),
             InputPurpose = node.InputPurpose is null or "none" or "" ? null : node.InputPurpose,
-            Within = within is null ? null : TextRules.Bound(redactor.Redact(within), AgentActions.MaxWithinChars),
+            Within = within is null ? null : AgentActions.WithinKey(redactor.Redact(within)),
             Position = position,
             TwinsWithoutTestId = twinsWithoutTestId ? true : null,
             CountedOnEarlierLook = countedOnEarlierLook ? true : null,
