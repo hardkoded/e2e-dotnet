@@ -1265,7 +1265,11 @@ public sealed class E2ESession : IAsyncDisposable
 
         // The action timeout ends the call through its own token, so the engine tells a timeout from the caller stopping (OperationContext.TimeoutSignal).
         using var timeout = new CancellationTokenSource();
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _scope.Token(), timeout.Token);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(
+            cancellationToken,
+            _scope.Token(),
+            timeout.Token
+        );
         if (Bounded(_scope.ActionTimeout))
         {
             timeout.CancelAfter(_scope.ActionTimeout);
@@ -1305,7 +1309,11 @@ public sealed class E2ESession : IAsyncDisposable
 
         // The action timeout ends the call through its own token, so the engine tells a timeout from the caller stopping (OperationContext.TimeoutSignal).
         using var timeout = new CancellationTokenSource();
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _scope.Token(), timeout.Token);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(
+            cancellationToken,
+            _scope.Token(),
+            timeout.Token
+        );
         if (Bounded(_scope.ActionTimeout))
         {
             timeout.CancelAfter(_scope.ActionTimeout);
