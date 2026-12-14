@@ -19,7 +19,7 @@ internal static class AccessibilityStacks
 {
     public static void Register()
     {
-        VerticalStackLayoutHandler.Mapper.AppendToMapping(nameof(AccessibilityStacks), (handler, view) =>
+        LayoutHandler.Mapper.AppendToMapping(nameof(AccessibilityStacks), (handler, view) =>
         {
             if (view is not MergedStack and not HiddenStack)
             {
