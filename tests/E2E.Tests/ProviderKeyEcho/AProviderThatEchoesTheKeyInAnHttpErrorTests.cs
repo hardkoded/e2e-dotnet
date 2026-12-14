@@ -58,11 +58,12 @@ public sealed class AProviderThatEchoesTheKeyInAnHttpErrorTests
         var random = Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();
         var key = $"sk-echo-{random}";
         var provider = new EchoingProvider(status);
-        var project = RunProject.CreateProject();
+        FixtureProject? project = null;
         var previous = Environment.GetEnvironmentVariable("OPENAI_API_KEY");
-        Environment.SetEnvironmentVariable("OPENAI_API_KEY", key);
         try
         {
+            project = RunProject.CreateProject();
+            Environment.SetEnvironmentVariable("OPENAI_API_KEY", key);
             var outcome = await RunProject.RunExistingAsync(
                 project,
                 new RunProjectOptions
@@ -93,6 +94,14 @@ public sealed class AProviderThatEchoesTheKeyInAnHttpErrorTests
                 outcome,
                 RunProject.ContentsUnder(Path.Combine(project.Dir, ".e2e"))
             );
+        }
+        catch
+        {
+            // A failure before the caller holds the result: nothing else would release these.
+            provider.Dispose();
+            project?.Cleanup();
+            SecretsSharedBySessionsInOneProcessTests.ClearShared();
+            throw;
         }
         finally
         {

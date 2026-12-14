@@ -323,11 +323,18 @@ public sealed class CoreContextOpeningTests : IAsyncLifetime
         var context = await Host(fake, new LaunchOptions { App = FakeApp });
         var sibling = await context.CreateAsync(new ContextOptions());
         var pending = sibling.CloseAsync();
-        await closing.Task.WaitAsync(Bound);
-        await context.CloseAsync().WaitAsync(Bound);
-        Assert.Equal(0, fake.WorkerDisposes);
-        Assert.Same(pending, sibling.CloseAsync());
-        release.Open();
+        try
+        {
+            await closing.Task.WaitAsync(Bound);
+            await context.CloseAsync().WaitAsync(Bound);
+            Assert.Equal(0, fake.WorkerDisposes);
+            Assert.Same(pending, sibling.CloseAsync());
+        }
+        finally
+        {
+            release.Open();
+        }
+
         await pending.WaitAsync(Bound);
         Assert.Equal((2, 1), (fake.Disposes, fake.WorkerDisposes));
     }
@@ -434,10 +441,17 @@ public sealed class CoreContextOpeningTests : IAsyncLifetime
         };
         var context = await Host(fake, new LaunchOptions { App = FakeApp });
         var opening = context.CreateAsync(new ContextOptions());
-        await started.Task.WaitAsync(Bound);
-        await context.CloseAsync().WaitAsync(Bound);
-        Assert.Equal((1, 0), (fake.Disposes, fake.WorkerDisposes));
-        release.Open();
+        try
+        {
+            await started.Task.WaitAsync(Bound);
+            await context.CloseAsync().WaitAsync(Bound);
+            Assert.Equal((1, 0), (fake.Disposes, fake.WorkerDisposes));
+        }
+        finally
+        {
+            release.Open();
+        }
+
         if (fail)
         {
             var failure = await Assert.ThrowsAnyAsync<Exception>(() => opening.WaitAsync(Bound));

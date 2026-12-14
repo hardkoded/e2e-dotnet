@@ -72,7 +72,7 @@ public sealed record LaunchOptions
 
     /// <summary>
     /// Where screenshots, downloads, and recordings are written, from <see cref="Cwd"/>. Default: a fresh directory under the system temp directory,
-    /// deleted when the first context is disposed of.
+    /// deleted when the last context is disposed of.
     /// </summary>
     public string? ArtifactsDir { get; init; }
 
@@ -876,11 +876,6 @@ internal sealed class LaunchFamily
         {
             await own.Closing.Value.ConfigureAwait(false);
         }
-        catch (Exception cleanup) when (own.First)
-        {
-            // The first context's opener closes the family and reports it (OpenFirstAsync).
-            _ = cleanup;
-        }
         catch (Exception cleanup)
         {
             throw new AggregateException(
@@ -959,6 +954,11 @@ internal sealed class LaunchFamily
                 // The worker is ending from here on: a create() racing this close is refused, not opened on it.
                 _ = CloseHostOnceLocked();
             }
+            else if (own.FailedToOpen)
+            {
+                // Published with the removal, so the last close cannot drain the list before it: the caller meets the opening's failure.
+                _lostCleanups.AddRange(errors);
+            }
         }
 
         own.Named?.Release();
@@ -971,11 +971,6 @@ internal sealed class LaunchFamily
         else if (own.FailedToOpen)
         {
             // The caller receives the opening error. The last close reports any cleanup failures.
-            lock (_gate)
-            {
-                _lostCleanups.AddRange(errors);
-            }
-
             return;
         }
 

@@ -146,7 +146,7 @@ public class Context : IAsyncDisposable
 
     /// <summary>
     /// Closes a context <see cref="CreateAsync"/> made, and cancels the calls still running on it. Idempotent. On a context
-    /// <c>launch()</c> opened it closes that context; on the first one, every sibling and the engine too. The test's own context closes
+    /// <c>launch()</c> opened it closes only that context; the worker ends with the last one open. The test's own context closes
     /// with the test, and throws here. Upstream's <c>context.close()</c>.
     /// </summary>
     public Task CloseAsync() =>

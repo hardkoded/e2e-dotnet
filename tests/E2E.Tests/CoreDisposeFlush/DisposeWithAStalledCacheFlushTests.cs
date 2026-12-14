@@ -43,23 +43,31 @@ public sealed class DisposeWithAStalledCacheFlushTests : IDisposable
         await context.Screen.GetByRole("status", "Paid").WaitForAsync();
         var running = Failed(context.App.OpenAsync("/slow"));
         var settled = 0;
-        var disposed = context.CloseAsync().ContinueWith(_ => Volatile.Write(ref settled, 1), TaskScheduler.Default);
-        // A flush that ran first would leave the navigation running until the store answered.
-        var first = await Task.WhenAny(running, Task.Delay(TimeSpan.FromSeconds(5)));
-        Assert.Same(running, first);
-        var cut = Assert.IsAssignableFrom<E2EException>(await running);
-        Assert.Equal("CANCELLED", cut.Code);
-        Assert.Contains("app.open", cut.Message, StringComparison.Ordinal);
-        var deadline = DateTime.UtcNow.AddSeconds(20);
-        while (Volatile.Read(ref flushing) == 0 && DateTime.UtcNow < deadline)
+        var closing = context.CloseAsync();
+        _ = closing.ContinueWith(_ => Volatile.Write(ref settled, 1), TaskScheduler.Default);
+        try
         {
-            await Task.Delay(20);
+            // A flush that ran first would leave the navigation running until the store answered.
+            var first = await Task.WhenAny(running, Task.Delay(TimeSpan.FromSeconds(5)));
+            Assert.Same(running, first);
+            var cut = Assert.IsAssignableFrom<E2EException>(await running);
+            Assert.Equal("CANCELLED", cut.Code);
+            Assert.Contains("app.open", cut.Message, StringComparison.Ordinal);
+            var deadline = DateTime.UtcNow.AddSeconds(20);
+            while (Volatile.Read(ref flushing) == 0 && DateTime.UtcNow < deadline)
+            {
+                await Task.Delay(20);
+            }
+
+            Assert.Equal(1, Volatile.Read(ref flushing));
+            Assert.Equal(0, Volatile.Read(ref settled));
+        }
+        finally
+        {
+            release.Set();
         }
 
-        Assert.Equal(1, Volatile.Read(ref flushing));
-        Assert.Equal(0, Volatile.Read(ref settled));
-        release.Set();
-        await disposed;
+        await closing;
     }
 
     private static async Task<Exception?> Failed(Task call)
