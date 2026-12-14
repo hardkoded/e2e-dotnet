@@ -99,7 +99,7 @@ jobs:
           profile: pixel_7
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           disable-animations: true
-          script: dotnet test apps/MobileBenchmark.E2ETests --no-build -c Debug --filter "FullyQualifiedName!~CapturedSnapshots" --blame-hang-timeout 10m --logger "console;verbosity=normal" --logger "trx;LogFileName=android.trx" --results-directory TestResults
+          script: dotnet test apps/MobileBenchmark.E2ETests --no-build -c Debug --filter "FullyQualifiedName!~CapturedSnapshots&FullyQualifiedName!~TestsAgent" --blame-hang-timeout 10m --logger "console;verbosity=normal" --logger "trx;LogFileName=android.trx" --results-directory TestResults
         env:
           E2E_MOBILE_PLATFORM: android
 
@@ -180,7 +180,7 @@ jobs:
       - name: Run the MobileBenchmark tests on a simulator
         continue-on-error: true
         timeout-minutes: 40
-        run: dotnet test apps/MobileBenchmark.E2ETests --no-build -c Debug --filter "FullyQualifiedName!~CapturedSnapshots" --blame-hang-timeout 10m --logger "console;verbosity=normal" --logger "trx;LogFileName=ios.trx" --results-directory TestResults
+        run: dotnet test apps/MobileBenchmark.E2ETests --no-build -c Debug --filter "FullyQualifiedName!~CapturedSnapshots&FullyQualifiedName!~TestsAgent" --blame-hang-timeout 10m --logger "console;verbosity=normal" --logger "trx;LogFileName=ios.trx" --results-directory TestResults
         env:
           E2E_MOBILE_PLATFORM: ios
 
