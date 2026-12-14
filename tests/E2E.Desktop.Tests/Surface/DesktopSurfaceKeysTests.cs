@@ -328,16 +328,15 @@ public sealed class DesktopSurfaceKeysTests : SurfaceTestBase
         var (surface, fake, byTestId) = await Launched(
             new Scenario { ["snapshot"] = [Renamed("macos/appkit-form", "w-8032", "w-mine")] }
         );
-        await surface.PerformAsync(byTestId("username"), new LocatorAction.Press("Enter"), Operation());
+        var username = byTestId("username");
+        var snapshotsBefore = fake.Of("snapshot").Count;
+        await surface.PerformAsync(username, new LocatorAction.Press("Enter"), Operation());
         Assert.Equal(["focus", "press return"], Inputs(fake));
         // The driver sends the key only while the control's own element still holds the app's focus, checked right before it goes.
         var press = LastPress(fake);
         Assert.Equal(("w-mine", Last<ActRequest>(fake, "act")!.Ref), (press.WindowId, press.FocusedRef));
-        await Rejects(
-            surface.PerformAsync(byTestId("sign-in"), new LocatorAction.Press("Enter"), Operation()),
-            "NOT_ACTIONABLE"
-        );
-        Assert.Single(fake.Of("press"));
+        // Whether it still holds focus is the driver's to tell, by the element itself: the window is not read again for it.
+        Assert.Equal(snapshotsBefore, fake.Of("snapshot").Count);
     }
 
     [Fact]
@@ -392,23 +391,13 @@ public sealed class DesktopSurfaceKeysTests : SurfaceTestBase
     }
 
     [Fact]
-    public async Task Reports_a_read_that_went_stale_after_the_press_focused_the_control_as_possibly_committed_so_it_is_not_retried_and_focused_again()
+    public async Task Reports_a_key_the_driver_could_not_send_after_the_press_focused_the_control_as_possibly_committed_so_it_is_not_retried_and_focused_again()
     {
-        var form = Renamed("macos/appkit-form", "w-8032", "w-mine");
         var (surface, fake, byTestId) = await Launched(
             new Scenario
             {
-                ["snapshot"] =
-                [
-                    form,
-                    form,
-                    Failure(
-                        "APP_UNRESPONSIVE",
-                        "not_delivered",
-                        "busy",
-                        new Dictionary<string, object?> { ["retryable"] = true }
-                    ),
-                ],
+                ["snapshot"] = [Renamed("macos/appkit-form", "w-8032", "w-mine")],
+                ["press"] = [Failure("STALE_REF", "not_delivered")],
             }
         );
         await Rejects(
@@ -417,7 +406,6 @@ public sealed class DesktopSurfaceKeysTests : SurfaceTestBase
             retryable: false
         );
         Assert.Equal(["focus"], fake.Acted());
-        Assert.Empty(fake.Of("press"));
     }
 
     [Fact]
@@ -440,6 +428,30 @@ public sealed class DesktopSurfaceKeysTests : SurfaceTestBase
             message: "key window"
         );
         Assert.Empty(fake.Of("press"));
+    }
+
+    [Fact]
+    public async Task Refuses_the_key_when_the_driver_finds_the_control_lost_focus_as_when_focusing_it_opened_a_dialog()
+    {
+        var (surface, _, byTestId) = await Launched(
+            new Scenario
+            {
+                ["snapshot"] = [Renamed("macos/sign-in-form", "w-8321", "w-mine")],
+                ["press"] =
+                [
+                    Failure(
+                        "ACTION_FAILED",
+                        "not_delivered",
+                        "the control lost keyboard focus before the key was sent, so nothing was sent"
+                    ),
+                ],
+            }
+        );
+        await Rejects(
+            surface.PerformAsync(byTestId("username"), new LocatorAction.Press("Enter"), Operation()),
+            "NOT_ACTIONABLE",
+            "lost keyboard focus"
+        );
     }
 
     [Fact]
@@ -471,143 +483,18 @@ public sealed class DesktopSurfaceKeysTests : SurfaceTestBase
     }
 
     [Fact]
-    public async Task Sends_no_key_when_another_control_in_the_same_place_holds_focus()
+    public async Task Presses_a_key_into_one_of_two_look_alike_fields_by_its_own_element_whatever_box_it_has_once_focused()
     {
-        var form = Renamed("macos/sign-in-form", "w-8321", "w-mine");
-        var swapped = Replaced(
-            Replaced(form, "\"name\":\"Username\"", "\"name\":\"Search\"", all: false),
-            "\"value\":\"username\"",
-            "\"value\":\"search\"",
-            all: false
-        );
-        var (surface, fake, byTestId) = await Launched(new Scenario { ["snapshot"] = [form, form, swapped] });
-        await Rejects(
-            surface.PerformAsync(byTestId("username"), new LocatorAction.Press("Enter"), Operation()),
-            message: "did not keep keyboard focus"
-        );
-        Assert.Empty(fake.Of("press"));
-    }
-
-    [Fact]
-    public async Task Presses_a_key_into_one_of_two_look_alike_fields_found_again_by_its_place()
-    {
-        static Answer Read(string id, bool focusSecond) =>
-            List(id, [Field("Item", $"@{id}:e1", 10, false), Field("Item", $"@{id}:e2", 40, focusSecond)]);
+        // A look-alike has no identity a later read could find it by, and a field can grow as it takes focus: the driver holds its element.
+        var list = List("s1", [Field("Item", "@s1:e1", 10, false), Field("Item", "@s1:e2", 40, false)]);
         var (surface, fake, _) = await Launched(
-            new Scenario { ["snapshot"] = [Read("s1", false), Read("s1", false), Read("s2", true)] },
+            new Scenario { ["snapshot"] = [list] },
             new LaunchOptions { Observe = false }
         );
         var observed = await surface.ObserveAsync(Operation(), null);
         await surface.PerformAsync(observed.Roots[0].Children![1].Ref.Id, new LocatorAction.Press("a"), Operation());
         var press = LastPress(fake);
-        Assert.Equal(("a", "w-mine"), (press.Combo, press.WindowId));
-    }
-
-    [Fact]
-    public async Task Sends_no_key_when_a_twin_went_as_the_field_was_focused_so_the_other_could_have_taken_its_place()
-    {
-        var both = List("s1", [Field("Item", "@s1:e1", 10, false), Field("Item", "@s1:e2", 40, false)]);
-        var one = List("s2", [Field("Item", "@s2:e1", 40, true)]);
-        var (surface, fake, _) = await Launched(
-            new Scenario { ["snapshot"] = [both, both, one] },
-            new LaunchOptions { Observe = false }
-        );
-        var observed = await surface.ObserveAsync(Operation(), null);
-        await Rejects(
-            surface.PerformAsync(observed.Roots[0].Children![1].Ref.Id, new LocatorAction.Press("a"), Operation()),
-            "NOT_ACTIONABLE"
-        );
-        Assert.Empty(fake.Of("press"));
-    }
-
-    [Fact]
-    public async Task Sends_no_key_when_focusing_a_look_alike_field_replaced_it_with_one_of_the_same_name_but_another_developer_id()
-    {
-        static object Id(string value) => new { native_id = new { kind = "ax_identifier", value } };
-        static Answer Read(string snapshot, string value, bool focusSecond) =>
-            List(
-                snapshot,
-                [
-                    Field("Item", $"@{snapshot}:e1", 10, false, Id(value)),
-                    Field("Item", $"@{snapshot}:e2", 40, focusSecond, Id(value)),
-                ]
-            );
-        var (surface, fake, _) = await Launched(
-            new Scenario
-            {
-                ["snapshot"] = [Read("s1", "Old", false), Read("s1", "Old", false), Read("s2", "New", true)],
-            },
-            new LaunchOptions
-            {
-                Observe = false,
-                Options = new DesktopOptions { PhysicalInput = true },
-            }
-        );
-        var observed = await surface.ObserveAsync(Operation(), null);
-        await Rejects(
-            surface.PerformAsync(observed.Roots[0].Children![1].Ref.Id, new LocatorAction.Press("a"), Operation()),
-            "NOT_ACTIONABLE"
-        );
-        Assert.Empty(fake.Of("press"));
-    }
-
-    [Fact]
-    public async Task Sends_no_key_when_focusing_a_look_alike_field_replaced_the_form_with_other_fields_in_the_same_places()
-    {
-        static Answer Read(string snapshot, string name, bool focusSecond) =>
-            List(
-                snapshot,
-                [Field(name, $"@{snapshot}:e1", 10, false), Field(name, $"@{snapshot}:e2", 40, focusSecond)]
-            );
-        var (surface, fake, _) = await Launched(
-            new Scenario
-            {
-                ["snapshot"] = [Read("s1", "Old", false), Read("s1", "Old", false), Read("s2", "New", true)],
-            },
-            new LaunchOptions { Observe = false }
-        );
-        var observed = await surface.ObserveAsync(Operation(), null);
-        await Rejects(
-            surface.PerformAsync(observed.Roots[0].Children![1].Ref.Id, new LocatorAction.Press("a"), Operation()),
-            "NOT_ACTIONABLE"
-        );
-        Assert.Empty(fake.Of("press"));
-    }
-
-    [Fact]
-    public async Task Says_the_read_was_cut_short_not_that_focus_moved_when_the_focus_check_runs_out_of_time()
-    {
-        var whole = List("s1", [Field("User", "@s1:e1", 10, false), Field("Note", "@s1:e2", 40, false)]);
-        var cut = Screen(
-            "w-mine",
-            new
-            {
-                name = "List",
-                bounds = Box(0, 0, 200, 200),
-                subtree_truncated = true,
-                children = new object[]
-                {
-                    Field("User", "@s2:e1", 10, true),
-                    Field("Note", "@s2:e2", 40, false, new { subtree_truncated = true }),
-                },
-            },
-            new
-            {
-                snapshot_id = "s2",
-                complete = false,
-                truncated = true,
-            }
-        );
-        var (surface, fake, _) = await Launched(
-            new Scenario { ["snapshot"] = [whole, whole, cut] },
-            new LaunchOptions { Observe = false }
-        );
-        var observed = await surface.ObserveAsync(Operation(), null);
-        await Rejects(
-            surface.PerformAsync(observed.Roots[0].Children![0].Ref.Id, new LocatorAction.Press("a"), Operation()),
-            message: "read only in part"
-        );
-        Assert.Empty(fake.Of("press"));
+        Assert.Equal(("a", "w-mine", "@s1:e2"), (press.Combo, press.WindowId, press.FocusedRef));
     }
 
     [Fact]

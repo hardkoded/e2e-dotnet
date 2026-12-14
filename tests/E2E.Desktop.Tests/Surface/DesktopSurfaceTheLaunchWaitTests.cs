@@ -39,6 +39,71 @@ public sealed class DesktopSurfaceTheLaunchWaitTests : SurfaceTestBase
     }
 
     [Fact]
+    public async Task Names_the_failure_the_last_read_of_an_unreadable_window_answered_with()
+    {
+        var scenario = new Scenario
+        {
+            ["listWindows"] =
+            [
+                Windows(_ => [new { id = "w-mine", is_focused = true }, new { id = "w-panel", accessible = false }]),
+            ],
+            ["snapshot"] =
+            [
+                Failure("WINDOW_NOT_FOUND", "not_delivered", "window w-mine has no accessibility element."),
+            ],
+        };
+        await Rejects(
+            Launched(scenario, new LaunchOptions { OpenTimeoutMs = 15_000 }),
+            message: System.Text.RegularExpressions.Regex.Escape(
+                "SpikeForm launched, but its window cannot be read through accessibility: the last read listed 2 windows, 2 unreadable; the last read failed with WINDOW_NOT_FOUND (window w-mine has no accessibility element). The window may be off screen"
+            )
+        );
+    }
+
+    [Fact]
+    public async Task Names_no_failure_a_later_read_of_the_launch_wait_got_past_and_counts_a_window_whose_root_never_answers()
+    {
+        var listed = Windows(_ => [new { id = "w-mine", is_focused = true }]);
+        var scenario = new Scenario
+        {
+            ["listWindows"] = [Failure("APP_NOT_FOUND", "not_delivered"), listed],
+            ["snapshot"] = [Screen("w-mine", new { }, new { root_unread = true })],
+        };
+        await Rejects(
+            Launched(scenario, new LaunchOptions { OpenTimeoutMs = 15_000 }),
+            message: "SpikeForm launched, but its window cannot be read through accessibility: the last read listed 1 window, 0 unreadable, 1 whose root element did not answer. The window may be off screen"
+        );
+    }
+
+    [Fact]
+    public async Task Reports_a_last_read_that_listed_nothing_by_its_failure_not_by_the_list_of_the_read_before_it()
+    {
+        var scenario = new Scenario
+        {
+            ["listWindows"] =
+            [
+                Windows(_ =>
+                    [
+                        new
+                        {
+                            id = "w-mine",
+                            is_focused = true,
+                            accessible = false,
+                        },
+                    ]
+                ),
+                Failure("APP_NOT_FOUND", "not_delivered", "no app has that process id."),
+            ],
+        };
+        await Rejects(
+            Launched(scenario, new LaunchOptions { OpenTimeoutMs = 15_000 }),
+            message: System.Text.RegularExpressions.Regex.Escape(
+                "SpikeForm launched, but its window cannot be read through accessibility: the last read failed with APP_NOT_FOUND (no app has that process id). The window may be off screen"
+            )
+        );
+    }
+
+    [Fact]
     public async Task Reports_a_launch_whose_window_reads_ran_out_of_time_as_unreadable_not_as_an_app_that_opened_no_window()
     {
         await Rejects(

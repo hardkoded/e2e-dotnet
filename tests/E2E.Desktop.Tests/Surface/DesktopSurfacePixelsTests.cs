@@ -178,6 +178,39 @@ public sealed class DesktopSurfacePixelsTests : SurfaceTestBase
     }
 
     [Fact]
+    public async Task Keeps_no_screenshot_and_returns_no_pixels_for_a_step_cancelled_while_its_capture_is_masked()
+    {
+        var shot = Form();
+        foreach (var take in new[] { "screenshot", "observe" })
+        {
+            using var controller = new CancellationTokenSource();
+            // The read after the capture answers, then the step is cancelled: the masking and encoding that follow find it so.
+            var cancelAfterRead = Scripted.From(
+                (fake, _) =>
+                {
+                    if (fake.Of("screenshot").Count > 0)
+                    {
+                        controller.Cancel();
+                    }
+
+                    return shot;
+                }
+            );
+            var (surface, fake, _) = await Launched(
+                new Scenario { ["snapshot"] = [shot, cancelAfterRead], ["screenshot"] = [CaptureOf(shot)] },
+                new LaunchOptions { Observe = false }
+            );
+            StartAttempt(surface);
+            Task taken =
+                take == "screenshot"
+                    ? surface.ScreenshotAsync(Operation(signal: controller.Token))
+                    : surface.ObserveAsync(Operation(signal: controller.Token), WithPixels);
+            await Rejects(taken, "CANCELLED");
+            Assert.Single(fake.Of("screenshot"));
+        }
+    }
+
+    [Fact]
     public async Task Refuses_a_screenshot_as_a_policy_when_a_password_field_has_no_bounds_to_mask()
     {
         // The AppKit form's password field was captured with no bounds.
