@@ -1,6 +1,6 @@
 ---
 title: "EngineAppInfo"
-description: "The app the harness resolved from the target's declaration, as an engine's doctor hook reads it: the origin and site policy, and what a device launches. The..."
+description: "The app the harness resolved from the target's declaration, as an engine reads it: its base URL, origin, and site policy, and what a device launches. Upstrea..."
 editUrl: false
 prev: false
 next: false
@@ -19,8 +19,9 @@ public record EngineAppInfo : IEquatable<EngineAppInfo>
 ```
 
 
-The app the harness resolved from the target's declaration, as an engine's doctor hook reads it: the origin and site policy, and what a device
-launches. The URL itself stays with the harness. Upstream's `EngineAppInfo`, with the members the port's config declares.
+The app the harness resolved from the target's declaration, as an engine reads it: its base URL, origin, and site policy, and what a
+device launches. Upstream's `EngineApp` (the port's `EngineAppInfo` before it, kept for the doctor hook), with the members the
+port's config declares.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 
@@ -74,9 +75,11 @@ public NormalizedBaseUrl? Base { get; init; }
 ```
 
 
-The app's `url`, normalized, on the run's port: what a relative URL a test writes resolves against, through `Urls.ResolveNavigationUrl`. A file app has one too. Null for an app without a URL, and for a free port the run has not assigned (`e2e doctor`). Upstream's `EngineApp.base`.
+The app's `url`, normalized, on the run's port: what a relative URL a test writes resolves against, through
+`ResolveNavigationUrl`. A file app has one too. Null for an app without a URL, and for a free port the run has not
+assigned (`e2e doctor`). Upstream's `EngineApp.base`.
 
-**Value:** [NormalizedBaseUrl?](/api/E2E.Internal/NormalizedBaseUrl/)
+**Value:** [NormalizedBaseUrl](/api/E2E.Internal/NormalizedBaseUrl/)
 
 <a id="E2E_Engine_EngineAppInfo_BundleId_"></a>
 <a id="E2E_Engine_EngineAppInfo_BundleId"></a>

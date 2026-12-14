@@ -40,7 +40,7 @@ public Func<EngineScreenshotOptions?, EngineCall, Task<Blob>>? Screenshot { get;
 ```
 
 
-A PNG screenshot with secure fields masked at the source, as a `Blob`. Required.
+A PNG screenshot with secure fields masked at the source, as a [Blob](/api/E2E.Engine/Blob/). Required.
 
 **Value:** [Func&lt;EngineScreenshotOptions, EngineCall, Task&lt;Blob&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.func-3)
 

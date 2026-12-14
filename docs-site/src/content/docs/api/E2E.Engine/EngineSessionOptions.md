@@ -44,6 +44,21 @@ Absolute directory of the attempt's artifacts: the videos an engine hands over a
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
+<a id="E2E_Engine_EngineSessionOptions_Engine_"></a>
+<a id="E2E_Engine_EngineSessionOptions_Engine"></a>
+
+### Engine
+
+
+```csharp
+public EngineSessionHandle? Engine { get; init; }
+```
+
+
+The handle the engine opened, or null for a target that declares none. Upstream's `engine`.
+
+**Value:** [EngineSessionHandle](/api/E2E.Engine/EngineSessionHandle/)
+
 <a id="E2E_Engine_EngineSessionOptions_EngineName_"></a>
 <a id="E2E_Engine_EngineSessionOptions_EngineName"></a>
 
@@ -73,21 +88,6 @@ public Func<string, string>? Redact { get; init; }
 Redacts a caller's label before it names a file, so no secret lands in it; the session's ledger exists only once the session does. Upstream's `redact`.
 
 **Value:** [Func&lt;string, string&gt;](https://learn.microsoft.com/dotnet/api/system.func-2)
-
-<a id="E2E_Engine_EngineSessionOptions_Engine_"></a>
-<a id="E2E_Engine_EngineSessionOptions_Engine"></a>
-
-### Engine
-
-
-```csharp
-public EngineSessionHandle? Engine { get; init; }
-```
-
-
-The handle the engine opened, or null for a target that declares none. Upstream's `engine`.
-
-**Value:** [EngineSessionHandle](/api/E2E.Engine/EngineSessionHandle/)
 
 <a id="E2E_Engine_EngineSessionOptions_TargetName_"></a>
 <a id="E2E_Engine_EngineSessionOptions_TargetName"></a>

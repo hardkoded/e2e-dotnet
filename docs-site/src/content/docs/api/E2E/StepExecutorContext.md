@@ -264,6 +264,3 @@ executor that renders its own view of the screen asks for exactly what it uses.
 | `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
 
 **Returns:** [Task&lt;ExecutorObservation&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
-
-<a id="E2E_StepExecutorContext_ReadAsync_"></a>
-

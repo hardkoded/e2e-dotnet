@@ -495,6 +495,21 @@ How long the engine may take to start. Upstream `launchTimeout`.
 
 **Value:** [TimeSpan](https://learn.microsoft.com/dotnet/api/system.timespan)
 
+<a id="E2E_E2ESessionOptions_LinkBase_"></a>
+<a id="E2E_E2ESessionOptions_LinkBase"></a>
+
+### LinkBase
+
+
+```csharp
+public string? LinkBase { get; init; }
+```
+
+
+The target's `app.linkBase`, handed to the engine as [LinkBase](/api/E2E.Engine/EngineStartOptions/#E2E_Engine_EngineStartOptions_LinkBase).
+
+**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
+
 <a id="E2E_E2ESessionOptions_MaxContextBytes_"></a>
 <a id="E2E_E2ESessionOptions_MaxContextBytes"></a>
 

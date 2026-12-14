@@ -20,7 +20,7 @@ public class Session : IAsyncDisposable
 
 
 One isolated session: a browser context, or the app on a device. Holds [Screen](#E2E_Session_Screen), [App](#E2E_Session_App), [Platform](#E2E_Session_Platform), and
-[Browser](#E2E_Session_Browser). Upstream's `Session` and `SessionControls` (`core/launch.ts`), over the port's [E2ESession](/api/E2E/E2ESession/).
+`Browser`. Upstream's `Session` and `SessionControls` (`core/launch.ts`), over the port's [E2ESession](/api/E2E/E2ESession/).
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 
@@ -46,21 +46,6 @@ public App App { get; }
 App lifecycle: open, restart, clear state, back, screenshot, recording.
 
 **Value:** [App](/api/E2E/App/)
-
-<a id="E2E_Session_Browser_"></a>
-<a id="E2E_Session_Browser"></a>
-
-### Browser
-
-
-```csharp
-public Browser Browser { get; }
-```
-
-
-The browser fixture. Its members fail with `UNSUPPORTED_CAPABILITY` on an engine without a browser.
-
-**Value:** [Browser](/api/E2E/Browser/)
 
 <a id="E2E_Session_Platform_"></a>
 <a id="E2E_Session_Platform"></a>

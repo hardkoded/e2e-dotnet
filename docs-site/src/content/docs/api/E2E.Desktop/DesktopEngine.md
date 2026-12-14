@@ -55,7 +55,7 @@ public const string FixtureName = "desktop"
 ```
 
 
-The name of the fixture the engine contributes, [Desktop](/api/E2E.Desktop/Desktop/). Upstream's `fixtures: { desktop }`.
+The name of the fixture the engine contributes, `Desktop`. Upstream's `fixtures: { desktop }`.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 

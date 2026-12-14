@@ -92,6 +92,22 @@ EngineCapabilities Capabilities { get; }
 
 **Value:** [EngineCapabilities](/api/E2E.Engine/EngineCapabilities/)
 
+<a id="E2E_Engine_IEngine_ContextFactory_"></a>
+<a id="E2E_Engine_IEngine_ContextFactory"></a>
+
+### ContextFactory
+
+
+```csharp
+Func<ContextInit, Context>? ContextFactory { get; }
+```
+
+
+Builds the `context` a test reads ([ContextFactory](/api/E2E.Engine/EngineMembersSpec/#E2E_Engine_EngineMembersSpec_ContextFactory)), for an engine whose context has a type of its own, such
+as a mobile engine's `MobileContext`. .NET-only and transitional, removed with [IEngine](./) (#2341). The default builds the core context.
+
+**Value:** [Func&lt;ContextInit, Context&gt;](https://learn.microsoft.com/dotnet/api/system.func-2)
+
 <a id="E2E_Engine_IEngine_ContextMembers_"></a>
 <a id="E2E_Engine_IEngine_ContextMembers"></a>
 
@@ -124,26 +140,6 @@ starts, so a handle can declare its factory up front as upstream's `fixtures` do
 removed with [IEngine](./) (#2341). Null contributes none.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
-
-<a id="E2E_Engine_IEngine_FullPageScreenshots_"></a>
-<a id="E2E_Engine_IEngine_FullPageScreenshots"></a>
-
-### FullPageScreenshots
-
-
-```csharp
-bool FullPageScreenshots { get; }
-```
-
-
-The engine captures the whole scrollable page: `ScreenshotArtifactAsync`
-honors [EngineScreenshotOptions](/api/E2E.Engine/EngineScreenshotOptions/), and `ObserveAsync` honors
-[FullPage](/api/E2E.Engine/ObserveOptions/#E2E_Engine_ObserveOptions_FullPage) beside [Pixels](/api/E2E.Engine/ObserveOptions/#E2E_Engine_ObserveOptions_Pixels), for `App.ScreenshotAsync(new AppScreenshotOptions { FullPage = true })` and
-`ToHaveScreenshotAsync(new ScreenScreenshotOptions { FullPage = true })`. Requires [Screenshot](/api/E2E.Engine/EngineCapabilities/#E2E_Engine_EngineCapabilities_Screenshot). A full-page
-capture masks every secure field on the page, not only those in the viewport. Without it the harness fails a full-page capture with
-`UNSUPPORTED_CAPABILITY` before it reaches the engine. Upstream's `Engine.fullPageScreenshots`.
-
-**Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
 
 <a id="E2E_Engine_IEngine_GrantsAllPermissions_"></a>
 <a id="E2E_Engine_IEngine_GrantsAllPermissions"></a>
@@ -319,10 +315,10 @@ EngineValidateResult? Validate(EngineAppDeclaration app, EngineValidateOptions o
 
 
 Checks the app a target declares against what this engine can drive, at config load, synchronously: throw `INVALID_CONFIG`
-for a field the platform needs and the target left out (a URL, a bundle id) or one it cannot drive; the harness prefixes the target's
-name. Core checks `url`, `basicAuth`, `identity`, and `environment` and passes every other field through as written (`linkBase`
-among them), so this is the only check they get. `basicAuth.password` arrives as a placeholder: the password itself reaches the
-engine's start. May return a stable, non-secret `AppIdentity` ([EngineValidateResult](/api/E2E.Engine/EngineValidateResult/)) (a bundle
+for a field the platform needs and the target left out (a URL, a bundle id) or one it cannot drive; the harness prefixes the
+target's name. Core checks `url`, `basicAuth`, `identity`, and `environment` and passes every other field through
+as written (`linkBase` among them), so this is the only check they get. `basicAuth.password` arrives as a placeholder: the
+password itself reaches the engine's start. May return a stable, non-secret [AppIdentity](/api/E2E.Engine/EngineValidateResult/#E2E_Engine_EngineValidateResult_AppIdentity) (a bundle
 id, a resolved build path) that binds saved sessions when the app has no `url`, and names the pinned app `app.open()` launches.
 Upstream's optional `validate`; the default checks nothing and returns null, as upstream's `void`.
 
@@ -333,4 +329,4 @@ Upstream's optional `validate`; the default checks nothing and returns null, as 
 | `app` | [EngineAppDeclaration](/api/E2E.Engine/EngineAppDeclaration/) |  |
 | `options` | [EngineValidateOptions](/api/E2E.Engine/EngineValidateOptions/) |  |
 
-**Returns:** [EngineValidateResult?](/api/E2E.Engine/EngineValidateResult/)
+**Returns:** [EngineValidateResult](/api/E2E.Engine/EngineValidateResult/)

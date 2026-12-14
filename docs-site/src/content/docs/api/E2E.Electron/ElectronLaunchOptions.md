@@ -1,6 +1,6 @@
 ---
 title: "ElectronLaunchOptions"
-description: "What electron.launch adds to the target's own launch arguments and the engine's env. Upstream's ElectronLaunchOptions."
+description: "What context.launch adds to the target's own launch arguments and the engine's env. Upstream's ElectronLaunchOptions."
 editUrl: false
 prev: false
 next: false
@@ -19,7 +19,7 @@ public sealed record ElectronLaunchOptions : IEquatable<ElectronLaunchOptions>
 ```
 
 
-What `electron.launch` adds to the target's own launch arguments and the engine's `env`. Upstream's `ElectronLaunchOptions`.
+What `context.launch` adds to the target's own launch arguments and the engine's `env`. Upstream's `ElectronLaunchOptions`.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 

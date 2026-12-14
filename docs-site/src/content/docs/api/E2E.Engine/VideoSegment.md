@@ -1,6 +1,6 @@
 ---
 title: "VideoSegment"
-description: "One recorded video of an attempt: a file the engine wrote into the attempt artifact directory (VideoFile), or a recording a hosted service keeps and links to..."
+description: "One recorded video: the recording itself, which the session writes into the attempt's folder (VideoFile), or a recording a hosted service keeps and links to..."
 editUrl: false
 prev: false
 next: false
@@ -19,7 +19,7 @@ public abstract record VideoSegment : IEquatable<VideoSegment>
 ```
 
 
-One recorded video of an attempt: a file the engine wrote into the attempt artifact directory
+One recorded video: the recording itself, which the session writes into the attempt's folder
 ([VideoFile](/api/E2E.Engine/VideoFile/)), or a recording a hosted service keeps and links to ([VideoLink](/api/E2E.Engine/VideoLink/)).
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)

@@ -57,8 +57,8 @@ public bool? FullPage { get; init; }
 ```
 
 
-The whole scrollable page rather than the viewport. Needs an engine that declares `FullPageScreenshots`, as the web engine does;
-any other fails with `UNSUPPORTED_CAPABILITY`.
+The whole scrollable page rather than the viewport. An engine that cannot capture beyond the viewport, such as the mobile
+and desktop engines, fails with `UNSUPPORTED_CAPABILITY`.
 
 **Value:** [bool?](https://learn.microsoft.com/dotnet/api/system.boolean)
 

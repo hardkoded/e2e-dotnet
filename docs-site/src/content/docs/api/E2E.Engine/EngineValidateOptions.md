@@ -19,7 +19,7 @@ public sealed record EngineValidateOptions : IEquatable<EngineValidateOptions>
 ```
 
 
-Handed to [Validate](/api/E2E.Engine/IEngine/#E2E_Engine_IEngine_Validate_E2E_Engine_EngineAppDeclaration_E2E_Engine_EngineValidateOptions_) beside the declaration. Upstream's `EngineValidateOptions`.
+Handed to `Validate` beside the declaration. Upstream's `EngineValidateOptions`.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 

@@ -21,28 +21,13 @@ public sealed class WebContext : WindowContext
 
 The context of a web target: one browser context, its tabs as screens, and what the browser does, flat on it: `GotoAsync`,
 [CookiesAsync(CancellationToken)](#E2E_WebContext_CookiesAsync_System_Threading_CancellationToken_), `Expect.That(context).ToHaveURLAsync(...)`. [Metadata](#E2E_WebContext_Metadata) names the browser and its
-version. Upstream's `WebContext` (`web/fixtures.ts`). The deprecated [Browser](#E2E_WebContext_Browser) alias is the same object as the members here.
+version. Upstream's `WebContext` (`web/fixtures.ts`).
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object) → [Context](/api/E2E/Context/) → [WindowContext](/api/E2E/WindowContext/)
 
 [View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E/Run/WebContext.cs)
 
 ## Properties
-
-<a id="E2E_WebContext_Browser_"></a>
-<a id="E2E_WebContext_Browser"></a>
-
-### Browser
-
-
-```csharp
-public Browser Browser { get; }
-```
-
-
-The deprecated alias of this context's members: the same calls, kept for tests written before the members moved onto the context.
-
-**Value:** [Browser](/api/E2E/Browser/)
 
 <a id="E2E_WebContext_Clock_"></a>
 <a id="E2E_WebContext_Clock"></a>
@@ -55,7 +40,7 @@ public BrowserClock Clock { get; }
 ```
 
 
-Controls time in the attempt's pages. See [Clock](/api/E2E/Browser/#E2E_Browser_Clock).
+Controls time in the attempt's pages. See `Clock`.
 
 **Value:** [BrowserClock](/api/E2E/BrowserClock/)
 

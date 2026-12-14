@@ -1,6 +1,6 @@
 ---
 title: "IAttemptTab"
-description: "One tab of the attempt as an engine session hands it out (upstream's AttemptTab). The Browser fixture holds it behind a BrowserTab; a session reads and acts..."
+description: "One tab of the attempt as an engine session hands it out (upstream's AttemptTab). A session reads and acts on it through IBrowserSession."
 editUrl: false
 prev: false
 next: false
@@ -19,8 +19,7 @@ public interface IAttemptTab
 ```
 
 
-One tab of the attempt as an engine session hands it out (upstream's `AttemptTab`). The [Browser](/api/E2E/Browser/) fixture holds it behind a
-[BrowserTab](/api/E2E/BrowserTab/); a session reads and acts on it through [IBrowserSession](/api/E2E.Engine/IBrowserSession/).
+One tab of the attempt as an engine session hands it out (upstream's `AttemptTab`). A session reads and acts on it through [IBrowserSession](/api/E2E.Engine/IBrowserSession/).
 
 [View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E/Engine/IBrowserSession.cs)
 

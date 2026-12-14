@@ -25,7 +25,7 @@ attempt at a time holds over a [DocumentWorld](/api/E2E.Engine/DocumentWorld/). 
 the route mapped on the world. Actions mutate that page until the next open.
 `app.back` rebuilds the previous route, and `app.restart` and
 `app.clearState` drop the history and reopen the base URL. The document engine
-has no browser, so the [Browser](/api/E2E/Browser/) fixture is unsupported. .NET-only holder name:
+has no browser, so the `Browser` fixture is unsupported. .NET-only holder name:
 C# has no free functions, and a method cannot take the name of its namespace.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
