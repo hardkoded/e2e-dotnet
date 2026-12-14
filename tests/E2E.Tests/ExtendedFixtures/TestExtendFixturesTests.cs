@@ -256,9 +256,9 @@ public sealed class TestExtendFixturesTests
                 })]);
         Assert.Equal(E2E.Reports.ResultStatus.TimedOut, RunProject.ResultByTitle(outcome, "times out").Status);
         Assert.Equal(E2E.Reports.ResultStatus.Passed, RunProject.ResultByTitle(outcome, "next test").Status);
-        // The teardown's budget was the last one the attempt entered, and it never aborted.
+        // The abandoned attempt's session is already closed once the next test starts, so the late call is refused before reaching the engine.
         var abandoned = RunProject.ResultByTitle(outcome, "times out").Attempts[0].Id;
-        Assert.Equal([true], AbortedAtCall(engine, "/late", abandoned));
+        Assert.Empty(AbortedAtCall(engine, "/late", abandoned));
     }
 
     [Fact]
