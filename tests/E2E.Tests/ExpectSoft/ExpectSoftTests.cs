@@ -154,7 +154,7 @@ public sealed class ExpectSoftTests
 
     /// <summary>Partial: the port carries no JavaScript stack, so the check that the first failure's frames carry over without its message is not ported.</summary>
     [Fact]
-    public void Redacts_each_message_before_indenting_it_so_a_secret_that_spans_lines_is_still_matched_whole()
+    public void Partial_redacts_each_message_before_indenting_it_so_a_secret_that_spans_lines_is_still_matched_whole()
     {
         const string key = "-----BEGIN KEY-----\nMIIBOgIBAAJBAKj34GkxFhD9\n-----END KEY-----";
         var ledger = Redactor.For([Secret.Create("deployKey", key)]);

@@ -29,6 +29,7 @@ internal sealed record PlacedPoint(
 /// (<see cref="RecordedTarget.TwinsWithoutTestId"/>). <paramref name="CountedOnEarlierLook"/>: the count was taken on a look an earlier action of the
 /// step ran from (<see cref="RecordedTarget.CountedOnEarlierLook"/>).
 /// </summary>
+/// <remarks><paramref name="Within"/> is the container's key whole (<see cref="AgentActions.ContainerText"/>); describing the action redacts it and only then cuts it (<see cref="AgentActions.WithinKey"/>).</remarks>
 internal readonly record struct Placement(
     string? Within,
     TracePosition? Position,

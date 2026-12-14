@@ -131,7 +131,7 @@ internal sealed class TraceRecorder(
     /// Poisons the trace when the redactor as it is now changes the container key <paramref name="within"/> once cut (upstream's <c>regrouped</c>
     /// in <c>record</c>): its twins were counted on the key as the look read it. Nothing is recorded after a gap, so nothing is poisoned there.
     /// </summary>
-    private void Regroup(string? within)
+    internal void Regroup(string? within)
     {
         lock (_gate)
         {

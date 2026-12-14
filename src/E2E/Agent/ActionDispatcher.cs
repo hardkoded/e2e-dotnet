@@ -1060,8 +1060,12 @@ internal sealed partial class ActionDispatcher : IExecutorActions
     }
 
     // The node as the target an action names it by, not yet recorded.
-    private RecordedAction Target(SemanticNode node, string kind, Placement placement = default) =>
-        TraceRecorder.ActionOf(kind, DescribePlaced(node, placement));
+    private RecordedAction Target(SemanticNode node, string kind, Placement placement = default)
+    {
+        // The action reaches the recorder already described, with its key cut, so the check of a key a secret learned later changes runs here.
+        _accounting.Recorder.Regroup(placement.Within);
+        return TraceRecorder.ActionOf(kind, DescribePlaced(node, placement));
+    }
 
     // Upstream's describePlaced: the node's descriptor with the placement it was acted on in.
     private RecordedTarget DescribePlaced(SemanticNode node) => DescribePlaced(node, PlacementOf(node));
