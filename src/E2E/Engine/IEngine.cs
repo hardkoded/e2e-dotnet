@@ -219,8 +219,8 @@ public interface IEngineFixtureHost
 public interface IEngine<out TFixtures> : IEngine
     where TFixtures : class
 {
-    /// <summary>The fixtures of one session, over the engine's own <paramref name="session"/> and the <paramref name="controls"/> the harness built (its <c>Browser</c> and <c>App</c>).</summary>
-    TFixtures CreateFixtures(IEngineSession session, Session controls);
+    /// <summary>The fixtures of one session, over the engine's own <paramref name="session"/> and the <paramref name="context"/> the harness built for it (its <see cref="Context.App"/> and <see cref="Context.Screen"/>). Upstream's engine fixtures read the context the same way.</summary>
+    TFixtures CreateFixtures(IEngineSession session, Context context);
 }
 
 /// <summary>Passed to <see cref="IEngine.StartAsync"/> once per test attempt.</summary>

@@ -225,13 +225,13 @@ public string Version { get; }
 ## Methods
 
 <a id="E2E_Electron_ElectronEngineAdapter_CreateFixtures_"></a>
-<a id="E2E_Electron_ElectronEngineAdapter_CreateFixtures_E2E_Engine_IEngineSession_E2E_Session_"></a>
+<a id="E2E_Electron_ElectronEngineAdapter_CreateFixtures_E2E_Engine_IEngineSession_E2E_Context_"></a>
 
-### CreateFixtures(IEngineSession, Session)
+### CreateFixtures(IEngineSession, Context)
 
 
 ```csharp
-public ElectronFixtures CreateFixtures(IEngineSession session, Session controls)
+public ElectronFixtures CreateFixtures(IEngineSession session, Context context)
 ```
 
 
@@ -242,7 +242,7 @@ The fixtures of a session on this engine: nothing of its own. A session no Elect
 | Name | Type | Description |
 | --- | --- | --- |
 | `session` | [IEngineSession](/api/E2E.Engine/IEngineSession/) |  |
-| `controls` | [Session](/api/E2E/Session/) |  |
+| `context` | [Context](/api/E2E/Context/) |  |
 
 **Returns:** [ElectronFixtures](/api/E2E.Electron/ElectronFixtures/)
 

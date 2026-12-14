@@ -35,23 +35,23 @@ Upstream's `EngineHandle<Fixtures>` (`defineEngine<Fixtures>`).
 ## Methods
 
 <a id="E2E_Engine_IEngine_1_CreateFixtures_"></a>
-<a id="E2E_Engine_IEngine_1_CreateFixtures_E2E_Engine_IEngineSession_E2E_Session_"></a>
+<a id="E2E_Engine_IEngine_1_CreateFixtures_E2E_Engine_IEngineSession_E2E_Context_"></a>
 
-### CreateFixtures(IEngineSession, Session)
+### CreateFixtures(IEngineSession, Context)
 
 
 ```csharp
-TFixtures CreateFixtures(IEngineSession session, Session controls)
+TFixtures CreateFixtures(IEngineSession session, Context context)
 ```
 
 
-The fixtures of one session, over the engine's own `session` and the `controls` the harness built (its `Browser` and `App`).
+The fixtures of one session, over the engine's own `session` and the `context` the harness built for it (its `App` and `Screen`). Upstream's engine fixtures read the context the same way.
 
 **Parameters**
 
 | Name | Type | Description |
 | --- | --- | --- |
 | `session` | [IEngineSession](/api/E2E.Engine/IEngineSession/) |  |
-| `controls` | [Session](/api/E2E/Session/) |  |
+| `context` | [Context](/api/E2E/Context/) |  |
 
 **Returns:** `TFixtures`
