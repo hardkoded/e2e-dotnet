@@ -121,7 +121,6 @@ public sealed partial class WebEngine
         /// </summary>
         internal TabTarget Target(string? screen)
         {
-            ThrowPending();
             if (screen is null)
             {
                 var shown = _page;
@@ -207,7 +206,6 @@ public sealed partial class WebEngine
             CancellationToken cancellationToken = default
         )
         {
-            ThrowPending();
             var outer = _request.Value;
             _request.Value = new ScopeRequest(operation.Screen, openPage, operation.Timeout);
             try
@@ -367,7 +365,6 @@ public sealed partial class WebEngine
         /// <summary>The attempt's open tabs, in the order they opened (upstream's <c>tabs</c>).</summary>
         public IReadOnlyList<IAttemptTab> Tabs()
         {
-            ThrowPending();
             RequireContext();
             return [.. OpenTabs()];
         }

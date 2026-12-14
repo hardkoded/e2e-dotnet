@@ -226,8 +226,7 @@ public interface IBrowserSession : IEngineSession
         );
 
     /// <summary>
-    /// Runs <paramref name="work"/> as one guarded operation (upstream's <c>surface.guard</c>): an error latched on an unawaited path
-    /// is raised first, and every call inside shares the operation's budget. A session with no guard runs the work as it is.
+    /// Runs <paramref name="work"/> as one guarded operation (upstream's <c>surface.guard</c>): every call inside shares the operation's budget. A session with no guard runs the work as it is.
     /// </summary>
     Task GuardAsync(string label, CancellationToken cancellationToken, Func<Task> work) => work();
 

@@ -248,7 +248,6 @@ internal sealed class BidiBrowser
                 );
             }
 
-            _surface.FailOnDialog();
             await _surface
                 .ResizeAsync(new E2E.Reports.ViewportSize { Width = width, Height = height }, call)
                 .ConfigureAwait(false);
@@ -344,8 +343,6 @@ internal sealed class BidiBrowser
                     Negated = what.Negated,
                     Evaluate = async () =>
                     {
-                        // A dialog nothing answered fails this step, as it fails any other: one that opens under the wait, too.
-                        _surface.FailOnDialog();
                         try
                         {
                             last = await read(deadline.Remaining(DateTimeOffset.UtcNow)).ConfigureAwait(false);
@@ -356,8 +353,6 @@ internal sealed class BidiBrowser
                             last = new Sample(null, last?.Observed ?? "nothing: the page was loading");
                         }
 
-                        // One that opened while the read ran is this step's too. Outside the catch: it is no read to wait through.
-                        _surface.FailOnDialog();
                         return last.Matches;
                     },
                     OnTimeout = cause =>
@@ -490,8 +485,12 @@ internal sealed class BidiBrowser
                         (bool Found, string? Value) read;
                         try
                         {
-                            // A locator read takes the action timeout; the poll's deadline is the tighter bound.
-                            var pending = ReadClassAsync(target);
+                            // A locator read takes the action timeout; the poll's deadline and verifier abort signal are the tighter bounds.
+                            var pending = Timing.RaceAbortAsync(
+                                () => ReadClassAsync(target),
+                                call.Signal,
+                                "class read"
+                            );
                             _ = pending.ContinueWith(
                                 static task => _ = task.Exception,
                                 CancellationToken.None,

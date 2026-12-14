@@ -579,7 +579,7 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
         "INVALID_ARGUMENT",
         "route.continue url must keep the request's http: scheme; got https:"
     )]
-    public Task Continue_to_aborts_the_request_and_fails_the_next_step(
+    public Task Continue_to_aborts_the_request_and_reports_the_failure(
         string name,
         string url,
         string code,
@@ -593,7 +593,7 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
             );
             Assert.Equal("failed", await routes.FetchTextAsync(routes.Site.Origin + "/api/quote"));
             Assert.Null(routes.Site.HitsOf("/api/quote"));
-            var failure = await routes.NextStepFailureAsync();
+            var failure = await routes.ReportedFailureAsync();
             Assert.Equal((code, message), (failure?.Code, failure?.Message));
         });
 
@@ -764,18 +764,18 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
             await routes.Browser.RouteAsync("**/api/quote", decide);
             Assert.Equal("failed", await routes.FetchTextAsync(routes.Site.Origin + "/api/quote"));
             Assert.Null(routes.Site.HitsOf("/api/quote"));
-            var failure = await routes.NextStepFailureAsync();
+            var failure = await routes.ReportedFailureAsync();
             Assert.Equal(("INVALID_ARGUMENT", message), (failure?.Code, failure?.Message));
         });
 
     [Fact]
-    public Task Aborts_the_request_when_the_handler_returns_without_deciding_and_fails_the_next_step() =>
+    public Task Aborts_the_request_when_the_handler_returns_without_deciding_and_reports_the_failure() =>
         WithRoutesAsync(async routes =>
         {
             await routes.Browser.RouteAsync("**/api/quote", _ => Task.CompletedTask);
             Assert.Equal("failed", await routes.FetchTextAsync(routes.Site.Origin + "/api/quote"));
             Assert.Null(routes.Site.HitsOf("/api/quote"));
-            var failure = await routes.NextStepFailureAsync();
+            var failure = await routes.ReportedFailureAsync();
             Assert.Equal(
                 ("ACTION_FAILED", "route handler returned without calling fulfill, continue, fallback, or abort"),
                 (failure?.Code, failure?.Message)
@@ -783,7 +783,7 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
         });
 
     [Fact]
-    public Task Keeps_the_first_decision_when_the_handler_decides_twice_and_fails_the_next_step() =>
+    public Task Keeps_the_first_decision_when_the_handler_decides_twice_and_reports_the_failure() =>
         WithRoutesAsync(async routes =>
         {
             await routes.Browser.RouteAsync("**/api/quote", route =>
@@ -792,7 +792,7 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
                 return route.FulfillAsync(new RouteFulfillResponse { Body = "second" });
             });
             Assert.Equal("first", await routes.FetchTextAsync(routes.Site.Origin + "/api/quote"));
-            var failure = await routes.NextStepFailureAsync();
+            var failure = await routes.ReportedFailureAsync();
             Assert.Equal(
                 ("ACTION_FAILED", "route handler already decided; fulfill called twice"),
                 (failure?.Code, failure?.Message)
@@ -816,7 +816,7 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
         });
 
     [Fact]
-    public Task Fails_a_navigation_with_the_route_error_that_aborted_it() =>
+    public Task Fails_a_navigation_its_route_refused_and_reports_the_route_error_that_aborted_it() =>
         WithRoutesAsync(async routes =>
         {
             await routes.Browser.RouteAsync("**/refused", route =>
@@ -824,11 +824,13 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
                     new RouteFulfillResponse { Headers = new Dictionary<string, string> { ["bad name"] = "x" } }
                 )
             );
-            var failure = await Assert.ThrowsAsync<TestException>(() =>
+            var navigation = await Assert.ThrowsAsync<TestException>(() =>
                 routes.Browser.GotoAsync(routes.Site.Origin + "/refused")
             );
-            Assert.Equal("INVALID_ARGUMENT", failure.Code);
-            Assert.Contains("invalid header name: \"bad name\"", failure.Message, StringComparison.Ordinal);
+            Assert.Equal("ACTION_FAILED", navigation.Code);
+            var failure = await routes.ReportedFailureAsync();
+            Assert.Equal("INVALID_ARGUMENT", failure?.Code);
+            Assert.Contains("invalid header name: \"bad name\"", failure?.Message, StringComparison.Ordinal);
             Assert.Equal(routes.Site.Origin + "/", await routes.Browser.UrlAsync());
         });
 
@@ -939,7 +941,8 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
                             await session.Engine.RestartAsync(CancellationToken.None);
                             await session.App.OpenAsync("/");
                         },
-                        session.Steps
+                        session.Steps,
+                        () => session.SettleAttemptAsync()
                     )
                 );
             });
@@ -1207,7 +1210,8 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
         IPage Page,
         List<string> Attached,
         Func<Task> RestartAsync,
-        Func<IReadOnlyList<E2E.Reports.ReportStep>> Steps
+        Func<IReadOnlyList<E2E.Reports.ReportStep>> Steps,
+        Func<Task> SettleAsync
     )
     {
         /// <summary>How many handlers listen for the page's <c>download</c> event.</summary>
@@ -1310,12 +1314,15 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
             return JsonSerializer.Deserialize<Echo>(text!, new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
         }
 
-        /// <summary>The route failure the next step reports, or null when it passes.</summary>
-        public async Task<E2EException?> NextStepFailureAsync()
+        /// <summary>
+        /// The failure the route handler reported as the handle's error event, once the handlers ran: the settle fails the attempt with it.
+        /// Upstream's <c>reportedFailure</c>, which flushes the surface and reads its error events.
+        /// </summary>
+        public async Task<E2EException?> ReportedFailureAsync()
         {
             try
             {
-                await Browser.UrlAsync();
+                await SettleAsync();
                 return null;
             }
             catch (E2EException ex)

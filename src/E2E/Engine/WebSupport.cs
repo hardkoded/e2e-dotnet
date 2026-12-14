@@ -147,37 +147,45 @@ internal static class WebSupport
 }
 
 /// <summary>
-/// Holds one error raised on a path nobody awaits (a native dialog nobody handled, a route handler that broke its contract) until
-/// the next step enters the engine, which then fails with the real cause, or the attempt settles when no step follows (upstream's
-/// <c>ErrorLatch</c>, <c>web/src/support.ts</c>). Rethrows once: the failure belongs to the step that observes it, not to every later one.
+/// The handle's handlers on paths nobody awaits (native dialogs, route handlers). A failure of one goes to <c>report</c> (the handle's
+/// <c>error</c> event) as it happens, which core throws from the next step that enters the handle, or from the settle when none does;
+/// <see cref="FlushAsync"/> waits for the handlers still running. Upstream's <c>BackgroundHandlers</c> (<c>web/src/support.ts</c>).
 /// </summary>
-internal sealed class ErrorLatch
+internal sealed class BackgroundHandlers
 {
     private readonly Lock _gate = new();
     private readonly Dictionary<Task, string> _running = [];
-    private Exception? _pending;
+    private readonly Action<Exception> _report;
     private bool _abandoned;
 
-    /// <summary>Latches an error; the first one wins until it is thrown. Dropped once <see cref="SettleAsync"/> gave up on a handler.</summary>
-    public void Latch(Exception error)
+    /// <summary><paramref name="report"/> takes each failure. Default: nothing.</summary>
+    public BackgroundHandlers(Action<Exception>? report = null)
+    {
+        _report = report ?? (static _ => { });
+    }
+
+    /// <summary>Reports one handler's failure. Dropped once <see cref="FlushAsync"/> gave up on a handler. Upstream's <c>fail</c>.</summary>
+    public void Fail(Exception error)
     {
         lock (_gate)
         {
-            if (!_abandoned)
+            if (_abandoned)
             {
-                _pending ??= error;
+                return;
             }
         }
+
+        Send(error);
     }
 
     /// <summary>
-    /// Tracks one unawaited <paramref name="kind"/> of path (a route or dialog handler) until it settles, so <see cref="SettleAsync"/> can wait
-    /// for it. Its own failure is the caller's to latch.
+    /// Tracks one unawaited <paramref name="kind"/> of path (a route or dialog handler) until it settles, so <see cref="FlushAsync"/> can wait
+    /// for it. Its own failure is the caller's to report. Upstream's <c>track</c>.
     /// </summary>
     public void Track(string kind, Task work)
     {
         ArgumentNullException.ThrowIfNull(work);
-        // The path leaves the set before the task a settle waits on completes, so a settle that saw it finish never reports it as outliving the budget.
+        // The path leaves the set before the task a flush waits on completes, so a flush that saw it finish never reports it as outliving the budget.
         var tracked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         lock (_gate)
         {
@@ -199,76 +207,71 @@ internal sealed class ErrorLatch
     }
 
     /// <summary>
-    /// Rethrows the latched error once; with none latched yet, first waits, within <paramref name="timeout"/>, for the tracked paths
-    /// running when it was called. One of those that outlives the budget fails closed: <c>CLEANUP_TIMEOUT</c> naming it, and whatever it
-    /// throws afterwards is dropped here on purpose rather than landing on a verdict already reached. A path that starts during the wait
-    /// is left to the next settle. Upstream's <c>settle(budget)</c>.
+    /// Waits, within <paramref name="timeout"/>, for every handler running when it was called. Core flushes only while no failure waits for the
+    /// settle, so a handler that hangs never delays one. One that outlives the budget fails closed: a <c>CLEANUP_TIMEOUT</c> naming it is
+    /// reported, and whatever it fails with afterwards is dropped here on purpose rather than landing on a verdict already reached. A handler
+    /// that starts during the wait is left to the next flush. Never throws. Upstream's <c>flush</c>.
     /// </summary>
-    public async Task SettleAsync(TimeSpan timeout, CancellationToken cancellationToken)
+    public async Task FlushAsync(TimeSpan timeout, CancellationToken cancellationToken)
     {
-        ThrowPending();
         Task[] waited;
         lock (_gate)
         {
             waited = _abandoned ? [] : [.. _running.Keys];
         }
 
-        if (waited.Length > 0)
+        if (waited.Length == 0)
         {
-            try
-            {
-                await Task.WhenAll(waited).WaitAsync(timeout, cancellationToken).ConfigureAwait(false);
-            }
-            catch (Exception ex) when (ex is TimeoutException or OperationCanceledException)
-            {
-                // The budget ended: whatever still runs is reported below.
-            }
-
-            string[] kinds;
-            lock (_gate)
-            {
-                kinds =
-                [
-                    .. waited
-                        .Where(_running.ContainsKey)
-                        .Select(path => _running[path])
-                        .Distinct(StringComparer.Ordinal)
-                        .Order(StringComparer.Ordinal),
-                ];
-                if (kinds.Length > 0)
-                {
-                    _running.Clear();
-                    _abandoned = true;
-                }
-            }
-
-            if (kinds.Length > 0)
-            {
-                ThrowPending();
-                throw new EngineException(
-                    "CLEANUP_TIMEOUT",
-                    $"a {string.Join(" and ", kinds)} handler was still running when the cleanup budget ended; anything it throws now is dropped"
-                );
-            }
+            return;
         }
 
-        ThrowPending();
-    }
+        try
+        {
+            await Task.WhenAll(waited).WaitAsync(timeout, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is TimeoutException or OperationCanceledException)
+        {
+            // The budget ended: whatever still runs is reported below.
+        }
 
-    /// <summary>Rethrows the latched error once, if any.</summary>
-    public void ThrowPending()
-    {
-        Exception? pending;
+        string[] kinds;
         lock (_gate)
         {
-            pending = _pending;
-            _pending = null;
+            kinds =
+            [
+                .. waited
+                    .Where(_running.ContainsKey)
+                    .Select(path => _running[path])
+                    .Distinct(StringComparer.Ordinal)
+                    .Order(StringComparer.Ordinal),
+            ];
+            if (kinds.Length == 0)
+            {
+                return;
+            }
+
+            _running.Clear();
+            _abandoned = true;
         }
 
-        if (pending is not null)
+        Send(
+            new InfrastructureException(
+                "CLEANUP_TIMEOUT",
+                $"a {string.Join(" and ", kinds)} handler was still running when the cleanup budget ended; anything it throws now is dropped"
+            )
+        );
+    }
+
+    private void Send(Exception error)
+    {
+        try
         {
-            ExceptionDispatchInfo.Throw(pending);
+            _report(error);
         }
+#pragma warning disable CA1031 // A listener that throws never fails the engine.
+        catch (Exception)
+#pragma warning restore CA1031
+        { }
     }
 }
 

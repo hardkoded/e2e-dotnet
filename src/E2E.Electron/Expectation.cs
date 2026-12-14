@@ -55,8 +55,6 @@ internal sealed partial class WindowConditions(
                     Negated = call.Negated,
                     Evaluate = async () =>
                     {
-                        // A dialog nothing answered fails this step, as it fails any other: one that opens under the wait, too.
-                        _surface.FailOnDialog();
                         try
                         {
                             last = await read(deadline).ConfigureAwait(false);
@@ -67,8 +65,6 @@ internal sealed partial class WindowConditions(
                             last = new Sample(null, last?.Observed ?? "nothing: the window was loading or closing");
                         }
 
-                        // One that opened while the read ran is this step's too. Outside the catch: it is no read to wait through.
-                        _surface.FailOnDialog();
                         return last.Matches;
                     },
                     OnTimeout = cause =>

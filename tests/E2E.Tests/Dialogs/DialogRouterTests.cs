@@ -9,6 +9,13 @@ namespace E2E.Tests.Dialogs;
 /// <summary>Upstream's <c>describe('DialogRouter')</c> (<c>packages/web/tests/unit/dialogs.test.ts</c>).</summary>
 public sealed class DialogRouterTests
 {
+    /// <summary>A router whose failures land in <c>reported</c>, as the handle's error events do. Upstream's <c>reporting</c>.</summary>
+    private static (DialogRouter Router, List<Exception> Reported) Reporting()
+    {
+        List<Exception> reported = [];
+        return (new DialogRouter(new BackgroundHandlers(reported.Add)), reported);
+    }
+
     [Fact]
     public async Task Routes_to_the_newest_handler_and_falls_back_once_it_unsubscribes()
     {
@@ -46,7 +53,7 @@ public sealed class DialogRouterTests
     [Fact]
     public async Task Tracks_registrations_by_identity_the_same_handler_twice_unsubscribed_once_stays()
     {
-        var router = new DialogRouter();
+        var (router, reported) = Reporting();
         var calls = 0;
         var handler = (DialogHandler)(
             dialog =>
@@ -62,7 +69,7 @@ public sealed class DialogRouterTests
 
         await router.DispatchAsync(new FakeNativeDialog());
         Assert.Equal(1, calls);
-        router.ThrowPending();
+        Assert.Empty(reported);
     }
 
     [Fact]
@@ -97,63 +104,60 @@ public sealed class DialogRouterTests
     }
 
     [Fact]
-    public async Task Dismisses_a_dialog_its_handler_left_undecided_and_latches_INVALID_STATE_naming_the_handler()
+    public async Task Dismisses_a_dialog_its_handler_left_undecided_and_reports_INVALID_STATE_naming_the_handler()
     {
-        var router = new DialogRouter();
+        var (router, reported) = Reporting();
 
         // Looked, decided nothing: the page would stay blocked behind the dialog.
         router.Add((DialogHandler)(_ => Task.CompletedTask));
         var dialog = new FakeNativeDialog("are you sure?");
         await router.DispatchAsync(dialog);
         Assert.Equal(1, dialog.Dismisses);
-        var error = Assert.Throws<EngineException>(router.ThrowPending);
+        var error = Assert.IsType<EngineException>(Assert.Single(reported));
         Assert.Equal("INVALID_STATE", error.Code);
         Assert.Contains("returned without calling accept or dismiss", error.Message, StringComparison.Ordinal);
     }
 
     [Fact]
-    public async Task Dismisses_an_unhandled_dialog_and_latches_INVALID_STATE_thrown_exactly_once()
+    public async Task Dismisses_an_unhandled_dialog_and_reports_INVALID_STATE_once()
     {
-        var router = new DialogRouter();
+        var (router, reported) = Reporting();
         var dialog = new FakeNativeDialog("unexpected");
         await router.DispatchAsync(dialog);
         Assert.Equal(1, dialog.Dismisses);
-        var error = Assert.Throws<EngineException>(router.ThrowPending);
+        var error = Assert.IsType<EngineException>(Assert.Single(reported));
         Assert.Equal("INVALID_STATE", error.Code);
         Assert.Contains("unexpected", error.Message, StringComparison.Ordinal);
-        router.ThrowPending();
     }
 
     [Fact]
-    public async Task Latches_a_failing_handler_as_ENGINE_FAILURE_thrown_once()
+    public async Task Reports_a_failing_handler_as_ENGINE_FAILURE()
     {
-        var router = new DialogRouter();
+        var (router, reported) = Reporting();
         router.Add((DialogHandler)(_ => throw new InvalidOperationException("handler exploded")));
         var dialog = new FakeNativeDialog();
         await router.DispatchAsync(dialog);
         Assert.Equal(1, dialog.Dismisses);
-        var error = Assert.Throws<EngineException>(router.ThrowPending);
+        var error = Assert.IsType<EngineException>(Assert.Single(reported));
         Assert.Equal("ENGINE_FAILURE", error.Code);
         Assert.Contains("handler exploded", error.Message, StringComparison.Ordinal);
-
-        router.ThrowPending();
     }
 
     [Fact]
     public async Task Dismisses_a_dialog_when_accepting_rejects_and_leaves_it_unanswered()
     {
-        var router = new DialogRouter();
+        var (router, reported) = Reporting();
         var dialog = new FakeNativeDialog { AcceptFailure = new InvalidOperationException("accept failed") };
         router.Add((DialogHandler)(native => native.AcceptAsync()));
         await router.DispatchAsync(dialog);
         Assert.Equal(1, dialog.Dismisses);
-        Assert.Equal("ENGINE_FAILURE", Assert.Throws<EngineException>(router.ThrowPending).Code);
+        Assert.Equal("ENGINE_FAILURE", Assert.IsType<EngineException>(Assert.Single(reported)).Code);
     }
 
     [Fact]
     public async Task Accepts_a_void_handler_that_starts_an_answer_without_awaiting_it()
     {
-        var router = new DialogRouter();
+        var (router, reported) = Reporting();
         var dialog = new FakeNativeDialog();
         router.Add(
             (DialogHandler)(
@@ -167,13 +171,13 @@ public sealed class DialogRouterTests
         await router.DispatchAsync(dialog);
         Assert.Equal(1, dialog.Accepts);
         Assert.Equal(0, dialog.Dismisses);
-        router.ThrowPending();
+        Assert.Empty(reported);
     }
 
     [Fact]
-    public async Task Latches_a_classified_handler_failure_as_it_was_an_assertion_stays_ASSERTION_FAILED()
+    public async Task Reports_a_classified_handler_failure_as_it_was_an_assertion_stays_ASSERTION_FAILED()
     {
-        var router = new DialogRouter();
+        var (router, reported) = Reporting();
         var failure = new TestException("ASSERTION_FAILED", "expected the other message");
         router.Add(
             (DialogHandler)(
@@ -185,16 +189,6 @@ public sealed class DialogRouterTests
             )
         );
         await router.DispatchAsync(new FakeNativeDialog());
-        Assert.Same(failure, Assert.Throws<TestException>(router.ThrowPending));
-    }
-
-    [Fact]
-    public async Task Shares_one_latch_with_its_owner_so_either_side_observes_the_failure()
-    {
-        var latch = new ErrorLatch();
-        var router = new DialogRouter(latch);
-        await router.DispatchAsync(new FakeNativeDialog());
-        Assert.Equal("INVALID_STATE", Assert.Throws<EngineException>(latch.ThrowPending).Code);
-        router.ThrowPending();
+        Assert.Same(failure, Assert.Single(reported));
     }
 }

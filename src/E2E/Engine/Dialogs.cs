@@ -84,11 +84,11 @@ public sealed class DialogHandler
 /// <c>browser</c> fixture; the session owns the router so a dialog that fires before a test ever touches <c>browser</c> is still
 /// accounted for instead of silently dismissed.
 /// </summary>
-internal sealed class DialogRouter(ErrorLatch latch)
+internal sealed class DialogRouter(BackgroundHandlers handlers)
 {
-    /// <summary>A router with a latch of its own (upstream's default <c>new ErrorLatch()</c>).</summary>
+    /// <summary>A router with handlers of its own (upstream's default <c>new BackgroundHandlers()</c>).</summary>
     public DialogRouter()
-        : this(new ErrorLatch()) { }
+        : this(new BackgroundHandlers()) { }
 
     private readonly Lock _gate = new();
     private List<object> _registrations = [];
@@ -117,14 +117,11 @@ internal sealed class DialogRouter(ErrorLatch latch)
         };
     }
 
-    /// <summary>Rethrows an error latched by an unhandled or failing dialog handler.</summary>
-    public void ThrowPending() => latch.ThrowPending();
-
     /// <summary>Routes one native dialog to the newest registered handler; the attempt end waits for it.</summary>
     public Task DispatchAsync(IDialog dialog)
     {
         var work = RouteAsync(dialog);
-        latch.Track("dialog", work);
+        handlers.Track("dialog", work);
         return work;
     }
 
@@ -138,7 +135,7 @@ internal sealed class DialogRouter(ErrorLatch latch)
 
         if (handler is null)
         {
-            latch.Latch(
+            handlers.Fail(
                 new EngineException(
                     EngineErrorCodes.InvalidState,
                     $"unhandled {dialog.Type} dialog: {dialog.Message}",
@@ -186,7 +183,7 @@ internal sealed class DialogRouter(ErrorLatch latch)
                 if (!decided)
                 {
                     await DismissQuietlyAsync(dialog).ConfigureAwait(false);
-                    latch.Latch(
+                    handlers.Fail(
                         new EngineException(
                             EngineErrorCodes.InvalidState,
                             $"dialog handler returned without calling accept or dismiss for {dialog.Type} dialog: {dialog.Message}",
@@ -199,7 +196,7 @@ internal sealed class DialogRouter(ErrorLatch latch)
         catch (Exception cause)
         {
             // A failed assertion or a policy refusal keeps its code; only an unclassified throw is the engine's to name.
-            latch.Latch(
+            handlers.Fail(
                 cause is E2EException
                     ? cause
                     : new EngineException(
