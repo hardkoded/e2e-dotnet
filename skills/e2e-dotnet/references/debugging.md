@@ -137,6 +137,9 @@ docs/reference/errors.mdx ("Common errors"). The ones you meet most:
   `App.OpenAsync` first.
 - `LOCATOR_AMBIGUOUS`: a name, a container scope, `Filter(...)`, `First()`, or
   `Nth(i)`.
+- `ACTION_FAILED` with `selectOption found no option` on web: check the
+  requested label, value, or zero-based index against the loaded options. A
+  string matches the label.
 - `ASSERTION_FAILED`: compare with the actual text in the message; do not loosen
   the expectation to pass.
 - `ASSERTION_INCONCLUSIVE`: reach the right screen first; make the statement

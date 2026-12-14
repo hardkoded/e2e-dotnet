@@ -8125,7 +8125,7 @@ internal static partial class WebErrors
             var shown = rawCause is System.TimeoutException ? RoundTimeoutHeadline(text) : text;
             return new EngineException(
                 EngineErrorCodes.NotActionable,
-                kind + " did not become actionable in time: " + Summary(shown),
+                ActionabilitySummary(shown, action),
                 retryable: false,
                 cause
             );
@@ -8165,16 +8165,49 @@ internal static partial class WebErrors
             );
     }
 
-    // The headline and the last blocker the call log names; a log without a blocker is kept whole.
-    private static string Summary(string text)
+    // The last blocker in Playwright's call log explains the timeout. A select can become disabled after a missing option, or vice
+    // versa. Keep the log for a missing option or an unknown blocker, and condense repeated actionability failures to the headline and
+    // the blocker (upstream's `actionabilitySummary`).
+    private static string ActionabilitySummary(string text, LocatorAction action)
     {
         var lines = text.Split('\n');
-        var blocker = lines
-            .Skip(1)
-            .Select(line => line.Trim())
-            .Select(line => line.StartsWith("- ", StringComparison.Ordinal) ? line[2..] : line)
-            .LastOrDefault(line => BlockerPattern().IsMatch(line));
-        return blocker is null ? text : lines[0] + " " + blocker;
+        var headline = lines[0];
+        var prefix = EngineActionKinds.Of(action) + " did not become actionable in time: ";
+        for (var index = lines.Length - 1; index >= 1; index--)
+        {
+            var entry = lines[index].Trim();
+            if (action is LocatorAction.Select select && entry == "- did not find some options")
+            {
+                return "selectOption found no option " + WantedOption(select) + ": " + text;
+            }
+
+            var blocker = entry.StartsWith("- ", StringComparison.Ordinal) ? entry[2..] : entry;
+            if (BlockerPattern().IsMatch(blocker))
+            {
+                return prefix + headline + " " + blocker;
+            }
+        }
+
+        return prefix + text;
+    }
+
+    // What `selectOption` was asked for, in the words of the headline: `labeled "Poland"`, `with value "pl"`, `at index 9`
+    // (upstream's `wantedOption`).
+    private static string WantedOption(LocatorAction.Select select)
+    {
+        if (select.Option is not { } option)
+        {
+            return "labeled " + JsonQuote.Of(select.Text ?? string.Empty);
+        }
+
+        if (option.Index is { } index)
+        {
+            return "at index " + index.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        return option.Value is { } value
+            ? "with value " + JsonQuote.Of(value)
+            : "labeled " + JsonQuote.Of(option.Label ?? string.Empty);
     }
 
     [GeneratedRegex(@"\u001b\[\d+(?:;\d+)*m")]
@@ -8207,9 +8240,10 @@ internal static partial class WebErrors
     )]
     private static partial Regex PostDispatchPattern();
 
-    // A call log line naming what kept a node from being acted on: an element over it, or a state it never reached.
+    // A call log line naming what kept a node from being acted on: an element over it, a state it never reached, or a disabled option to
+    // select.
     [GeneratedRegex(
-        "^element is (?:not (?:visible|enabled|stable|editable)|outside of the viewport)$| intercepts pointer events$",
+        "^element is (?:not (?:visible|enabled|stable|editable)|outside of the viewport|inert)$|^option being selected is not enabled$| intercepts pointer events$",
         RegexOptions.IgnoreCase
     )]
     private static partial Regex BlockerPattern();
