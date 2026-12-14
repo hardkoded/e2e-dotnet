@@ -78,6 +78,75 @@ public sealed class DesktopSurfaceTypingTests : SurfaceTestBase
     }
 
     [Fact]
+    public async Task Cancels_no_input_when_the_call_answers_in_time()
+    {
+        var (surface, fake, _) = await Launched();
+        await surface.TypeTextAsync("ada", false, Operation());
+        Assert.Empty(fake.Of("cancelInput"));
+    }
+
+    [Fact]
+    public async Task Reports_a_delete_the_driver_refused_since_select_all_moved_focus_off_the_field_as_possibly_committed()
+    {
+        var (surface, fake, _) = await Launched(
+            new Scenario
+            {
+                ["snapshot"] = [Renamed("macos/appkit-form", "w-8032", "w-mine")],
+                ["press"] =
+                [
+                    Failure(
+                        "ACTION_FAILED",
+                        "not_delivered",
+                        "the control lost keyboard focus before the key was sent, so nothing was sent"
+                    ),
+                ],
+            }
+        );
+        await Rejects(
+            surface.TypeTextAsync("ada", true, Operation()),
+            "ACTION_MAY_HAVE_COMMITTED",
+            "^delete the selection: the control lost keyboard focus"
+        );
+        Assert.Equal(["selectAll"], fake.Acted());
+    }
+
+    [Fact]
+    public async Task Reports_a_type_the_driver_refused_since_the_delete_moved_focus_off_the_field_as_possibly_committed()
+    {
+        var lost = Failure(
+            "ACTION_FAILED",
+            "not_delivered",
+            "the field lost keyboard focus before typing began, so nothing was typed"
+        );
+        var (surface, fake, _) = await Launched(
+            new Scenario
+            {
+                ["snapshot"] = [Renamed("macos/appkit-form", "w-8032", "w-mine")],
+                ["act"] = [Ok(new { }), lost],
+            }
+        );
+        await Rejects(
+            surface.TypeTextAsync("ada", true, Operation()),
+            "ACTION_MAY_HAVE_COMMITTED",
+            "type: .*lost keyboard focus before typing began"
+        );
+        Assert.Equal(["selectAll", "press backspace", "type"], Inputs(fake));
+    }
+
+    [Fact]
+    public async Task Names_the_type_once_when_it_runs_out_of_time_after_the_clear()
+    {
+        var (surface, _, _) = await Launched(
+            new Scenario { ["act"] = [Ok(new { }), Ok(new { }) with { SleepMs = 3_000 }] }
+        );
+        await Rejects(
+            surface.TypeTextAsync("ada", true, Operation(timeoutMs: 600)),
+            "ACTION_MAY_HAVE_COMMITTED",
+            "^type timed out before the driver answered; its input may have reached the app \\(an earlier command of this step changed the app\\)\\z"
+        );
+    }
+
+    [Fact]
     public async Task Replaces_the_focused_field_as_a_keyboard_does_select_all_and_delete_and_never_by_an_accessibility_clear()
     {
         var (surface, fake, _) = await Launched(
@@ -137,34 +206,6 @@ public sealed class DesktopSurfaceTypingTests : SurfaceTestBase
         // Long text is the driver's to type in chunks.
         await surface.TypeTextAsync(new string('a', 20_000), false, Operation());
         Assert.Equal(["type"], fake.Acted());
-    }
-
-    [Fact]
-    public async Task Sends_no_delete_when_select_all_moved_focus_off_the_field_so_it_never_reaches_another_control()
-    {
-        var form = Renamed("macos/appkit-form", "w-8032", "w-mine");
-        var moved = FocusOnSignIn(form);
-        var (surface, fake, _) = await Launched(new Scenario { ["snapshot"] = [form, form, form, moved] });
-        await Rejects(
-            surface.TypeTextAsync("ada", true, Operation()),
-            "ACTION_MAY_HAVE_COMMITTED",
-            "lost keyboard focus after select all"
-        );
-        Assert.Equal(["selectAll"], Inputs(fake));
-    }
-
-    [Fact]
-    public async Task Types_nothing_when_the_delete_moved_focus_off_the_field_so_the_type_never_takes_focus_back_from_the_app()
-    {
-        var form = Renamed("macos/appkit-form", "w-8032", "w-mine");
-        var moved = FocusOnSignIn(form);
-        var (surface, fake, _) = await Launched(new Scenario { ["snapshot"] = [form, form, form, form, moved] });
-        await Rejects(
-            surface.TypeTextAsync("ada", true, Operation()),
-            "ACTION_MAY_HAVE_COMMITTED",
-            "lost keyboard focus after the delete"
-        );
-        Assert.Equal(["selectAll", "press backspace"], Inputs(fake));
     }
 
     [Fact]
