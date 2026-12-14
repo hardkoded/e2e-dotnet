@@ -15,8 +15,8 @@ Public types in the `E2E.Electron.Cdp` namespace.
 | Type | Summary |
 | --- | --- |
 | [Connection](/api/E2E.Electron.Cdp/Connection/) | One connection. Sessions are flat (Target.attachToTarget with flatten: true): every target's traffic shares the transport and is routed by its session id. Upstream's Connection. |
-| [HeldInput](/api/E2E.Electron.Cdp/HeldInput/) | Keys and mouse buttons electron.keyboard.down and electron.mouse.down hold across an app's windows. Upstream's HeldInput. |
-| [Input](/api/E2E.Electron.Cdp/Input/) | Trusted input over Input.: a keyboard and a mouse for one page, sharing what electron.keyboard.down and electron.mouse.down hold across the app's windows while keeping a gesture's own chords and presses on its page. Port of upstream's cdp/input.ts; this holder carries its free functions (hasKey). |
+| [HeldInput](/api/E2E.Electron.Cdp/HeldInput/) | Keys and mouse buttons context.keyboard.down and context.mouse.down hold across an app's windows. Upstream's HeldInput. |
+| [Input](/api/E2E.Electron.Cdp/Input/) | Trusted input over Input.: a keyboard and a mouse for one page, sharing what context.keyboard.down and context.mouse.down hold across the app's windows while keeping a gesture's own chords and presses on its page. Port of upstream's cdp/input.ts; this holder carries its free functions (hasKey). |
 | [Keyboard](/api/E2E.Electron.Cdp/Keyboard/) | A page's keyboard. Upstream's Keyboard. |
 | [KeyDescription](/api/E2E.Electron.Cdp/KeyDescription/) | One key as a key event describes it. Upstream's KeyDescription. |
 | [Keys](/api/E2E.Electron.Cdp/Keys/) | The keys of a US keyboard as Chromium's Input.dispatchKeyEvent takes them, and the editing commands macOS runs only when a key event names them. Characters outside this layout have no key: they are inserted as text. Port of upstream's cdp/keys.ts. |

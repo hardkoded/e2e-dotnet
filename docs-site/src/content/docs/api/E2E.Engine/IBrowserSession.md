@@ -20,7 +20,7 @@ public interface IBrowserSession : IEngineSession, IAsyncDisposable
 
 
 The browser-shaped surface an engine session can add on top of
-[IEngineSession](/api/E2E.Engine/IEngineSession/). The [Browser](/api/E2E/Browser/) fixture uses it, and
+[IEngineSession](/api/E2E.Engine/IEngineSession/). The `Browser` fixture uses it, and
 fails with `UNSUPPORTED_CAPABILITY` when the session does not implement it.
 The harness has already validated every argument.
 

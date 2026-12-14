@@ -228,19 +228,6 @@ The `app.url` of the target.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
-<a id="E2E_E2EFixture_Browser_"></a>
-<a id="E2E_E2EFixture_Browser"></a>
-
-### Browser
-
-
-```csharp
-protected Browser Browser { get; }
-```
-
-
-**Value:** [Browser](/api/E2E/Browser/)
-
 <a id="E2E_E2EFixture_CacheDirectory_"></a>
 <a id="E2E_E2EFixture_CacheDirectory"></a>
 
@@ -716,6 +703,23 @@ protected virtual ResolvedRecording Video { get; }
 `off`. Override to set it for one fixture.
 
 **Value:** [ResolvedRecording](/api/E2E/ResolvedRecording/)
+
+<a id="E2E_E2EFixture_WebContext_"></a>
+<a id="E2E_E2EFixture_WebContext"></a>
+
+### WebContext
+
+
+```csharp
+protected WebContext WebContext { get; }
+```
+
+
+The test's context on a web target, with the browser's members flat on it (`WebContext.GotoAsync`, `WebContext.Locator`). Throws
+[InvalidOperationException](https://learn.microsoft.com/dotnet/api/system.invalidoperationexception) on a target that is not a web one. .NET-only: upstream's `context` narrows to the engine's
+context type, which a C# base class cannot do through [Context](#E2E_E2EFixture_Context).
+
+**Value:** [WebContext](/api/E2E/WebContext/)
 
 ## Methods
 

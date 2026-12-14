@@ -58,7 +58,7 @@ public bool FullPage { get; init; }
 With [Pixels](#E2E_Engine_ObserveOptions_Pixels), the whole scrollable page rather than the viewport, with [Scroll](/api/E2E.Engine/EngineScreenshot/#E2E_Engine_EngineScreenshot_Scroll) set to where the
 viewport sits in it. The engine masks every secure field on the page and counts them all in
 [MaskedRegionCount](/api/E2E.Engine/Observation/#E2E_Engine_Observation_MaskedRegionCount): the harness checks the count against the tree's secure nodes, so a tree read only to the
-viewport proves nothing below it. Only an engine that declares [FullPageScreenshots](/api/E2E.Engine/IEngine/#E2E_Engine_IEngine_FullPageScreenshots) receives it.
+viewport proves nothing below it. An engine that cannot capture beyond the viewport throws `UNSUPPORTED_CAPABILITY`.
 
 **Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
 

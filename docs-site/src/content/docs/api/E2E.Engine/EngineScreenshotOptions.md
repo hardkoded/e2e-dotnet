@@ -1,6 +1,6 @@
 ---
 title: "EngineScreenshotOptions"
-description: "What ScreenshotArtifactAsync captures when it is not the viewport. Upstream's EngineScreenshotOptions: fullPage is always true there, so an instance of this..."
+description: "What ScreenshotArtifactAsync captures when it is not the viewport. Upstream's EngineScreenshotOptions."
 editUrl: false
 prev: false
 next: false
@@ -19,8 +19,7 @@ public sealed record EngineScreenshotOptions : IEquatable<EngineScreenshotOption
 ```
 
 
-What `ScreenshotArtifactAsync` captures when it is not the viewport. Upstream's `EngineScreenshotOptions`: `fullPage` is always
-true there, so an instance of this type is a full-page capture.
+What `ScreenshotArtifactAsync` captures when it is not the viewport. Upstream's `EngineScreenshotOptions`.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 
@@ -31,23 +30,23 @@ true there, so an instance of this type is a full-page capture.
 ## Constructors
 
 <a id="E2E_Engine_EngineScreenshotOptions__ctor_"></a>
-<a id="E2E_Engine_EngineScreenshotOptions__ctor_E2E_Engine_BoundingBox_"></a>
+<a id="E2E_Engine_EngineScreenshotOptions__ctor_System_Boolean_E2E_Engine_BoundingBox_"></a>
 
-### EngineScreenshotOptions(BoundingBox?)
+### EngineScreenshotOptions(bool, BoundingBox?)
 
 
 ```csharp
-public EngineScreenshotOptions(BoundingBox? Clip = null)
+public EngineScreenshotOptions(bool FullPage = false, BoundingBox? Clip = null)
 ```
 
 
-What `ScreenshotArtifactAsync` captures when it is not the viewport. Upstream's `EngineScreenshotOptions`: `fullPage` is always
-true there, so an instance of this type is a full-page capture.
+What `ScreenshotArtifactAsync` captures when it is not the viewport. Upstream's `EngineScreenshotOptions`.
 
 **Parameters**
 
 | Name | Type | Description |
 | --- | --- | --- |
+| `FullPage` | [bool](https://learn.microsoft.com/dotnet/api/system.boolean) | The whole scrollable page, every secure field on it masked. An engine that cannot capture it throws `UNSUPPORTED_CAPABILITY`. |
 | `Clip` | [BoundingBox](/api/E2E.Engine/BoundingBox/) | The part of the page to keep, in CSS pixels from the page's top-left corner: finite, with a width and height above 0, as the harness checked. Keep the part of it on the page; throw `INVALID_ARGUMENT` when none of it is. Null keeps the whole page. |
 
 ## Properties
@@ -67,3 +66,18 @@ The part of the page to keep, in CSS pixels from the page's top-left corner: fin
 Keep the part of it on the page; throw `INVALID_ARGUMENT` when none of it is. Null keeps the whole page.
 
 **Value:** [BoundingBox](/api/E2E.Engine/BoundingBox/)
+
+<a id="E2E_Engine_EngineScreenshotOptions_FullPage_"></a>
+<a id="E2E_Engine_EngineScreenshotOptions_FullPage"></a>
+
+### FullPage
+
+
+```csharp
+public bool FullPage { get; init; }
+```
+
+
+The whole scrollable page, every secure field on it masked. An engine that cannot capture it throws `UNSUPPORTED_CAPABILITY`.
+
+**Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)

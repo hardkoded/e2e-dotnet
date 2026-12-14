@@ -23,8 +23,9 @@ A locator expression. Query kinds (`role`, `text`, `label`,
 `testid`, `placeholder`, `displayValue`) search the
 descendants of [Parent](#E2E_LocatorExpression_Parent) when it is set. `filter` and
 `index` narrow [Source](#E2E_LocatorExpression_Source). `union` matches either
-[Left](#E2E_LocatorExpression_Left) or [Right](#E2E_LocatorExpression_Right), each node once, in document order. `selector` is a CSS or XPath selector in the
-engine's own language, and `frame` scopes [Source](#E2E_LocatorExpression_Source) into the iframe [Selector](#E2E_LocatorExpression_Selector) names.
+[Left](#E2E_LocatorExpression_Left) or [Right](#E2E_LocatorExpression_Right), each node once, in document order. `custom` is the open node an engine defines for what
+the shared vocabulary has no word for: a platform selector, a query inside a nested document or a WebView. Core passes it to the
+engine untouched and walks its [Source](#E2E_LocatorExpression_Source) and [Parent](#E2E_LocatorExpression_Parent) (upstream's `scope`) for descriptions and absence checks.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 
@@ -60,6 +61,21 @@ public bool? Checked { get; init; }
 
 
 **Value:** [bool?](https://learn.microsoft.com/dotnet/api/system.boolean)
+
+<a id="E2E_LocatorExpression_CustomValue_"></a>
+<a id="E2E_LocatorExpression_CustomValue"></a>
+
+### CustomValue
+
+
+```csharp
+public CustomLocatorValue? CustomValue { get; init; }
+```
+
+
+A `custom` node's payload, as JSON. Core never reads it. Upstream's `CustomLocatorExpression.value`.
+
+**Value:** [CustomLocatorValue](/api/E2E/CustomLocatorValue/)
 
 <a id="E2E_LocatorExpression_Disabled_"></a>
 <a id="E2E_LocatorExpression_Disabled"></a>
@@ -307,22 +323,6 @@ public bool? Selected { get; init; }
 
 **Value:** [bool?](https://learn.microsoft.com/dotnet/api/system.boolean)
 
-<a id="E2E_LocatorExpression_Selector_"></a>
-<a id="E2E_LocatorExpression_Selector"></a>
-
-### Selector
-
-
-```csharp
-public string? Selector { get; init; }
-```
-
-
-The expression of a `selector` query, in the engine's own selector language (a device engine's, or the web engine's CSS and
-XPath), or the selector of the iframe a `frame` expression scopes [Source](#E2E_LocatorExpression_Source) into.
-
-**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
-
 <a id="E2E_LocatorExpression_Source_"></a>
 <a id="E2E_LocatorExpression_Source"></a>
 
@@ -335,6 +335,21 @@ public LocatorExpression? Source { get; init; }
 
 
 **Value:** [LocatorExpression](./)
+
+<a id="E2E_LocatorExpression_Type_"></a>
+<a id="E2E_LocatorExpression_Type"></a>
+
+### Type
+
+
+```csharp
+public string? Type { get; init; }
+```
+
+
+The engine's name for a `custom` node's kind, such as `selector` or `frame`. Upstream's `CustomLocatorExpression.type`.
+
+**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
 <a id="E2E_LocatorExpression_Value_"></a>
 <a id="E2E_LocatorExpression_Value"></a>

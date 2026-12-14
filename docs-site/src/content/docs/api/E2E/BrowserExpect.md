@@ -19,7 +19,7 @@ public sealed class BrowserExpect
 ```
 
 
-Polling assertions for the [Browser](/api/E2E/Browser/): its URL and its title. Like the
+Polling assertions for the `Browser`: its URL and its title. Like the
 locator matchers, a passing one verifies the previous `agent.act`. A read is
 bounded by the matcher's own deadline, so a page that stops answering ends the
 assertion at its timeout.

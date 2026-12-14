@@ -43,6 +43,22 @@ public List<RecordedAction> Actions { get; set; }
 
 **Value:** [List&lt;RecordedAction&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.list-1)
 
+<a id="E2E_CacheEntry_Actor_"></a>
+<a id="E2E_CacheEntry_Actor"></a>
+
+### Actor
+
+
+```csharp
+public string? Actor { get; set; }
+```
+
+
+Upstream's `recordedFor.actor`: the name of the context the step ran on, when it is one `context.create()` made. Part of the key,
+so two contexts given the same instruction record apart. Null for the test's own.
+
+**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
+
 <a id="E2E_CacheEntry_Agent_"></a>
 <a id="E2E_CacheEntry_Agent"></a>
 

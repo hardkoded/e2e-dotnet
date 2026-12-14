@@ -47,13 +47,14 @@ Starts video recording; null without the video hooks.
 
 
 ```csharp
-Func<OperationContext, Task<IReadOnlyList<VideoSegment>>>? StopVideo { get; }
+Func<OperationContext, Task<IReadOnlyList<SessionVideoSegment>>>? StopVideo { get; }
 ```
 
 
-Stops video recording and returns the segments written, in order; null without the video hooks.
+Stops video recording and returns the segments, in order; null without the video hooks. A recording the engine handed over as data is
+written to the attempt's `video` directory as `video/001.webm`, `video/002.webm`, and so on (`.mp4` when the blob's media type is `video/mp4`), and comes back by its path.
 
-**Value:** [Func&lt;OperationContext, Task&lt;IReadOnlyList&lt;VideoSegment&gt;&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.func-2)
+**Value:** [Func&lt;OperationContext, Task&lt;IReadOnlyList&lt;SessionVideoSegment&gt;&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.func-2)
 
 ## Methods
 
@@ -69,7 +70,7 @@ Task<string> ScreenshotAsync(string? label, OperationContext operation, EngineSc
 
 
 Captures a redacted screenshot and returns an artifact-relative path; `options` fails with `UNSUPPORTED_CAPABILITY`
-on an engine that does not declare [FullPageScreenshots](/api/E2E.Engine/EngineSpec/#E2E_Engine_EngineSpec_FullPageScreenshots).
+on an engine that cannot capture it.
 
 **Parameters**
 

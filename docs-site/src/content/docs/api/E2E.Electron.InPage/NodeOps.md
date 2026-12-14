@@ -315,7 +315,6 @@ A native checkbox's or radio's checked state, read whether or not it is still in
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
-
 <a id="E2E_Electron_InPage_NodeOps_ScrollIntoView"></a>
 
 ### ScrollIntoView

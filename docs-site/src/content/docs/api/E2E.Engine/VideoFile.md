@@ -1,6 +1,6 @@
 ---
 title: "VideoFile"
-description: "A video file in the attempt artifact directory."
+description: "A recorded video the session keeps."
 editUrl: false
 prev: false
 next: false
@@ -19,7 +19,7 @@ public sealed record VideoFile : VideoSegment, IEquatable<VideoSegment>, IEquata
 ```
 
 
-A video file in the attempt artifact directory.
+A recorded video the session keeps.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object) → [VideoSegment](/api/E2E.Engine/VideoSegment/)
 
@@ -29,17 +29,19 @@ A video file in the attempt artifact directory.
 
 ## Properties
 
-<a id="E2E_Engine_VideoFile_Path_"></a>
-<a id="E2E_Engine_VideoFile_Path"></a>
+<a id="E2E_Engine_VideoFile_Data_"></a>
+<a id="E2E_Engine_VideoFile_Data"></a>
 
-### Path
+### Data
 
 
 ```csharp
-public required string Path { get; init; }
+public required Blob Data { get; init; }
 ```
 
 
-Path relative to the attempt artifact directory. A path that is absolute or leads out of it fails the stop with `ENGINE_FAILURE`.
+The video, typed `video/webm` or `video/mp4`, which names the file's extension. A file on disk is handed over with
+`OpenAsBlob`, which the session streams to the attempt's folder without reading it into memory; keep such a
+file until the handle is disposed.
 
-**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
+**Value:** [Blob](/api/E2E.Engine/Blob/)
