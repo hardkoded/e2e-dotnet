@@ -26,7 +26,13 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
     private int _finishes;
 
     private readonly List<string> _openedLinks = [];
-    private readonly List<(string Method, TimeSpan? Timeout, bool AbortedAtCall, string? Url)> _operations = [];
+    private readonly List<(
+        string Method,
+        TimeSpan? Timeout,
+        bool AbortedAtCall,
+        string? Url,
+        string? AttemptId
+    )> _operations = [];
 
     public CoreFakeEngine(
         IReadOnlyList<SemanticNode>? scene = null,
@@ -165,8 +171,14 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
         }
     }
 
-    /// <summary>The engine calls that carry an operation, in order, with the timeout each was given. Upstream's <c>operations</c> (<c>timeoutMs</c>, <c>abortedAtCall</c>); <c>Url</c> is the argument of <c>session.open</c>.</summary>
-    public IReadOnlyList<(string Method, TimeSpan? Timeout, bool AbortedAtCall, string? Url)> Operations
+    /// <summary>The engine calls that carry an operation, in order, with the timeout each was given. Upstream's <c>operations</c> (<c>timeoutMs</c>, <c>abortedAtCall</c>, <c>attemptId</c>); <c>Url</c> is the argument of <c>session.open</c>.</summary>
+    public IReadOnlyList<(
+        string Method,
+        TimeSpan? Timeout,
+        bool AbortedAtCall,
+        string? Url,
+        string? AttemptId
+    )> Operations
     {
         get
         {
@@ -188,6 +200,9 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
     /// <c>createFakeEngine</c>. The engine then declares the location capability, and records each call as <c>locate</c> in <see cref="Operations"/>.
     /// </summary>
     public Func<LocatorExpression, OperationContext, Task<IReadOnlyList<SemanticNode>>>? OnLocate { get; init; }
+
+    /// <summary>Runs before a session answers an observation. Upstream's <c>observe</c> option of <c>createFakeEngine</c>.</summary>
+    public Func<Task>? OnObserve { get; init; }
 
     /// <summary>Throws when a session captures its state.</summary>
     public Func<Exception?>? OnCapture { get; init; }
@@ -306,7 +321,9 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
     {
         lock (_operations)
         {
-            _operations.Add((method, timeout ?? context.Timeout, context.Signal.IsCancellationRequested, url));
+            _operations.Add(
+                (method, timeout ?? context.Timeout, context.Signal.IsCancellationRequested, url, context.AttemptId)
+            );
         }
     }
 
@@ -375,8 +392,15 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
                 ),
             ];
 
-        public Task<Observation> ObserveAsync(CancellationToken cancellationToken) =>
-            Task.FromResult(new Observation { Route = "/", Roots = [.. (owner.Observed()).Select(n => n)] });
+        public async Task<Observation> ObserveAsync(CancellationToken cancellationToken)
+        {
+            if (owner.OnObserve is { } observe)
+            {
+                await observe().ConfigureAwait(false);
+            }
+
+            return new Observation { Route = "/", Roots = [.. (owner.Observed()).Select(n => n)] };
+        }
 
         public Task<Observation> ObserveAsync(OperationContext context, CancellationToken cancellationToken)
         {
