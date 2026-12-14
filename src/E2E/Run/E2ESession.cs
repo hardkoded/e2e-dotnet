@@ -1780,7 +1780,7 @@ public sealed class E2ESession : IAsyncDisposable
         TestException? abandoned = null;
 
         // Read before the close cancels the test's own signal. .NET timers can fire a few milliseconds ahead of the clock the attempt's timeout reads, so the timer having fired is the deadline having passed.
-        var timerFired = _timeout.IsCancellationRequested && !_openToken.IsCancellationRequested;
+        var timerFired = _timeout.IsCancellationRequested && !_openToken.IsCancellationRequested && !_budget.Aborted;
         try
         {
             soft = CloseSoftFailures();
