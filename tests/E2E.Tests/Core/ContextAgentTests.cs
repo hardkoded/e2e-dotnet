@@ -8,7 +8,7 @@ using static E2E.Tests.AgentAct.ExecutorKit;
 
 namespace E2E.Tests.Core;
 
-/// <summary>Upstream's <c>describe('context.agent')</c> (<c>tests/integration/core.test.ts</c>): the agent of a launched context and the replay cache it keeps by context name, and the tool-factory refusal of <c>core-launch-lifecycle.test.ts</c>.</summary>
+/// <summary>Upstream's <c>describe('context.agent')</c> (<c>tests/integration/core.test.ts</c>): the agent of a launched context and the replay cache it keeps by context name.</summary>
 [Collection(E2E.Tests.SessionSecrecy.SharedSecretsCollection.Name)]
 public sealed class ContextAgentTests : IAsyncLifetime
 {
@@ -147,39 +147,6 @@ public sealed class ContextAgentTests : IAsyncLifetime
             Agents = new Dictionary<string, AgentOptions> { ["default"] = new AgentOptions { Executor = brain } },
             Cache = new CacheConfig { Mode = CacheMode.ReadWrite, Directory = cacheDir },
         };
-
-    [Fact]
-    public async Task Refuses_a_tool_factory_in_launch_agents_since_a_program_starts_no_services_for_one_to_read()
-    {
-        var lookup = new AgentTool(
-            "looks up",
-            new System.Text.Json.Nodes.JsonObject { ["type"] = "object" },
-            mutates: false,
-            (_, _) => Task.FromResult("found")
-        );
-
-        var error = await Assert.ThrowsAsync<ConfigurationException>(() =>
-            Launch.LaunchAsync(
-                new DocumentEngineAdapter(Shop()),
-                new LaunchOptions
-                {
-                    App = FakeApp,
-                    Cwd = _dir,
-                    Env = new Dictionary<string, string?>(),
-                    Agents = new Dictionary<string, AgentOptions>
-                    {
-                        ["default"] = new AgentOptions
-                        {
-                            ToolFactories = new Dictionary<string, AgentToolFactory> { ["lookup"] = _ => lookup },
-                        },
-                    },
-                }
-            )
-        );
-
-        Assert.Equal("INVALID_CONFIG", error.Code);
-        Assert.Contains("agents.default.tools.lookup", error.Message, StringComparison.Ordinal);
-    }
 
     [Fact]
     public async Task Records_a_flow_under_its_context_name_and_replays_it_with_no_model()

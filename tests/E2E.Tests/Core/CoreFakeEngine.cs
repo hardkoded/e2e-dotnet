@@ -73,9 +73,6 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
     /// <summary>Runs when a session opens, with its index, after it is counted: a throw fails the open and closes the session, as upstream's <c>onOpen(options, index)</c> does.</summary>
     public Func<int, Task>? OnOpenAt { get; init; }
 
-    /// <summary>Runs when a session closes, with its index, after it is counted. Upstream's <c>onClose(index)</c>.</summary>
-    public Func<int, Task>? OnCloseAt { get; init; }
-
     /// <summary>Runs while a session's engine members are built (<see cref="IEngineFixtureHost.CreateFixtures"/>), with its index: a throw fails the open. Upstream's <c>extend</c> hook, which gets the handle.</summary>
     public Action<int>? OnFixturesAt { get; init; }
 
@@ -154,11 +151,23 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
     /// <summary>How many times a host shut the engine's worker down. Upstream's <c>disposes</c> of a worker scope.</summary>
     public int WorkerDisposes => Volatile.Read(ref _workerDisposes);
 
-    public Task DisposeAsync(EngineDisposeContext context, CancellationToken cancellationToken)
+    public async Task DisposeAsync(EngineDisposeContext context, CancellationToken cancellationToken)
     {
         Interlocked.Increment(ref _workerDisposes);
-        return Task.CompletedTask;
+        if (OnDispose is { } onDispose)
+        {
+            await onDispose().ConfigureAwait(false);
+        }
     }
+
+    /// <summary>Runs when the worker shuts down, after it is counted; throw to fail it. Upstream's <c>onDispose</c>.</summary>
+    public Func<Task>? OnDispose { get; init; }
+
+    /// <summary>Runs when a session closes, after it is counted, with its index; throw to fail it. Upstream's <c>onClose(index)</c>.</summary>
+    public Func<int, Task>? OnClose { get; init; }
+
+    /// <summary>Runs when a context's members are built, with the index of its session; throw to fail the context. Upstream's <c>extend</c> hook, which gets the handle.</summary>
+    public Action<int>? OnExtend { get; init; }
 
     public Task FinishAsync(EngineFinishInfo info, CancellationToken cancellationToken)
     {
@@ -262,12 +271,20 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
 
     public string? FixtureName => "gadget";
 
-    public string Version => "1";
+    public string Version { get; init; } = "1";
 
     public EngineCapabilities Capabilities { get; }
 
     /// <summary>Contributes the <c>gadget</c> fixture. Upstream's <c>fixtures: true</c>.</summary>
-    public CoreFakeFixtures CreateFixtures(IEngineSession session, Context context) => new("gadget on " + Platform);
+    public CoreFakeFixtures CreateFixtures(IEngineSession session, Context context)
+    {
+        if (OnExtend is { } onExtend && EngineSession.Unwrap(session) is Session own)
+        {
+            onExtend(own.Index);
+        }
+
+        return new("gadget on " + Platform);
+    }
 
     public async Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken)
     {
@@ -554,7 +571,7 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
         {
             owner.Event($"endAttempt:{Index}");
             Interlocked.Increment(ref owner._disposes);
-            if (owner.OnCloseAt is { } onClose)
+            if (owner.OnClose is { } onClose)
             {
                 await onClose(Index).ConfigureAwait(false);
             }

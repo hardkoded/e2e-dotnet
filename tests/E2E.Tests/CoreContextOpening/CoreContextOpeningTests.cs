@@ -309,7 +309,7 @@ public sealed class CoreContextOpeningTests : IAsyncLifetime
         var release = new Gate();
         var fake = new CoreFakeEngine
         {
-            OnCloseAt = async index =>
+            OnClose = async index =>
             {
                 if (index != 1)
                 {
