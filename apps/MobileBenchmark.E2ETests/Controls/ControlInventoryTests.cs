@@ -380,6 +380,14 @@ public sealed class ControlInventoryTests : BenchmarkTest
     }
 
     [Test]
+    public async Task A_row_contains_its_texts()
+    {
+        await ShowSectionAsync("Gestures");
+        await Expect.That(Screen.GetByTestId("fruit-row").Filter(Screen.GetByText("Banana"))).ToHaveCountAsync(1);
+        await Expect.That(Screen.GetByTestId("fruit-list").GetByText(new Regex(@"^\$"))).ToHaveCountAsync(3);
+    }
+
+    [Test]
     public async Task A_long_press_lands_as_one()
     {
         await ShowSectionAsync("Gestures");
