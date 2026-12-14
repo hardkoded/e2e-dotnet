@@ -26,6 +26,22 @@ public sealed class DescribeDeltaTests
     }
 
     [Fact]
+    public void Still_checks_all_candidates_sharing_a_field_and_accepts_extra_fields_on_the_end_node()
+    {
+        var start = new[] { Node("button", "Open", testId: "old"), Node("textbox", "City", value: "Paris") };
+        var end = new[]
+        {
+            Node("link", "Open"),
+            Node("button", "Open", text: "Open details", testId: "new"),
+            Node("textbox", "Country", value: "Paris"),
+        };
+
+        var (_, gone) = Describe(start, end);
+
+        Assert.Equal(["textbox|City=Paris"], Shapes(gone));
+    }
+
+    [Fact]
     public void Records_a_removal_as_what_vanished_so_a_delete_has_something_to_check()
     {
         var itemA = Node("listitem", "Item A");

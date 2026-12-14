@@ -34,7 +34,7 @@ internal sealed class ObservationFeed(ITargetSession target, TimeProvider time)
     private const int MaxRecentObservations = 8;
 
     // Upstream's `recent`: the step's newest prepared observations, oldest first; what an id the newest screen no longer carries is looked up in.
-    private readonly List<PreparedObservation> _recent = [];
+    private readonly List<PastScreen> _recent = [];
 
     // What the engine's look the feed read was prepared as (upstream keeps each capture prepared; the port's engine hands back the raw look, so the feed pairs them).
     private readonly ConditionalWeakTable<SessionObservation, Prepared> _preparedByLook = new();
@@ -398,7 +398,7 @@ internal sealed class ObservationFeed(ITargetSession target, TimeProvider time)
 
         var prepared = Prepare(observation, pixels);
         _preparedByLook.AddOrUpdate(observation, _prepared!);
-        _recent.Add(prepared);
+        _recent.Add(new PastScreen(prepared));
         if (_recent.Count > MaxRecentObservations)
         {
             _recent.RemoveAt(0);
@@ -613,14 +613,22 @@ internal sealed class ObservationFeed(ITargetSession target, TimeProvider time)
                 )
             );
 
-    /// <summary>What <paramref name="reference"/> named in the newest observation of the step that carried it, with that observation (upstream's <c>lastSeen</c>).</summary>
+    /// <summary>Whether <paramref name="seen"/>, an observation <see cref="LastSeen"/> returned, was published as <paramref name="whole"/> (the observation an action ran from).</summary>
+    public bool IsLook(PreparedObservation seen, PreparedObservation? whole) =>
+        _recent.Any(past => ReferenceEquals(past.Screen, seen) && past.IsOriginOf(whole));
+
+    /// <summary>
+    /// What <paramref name="reference"/> named in the newest observation of the step that carried it, with that observation (upstream's
+    /// <c>lastSeen</c>). Refinding an old id needs the nodes and viewport, never the screenshot or formatted listing, so an observation that is
+    /// no longer the newest comes back without them (<see cref="PastScreen"/>).
+    /// </summary>
     public Resolved? LastSeen(string reference)
     {
         for (var index = _recent.Count - 1; index >= 0; index--)
         {
-            if (_recent[index].Nodes.TryGetValue(reference, out var node))
+            if (_recent[index].Screen.Nodes.TryGetValue(reference, out var node))
             {
-                return new Resolved(node, _recent[index]);
+                return new Resolved(node, _recent[index].Screen);
             }
         }
 
@@ -741,6 +749,24 @@ internal sealed class ObservationFeed(ITargetSession target, TimeProvider time)
             _ => [],
         };
     }
+}
+
+/// <summary>
+/// Upstream's <c>PastScreen</c>: an observation of the step's history. Refinding an old id needs the nodes and viewport, never the screenshot or
+/// formatted listing, so <see cref="Screen"/> keeps the observation without them. The port's placement compares a screen by identity with the one an
+/// action ran from (<see cref="PreparedObservation"/> is a record), so <see cref="IsOriginOf"/> lets a caller still recognize it.
+/// </summary>
+internal sealed class PastScreen(PreparedObservation observation)
+{
+    /// <summary>The observation without its screenshot and formatted listing.</summary>
+    public PreparedObservation Screen { get; } = observation with { Pixels = null, Text = string.Empty, Bytes = 0 };
+
+    /// <summary>The observation as published, held weakly so the screenshot is not kept alive for it.</summary>
+    private readonly WeakReference<PreparedObservation> _origin = new(observation);
+
+    /// <summary>Whether <paramref name="whole"/> is the observation this screen was published from.</summary>
+    public bool IsOriginOf(PreparedObservation? whole) =>
+        whole is not null && _origin.TryGetTarget(out var origin) && ReferenceEquals(origin, whole);
 }
 
 /// <summary>A target resolved to a node of the observation it was found in (upstream's <c>Resolved</c>).</summary>

@@ -1095,7 +1095,7 @@ internal sealed partial class ActionDispatcher : IExecutorActions
         var position = Relocate.DescribePosition(seen.Node, within, seen.Observation, _scope.Redactor);
         var twinned = Relocate.HasTwinsWithoutTestId(seen.Node, within, seen.Observation, _scope.Redactor);
         // A count taken on a look an earlier action of the step ran from is marked: that action may have changed the twins.
-        var earlier = (position is not null || twinned) && ReferenceEquals(seen.Observation, _actedFrom);
+        var earlier = (position is not null || twinned) && _feed.IsLook(seen.Observation, _actedFrom);
         return new Placement(within, position, twinned, earlier);
     }
 
