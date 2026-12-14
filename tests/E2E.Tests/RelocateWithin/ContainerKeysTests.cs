@@ -96,6 +96,30 @@ public sealed class ContainerKeysTests
     }
 
     [Fact]
+    public void Ignores_an_exact_test_id_in_another_row_before_falling_back_to_the_name()
+    {
+        var cell1 = Node("cell", text: "Budget draft");
+        var delete1 = Node("button", "Delete") with { TestId = "delete" };
+        var delete2 = Node("button", "Delete");
+        var row1 = Node("row", null, null, cell1, delete1);
+        var row2 = Node("row", null, null, Node("cell", text: "Vendor list"), delete2);
+        var screen = Screen(Node("table", "Documents", null, row1, row2));
+
+        var target = new RecordedTarget
+        {
+            Role = "button",
+            Name = "Delete",
+            TestId = "delete",
+            Within = "Vendor list",
+        };
+
+        Assert.Equal(
+            new RelocationResult.Found(delete2.Ref.Id),
+            Relocate.RelocateDescriptor(target, screen, Redactor.None)
+        );
+    }
+
+    [Fact]
     public void Keys_an_icon_button_by_its_rows_own_label_when_the_row_has_no_other_text_and_finds_it_after_the_rows_reorder()
     {
         // <li>Alpha <button><svg/></button></li>: the list item is named from its content, the button by nothing.

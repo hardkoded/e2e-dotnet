@@ -184,7 +184,13 @@ internal static class Anchors
         var startKeys = start.Select(anchor => anchor.Key).ToHashSet(StringComparer.Ordinal);
         var endKeys = end.Select(anchor => anchor.Key).ToHashSet(StringComparer.Ordinal);
         var appeared = Side(end, start, anchor => startKeys.Contains(anchor.Key), routeMoved);
-        var gone = Side(start, end, anchor => endKeys.Contains(anchor.Key) || AnchorIn(anchor.Target, end), routeMoved);
+        var candidates = AnchorCandidates(end);
+        var gone = Side(
+            start,
+            end,
+            anchor => endKeys.Contains(anchor.Key) || AnchorIn(anchor.Target, candidates(anchor.Target)),
+            routeMoved
+        );
         static List<RecordedTarget> Pick(DeltaSide side, DeltaSide other)
         {
             var kept =
@@ -262,6 +268,63 @@ internal static class Anchors
             || entry.Gone.Any(anchor => Counted(anchor) && AnchorIn(anchor, baseline));
     }
 
+    /// <summary>
+    /// Upstream's <c>anchorCandidates</c>: on an exact-key miss, search only nodes sharing a required field. Alerts mask volatile text. Only use
+    /// the test id when no semantic field can replace it.
+    /// </summary>
+    private static Func<RecordedTarget, IReadOnlyList<AnchorNode>> AnchorCandidates(IReadOnlyList<AnchorNode> nodes)
+    {
+        var fields = new (string Name, Func<RecordedTarget, string?> Get)[]
+        {
+            ("value", target => target.Value),
+            ("name", target => target.Name),
+            ("text", target => target.Text),
+            ("placeholder", target => target.Placeholder),
+            ("testId", target => target.TestId),
+        };
+        var groups = new Dictionary<string, Dictionary<string, List<AnchorNode>>>(StringComparer.Ordinal);
+        return anchor =>
+        {
+            if (IsAlert(anchor))
+            {
+                return nodes;
+            }
+
+            foreach (var (name, get) in fields)
+            {
+                if (get(anchor) is not { } wanted)
+                {
+                    continue;
+                }
+
+                if (!groups.TryGetValue(name, out var buckets))
+                {
+                    buckets = new Dictionary<string, List<AnchorNode>>(StringComparer.Ordinal);
+                    foreach (var node in nodes)
+                    {
+                        if (get(node.Target) is not { } value)
+                        {
+                            continue;
+                        }
+
+                        if (!buckets.TryGetValue(value, out var bucket))
+                        {
+                            buckets[value] = bucket = [];
+                        }
+
+                        bucket.Add(node);
+                    }
+
+                    groups[name] = buckets;
+                }
+
+                return buckets.TryGetValue(wanted, out var matched) ? matched : [];
+            }
+
+            return nodes;
+        };
+    }
+
     /// <summary>One side of the delta in recording order, not yet capped: all of it, the part that is not volatile, and all but the text that never repeats.</summary>
     private sealed record DeltaSide(
         IReadOnlyList<RecordedTarget> All,
@@ -277,7 +340,18 @@ internal static class Anchors
         bool routeMoved
     )
     {
-        var otherShapes = other.Select(anchor => CountShape(anchor.Target)).ToHashSet(StringComparer.Ordinal);
+        HashSet<string>? otherShapes = null;
+        bool CountIsData(RecordedTarget count)
+        {
+            if (routeMoved)
+            {
+                return true;
+            }
+
+            otherShapes ??= other.Select(anchor => CountShape(anchor.Target)).ToHashSet(StringComparer.Ordinal);
+            return otherShapes.Contains(CountShape(count));
+        }
+
         var seen = new HashSet<string>(StringComparer.Ordinal);
         var announcements = new List<RecordedTarget>();
         var leaves = new List<RecordedTarget>();
@@ -301,7 +375,7 @@ internal static class Anchors
             all,
             all.Where(anchor =>
                     IsAlert(anchor)
-                    || !IsVolatile(anchor, count => routeMoved || otherShapes.Contains(CountShape(count)))
+                    || !IsVolatile(anchor, CountIsData)
                 )
                 .ToList(),
             all.Where(anchor => IsAlert(anchor) || !IsTextVolatile(anchor)).ToList()

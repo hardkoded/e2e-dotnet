@@ -11,6 +11,35 @@ namespace E2E.Tests.AgentObservation;
 public sealed class ObservationByteBudgetTests
 {
     [Fact]
+    public void Counts_UTF8_bytes_for_multibyte_labels_and_either_truncation_marker()
+    {
+        var link = new SemanticNode(new NodeRef("link", ""), Role: "link", Name: string.Concat(Enumerable.Repeat("東京🧭", 12)));
+        foreach (var truncated in new[] { false, true })
+        {
+            foreach (var maxBytes in new[] { 128, 512 })
+            {
+                var prepared = global::E2E.AgentObservation.PrepareObservation(
+                    (
+                        new Observation
+                        {
+                            Route = "/",
+                            Truncated = truncated,
+                            Roots = [new SemanticNode(new NodeRef("root", ""), Role: "document", Children: [link])],
+                        }
+                    ).ToSession(),
+                    new PrepareObservationOptions { Redactor = Redactor.None, MaxBytes = maxBytes }
+                );
+
+                Assert.Equal(PreparedKind.Semantic, prepared.Kind);
+                Assert.Equal(System.Text.Encoding.UTF8.GetByteCount(prepared.Text), prepared.Bytes);
+                Assert.True(prepared.Bytes <= maxBytes);
+                Assert.Equal(maxBytes == 512, prepared.Text.Contains("東京", StringComparison.Ordinal));
+                Assert.Equal(truncated || maxBytes == 128, prepared.Truncated);
+            }
+        }
+    }
+
+    [Fact]
     public void Never_exceeds_the_budget_including_the_truncation_marker()
     {
         // The budget is what keeps a request under the per-call token ceiling, so overshooting it by the marker length can tip a large page over.
