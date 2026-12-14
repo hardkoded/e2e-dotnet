@@ -20,7 +20,7 @@ import { Aside } from '@astrojs/starlight/components';
 
 ## Drive a browser
 
-`Launch.LaunchAsync` prepares an engine, starts one worker, and returns the first `Context` on it, with no host or session between. It also takes an `EngineHandle` (`EngineManifest.DefineEngine(...)`) as its first argument, as upstream's `launch` takes a handle: the handle's `StartAttempt` and `EndAttempt` own each attempt, so an attempt whose start fails still ends. A `Context` is one isolated browser context, or the app on a device, and it holds `Screen`, `App`, `Agent`, `Storage`, and `Platform`. `context.CreateAsync(...)` opens another context on the same worker, with storage of its own: a second user. Any number may be open at once; give one a `Name` (1 through 64 ASCII letters, numbers, `_`, `-`, or `.`, or it is called `context-<n>`), and it may restore a `Storage` blob and take its own `Signal`. Closing a sibling closes only it, and closing the first context closes every sibling and the engine, then throws an `AggregateException` of what closing found. An engine that contributes fixtures (`IEngine<TFixtures>`, such as `MobileEngineAdapter` with `MobileFixtures`) makes `LaunchAsync` return a `Context` holding them as `context.Members<MobileFixtures>()`. `WebEngine` is one too (`WebFixtures`): `context.Members<WebFixtures>().App` is a `WebApp`, the `App` with `BaseUrl` always set, since a web target always declares `app.url`. `MobileFixtures` holds the context's `Context` (a `MobileContext`, with the device's members flat on it) and `Screen`. The Electron and desktop fixtures hold nothing of their own: their members are flat on the context of a test (see [Context](/reference/context/)).
+`Launch.LaunchAsync` prepares an engine, starts one worker, and returns the first `Context` on it, with no host or session between. It also takes an `EngineHandle` (`EngineManifest.DefineEngine(...)`) as its first argument, as upstream's `launch` takes a handle: the handle's `StartAttempt` and `EndAttempt` own each attempt, so an attempt whose start fails still ends. A `Context` is one isolated browser context, or the app on a device, and it holds `Screen`, `App`, `Agent`, `Storage`, and `Platform`. `context.CreateAsync(...)` opens another context on the same worker, with storage of its own: a second user. Any number may be open at once; give one a `Name` (1 through 64 ASCII letters, numbers, `_`, `-`, or `.`), or it is called `context-<n>`, and it may restore a `Storage` blob and take its own `Signal`. Closing a sibling closes only it, and closing the first context closes every sibling and the engine, then throws an `AggregateException` of what closing found. An engine that contributes fixtures (`IEngine<TFixtures>`, such as `MobileEngineAdapter` with `MobileFixtures`) makes `LaunchAsync` return a `Context` holding them as `context.Members<MobileFixtures>()`. `WebEngine` is one too (`WebFixtures`): `context.Members<WebFixtures>().App` is a `WebApp`, the `App` with `BaseUrl` always set, since a web target always declares `app.url`. `MobileFixtures` holds the context's `Context` (a `MobileContext`, with the device's members flat on it) and `Screen`. The Electron and desktop fixtures hold nothing of their own: their members are flat on the context of a test (see [Context](/reference/context/)).
 
 ```csharp
 using E2E;
@@ -73,6 +73,101 @@ await using var context = await Launch.LaunchAsync(
     new LaunchOptions { App = new LaunchApp { Url = "https://shop.example.com" }, Signal = stop.Token }
 );
 await context.App.OpenAsync();
+```
+
+## Let the agent act
+
+`context.Agent` acts on the context with the `Agents` you pass to `LaunchAsync`, as `e2e.config.json` declares them. Its `ActAsync`, `AssertAsync`, `WaitForAsync`, and `ExtractAsync` work as they do in a test.
+
+```csharp
+await using var context = await Launch.LaunchAsync(
+    new WebEngine(),
+    new LaunchOptions
+    {
+        App = new LaunchApp { Url = "https://shop.example.com" },
+        Agents = new Dictionary<string, AgentOptions>
+        {
+            ["default"] = new AgentOptions { Model = new AgentConfig { Model = modelId }.CreateModel() },
+        },
+        Cache = new CacheConfig { Mode = CacheMode.ReadWrite, Directory = ".shop-bot/cache" },
+    }
+);
+await context.App.OpenAsync("/products/A-1001");
+
+await context.Agent.ActAsync(
+    "Add the item to the cart and apply the coupon with the largest discount"
+);
+// A check after the step lets the cache keep its recording.
+await context.Screen.GetByRole("button", "Pay now").WaitForAsync();
+
+var order = await context.Agent.ExtractAsync<Order>("the order total");
+if (order.Total <= 39_000)
+{
+    try
+    {
+        await context.Screen.GetByRole("button", "Pay now").TapAsync();
+    }
+    catch (E2EException)
+    {
+        // A failed tap may still have reached the server:
+        // check the order list, never retry the payment.
+        Console.Error.WriteLine("check /my/orders");
+        throw;
+    }
+}
+else
+{
+    Console.WriteLine($"the total, {order.Total}, is over the limit: the order stays unpaid");
+}
+
+record Order(int Total);
+```
+
+An `Agents` entry is an `AgentOptions`: a model instance (from `AgentConfig.CreateModel()` for a model id and provider), judge, or executor on the entry. Its `Tools` take `AgentTool` values only: a tool factory in an entry is `INVALID_CONFIG`, since a program starts no services. There is no default model: an agent without one fails its first call with `MODEL_UNAVAILABLE`, unless its executor answers judgments itself (`IStepExecutor.Answers`). An `ActAsync` step has its own timeout, 120000 ms: set it per call with `Timeout`. A call names another agent with the `Agent` option.
+
+### Replay recorded steps
+
+Pass `Cache` to record passing `ActAsync` steps and replay them on future runs with zero model calls. Entries are keyed by the context name, instruction, params, app, agent, and how many times the context made that call.
+
+Pass a value that changes between runs as a param: a value the agent reads off the screen is decided by the model again on each run.
+
+Recordings are saved when the context closes, as long as a check passed after the step, such as `Locator.WaitForAsync()`, `AssertAsync`, or `WaitForAsync`. A failed agent step drops unconfirmed recordings, while a failure in your own locator code (like a timed-out `WaitForAsync`) drops nothing. A step that fails only because no model answered (`MODEL_UNAVAILABLE`, `MODEL_PROVIDER_FAILED`) leaves the recordings as they are. See [Replay cache](/features/caching/) for how replay and self-healing work.
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `Directory` | `.e2e/cache` | Cache directory (relative to the `Cwd` the launch was given). |
+| `Mode` | `ReadWrite` | Set `ReadOnly` to replay without writing. Leave `Cache` unset for off. |
+| `Strict` | `false` | `ActAsync` never calls the model. A stale recording fails with `REPLAY_STALE`, a step with no replayable recording with `REPLAY_MISSING`, and nothing is written. |
+| `Store` | - | Custom `IStepCache` instead of local files. |
+
+### Several launches on devices
+
+Without a `Session` option, each `MobileEngine` launch drives its device under an agent-device session of its own, named after its target and a random token (`e2e-ios-<token>-0`). A launch never takes over a device another session holds, whether that is another launch or a worker of a test run.
+
+- Boot one free device per launch. Inside a test, the run's workers hold their devices first: by default a local run drives every booted device. Leave one free, or name the run's devices in the engine's `Device` option.
+- Two launches that open at the same moment can pick the same free device. The later one fails with `ENGINE_FAILURE`. Open device launches one after another.
+- A launch holds its device from the moment its app opens. A target that names only `AppPath` opens no app at launch, so a second launch launched before the first one opens its app can pick the same device. Call `MobileContext.InstallAppAsync()` and then `App.OpenAsync()` on each launch's context before you launch the next one, or name each launch's device in its `Device` option.
+- A program that ends without closing a launch it opened an app on (`Environment.Exit`, a kill) leaves its device held, and so does a launch whose context fails to close: its `CloseAsync` throws an error that names the session. Later launches and test runs skip that device until you close the session the error names. Replace `SESSION` with that name:
+
+```bash
+npx agent-device close --session "SESSION"
+```
+
+## Drive a desktop app
+
+Pass a `DesktopEngineAdapter` (the `IEngine` that `LaunchAsync` takes; `DesktopEngine.Create()` is the engine handle) and a desktop app: `LaunchApp.AppPath` for a built `.app` bundle on macOS or an `.exe` on Windows, or `LaunchApp.BundleId` for an installed app. The context holds `Screen` and `App`.
+
+```csharp
+using E2E;
+using E2E.Desktop;
+
+await using var myApp = await Launch.LaunchAsync(
+    new DesktopEngineAdapter(),
+    new LaunchOptions { App = new LaunchApp { AppPath = "build/MyApp.app" } }
+);
+await myApp.App.OpenAsync();
+await myApp.Screen.GetByRole("textbox", "Username").FillAsync("ada");
+await myApp.Screen.GetByRole("button", "Sign in").TapAsync();
 ```
 
 <Aside type="note">
