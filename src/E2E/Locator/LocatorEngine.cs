@@ -663,24 +663,14 @@ internal sealed class LocatorEngine
     }
 
     /// <summary>
-    /// Resolves every current match at once, without waiting for one. A frame the engine reports missing is zero matches, since nothing
-    /// under it is in the document. A stale resolve is still retried within the deadline, as every resolve does.
-    /// </summary>
-    internal Task<IReadOnlyList<SemanticNode>> ResolveNowAsync(
-        LocatorExpression expression,
-        CancellationToken token,
-        ReadWindow? reads = null
-    ) => ResolveOnceAsync(expression, token, reads: reads, missingFrame: MissingFrame.Empty);
-
-    /// <summary>
-    /// Reads every current match at once, in document order: a missing frame reads as no matches. A locate answers the nodes themselves
-    /// under the refs it minted, so nothing reads them back.
+    /// Reads every current match in order. Retries stale resolutions and treats a missing frame as empty: nothing under it is in the
+    /// document. A locate answers the nodes themselves under the refs it minted, so nothing is read back (upstream's <c>readAllNow</c>).
     /// </summary>
     internal Task<IReadOnlyList<SemanticNode>> ReadAllNowAsync(
         LocatorExpression expression,
         CancellationToken token,
         ReadWindow? reads = null
-    ) => ResolveNowAsync(expression, token, reads);
+    ) => ResolveOnceAsync(expression, token, reads: reads, missingFrame: MissingFrame.Empty);
 
     /// <summary>One sample of <see cref="ReadViewportAsync"/>: the one match, how many there were, and what was measured of it.</summary>
     internal sealed record ViewportRead(SemanticNode? Node, int Count, bool Stale, ViewportIntersection? Intersection);
@@ -1549,7 +1539,7 @@ internal sealed class LocatorEngine
                     break;
                 }
 
-                var nodes = await ResolveNowAsync(prefix, token, reads).ConfigureAwait(false);
+                var nodes = await ReadAllNowAsync(prefix, token, reads).ConfigureAwait(false);
                 lines.Add(prefix.Describe() + ": " + nodes.Count.ToString(CultureInfo.InvariantCulture));
             }
         }

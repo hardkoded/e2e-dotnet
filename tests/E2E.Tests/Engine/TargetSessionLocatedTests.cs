@@ -45,24 +45,39 @@ public sealed class TargetSessionLocatedTests
         );
     }
 
+    // Upstream's engine.test.ts, createHandleSession: the port has no createHandleSession (#3521), so the cases run on the target session.
     [Fact]
-    public async Task Reads_and_acts_on_every_ref_of_a_resolution_with_more_matches_than_the_located_bound()
+    public async Task Returns_each_match_once_and_keeps_the_original_tree_for_observations()
     {
         var performed = new List<string>();
-        IReadOnlyList<SemanticNode> nodes = Enumerable
-            .Range(0, 1100)
-            .Select(i => Node($"a{i}", $"Row {i}", Node($"c{i}", $"Cell {i}")))
-            .ToArray();
+        var child = Node("child", "Save");
+        var parent = Node("parent", "Form", child);
+        var target = await TargetAsync(() => [parent, child], performed);
+
+        var matches = await target.LocateNodesAsync(Query, OperationContext.Test);
+
+        Assert.Equal(["Form", "Save"], matches.Select(match => match.Name));
+        Assert.Null(matches[0].Children);
+        Assert.Equal("", child.Ref.Revision);
+        Assert.NotEqual("", matches[0].Ref.Revision);
+    }
+
+    [Fact]
+    public async Task Guards_even_the_first_match_when_a_single_lookup_exceeds_the_revision_bound()
+    {
+        var performed = new List<string>();
+        IReadOnlyList<SemanticNode> nodes = Enumerable.Range(0, 2100).Select(i => Node($"a{i}", $"Row {i}")).ToArray();
         var target = await TargetAsync(() => nodes, performed);
 
-        var refs = (await target.LocateNodesAsync(Query, OperationContext.Test)).Select(found => found.Ref).ToList();
-        Assert.Equal(1100, refs.Count);
-        foreach (var reference in refs)
-        {
-            await target.ReadAsync(reference, OperationContext.Test);
-        }
+        var first = (await target.LocateNodesAsync(Query, OperationContext.Test))[0];
+        var matches = await target.LocateNodesAsync(Query, OperationContext.Test);
 
-        await target.PerformAsync(refs[0], new LocatorAction.Tap(), OperationContext.Test);
+        Assert.Equal(nodes.Select(match => match.Name), matches.Select(match => match.Name));
+        var stale = await Assert.ThrowsAsync<EngineException>(() =>
+            target.PerformAsync(first.Ref, new LocatorAction.Tap(), OperationContext.Test)
+        );
+        Assert.Equal(EngineErrorCodes.NodeStale, stale.Code);
+        await target.PerformAsync(matches[0].Ref, new LocatorAction.Tap(), OperationContext.Test);
         Assert.Equal(["Row 0"], performed);
     }
 
@@ -79,6 +94,5 @@ public sealed class TargetSessionLocatedTests
 
         await target.PerformAsync(latest, new LocatorAction.Tap(), OperationContext.Test);
         Assert.Equal(["Save"], performed);
-        Assert.Equal("Save", (await target.ReadAsync(latest, OperationContext.Test)).Name);
     }
 }

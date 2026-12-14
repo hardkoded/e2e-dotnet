@@ -473,6 +473,39 @@ public sealed class ResolveExpressionTests
         Assert.Empty(ResolveLabel(new LocatorExpression { Kind = "label", Value = "Email" }));
     }
 
+    [Fact]
+    public void Keeps_matching_parents_before_their_children_across_roots_and_respects_the_accessibility_tree()
+    {
+        SemanticNode[] nodes =
+        [
+            new SemanticNode(
+                new NodeRef("outer", ""),
+                Role: "group",
+                Children: [new SemanticNode(new NodeRef("inner", ""), Role: "group")]
+            ),
+            new SemanticNode(
+                new NodeRef("excluded", ""),
+                Role: "group",
+                Children: [new SemanticNode(new NodeRef("last", ""), Role: "group")]
+            ),
+        ];
+        var groups = new LocatorExpression { Kind = "role", Role = "group" };
+        var options = new ResolveExpressionOptions { OffTree = item => item.Ref.Id == "excluded" };
+        var matches = ExpressionResolution.ResolveExpression(groups, nodes, options);
+        Assert.Equal(["outer", "inner", "last"], matches.Select(match => match.Ref.Id));
+        var last = ExpressionResolution.ResolveExpression(
+            new LocatorExpression
+            {
+                Kind = "index",
+                Source = groups,
+                Index = LocatorExpression.LastIndex,
+            },
+            nodes,
+            options
+        );
+        Assert.Equal(matches.TakeLast(1), last);
+    }
+
     // Upstream's ResolveExpressionOptions.offTree (tester-army/e2e#2719): a role query leaves out a node out of the
     // accessibility tree though it renders; other kinds and a visible query keep it.
     [Fact]

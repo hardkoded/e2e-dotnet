@@ -697,11 +697,12 @@ public static class EngineSessionFactory
                 var locateRev = $"l{_locateRevision}";
                 foreach (var node in nodes)
                 {
-                    var located = StampRevision(node, locateRev);
-                    m.Located[located.Ref.Id] = located;
-                    m.Sequence[located.Ref.Id] = ++m.Counter;
-                    m.Order.Enqueue((located.Ref.Id, m.Counter));
-                    stamped.Add(located);
+                    // Only observations need a tree. A locator can match a parent and its descendants together.
+                    var match = node with { Ref = node.Ref with { Revision = locateRev }, Children = null };
+                    m.Located[match.Ref.Id] = locateRev;
+                    m.Sequence[match.Ref.Id] = ++m.Counter;
+                    m.Order.Enqueue((match.Ref.Id, m.Counter));
+                    stamped.Add(match);
                 }
 
                 // Pruned oldest-first, but never below what this one resolution returned: a locator matching more than the bound still reads every match.
@@ -740,28 +741,6 @@ public static class EngineSessionFactory
             }
 
             return stamped;
-        }
-
-        public Task<SemanticNode> ReadAsync(NodeRef reference, OperationContext operation)
-        {
-            if (_engine?.Locate is null)
-            {
-                throw Unsupported("locators (screen)");
-            }
-
-            var m = Memory(operation);
-            SemanticNode? node;
-            lock (_locatedGate)
-            {
-                m.Located.TryGetValue(reference.Id, out node);
-            }
-
-            if (node is null || node.Ref.Revision != reference.Revision)
-            {
-                throw Stale(reference);
-            }
-
-            return Task.FromResult(node);
         }
 
         public async Task<ViewportIntersection> ViewportIntersectionAsync(NodeRef reference, OperationContext operation)
@@ -930,13 +909,13 @@ public static class EngineSessionFactory
             }
 
             var m = Memory(operation);
-            SemanticNode? known;
+            string? known;
             lock (_locatedGate)
             {
                 m.Located.TryGetValue(reference.Id, out known);
             }
 
-            if (known is not null && known.Ref.Revision != reference.Revision)
+            if (known is not null && known != reference.Revision)
             {
                 throw Stale(reference);
             }
@@ -952,8 +931,8 @@ public static class EngineSessionFactory
         /// <summary>What a session remembers of one screen.</summary>
         private sealed class ScreenMemory
         {
-            /// <summary>Located nodes, cached by id so <c>read(ref)</c> answers from the resolution that minted the ref. A read against an older resolution is NODE_STALE.</summary>
-            public Dictionary<string, SemanticNode> Located { get; } = new(StringComparer.Ordinal);
+            /// <summary>Only the newest revision per id is needed to reject superseded actions.</summary>
+            public Dictionary<string, string> Located { get; } = new(StringComparer.Ordinal);
 
             // Upstream's `located` is a Map, whose insertion order is the age of an entry and which delete-then-set moves to the end. The port keeps each id's
             // latest sequence number, so an older entry for an id that was located again is skipped when it reaches the head.
