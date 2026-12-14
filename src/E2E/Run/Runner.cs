@@ -1835,6 +1835,7 @@ internal static partial class Runner
         if (!gone.Task.IsCompleted && session?.TakeStray() is { } stray)
         {
             _ = running.ContinueWith(static task => _ = task.Exception, TaskContinuationOptions.OnlyOnFaulted);
+            await session.AbortAttemptAsync().ConfigureAwait(false);
             caller.ThrowIfCancellationRequested();
             System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(stray).Throw();
         }

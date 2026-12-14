@@ -1369,6 +1369,9 @@ public sealed class E2ESession : IAsyncDisposable
         }
     }
 
+    /// <summary>Aborts the attempt's budget, so the steps the body had running fail on it (upstream's <c>attemptAbort.abort()</c> in <c>strayFailure</c>).</summary>
+    internal Task AbortAttemptAsync() => _budget.CancelCurrentAsync();
+
     /// <summary>Takes the first stray rejection that landed and has not been taken, which the cut body fails with.</summary>
     internal Exception? TakeStray() => _strays.TryDequeue(out var cause) ? cause : null;
 
