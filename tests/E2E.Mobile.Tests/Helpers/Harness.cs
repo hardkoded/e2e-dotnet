@@ -73,7 +73,8 @@ internal sealed class Harness
         Func<MobileOptions, MobileOptions>? configure = null,
         bool pinned = true,
         Func<MobileApp, MobileApp>? app = null,
-        string? projectRoot = null
+        string? projectRoot = null,
+        Func<string, FakeDeviceClient?>? clientFor = null
     )
     {
         var fake = new FakeDeviceClient();
@@ -112,7 +113,9 @@ internal sealed class Harness
             }
 
             connections.Add(connection);
-            return fake;
+
+            // A session a test scripts apart from the rest, as agent-device gives each session its own client.
+            return clientFor?.Invoke(session) ?? fake;
         })
         {
             Delay = (span, token) =>

@@ -115,6 +115,192 @@ public sealed class WorkerScopeTests
     }
 
     [Fact]
+    public async Task Names_the_rejected_release_alongside_the_acquisition_failure_when_the_rollback_fails()
+    {
+        var cloud = new ToyCloud(failSlot: 1, failRelease: true);
+        var notices = new List<string>();
+        var runner = new WebEngine(new WebEngineOptions { Browser = cloud });
+        const string detail = "browser provider \"toy-cloud\" could not release browser lease-0: stop failed";
+        var error = await Assert.ThrowsAsync<EngineException>(() =>
+            runner.PrepareAsync(Runner.PrepareInfo(2, notices.Add), None)
+        );
+        Assert.Equal("ENGINE_FAILURE", error.Code);
+        Assert.Equal(
+            $"browser provider \"toy-cloud\" could not lease a browser: no capacity for slot 1\n{detail}",
+            error.Message
+        );
+        Assert.Equal(
+            "browser provider \"toy-cloud\" could not lease a browser: no capacity for slot 1",
+            error.InnerException?.Message
+        );
+        Assert.Contains($"cleanup after failed prepare: {detail}", notices);
+        Assert.Equal(["lease-0"], cloud.ReleasedIds);
+    }
+
+    [Fact]
+    public async Task Names_every_rejected_release_when_the_rollback_fails()
+    {
+        var calls = 0;
+        var cloud = new ToyCloud(failSlot: 2)
+        {
+            OnRelease = (_, _, _) =>
+                Interlocked.Increment(ref calls) == 1
+                    ? Task.FromException(new InvalidOperationException("access denied"))
+                    : Task.FromException(new InvalidOperationException("service unavailable")),
+        };
+        var runner = new WebEngine(new WebEngineOptions { Browser = cloud });
+        var error = await Assert.ThrowsAsync<EngineException>(() => runner.PrepareAsync(Runner.PrepareInfo(3), None));
+        Assert.Contains(
+            "no capacity for slot 2\nbrowser provider \"toy-cloud\" could not release browser lease-0: access denied; could not release browser lease-1: service unavailable",
+            error.Message,
+            StringComparison.Ordinal
+        );
+    }
+
+    [Fact]
+    public async Task Gives_a_rollback_release_that_ignores_its_signal_its_30_second_budget_then_names_it()
+    {
+        var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider();
+        CancellationToken signal = default;
+        var cloud = new ToyCloud(failSlot: 1)
+        {
+            OnRelease = (_, _, token) =>
+            {
+                signal = token;
+                return new TaskCompletionSource().Task;
+            },
+        };
+        var notices = new List<string>();
+        var runner = new WebEngine(new WebEngineOptions { Browser = cloud }) { Clock = clock };
+        var preparing = runner.PrepareAsync(Runner.PrepareInfo(2, notices.Add), None);
+        await Eventually(() => cloud.Released.Count == 1);
+        clock.Advance(TimeSpan.FromMilliseconds(29_999));
+        Assert.Equal("lease-0", cloud.Released[0].Id);
+        Assert.False(signal.IsCancellationRequested);
+        clock.Advance(TimeSpan.FromMilliseconds(1));
+        Assert.True(signal.IsCancellationRequested);
+        const string detail = "browser provider \"toy-cloud\" did not release browser lease-0 within 30000ms";
+        var error = await Assert.ThrowsAsync<EngineException>(() => preparing);
+        Assert.Equal("ENGINE_FAILURE", error.Code);
+        Assert.EndsWith($"no capacity for slot 1\n{detail}", error.Message, StringComparison.Ordinal);
+        Assert.Equal(
+            "browser provider \"toy-cloud\" could not lease a browser: no capacity for slot 1",
+            error.InnerException?.Message
+        );
+        Assert.Contains($"cleanup after failed prepare: {detail}", notices);
+    }
+
+    [Fact]
+    public async Task Keeps_a_rejected_rollback_release_when_a_sibling_release_stalls_past_the_deadline()
+    {
+        var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider();
+        var cloud = new ToyCloud(failSlot: 2)
+        {
+            OnRelease = (lease, _, _) =>
+                lease.Id == "lease-0"
+                    ? Task.FromException(new InvalidOperationException("stop failed"))
+                    : new TaskCompletionSource().Task,
+        };
+        var runner = new WebEngine(new WebEngineOptions { Browser = cloud }) { Clock = clock };
+        var preparing = runner.PrepareAsync(Runner.PrepareInfo(3), None);
+        await Eventually(() => cloud.Released.Count == 2);
+        clock.Advance(TimeSpan.FromSeconds(30));
+        var error = await Assert.ThrowsAsync<EngineException>(() => preparing);
+        Assert.Contains(
+            "no capacity for slot 2\nbrowser provider \"toy-cloud\" could not release browser lease-0: stop failed; did not release browser lease-1 within 30000ms",
+            error.Message,
+            StringComparison.Ordinal
+        );
+    }
+
+    [Fact]
+    public async Task Names_a_lease_object_handed_to_two_slots_as_pending_while_its_second_release_stalls()
+    {
+        var shared = new BrowserLease { Id = "lease-shared", CdpEndpoint = "wss://shared.example" };
+        var releases = 0;
+        var cloud = new ToyCloud
+        {
+            OnAcquire = (_, _) => Task.FromResult(shared),
+            OnRelease = (_, _, _) =>
+                Interlocked.Increment(ref releases) == 1 ? Task.CompletedTask : new TaskCompletionSource().Task,
+        };
+        var (runner, _) = await Runner.PreparedAsync(cloud, 2);
+        using var abort = new CancellationTokenSource();
+        var finishing = runner.FinishAsync(
+            Runner.FinishInfo() with
+            {
+                CleanupTimeout = TimeSpan.FromMilliseconds(50),
+            },
+            abort.Token
+        );
+        // The first release settles before the abort.
+        await Eventually(() => Volatile.Read(ref releases) == 2);
+        await Task.Delay(10);
+        await abort.CancelAsync();
+        var error = await Assert.ThrowsAsync<EngineException>(() => finishing);
+        Assert.Equal("ENGINE_FAILURE", error.Code);
+        Assert.Equal("browser provider \"toy-cloud\" did not release browser lease-shared within 50ms", error.Message);
+    }
+
+    [Fact]
+    public async Task Stops_waiting_for_a_prepared_release_once_the_dispose_signal_aborts_and_skips_the_sweep_past_its_deadline()
+    {
+        var cloud = new ToyCloud(sweep: ToySweep.Open) { OnRelease = (_, _, _) => new TaskCompletionSource().Task };
+        var (runner, _) = await Runner.PreparedAsync(cloud, 1);
+        using var abort = new CancellationTokenSource();
+        var finishing = runner.FinishAsync(
+            Runner.FinishInfo() with
+            {
+                CleanupTimeout = TimeSpan.FromMilliseconds(50),
+            },
+            abort.Token
+        );
+        await abort.CancelAsync();
+        var error = await Assert.ThrowsAsync<EngineException>(() => finishing);
+        Assert.Equal("ENGINE_FAILURE", error.Code);
+        Assert.Equal("browser provider \"toy-cloud\" did not release browser lease-0 within 50ms", error.Message);
+        Assert.Empty(cloud.Swept);
+    }
+
+    [Fact]
+    public async Task Reports_ENGINE_FAILURE_when_a_configuration_error_settles_first_but_another_release_failed_otherwise()
+    {
+        var cloud = new ToyCloud
+        {
+            OnRelease = async (lease, _, _) =>
+            {
+                if (lease.Id == "lease-0")
+                {
+                    throw new ConfigurationException("INVALID_CONFIG", "TOY_API_KEY was revoked");
+                }
+
+                await Task.Delay(10);
+                throw new InvalidOperationException("stop failed");
+            },
+        };
+        var (runner, _) = await Runner.PreparedAsync(cloud, 2);
+        var error = await Assert.ThrowsAsync<EngineException>(() =>
+            runner.FinishAsync(Runner.FinishInfo() with { CleanupTimeout = TimeSpan.FromSeconds(1) }, None)
+        );
+        Assert.Equal("ENGINE_FAILURE", error.Code);
+        Assert.Equal(
+            "browser provider \"toy-cloud\" could not release browser lease-0: TOY_API_KEY was revoked; could not release browser lease-1: stop failed",
+            error.Message
+        );
+    }
+
+    /// <summary>Waits for what a stalled call does on another thread, bounded so a test that never gets there fails.</summary>
+    private static async Task Eventually(Func<bool> condition)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        while (!condition())
+        {
+            Assert.True(DateTime.UtcNow < deadline, "the condition never held");
+            await Task.Delay(5);
+        }
+    }
+
+    [Fact]
     public async Task Treats_an_acquire_that_throws_before_its_first_await_like_any_other_failed_slot()
     {
         var sync = new SyncProvider();
@@ -133,7 +319,7 @@ public sealed class WorkerScopeTests
         var error = await Assert.ThrowsAsync<EngineException>(() => runner.FinishAsync(Runner.FinishInfo(), None));
         Assert.Equal("ENGINE_FAILURE", error.Code);
         Assert.Contains(
-            "browser provider \"toy-cloud\" could not release a browser: stop failed",
+            "browser provider \"toy-cloud\" could not release browser lease-0: stop failed; could not release browser lease-1: stop failed",
             error.Message,
             StringComparison.Ordinal
         );
