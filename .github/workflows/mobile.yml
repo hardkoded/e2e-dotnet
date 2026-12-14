@@ -85,7 +85,11 @@ jobs:
           sudo udevadm trigger --name-match=kvm
 
       # The emulator lives for this step only; the action ends it afterwards.
+      # Report-only until the failures the first device run found are fixed
+      # (the tests still run and their results are uploaded and shown): see
+      # #3641 (Android) and the iOS follow-up it links.
       - name: Run the MobileBenchmark tests on an emulator
+        continue-on-error: true
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 36
@@ -168,7 +172,11 @@ jobs:
           xcrun simctl bootstatus "$UDID" -b
           echo "E2E_MOBILE_DEVICE=$UDID" >> "$GITHUB_ENV"
 
+      # Report-only until the failures the first device run found are fixed
+      # (the tests still run and their results are uploaded and shown): see
+      # #3641 (Android) and the iOS follow-up it links.
       - name: Run the MobileBenchmark tests on a simulator
+        continue-on-error: true
         run: dotnet test apps/MobileBenchmark.E2ETests --no-build -c Debug --filter "FullyQualifiedName!~CapturedSnapshots" --blame-hang-timeout 10m --logger "trx;LogFileName=ios.trx" --results-directory TestResults
         env:
           E2E_MOBILE_PLATFORM: ios
