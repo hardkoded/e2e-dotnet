@@ -41,7 +41,7 @@ public partial class ExampleList : ContentPage
         await Shell.Current.GoToAsync(nameof(ModalFlow));
 
     private async void OnBottomTabsClicked(object? sender, EventArgs e) =>
-        await Shell.Current.GoToAsync(nameof(BottomTabs));
+        await Shell.Current.GoToAsync("//BottomTabs");
 
     private async void OnTextInputsClicked(object? sender, EventArgs e) =>
         await Shell.Current.GoToAsync(nameof(TextInputs));

@@ -48,33 +48,5 @@
         HorizontalOptions="Center"
       />
     </VerticalStackLayout>
-    <Grid x:Name="Backdrop" BackgroundColor="#66000000" IsVisible="False">
-      <VerticalStackLayout
-        BackgroundColor="White"
-        Padding="20"
-        Spacing="8"
-        VerticalOptions="Center"
-        HorizontalOptions="Center"
-        WidthRequest="280"
-      >
-        <Label Text="Delete this draft?" FontSize="18" FontAttributes="Bold" TextColor="Black" />
-        <Label Text="This action cannot be undone." FontSize="14" TextColor="#666666" />
-        <HorizontalStackLayout HorizontalOptions="End" Spacing="8">
-          <Button
-            AutomationId="confirm-cancel"
-            Text="Cancel"
-            SemanticProperties.Description="Cancel"
-            Clicked="OnConfirmCancel"
-          />
-          <Button
-            AutomationId="confirm-delete"
-            Text="Delete"
-            SemanticProperties.Description="Delete"
-            BackgroundColor="#b00020"
-            Clicked="OnConfirmDelete"
-          />
-        </HorizontalStackLayout>
-      </VerticalStackLayout>
-    </Grid>
   </Grid>
 </ContentPage>
