@@ -882,6 +882,9 @@ public static class EngineSessionFactory
             await Call("point actions", () => performAt(point, action, Of(operation))).ConfigureAwait(false);
         }
 
+        public EngineExtension? Extend(EngineStepFactory step, Screen screen) =>
+            _engine?.Extend is { } extend ? EngineResults.CheckExtension(extend(step, screen), _engineName) : null;
+
         public async Task SettleAsync(OperationContext operation)
         {
             if (_engine?.Flush is { } flush)

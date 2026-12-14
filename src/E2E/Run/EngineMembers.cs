@@ -17,7 +17,16 @@ namespace E2E;
 internal sealed class EngineMembers(string what, Delegate? factory, Func<EngineFixtureContext> context)
 {
     private readonly object _gate = new();
+    private Func<object?>? _extended;
     private object? _built;
+
+    /// <summary>
+    /// The members an engine's <see cref="EngineSessionHandle.Extend"/> adds (<see cref="EngineExtension.Context"/>, or what <see cref="EngineExtension.Screen"/>
+    /// builds for one screen), read from <paramref name="extended"/> on first read and kept: null is a target whose engine adds none, which
+    /// <see cref="Get{T}"/> refuses as <see cref="None"/> does. Upstream's <c>addMembers</c> reads the extension on first access too.
+    /// </summary>
+    public static EngineMembers Extended(string what, Func<object?> extended) =>
+        new(what, null, () => throw new InvalidOperationException()) { _extended = extended };
 
     /// <summary>What a core object has where the engine adds no members: every read is <c>UNSUPPORTED_CAPABILITY</c>.</summary>
     public static EngineMembers None(string what) => new(what, null, () => throw new InvalidOperationException());
@@ -26,7 +35,7 @@ internal sealed class EngineMembers(string what, Delegate? factory, Func<EngineF
     public T Get<T>(string api)
         where T : class
     {
-        if (factory is null)
+        if (factory is null && _extended is null)
         {
             throw new TestException("UNSUPPORTED_CAPABILITY", $"{api}: this target's engine adds no members to {what}");
         }
@@ -34,7 +43,13 @@ internal sealed class EngineMembers(string what, Delegate? factory, Func<EngineF
         object built;
         lock (_gate)
         {
-            _built ??= Build();
+            _built ??= _extended is null
+                ? Build()
+                : _extended()
+                    ?? throw new TestException(
+                        "UNSUPPORTED_CAPABILITY",
+                        $"{api}: this target's engine adds no members to {what}"
+                    );
             built = _built;
         }
 

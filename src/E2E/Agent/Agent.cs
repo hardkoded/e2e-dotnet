@@ -2455,6 +2455,12 @@ internal sealed class AttemptScope : ISecretFillRuntime
 
     private readonly string? _appIdentity;
 
+    /// <summary>
+    /// What the engine adds to every agent's tools (<see cref="EngineExtension.AgentTools"/>), read when a call selects its agent, and the engine's
+    /// name for the refusal. Upstream's <c>AgentContext.withEngineTools</c>.
+    /// </summary>
+    internal Func<IReadOnlyDictionary<string, AgentTool>?>? EngineAgentTools { get; set; }
+
     /// <summary>The agent a call names, or <c>default</c>. An unknown name is <c>INVALID_ARGUMENT</c>.</summary>
     public ResolvedAgent Select(string? name)
     {
@@ -2466,7 +2472,7 @@ internal sealed class AttemptScope : ISecretFillRuntime
         name ??= AgentName;
         if (Agents.TryGetValue(name, out var agent))
         {
-            return agent;
+            return EngineAgentTools is { } engineTools ? agent.WithEngineTools(engineTools(), EngineName) : agent;
         }
 
         throw new TestException(

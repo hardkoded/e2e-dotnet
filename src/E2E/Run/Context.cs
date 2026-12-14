@@ -71,7 +71,10 @@ public class Context
     /// Facts about what the context runs on, none of them the platform: a <see cref="WebMetadata"/> on the web. <see langword="null"/> where the
     /// context's type declares none. Upstream's <c>context.metadata</c>.
     /// </summary>
-    public virtual object? Metadata => null;
+    public virtual object? Metadata => ExtensionMetadata?.Invoke();
+
+    /// <summary>What the engine's <see cref="EngineExtension.Metadata"/> reads, on each access: where the context's type declares no metadata of its own, <see cref="Metadata"/> is it.</summary>
+    internal Func<object?>? ExtensionMetadata { get; set; }
 
     /// <summary>App lifecycle of this context.</summary>
     public App App { get; }
@@ -218,7 +221,7 @@ public sealed class ContextInit
         Func<Agent> agent,
         EngineMembers? members,
         LocatorEngine? engine = null,
-        Func<WindowScreen, string, EngineMembers?>? screenMembers = null
+        Func<WindowScreen, EngineScreen, EngineMembers?>? screenMembers = null
     )
     {
         Engine = engine;
@@ -250,7 +253,7 @@ public sealed class ContextInit
     /// <summary>The engine of a context with screens, for a <see cref="WindowContext"/>; null for a context with one screen.</summary>
     internal LocatorEngine? Engine { get; }
 
-    internal Func<WindowScreen, string, EngineMembers?>? ScreenMembers { get; }
+    internal Func<WindowScreen, EngineScreen, EngineMembers?>? ScreenMembers { get; }
 }
 
 /// <summary>Picks screens by what a user sees of them. Upstream's <c>ScreenMatcher</c>.</summary>
@@ -311,7 +314,7 @@ public class WindowContext : Context
     };
 
     private readonly LocatorEngine _engine;
-    private readonly Func<WindowScreen, string, EngineMembers?>? _screenMembers;
+    private readonly Func<WindowScreen, EngineScreen, EngineMembers?>? _screenMembers;
     private readonly WindowScreen _first;
     private readonly Dictionary<string, WindowScreen> _held = new(StringComparer.Ordinal);
 
@@ -339,7 +342,7 @@ public class WindowContext : Context
         LocatorEngine engine,
         Func<Agent> agent,
         EngineMembers? members = null,
-        Func<WindowScreen, string, EngineMembers?>? screenMembers = null
+        Func<WindowScreen, EngineScreen, EngineMembers?>? screenMembers = null
     )
         : base(name, target, app, screen, agent, members)
     {
@@ -366,7 +369,7 @@ public class WindowContext : Context
             if (!_held.TryGetValue(listed.Id, out var screen))
             {
                 screen = new WindowScreen(_first, _engine.OnScreen(listed.Id), listed.Id);
-                screen.EngineMembers = _screenMembers?.Invoke(screen, listed.Id);
+                screen.EngineMembers = _screenMembers?.Invoke(screen, listed);
                 _held[listed.Id] = screen;
             }
 
