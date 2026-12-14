@@ -989,9 +989,10 @@ public static class EngineSessionFactory
                     .ConfigureAwait(false);
                 Environment.Push(facts);
             }
-            catch (Exception) when (!cancellationToken.IsCancellationRequested)
+            catch (Exception cause) when (!cancellationToken.IsCancellationRequested)
             {
                 // The facts are optional: an engine that fails or hangs gives none. A caller's cancel is not one of those and surfaces.
+                System.Diagnostics.Debug.WriteLine($"reading handle facts failed: {cause.Message}");
             }
         }
 
