@@ -3685,7 +3685,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 await Within(budget, previous.CloseAsync()).ConfigureAwait(false);
             }
 
-            await Within(budget, NewPageAsync(_context!)).ConfigureAwait(false);
+            // No page opens until the app does, as upstream's replace leaves `page: null`.
         }
 
         /// <summary>

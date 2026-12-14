@@ -43,10 +43,12 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
         IReadOnlyList<string>? videoLinks = null,
         bool fills = false,
         bool locate = false,
-        string platform = "fake"
+        string platform = "fake",
+        string version = "1"
     )
     {
         Platform = platform;
+        Version = version;
         _fills = fills;
         VideoLinks = videoLinks ?? [];
         Scene = scene ?? [new SemanticNode(new NodeRef("submit", ""), Role: "button", Name: "Submit")];
@@ -253,7 +255,8 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
 
     public string? FixtureName => "gadget";
 
-    public string Version => "1";
+    /// <summary>The engine's version. Upstream's <c>version</c> option of <c>createFakeEngine</c>.</summary>
+    public string Version { get; }
 
     public EngineCapabilities Capabilities { get; }
 
