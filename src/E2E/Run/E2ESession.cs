@@ -469,6 +469,7 @@ public sealed class E2ESession : IAsyncDisposable
         var environment = new EnvironmentFacts();
         var appLog = new AppLogRoute();
         var unsettled = new System.Collections.Concurrent.ConcurrentQueue<Exception>();
+        var pending = new PendingErrors();
         // A download reported before the scope exists waits here; one that cannot be kept fails the attempt when it settles.
         var downloads = new DownloadRoute(cause =>
         {
@@ -569,9 +570,10 @@ public sealed class E2ESession : IAsyncDisposable
                                 Environment = environment.Push,
                                 Download = downloads.Push,
                                 Screen = screens.Push,
-                                // A notice after the engine started, and a failure no call awaited: the close fails with the failure.
+                                // A notice after the engine started, and a failure no call awaited, which the next step or the settle fails with.
                                 Notice = tell is null ? null : message => tell(new SessionEvent.Notice(message)),
-                                Failure = cause =>
+                                Failure = tell is null ? null : cause => tell(new SessionEvent.Failure(cause)),
+                                UnkeptDownload = cause =>
                                 {
                                     if (unsettled.Count < MaxUnsettled)
                                     {
@@ -580,6 +582,7 @@ public sealed class E2ESession : IAsyncDisposable
 
                                     tell?.Invoke(new SessionEvent.Failure(cause));
                                 },
+                                Pending = pending,
                                 Ledger = ledger,
                             },
                             timeout.Token,
@@ -1900,6 +1903,13 @@ public sealed class E2ESession : IAsyncDisposable
             errors.Add(cause);
         }
 
+        // A failure a handler reported that no step or settle threw: it is what went wrong, so it comes before a download that could not be kept.
+        if (_launched.Pending.Drain() is { } reported)
+        {
+            unkept = reported;
+            errors.Add(reported);
+        }
+
         while (_scope.UnsettledDownloads.TryDequeue(out var failed))
         {
             unkept ??= failed;
@@ -2322,9 +2332,12 @@ public sealed class E2ESession : IAsyncDisposable
                 .CaptureAsync(
                     new FailureEvidenceOptions
                     {
-                        Observe = token => TargetLocatorCalls.ObserveAsync(_scope.Target, token),
+                        Observe = token => TargetLocatorCalls.ObserveAsync(_scope.Target, token, diagnostic: true),
                         Screenshot = token =>
-                            _scope.Target.Artifacts.ScreenshotAsync("failure", _scope.AgentOperation(token)),
+                            _scope.Target.Artifacts.ScreenshotAsync(
+                                "failure",
+                                OperationContext.DiagnosticCall(_scope.AgentOperation(token))
+                            ),
                         Error = error,
                         Redactor = _scope.Redactor,
                         OwnStep =
