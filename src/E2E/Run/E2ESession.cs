@@ -846,6 +846,7 @@ public sealed class E2ESession : IAsyncDisposable
             var lifecycleFallback = Bounded(options.TestTimeout) ? options.TestTimeout : E2EDefaults.TestTimeout;
             var extensionGate = new object();
             EngineExtension? extended = null;
+            Exception? extensionFailure = null;
             var extensionRead = false;
             EngineExtension? Extension()
             {
@@ -853,11 +854,26 @@ public sealed class E2ESession : IAsyncDisposable
                 {
                     if (!extensionRead)
                     {
-                        extended = target.Extend(
-                            EngineSteps.Factory(scope.Steps, locatorEngine, lifecycleFallback),
-                            unpinnedScreen
-                        );
+                        // Read once: a failure is kept, so every reader sees the first one and the engine's `Extend` never runs twice.
                         extensionRead = true;
+                        try
+                        {
+                            extended = target.Extend(
+                                EngineSteps.Factory(scope.Steps, locatorEngine, lifecycleFallback),
+                                unpinnedScreen
+                            );
+                        }
+#pragma warning disable CA1031 // Kept and rethrown below, as the reader that asked sees it.
+                        catch (Exception cause)
+#pragma warning restore CA1031
+                        {
+                            extensionFailure = cause;
+                        }
+                    }
+
+                    if (extensionFailure is not null)
+                    {
+                        System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(extensionFailure).Throw();
                     }
 
                     return extended;

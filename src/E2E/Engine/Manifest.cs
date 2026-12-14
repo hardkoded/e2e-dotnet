@@ -327,6 +327,7 @@ public sealed class EngineHandle
     /// <summary>What the engine adds to the core <c>context</c> and to each <c>screen</c>; null when it adds none.</summary>
     public EngineMembersSpec? Members => Spec.Members;
 
+    /// <summary>What this engine adds over an attempt (<see cref="EngineSpec.Extend"/>); null when it adds none.</summary>
     public Func<EngineStepFactory, Screen, EngineExtension>? Extend => Spec.Extend;
 
     /// <summary>A fresh handle with the same options, for a second isolated host; null when the engine cannot host one.</summary>

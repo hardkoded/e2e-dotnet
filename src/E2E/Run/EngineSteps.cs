@@ -162,19 +162,33 @@ internal static class EngineSteps
                 running = Task.FromException<object?>(cause);
             }
 
-            var result = await AbortedBy(
-                    timeout is { } limit
-                        ? Time.WithTimeout(running, limit, () =>
-                            new TestException(
-                                "ACTION_FAILED",
-                                $"{name} exceeded its timeout of {(long)limit.TotalMilliseconds}ms"
+            object? result;
+            try
+            {
+                result = await AbortedBy(
+                        timeout is { } limit
+                            ? Time.WithTimeout(running, limit, () =>
+                                new TestException(
+                                    "ACTION_FAILED",
+                                    $"{name} exceeded its timeout of {(long)limit.TotalMilliseconds}ms"
+                                )
                             )
-                        )
-                        : running,
-                    phase,
-                    name
-                )
-                .ConfigureAwait(false);
+                            : running,
+                        phase,
+                        name
+                    )
+                    .ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+                when (timeout is not null && expiry.IsCancellationRequested && !phase.IsCancellationRequested)
+            {
+                // The call's own budget ran out, as `WithTimeout` would say when it won the race: one error, whichever of the two fires first.
+                throw new TestException(
+                    "ACTION_FAILED",
+                    $"{name} exceeded its timeout of {(long)timeout.Value.TotalMilliseconds}ms"
+                );
+            }
+
             if (viewport is not null)
             {
                 steps.AttachViewport(viewport);
