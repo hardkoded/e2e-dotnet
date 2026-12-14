@@ -102,7 +102,8 @@ public static class EngineHandleBridge
             AttemptId = attemptId ?? "",
             Signal = call.Signal,
             TimeoutSignal = call.TimeoutSignal,
-            Timeout = call.Timeout,
+            // A call built from an operation with no budget carries the unbounded one; the engine's hook sees no budget, as it did before the contract.
+            Timeout = call.Timeout >= Internal.Time.Unbounded ? null : call.Timeout,
             Screen = call.ScreenId,
         };
 
