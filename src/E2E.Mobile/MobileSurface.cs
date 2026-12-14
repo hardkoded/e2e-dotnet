@@ -445,7 +445,7 @@ internal sealed partial class MobileSurface
         var booted = await CommandAsync(
                 "boot",
                 DeviceMethods.DevicesBoot,
-                DevicePool.BootRequest(Selection),
+                WarmedSessions.BootRequest(Selection),
                 cancellationToken
             )
             .ConfigureAwait(false);
