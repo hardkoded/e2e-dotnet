@@ -19,6 +19,9 @@ internal static class Secrecy
 
     private static readonly ConditionalWeakTable<object, StaticLedger> StaticLedgers = new();
 
+    /// <summary>Each launch resolves its own secrets list, shared by all the sessions on its worker. Upstream's <c>launchSharing</c>.</summary>
+    private static readonly ConditionalWeakTable<object, Sharing> LaunchSharings = new();
+
     /// <summary>
     /// Whether pixels leave an engine session: the engine masked at least as many regions as the secure nodes it observed. Pixels that are
     /// not leave no session, whoever asked for them. Upstream's <c>pixelsProvenMasked</c>.
@@ -84,6 +87,11 @@ internal static class Secrecy
     {
         // A key exported since the process started, by a config file or a setup step.
         RegisterProviderKeys();
+        if (LaunchSharingOf(secrets) is { } launch)
+        {
+            session.Sharing = launch;
+        }
+
         foreach (var (name, value) in StaticSecretLedger(secrets).Entries())
         {
             session.Register(name, value);
@@ -187,7 +195,7 @@ internal static class Secrecy
     /// assembly (a plugin in its own load context), and a host of one copy must still reach the sessions of the other. Plain framework
     /// data, so two copies, even two versions, agree on its shape. Upstream's <c>SharedSecrets</c>. The tuple is, in order: every value
     /// shared now, by name and value, with its counts (<c>[owners, permanent]</c>), and the counters (<c>[revision, hosts]</c>), where
-    /// <c>hosts</c> is the hosts open now (<see cref="ShareStaticSecrets"/>). A session's learned values are visible beside it only while
+    /// <c>hosts</c> is the hosts open now (<see cref="ShareLaunchSecrets"/>). A session's learned values are visible beside it only while
     /// one is: upstream runs one test at a time in a worker, so the sessions beside a test's are the ones it opened, where a .NET test
     /// framework runs tests side by side in one process and one test must not redact another's values. Its dictionary is the lock.
     /// </summary>
@@ -454,14 +462,13 @@ internal static class Secrecy
     }
 
     /// <summary>
-    /// Shares the static values of <paramref name="secrets"/> until the returned action is called: what a <c>launch()</c> worker does while it is
-    /// open, so a session beside it redacts them before the host opens a session of its own, and between two. Upstream's <c>shareStaticSecrets</c>.
+    /// Shares static values up front and values learned by any context until the last one closes. The app can still show a code a closed
+    /// sibling filled. Only the values need to outlive the session that learned them. Upstream's <c>shareLaunchSecrets</c>.
     /// </summary>
-    public static Action ShareStaticSecrets(IEnumerable<Secret> secrets)
+    public static Action ShareLaunchSecrets(IReadOnlyList<Secret> secrets)
     {
-        var list = secrets.ToList();
-        OpenSession.SeedProcess(list);
-        var sharing = Share(list.Select(secret => (secret.Name, secret.Value)));
+        OpenSession.SeedProcess(secrets);
+        var owner = Share(secrets.Select(secret => (secret.Name, secret.Value)));
         var state = Shared();
         lock (state.Item1)
         {
@@ -471,6 +478,8 @@ internal static class Secrecy
             }
         }
 
+        // Only the launch can withdraw. A late provider still sees the withdrawn owner after teardown.
+        LaunchSharings.AddOrUpdate(secrets, owner.Borrow());
         var withdrawn = 0;
         return () =>
         {
@@ -479,7 +488,7 @@ internal static class Secrecy
                 return;
             }
 
-            sharing.Withdraw();
+            owner.Withdraw();
             lock (state.Item1)
             {
                 if (--state.Item2[Hosts] == 0)
@@ -489,6 +498,10 @@ internal static class Secrecy
             }
         };
     }
+
+    /// <summary>What a session on the launch that shared <paramref name="secrets"/> shares its learned values through, or null for a session of no launch.</summary>
+    internal static Sharing? LaunchSharingOf(IReadOnlyList<Secret>? secrets) =>
+        secrets is not null && LaunchSharings.TryGetValue(secrets, out var sharing) ? sharing : null;
 
     /// <summary>Shares <paramref name="entries"/> with every redactor in the process, on behalf of one owner. Upstream's <c>share</c>.</summary>
     public static Sharing Share(IEnumerable<(string Name, string Value)> entries, bool permanent = false)
@@ -574,10 +587,20 @@ internal static class Secrecy
     {
         private readonly HashSet<(string Name, string Value)> _mine = [];
         private readonly SharedSecrets _state = Shared();
+        private Sharing? _lender;
         private bool _withdrawn;
+
+        /// <summary>A view that adds to this owner and never withdraws it: what a session of a launch learns stays with the launch.</summary>
+        public Sharing Borrow() => new(permanent) { _lender = this };
 
         public void Add(string name, string value)
         {
+            if (_lender is { } lender)
+            {
+                lender.Add(name, value);
+                return;
+            }
+
             lock (_state.Item1)
             {
                 // Withdrawal is terminal: a secret provider that resolves after close must not repopulate shared secrets.
@@ -607,6 +630,11 @@ internal static class Secrecy
 
         public void Withdraw()
         {
+            if (_lender is not null)
+            {
+                return;
+            }
+
             lock (_state.Item1)
             {
                 _withdrawn = true;

@@ -649,6 +649,7 @@ public sealed class E2ESession : IAsyncDisposable
             var scope = new AttemptScope
             {
                 SharesSecrets = true,
+                Sharing = Secrecy.LaunchSharingOf(options.LaunchSecrets) ?? new Secrecy.Sharing(),
                 AttemptId = attemptId,
                 ArtifactsDir = attemptDir,
                 RerunDir = options.RerunDir,
@@ -3181,6 +3182,9 @@ public sealed record E2ESessionOptions
     /// the ones before its own. The host that launched the shared session closes it.
     /// </summary>
     internal SharedSerialSession? Shared { get; init; }
+
+    /// <summary>The secrets list a <c>launch()</c> shared with <see cref="Secrecy.ShareLaunchSecrets"/>: the session shares what it learns through that launch until its last context closes.</summary>
+    internal IReadOnlyList<Secret>? LaunchSecrets { get; init; }
 
     /// <summary>How many finished steps the session keeps, for a program whose session has no report. Upstream's <c>retainSteps</c> of <c>StandaloneSessionOptions</c>.</summary>
     internal int? RetainSteps { get; init; }

@@ -81,19 +81,4 @@ public sealed class CoreLaunchLifecycleTests : IAsyncLifetime
         Assert.Equal("CANCELLED", create.Code);
         Assert.Equal(1, engine.Starts);
     }
-
-    [Fact]
-    public async Task ClosingTheFirstContextClosesEveryContextTheLaunchMadeThenTheEngine()
-    {
-        var engine = new CoreFakeEngine();
-        var first = await Host(engine, new LaunchOptions { App = FakeApp });
-        var second = await first.CreateAsync(new ContextOptions());
-        var third = await second.CreateAsync(new ContextOptions { Name = "checkout" });
-        Assert.Equal("checkout", third.Name);
-        Assert.Equal(3, engine.Starts);
-        await first.CloseAsync();
-        Assert.Equal(3, engine.Disposes);
-        Assert.Equal(1, engine.Stats().Disposes);
-        await Assert.ThrowsAsync<InfrastructureException>(() => second.CreateAsync(new ContextOptions()));
-    }
 }

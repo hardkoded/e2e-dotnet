@@ -281,7 +281,7 @@ internal sealed class MadeContexts : IContextMaker
         var released = false;
         var held = new List<Action>();
         // The context is a host of the test's target while it lives: what it learns is redacted from the sessions beside it, the test's own among them.
-        var withdrawShare = Secrecy.ShareStaticSecrets([]);
+        var withdrawShare = Secrecy.ShareLaunchSecrets([]);
         // What the context came to know stays shared until the test ends: it may close the context and go on reading screens that show it.
         void Release()
         {

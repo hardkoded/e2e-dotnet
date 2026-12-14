@@ -108,7 +108,7 @@ public sealed record LaunchOptions
 /// <summary>
 /// <c>launch</c> from <c>@e2e-dev/core</c>: drive a browser or a device from plain code, with no test runner, config file, or report. It prepares
 /// the engine, starts one worker, and opens the first context on it; <see cref="Context.CreateAsync"/> opens siblings beside it, any number
-/// at once, on the same worker. Closing the first context closes every sibling and the engine. Upstream's <c>core/launch.ts</c>.
+/// at once, on the same worker. Closing a context closes it alone; the last close releases the worker. Upstream's <c>core/launch.ts</c>.
 /// </summary>
 public static class Launch
 {
@@ -119,7 +119,7 @@ public static class Launch
     /// Launches <paramref name="engine"/>: prepares it (a first-run browser download, a device lease), starts one worker scope, and opens the first
     /// <see cref="Context"/> on it. <see cref="Context.CreateAsync"/> opens more beside it, any number at once, on the same worker. Contexts may share one
     /// engine instance across calls: each call starts its own scope. Close the context with <see cref="Context.CloseAsync"/>, even inside a test:
-    /// closing the first context closes every context the launch made, then the engine. Its steps and videos stay out of the report. Upstream's <c>launch</c>.
+    /// each context closes alone, and the last close releases the engine. Its steps and videos stay out of the report. Upstream's <c>launch</c>.
     /// </summary>
     public static Task<Context> LaunchAsync(
         IEngine engine,
@@ -250,6 +250,7 @@ public static class Launch
                             worker.HostId,
                             worker.OnEvent,
                             worker.WithdrawSecrets,
+                            worker.LaunchSecrets,
                             linkedSignal,
                             fixtures,
                             cacheConfig
@@ -274,7 +275,8 @@ public static class Launch
         string StorageIdentity,
         string Target,
         string HostId,
-        Action WithdrawSecrets
+        Action WithdrawSecrets,
+        IReadOnlyList<Secret> LaunchSecrets
     );
 
     /// <summary>Prepares the engine and starts one worker scope for <see cref="LaunchFamilyAsync"/>. Upstream's <c>openCoreHost</c> call and what leads to it.</summary>
@@ -347,9 +349,8 @@ public static class Launch
         {
             StorageBlob.RestorableStorage("launch()", storage, storageIdentity, target);
         }
-        var withdrawSecrets = Secrecy.ShareStaticSecrets(
-            secrets.Select(pair => E2E.Secret.Create(pair.Key, pair.Value))
-        );
+        IReadOnlyList<Secret> launchSecrets = [.. secrets.Select(pair => E2E.Secret.Create(pair.Key, pair.Value))];
+        var withdrawSecrets = Secrecy.ShareLaunchSecrets(launchSecrets);
         shared(withdrawSecrets);
         // Hosts name their targets alike, so the engine gets a token per host to keep what it holds apart: a device session.
         // Random, so hosts in other processes or copies of this library differ too.
@@ -381,7 +382,8 @@ public static class Launch
             storageIdentity,
             target,
             hostId,
-            withdrawSecrets
+            withdrawSecrets,
+            launchSecrets
         );
     }
 
@@ -412,8 +414,8 @@ public static class Launch
 
 /// <summary>
 /// The worker <see cref="Launch.LaunchAsync(IEngine, LaunchOptions, CancellationToken)"/> opened and what every context on it shares: it opens the first
-/// context, and each <see cref="Context.CreateAsync"/> opens a sibling beside it, on the same worker. Closing the first context closes every context
-/// the launch made, then the engine. Upstream's <c>Family</c> and its <c>openContext</c>, <c>closeContext</c>, <c>createSibling</c> and
+/// context, and each <see cref="Context.CreateAsync"/> opens a sibling beside it, on the same worker. Each context closes alone; the last close ends
+/// the engine and the output directory. Upstream's <c>Family</c> and its <c>openContext</c>, <c>closeContext</c>, <c>createSibling</c> and
 /// <c>disposeAll</c> (<c>core/launch.ts</c>).
 /// </summary>
 internal sealed class LaunchFamily
@@ -436,13 +438,13 @@ internal sealed class LaunchFamily
     private readonly string _hostId;
     private readonly Action<SessionEvent>? _onEvent;
     private readonly Action _withdrawSecrets;
+    private readonly IReadOnlyList<Secret> _launchSecrets;
     private readonly Lock _gate = new();
     private readonly HashSet<ContextLifetime> _open = [];
 
     /// <summary>What closing a context that failed to open found: its opener met the opening's failure, so the first context's close reports these. Upstream's <c>lostCleanups</c>.</summary>
     private readonly List<Exception> _lostCleanups = [];
 
-    private readonly Lazy<Task> _disposing;
     private readonly IDisposable _ownedSignal;
 
     public LaunchFamily(
@@ -461,6 +463,7 @@ internal sealed class LaunchFamily
         string hostId,
         Action<SessionEvent>? onEvent,
         Action withdrawSecrets,
+        IReadOnlyList<Secret> launchSecrets,
         IDisposable ownedSignal,
         Func<IEngineSession, Context, object?>? fixtures,
         CacheConfig cacheConfig
@@ -485,11 +488,8 @@ internal sealed class LaunchFamily
         _hostId = hostId;
         _onEvent = onEvent;
         _withdrawSecrets = withdrawSecrets;
-        _disposing = new Lazy<Task>(DisposeAllCoreAsync);
+        _launchSecrets = launchSecrets;
     }
-
-    /// <summary>Set once the first context's close started: no context opens after it.</summary>
-    private bool Closing => _disposing.IsValueCreated;
 
     /// <summary>
     /// The replay cache <c>launch()</c> was given, with its directory resolved against the project root and the
@@ -547,34 +547,9 @@ internal sealed class LaunchFamily
     /// <summary>What every call on a context closed fails with, as the docs promise for each operation after <c>close()</c>. Upstream's <c>disposedOf</c>.</summary>
     private static InfrastructureException DisposedOf() => new("CANCELLED", "the context is closed");
 
-    /// <summary>Closes every context the launch made, then the engine, then the output directory. Upstream's <c>disposeAll</c>.</summary>
-    public Task DisposeAllAsync() => _disposing.Value;
-
     /// <summary>Opens the first context.</summary>
-    public async Task<Context> OpenFirstAsync()
-    {
-        try
-        {
-            return await OpenContextAsync(new ContextRequest("launch()", null, _options.Storage, default), first: true)
-                .ConfigureAwait(false);
-        }
-        catch (Exception cause)
-        {
-            try
-            {
-                await DisposeAllAsync().ConfigureAwait(false);
-            }
-            catch (Exception cleanup)
-            {
-                throw new AggregateException(
-                    $"launch failed, and so did closing what it opened: {cause.Message}",
-                    [cause, .. Flatten(cleanup)]
-                );
-            }
-
-            throw;
-        }
-    }
+    public Task<Context> OpenFirstAsync() =>
+        OpenContextAsync(new ContextRequest("launch()", null, _options.Storage, default));
 
     /// <summary>Opens a sibling context on the same worker. Upstream's <c>createSibling</c>.</summary>
     private Task<Context> CreateSiblingAsync(ContextOptions options)
@@ -612,268 +587,195 @@ internal sealed class LaunchFamily
             return Task.FromException<Context>(cause);
         }
 
-        return OpenContextAsync(new ContextRequest("context.create()", name, storage, signal), first: false);
+        return OpenContextAsync(new ContextRequest("context.create()", name, storage, signal));
     }
 
-    /// <summary>Opens one context of the family. Upstream's <c>openContext</c>.</summary>
-    private async Task<Context> OpenContextAsync(ContextRequest request, bool first)
+    /// <summary>Keeps the worker alive through the entire opening, even if the caller of <c>create()</c> closes in the meantime. Upstream's <c>openContext</c>.</summary>
+    private async Task<Context> OpenContextAsync(ContextRequest request)
     {
-        if (Closing)
-        {
-            throw DisposedOf();
-        }
-
-        var abandoned = new CancellationTokenSource();
-        var linked = CancellationTokenSource.CreateLinkedTokenSource(request.Signal, abandoned.Token, _signal);
-        var own = new ContextLifetime(this, abandoned, linked, first);
+        var linked = CancellationTokenSource.CreateLinkedTokenSource(request.Signal, _signal);
+        var own = new ContextLifetime(this, linked);
         lock (_gate)
         {
-            // Counted among the family's contexts while it opens: the first context's close ends it too.
             _open.Add(own);
         }
 
         try
         {
-            // Checked again past the engine's preparation, which can take long enough for a Blob to expire.
-            var state = request.Storage is { } storage
-                ? await StorageBlob
-                    .RestoredStorageAsync(request.Api, storage, _storageIdentity, _target, linked.Token)
-                    .ConfigureAwait(false)
-                : null;
-            own.Cache =
-                _cacheConfig.Mode == CacheMode.Off
-                    ? null
-                    : CacheContexts.CreateAgentCacheContext(
-                        _cacheConfig,
-                        _projectRoot,
-                        0,
-                        "@e2e-dev/core",
-                        $"core:{request.Name ?? "default"}",
-                        new CacheTargetIdentity(_target, _target, _engineName, _appIdentity)
-                    );
-            own.Opening = OpeningRedaction.RedactOpening(() =>
-                _host.OpenAttemptAsync(SessionOptions(own, request, state), linked.Token, hosted: true)
-            );
-            own.Attempt = await own.Opening.ConfigureAwait(false);
-        }
-        catch
-        {
-            own.FailedToOpen = true;
-            lock (_gate)
-            {
-                _open.Remove(own);
-            }
-
-            await CloseLostAsync(own).ConfigureAwait(false);
-            throw;
-        }
-
-        if (own.Closing.IsValueCreated)
-        {
-            try
-            {
-                await own.Closing.Value.ConfigureAwait(false);
-            }
-            catch (Exception cause)
-            {
-                // The context was disposed of while it opened: that is what the caller meets.
-                _ = cause;
-            }
-
-            throw new InfrastructureException("CANCELLED", "the context was disposed of while it was opening");
-        }
-
-        var attempt = own.Attempt;
-        try
-        {
-            own.Failures.Watch(attempt.Session.Recorder);
-            if (_options.Timeout is { } timeout)
-            {
-                attempt.Session.SetDefaultTimeouts(timeout);
-            }
-
-            // What a program configured is known to the session from the start: the agent fills it by name, and every output redacts it.
-            attempt.Session.Remember(_secrets.Select(pair => E2E.Secret.Create(pair.Key, pair.Value)));
-            if (!ContextOwner.IsLaunchedContext(attempt.Session.Context.Context))
-            {
-                throw new InfrastructureException(
-                    "WORKER_PROTOCOL",
-                    "the context fixture of a launch() attempt is not a launched context"
-                );
-            }
-
-            var built = attempt.Session.Context.Context!;
-            built.SetStorage(new ContextStorage(attempt.Session, _storageIdentity, _target, _engineName));
-            if (_fixtures is not null)
-            {
-                // A factory's failure can quote a configured secret, as an engine open's can: sanitize it the same way.
-                built.FixturesSlot = await OpeningRedaction
-                    .RedactOpening(() => Task.FromResult(_fixtures(EngineSessionOf(attempt), built)))
-                    .ConfigureAwait(false);
-            }
-        }
-        catch
-        {
-            own.FailedToOpen = true;
-            await CloseLostAsync(own).ConfigureAwait(false);
-            throw;
-        }
-
-        // The engine's members can take a while to build; a close of this context or of the family, or a signal, meanwhile closes it.
-        if (own.Closing.IsValueCreated || Closing || linked.IsCancellationRequested)
-        {
-            own.FailedToOpen = true;
-            await CloseLostAsync(own).ConfigureAwait(false);
-            throw new InfrastructureException(
-                "CANCELLED",
-                "the context was disposed of or cancelled while it was opening"
-            );
-        }
-
-        return attempt.Session.Context.Context!;
-    }
-
-    /// <summary>Closes the context that failed to open; what that finds the first context's close reports, since the caller meets the opening's failure.</summary>
-    private async Task CloseLostAsync(ContextLifetime own)
-    {
-        try
-        {
-            await own.Closing.Value.ConfigureAwait(false);
+            return await OpenSessionAsync(own, request).ConfigureAwait(false);
         }
         catch (Exception cause)
         {
-            // Recorded by the close itself: the opener met the opening's failure.
-            _ = cause;
+            try
+            {
+                await CloseContextAsync(own, failedToOpen: true).ConfigureAwait(false);
+            }
+            catch (Exception cleanup)
+            {
+                throw new AggregateException(
+                    $"{request.Api} failed, and so did closing what it opened: {cause.Message}",
+                    [cause, .. Flatten(cleanup)]
+                );
+            }
+
+            throw;
         }
     }
 
-    /// <summary>Ends one context alone: its calls, recordings and engine handle. Upstream's <c>closeOwn</c>.</summary>
+    /// <summary>Releases a context's share only after its calls, recordings and engine handle have settled. Upstream's <c>closeContext</c>.</summary>
+    private Task CloseContextAsync(ContextLifetime own, bool failedToOpen = false)
+    {
+        if (failedToOpen && !own.Closing.IsValueCreated)
+        {
+            own.FailedToOpen = true;
+        }
+
+        // Published before any cancellation, so a synchronous cancel callback calling close() joins this close.
+        return own.Closing.Value;
+    }
+
     private async Task CloseOwnAsync(ContextLifetime own)
     {
-        // Yields first: a cancellation it signals can call close() again synchronously, from a cancel callback, and that call joins this close.
+        var failedToOpen = own.FailedToOpen;
         await Task.Yield();
+        List<Exception> errors = [];
         try
         {
-            // Only an opening is cut here: an open context's calls are cancelled by its close, each by name.
-            if (own.Attempt is null)
+            if (own.Attempt is { } opened)
             {
-                own.Abandoned.Cancel();
-            }
-
-            var opened = own.Attempt;
-            if (opened is null && own.Opening is { } opening)
-            {
+                // Cancellation cuts running calls at the attempt's close. Only steps verified before close can confirm recordings.
+                var settlement = opened.Session.BudgetCancelled
+                    ? null
+                    : own.Failures.Settlement(opened.Session.Recorder);
+                List<Func<Task>>? closers = own.Cache is null
+                    ? null
+                    :
+                    [
+                        () =>
+                            Time.WaitAtMost(
+                                Task.Run(() => CacheContexts.SettleStagedTraces(own.Cache, settlement)),
+                                E2EDefaults.CleanupTimeout
+                            ),
+                    ];
                 try
                 {
-                    // An opening still running is waited out, so what it opened is closed here and not left behind.
-                    opened = await opening.ConfigureAwait(false);
+                    errors.AddRange(await HostLifecycle.CloseSessionAsync(opened, closers ?? []).ConfigureAwait(false));
                 }
                 catch (Exception cause)
                 {
-                    // The opening failed: nothing was opened to close, and the opener met its failure.
-                    _ = cause;
-                    opened = null;
+                    errors.AddRange(Flatten(cause));
                 }
             }
-
-            if (opened is null)
-            {
-                return;
-            }
-
-            // Cancellation cuts running calls at the attempt's close. Only steps verified before close can confirm recordings.
-            var settlement = opened.Session.BudgetCancelled ? null : own.Failures.Settlement(opened.Session.Recorder);
-            List<Func<Task>>? closers = own.Cache is null
-                ? null
-                :
-                [
-                    () =>
-                        Time.WaitAtMost(
-                            Task.Run(() => CacheContexts.SettleStagedTraces(own.Cache, settlement)),
-                            E2EDefaults.CleanupTimeout
-                        ),
-                ];
-            HostLifecycle.ThrowClosingErrors(
-                await HostLifecycle.CloseSessionAsync(opened, closers ?? []).ConfigureAwait(false),
-                "disposing of the context"
-            );
-        }
-        catch (Exception cause) when (own.FailedToOpen)
-        {
-            lock (_gate)
-            {
-                _lostCleanups.Add(cause);
-            }
         }
         finally
         {
-            lock (_gate)
-            {
-                _open.Remove(own);
-            }
-
             own.Linked.Dispose();
-            own.Abandoned.Dispose();
         }
-    }
 
-    private async Task DisposeAllCoreAsync()
-    {
-        await Task.Yield();
-        List<Exception> errors;
-        try
+        bool last;
+        lock (_gate)
         {
-            errors = await HostLifecycle
-                .CloseHostAsync(
-                    async () =>
-                    {
-                        ContextLifetime[] open;
-                        lock (_gate)
-                        {
-                            open = [.. _open];
-                        }
-
-                        // Each context's close throws what it found, as a program meets it.
-                        var found = new List<Exception>();
-                        foreach (var result in await Task.WhenAll(open.Select(CloseSettledAsync)).ConfigureAwait(false))
-                        {
-                            found.AddRange(result);
-                        }
-
-                        lock (_gate)
-                        {
-                            found.AddRange(_lostCleanups);
-                            _lostCleanups.Clear();
-                        }
-
-                        return found;
-                    },
-                    _host,
-                    _output
-                )
-                .ConfigureAwait(false);
+            _open.Remove(own);
+            last = _open.Count == 0;
         }
-        finally
-        {
-            _withdrawSecrets();
 
-            _ownedSignal.Dispose();
+        if (last)
+        {
+            try
+            {
+                List<Exception> lost;
+                lock (_gate)
+                {
+                    lost = [.. _lostCleanups];
+                    _lostCleanups.Clear();
+                }
+
+                errors.AddRange(
+                    await HostLifecycle
+                        .CloseHostAsync(() => Task.FromResult<IReadOnlyList<Exception>>(lost), _host, _output)
+                        .ConfigureAwait(false)
+                );
+            }
+            finally
+            {
+                _withdrawSecrets();
+                _ownedSignal.Dispose();
+            }
+        }
+        else if (failedToOpen)
+        {
+            // The caller receives the opening error. The last close reports any cleanup failures.
+            lock (_gate)
+            {
+                _lostCleanups.AddRange(errors);
+            }
+
+            return;
         }
 
         HostLifecycle.ThrowClosingErrors(errors, "disposing of the context");
     }
 
-    private static async Task<IReadOnlyList<Exception>> CloseSettledAsync(ContextLifetime own)
+    /// <summary>Opens the context's session and builds the members its engine supplies. Upstream's <c>openSession</c>.</summary>
+    private async Task<Context> OpenSessionAsync(ContextLifetime own, ContextRequest request)
     {
-        try
+        var linked = own.Linked;
+        // Preparation can take long enough for a Blob to expire. Check again here and once more as it restores.
+        var state = request.Storage is { } storage
+            ? await StorageBlob
+                .RestoredStorageAsync(request.Api, storage, _storageIdentity, _target, linked.Token)
+                .ConfigureAwait(false)
+            : null;
+        own.Cache =
+            _cacheConfig.Mode == CacheMode.Off
+                ? null
+                : CacheContexts.CreateAgentCacheContext(
+                    _cacheConfig,
+                    _projectRoot,
+                    0,
+                    "@e2e-dev/core",
+                    $"core:{request.Name ?? "default"}",
+                    new CacheTargetIdentity(_target, _target, _engineName, _appIdentity)
+                );
+        var attempt = await OpeningRedaction
+            .RedactOpening(() =>
+                _host.OpenAttemptAsync(SessionOptions(own, request, state), linked.Token, hosted: true)
+            )
+            .ConfigureAwait(false);
+        own.Attempt = attempt;
+        own.Failures.Watch(attempt.Session.Recorder);
+        if (_options.Timeout is { } timeout)
         {
-            await own.Closing.Value.ConfigureAwait(false);
-            return [];
+            attempt.Session.SetDefaultTimeouts(timeout);
         }
-        catch (Exception cause)
+
+        // What a program configured is known to the session from the start: the agent fills it by name, and every output redacts it.
+        attempt.Session.Remember(_secrets.Select(pair => E2E.Secret.Create(pair.Key, pair.Value)));
+        if (!ContextOwner.IsLaunchedContext(attempt.Session.Context.Context))
         {
-            return Flatten(cause);
+            throw new InfrastructureException(
+                "WORKER_PROTOCOL",
+                "the context fixture of a launch() attempt is not a launched context"
+            );
         }
+
+        var built = attempt.Session.Context.Context!;
+        built.SetStorage(new ContextStorage(attempt.Session, _storageIdentity, _target, _engineName));
+        if (_fixtures is not null)
+        {
+            // A factory's failure can quote a configured secret, as an engine open's can: sanitize it the same way.
+            built.FixturesSlot = await OpeningRedaction
+                .RedactOpening(() => Task.FromResult(_fixtures(EngineSessionOf(attempt), built)))
+                .ConfigureAwait(false);
+        }
+
+        // The attempt also follows the launch signal, which may have aborted while building engine members.
+        if (linked.IsCancellationRequested)
+        {
+            throw new InfrastructureException("CANCELLED", "the context was cancelled while it was opening");
+        }
+
+        return built;
     }
 
     private static List<Exception> Flatten(Exception cause) =>
@@ -883,7 +785,7 @@ internal sealed class LaunchFamily
     {
         var agents = _options.Agents;
         var maker = new SiblingMaker(this, own);
-        var close = own.First ? (Func<Task>)DisposeAllAsync : () => own.Closing.Value;
+        Func<Task> close = () => CloseContextAsync(own);
         return new E2ESessionOptions
         {
             Engine = _engine,
@@ -948,6 +850,7 @@ internal sealed class LaunchFamily
             RetainSteps = Launch.RetainedSteps,
             OnProgress = own.Failures.OnProgress,
             State = restored,
+            LaunchSecrets = _launchSecrets,
             ContextOwner = new ContextOwner(maker, request.Name, request.Name ?? "default", close) { Launched = true },
         };
     }
@@ -955,38 +858,24 @@ internal sealed class LaunchFamily
     /// <summary>What opens a context: the call, the name it took, the storage it restores, and the signal that cancels it.</summary>
     private sealed record ContextRequest(string Api, string? Name, Blob? Storage, CancellationToken Signal);
 
-    /// <summary>What a context holds of its own, from the start of its opening until its close finished. Upstream's <c>ContextLifetime</c> (<c>closeOwn</c>'s closure).</summary>
+    /// <summary>What a context holds of its own, from the start of its opening until its close finished. Upstream's <c>ContextLifetime</c>.</summary>
     private sealed class ContextLifetime
     {
-        public ContextLifetime(
-            LaunchFamily family,
-            CancellationTokenSource abandoned,
-            CancellationTokenSource linked,
-            bool first
-        )
+        public ContextLifetime(LaunchFamily family, CancellationTokenSource linked)
         {
-            First = first;
-            Abandoned = abandoned;
             Linked = linked;
             Closing = new Lazy<Task>(() => family.CloseOwnAsync(this));
         }
 
-        /// <summary>Whether this is the first context, whose close ends the family.</summary>
-        public bool First { get; }
-
         /// <summary>The replay cache of this context's agent steps, settled when it closes.</summary>
         public AgentCacheContext? Cache { get; set; }
 
-        /// <summary>Aborts the opening when the context is closed before it is open.</summary>
-        public CancellationTokenSource Abandoned { get; }
-
-        /// <summary>The signal of the context: the caller's, the abandoned one, and the launch's.</summary>
+        /// <summary>The signal of the context: the caller's and the launch's.</summary>
         public CancellationTokenSource Linked { get; }
 
         public FailureWatch Failures { get; } = new();
 
-        public Task<StandaloneAttempt>? Opening { get; set; }
-
+        /// <summary>Set as soon as the attempt opens, before the engine builds its context members.</summary>
         public StandaloneAttempt? Attempt { get; set; }
 
         public bool FailedToOpen { get; set; }
@@ -995,13 +884,12 @@ internal sealed class LaunchFamily
         public Lazy<Task> Closing { get; }
     }
 
-    /// <summary>The <see cref="IContextMaker"/> of one context: it refuses to open a sibling once the context or the family is closed or cancelled.</summary>
+    /// <summary>The <see cref="IContextMaker"/> of one context: it refuses to open a sibling once the context is closed or cancelled.</summary>
     private sealed class SiblingMaker(LaunchFamily family, ContextLifetime own) : IContextMaker
     {
         public Task<Context> CreateAsync(ContextOptions options)
         {
-            // A context closed, or one of a family that is, opens no sibling: the worker is ending or the caller let it go.
-            if (own.Closing.IsValueCreated || family.Closing)
+            if (own.Closing.IsValueCreated)
             {
                 return Task.FromException<Context>(DisposedOf());
             }
