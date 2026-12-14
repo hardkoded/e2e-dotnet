@@ -822,6 +822,31 @@ internal sealed partial class MobileSurface
     }
 
     /// <summary>
+    /// Where a node swipe runs: the region <c>scrollTo</c> drags, read from a fresh capture. A capture that lost the window origin is
+    /// refused with the swipe's own message. Upstream's <c>swipe</c> case in <c>perform</c>.
+    /// </summary>
+    internal async Task<Rect> SwipeRegionAsync(
+        NodeBinding target,
+        InputBudget? input,
+        CancellationToken cancellationToken
+    )
+    {
+        static EngineException RefuseUnknownOrigin() =>
+            DeviceSupport.NotActionable(
+                $"perform swipe failed: the {DeviceErrors.OriginUnknownBounds} Nothing was sent. Swipe the screen with screen.swipe({{ direction }}), or between screen points with screen.swipe({{ from, to }}) not taken from those bounds."
+            );
+
+        if (target.OriginUnknown)
+        {
+            throw RefuseUnknownOrigin();
+        }
+
+        var raw = await SnapshotOrEmptyAsync(false, input, cancellationToken).ConfigureAwait(false);
+        var projected = Project(raw);
+        return projected.OriginUnknown ? throw RefuseUnknownOrigin() : ScrollRegion(target, raw, projected);
+    }
+
+    /// <summary>
     /// Where <c>scrollTo</c> drags: the node's box, or the screen for the root, clipped to the screen and cut off above the soft keyboard.
     /// Refuses, with nothing sent, a node whose bounds may be window-local, a region with no area, and a keyboard that is up with bounds the
     /// capture does not give. Upstream's <c>scrollRegion</c>.
