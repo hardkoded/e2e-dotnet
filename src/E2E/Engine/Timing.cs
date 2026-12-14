@@ -29,13 +29,24 @@ public static class Timing
 
     /// <summary>
     /// Checks cancellation before dispatching the work, then abandons the wait on abort. The work an abort abandons keeps running,
-    /// and its late failure is absorbed so it never surfaces as an unobserved exception.
+    /// and its late failure is absorbed so it never surfaces as an unobserved exception. An abort whose budget ran out
+    /// (<paramref name="timeoutSignal"/> is cancelled, as upstream's abort reason is a timeout reason) rejects as <c>OPERATION_TIMEOUT</c>;
+    /// any other abort rejects as <c>CANCELLED</c>.
     /// </summary>
-    public static async Task<T> RaceAbortAsync<T>(Func<Task<T>> work, CancellationToken cancellationToken, string label)
+    /// <param name="work">The work to dispatch.</param>
+    /// <param name="cancellationToken">The signal that abandons the wait. Upstream's <c>signal</c>.</param>
+    /// <param name="label">What the call does, for the error.</param>
+    /// <param name="timeoutSignal">The token that cancels when the call's budget ran out. Default: never.</param>
+    public static async Task<T> RaceAbortAsync<T>(
+        Func<Task<T>> work,
+        CancellationToken cancellationToken,
+        string label,
+        CancellationToken timeoutSignal = default
+    )
     {
         if (cancellationToken.IsCancellationRequested)
         {
-            throw Cancelled(label);
+            throw CallAborted(cancellationToken, timeoutSignal, label);
         }
 
         var running = work();
@@ -45,12 +56,17 @@ public static class Timing
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            throw Abandoned(running, label);
+            throw Abandoned(running, CallAborted(cancellationToken, timeoutSignal, label));
         }
     }
 
-    /// <inheritdoc cref="RaceAbortAsync{T}(Func{Task{T}}, CancellationToken, string)"/>
-    public static Task RaceAbortAsync(Func<Task> work, CancellationToken cancellationToken, string label) =>
+    /// <inheritdoc cref="RaceAbortAsync{T}(Func{Task{T}}, CancellationToken, string, CancellationToken)"/>
+    public static Task RaceAbortAsync(
+        Func<Task> work,
+        CancellationToken cancellationToken,
+        string label,
+        CancellationToken timeoutSignal = default
+    ) =>
         RaceAbortAsync(
             async () =>
             {
@@ -58,7 +74,8 @@ public static class Timing
                 return true;
             },
             cancellationToken,
-            label
+            label,
+            timeoutSignal
         );
 
     /// <summary>How long before a call's end a wait inside it gives up, at most. Upstream's <c>WAIT_MARGIN_MS</c>.</summary>
@@ -117,7 +134,7 @@ public static class Timing
             classified
         );
 
-    private static EngineException Abandoned(Task work, string label)
+    private static EngineException Abandoned(Task work, EngineException aborted)
     {
         _ = work.ContinueWith(
             static task => _ = task.Exception,
@@ -125,7 +142,7 @@ public static class Timing
             TaskContinuationOptions.OnlyOnFaulted,
             TaskScheduler.Default
         );
-        return Cancelled(label);
+        return aborted;
     }
 
     private static EngineException Cancelled(string label) =>
@@ -329,7 +346,7 @@ public class CallBudget : IDisposable
             ? End()
             : new EngineException(EngineErrorCodes.Cancelled, $"{Label} was cancelled", retryable: false);
 
-    /// <summary>A cancellation <see cref="Timing.RaceAbortAsync{T}(Func{Task{T}}, CancellationToken, string)"/> reports, read as the call's abort reason says.</summary>
+    /// <summary>A cancellation <see cref="Timing.RaceAbortAsync{T}(Func{Task{T}}, CancellationToken, string, CancellationToken)"/> reports, read as the call's abort reason says.</summary>
     private Exception Reclassified(Exception cause) =>
         cause is EngineException { Code: EngineErrorCodes.Cancelled }
         && Aborted() is { Code: EngineErrorCodes.OperationTimeout } timedOut

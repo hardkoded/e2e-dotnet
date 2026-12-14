@@ -156,7 +156,7 @@ public sealed class CreateEngineSessionTests
             "locators",
             (
                 await Assert.ThrowsAsync<ConfigurationException>(() =>
-                    session.LocateAsync(new LocatorExpression(), Snapshot.Operation)
+                    session.LocateNodesAsync(new LocatorExpression(), Snapshot.Operation)
                 )
             ).Message,
             StringComparison.Ordinal
@@ -521,8 +521,8 @@ public sealed class CreateEngineSessionTests
             }
         );
 
-        var first = (await session.LocateAsync(new LocatorExpression(), Snapshot.Operation))[0];
-        await session.LocateAsync(new LocatorExpression(), Snapshot.Operation);
+        var first = (await session.LocateNodesAsync(new LocatorExpression(), Snapshot.Operation))[0].Ref;
+        await session.LocateNodesAsync(new LocatorExpression(), Snapshot.Operation);
         var stale = await Assert.ThrowsAsync<EngineException>(() =>
             session.PerformAsync(first, new LocatorAction.Tap(), Snapshot.Operation)
         );

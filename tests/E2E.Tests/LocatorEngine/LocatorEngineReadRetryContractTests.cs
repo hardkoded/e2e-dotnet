@@ -29,55 +29,16 @@ public sealed class LocatorEngineReadRetryContractTests
         );
 
     [Fact]
-    public async Task Shares_the_original_deadline_with_a_resolution_after_a_stale_read()
+    public async Task Answers_the_node_the_resolve_matched_with_no_second_engine_call_to_read_it_back()
     {
-        var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider();
-        var scripted = ScriptedLocatorEngine.Make(
-            read:
-            [
-                node =>
-                {
-                    clock.Advance(TimeSpan.FromMilliseconds(60));
-                    return ScriptedLocatorEngine.ReadStaleRetryable(node);
-                },
-            ],
-            actionTimeout: TimeSpan.FromMilliseconds(100),
-            clock: clock
-        );
+        var scripted = ScriptedLocatorEngine.Make();
 
         Assert.Equal(
             ScriptedLocatorEngine.Node,
             await scripted.Engine.ReadAsync(ScriptedLocatorEngine.Expression, CancellationToken.None)
         );
-        Assert.Equal([TimeSpan.FromMilliseconds(100), TimeSpan.FromMilliseconds(40)], scripted.ResolveTimeouts);
-    }
-
-    [Fact]
-    public async Task Re_resolves_a_read_whose_ref_a_concurrent_resolution_superseded()
-    {
-        var scripted = ScriptedLocatorEngine.Make(
-            read: [ScriptedLocatorEngine.ReadStaleRetryable, ScriptedLocatorEngine.ReadNode]
-        );
-
-        Assert.Equal(
-            ScriptedLocatorEngine.Node,
-            await scripted.Engine.ReadAsync(ScriptedLocatorEngine.Expression, CancellationToken.None)
-        );
-        Assert.Equal(2, scripted.Resolves);
-        Assert.Equal(2, scripted.Reads);
-    }
-
-    [Fact]
-    public async Task Translates_a_non_retryable_stale_read_without_retrying()
-    {
-        var scripted = ScriptedLocatorEngine.Make(read: [ScriptedLocatorEngine.ReadStale]);
-
-        var error = await Assert.ThrowsAsync<TestException>(() =>
-            scripted.Engine.ReadAsync(ScriptedLocatorEngine.Expression, CancellationToken.None)
-        );
-
-        Assert.Equal("LOCATOR_NOT_FOUND", error.Code);
-        Assert.Equal(1, scripted.Reads);
+        Assert.Equal(1, scripted.Resolves);
+        Assert.Equal(1, scripted.NodeReads);
     }
 
     [Fact]

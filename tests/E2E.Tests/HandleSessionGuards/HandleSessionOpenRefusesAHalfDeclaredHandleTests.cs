@@ -11,7 +11,7 @@ namespace E2E.Tests.HandleSessionGuards;
 /// Upstream: packages/e2e/tests/unit/handle-session-guards.test.ts, <c>describe('HandleSession.open refuses a half-declared handle')</c>. Partial: the
 /// port opens through <see cref="EngineSessionFactory.OpenHandleAsync"/>, which holds the handle to the contract; the session adapter that reads
 /// <c>session.actions</c>, <c>captureState</c> and <c>artifacts.startVideo</c> over it lands with #3282 and #3284. The <c>null</c>/<c>string</c> group
-/// cases (<c>a null keyboard</c>, <c>a null screens</c>, <c>a null storage</c>, <c>a null artifacts</c>, <c>a null actions beside perform</c>,
+/// cases (<c>a startVideo that is not a function</c>, <c>a stopVideo that is not a function</c>, <c>a measureViewportIntersection that is not a function</c>, <c>a non-string action kind</c>, <c>an undefined action kind</c>, <c>a sparse actions.kinds array</c>, <c>a null keyboard</c>, <c>a null screens</c>, <c>a null storage</c>, <c>a null artifacts</c>, <c>a null actions beside perform</c>,
 /// <c>a string pointerActions</c>) cannot be written: a C# group is a typed record, so a wrong kind of value does not compile. The throwing getter case
 /// (<c>disposes a handle whose members throw when read</c>) is written with an <c>Actions.Kinds</c> list whose <c>Count</c> throws, the member of a
 /// handle an engine controls here.
@@ -97,6 +97,33 @@ public sealed class HandleSessionOpenRefusesAHalfDeclaredHandleTests
                 "artifacts without screenshot",
                 new EngineSessionHandle { Artifacts = new EngineArtifacts() },
                 "declares artifacts without artifacts.screenshot()",
+            ],
+            [
+                "an unknown action kind",
+                new EngineSessionHandle
+                {
+                    Perform = (_, _, _) => Task.CompletedTask,
+                    Actions = new EngineActions { Kinds = ["tap", "teleport"] },
+                },
+                "declares actions.kinds with an unknown kind \"teleport\"",
+            ],
+            [
+                "an unknown pointer action kind",
+                new EngineSessionHandle
+                {
+                    PerformAt = (_, _, _) => Task.CompletedTask,
+                    PointerActions = new EnginePointerActions { Kinds = ["tap", "pinch"] },
+                },
+                "declares pointerActions.kinds with an unknown kind \"pinch\"",
+            ],
+            [
+                "measureViewportIntersection without locate",
+                new EngineSessionHandle
+                {
+                    MeasureViewportIntersection = (_, _) =>
+                        Task.FromResult(new global::E2E.Engine.ViewportIntersection(true, 1)),
+                },
+                "declares measureViewportIntersection without locate",
             ],
             [
                 "startVideo without stopVideo",

@@ -44,7 +44,7 @@ internal static class ElementScreenshots
 
         async Task<BoundingBox?> BoxOf(ReadWindow reads)
         {
-            var (node, _, _) = await engine.TryReadAsync(expression, token, reads).ConfigureAwait(false);
+            var (node, _) = await engine.TryReadAsync(expression, token, reads).ConfigureAwait(false);
             return LocatorEngine.IsNodeVisible(node) ? node!.Rect : null;
         }
 

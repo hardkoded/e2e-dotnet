@@ -43,12 +43,6 @@ internal sealed class LocatorEngineOptions
     > Locate { get; init; }
 
     /// <summary>
-    /// Reads one located node from the resolution that minted it (upstream's <c>session.read</c>), failing with <c>NODE_STALE</c> when the
-    /// node was superseded since. Null when the engine's locate answers the nodes themselves, so there is nothing to go stale.
-    /// </summary>
-    public Func<SemanticNode, OperationContext, CancellationToken, Task<SemanticNode>>? Read { get; init; }
-
-    /// <summary>
     /// How much of a node is inside the viewport (upstream's <c>session.viewportIntersection</c>); null when the engine cannot measure
     /// (upstream's <c>session.measuresViewport</c> false).
     /// </summary>
@@ -679,8 +673,8 @@ internal sealed class LocatorEngine
     ) => ResolveOnceAsync(expression, token, reads: reads, missingFrame: MissingFrame.Empty);
 
     /// <summary>
-    /// Reads every current match at once, in document order: a missing frame reads as no matches. A locate answers the nodes themselves,
-    /// so there is no separate read to go stale between a resolve and a read (upstream's <c>session.read</c>).
+    /// Reads every current match at once, in document order: a missing frame reads as no matches. A locate answers the nodes themselves
+    /// under the refs it minted, so nothing reads them back.
     /// </summary>
     internal Task<IReadOnlyList<SemanticNode>> ReadAllNowAsync(
         LocatorExpression expression,
@@ -702,7 +696,7 @@ internal sealed class LocatorEngine
     /// <summary>
     /// Reads the one current match and measures how much of it is inside the viewport, for <c>ToBeInViewportAsync</c>: one resolve and one
     /// measure of the node it answered, all inside <paramref name="reads"/>, never a second observation. Zero matches or a missing frame read
-    /// as no node. A node that went stale before it was measured is <see cref="ViewportRead.Stale"/>, so the poll samples again instead of
+    /// as no node. A node the engine reports stale, and retryable, at the measure is <see cref="ViewportRead.Stale"/>, so the poll samples again instead of
     /// reading the node as gone. An engine that cannot measure is refused before the resolve, so a missing match never hides it. Upstream's
     /// <c>readViewport</c>.
     /// </summary>
@@ -720,11 +714,10 @@ internal sealed class LocatorEngine
             );
         }
 
-        var (node, count, stale) = await TryReadAsync(expression, token, reads, MissingFrame.Empty)
-            .ConfigureAwait(false);
+        var (node, count) = await TryReadAsync(expression, token, reads, MissingFrame.Empty).ConfigureAwait(false);
         if (node is null)
         {
-            return new ViewportRead(null, count, stale, null);
+            return new ViewportRead(null, count, false, null);
         }
 
         try
@@ -738,7 +731,7 @@ internal sealed class LocatorEngine
                 .ConfigureAwait(false);
             return new ViewportRead(node, 1, false, intersection);
         }
-        catch (EngineException ex) when (ex.Code == EngineErrorCodes.NodeStale)
+        catch (EngineException ex) when (ex is { Code: EngineErrorCodes.NodeStale, Retryable: true })
         {
             return new ViewportRead(node, 1, true, null);
         }
@@ -755,86 +748,29 @@ internal sealed class LocatorEngine
     }
 
     /// <summary>
-    /// Reads the one current match at once, for <c>isVisible</c> and <c>isHidden</c>: null for zero matches, a missing frame, or a node that
-    /// went stale; two matches are <c>LOCATOR_AMBIGUOUS</c>.
+    /// Reads the one current match at once, for <c>isVisible</c> and <c>isHidden</c>: null for zero matches or a missing frame; two matches
+    /// are <c>LOCATOR_AMBIGUOUS</c>.
     /// </summary>
     internal async Task<SemanticNode?> ReadNowAsync(LocatorExpression expression, CancellationToken token)
     {
-        var (node, _, _) = await TryReadAsync(expression, token, null, MissingFrame.Empty).ConfigureAwait(false);
+        var (node, _) = await TryReadAsync(expression, token, null, MissingFrame.Empty).ConfigureAwait(false);
         return node;
     }
 
     /// <summary>
     /// Reads one node for polling surfaces; no node while zero matches. A poll that waits for absence passes <see cref="MissingFrame.Empty"/>:
-    /// nothing under a frame that is not in the document is attached, so the sample is zero matches rather than a wait for the frame. A node
-    /// superseded between the resolve and the read is one match with no node and <c>stale</c> set: a poll samples again, and
-    /// <see cref="ReadNowAsync"/> reads it as gone. Upstream's <c>tryRead</c> (and its private <c>readOne</c>).
+    /// nothing under a frame that is not in the document is attached, so the sample is zero matches rather than a wait for the frame.
+    /// Upstream's <c>tryRead</c> (and its private <c>readOne</c>).
     /// </summary>
-    internal async Task<(SemanticNode? Node, int Count, bool Stale)> TryReadAsync(
+    internal async Task<(SemanticNode? Node, int Count)> TryReadAsync(
         LocatorExpression expression,
         CancellationToken token,
         ReadWindow? reads = null,
         MissingFrame missingFrame = MissingFrame.Wait
     )
     {
-        var located = await ResolveSingleAsync(expression, token, reads, missingFrame).ConfigureAwait(false);
-        if (located is null)
-        {
-            return (null, 0, false);
-        }
-
-        var (node, stale) = await ReadLocatedAsync(located, token, reads).ConfigureAwait(false);
-        return (node, 1, stale);
-    }
-
-    /// <summary>
-    /// Reads the matches of a poll's resolve from the resolution that minted them: the one match is read again, and a match superseded
-    /// since is <c>stale</c>, which says nothing about the node. Zero or several matches are answered as they are, as is any match of an engine
-    /// whose locate answers the nodes themselves.
-    /// </summary>
-    internal async Task<(IReadOnlyList<SemanticNode> Matches, bool Stale)> ReadMatchesAsync(
-        IReadOnlyList<SemanticNode> matches,
-        CancellationToken token,
-        ReadWindow reads
-    )
-    {
-        if (matches.Count != 1)
-        {
-            return (matches, false);
-        }
-
-        var (node, stale) = await ReadLocatedAsync(matches[0], token, reads).ConfigureAwait(false);
-        return (stale || node is null ? matches : [node], stale);
-    }
-
-    private async Task<(SemanticNode? Node, bool Stale)> ReadLocatedAsync(
-        SemanticNode located,
-        CancellationToken token,
-        ReadWindow? reads,
-        bool throwStale = false
-    )
-    {
-        if (_options.Read is not { } read)
-        {
-            return (located, false);
-        }
-
-        reads ??= Reads(new Deadline(ActionTimeout, Clock));
-        try
-        {
-            var node = await reads
-                .ReadAsync(budget =>
-                    AppNotOpen.GuardAsync(() =>
-                        read(located, ReadOperation(budget), token == default ? _options.Cancellation() : token)
-                    )
-                )
-                .ConfigureAwait(false);
-            return (node, false);
-        }
-        catch (EngineException ex) when (ex.Code == EngineErrorCodes.NodeStale && !throwStale)
-        {
-            return (null, true);
-        }
+        var node = await ResolveSingleAsync(expression, token, reads, missingFrame).ConfigureAwait(false);
+        return (node, node is null ? 0 : 1);
     }
 
     /// <summary>
@@ -876,30 +812,7 @@ internal sealed class LocatorEngine
             sampled = true;
             if (node is not null)
             {
-                try
-                {
-                    var (read, _) = await ReadLocatedAsync(node, token, reads, throwStale: true).ConfigureAwait(false);
-                    return read ?? node;
-                }
-                catch (EngineException ex)
-                    when (ex is { Code: EngineErrorCodes.NodeStale, Retryable: true }
-                        && !token.IsCancellationRequested
-                        && !reads.Deadline.Expired(Clock.GetUtcNow())
-                    )
-                {
-                    // A concurrent locator superseded the ref between resolve and read: look again, within the deadline.
-                    continue;
-                }
-                catch (EngineException ex) when (!token.IsCancellationRequested)
-                {
-                    var translated = TranslateLocatorError(ex, expression);
-                    if (ReferenceEquals(translated, ex))
-                    {
-                        throw;
-                    }
-
-                    throw translated;
-                }
+                return node;
             }
 
             if (Clock.GetUtcNow() >= deadline)

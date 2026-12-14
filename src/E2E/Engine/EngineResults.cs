@@ -96,6 +96,16 @@ public static class EngineResults
             return "must give performAt with a non-empty pointerActions.kinds";
         }
 
+        if (UnknownKind(handle.Actions?.Kinds, EngineActionKinds.KnownLocator) is { } unknownAction)
+        {
+            return $"declares actions.kinds with an unknown kind {DescribeKind(unknownAction.Kind)}";
+        }
+
+        if (UnknownKind(handle.PointerActions?.Kinds, EngineActionKinds.Pointer) is { } unknownPointer)
+        {
+            return $"declares pointerActions.kinds with an unknown kind {DescribeKind(unknownPointer.Kind)}";
+        }
+
         (string Name, object? Group, (string Method, bool Present)[] Required)[] groups =
         [
             (
@@ -140,6 +150,36 @@ public static class EngineResults
             return "declares screens without observe";
         }
 
+        if (handle.MeasureViewportIntersection is not null && handle.Locate is null)
+        {
+            return "declares measureViewportIntersection without locate";
+        }
+
         return null;
     }
+
+    /// <summary>The first entry of <paramref name="declared"/> that is not one of <paramref name="known"/>, boxed so a null entry is still reported. Upstream's <c>unknownKind</c>.</summary>
+    private static (string? Kind, bool Found)? UnknownKind(
+        IReadOnlyList<string?>? declared,
+        IReadOnlyList<string> known
+    )
+    {
+        if (declared is null)
+        {
+            return null;
+        }
+
+        foreach (var kind in declared)
+        {
+            if (kind is null || !known.Contains(kind))
+            {
+                return (kind, true);
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>Formats an invalid action kind for open-time handle diagnostics. Upstream's <c>describeKind</c>.</summary>
+    private static string DescribeKind(string? kind) => kind is null ? "of type null" : $"\"{kind}\"";
 }

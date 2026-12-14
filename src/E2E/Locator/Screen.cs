@@ -1584,16 +1584,6 @@ public sealed class Locator
                                     .ConfigureAwait(false);
                             }
 
-                            // A read whose node a concurrent lookup superseded says nothing about it: sample again.
-                            (matches, var stale) = await _screen
-                                .Engine.ReadMatchesAsync(matches, token, reads)
-                                .ConfigureAwait(false);
-                            if (stale)
-                            {
-                                samples.Add("a node that went stale before it was read");
-                                return false;
-                            }
-
                             absent = matches.Count == 0;
                             samples.Add(
                                 matches.Count == 0 ? "absent"
@@ -2554,13 +2544,38 @@ internal static class LocatorResolver
             case "custom" when tree.Custom is { } custom:
             {
                 // With a scope, the hook gets the descendants of the scope's matches in one call, even none, so it still reads the node.
-                var ranges = query.Parent is null
-                    ? [within]
-                    : tree.DescendantSpans(Resolve(query.Parent, within, tree, includeHidden), within);
-                return custom(query, ranges.SelectMany(tree.Candidates).ToList(), inner =>
-                        Resolve(inner, within, tree, includeHidden)
-                    )
-                    .ToList();
+                var scopeMatches = query.Parent is null ? null : Resolve(query.Parent, within, tree, includeHidden);
+                var ranges = scopeMatches is null ? [within] : tree.DescendantSpans(scopeMatches, within);
+
+                // Over each scope match's own descendants, not `within` or merged ranges, so an inner index picks per scope match even when scopes nest.
+                IReadOnlyList<SemanticNode> ResolveInner(LocatorExpression inner)
+                {
+                    if (scopeMatches is null)
+                    {
+                        return Resolve(inner, within, tree, includeHidden);
+                    }
+
+                    var perScope = scopeMatches
+                        .Select(match => tree.DescendantSpan(match, within))
+                        .Where(span => span.Start < span.End)
+                        .ToList();
+
+                    // Resolve against an empty range when no scope descendants exist so unsupported nested selectors still fail loudly.
+                    if (perScope.Count == 0)
+                    {
+                        return Resolve(inner, new Span(within.Start, within.Start, within.Limit), tree, includeHidden);
+                    }
+
+                    if (perScope.Count == 1)
+                    {
+                        return Resolve(inner, perScope[0], tree, includeHidden);
+                    }
+
+                    var found = perScope.SelectMany(span => Resolve(inner, span, tree, includeHidden)).ToList();
+                    return tree.OrderedUnique(found, within);
+                }
+
+                return custom(query, ranges.SelectMany(tree.Candidates).ToList(), ResolveInner).ToList();
             }
 
             case "custom":
@@ -2839,6 +2854,26 @@ internal static class LocatorResolver
                     yield return _all[index];
                 }
             }
+        }
+
+        /// <summary>
+        /// The nodes in document order, then any outside the tree (from a nested custom hook), each once in encounter order. Upstream's
+        /// <c>orderedUnique</c>.
+        /// </summary>
+        public List<SemanticNode> OrderedUnique(IReadOnlyList<SemanticNode> nodes, Span within)
+        {
+            var wanted = new HashSet<SemanticNode>(nodes, ReferenceEqualityComparer.Instance);
+            var ordered = Candidates(within).Where(wanted.Contains).ToList();
+            var seen = new HashSet<SemanticNode>(ordered, ReferenceEqualityComparer.Instance);
+            foreach (var node in nodes)
+            {
+                if (seen.Add(node))
+                {
+                    ordered.Add(node);
+                }
+            }
+
+            return ordered;
         }
 
         /// <summary>
