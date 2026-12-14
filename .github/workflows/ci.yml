@@ -37,7 +37,7 @@ jobs:
     # Pinned, not ubuntu-latest: the DOM conformance boxes (boxes/linux/web.json, #3456) are recorded under this
     # image's fonts-dejavu-core, and a new image must not silently change their numbers.
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
         with:

@@ -95,7 +95,7 @@ The benchmark app (`apps/WinAppBenchmark`) has tests for every locator verb. Thi
 
 Every action goes through the control's own UI Automation pattern when it has one. By default the app stays in the background: it is launched without being brought forward, a control that is a window of its own (Win32, Windows Forms) is focused in place, and keys are posted to the control that holds the window's focus. A WinUI or WPF control has no window of its own and takes no posted key, so drive such an app with `PhysicalInput = true` in `WinAppOptions` (override `CreateWinAppOptions`). With it, keys and the pointer go through `SendInput` into the window brought forward:
 
-Known limit, as upstream: if the app has never activated its window (a fresh launch in the background), the first in-place focus of a control that is a window of its own makes that window the app's active window, and Windows may then bring it to the front (it depends on `ForegroundLockTimeout` and on whether you are idle). Do not rely on the window staying behind for that first action.
+Known limit, as upstream: if the app has never activated its window (a fresh launch in the background), the first focus or fill of a control that is a window of its own, or the first secondary tap, makes that window the app's active window, and Windows raises it above the window in front. It can also take the foreground, and the keyboard with it. Do not rely on the window staying behind for that first action.
 
 | Action | What the engine does |
 | --- | --- |
@@ -107,7 +107,8 @@ Known limit, as upstream: if the app has never activated its window (a fresh lau
 | `PressSequentiallyAsync` | Focus, then the text typed. |
 | `SelectOptionAsync` | Expands a combo box, reads the options, and selects the one with that name, value, or automation id. A list, tab list, or radio group is read as it is. |
 | `CheckAsync`, `UncheckAsync` | The toggle pattern. A radio button is selected; it cannot be unchecked. Nothing is sent when the state already matches. |
-| `FocusAsync`, `ScrollIntoViewAsync` | The focus and scroll-item patterns. |
+| `FocusAsync` | A control that is a window of its own takes focus in place; any other through UI Automation's focus. |
+| `ScrollIntoViewAsync` | The scroll-item pattern. |
 | `SwipeAsync` on a node | With `PhysicalInput`, up and down turn the mouse wheel over the control, a few notches at a time. Left and right use its scroll pattern, as does any swipe without `PhysicalInput` or when the desktop cannot take input; the pattern steps by a share of the whole extent. On the screen, the largest scrollable control is swiped the same way, else, with `PhysicalInput`, the mouse wheel turns over the window for up and down. A swipe of the screen with no scrollable control is `NOT_ACTIONABLE`, except up or down with `PhysicalInput`. |
 | `ToHaveScreenshotAsync` | A capture of the main window with every secure field painted black. |
 

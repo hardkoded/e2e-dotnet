@@ -534,8 +534,9 @@ internal static class HostTestFilters
                         ["default"],
                         test.SkipReason is null
                             ? null
-                            : TextRules.TruncateUtf8(
-                                TextRules.SanitizeRecordedText(Redactor.For(secrets).Redact(test.SkipReason)),
+                            : TextRules.RecordedText(
+                                test.SkipReason,
+                                Redactor.For(secrets).Redact,
                                 TextRules.MaxSkipReasonBytes
                             ),
                         false

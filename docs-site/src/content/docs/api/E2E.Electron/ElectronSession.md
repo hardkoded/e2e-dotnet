@@ -49,21 +49,6 @@ default declares every kind, so an engine that does not narrow it keeps compilin
 
 **Value:** [IReadOnlyCollection&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlycollection-1)
 
-<a id="E2E_Electron_ElectronSession_Electron_"></a>
-<a id="E2E_Electron_ElectronSession_Electron"></a>
-
-### Electron
-
-
-```csharp
-public Electron Electron { get; }
-```
-
-
-The `electron` fixture of this session.
-
-**Value:** [Electron](/api/E2E.Electron/Electron/)
-
 <a id="E2E_Electron_ElectronSession_MeasuresViewport_"></a>
 <a id="E2E_Electron_ElectronSession_MeasuresViewport"></a>
 
@@ -656,33 +641,6 @@ Sends a key to whatever holds focus. The harness has already validated the key.
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
-<a id="E2E_Electron_ElectronSession_ReadStyleAsync_"></a>
-<a id="E2E_Electron_ElectronSession_ReadStyleAsync_E2E_Engine_SemanticNode_System_Collections_Generic_IReadOnlyList_System_String__E2E_Engine_OperationContext_System_Threading_CancellationToken_"></a>
-
-### `ReadStyleAsync(SemanticNode, IReadOnlyList<string>, OperationContext, CancellationToken)`
-
-
-```csharp
-public Task<IReadOnlyDictionary<string, string>> ReadStyleAsync(SemanticNode node, IReadOnlyList<string> properties, OperationContext context, CancellationToken cancellationToken)
-```
-
-
-Reads only the requested, allow-listed rendered properties ([ComputedStyleProperties](/api/E2E.Engine/ComputedStyles/#E2E_Engine_ComputedStyles_ComputedStyleProperties)) of a node this engine
-minted, without changing app state, and returns a string for every property requested. Throw `NODE_STALE` if the node no longer
-binds. The harness redacts the values before a tool sees them. Engines that declare [ComputedStyle](/api/E2E.Engine/EngineCapabilities/#E2E_Engine_EngineCapabilities_ComputedStyle)
-implement it; the default refuses with `UNSUPPORTED_CAPABILITY`. Upstream's `readStyle(ref, properties, operation)`.
-
-**Parameters**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `node` | [SemanticNode](/api/E2E.Engine/SemanticNode/) |  |
-| `properties` | [IReadOnlyList&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1) |  |
-| `context` | [OperationContext](/api/E2E.Engine/OperationContext/) |  |
-| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
-
-**Returns:** [Task&lt;IReadOnlyDictionary&lt;string, string&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
-
 <a id="E2E_Electron_ElectronSession_RestartAsync_"></a>
 <a id="E2E_Electron_ElectronSession_RestartAsync_E2E_Engine_OperationContext_System_Threading_CancellationToken_"></a>
 
@@ -747,123 +705,6 @@ The open screens of the session, the first one at the front ([List](/api/E2E.Eng
 | `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
 
 **Returns:** [Task&lt;IReadOnlyList&lt;EngineScreen&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
-
-<a id="E2E_Electron_ElectronSession_ScreenshotArtifactAsync_"></a>
-<a id="E2E_Electron_ElectronSession_ScreenshotArtifactAsync_System_String_E2E_Engine_EngineScreenshotOptions_E2E_Engine_OperationContext_System_Threading_CancellationToken_"></a>
-
-### ScreenshotArtifactAsync(string?, EngineScreenshotOptions, OperationContext, CancellationToken)
-
-
-```csharp
-public Task<string> ScreenshotArtifactAsync(string? label, EngineScreenshotOptions options, OperationContext context, CancellationToken cancellationToken)
-```
-
-
-`ScreenshotArtifactAsync` of the whole page, cut to the clip when there is one:
-upstream's `artifacts.screenshot` with `options`. Only an engine that declares [FullPageScreenshots](/api/E2E.Engine/IEngine/#E2E_Engine_IEngine_FullPageScreenshots) receives it.
-
-**Parameters**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `label` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
-| `options` | [EngineScreenshotOptions](/api/E2E.Engine/EngineScreenshotOptions/) |  |
-| `context` | [OperationContext](/api/E2E.Engine/OperationContext/) |  |
-| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
-
-**Returns:** [Task&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
-
-<a id="E2E_Electron_ElectronSession_ScreenshotArtifactAsync_System_String_E2E_Engine_OperationContext_System_Threading_CancellationToken_"></a>
-
-### ScreenshotArtifactAsync(string?, OperationContext, CancellationToken)
-
-
-```csharp
-public Task<string> ScreenshotArtifactAsync(string? label, OperationContext context, CancellationToken cancellationToken)
-```
-
-
-`ScreenshotArtifactAsync` with `context`: upstream's `artifacts.screenshot`. The default drops the context (.NET-only).
-
-**Parameters**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `label` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
-| `context` | [OperationContext](/api/E2E.Engine/OperationContext/) |  |
-| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
-
-**Returns:** [Task&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
-
-<a id="E2E_Electron_ElectronSession_ScreenshotArtifactAsync_System_String_System_Threading_CancellationToken_"></a>
-
-### ScreenshotArtifactAsync(string?, CancellationToken)
-
-
-```csharp
-public Task<string> ScreenshotArtifactAsync(string? label, CancellationToken cancellationToken)
-```
-
-
-Captures a redacted screenshot into the attempt's artifact directory and returns its artifact-relative path, `screenshots/NNN-label.png`.
-Every secure field is covered before the file is written. Upstream's `session.artifacts.screenshot`; an engine that keeps none
-fails with `UNSUPPORTED_CAPABILITY`, as upstream's guard does.
-
-**Parameters**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `label` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
-| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
-
-**Returns:** [Task&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
-
-<a id="E2E_Electron_ElectronSession_ScreenshotArtifactAsync_System_String_System_TimeSpan_E2E_Engine_OperationContext_System_Threading_CancellationToken_"></a>
-
-### ScreenshotArtifactAsync(string?, TimeSpan, OperationContext, CancellationToken)
-
-
-```csharp
-public Task<string> ScreenshotArtifactAsync(string? label, TimeSpan timeout, OperationContext context, CancellationToken cancellationToken)
-```
-
-
-`ScreenshotArtifactAsync` with `context`: upstream's `artifacts.screenshot`. The default passes the timeout on as the context's timeout (.NET-only).
-
-**Parameters**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `label` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
-| `timeout` | [TimeSpan](https://learn.microsoft.com/dotnet/api/system.timespan) |  |
-| `context` | [OperationContext](/api/E2E.Engine/OperationContext/) |  |
-| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
-
-**Returns:** [Task&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
-
-<a id="E2E_Electron_ElectronSession_ScreenshotArtifactAsync_System_String_System_TimeSpan_System_Threading_CancellationToken_"></a>
-
-### ScreenshotArtifactAsync(string?, TimeSpan, CancellationToken)
-
-
-```csharp
-public Task<string> ScreenshotArtifactAsync(string? label, TimeSpan timeout, CancellationToken cancellationToken)
-```
-
-
-`ScreenshotArtifactAsync` within `timeout`, the operation budget its snapshot
-and capture share (upstream's `artifacts.screenshot`). The default passes it on as the call's timeout (.NET-only, as
-`ObserveAsync`).
-
-**Parameters**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `label` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
-| `timeout` | [TimeSpan](https://learn.microsoft.com/dotnet/api/system.timespan) |  |
-| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
-
-**Returns:** [Task&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
 
 <a id="E2E_Electron_ElectronSession_ScreenshotAsync_"></a>
 <a id="E2E_Electron_ElectronSession_ScreenshotAsync_E2E_Engine_OperationContext_System_Threading_CancellationToken_"></a>
@@ -953,6 +794,31 @@ public Task<EngineScreenshot> ScreenshotAsync(TimeSpan timeout, CancellationToke
 | `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
 
 **Returns:** [Task&lt;EngineScreenshot&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+
+<a id="E2E_Electron_ElectronSession_ScreenshotBlobAsync_"></a>
+<a id="E2E_Electron_ElectronSession_ScreenshotBlobAsync_E2E_Engine_EngineScreenshotOptions_E2E_Engine_OperationContext_System_Threading_CancellationToken_"></a>
+
+### ScreenshotBlobAsync(EngineScreenshotOptions?, OperationContext, CancellationToken)
+
+
+```csharp
+public Task<Blob?> ScreenshotBlobAsync(EngineScreenshotOptions? options, OperationContext context, CancellationToken cancellationToken)
+```
+
+
+The redacted screenshot as a PNG [Blob](/api/E2E.Engine/Blob/), for the session to number, name, and write: upstream's `artifacts.screenshot(options, call)`.
+.NET-only member beside the path-returning overloads; null (the default) says the engine has only those, and the handle adapter reads the file
+they write instead.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `options` | [EngineScreenshotOptions](/api/E2E.Engine/EngineScreenshotOptions/) |  |
+| `context` | [OperationContext](/api/E2E.Engine/OperationContext/) |  |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task&lt;Blob&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
 
 <a id="E2E_Electron_ElectronSession_SettleAttemptAsync_"></a>
 <a id="E2E_Electron_ElectronSession_SettleAttemptAsync_System_TimeSpan_E2E_Engine_OperationContext_System_Threading_CancellationToken_"></a>

@@ -281,6 +281,21 @@ Arguments every fresh launch passes the app (upstream's `EngineAppInfo.launchArg
 
 **Value:** [IReadOnlyList&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1)
 
+<a id="E2E_Engine_EngineStartOptions_LinkBase_"></a>
+<a id="E2E_Engine_EngineStartOptions_LinkBase"></a>
+
+### LinkBase
+
+
+```csharp
+public string? LinkBase { get; init; }
+```
+
+
+The link base `app.open(path)` joins a path to on a device, as the target declared it (upstream's `app.linkBase`). Unset for a target without one.
+
+**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
+
 <a id="E2E_Engine_EngineStartOptions_LiveSession_"></a>
 <a id="E2E_Engine_EngineStartOptions_LiveSession"></a>
 
@@ -340,7 +355,9 @@ public Action<string, double>? OnTiming { get; init; }
 ```
 
 
-Takes one completed phase in milliseconds, named with a fixed `mobile.*`-style label, when the run is debugging (`E2E_DEBUG`, the port's `--debug`). Null otherwise. Upstream's `EngineOpenOptions.onTiming`. Keep arguments and app content out of phase names.
+Takes one completed phase in milliseconds, named with a fixed `mobile.*`-style label, when the run is debugging
+(`E2E_DEBUG`, the port's `--debug`). Null otherwise. Upstream's `EngineOpenOptions.onTiming`. Keep arguments and
+app content out of phase names.
 
 **Value:** [Action&lt;string, double&gt;](https://learn.microsoft.com/dotnet/api/system.action-2)
 

@@ -61,6 +61,39 @@ public sealed class WholeObservationCaptureOwnershipTests
     }
 
     [Fact]
+    public async Task Keeps_the_first_cached_reader_when_another_compile_finishes_later()
+    {
+        await using var setup = await SemanticCaptureFallbackTests.SetupAsync();
+        setup.Reader = () => Task.FromResult(setup.Document(["n1"], () => { }));
+        var late = setup.NewReader();
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var normal = setup.Compile;
+        var compiles = 0;
+        setup.Compile = async () =>
+        {
+            if (Interlocked.Increment(ref compiles) > 1)
+            {
+                return await normal();
+            }
+
+            await gate.Task;
+            return late.Handle;
+        };
+
+        var first = WebEngine.CaptureObservationAsync(setup.Session, null, Operation, CancellationToken.None);
+        await Fixture.UntilAsync(() => Volatile.Read(ref compiles) == 1);
+        await WebEngine.CaptureObservationAsync(setup.Session, null, Operation, CancellationToken.None);
+        gate.SetResult();
+        await first;
+
+        Assert.Equal(0, late.Reads);
+        Assert.Equal(1, late.Disposals);
+        var own = Assert.Single(setup.Readers, reader => !ReferenceEquals(reader, late));
+        Assert.Equal(2, own.Reads);
+        Assert.Equal(0, own.Disposals);
+    }
+
+    [Fact]
     public async Task Replaces_a_dead_reader_within_the_same_observation()
     {
         await using var setup = await SemanticCaptureFallbackTests.SetupAsync();

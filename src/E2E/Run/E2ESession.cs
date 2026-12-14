@@ -76,6 +76,12 @@ public sealed class E2ESession : IAsyncDisposable
     private PublishedAttempt? _publishedAttempt;
     private int _bodyEnded;
 
+    /// <summary>What a task nobody observed faulted with while this attempt was in flight, in the order it landed (upstream's <c>strayFailure</c>).</summary>
+    private readonly System.Collections.Concurrent.ConcurrentQueue<Exception> _strays = new();
+    private readonly Lock _strayGate = new();
+    private TaskCompletionSource? _strayLanded;
+    private IDisposable? _strayAttempt;
+
     private E2ESession(
         AttemptScope scope,
         CancellationTokenSource timeout,
@@ -412,7 +418,9 @@ public sealed class E2ESession : IAsyncDisposable
         Deadline? budgetDeadline = null;
 
         // The body's operations run under the test's signal; a teardown enters a budget of its own (see EnterTeardownBudget).
-        var budget = new AttemptBudget(timeout, options.CancelsOnClose?.Closed);
+        var budget = new AttemptBudget(timeout, options.CancelsOnClose?.Closed, () =>
+            !cancellationToken.IsCancellationRequested
+        );
 
         // What test.setTimeout moves: the signal's timer and the deadline the screen and browser cap their steps with.
         Screen? timedScreen = null;
@@ -562,6 +570,7 @@ public sealed class E2ESession : IAsyncDisposable
         }
         catch
         {
+            budget.Dispose();
             timeout.Dispose();
             WriteDebug(debug, options.DebugOutput);
             throw;
@@ -766,7 +775,6 @@ public sealed class E2ESession : IAsyncDisposable
                                 .LocateAsync(target, expression, timeout, token, screenId)
                                 .ConfigureAwait(false)
                         ).ToArray(),
-                    Read = (node, operation, token) => TargetLocatorCalls.ReadAsync(target, node, operation, token),
                     ViewportIntersection = target.MeasuresViewport
                         ? (node, operation, token) =>
                             TargetLocatorCalls.ViewportIntersectionAsync(target, node, operation, token)
@@ -806,7 +814,7 @@ public sealed class E2ESession : IAsyncDisposable
             var unpinnedScreen = addressable ? new Screen(screen, locatorEngine) : screen;
             var fixtureContext = new EngineFixtureContext(
                 unpinnedScreen,
-                () => OperationContext.Test with { Timeout = options.ActionTimeout, Signal = budget.Token },
+                () => (OperationContext.Test with { Timeout = options.ActionTimeout }).WithSignal(budget.Token),
                 scope.AttemptId
             );
             // What the engine adds to the context and to each screen (`Engine.members`), built over a context whose operations name the screen.
@@ -814,12 +822,9 @@ public sealed class E2ESession : IAsyncDisposable
                 new(
                     root,
                     () =>
-                        OperationContext.Test with
-                        {
-                            Timeout = options.ActionTimeout,
-                            Signal = budget.Token,
-                            Screen = screenId,
-                        },
+                        (OperationContext.Test with { Timeout = options.ActionTimeout, Screen = screenId }).WithSignal(
+                            budget.Token
+                        ),
                     scope.AttemptId
                 );
             var memberSpec = launched.Starter.Members;
@@ -1013,7 +1018,7 @@ public sealed class E2ESession : IAsyncDisposable
                         )
                 ).WithPlatform(options.EnginePlatform),
                 Services = options.Services,
-                CancellationToken = timeout.Token,
+                CancellationToken = budget.Token,
             };
             // A context another one made is owned by what made it; the test's own gets its owner once the attempt's guests exist.
             if (options.ContextOwner is { } owned)
@@ -1138,6 +1143,12 @@ public sealed class E2ESession : IAsyncDisposable
                 }
 
                 events?.Started();
+                if (options.OffersGuests)
+                {
+                    // Last, so nothing after it can throw and leave the attempt registered with no session to end it.
+                    session._strayAttempt = StrayRejections.Attempt(scope.TestTitle, scope.AttemptId, session.OnStray);
+                }
+
                 return session;
             }
             catch
@@ -1165,6 +1176,7 @@ public sealed class E2ESession : IAsyncDisposable
                 onCleanupFailure?.Invoke(EngineSessions.CleanupError(cleanupFailure));
             }
 
+            budget.Dispose();
             timeout.Dispose();
             throw;
         }
@@ -1338,6 +1350,38 @@ public sealed class E2ESession : IAsyncDisposable
     /// <summary>The signal the test's own timeout cancels.</summary>
     internal CancellationToken TimeoutSignal => _timeout.Token;
 
+    /// <summary>
+    /// Completes when a task nobody observed faults while this attempt is in flight: a running body is cut with it, as a timeout cuts it
+    /// (upstream's <c>cutBody</c> of <c>strayFailure</c>).
+    /// </summary>
+    internal Task StrayLanded
+    {
+        get
+        {
+            lock (_strayGate)
+            {
+                return _strays.IsEmpty
+                    ? (
+                        _strayLanded ??= new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)
+                    ).Task
+                    : Task.CompletedTask;
+            }
+        }
+    }
+
+    /// <summary>Takes the first stray rejection that landed and has not been taken, which the cut body fails with.</summary>
+    internal Exception? TakeStray() => _strays.TryDequeue(out var cause) ? cause : null;
+
+    private void OnStray(Exception cause)
+    {
+        lock (_strayGate)
+        {
+            _strays.Enqueue(cause);
+            _strayLanded?.TrySetResult();
+            _strayLanded = null;
+        }
+    }
+
     /// <summary>The error a body the test's own timeout cut short fails with (upstream's <c>TestTimeoutError</c>).</summary>
     internal TestException TestTimeoutError() => TimeoutFailure(_testTimeout, null, IsHosted);
 
@@ -1356,14 +1400,30 @@ public sealed class E2ESession : IAsyncDisposable
     public async Task SettleAttemptAsync(CancellationToken cancellationToken = default)
     {
         // The first call is the body's end: what it left running on the sessions it opened fails the test, and is cut before teardown starts.
-        if (_guests is { } guests && Interlocked.Exchange(ref _bodyEnded, 1) == 0)
+        var bodyEnd = _guests is not null && Interlocked.Exchange(ref _bodyEnded, 1) == 0;
+        if (bodyEnd && _guests is { } guests)
         {
             // A poll is cancelled alone; left alone, its timeout would fail whatever ran then. Steps come first in the errors, polls last.
             var pollsNotAwaited = _publishedAttempt?.Polls?.Close();
+            // A rejection that landed while the body ran is the test's first failure, as it cuts the body upstream.
+            List<Exception> landed = [];
+            while (TakeStray() is { } stray)
+            {
+                landed.Add(stray);
+            }
+
             var abandoned = await guests.AbandonRunningAsync().ConfigureAwait(false);
             if (pollsNotAwaited is not null)
             {
                 abandoned = [.. abandoned, pollsNotAwaited];
+            }
+
+            // A task the body faulted and never awaited reports once it is collected, which .NET waits for; upstream's wait for the microtasks to drain.
+            StrayRejections.CollectFor(AttemptId);
+            abandoned = [.. landed, .. abandoned];
+            while (TakeStray() is { } after)
+            {
+                abandoned = [.. abandoned, after];
             }
 
             if (abandoned.Count > 0)
@@ -1385,6 +1445,16 @@ public sealed class E2ESession : IAsyncDisposable
         }
 
         await SettleOwnAsync(cancellationToken).ConfigureAwait(false);
+
+        // A later settle (after the teardown): a task that faulted during a hook fails the test too.
+        if (!bodyEnd && _strayAttempt is not null)
+        {
+            StrayRejections.CollectFor(AttemptId);
+            if (TakeStray() is { } late)
+            {
+                throw late;
+            }
+        }
     }
 
     /// <summary>
@@ -1475,10 +1545,9 @@ public sealed class E2ESession : IAsyncDisposable
                 )
                 : new ReportSkip(
                     Skip.RuntimeSkipCause(RuntimeSkip?.Cause),
-                    TextRules.TruncateUtf8(
-                        TextRules.SanitizeRecordedText(
-                            _scope.Redactor.Redact(RuntimeSkip?.Reason ?? error?.Message ?? "skipped")
-                        ),
+                    TextRules.RecordedText(
+                        RuntimeSkip?.Reason ?? error?.Message ?? "skipped",
+                        _scope.Redactor.Redact,
                         TextRules.MaxSkipReasonBytes
                     )
                 );
@@ -2021,6 +2090,7 @@ public sealed class E2ESession : IAsyncDisposable
     // Tells the executors that hold state for the attempt it is over.
     private void EndAttempt()
     {
+        _strayAttempt?.Dispose();
         _published?.Dispose();
         try
         {

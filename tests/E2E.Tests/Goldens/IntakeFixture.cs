@@ -29,12 +29,21 @@ public abstract class IntakeFixture(IIntake intake) : IAsyncLifetime
     /// <summary>The first intake is the reference: its semantics are the golden files, and every other intake is compared with it.</summary>
     public bool IsReference => Intake == Intakes.Reference;
 
+    /// <summary>Whether <c>E2E_DOM_INTAKES</c> leaves this intake's tests to run.</summary>
+    public bool Selected => GoldenFiles.IsSelected(Intake);
+
     public string Origin => _server!.Origin;
 
     private IntakeFixture ReferenceSide => _reference ?? this;
 
     public async Task InitializeAsync()
     {
+        GoldenFiles.CheckSelected();
+        if (!Selected)
+        {
+            return;
+        }
+
         try
         {
             // On Linux the boxes follow the host's fonts, so an intake reads its pages under the committed fontconfig that

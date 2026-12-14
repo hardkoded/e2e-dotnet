@@ -10,7 +10,7 @@ namespace E2E.Tests.AppScreenshot;
 /// <summary>
 /// An engine session whose every screenshot is <see cref="Image"/>, recording the options each capture was asked for. Upstream's
 /// <c>engineWith</c> (<c>app-screenshot.test.ts</c>) over <c>screenOver</c>: the session is wrapped as the runner wraps it, so a full page
-/// on an engine that declares no <c>FullPageScreenshots</c> is refused before the engine is asked.
+/// is refused by the engine itself, as an engine that cannot take one does, unless <c>fullPage</c> is set.
 /// </summary>
 internal sealed class ScreenshotSession : IEngineSession
 {
@@ -21,10 +21,12 @@ internal sealed class ScreenshotSession : IEngineSession
     private static readonly (byte R, byte G, byte B) White = (255, 255, 255);
 
     private readonly string _artifactsDir;
+    private readonly bool _fullPage;
 
-    public ScreenshotSession(RgbaImage image, string artifactsDir)
+    public ScreenshotSession(RgbaImage image, string artifactsDir, bool fullPage = false)
     {
         Image = image;
+        _fullPage = fullPage;
         _artifactsDir = artifactsDir;
     }
 
@@ -63,26 +65,25 @@ internal sealed class ScreenshotSession : IEngineSession
         return new RgbaImage(width, height, data);
     }
 
-    /// <summary>The attempt's target session over <paramref name="session"/>, as the runner builds it; <paramref name="fullPageScreenshots"/> is whether the engine declares the capability.</summary>
-    public static ITargetSession Over(ScreenshotSession session, bool fullPageScreenshots) =>
+    /// <summary>The attempt's target session over <paramref name="session"/>, as the runner builds it.</summary>
+    public static ITargetSession Over(ScreenshotSession session) =>
         EngineSessionFactory.CreateEngineSession(
             new EngineSessionOptions
             {
-                Engine = Handle(session, fullPageScreenshots),
+                Engine = EngineHandleBridge.ToSessionHandle(Handle(session)),
                 TargetName = "fake",
                 ArtifactsDir = session._artifactsDir,
             }
         );
 
     /// <summary>The engine that started <see cref="ScreenshotSession"/>: it declares what a screenshot needs.</summary>
-    private static EngineHandle Handle(ScreenshotSession session, bool fullPageScreenshots) =>
+    private static EngineHandle Handle(ScreenshotSession session) =>
         EngineManifest.DefineEngine(
             new EngineSpec
             {
                 Name = "fake",
                 Version = "0",
                 Platform = "fake",
-                FullPageScreenshots = fullPageScreenshots ? true : null,
                 Observe = (context, options) =>
                     Task.FromResult(
                         EngineHandleWrap.SnapshotOf(
@@ -141,6 +142,11 @@ internal sealed class ScreenshotSession : IEngineSession
     private Task<Blob> CaptureAsync(EngineScreenshotOptions? options)
     {
         Asked.Add(options);
+        if (options?.FullPage == true && !_fullPage)
+        {
+            throw new EngineException("UNSUPPORTED_CAPABILITY", "engine fake cannot capture the whole page");
+        }
+
         return Task.FromResult(Blob.FromBytes(ImageOps.EncodePng(Image), "image/png"));
     }
 }

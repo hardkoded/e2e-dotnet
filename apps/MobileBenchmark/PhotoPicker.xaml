@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage
+  xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+  xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+  x:Class="MobileBenchmark.PhotoPicker"
+  Title="Photo Picker"
+>
+  <Grid>
+    <VerticalStackLayout x:Name="Attached" IsVisible="False" VerticalOptions="Center" Padding="24" Spacing="12">
+      <Image x:Name="Preview" WidthRequest="220" HeightRequest="220" Aspect="AspectFit" BackgroundColor="#F2F2F2" />
+      <Label
+        x:Name="Receipt"
+        AutomationId="success-message"
+        FontSize="20"
+        FontAttributes="Bold"
+        TextColor="#00AA00"
+        HorizontalTextAlignment="Center"
+      />
+    </VerticalStackLayout>
+    <VerticalStackLayout x:Name="Form" VerticalOptions="Center" Padding="24" Spacing="12">
+      <Label Text="Expense report" FontSize="22" FontAttributes="Bold" HorizontalTextAlignment="Center" />
+      <Label
+        Text="Attach the receipt photo from your photo library to submit this expense."
+        FontSize="14"
+        TextColor="#666666"
+        HorizontalTextAlignment="Center"
+      />
+      <Button
+        x:Name="Choose"
+        AutomationId="choose-photo"
+        Text="Choose photo"
+        BackgroundColor="#111111"
+        TextColor="White"
+        HorizontalOptions="Center"
+        Clicked="OnChoose"
+      />
+    </VerticalStackLayout>
+  </Grid>
+</ContentPage>

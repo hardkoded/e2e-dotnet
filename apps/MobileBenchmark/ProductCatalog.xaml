@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage
+  xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+  xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+  x:Class="MobileBenchmark.ProductCatalog"
+  Title="Product Catalog"
+>
+  <Grid>
+    <ScrollView x:Name="ListView">
+      <VerticalStackLayout x:Name="Cards" Padding="16" Spacing="8">
+        <Label x:Name="Hint" FontSize="14" TextColor="#666666" />
+        <Button
+          x:Name="OpenCart"
+          AutomationId="open-cart"
+          HorizontalOptions="End"
+          BackgroundColor="#EEEEEE"
+          TextColor="Black"
+          Clicked="OnOpenCart"
+        />
+      </VerticalStackLayout>
+    </ScrollView>
+
+    <VerticalStackLayout x:Name="DetailView" IsVisible="False" Padding="24" Spacing="12">
+      <Button
+        AutomationId="back-to-list"
+        Text="‹ Back to catalog"
+        BackgroundColor="Transparent"
+        TextColor="#0066CC"
+        HorizontalOptions="Start"
+        Clicked="OnBack"
+      />
+      <Label x:Name="DetailTitle" FontSize="22" FontAttributes="Bold" />
+      <Label x:Name="DetailPrice" FontSize="17" TextColor="#333333" />
+      <HorizontalStackLayout Spacing="16">
+        <Button
+          AutomationId="quantity-decrease"
+          Text="−"
+          SemanticProperties.Description="Decrease quantity"
+          WidthRequest="44"
+          HeightRequest="44"
+          Padding="0"
+          CornerRadius="22"
+          BackgroundColor="#EEEEEE"
+          TextColor="Black"
+          Clicked="OnDecrease"
+        />
+        <Label
+          x:Name="QuantityValue"
+          AutomationId="quantity-value"
+          FontSize="20"
+          FontAttributes="Bold"
+          VerticalOptions="Center"
+          MinimumWidthRequest="24"
+          HorizontalTextAlignment="Center"
+        />
+        <Button
+          AutomationId="quantity-increase"
+          Text="+"
+          SemanticProperties.Description="Increase quantity"
+          WidthRequest="44"
+          HeightRequest="44"
+          Padding="0"
+          CornerRadius="22"
+          BackgroundColor="#EEEEEE"
+          TextColor="Black"
+          Clicked="OnIncrease"
+        />
+      </HorizontalStackLayout>
+      <Button
+        AutomationId="add-to-cart"
+        Text="Add to cart"
+        BackgroundColor="Black"
+        TextColor="White"
+        Clicked="OnAddToCart"
+      />
+    </VerticalStackLayout>
+
+    <VerticalStackLayout x:Name="CartView" IsVisible="False" Padding="24" Spacing="12">
+      <Button
+        AutomationId="back-to-list"
+        Text="‹ Back to catalog"
+        BackgroundColor="Transparent"
+        TextColor="#0066CC"
+        HorizontalOptions="Start"
+        Clicked="OnBack"
+      />
+      <Label Text="Cart" FontSize="22" FontAttributes="Bold" />
+      <VerticalStackLayout x:Name="CartLines" Spacing="4" />
+      <Label
+        x:Name="Success"
+        AutomationId="success-message"
+        Text="Order ready: 2 × Trail Mix 500 g"
+        IsVisible="False"
+        FontSize="20"
+        FontAttributes="Bold"
+        TextColor="#00AA00"
+      />
+    </VerticalStackLayout>
+  </Grid>
+</ContentPage>

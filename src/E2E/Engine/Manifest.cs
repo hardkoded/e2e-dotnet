@@ -107,7 +107,7 @@ public sealed record EngineArtifactsSpec
 {
     /// <summary>
     /// Captures a redacted screenshot and returns it as a PNG <see cref="Blob"/>; the session numbers, names, and writes the file
-    /// (upstream's <c>screenshot(options, call)</c>). Only an engine that declares <see cref="EngineSpec.FullPageScreenshots"/> receives the options.
+    /// (upstream's <c>screenshot(options, call)</c>).
     /// </summary>
     public Func<EngineScreenshotOptions?, OperationContext, Task<Blob>>? Screenshot { get; init; }
 
@@ -136,17 +136,6 @@ public sealed record EngineSpec
 
     /// <summary>Takes one fresh observation of the surface under test.</summary>
     public Func<OperationContext, ObserveOptions?, Task<EngineSnapshot>>? Observe { get; init; }
-
-    /// <summary>
-    /// Reads only the requested, allow-listed rendered properties of a node the engine minted, without changing app state; needs
-    /// <see cref="Observe"/>. Throw a retryable <c>NODE_STALE</c> if the node no longer binds. The harness redacts the values.
-    /// </summary>
-    public Func<
-        NodeRef,
-        IReadOnlyList<string>,
-        OperationContext,
-        Task<IReadOnlyDictionary<string, string>>
-    >? ReadStyle { get; init; }
 
     /// <summary>
     /// Measures how much of a node <see cref="Locate"/> returned is inside the viewport, for <c>toBeInViewport</c>, without scrolling or changing
@@ -181,14 +170,6 @@ public sealed record EngineSpec
     /// refuses an object at config load.
     /// </summary>
     public bool? LaunchArgumentValues { get; init; }
-
-    /// <summary>
-    /// The engine captures the whole scrollable page: <see cref="EngineArtifactsSpec.Screenshot"/> honors <see cref="EngineScreenshotOptions"/> and
-    /// <c>Observe</c> honors <see cref="ObserveOptions.FullPage"/> beside <see cref="ObserveOptions.Pixels"/>. Requires <c>Artifacts</c>. A full-page
-    /// capture masks every secure field on the page, not only those in the viewport. Without it the harness fails a full-page capture with
-    /// <c>UNSUPPORTED_CAPABILITY</c> before it reaches the engine.
-    /// </summary>
-    public bool? FullPageScreenshots { get; init; }
 
     /// <summary>
     /// How long the state behind the engine's fixtures, <c>app</c>, and <c>screen</c> lives: <see cref="EngineIsolation.Attempt"/> (the
@@ -297,7 +278,7 @@ public sealed class EngineHandle
 
     public int? Workers => Spec.Workers;
 
-    /// <summary>The capabilities the spec declares: <c>observation</c>, <c>computed-style</c>, <c>actions</c>, <c>location</c>, <c>viewport-intersection</c>, <c>pointer</c>, <c>keyboard</c>, <c>state</c>, <c>artifacts</c>, and each fixture name.</summary>
+    /// <summary>The capabilities the spec declares: <c>observation</c>, <c>actions</c>, <c>location</c>, <c>viewport-intersection</c>, <c>pointer</c>, <c>keyboard</c>, <c>state</c>, <c>artifacts</c>, and each fixture name.</summary>
     public IReadOnlySet<string> Capabilities { get; }
 
     /// <summary>The action kinds <see cref="Perform"/> honors, or null without the actions capability.</summary>
@@ -318,20 +299,10 @@ public sealed class EngineHandle
     /// <summary>Whether the engine reads the object form of <c>app.launchArguments</c>; null when the spec does not declare it.</summary>
     public bool? LaunchArgumentValues => Spec.LaunchArgumentValues == true ? true : null;
 
-    /// <summary>Whether the engine captures the whole page; null when the spec does not declare it.</summary>
-    public bool? FullPageScreenshots => Spec.FullPageScreenshots == true ? true : null;
-
     /// <summary><see cref="EngineIsolation.Worker"/> when the engine's fixtures, app, and screen outlive an attempt; null for the default, <see cref="EngineIsolation.Attempt"/>.</summary>
     public string? Isolation => Spec.Isolation == EngineIsolation.Worker ? EngineIsolation.Worker : null;
 
     public Func<OperationContext, ObserveOptions?, Task<EngineSnapshot>>? Observe => Spec.Observe;
-
-    public Func<
-        NodeRef,
-        IReadOnlyList<string>,
-        OperationContext,
-        Task<IReadOnlyDictionary<string, string>>
-    >? ReadStyle => Spec.ReadStyle;
 
     public Func<NodeRef, OperationContext, Task<ViewportIntersection>>? ViewportIntersection =>
         Spec.ViewportIntersection;
@@ -381,101 +352,6 @@ public sealed class EngineHandle
     public Func<EngineCleanupContext, Task>? EndAttempt => Spec.EndAttempt;
 
     public Func<EngineDisposeContext, Task>? Dispose => Spec.Dispose;
-
-    /// <summary>
-    /// This handle with the run and the attempt named in the context of every call that carries none. .NET-only: upstream's engine calls are built by the session
-    /// that makes them, one handle each, so a call knows its attempt. A handle several attempts share (a test's own and the contexts it makes) reads it from the call.
-    /// </summary>
-    internal EngineHandle Stamped(string runId, string attemptId)
-    {
-        OperationContext Stamp(OperationContext context) =>
-            context with
-            {
-                RunId = context.RunId.Length == 0 ? runId : context.RunId,
-                AttemptId = context.AttemptId.Length == 0 ? attemptId : context.AttemptId,
-            };
-
-        var spec = Spec;
-        return new EngineHandle(
-            spec with
-            {
-                Observe = spec.Observe is { } observe ? (context, options) => observe(Stamp(context), options) : null,
-                ReadStyle = spec.ReadStyle is { } readStyle
-                    ? (node, properties, context) => readStyle(node, properties, Stamp(context))
-                    : null,
-                ViewportIntersection = spec.ViewportIntersection is { } intersect
-                    ? (node, context) => intersect(node, Stamp(context))
-                    : null,
-                Locate = spec.Locate is { } locate ? (expression, context) => locate(expression, Stamp(context)) : null,
-                Perform = spec.Perform is { } perform
-                    ? (node, action, context) => perform(node, action, Stamp(context))
-                    : null,
-                PerformAt = spec.PerformAt is { } performAt
-                    ? (point, action, context) => performAt(point, action, Stamp(context))
-                    : null,
-                Keyboard = spec.Keyboard is { } keyboard
-                    ? keyboard with
-                    {
-                        Type = keyboard.Type is { } type
-                            ? (text, replace, context) => type(text, replace, Stamp(context))
-                            : null,
-                        Press = keyboard.Press is { } press ? (key, context) => press(key, Stamp(context)) : null,
-                        Dismiss = keyboard.Dismiss is { } dismiss ? context => dismiss(Stamp(context)) : null,
-                    }
-                    : null,
-                Screens = spec.Screens is { } screens
-                    ? screens with
-                    {
-                        List = screens.List is { } list ? context => list(Stamp(context)) : null,
-                        Activate = screens.Activate is { } activate
-                            ? (id, context) => activate(id, Stamp(context))
-                            : null,
-                        Close = screens.Close is { } close ? (id, context) => close(id, Stamp(context)) : null,
-                        Open = screens.Open is { } open ? context => open(Stamp(context)) : null,
-                    }
-                    : null,
-                Session = spec.Session is { } session
-                    ? session with
-                    {
-                        Open = session.Open is { } openUrl ? (url, context) => openUrl(url, Stamp(context)) : null,
-                        OpenLink = session.OpenLink is { } openLink
-                            ? (url, context) => openLink(url, Stamp(context))
-                            : null,
-                        Back = session.Back is { } back ? context => back(Stamp(context)) : null,
-                        Resize = session.Resize is { } resize ? (size, context) => resize(size, Stamp(context)) : null,
-                        SwitchTab = session.SwitchTab is { } switchTab
-                            ? (index, context) => switchTab(index, Stamp(context))
-                            : null,
-                        CloseTab = session.CloseTab is { } closeTab
-                            ? (index, context) => closeTab(index, Stamp(context))
-                            : null,
-                        Restart = session.Restart is { } restart ? context => restart(Stamp(context)) : null,
-                        Reset = session.Reset is { } reset ? context => reset(Stamp(context)) : null,
-                    }
-                    : null,
-                State = spec.State is { } state
-                    ? state with
-                    {
-                        Capture = state.Capture is { } capture ? context => capture(Stamp(context)) : null,
-                        Restore = state.Restore is { } restore
-                            ? (data, context) => restore(data, Stamp(context))
-                            : null,
-                    }
-                    : null,
-                Artifacts = spec.Artifacts is { } artifacts
-                    ? artifacts with
-                    {
-                        Screenshot = artifacts.Screenshot is { } screenshot
-                            ? (options, context) => screenshot(options, Stamp(context))
-                            : null,
-                        StartVideo = artifacts.StartVideo is { } start ? context => start(Stamp(context)) : null,
-                        StopVideo = artifacts.StopVideo is { } stop ? context => stop(Stamp(context)) : null,
-                    }
-                    : null,
-            },
-            Capabilities
-        );
-    }
 }
 
 /// <summary>
@@ -551,16 +427,6 @@ public static partial class EngineManifest
             capabilities.Add("observation");
         }
 
-        if (spec.ReadStyle is not null)
-        {
-            if (!capabilities.Contains("observation"))
-            {
-                throw Invalid(name, "declares readStyle without observe: style targets are observation refs");
-            }
-
-            capabilities.Add("computed-style");
-        }
-
         if (spec.Perform is not null)
         {
             if (!capabilities.Contains("observation"))
@@ -633,14 +499,6 @@ public static partial class EngineManifest
         if (spec.SelectsDevice == true && spec.Prepare is null)
         {
             throw Invalid(name, "declares selectsDevice without prepare: prepare binds the device --device names");
-        }
-
-        if (spec.FullPageScreenshots == true && spec.Artifacts is null)
-        {
-            throw Invalid(
-                name,
-                "declares fullPageScreenshots without artifacts: the full page is an artifacts.screenshot option"
-            );
         }
 
         if (spec.Isolation is not null && spec.Isolation is not (EngineIsolation.Attempt or EngineIsolation.Worker))

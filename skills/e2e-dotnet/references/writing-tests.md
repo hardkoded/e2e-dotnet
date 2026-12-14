@@ -483,6 +483,11 @@ keyboard covers is hidden for `ToBeVisibleAsync` and `ToBeHiddenAsync`, except t
 own keys, suggestion bar, and dock, the focused field, and a container with a
 child still showing (topic `mobile`).
 
+In `ToMatchObject`, use `Expect.StringMatching(new Regex("^paid$"))` to test a
+string; a bare `Regex` there expects a `Regex` with the same pattern and
+options. You can reuse an `Expect.StringMatching(...)` across fields and
+`Expect.Poll` reads: each comparison starts at the beginning.
+
 More: docs/reference/test-behavior.mdx, "Expect details".
 
 ## Sign-in
@@ -627,6 +632,7 @@ it on the serial class, or one around it).
 - Never add a sleep: wait for the condition with a matcher, a locator
   `WaitForAsync()`, or `Agent.WaitForAsync(...)`.
 - `await` every step, `Expect.Poll`, and `ToPassAsync`, else `STEP_NOT_AWAITED`.
+- A task you start and never await fails the test with its own error when it faults while the test runs or right after it returns (the first failure wins); after that it is a run error `UNHANDLED_REJECTION` naming the last test that finished.
 - Assert required literal fragments with a matcher such as
   `ToContainTextAsync`, and semantic outcomes where negation or phrasing can
   flip the meaning with `Agent.AssertAsync`.

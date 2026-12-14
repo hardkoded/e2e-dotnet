@@ -352,16 +352,7 @@ internal sealed class EngineSessions
             EngineHandleAdapter.TryBindStart(
                 handle,
                 start,
-                raw =>
-                    EngineSession.Create(
-                        raw,
-                        _options.RunId,
-                        attemptId,
-                        handle.Name,
-                        handle.FullPageScreenshots is null
-                            ? EngineSession.FullPageRefusal(TargetName, handle.Name)
-                            : null
-                    ),
+                raw => EngineSession.Create(raw, _options.RunId, attemptId, handle.Name),
                 plan.Traced ? sinks.Screen : null
             );
         }
@@ -371,14 +362,7 @@ internal sealed class EngineSessions
             ?? EngineHandleAdapter.ToHandle(
                 engine!,
                 start,
-                raw =>
-                    EngineSession.Create(
-                        raw,
-                        _options.RunId,
-                        attemptId,
-                        engine!.Name,
-                        engine.FullPageScreenshots ? null : EngineSession.FullPageRefusal(TargetName, engine.Name)
-                    ),
+                raw => EngineSession.Create(raw, _options.RunId, attemptId, engine!.Name),
                 plan.Traced ? sinks.Screen : null
             );
         ITargetSession? target = null;
@@ -421,9 +405,8 @@ internal sealed class EngineSessions
             target = EngineSessionFactory.CreateEngineSession(
                 new EngineSessionOptions
                 {
-                    Engine = bound,
-                    RunId = _options.RunId,
-                    AttemptId = attemptId,
+                    Engine = EngineHandleBridge.ToSessionHandle(bound, _options.RunId, attemptId),
+                    EngineName = engineName,
                     TargetName = TargetName,
                     Traced = plan.Traced,
                     ArtifactsDir = artifactsDir,
@@ -548,7 +531,8 @@ internal sealed class EngineSessions
 
         try
         {
-            if (starter.EndAttempt is { } end)
+            // The target session's close ends its own engine once; the worker ends only what that close did not.
+            if (!EngineSessionFactory.ClosingEnds(session, starter) && starter.EndAttempt is { } end)
             {
                 await end(new EngineCleanupContext(CancellationToken.None, CleanupBudget()) { AttemptId = attemptId })
                     .ConfigureAwait(false);

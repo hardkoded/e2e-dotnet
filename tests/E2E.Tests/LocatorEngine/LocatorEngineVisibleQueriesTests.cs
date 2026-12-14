@@ -189,7 +189,7 @@ public sealed class LocatorEngineVisibleQueriesTests
 
         // The adapter cannot know which of the engine's answers came first, so it must not second-guess them; the engine applied
         // `visible` before `first`.
-        var matches = await engine.ResolveNowAsync(indexed, CancellationToken.None, engine.Reads(engine.DeadlineFor()));
+        var matches = await engine.ReadAllNowAsync(indexed, CancellationToken.None, engine.Reads(engine.DeadlineFor()));
 
         Assert.Equal(2, matches.Count);
         Assert.Equal(indexed, expressions[0]);

@@ -309,6 +309,29 @@ own, so `phase` alone bounds it; with no phase it is [Never](#E2E_Internal_Time_
 
 **Returns:** [Deadline](/api/E2E.Internal/Deadline/)
 
+<a id="E2E_Internal_Time_WaitAtMost_"></a>
+<a id="E2E_Internal_Time_WaitAtMost_System_Threading_Tasks_Task_System_TimeSpan_"></a>
+
+### WaitAtMost(Task, TimeSpan)
+
+
+```csharp
+public static Task WaitAtMost(Task work, TimeSpan timeout)
+```
+
+
+Waits for `work` up to `timeout`, then stops waiting. A failure before then is thrown; what the work does
+after is left to it. Upstream's `waitAtMost` (`internal/time.ts`).
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `work` | [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task) |  |
+| `timeout` | [TimeSpan](https://learn.microsoft.com/dotnet/api/system.timespan) |  |
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
 <a id="E2E_Internal_Time_WithTimeout_"></a>
 <a id="E2E_Internal_Time_WithTimeout__1_System_Threading_Tasks_Task___0__System_TimeSpan_System_Func_System_Exception__"></a>
 

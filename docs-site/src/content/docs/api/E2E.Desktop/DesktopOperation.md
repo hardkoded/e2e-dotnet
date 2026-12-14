@@ -31,13 +31,13 @@ getter; the port's [OperationContext](/api/E2E.Engine/OperationContext/) holds a
 ## Constructors
 
 <a id="E2E_Desktop_DesktopOperation__ctor_"></a>
-<a id="E2E_Desktop_DesktopOperation__ctor_E2E_Engine_OperationOrigin_System_Int32_System_Threading_CancellationToken_System_String_"></a>
+<a id="E2E_Desktop_DesktopOperation__ctor_E2E_Engine_OperationOrigin_System_Int32_System_Threading_CancellationToken_System_String_System_Threading_CancellationToken_"></a>
 
-### DesktopOperation(OperationOrigin, int, CancellationToken, string?)
+### DesktopOperation(OperationOrigin, int, CancellationToken, string?, CancellationToken)
 
 
 ```csharp
-public DesktopOperation(OperationOrigin origin, int timeoutMs, CancellationToken signal, string? screen = null)
+public DesktopOperation(OperationOrigin origin, int timeoutMs, CancellationToken signal, string? screen = null, CancellationToken timeoutSignal = default)
 ```
 
 
@@ -51,6 +51,7 @@ An operation whose budget of `timeoutMs` counts from now.
 | `timeoutMs` | [int](https://learn.microsoft.com/dotnet/api/system.int32) |  |
 | `signal` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
 | `screen` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
+| `timeoutSignal` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
 
 ## Properties
 
@@ -128,6 +129,22 @@ public int TimeoutMs { get; }
 What is left of the budget, in milliseconds, never below zero.
 
 **Value:** [int](https://learn.microsoft.com/dotnet/api/system.int32)
+
+<a id="E2E_Desktop_DesktopOperation_TimeoutSignal_"></a>
+<a id="E2E_Desktop_DesktopOperation_TimeoutSignal"></a>
+
+### TimeoutSignal
+
+
+```csharp
+public CancellationToken TimeoutSignal { get; }
+```
+
+
+.NET-only: [TimeoutSignal](/api/E2E.Engine/OperationContext/#E2E_Engine_OperationContext_TimeoutSignal), cancelled when [Signal](#E2E_Desktop_DesktopOperation_Signal) ended because the call's budget ran out
+(upstream tells it by the abort reason of `signal`). Default: never.
+
+**Value:** [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken)
 
 ## Methods
 

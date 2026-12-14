@@ -104,7 +104,7 @@ public static class MobileEngine
                         var surface = Surface();
                         return surface.DismissKeyboardAsync(
                             operation.Signal,
-                            surface.InputBudget("keyboard dismiss", operation.Signal)
+                            surface.InputBudget("keyboard dismiss", operation.Signal, operation.TimeoutSignal)
                         );
                     },
                     Type = (text, replace, operation) => Surface().TypeTextAsync(text, replace, operation.Signal),

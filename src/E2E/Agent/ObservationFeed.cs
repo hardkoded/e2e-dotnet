@@ -34,7 +34,7 @@ internal sealed class ObservationFeed(ITargetSession target, TimeProvider time)
     private const int MaxRecentObservations = 8;
 
     // Upstream's `recent`: the step's newest prepared observations, oldest first; what an id the newest screen no longer carries is looked up in.
-    private readonly List<PreparedObservation> _recent = [];
+    private readonly List<PastScreen> _recent = [];
 
     // What the engine's look the feed read was prepared as (upstream keeps each capture prepared; the port's engine hands back the raw look, so the feed pairs them).
     private readonly ConditionalWeakTable<SessionObservation, Prepared> _preparedByLook = new();
@@ -398,7 +398,7 @@ internal sealed class ObservationFeed(ITargetSession target, TimeProvider time)
 
         var prepared = Prepare(observation, pixels);
         _preparedByLook.AddOrUpdate(observation, _prepared!);
-        _recent.Add(prepared);
+        _recent.Add(new PastScreen(prepared));
         if (_recent.Count > MaxRecentObservations)
         {
             _recent.RemoveAt(0);
@@ -523,106 +523,6 @@ internal sealed class ObservationFeed(ITargetSession target, TimeProvider time)
     }
 
     /// <summary>
-    /// Upstream's <c>read</c>: reads a currently listed node, under the step deadline and secret redactor. The id is never relocated: a
-    /// read measures the element the newest observation listed, or fails. The caller runs it in the step's queue order.
-    /// </summary>
-    public async Task<ExecutorReadResult> ReadAsync(
-        ExecutorTarget target,
-        ExecutorReadOptions options,
-        CancellationToken token
-    )
-    {
-        ArgumentNullException.ThrowIfNull(target);
-        ArgumentNullException.ThrowIfNull(options);
-        var scope = Scope ?? throw new InvalidOperationException("This feed serves no executor.");
-        var accounting = Accounting ?? throw new InvalidOperationException("This feed serves no step.");
-        var properties = ComputedStyles.ValidateComputedStyleProperties(options.Style);
-        accounting.Checkpoint();
-        return await ReadPhaseAsync(
-            async () =>
-            {
-                var (id, observation) = CurrentTarget(target);
-                var node = observation.Nodes.GetValueOrDefault(id) ?? throw NodeGone(id);
-                IReadOnlyDictionary<string, string> result;
-                try
-                {
-                    result = await scope
-                        .Target.ReadStyleAsync(
-                            node.Ref,
-                            properties,
-                            accounting.Operation(OperationContext.Agent, scope.ActionTimeout) with
-                            {
-                                Signal = token,
-                            }
-                        )
-                        .ConfigureAwait(false);
-                }
-                catch (Exception cause) when (cause is not OperationCanceledException)
-                {
-                    accounting.Checkpoint(cause);
-                    if (cause is EngineException { Code: EngineErrorCodes.NodeStale })
-                    {
-                        throw new TestException(
-                            "LOCATOR_NOT_FOUND",
-                            "node #" + id + " left the screen before it was read; observe again",
-                            cause
-                        );
-                    }
-
-                    throw;
-                }
-
-                accounting.Checkpoint();
-                var style = new Dictionary<string, string>(StringComparer.Ordinal);
-                foreach (var property in properties)
-                {
-                    if (result is null || !result.TryGetValue(property, out var value) || value is null)
-                    {
-                        throw new EngineException(
-                            EngineErrorCodes.EngineFailure,
-                            "engine readStyle returned no string for \"" + property + "\"",
-                            retryable: false
-                        );
-                    }
-
-                    style[property] = scope.Redactor.Redact(value);
-                }
-
-                return new ExecutorReadResult(style);
-            },
-            properties
-        );
-    }
-
-    // The read as one recorded observation event, as an instrumented phase translates it onto the closed agent error set (upstream's
-    // instrumentPhase ends with toAgentError, which the port's phase does not: the observe phase's callers map their own failures).
-    private async Task<ExecutorReadResult> ReadPhaseAsync(
-        Func<Task<ExecutorReadResult>> body,
-        IReadOnlyList<string> properties
-    )
-    {
-        try
-        {
-            return await Phases
-                .InstrumentPhaseAsync(
-                    new PhaseHost(
-                        Scope?.Steps,
-                        Scope?.Debug ?? DebugTrace.Off,
-                        Scope is null ? null : Scope.Redactor.Redact
-                    ),
-                    new PhaseSpec(StepEventKind.Observation, Phases.Observe, "readStyle"),
-                    body,
-                    _ => new PhaseDetail(Detail: "style: " + string.Join(", ", properties))
-                )
-                .ConfigureAwait(false);
-        }
-        catch (Exception cause) when (cause is not (OperationCanceledException or AgentException))
-        {
-            throw AgentError.ToAgentError(cause);
-        }
-    }
-
-    /// <summary>
     /// Upstream's <c>view</c>: one capture as the executor sees it, redacted, with the text, the truncation, the keyboard state
     /// and the route, and the tree when asked for. The step's start observation and <see cref="ObserveAsync(ExecutorObserveOptions?, CancellationToken)"/> both read it.
     /// </summary>
@@ -713,14 +613,22 @@ internal sealed class ObservationFeed(ITargetSession target, TimeProvider time)
                 )
             );
 
-    /// <summary>What <paramref name="reference"/> named in the newest observation of the step that carried it, with that observation (upstream's <c>lastSeen</c>).</summary>
+    /// <summary>Whether <paramref name="seen"/>, an observation <see cref="LastSeen"/> returned, was published as <paramref name="whole"/> (the observation an action ran from).</summary>
+    public bool IsLook(PreparedObservation seen, PreparedObservation? whole) =>
+        _recent.Any(past => ReferenceEquals(past.Screen, seen) && past.IsOriginOf(whole));
+
+    /// <summary>
+    /// What <paramref name="reference"/> named in the newest observation of the step that carried it, with that observation (upstream's
+    /// <c>lastSeen</c>). Refinding an old id needs the nodes and viewport, never the screenshot or formatted listing, so an observation that is
+    /// no longer the newest comes back without them (<see cref="PastScreen"/>).
+    /// </summary>
     public Resolved? LastSeen(string reference)
     {
         for (var index = _recent.Count - 1; index >= 0; index--)
         {
-            if (_recent[index].Nodes.TryGetValue(reference, out var node))
+            if (_recent[index].Screen.Nodes.TryGetValue(reference, out var node))
             {
-                return new Resolved(node, _recent[index]);
+                return new Resolved(node, _recent[index].Screen);
             }
         }
 
@@ -734,14 +642,6 @@ internal sealed class ObservationFeed(ITargetSession target, TimeProvider time)
     /// </summary>
     public Lookup Lookup(ExecutorTarget target)
     {
-        var (id, latest) = CurrentTarget(target);
-        var node = latest.Nodes.GetValueOrDefault(id) ?? Refound(id, latest);
-        return new Lookup(id, node, latest);
-    }
-
-    // Upstream's currentTarget: normalizes a target against the current semantic screen, without relocating its id.
-    private (string Id, PreparedObservation Observation) CurrentTarget(ExecutorTarget target)
-    {
         ArgumentNullException.ThrowIfNull(target);
         var id = target.Id.TrimStart('#');
         var latest = Latest ?? throw NodeGone(id);
@@ -753,7 +653,8 @@ internal sealed class ObservationFeed(ITargetSession target, TimeProvider time)
             );
         }
 
-        return (id, latest);
+        var node = latest.Nodes.GetValueOrDefault(id) ?? Refound(id, latest);
+        return new Lookup(id, node, latest);
     }
 
     /// <summary>What a screen with no semantic tree lists in place of one (upstream's <c>UNAVAILABLE_TREE_MARKER</c>).</summary>
@@ -848,6 +749,24 @@ internal sealed class ObservationFeed(ITargetSession target, TimeProvider time)
             _ => [],
         };
     }
+}
+
+/// <summary>
+/// Upstream's <c>PastScreen</c>: an observation of the step's history. Refinding an old id needs the nodes and viewport, never the screenshot or
+/// formatted listing, so <see cref="Screen"/> keeps the observation without them. The port's placement compares a screen by identity with the one an
+/// action ran from (<see cref="PreparedObservation"/> is a record), so <see cref="IsOriginOf"/> lets a caller still recognize it.
+/// </summary>
+internal sealed class PastScreen(PreparedObservation observation)
+{
+    /// <summary>The observation without its screenshot and formatted listing.</summary>
+    public PreparedObservation Screen { get; } = observation with { Pixels = null, Text = string.Empty, Bytes = 0 };
+
+    /// <summary>The observation as published, held weakly so the screenshot is not kept alive for it.</summary>
+    private readonly WeakReference<PreparedObservation> _origin = new(observation);
+
+    /// <summary>Whether <paramref name="whole"/> is the observation this screen was published from.</summary>
+    public bool IsOriginOf(PreparedObservation? whole) =>
+        whole is not null && _origin.TryGetTarget(out var origin) && ReferenceEquals(origin, whole);
 }
 
 /// <summary>A target resolved to a node of the observation it was found in (upstream's <c>Resolved</c>).</summary>

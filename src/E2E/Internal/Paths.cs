@@ -28,6 +28,37 @@ internal static class Paths
     }
 
     /// <summary>
+    /// Where <paramref name="target"/>, a path a model named, lands below the project root, both read as the filesystem spells them
+    /// (<see cref="OnDiskPath(string)"/>), so the names judged are the names on disk (upstream's <c>projectEntry</c>): <see cref="ProjectEntryKind.Outside"/>
+    /// when it leaves the root, <see cref="ProjectEntryKind.Hidden"/> when a segment below the root starts with a dot, and
+    /// <see cref="ProjectEntryKind.Unresolvable"/> when the filesystem cannot say where it leads (a symlink loop, a chain past the
+    /// hop limit, a link the OS would refuse to follow, a directory the process cannot search, a malformed name). The upload and MCP
+    /// screenshot policies share it.
+    /// </summary>
+    public static ProjectEntry ProjectEntry(string projectRoot, string target)
+    {
+        var root = OnDiskPath(projectRoot);
+        var resolved = StrictRealPath(target);
+        if (resolved is null)
+        {
+            return new ProjectEntry(ProjectEntryKind.Unresolvable, "", "");
+        }
+
+        var onDisk = OnDiskPath(resolved);
+        var relative = StrictlyRelative(Path.GetRelativePath(root, onDisk));
+        if (relative is null)
+        {
+            return new ProjectEntry(ProjectEntryKind.Outside, onDisk, "");
+        }
+
+        return relative
+            .Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+            .Any(segment => segment.StartsWith('.'))
+            ? new ProjectEntry(ProjectEntryKind.Hidden, onDisk, relative)
+            : new ProjectEntry(ProjectEntryKind.Inside, onDisk, relative);
+    }
+
+    /// <summary>
     /// <paramref name="relative"/> joined onto <paramref name="directory"/> when it names a path strictly below it, judged as
     /// <see cref="RelativeToProjectRoot"/> judges, and again with each name read literally (symlinks of existing ancestors resolved); null for a path with a root or drive, one with
     /// a <c>..</c> that climbs above <paramref name="directory"/> even if it comes back down, one that leads out, or one with a NUL byte,
@@ -110,6 +141,125 @@ internal static class Paths
             && !relative.StartsWith(".." + Path.AltDirectorySeparatorChar, StringComparison.Ordinal)
             && !Path.IsPathRooted(relative);
         return inside ? relative : null;
+    }
+
+    // Upstream's `resolveThroughLinks` with its `strict` resolver: every link is followed the way the OS follows it, from the real
+    // directory it sits in, and a missing tail is kept as written. Null where the OS would refuse the path: a loop or a chain past the
+    // hop limit, a link whose target ends in a separator, a `.` or `..` after something that is no directory, a directory that cannot be
+    // searched, or a name the filesystem cannot spell.
+    private static string? StrictRealPath(string target)
+    {
+        string full;
+        try
+        {
+            full = Path.GetFullPath(target);
+        }
+        catch (Exception error) when (error is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return null;
+        }
+
+        var root = Path.GetPathRoot(full) ?? "";
+        var pending = new Stack<string>(
+            full[root.Length..]
+                .Split(
+                    [Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar],
+                    StringSplitOptions.RemoveEmptyEntries
+                )
+                .Reverse()
+        );
+        var current = root;
+        var tail = new List<string>();
+        var hops = 0;
+        while (pending.TryPop(out var segment))
+        {
+            if (tail.Count > 0)
+            {
+                if (segment is "." or "..")
+                {
+                    return null;
+                }
+
+                tail.Add(segment);
+                continue;
+            }
+
+            if (segment is "." or "..")
+            {
+                if (!Directory.Exists(current))
+                {
+                    return null;
+                }
+
+                current = segment == ".." ? Path.GetDirectoryName(current) ?? current : current;
+                continue;
+            }
+
+            var next = Path.Combine(current, segment);
+            FileAttributes attributes;
+            try
+            {
+                attributes = File.GetAttributes(next);
+            }
+            catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException)
+            {
+                tail.Add(segment);
+                continue;
+            }
+            catch (Exception error)
+                when (error is UnauthorizedAccessException or IOException or ArgumentException or NotSupportedException)
+            {
+                return null;
+            }
+
+            string? link = null;
+            if (attributes.HasFlag(FileAttributes.ReparsePoint))
+            {
+                try
+                {
+                    link = new FileInfo(next).LinkTarget;
+                }
+                catch (IOException)
+                {
+                    link = null;
+                }
+            }
+
+            if (link is null)
+            {
+                current = next;
+                continue;
+            }
+
+            if (
+                ++hops > MaxLinkHops
+                || link.EndsWith(Path.DirectorySeparatorChar)
+                || link.EndsWith(Path.AltDirectorySeparatorChar)
+            )
+            {
+                return null;
+            }
+
+            var linkRoot = Path.GetPathRoot(link) ?? "";
+            if (linkRoot.Length > 0)
+            {
+                current = linkRoot;
+            }
+
+            foreach (
+                var part in link[linkRoot.Length..]
+                    .Split(
+                        [Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar],
+                        StringSplitOptions.RemoveEmptyEntries
+                    )
+                    .Reverse()
+            )
+            {
+                pending.Push(part);
+            }
+        }
+
+        return Path.Combine([current, .. tail]);
     }
 
     private static string RealPathOfExisting(string target, int hops)
@@ -199,3 +349,22 @@ internal static class Paths
         return current;
     }
 }
+
+/// <summary>What <see cref="Paths.ProjectEntry"/> found for a path a model named.</summary>
+internal enum ProjectEntryKind
+{
+    /// <summary>Strictly below the project root and not hidden.</summary>
+    Inside,
+
+    /// <summary>It leaves the project root.</summary>
+    Outside,
+
+    /// <summary>A segment below the root starts with a dot.</summary>
+    Hidden,
+
+    /// <summary>The filesystem cannot say where it leads.</summary>
+    Unresolvable,
+}
+
+/// <summary>Upstream's <c>projectEntry</c> result: the kind, the path as the filesystem spells it, and that path relative to the project root.</summary>
+internal sealed record ProjectEntry(ProjectEntryKind Kind, string OnDisk, string Relative);

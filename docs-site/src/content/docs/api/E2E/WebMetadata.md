@@ -46,8 +46,8 @@ What [Metadata](/api/E2E/WebContext/#E2E_WebContext_Metadata) names about the br
 
 | Name | Type | Description |
 | --- | --- | --- |
-| `Browser` | [BrowserName](/api/E2E.Engine/BrowserName/) | The browser the attempt drives, as [Name](/api/E2E/Browser/#E2E_Browser_Name) reports it. |
-| `Version` | [string](https://learn.microsoft.com/dotnet/api/system.string) | The version the running browser reports, as [Version](/api/E2E/Browser/#E2E_Browser_Version) reports it. |
+| `Browser` | [BrowserName](/api/E2E.Engine/BrowserName/) | The browser the attempt drives, as `Name` reports it. |
+| `Version` | [string](https://learn.microsoft.com/dotnet/api/system.string) | The version the running browser reports, as `Version` reports it. |
 
 ## Properties
 
@@ -62,7 +62,7 @@ public BrowserName Browser { get; init; }
 ```
 
 
-The browser the attempt drives, as [Name](/api/E2E/Browser/#E2E_Browser_Name) reports it.
+The browser the attempt drives, as `Name` reports it.
 
 **Value:** [BrowserName](/api/E2E.Engine/BrowserName/)
 
@@ -77,6 +77,6 @@ public string Version { get; init; }
 ```
 
 
-The version the running browser reports, as [Version](/api/E2E/Browser/#E2E_Browser_Version) reports it.
+The version the running browser reports, as `Version` reports it.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)

@@ -132,9 +132,11 @@ tools: `observe`, `tap`, `double_tap`, `long_press`, `right_click`, `hover`,
   tool: `type` an empty value into the field to clear it.
 - `press` takes `times`, 1 to 20: the first press goes to the node, the rest
   to whatever has focus.
-- `upload` takes project-relative paths. A path outside the project root, a
-  hidden file or directory (`.env`, `.git`, `.e2e`) is `POLICY_DENIED`; a
-  missing file, a directory, an empty list, or more than 16 files is
+- `upload` takes project-relative paths. A path outside the project root (through
+  a symlink too), a hidden file or directory (`.env`, `.git`, `.e2e`) is
+  `POLICY_DENIED`, checked on the names the filesystem gives the path; a
+  missing file, a directory, a path the filesystem cannot resolve (a symlink
+  loop, an unreadable directory), an empty list, or more than 16 files is
   `INVALID_ARGUMENT`. `sample:photo.png`, `sample:photo.jpg`,
   `sample:document.pdf`, `sample:notes.txt`, `sample:table.csv`, and
   `sample:empty.txt` name e2e's own sample files.

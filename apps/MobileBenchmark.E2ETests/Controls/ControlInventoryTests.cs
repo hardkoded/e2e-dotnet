@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Text.RegularExpressions;
+using E2E.Engine;
 using E2E.Mobile;
 using MobileBenchmark.E2ETests.Fixtures;
 
@@ -165,6 +166,71 @@ public sealed class ControlInventoryTests : BenchmarkTest
         await Expect.That(first).Not.ToBeFocusedAsync();
     }
 
+    // Native tab no trait, and its `selected` state only reaches the tree through the simulator's accessibility bridge, which a CI
+    // Mac does not always provide; the section content is the same fact on every host.
+    [Test]
+    public async Task A_tab_row_answers_count_all_texts_filters_positions_and_switching()
+    {
+        var tabs = Screen.GetByLabel(new Regex("^(Fields|Toggles|Gestures)$"));
+        await Expect.That(tabs).ToHaveCountAsync(3);
+        Assert.That(await tabs.CountAsync(), Is.EqualTo(3));
+        Assert.That(await tabs.AllTextContentsAsync(), Is.EqualTo(new[] { "Fields", "Toggles", "Gestures" }));
+        await Expect.That(tabs).ToHaveTextAsync(["Fields", "Toggles", "Gestures"]);
+        await Expect.That(tabs).ToContainTextAsync(["Fie", "Tog", "Ges"]);
+        await Expect.That(tabs.First()).ToContainTextAsync("Fiel");
+        await Expect.That(Screen.GetByTestId("name-input")).ToBeVisibleAsync();
+        await Expect.That(Screen.GetByTestId("wifi-status")).ToHaveCountAsync(0);
+
+        await tabs.Nth(1).TapAsync();
+        await Expect.That(Screen.GetByTestId("wifi-status")).ToBeVisibleAsync();
+        await Expect.That(Screen.GetByTestId("name-input")).ToHaveCountAsync(0);
+
+        await tabs.Filter("Gestures").TapAsync();
+        await Expect.That(Screen.GetByTestId("gesture-status")).ToBeVisibleAsync();
+        await Expect.That(Screen.GetByTestId("wifi-status")).ToHaveCountAsync(0);
+
+        var each = await tabs.AllAsync();
+        Assert.That(each, Has.Count.EqualTo(3));
+        Assert.That(await each[2].TextContentAsync(), Is.EqualTo("Gestures"));
+    }
+
+    // iOS reports React Native views as leaf siblings of their children, so a row never contains its texts. The scenario's
+    // scroll view is a container the tree does nest on both platforms.
+    [Test]
+    public async Task A_list_answers_counts_list_form_text_reads_and_boxes_in_order()
+    {
+        await ShowSectionAsync("Gestures");
+        var rows = Screen.GetByTestId("fruit-row");
+        await Expect.That(rows).ToHaveCountAsync(3);
+        var names = Screen.GetByText(new Regex("^(Apple|Banana|Cherry)$"));
+        await Expect.That(names).ToHaveTextAsync(["Apple", "Banana", "Cherry"]);
+        await Expect.That(names).ToContainTextAsync(["App", "nan", "err"]);
+        Assert.That(await names.AllTextContentsAsync(), Is.EqualTo(new[] { "Apple", "Banana", "Cherry" }));
+        Assert.That(await names.Nth(1).TextContentAsync(), Is.EqualTo("Banana"));
+        Assert.That(await names.First().TextContentAsync(), Is.EqualTo("Apple"));
+        Assert.That(await names.Last().TextContentAsync(), Is.EqualTo("Cherry"));
+
+        var page = Screen.GetByTestId("inventory-scroll");
+        await Expect.That(page.Filter(Screen.GetByTestId("fruit-list"))).ToHaveCountAsync(1);
+        await Expect.That(page.GetByText(new Regex(@"^\$"))).ToHaveTextAsync(["$1", "$2", "$3"]);
+        await Expect.That(page.Filter("Cherry")).ToHaveCountAsync(1);
+        await Expect.That(page.Filter("Durian")).ToHaveCountAsync(0);
+        await Expect.That(page.Filter(Screen.GetByText("Banana"))).ToHaveCountAsync(1);
+        await Expect.That(page.Filter(Screen.GetByText("Durian"))).ToHaveCountAsync(0);
+
+        var first = await rows.First().BoundingBoxAsync();
+        var last = await rows.Last().BoundingBoxAsync();
+        if (first is null || last is null)
+        {
+            throw new InvalidOperationException("rows have no box");
+        }
+
+        Assert.That(first.Height, Is.GreaterThan(0));
+        Assert.That(first.Width, Is.GreaterThan(0));
+        Assert.That(last.Y, Is.GreaterThan(first.Y + first.Height - 1));
+        Assert.That(last.X, Is.EqualTo(first.X));
+    }
+
     [Test]
     public async Task A_switch_checks_unchecks_and_reports_its_state()
     {
@@ -314,6 +380,14 @@ public sealed class ControlInventoryTests : BenchmarkTest
     }
 
     [Test]
+    public async Task A_row_contains_its_texts()
+    {
+        await ShowSectionAsync("Gestures");
+        await Expect.That(Screen.GetByTestId("fruit-row").Filter(Screen.GetByText("Banana"))).ToHaveCountAsync(1);
+        await Expect.That(Screen.GetByTestId("fruit-list").GetByText(new Regex(@"^\$"))).ToHaveCountAsync(3);
+    }
+
+    [Test]
     public async Task A_long_press_lands_as_one()
     {
         await ShowSectionAsync("Gestures");
@@ -345,6 +419,71 @@ public sealed class ControlInventoryTests : BenchmarkTest
         await ShowSectionAsync("Gestures");
         await Screen.GetByRole("button", "Double-tap me").TapAsync(new TapOptions { Count = 3 });
         await Expect.That(Screen.GetByTestId("tap-count")).ToContainTextAsync("3 taps");
+    }
+
+    // Android bounds and points are the screen's physical pixels: agent-device 0.21.15 reports the emulator's display density in its
+    // snapshot metadata, but rects and points stay physical pixels and the engine does not scale them yet, so the pad's 240 by 100
+    // reads as 630 by 263 on a 2.625x emulator.
+    [Test]
+    public async Task Pointer_verbs_land_at_the_point_asked_for()
+    {
+        Assume.That(Platform, Is.EqualTo(MobilePlatform.Ios), "Android points are physical pixels.");
+        await ShowSectionAsync("Gestures");
+        var pad = Screen.GetByLabel("Tap pad");
+        var box = await pad.BoundingBoxAsync() ?? throw new InvalidOperationException("pad has no box");
+        Assert.That(box.Width, Is.EqualTo(240));
+        Assert.That(box.Height, Is.EqualTo(100));
+
+        await Screen.TapAtAsync(new ScreenPoint(box.X + 40, box.Y + 30));
+        await Expect.That(Screen.GetByTestId("pad-status")).ToHaveTextAsync("pad: 40,30");
+
+        await pad.TapAsync(new TapOptions { Position = new Point(200, 90) });
+        await Expect.That(Screen.GetByTestId("pad-status")).ToHaveTextAsync("pad: 200,90");
+
+        await pad.TapAsync();
+        await Expect.That(Screen.GetByTestId("pad-status")).ToHaveTextAsync("pad: 120,50");
+
+        var swipePad = Screen.GetByTestId("swipe-pad");
+        var swipeBox = await swipePad.BoundingBoxAsync() ?? throw new InvalidOperationException("swipe pad has no box");
+        // A left-to-right fling anywhere on the screen pops it (the stack's back gesture, wherever it starts), so the path runs
+        // right to left. The finger goes down exactly at `from`; agent-device swipes as a fling that lifts about 10 pt short of
+        // `to` (111 for 100 here), hence the tolerance.
+        await Screen.SwipeAsync(
+            new SwipePathOptions
+            {
+                From = new ScreenPoint(swipeBox.X + 300, swipeBox.Y + 40),
+                To = new ScreenPoint(swipeBox.X + 100, swipeBox.Y + 40),
+            }
+        );
+        var swipeStatus = Screen.GetByTestId("swipe-status");
+        await Expect.That(swipeStatus).ToContainTextAsync("swipe: 300,40 to ");
+        var path = Regex.Match((await swipeStatus.TextContentAsync()) ?? "", @"^swipe: 300,40 to (\d+),40\z");
+        Assert.That(path.Success, Is.True, "swipe status has no path");
+        Assert.That(Math.Abs(double.Parse(path.Groups[1].Value) - 100), Is.LessThanOrEqualTo(15));
+
+        // `direction` is the scroll direction: content to the right comes into view when the finger moves left, so the end
+        // lands left of the start.
+        await swipePad.SwipeAsync(new SwipeOptions { Direction = ScrollDirection.Right });
+        await Expect
+            .Poll(async () =>
+            {
+                var status = await swipeStatus.TextContentAsync();
+                var match = Regex.Match(status ?? "", @"^swipe: (\d+),\d+ to (-?\d+),\d+\z");
+                return match.Success
+                    ? double.Parse(match.Groups[2].Value) < double.Parse(match.Groups[1].Value)
+                    : false;
+            })
+            .ToBeAsync(true);
+    }
+
+    [Test]
+    public async Task An_ambiguous_locator_fails_at_once()
+    {
+        await ShowSectionAsync("Gestures");
+        var ambiguous = await Assert.ThrowsAsync<TestException>(async () =>
+            await Screen.GetByTestId("fruit-row").TapAsync()
+        );
+        Assert.That(ambiguous?.Code, Is.EqualTo("LOCATOR_AMBIGUOUS"));
     }
 
     // Both are cut from the device's screenshot at its own density, so a still header comes out the same bytes. Right
@@ -390,5 +529,21 @@ public sealed class ControlInventoryTests : BenchmarkTest
                 .ToHaveScreenshotAsync("inventory-page", new ScreenScreenshotOptions { FullPage = true })
         );
         Assert.That(assertedFullPage?.Code, Is.EqualTo("UNSUPPORTED_CAPABILITY"));
+    }
+
+    [Test]
+    public async Task Screenshot_restart_and_clearState_reopen_the_app_on_its_home_list()
+    {
+        var shot = await App.ScreenshotAsync("inventory");
+        Assert.That(Path.IsPathRooted(shot), Is.True);
+        Assert.That(shot, Does.Match(@"[\\/]screenshots[\\/]\d{3}-inventory\.png\z"));
+        Assert.That(File.Exists(shot), Is.True);
+
+        await App.RestartAsync();
+        await Expect.That(Screen.GetByTestId("Login Form")).ToBeVisibleAsync();
+        await Expect.That(Screen.GetByTestId("inventory-header")).ToBeHiddenAsync();
+
+        await App.ClearStateAsync();
+        await Expect.That(Screen.GetByTestId("Login Form")).ToBeVisibleAsync();
     }
 }

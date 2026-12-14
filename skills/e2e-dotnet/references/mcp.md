@@ -162,7 +162,10 @@ session has. Gotchas:
   only when the config declares `credentials` or `secrets`.
 - `navigate` opens a path or an http or https URL; any other scheme is
   `POLICY_DENIED`. `screenshot {path?}` masks secure fields; `path` must be a
-  `.png` inside the project, not hidden.
+  `.png` inside the project, not hidden. It is checked as the filesystem spells
+  it and saved to that spelling, whose absolute path comes back; one the
+  filesystem cannot resolve (a symlink loop, an unreadable directory) is
+  `INVALID_ARGUMENT`.
 - `resize_viewport` (200 to 4096 per side), `switch_tab {tab}` and `close_tab`
   (numbered from 1; the last tab stays), and `dismiss_keyboard` print no test
   line: set the size in a test with `WebContext.SetViewportAsync`, switch with

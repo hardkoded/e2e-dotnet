@@ -37,7 +37,7 @@ public sealed record ResolveExpressionOptions
     /// <summary>
     /// Answers a <c>custom</c> expression, the engine's own kind of node (a platform selector, say): the nodes it addresses among the
     /// candidates, in document order. The candidates are the descendants of what the node's scope matches, or the whole range without one;
-    /// the third argument resolves another expression (the node's <c>Source</c>, say) over the same range. Without it a custom node is
+    /// the third argument resolves another expression (the node's <c>Source</c>, say) over the same candidates, within each scope match on its own, merged in document order. Without it a custom node is
     /// <c>UNSUPPORTED_CAPABILITY</c>, since a semantic tree knows no engine's own kinds. Upstream's <c>ResolveExpressionOptions.custom</c>.
     /// </summary>
     public CustomResolver? Custom { get; init; }

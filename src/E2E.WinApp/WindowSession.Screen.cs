@@ -70,6 +70,14 @@ public sealed partial class WindowSession
         string? screen = null
     )
     {
+        if (options is { Pixels: true, FullPage: true })
+        {
+            throw new EngineException(
+                "UNSUPPORTED_CAPABILITY",
+                "a window observation captures the window; there is no page beyond it to capture"
+            );
+        }
+
         var app = _app ?? throw WinAppSupport.InvalidState("no app window is open; call app.open()");
         var windows = await CommandAsync(
                 "observe",

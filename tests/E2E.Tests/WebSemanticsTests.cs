@@ -376,7 +376,7 @@ public sealed class WebSemanticsTests
         };
 
         var text = SnapshotText.Render(observation.ToSession(), Redactor.None);
-        Assert.Contains("#e1 button \"Menu\" [expanded] [pressed] [focused]", text, StringComparison.Ordinal);
+        Assert.Contains("#e1 button \"Menu\" [expanded pressed focused]", text, StringComparison.Ordinal);
         Assert.Contains("#e2 tab \"General\" [selected]", text, StringComparison.Ordinal);
         Assert.Contains("the engine stopped listing nodes", text, StringComparison.Ordinal);
     }

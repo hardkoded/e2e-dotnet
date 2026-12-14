@@ -32,18 +32,8 @@ public interface ITargetSession
     /// <summary>Captures one atomic agent observation; the harness redacts it downstream.</summary>
     Task<SessionObservation> ObserveAsync(OperationContext operation, ObserveOptions? options = null);
 
-    /// <summary>Resolves a query immediately; the runner owns query polling and strictness.</summary>
-    Task<IReadOnlyList<NodeRef>> LocateAsync(LocatorExpression expression, OperationContext operation);
-
-    /// <summary>Reads one node from the resolution that minted its ref.</summary>
-    Task<SemanticNode> ReadAsync(NodeRef reference, OperationContext operation);
-
-    /// <summary>Reads the requested, allow-listed rendered properties of a node without changing app state (upstream's <c>readStyle</c>); <c>UNSUPPORTED_CAPABILITY</c> without the computed-style capability.</summary>
-    Task<IReadOnlyDictionary<string, string>> ReadStyleAsync(
-        NodeRef reference,
-        IReadOnlyList<string> properties,
-        OperationContext operation
-    );
+    /// <summary>Resolves a query immediately, returning each match with a fresh ref and its own fields (only observations include children); the runner owns query polling and strictness. Upstream's <c>locateNodes</c>.</summary>
+    Task<IReadOnlyList<SemanticNode>> LocateNodesAsync(LocatorExpression expression, OperationContext operation);
 
     /// <summary>Measures how much of a located node is inside the viewport, checked against the contract's shape (upstream's <c>viewportIntersection</c>).</summary>
     Task<ViewportIntersection> ViewportIntersectionAsync(NodeRef reference, OperationContext operation);
@@ -165,7 +155,7 @@ public interface ISessionArtifacts
 {
     /// <summary>
     /// Captures a redacted screenshot and returns an artifact-relative path; <paramref name="options"/> fails with <c>UNSUPPORTED_CAPABILITY</c>
-    /// on an engine that does not declare <see cref="EngineSpec.FullPageScreenshots"/>.
+    /// on an engine that cannot capture it.
     /// </summary>
     Task<string> ScreenshotAsync(string? label, OperationContext operation, EngineScreenshotOptions? options = null);
 

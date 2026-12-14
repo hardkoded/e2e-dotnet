@@ -389,7 +389,6 @@ internal static class Relocate
         Redactor redactor
     )
     {
-        var keyed = CandidatesWithin(descriptor.Within, observation, redactor);
         foreach (var tier in DescriptorTiers(descriptor))
         {
             // A shape is tried only where a place means something, as for an unnamed control: alone when recorded (DescribePosition), or in a
@@ -399,7 +398,7 @@ internal static class Relocate
                 continue;
             }
 
-            var matches = TierMatches(tier, keyed);
+            var matches = TierMatches(tier, observation, descriptor.Within, redactor);
             if (matches.Count > 0)
             {
                 return (matches, tier);
@@ -428,7 +427,7 @@ internal static class Relocate
         }
 
         return (current, eligible) =>
-            TierMatches(tier, CandidatesWithin(descriptor.Within, current, redactor))
+            TierMatches(tier, current, descriptor.Within, redactor)
                 .Count(id => NodeOf(current, id) is { } node && eligible(node));
     }
 
@@ -451,45 +450,39 @@ internal static class Relocate
         return rank < 0 ? null : rank;
     }
 
-    /// <summary>The candidates in the recorded container.</summary>
-    private static IReadOnlyList<DescribedNode> CandidatesWithin(
-        string? within,
+    /// <summary>Check the container only for candidates that already match the tier.</summary>
+    private static List<string> TierMatches(
+        DescriptorTier tier,
         PreparedObservation observation,
+        string? within,
         Redactor redactor
     )
     {
         var projection = Project(observation, redactor);
-        if (within is null)
-        {
-            return projection.Described;
-        }
-
-        // A recorded container key must hold: the same "Delete" in another row is a different control. Checked against the tree the candidates
-        // came from, never guessed.
-        return
-        [
-            .. projection.Described.Where(candidate =>
-                string.Equals(
-                    AgentActions.ContainerKey(candidate.Node, projection.Parents, redactor),
-                    within,
-                    StringComparison.Ordinal
-                )
-            ),
-        ];
-    }
-
-    private static List<string> TierMatches(DescriptorTier tier, IReadOnlyList<DescribedNode> candidates)
-    {
         var recorded = tier.Descriptor;
         var identical = IsAnonymous(recorded);
         var fields = recorded.TestId is null && recorded.Name is null ? IdentityFieldsWithText : IdentityFields;
         return
         [
-            .. candidates
-                .Where(candidate =>
-                    TierView(tier, candidate.Descriptor) is { } view
-                    && (identical ? FieldsIdentical(recorded, view, fields) : FieldsEqual(recorded, view, fields))
-                )
+            .. projection
+                .Described.Where(candidate =>
+                {
+                    if (
+                        TierView(tier, candidate.Descriptor) is not { } view
+                        || !(identical ? FieldsIdentical(recorded, view, fields) : FieldsEqual(recorded, view, fields))
+                    )
+                    {
+                        return false;
+                    }
+
+                    // A recorded container key must hold: the same "Delete" in another row is a different control.
+                    return within is null
+                        || string.Equals(
+                            AgentActions.ContainerKey(candidate.Node, projection.Parents, redactor),
+                            within,
+                            StringComparison.Ordinal
+                        );
+                })
                 .Select(candidate => candidate.Node.Ref.Id),
         ];
     }
@@ -515,7 +508,7 @@ internal static class Relocate
         }
 
         var semantic = DescriptorTiers(described).FirstOrDefault(tier => tier.Kind == DescriptorTierKind.Semantic);
-        return semantic is not null && TierMatches(semantic, CandidatesWithin(within, observation, redactor)).Count > 1;
+        return semantic is not null && TierMatches(semantic, observation, within, redactor).Count > 1;
     }
 
     /// <summary>
@@ -553,7 +546,7 @@ internal static class Relocate
         var loosest = tiers[^1];
         var byPlace = MatchesByPlace(loosest);
         var ids = byPlace
-            ? TierMatches(loosest, CandidatesWithin(within, observation, redactor))
+            ? TierMatches(loosest, observation, within, redactor)
             : [.. MatchingIds(probe, observation, redactor).Ids];
         if (ids.Count < (byPlace ? 1 : 2) || ids.Count > MaxPositionedTwins)
         {

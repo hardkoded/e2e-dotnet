@@ -168,7 +168,15 @@ public static partial class DesktopEngine
                 },
                 Artifacts = new EngineArtifactsSpec
                 {
-                    Screenshot = (options, context) => surface.ScreenshotAsync(Operation(context), options?.Clip),
+                    Screenshot = (options, context) =>
+                        options?.FullPage == true
+                            ? Task.FromException<Blob>(
+                                new EngineException(
+                                    "UNSUPPORTED_CAPABILITY",
+                                    "a desktop screenshot captures the window; there is no page beyond it to capture"
+                                )
+                            )
+                            : surface.ScreenshotAsync(Operation(context), options?.Clip),
                 },
                 Fixtures = new Dictionary<string, Delegate>
                 {

@@ -111,8 +111,8 @@ public sealed record EngineStorage
 /// <summary>Upstream's <c>EngineArtifacts</c>: screenshots and videos.</summary>
 public sealed record EngineArtifacts
 {
-    /// <summary>A PNG screenshot with secure fields masked at the source. Required. The bytes stand for upstream's <c>Blob</c>.</summary>
-    public Func<EngineScreenshotOptions?, EngineCall, Task<byte[]>>? Screenshot { get; init; }
+    /// <summary>A PNG screenshot with secure fields masked at the source, as a <see cref="Blob"/>. Required.</summary>
+    public Func<EngineScreenshotOptions?, EngineCall, Task<Blob>>? Screenshot { get; init; }
 
     /// <summary>Starts recording the surface. Declared with <see cref="StopVideo"/>.</summary>
     public Func<EngineCall, Task>? StartVideo { get; init; }
@@ -153,14 +153,6 @@ public sealed record EngineSessionHandle
 
     /// <summary>What <see cref="PerformAt"/> honors. Required with it.</summary>
     public EnginePointerActions? PointerActions { get; init; }
-
-    /// <summary>Requires <see cref="Observe"/>. Reads only requested, allow-listed rendered properties of a node this engine minted, without changing app state.</summary>
-    public Func<
-        NodeRef,
-        IReadOnlyList<string>,
-        EngineCall,
-        Task<IReadOnlyDictionary<string, string>>
-    >? ReadStyle { get; init; }
 
     /// <summary>Requires <see cref="Locate"/>. How much of a node <see cref="Locate"/> returned is inside the viewport, without scrolling.</summary>
     public Func<NodeRef, EngineCall, Task<ViewportIntersection>>? MeasureViewportIntersection { get; init; }

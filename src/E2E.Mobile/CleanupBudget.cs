@@ -15,7 +15,10 @@ internal static class CleanupBudget
         TimeProvider? time = null
     )
     {
-        var budget = timeout < TimeSpan.Zero ? TimeSpan.Zero : timeout;
+        var budget =
+            timeout == Timeout.InfiniteTimeSpan ? timeout
+            : timeout < TimeSpan.Zero ? TimeSpan.Zero
+            : timeout;
         using var elapsed = new CancellationTokenSource(budget, time ?? TimeProvider.System);
         using var expiry = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, elapsed.Token);
         var expired = new TaskCompletionSource();

@@ -419,7 +419,7 @@ public sealed partial class Windows
         ArgumentNullException.ThrowIfNull(windowTitle);
         IReadOnlyList<Described> described = [];
         AppWindow? found = null;
-        var budget = new Budget(operation, "electron.window", clock);
+        using var budget = new Budget(operation, "electron.window", clock);
         await Time.PollConditionAsync(
                 new PollConditionOptions
                 {

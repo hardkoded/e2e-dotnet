@@ -381,7 +381,15 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
     internal Func<Task<IPlaywright>> CreatePlaywright { get; init; } = Playwright.CreateAsync;
 
     /// <summary>The clock operation budgets read; tests replace it to control elapsed time.</summary>
-    internal TimeProvider Clock { get; init; } = TimeProvider.System;
+    internal TimeProvider Clock
+    {
+        get;
+        init
+        {
+            field = value;
+            _leases?.Clock = value;
+        }
+    } = TimeProvider.System;
 
     /// <summary>What reads a route's upstream response; tests replace it to hand the harness a response whose body is gone.</summary>
     internal Func<IRoute, RouteFetchOptions, Task<IAPIResponse>> FetchRoute { get; init; } =
@@ -420,7 +428,6 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         | EngineCapabilities.Resize
         | EngineCapabilities.SwitchTab
         | EngineCapabilities.CloseTab
-        | EngineCapabilities.ComputedStyle
         | EngineCapabilities.ViewportIntersection
         | EngineCapabilities.Upload
         | EngineCapabilities.State;
@@ -432,7 +439,6 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
     bool IEngine.OpensScreens => true;
 
     // Playwright captures the whole page, and masks secure fields outside the viewport too.
-    bool IEngine.FullPageScreenshots => true;
 
     /// <summary>
     /// A file app is read by the browser, off the disk of the machine it runs on, and the harness checks every file navigation against its
@@ -1421,6 +1427,17 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
     internal static Task TabsSettledAsync(IEngineSession session) =>
         ((WebSession)EngineSession.Unwrap(session)).TabsSettledAsync();
 
+    /// <summary>
+    /// One <c>captureObservation</c> of a web session, outside the observe turn, so a test can run two at once on one page (upstream's
+    /// <c>captureObservation(page, refs, settings, operation, options)</c> called directly); for tests.
+    /// </summary>
+    internal static Task<Observation> CaptureObservationAsync(
+        IEngineSession session,
+        ObserveOptions? options,
+        TimeSpan timeout,
+        CancellationToken cancellationToken
+    ) => ((WebSession)EngineSession.Unwrap(session)).CaptureObservationAsync(options, timeout, cancellationToken);
+
     /// <summary>The ref registry of a web session, for tests that wrap its lookup (upstream's <c>RefRegistry.prototype.lookup</c> spy).</summary>
     internal static RefRegistry RefsOf(IEngineSession session) => ((WebSession)EngineSession.Unwrap(session)).Refs;
 
@@ -2099,10 +2116,68 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                         var budget = Budget("observe", cancellationToken, timeout);
                         return await Scoped
                             .ObserveInTurnAsync(budget, () =>
-                                ReadingTabAsync(() => CaptureObservationAsync(options, budget), cancellationToken)
+                                ReadingTabAsync(() => CaptureInTurnAsync(options, budget), cancellationToken)
                             )
                             .ConfigureAwait(false);
                     }), cancellationToken: cancellationToken);
+
+        /// <summary>One <see cref="CaptureObservationAsync(IPage, ObserveOptions?, OperationBudget)"/> outside the observe turn and unpublished; for tests.</summary>
+        internal Task<Observation> CaptureObservationAsync(
+            ObserveOptions? options,
+            TimeSpan timeout,
+            CancellationToken cancellationToken
+        ) => OnTabAsync(OperationContext.Test, () => GuardAsync("observe", cancellationToken, () =>
+                    {
+                        var budget = Budget("observe", cancellationToken, timeout);
+                        return ReadingTabAsync(
+                            async () =>
+                            {
+                                var (observation, walk) = await CaptureObservationAsync(Page, options, budget)
+                                    .ConfigureAwait(false);
+                                // Nothing publishes it (upstream's `RefRegistry.dispose(result.generation)`).
+                                walk.Release();
+                                return observation;
+                            },
+                            cancellationToken
+                        );
+                    }), cancellationToken: cancellationToken);
+
+        /// <summary>
+        /// One observation that holds its tab's turn: captured privately, then published only into the tab that requested it (upstream's
+        /// <c>captureInTurn</c> in <c>surface.ts</c>).
+        /// </summary>
+        private async Task<Observation> CaptureInTurnAsync(ObserveOptions? options, OperationBudget budget)
+        {
+            var page = Page;
+            var refs = Refs;
+            var capture = refs.BeginCapture();
+            var (observation, walk) = await CaptureObservationAsync(page, options, budget).ConfigureAwait(false);
+            try
+            {
+                // A page replaced while the capture ran owns none of the refs it read (upstream's `requirePage() !== page` in `captureInTurn`).
+                if (_scope.Value is { } scoped)
+                {
+                    scoped.Check();
+                }
+                else if (!ReferenceEquals(_page, page))
+                {
+                    throw new EngineException(
+                        EngineErrorCodes.NodeStale,
+                        "observation page was replaced",
+                        retryable: true
+                    );
+                }
+
+                refs.Publish(capture, new CapturedObservation(observation, walk.Generation));
+                Scoped.Observed();
+                return observation;
+            }
+            catch
+            {
+                walk.Release();
+                throw;
+            }
+        }
 
         /// <summary>
         /// One observation transaction: semantic capture, masked pixels, and staged refs (upstream's <c>captureObservation</c> in
@@ -2110,11 +2185,12 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         /// out is answered with fresh masked pixels alone when <see cref="ObserveOptions.PixelFallback"/> allows it. Callers hold their turn
         /// (<see cref="TabTarget.ObserveInTurnAsync{T}"/>).
         /// </summary>
-        private async Task<Observation> CaptureObservationAsync(ObserveOptions? options, OperationBudget budget)
+        private async Task<(Observation Observation, FrameWalk Walk)> CaptureObservationAsync(
+            IPage page,
+            ObserveOptions? options,
+            OperationBudget budget
+        )
         {
-            var page = Page;
-            var refs = Refs;
-            var capture = refs.BeginCapture();
             var walk = new FrameWalk { Site = Site };
             try
             {
@@ -2183,23 +2259,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     };
                 }
 
-                // A page replaced while the capture ran owns none of the refs it read (upstream's `requirePage() !== page` in `captureInTurn`).
-                if (_scope.Value is { } scoped)
-                {
-                    scoped.Check();
-                }
-                else if (!ReferenceEquals(_page, page))
-                {
-                    throw new EngineException(
-                        EngineErrorCodes.NodeStale,
-                        "observation page was replaced",
-                        retryable: true
-                    );
-                }
-
-                refs.Publish(capture, new CapturedObservation(observation, walk.Generation));
-                Scoped.Observed();
-                return observation;
+                return (observation, walk);
             }
             catch (Exception ex) when (WebErrors.IsPlaywright(ex))
             {
@@ -2360,7 +2420,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 }
 
                 var reads = taken.Select(raw => raw!).ToList();
-                DropReferenceTags(reads);
+                DropReferenceTags(reads, true);
                 foreach (var raw in reads)
                 {
                     if (frame.Hidden)
@@ -2594,102 +2654,13 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         private static EngineException NoFrame(string selector) =>
             new(EngineErrorCodes.FrameNotFound, $"no frame matches {selector}", retryable: true);
 
-        /// <summary>
-        /// Reads computed styles from the element an observation ref names, without input or actionability waits (upstream's
-        /// <c>PlaywrightSurface.readStyle</c>). The properties are checked before any page access.
-        /// </summary>
-        public Task<IReadOnlyDictionary<string, string>> ReadStyleAsync(
-            SemanticNode node,
-            IReadOnlyList<string> properties,
-            OperationContext context,
-            CancellationToken cancellationToken
-        ) =>
-            OnTabAsync(
-                context,
-                () => ReadStyleOnTabAsync(node, properties, context, cancellationToken),
-                cancellationToken: cancellationToken
-            );
-
-        private Task<IReadOnlyDictionary<string, string>> ReadStyleOnTabAsync(
-            SemanticNode node,
-            IReadOnlyList<string> properties,
-            OperationContext context,
-            CancellationToken cancellationToken
-        )
-        {
-            ArgumentNullException.ThrowIfNull(node);
-            ArgumentNullException.ThrowIfNull(context);
-            IReadOnlyList<string> requested;
-            try
-            {
-                requested = ComputedStyles.ValidateComputedStyleProperties(properties);
-            }
-            catch (TestException refused)
-            {
-                return Task.FromException<IReadOnlyDictionary<string, string>>(refused);
-            }
-
-            return GuardAsync("read computed style", cancellationToken, async () =>
-            {
-                var budget = Budget("readstyle", cancellationToken, context.Timeout);
-                var lookup = Refs.LookupObservedPinnedAsync(node.Ref.Id);
-                IElementHandle element;
-                IDisposable pin;
-                try
-                {
-                    var (target, held) = await budget.WithinAsync(lookup).ConfigureAwait(false);
-                    element = ((ElementTarget)target).Element;
-                    pin = held;
-                }
-                catch (EngineException ex) when (ex.Code == EngineErrorCodes.OperationTimeout)
-                {
-                    // A lookup the deadline abandoned still pins its list when it settles.
-                    WebSupport.DisposePinWhenSettled(lookup);
-                    throw;
-                }
-                catch
-                {
-                    // A cancelled or failed wait leaves the lookup running, and it still pins its list when it settles.
-                    WebSupport.DisposePinWhenSettled(lookup);
-                    throw;
-                }
-
-                using (pin)
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    try
-                    {
-                        var style = await budget
-                            .WithinAsync(
-                                element.EvaluateAsync<Dictionary<string, string>?>(
-                                    PageScript.ComputedStyle,
-                                    requested.ToArray()
-                                )
-                            )
-                            .ConfigureAwait(false);
-                        return style is null
-                            ? throw new EngineException(
-                                EngineErrorCodes.NodeStale,
-                                "node is detached; observe again before reading",
-                                retryable: true
-                            )
-                            : (IReadOnlyDictionary<string, string>)style;
-                    }
-                    catch (Exception ex) when (WebErrors.IsPlaywright(ex))
-                    {
-                        throw WebErrors.NavigationStaleOr(ex, "read computed style");
-                    }
-                }
-            });
-        }
-
         public bool MeasuresViewport => true;
 
         /// <summary>
         /// Measures how much of a located or observed element is inside the viewport with the page's <c>IntersectionObserver</c>, the check
         /// Playwright's <c>toBeInViewport</c> makes, so scrolling, overflow ancestors and frames clip it. An element with no box, or an empty
-        /// one, is outside. It runs in the page's own world, as <see cref="ReadStyleAsync"/> does, so an app that replaces
-        /// <c>IntersectionObserver</c> changes what it reads. Upstream's <c>viewportIntersection</c>.
+        /// one, is outside. It runs in the page's own world, so an app that replaces <c>IntersectionObserver</c>
+        /// changes what it reads. Upstream's <c>viewportIntersection</c>.
         /// </summary>
         public Task<ViewportIntersection> ViewportIntersectionAsync(
             SemanticNode node,
@@ -3604,6 +3575,9 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         private static Task Within(OperationBudget? budget, Task call) =>
             budget is null ? call : budget.WithinAsync(call);
 
+        private static Task<T> Within<T>(OperationBudget? budget, Task<T> call) =>
+            budget is null ? call : budget.WithinAsync(call);
+
         /// <summary>Upstream's <c>captureState</c>: the context's cookies, local storage, and IndexedDB, as a Playwright storage state.</summary>
         public Task<EngineStorageData> CaptureStateAsync(CancellationToken cancellationToken) =>
             CaptureStateAsync(OperationContext.Test, cancellationToken);
@@ -3650,52 +3624,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         {
             ArgumentNullException.ThrowIfNull(state);
             cancellationToken.ThrowIfCancellationRequested();
-            JsonNode? envelope;
-            try
-            {
-                envelope = JsonNode.Parse(state.Data is null ? "" : Encoding.UTF8.GetString(state.Data));
-            }
-            catch (JsonException)
-            {
-                throw new EngineException(
-                    EngineErrorCodes.InvalidState,
-                    "the stored browser storage is not JSON",
-                    retryable: false
-                );
-            }
-
-            // A missing key reads as upstream's `undefined`; a present JSON null is a null node, `null` to upstream.
-            var fields = envelope as JsonObject;
-            var formatText = DescribeField(fields, "format");
-            var version = fields is not null && fields.ContainsKey("version") ? fields["version"] : null;
-            if (
-                formatText != StateFormat
-                || version is not JsonValue versionValue
-                || !versionValue.TryGetValue<double>(out var versionNumber)
-                || versionNumber != 1
-            )
-            {
-                throw new EngineException(
-                    EngineErrorCodes.InvalidState,
-                    $"unsupported storage format {formatText}@{DescribeField(fields, "version")}",
-                    retryable: false
-                );
-            }
-
-            // A string here would be read by Playwright as a file path; stored storage must never point the browser at the filesystem.
-            if (
-                envelope is not JsonObject envelopeObject
-                || envelopeObject["state"] is not JsonObject data
-                || data["cookies"] is not JsonArray
-                || data["origins"] is not JsonArray
-            )
-            {
-                throw new EngineException(
-                    EngineErrorCodes.InvalidState,
-                    "the stored storage is not a storage-state object",
-                    retryable: false
-                );
-            }
+            var data = StorageStateOf(state.Data);
 
             if (_persistent is not null)
             {
@@ -3708,7 +3637,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             var budget = Budget("state restore", cancellationToken, context.Timeout);
             try
             {
-                await ReplaceContextAsync(data.ToJsonString(), budget).ConfigureAwait(false);
+                await RestoreContextAsync(data, budget).ConfigureAwait(false);
             }
             catch (Exception ex) when (WebErrors.IsPlaywright(ex))
             {
@@ -3716,33 +3645,235 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             }
         }
 
-        /// <summary>An envelope field as upstream's template prints it: a missing field is <c>undefined</c>, a JSON null <c>null</c>, a string itself, and any other value its JSON text.</summary>
-        private static string DescribeField(JsonObject? fields, string key)
+        /// <summary>
+        /// Replaces the context with one seeded from <paramref name="data"/>, keeping the live context until the candidate is
+        /// ready: a restore the browser rejects leaves the page, its cookies, and its storage as they were. Upstream's
+        /// <c>replace(storageState, operation)</c> through its <c>transition</c>.
+        /// </summary>
+        private async Task RestoreContextAsync(JsonObject data, OperationBudget? budget = null)
         {
-            if (fields is null || !fields.ContainsKey(key))
+            ThrowPending();
+            var previous = _context;
+            // Seed only the unpublished context so a provider refusing a new context remains an engine error.
+            var candidate = await Within(
+                    budget,
+                    _browser.NewContextAsync(ContextOptions(_options, _viewport, _credentials))
+                )
+                .ConfigureAwait(false);
+            try
             {
-                return "undefined";
+                await RestoreStorageAsync(candidate, data.ToJsonString(), budget).ConfigureAwait(false);
+                await Within(budget, ConfigureAsync(candidate)).ConfigureAwait(false);
+            }
+            catch
+            {
+                // The candidate was never published, and a shared browser outlives this attempt.
+                await CloseDroppedAsync(() => candidate.CloseAsync())
+                    .ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                throw;
             }
 
-            return fields[key] switch
+            await VideoPageClosingAsync().ConfigureAwait(false);
+
+            // The old context's nodes are gone with it: refs observed there read as stale, not as a closed target.
+            Invalidate();
+            _page = null;
+            ForgetTabs();
+            _context = candidate;
+            if (previous is not null)
             {
-                null => "null",
-                JsonValue value when value.TryGetValue<string>(out var text) => text,
-                JsonObject => "[object Object]",
-                JsonArray array => string.Join(",", array.Select(node => DescribeJsonValue(node))),
-                JsonNode node => node.ToJsonString(),
-            };
+                await Within(budget, previous.CloseAsync()).ConfigureAwait(false);
+            }
+
+            await Within(budget, NewPageAsync(_context!)).ConfigureAwait(false);
         }
 
-        private static string DescribeJsonValue(JsonNode? node) =>
-            node switch
+        /// <summary>
+        /// Seeds <paramref name="context"/> with the validated storage state. Playwright's message and cause can contain
+        /// credentials from the blob, so a rejection is refused without either. Upstream's <c>restoreStorage</c>. Playwright
+        /// for .NET seeds from a file path, so the state stands in a unique temp file for the call and is deleted after it.
+        /// </summary>
+        private static async Task RestoreStorageAsync(
+            IBrowserContext context,
+            string stateJson,
+            OperationBudget? budget = null
+        )
+        {
+            var path = Path.Combine(Path.GetTempPath(), "e2e-storage-state-" + Guid.NewGuid().ToString("N") + ".json");
+            try
             {
-                null => "null",
-                JsonValue value when value.TryGetValue<string>(out var text) => text,
-                JsonObject => "[object Object]",
-                JsonArray array => string.Join(",", array.Select(DescribeJsonValue)),
-                _ => node.ToJsonString(),
-            };
+                await File.WriteAllTextAsync(path, stateJson).ConfigureAwait(false);
+                try
+                {
+                    // The file holds credentials; no other local user needs it.
+                    if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
+                    {
+                        File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+                    }
+                }
+                catch (Exception ex)
+                    when (ex is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
+                {
+                    // A platform without Unix modes simply keeps the temp directory's own.
+                    System.Diagnostics.Debug.WriteLine(ex.Message);
+                }
+                await Within(budget, context.SetStorageStateAsync(path)).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (WebErrors.IsPlaywright(ex))
+            {
+                throw new ConfigurationException("SESSION_INVALID", "the browser rejected the saved storage state");
+            }
+            finally
+            {
+                try
+                {
+                    File.Delete(path);
+                }
+                catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException)
+                {
+                    // A file the OS is still flushing must not hide the restore's own result.
+                    System.Diagnostics.Debug.WriteLine(cleanup.Message);
+                }
+            }
+        }
+
+        /// <summary>The storage state inside a <c>storage.get</c> envelope; anything else is <c>SESSION_INVALID</c>. Upstream's <c>storageStateOf</c>.</summary>
+        private static JsonObject StorageStateOf(byte[]? data)
+        {
+            JsonNode? envelope;
+            try
+            {
+                envelope = JsonNode.Parse(data is null ? "" : Encoding.UTF8.GetString(data));
+            }
+            catch (JsonException)
+            {
+                throw new ConfigurationException("SESSION_INVALID", "the stored browser storage is not JSON");
+            }
+
+            var fields = envelope as JsonObject;
+            var format =
+                fields is not null && fields.TryGetPropertyValue("format", out var formatNode) ? formatNode : null;
+            var version =
+                fields is not null && fields.TryGetPropertyValue("version", out var versionNode) ? versionNode : null;
+            if (
+                format is not JsonValue formatValue
+                || !formatValue.TryGetValue<string>(out var formatText)
+                || formatText != StateFormat
+                || version is not JsonValue versionValue
+                || !versionValue.TryGetValue<double>(out var versionNumber)
+                || versionNumber != 1
+            )
+            {
+                throw new ConfigurationException("SESSION_INVALID", "unsupported browser storage format or version");
+            }
+
+            // A string here would be read by Playwright as a file path; stored storage must never point the browser at the filesystem.
+            if (
+                fields is null
+                || !fields.TryGetPropertyValue("state", out var stateNode)
+                || stateNode is not JsonObject state
+                || !IsStorageState(state)
+            )
+            {
+                throw new ConfigurationException("SESSION_INVALID", "the stored storage is not a storage-state object");
+            }
+
+            return state;
+        }
+
+        /// <summary>Seconds from 0 through the end of the year 9999, or the `-1` Playwright reads as a session cookie. Upstream's <c>MAX_EXPIRES</c> (<c>cookies.ts</c>).</summary>
+        private const double MaxExpires = 253_402_300_799;
+
+        /// <summary>Check the envelope contents before Playwright applies browser-specific validation. Upstream's <c>isStorageState</c>.</summary>
+        private static bool IsStorageState(JsonObject data) =>
+            EveryOf(Field(data, "cookies"), IsCookie) && EveryOf(Field(data, "origins"), IsOrigin);
+
+        private static readonly FrozenSet<string> SameSites = new[] { "Strict", "Lax", "None" }.ToFrozenSet(
+            StringComparer.Ordinal
+        );
+
+        private static bool IsCookie(JsonNode? node) =>
+            node is JsonObject cookie
+            && IsStringField(cookie, "name", required: true)
+            && IsStringField(cookie, "value", required: true)
+            && IsStringField(cookie, "domain", required: true)
+            && IsStringField(cookie, "path", required: true)
+            && (!cookie.ContainsKey("expires") || IsExpiry(Field(cookie, "expires")))
+            && IsBoolField(cookie, "httpOnly")
+            && IsBoolField(cookie, "secure")
+            && (
+                !cookie.ContainsKey("sameSite")
+                || (
+                    Field(cookie, "sameSite") is JsonValue sameSiteValue
+                    && sameSiteValue.TryGetValue<string>(out var sameSite)
+                    && SameSites.Contains(sameSite)
+                )
+            )
+            && IsStringField(cookie, "partitionKey", required: false);
+
+        private static bool IsOrigin(JsonNode? node) =>
+            node is JsonObject origin
+            && IsStringField(origin, "origin", required: true)
+            && EveryOf(Field(origin, "localStorage"), entry =>
+                entry is JsonObject item
+                && IsStringField(item, "name", required: true)
+                && IsStringField(item, "value", required: true)
+            )
+            && (!origin.ContainsKey("indexedDB") || EveryOf(Field(origin, "indexedDB"), IsDatabase));
+
+        /// <summary>An IndexedDB database as Playwright's protocol takes it, down to each store, record, and index. Upstream's <c>isDatabase</c>.</summary>
+        private static bool IsDatabase(JsonNode? node) =>
+            node is JsonObject database
+            && IsStringField(database, "name", required: true)
+            && Field(database, "version") is JsonValue versionValue
+            && versionValue.TryGetValue<double>(out var version)
+            && version == Math.Truncate(version)
+            && version > 0
+            && EveryOf(Field(database, "stores"), IsStore);
+
+        private static bool IsStore(JsonNode? node) =>
+            node is JsonObject store
+            && IsStringField(store, "name", required: true)
+            && IsBoolField(store, "autoIncrement", required: true)
+            && IsKeyPath(store)
+            && EveryOf(Field(store, "records"), entry => entry is JsonObject)
+            && EveryOf(Field(store, "indexes"), entry =>
+                entry is JsonObject index
+                && IsStringField(index, "name", required: true)
+                && IsBoolField(index, "autoIncrement", required: true)
+                && IsBoolField(index, "multiEntry", required: true)
+                && IsBoolField(index, "unique", required: true)
+                && IsKeyPath(index)
+            );
+
+        private static bool IsKeyPath(JsonObject record) =>
+            IsStringField(record, "keyPath", required: false)
+            && (
+                !record.ContainsKey("keyPathArray")
+                || EveryOf(Field(record, "keyPathArray"), part =>
+                    part is JsonValue value && value.TryGetValue<string>(out _)
+                )
+            );
+
+        /// <summary>Upstream's <c>isExpiry</c>: a Unix timestamp in seconds, or `-1` for a session cookie.</summary>
+        private static bool IsExpiry(JsonNode? node) =>
+            node is JsonValue value
+            && value.TryGetValue<double>(out var expires)
+            && (expires == -1 || (expires >= 0 && expires <= MaxExpires));
+
+        private static JsonNode? Field(JsonObject record, string name) =>
+            record.TryGetPropertyValue(name, out var value) ? value : null;
+
+        private static bool IsStringField(JsonObject record, string name, bool required) =>
+            (!required && !record.ContainsKey(name))
+            || (Field(record, name) is JsonValue value && value.TryGetValue<string>(out _));
+
+        private static bool IsBoolField(JsonObject record, string name, bool required = false) =>
+            (!required && !record.ContainsKey(name))
+            || (Field(record, name) is JsonValue value && value.TryGetValue<bool>(out _));
+
+        private static bool EveryOf(JsonNode? node, Func<JsonNode?, bool> check) =>
+            node is JsonArray array && array.All(check);
 
         /// <summary>The app's base URL (<see cref="EngineStartOptions.BaseUrl"/>), which a relative <c>goto</c> of the page members resolves against.</summary>
         public string? BaseUrl { get; set; }
@@ -5958,10 +6089,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 var dto = Transfer.DecodeJsonTransfer<WebObservation>(sent, JsonDefaults.Options);
                 // A JSON text answer carries no tag, so a page attribute named `$id` stays; only a structured answer, the one a page that
                 // overrides JSON.stringify leaves, is tagged.
-                if (sent.ValueKind != System.Text.Json.JsonValueKind.String)
-                {
-                    DropReferenceTags(dto?.Roots);
-                }
+                DropReferenceTags(dto?.Roots, sent.ValueKind != System.Text.Json.JsonValueKind.String);
                 if (dto is null || !walk.Publish)
                 {
                     return (dto, null);
@@ -7074,8 +7202,10 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             };
 
         // Playwright for .NET tags each object it returns with a reference id (`$id`) that differs on every read. Nothing of the page says
-        // it, and the read is JSON the page can shadow (JSON.stringify), so the tag is dropped after deserializing.
-        private static void DropReferenceTags(List<WebNode>? nodes)
+        // it, and the read is JSON the page can shadow (JSON.stringify), so the tag is dropped after deserializing. The page script
+        // escapes a `$`-leading attribute name with one more `$`, so a page attribute named `$id` is told apart from the tag; this takes
+        // that `$` back. A JSON text answer carries no tag, so only a structured read (tagged) drops one.
+        private static void DropReferenceTags(List<WebNode>? nodes, bool tagged)
         {
             if (nodes is null)
             {
@@ -7084,9 +7214,27 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
 
             foreach (var node in nodes)
             {
-                node.Attributes?.Remove("$id");
-                DropReferenceTags(node.Inline);
-                DropReferenceTags(node.Children);
+                if (node.Attributes is { } attributes)
+                {
+                    if (tagged)
+                    {
+                        attributes.Remove("$id");
+                    }
+
+                    var unescaped = attributes.ToDictionary(
+                        pair => pair.Key.StartsWith("$$", StringComparison.Ordinal) ? pair.Key[1..] : pair.Key,
+                        pair => pair.Value,
+                        StringComparer.Ordinal
+                    );
+                    attributes.Clear();
+                    foreach (var pair in unescaped)
+                    {
+                        attributes[pair.Key] = pair.Value;
+                    }
+                }
+
+                DropReferenceTags(node.Inline, tagged);
+                DropReferenceTags(node.Children, tagged);
             }
         }
 
@@ -7985,7 +8133,7 @@ internal static partial class WebErrors
             var shown = rawCause is System.TimeoutException ? RoundTimeoutHeadline(text) : text;
             return new EngineException(
                 EngineErrorCodes.NotActionable,
-                kind + " did not become actionable in time: " + Summary(shown),
+                ActionabilitySummary(shown, action),
                 retryable: false,
                 cause
             );
@@ -8025,16 +8173,49 @@ internal static partial class WebErrors
             );
     }
 
-    // The headline and the last blocker the call log names; a log without a blocker is kept whole.
-    private static string Summary(string text)
+    // The last blocker in Playwright's call log explains the timeout. A select can become disabled after a missing option, or vice
+    // versa. Keep the log for a missing option or an unknown blocker, and condense repeated actionability failures to the headline and
+    // the blocker (upstream's `actionabilitySummary`).
+    private static string ActionabilitySummary(string text, LocatorAction action)
     {
         var lines = text.Split('\n');
-        var blocker = lines
-            .Skip(1)
-            .Select(line => line.Trim())
-            .Select(line => line.StartsWith("- ", StringComparison.Ordinal) ? line[2..] : line)
-            .LastOrDefault(line => BlockerPattern().IsMatch(line));
-        return blocker is null ? text : lines[0] + " " + blocker;
+        var headline = lines[0];
+        var prefix = EngineActionKinds.Of(action) + " did not become actionable in time: ";
+        for (var index = lines.Length - 1; index >= 1; index--)
+        {
+            var entry = lines[index].Trim();
+            if (action is LocatorAction.Select select && entry == "- did not find some options")
+            {
+                return "selectOption found no option " + WantedOption(select) + ": " + text;
+            }
+
+            var blocker = entry.StartsWith("- ", StringComparison.Ordinal) ? entry[2..] : entry;
+            if (BlockerPattern().IsMatch(blocker))
+            {
+                return prefix + headline + " " + blocker;
+            }
+        }
+
+        return prefix + text;
+    }
+
+    // What `selectOption` was asked for, in the words of the headline: `labeled "Poland"`, `with value "pl"`, `at index 9`
+    // (upstream's `wantedOption`).
+    private static string WantedOption(LocatorAction.Select select)
+    {
+        if (select.Option is not { } option)
+        {
+            return "labeled " + JsonQuote.Of(select.Text ?? string.Empty);
+        }
+
+        if (option.Index is { } index)
+        {
+            return "at index " + index.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        return option.Value is { } value
+            ? "with value " + JsonQuote.Of(value)
+            : "labeled " + JsonQuote.Of(option.Label ?? string.Empty);
     }
 
     [GeneratedRegex(@"\u001b\[\d+(?:;\d+)*m")]
@@ -8067,9 +8248,10 @@ internal static partial class WebErrors
     )]
     private static partial Regex PostDispatchPattern();
 
-    // A call log line naming what kept a node from being acted on: an element over it, or a state it never reached.
+    // A call log line naming what kept a node from being acted on: an element over it, a state it never reached, or a disabled option to
+    // select.
     [GeneratedRegex(
-        "^element is (?:not (?:visible|enabled|stable|editable)|outside of the viewport)$| intercepts pointer events$",
+        "^element is (?:not (?:visible|enabled|stable|editable)|outside of the viewport|inert)$|^option being selected is not enabled$| intercepts pointer events$",
         RegexOptions.IgnoreCase
     )]
     private static partial Regex BlockerPattern();

@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Text.Json.Nodes;
+using E2E.Engine;
 
 namespace E2E.Mobile.Tests.EnginePool;
 
@@ -36,5 +37,109 @@ public sealed class PrepareTests
         var unnamed = Harness.Create(options => options with { Device = "iPhone 16e" });
         var left = await unnamed.Engine.PrepareAsync(unnamed.PrepareInfo(), CancellationToken.None);
         Assert.Equal("""[{"device":"iPhone 16e"}]""", left.Env[Harness.PoolVariableIn(left.Env, "IOS")]);
+    }
+
+    private static JsonObject Booted(string id) =>
+        new()
+        {
+            ["platform"] = "ios",
+            ["id"] = id,
+            ["name"] = id,
+            ["booted"] = true,
+        };
+
+    /// <summary>Waits for what a stalled call does on another thread, bounded so a test that never gets there fails.</summary>
+    private static async Task Eventually(Func<bool> condition)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        while (!condition())
+        {
+            Assert.True(DateTime.UtcNow < deadline, "the condition never held");
+            await Task.Delay(5);
+        }
+    }
+
+    [Theory]
+    [InlineData("mine")]
+    [InlineData(null)]
+    public async Task Names_each_session_still_closing_at_the_30_second_rollback_deadline_once_session_prefix(
+        string? session
+    )
+    {
+        string Named(int slot) =>
+            session is null ? Harness.SessionFor("ios", slot) : "mine" + Harness.SessionFor("ios", slot)[3..];
+
+        // The two slots warmed first never close; the failed one's close goes through.
+        var hung = new[] { Named(0), Named(1) };
+        var apart = new Dictionary<string, FakeDeviceClient>(StringComparer.Ordinal);
+        foreach (var name in hung)
+        {
+            var client = new FakeDeviceClient();
+            client.Respond(DeviceMethods.DevicesBoot, _ => new JsonObject());
+            client.Respond(DeviceMethods.CommandPrepare, _ => new JsonObject());
+            client.RespondAsync(DeviceMethods.SessionsClose, (_, _) => new TaskCompletionSource<JsonNode?>().Task);
+            apart[name] = client;
+        }
+
+        var h = Harness.Create(
+            options => options with { Session = session },
+            clientFor: name => apart.GetValueOrDefault(name)
+        );
+        h.Clock.ManualTimers = true;
+        h.Fake.Respond(DeviceMethods.DevicesList, _ => new JsonArray(Booted("A"), Booted("B"), Booted("C")));
+        h.Fake.Respond(DeviceMethods.DevicesBoot, args =>
+            args?["udid"]?.GetValue<string>() == "C"
+                ? throw new AgentDeviceError("COMMAND_FAILED", "simctl boot failed")
+                : new JsonObject()
+        );
+        var pending = string.Join(
+            ", ",
+            new[] { 0, 1 }.Select(slot => $"\"{Named(slot)}\" (the close did not finish in time)")
+        );
+        var recovery = session is null
+            ? ". Release each held device with `npx agent-device close --session <name>`"
+            : "";
+        var detail = $"agent-device could not close session {pending}{recovery}";
+        var lines = new List<string>();
+        var preparing = h.Engine.PrepareAsync(h.PrepareInfo(3, log: lines.Add), CancellationToken.None);
+        await Eventually(() =>
+            h.Fake.Methods().Contains(DeviceMethods.SessionsClose)
+            && apart.Values.All(client => client.Methods().Contains(DeviceMethods.SessionsClose))
+        );
+        await Task.Delay(100);
+        h.Clock.Spend(TimeSpan.FromSeconds(30));
+        var failure = await Assert.ThrowsAsync<EngineException>(() => preparing);
+        Assert.Equal(
+            $"simctl boot failed\n{detail}",
+            failure.Message[failure.Message.IndexOf("simctl boot failed", StringComparison.Ordinal)..]
+        );
+        Assert.Equal(
+            [$"cleanup after failed prepare: {detail}"],
+            lines.Where(line => line.Contains(Named(0), StringComparison.Ordinal))
+        );
+    }
+
+    [Fact]
+    public async Task Leaves_a_failed_warms_hung_close_to_the_30_second_rollback_deadline_and_names_it()
+    {
+        var h = Harness.Create();
+        h.Clock.ManualTimers = true;
+        h.Fake.Respond(DeviceMethods.DevicesList, _ => new JsonArray(Booted("A")));
+        h.Fake.Respond(DeviceMethods.DevicesBoot, _ =>
+            throw new AgentDeviceError("COMMAND_FAILED", "simctl boot failed")
+        );
+        h.Fake.RespondAsync(DeviceMethods.SessionsClose, (_, _) => new TaskCompletionSource<JsonNode?>().Task);
+        var preparing = h.Engine.PrepareAsync(h.PrepareInfo(), CancellationToken.None);
+        await Eventually(() => h.Fake.Methods().Contains(DeviceMethods.SessionsClose));
+        await Task.Delay(100);
+        h.Clock.Spend(TimeSpan.FromMilliseconds(29_000));
+        Assert.False(preparing.IsCompleted);
+        h.Clock.Spend(TimeSpan.FromMilliseconds(1_000));
+        var failure = await Assert.ThrowsAsync<EngineException>(() => preparing);
+        Assert.Contains(
+            $"simctl boot failed\nagent-device could not close session \"{Harness.SessionFor("ios", 0)}\" (the close did not finish in time)",
+            failure.Message,
+            StringComparison.Ordinal
+        );
     }
 }

@@ -1,6 +1,6 @@
 ---
 title: "MainProcess"
-description: "The app's main process, reached over the Node inspector it opens with --inspect: where electron.evaluate runs, and where the main process's console is read...."
+description: "The app's main process, reached over the Node inspector it opens with --inspect: where context.evaluate runs, and where the main process's console is read. A..."
 editUrl: false
 prev: false
 next: false
@@ -19,7 +19,7 @@ public sealed class MainProcess
 ```
 
 
-The app's main process, reached over the Node inspector it opens with `--inspect`: where `electron.evaluate` runs, and where the
+The app's main process, reached over the Node inspector it opens with `--inspect`: where `context.evaluate` runs, and where the
 main process's console is read. An app that opens no inspector has none of this. Port of upstream's `main-process.ts`.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)

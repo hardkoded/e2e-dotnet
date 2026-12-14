@@ -53,13 +53,11 @@ public static class ElectronEngine
                 Dispose = surface.DisposeAsync,
                 Observe = surface.ObserveAsync,
                 Locate = surface.LocateAsync,
-                ReadStyle = surface.ReadStyleAsync,
                 ViewportIntersection = surface.ViewportIntersectionAsync,
                 Perform = surface.PerformAsync,
                 Actions = [.. EngineActionKinds.Locator, "blur", "multiTap", "setInputFilePayloads"],
                 TapModifiers = true,
                 // Chromium paints the whole page past the viewport, and the masks with it.
-                FullPageScreenshots = true,
                 PerformAt = surface.PerformAtAsync,
                 PointerActions = EngineActionKinds.Pointer,
                 Keyboard = new EngineKeyboardSpec

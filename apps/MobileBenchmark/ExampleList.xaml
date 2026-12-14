@@ -32,6 +32,128 @@
         SemanticProperties.Description="Huge Virtualized List. 600 preloaded virtualized rows — the target sits ~28,000px down and off-screen rows never enter the a11y tree, so the agent must size long scroll jumps from the scroll extent."
         Clicked="OnHugeVirtualizedListClicked"
       />
+      <Button
+        AutomationId="Infinite Scroll List"
+        Text="Infinite Scroll List"
+        SemanticProperties.Description="Infinite Scroll List. Scroll a paginated list until a target item deep in the list is found."
+        Clicked="OnInfiniteScrollListClicked"
+      />
+      <Button
+        AutomationId="Product Catalog"
+        Text="Product Catalog"
+        SemanticProperties.Description="Product Catalog. Disambiguate near-identical cards, drill into Trail Mix 500 g, set quantity 2, add to cart, review it."
+        Clicked="OnProductCatalogClicked"
+      />
+      <Button
+        AutomationId="Broken Accessibility"
+        Text="Broken Accessibility"
+        SemanticProperties.Description="Broken Accessibility. Whole screen merged into one a11y node (accessible=true) — snapshot is useless, vision required."
+        Clicked="OnBrokenAccessibilityClicked"
+      />
+      <Button
+        AutomationId="Vision Only"
+        Text="Vision Only"
+        SemanticProperties.Description="Vision Only. A11y tree fully hidden like a canvas-rendered (Flutter-style) app — pure pixel-driven flow."
+        Clicked="OnVisionOnlyClicked"
+      />
+      <Button
+        AutomationId="Gestures"
+        Text="Gestures"
+        SemanticProperties.Description="Gestures. Long-press, swipe left, and double-tap targets in sequence."
+        Clicked="OnGesturesClicked"
+      />
+      <Button
+        AutomationId="Flattened Registration Form"
+        Text="Flattened Registration Form"
+        SemanticProperties.Description="Flattened Registration Form. Multi-field registration form merged into one a11y node (accessible=true) — fields must be focused from vision and typed into via focused typing."
+        Clicked="OnFlattenedFormClicked"
+      />
+      <Button
+        AutomationId="Flattened Login"
+        Text="Flattened Login"
+        SemanticProperties.Description="Flattened Login. Login form merged into one a11y node (accessible=true) - credentials must be filled from vision via focused fill, success visible only in pixels."
+        Clicked="OnFlattenedLoginClicked"
+      />
+      <Button
+        AutomationId="Sticky Chrome Target"
+        Text="Sticky Chrome Target"
+        SemanticProperties.Description="Sticky Chrome Target. Accept button ~3 screens down in a non-virtualized scroll (present as an off-screen ref) under a sticky footer — tapping it must scroll it clear of the footer."
+        Clicked="OnStickyChromeClicked"
+      />
+      <Button
+        AutomationId="Async States"
+        Text="Async States"
+        SemanticProperties.Description="Async States. Wait out a loading screen, pull to refresh, and catch a transient toast."
+        Clicked="OnAsyncStatesClicked"
+      />
+      <Button
+        AutomationId="WebView Accessibility"
+        Text="WebView Accessibility"
+        SemanticProperties.Description="WebView Accessibility. Read a coupon code inside a WebView, fill the web form, accept the terms, and apply it."
+        Clicked="OnWebViewAccessibilityClicked"
+      />
+      <Button
+        AutomationId="Permission Prompt"
+        Text="Permission Prompt"
+        SemanticProperties.Description="Permission Prompt. Trigger the microphone permission request and handle the OS dialog to reach the granted state."
+        Clicked="OnPermissionPromptClicked"
+      />
+      <Button
+        AutomationId="Photo Picker"
+        Text="Photo Picker"
+        SemanticProperties.Description="Photo Picker. Open the system photo picker (outside the app a11y tree), select the seeded receipt photo, land back with it attached."
+        Clicked="OnPhotoPickerClicked"
+      />
+      <Button
+        AutomationId="Modal Flow"
+        Text="Modal Flow"
+        SemanticProperties.Description="Modal Flow. Open a modal, confirm a native alert, and land on the success state."
+        Clicked="OnModalFlowClicked"
+      />
+      <Button
+        AutomationId="Bottom Tabs"
+        Text="Bottom Tabs"
+        SemanticProperties.Description="Bottom Tabs. Navigate between tabs and complete an action on the last tab."
+        Clicked="OnBottomTabsClicked"
+      />
+      <Button
+        AutomationId="Text Input Variations"
+        Text="Text Input Variations"
+        SemanticProperties.Description="Text Input Variations. Fill secure, multiline, and numeric inputs to unlock the submit button."
+        Clicked="OnTextInputsClicked"
+      />
+      <Button
+        AutomationId="Debounced Search"
+        Text="Debounced Search"
+        SemanticProperties.Description="Debounced Search. Type into a debounced search field, wait for async results, select the target."
+        Clicked="OnDebouncedSearchClicked"
+      />
+      <Button
+        AutomationId="Error Recovery"
+        Text="Error Recovery"
+        SemanticProperties.Description="Error Recovery. Recover from a failed load via retry, then delete a draft through a destructive-confirm modal."
+        Clicked="OnErrorRecoveryClicked"
+      />
+      <Button
+        AutomationId="Choice Controls"
+        Text="Choice Controls"
+        SemanticProperties.Description="Choice Controls. Select the exact size, toppings, and switch combination, dismiss the keyboard, place the order."
+        Clicked="OnChoiceControlsClicked"
+      />
+      <Button
+        AutomationId="Apple Pay"
+        Text="Apple Pay"
+        SemanticProperties.Description="Apple Pay. Start an Apple Pay payment and authorize it inside the out-of-process PassKit sheet."
+        IsVisible="{OnPlatform iOS=True, Default=False}"
+        Clicked="OnApplePayClicked"
+      />
+      <Button
+        AutomationId="Apple Pay Billing Address"
+        Text="Apple Pay Billing Address"
+        SemanticProperties.Description="Apple Pay Billing Address. PassKit requires a billing address before authorizing — fill the in-sheet address form from vision, then pay."
+        IsVisible="{OnPlatform iOS=True, Default=False}"
+        Clicked="OnApplePayBillingAddressClicked"
+      />
     </VerticalStackLayout>
   </ScrollView>
 </ContentPage>

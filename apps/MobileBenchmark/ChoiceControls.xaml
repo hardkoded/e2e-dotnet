@@ -1,0 +1,119 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage
+  xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+  xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+  x:Class="MobileBenchmark.ChoiceControls"
+  Title="Choice Controls"
+>
+  <ScrollView>
+    <VerticalStackLayout Padding="24" Spacing="12">
+      <VerticalStackLayout x:Name="FormSection" Spacing="12">
+        <Label
+          Text="Order a Medium pizza with exactly Cheese and Olives, enable rush delivery, then place the order (dismiss the keyboard first)."
+          FontSize="14"
+          TextColor="#666666"
+        />
+        <Label Text="Size" FontSize="16" FontAttributes="Bold" Margin="0,8,0,0" />
+        <HorizontalStackLayout Spacing="8">
+          <RadioButton
+            AutomationId="size-small"
+            GroupName="size"
+            Content="Small"
+            SemanticProperties.Description="Small"
+            CheckedChanged="OnChoiceChanged"
+          />
+          <RadioButton
+            AutomationId="size-medium"
+            GroupName="size"
+            Content="Medium"
+            SemanticProperties.Description="Medium"
+            CheckedChanged="OnChoiceChanged"
+          />
+          <RadioButton
+            AutomationId="size-large"
+            GroupName="size"
+            Content="Large"
+            SemanticProperties.Description="Large"
+            CheckedChanged="OnChoiceChanged"
+          />
+        </HorizontalStackLayout>
+        <Label Text="Toppings" FontSize="16" FontAttributes="Bold" Margin="0,8,0,0" />
+        <HorizontalStackLayout>
+          <CheckBox
+            AutomationId="topping-cheese"
+            SemanticProperties.Description="Cheese"
+            CheckedChanged="OnChoiceChanged"
+          />
+          <Label Text="Cheese" FontSize="16" VerticalOptions="Center" />
+        </HorizontalStackLayout>
+        <HorizontalStackLayout>
+          <CheckBox
+            AutomationId="topping-olives"
+            SemanticProperties.Description="Olives"
+            CheckedChanged="OnChoiceChanged"
+          />
+          <Label Text="Olives" FontSize="16" VerticalOptions="Center" />
+        </HorizontalStackLayout>
+        <HorizontalStackLayout>
+          <CheckBox
+            AutomationId="topping-mushrooms"
+            SemanticProperties.Description="Mushrooms"
+            CheckedChanged="OnChoiceChanged"
+          />
+          <Label Text="Mushrooms" FontSize="16" VerticalOptions="Center" />
+        </HorizontalStackLayout>
+        <HorizontalStackLayout>
+          <CheckBox
+            AutomationId="topping-onions"
+            SemanticProperties.Description="Onions"
+            CheckedChanged="OnChoiceChanged"
+          />
+          <Label Text="Onions" FontSize="16" VerticalOptions="Center" />
+        </HorizontalStackLayout>
+        <Grid ColumnDefinitions="*,Auto" Margin="0,8,0,0">
+          <Label Text="Rush delivery" FontSize="16" VerticalOptions="Center" />
+          <Switch
+            Grid.Column="1"
+            AutomationId="rush-delivery"
+            SemanticProperties.Description="Rush delivery"
+            Toggled="OnRushToggled"
+          />
+        </Grid>
+        <Label Text="Delivery notes" FontSize="16" FontAttributes="Bold" Margin="0,8,0,0" />
+        <Entry
+          x:Name="Notes"
+          AutomationId="delivery-notes"
+          Placeholder="Ring the doorbell twice"
+          Focused="OnNotesFocused"
+          Unfocused="OnNotesUnfocused"
+        />
+        <Label
+          x:Name="KeyboardWarning"
+          AutomationId="keyboard-warning"
+          Text="Dismiss the keyboard to place the order"
+          TextColor="#b00020"
+          FontSize="14"
+          IsVisible="False"
+        />
+        <Button
+          x:Name="PlaceOrder"
+          AutomationId="place-order"
+          Text="Place order"
+          SemanticProperties.Description="Place order"
+          IsEnabled="False"
+          Clicked="OnPlaceOrder"
+        />
+      </VerticalStackLayout>
+      <Label
+        x:Name="Success"
+        AutomationId="success-message"
+        Text="Order placed: Medium with Cheese, Olives (rush)"
+        IsVisible="False"
+        FontSize="20"
+        FontAttributes="Bold"
+        TextColor="#00aa00"
+        HorizontalTextAlignment="Center"
+      />
+    </VerticalStackLayout>
+  </ScrollView>
+</ContentPage>

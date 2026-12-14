@@ -291,7 +291,7 @@ internal sealed partial class ElectronSurface
         // A dialog the app left unanswered is this step's failure, not one of the next app's.
         FailOnDialog();
         // Started now: the quit, and a launch or quit ahead in the queue, spend the operation's time too.
-        var budget = new Budget(operation, "app.open");
+        using var budget = new Budget(operation, "app.open");
         await _app.SerializedAsync(async () =>
             {
                 // A call cancelled, or out of time, while it waited for its turn does nothing to the app.
@@ -308,7 +308,7 @@ internal sealed partial class ElectronSurface
     public async Task ResetAsync(OperationContext operation)
     {
         FailOnDialog();
-        var budget = new Budget(operation, "app.clearState");
+        using var budget = new Budget(operation, "app.clearState");
         await _app.SerializedAsync(async () =>
             {
                 budget.Check();
@@ -344,7 +344,7 @@ internal sealed partial class ElectronSurface
     public async Task LaunchWithAsync(LaunchExtra extra, OperationContext operation)
     {
         FailOnDialog();
-        var budget = new Budget(operation, "context.launch");
+        using var budget = new Budget(operation, "context.launch");
         await _app.SerializedAsync(async () =>
             {
                 budget.Check();
@@ -1063,30 +1063,6 @@ internal sealed partial class ElectronSurface
     }
 
     // --- reads of one node ---
-
-    /// <summary>Reads the computed style of a node. Upstream's <c>readStyle</c>.</summary>
-    public async Task<IReadOnlyDictionary<string, string>> ReadStyleAsync(
-        NodeRef nodeRef,
-        IReadOnlyList<string> properties,
-        OperationContext operation
-    )
-    {
-        var requested = ComputedStyles.ValidateComputedStyleProperties(properties);
-        var (window, node) = _windows.Bind(nodeRef, operation.Screen);
-        var value = await Budgets
-            .WithBudgetAsync(operation, "read computed style", async _ =>
-                await _devtools
-                    .CallOnAsync(
-                        window.Page,
-                        await _devtools.BackendNodeOfAsync(window.Page, node).ConfigureAwait(false),
-                        "readStyle",
-                        (object)requested
-                    )
-                    .ConfigureAwait(false)
-            )
-            .ConfigureAwait(false);
-        return value.Deserialize<Dictionary<string, string>>(s_json) ?? [];
-    }
 
     /// <summary>Measures how much of a node is in the viewport. Upstream's <c>viewportIntersection</c>.</summary>
     public async Task<ViewportIntersection> ViewportIntersectionAsync(NodeRef nodeRef, OperationContext operation)

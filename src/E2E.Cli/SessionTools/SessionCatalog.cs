@@ -938,8 +938,6 @@ internal sealed class SessionCatalog
                                     : new ExecutorObservation(text);
                             },
                             tool.Mutates,
-                            (target, options, readToken) =>
-                                context.Session.Agent.ReadNodeAsync(target, options, readToken),
                             context.AttachScreenshotAsync
                         ),
                         token
@@ -1125,8 +1123,8 @@ internal sealed class SessionCatalog
 
     /// <summary>
     /// Saves the engine's masked screenshot, the one <c>app.ScreenshotAsync</c> keeps, to <paramref name="file"/> resolved against the project root,
-    /// and returns the absolute path (upstream's <c>saveScreenshot</c> in <c>session-tools/catalog.ts</c>). As with <c>upload</c>, a path outside the project or
-    /// under a hidden directory is <c>POLICY_DENIED</c>.
+    /// and returns the absolute path (upstream's <c>saveScreenshot</c> in <c>session-tools/catalog.ts</c>). As with <c>upload</c>, the path is checked as the filesystem spells it
+    /// (<c>Paths.ProjectEntry</c>) and the file is written to that spelling; a path outside the project or under a hidden directory is <c>POLICY_DENIED</c>.
     /// </summary>
     private static async Task<string> SaveScreenshotAsync(
         ISessionContext context,
@@ -1137,25 +1135,30 @@ internal sealed class SessionCatalog
     )
     {
         var redactor = context.Session.Redactor;
-        var destination = Path.GetFullPath(file, projectRoot);
-        var relative = Paths.RelativeToProjectRoot(projectRoot, destination)
-            ?? throw new ConfigurationException(
-                "POLICY_DENIED",
-                redactor.Redact(Quote(file)) + " is outside the project root; screenshots are saved inside the project"
-            );
-        if (
-            relative
-                .Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
-                .Any(segment => segment.StartsWith('.'))
-        )
+        var found = Paths.ProjectEntry(projectRoot, Path.GetFullPath(file, projectRoot));
+        switch (found.Kind)
         {
-            throw new ConfigurationException(
-                "POLICY_DENIED",
-                redactor.Redact(Quote(file))
-                    + " is a hidden file or sits under a hidden directory; screenshots are never saved there"
-            );
+            case ProjectEntryKind.Outside:
+                throw new ConfigurationException(
+                    "POLICY_DENIED",
+                    redactor.Redact(Quote(file))
+                        + " is outside the project root; screenshots are saved inside the project"
+                );
+            case ProjectEntryKind.Unresolvable:
+                throw new ConfigurationException(
+                    "INVALID_ARGUMENT",
+                    redactor.Redact(Quote(file))
+                        + " cannot be resolved under the project root (a symlink loop, an unreadable directory, or a malformed name)"
+                );
+            case ProjectEntryKind.Hidden:
+                throw new ConfigurationException(
+                    "POLICY_DENIED",
+                    redactor.Redact(Quote(file))
+                        + " is a hidden file or sits under a hidden directory; screenshots are never saved there"
+                );
         }
 
+        var destination = found.OnDisk;
         var label = Path.GetFileNameWithoutExtension(destination);
         var source = ArtifactPaths.ArtifactFile(
             attemptDir,
@@ -1238,19 +1241,12 @@ internal sealed class SessionCatalog
         E2ESession session
     )
     {
-        // A session locates through its target session, which mints the refs the nodes are read back by.
+        // A session locates through its target session, which mints the refs of the nodes it answers.
         var target = session.TargetSession;
         return async (expression, token) =>
         {
             var operation = OperationContext.Agent with { Signal = token, Timeout = LineLocateBudget };
-            var refs = await target.LocateAsync(expression, operation).ConfigureAwait(false);
-            var nodes = new List<SemanticNode>(refs.Count);
-            foreach (var reference in refs)
-            {
-                nodes.Add(await target.ReadAsync(reference, operation).ConfigureAwait(false));
-            }
-
-            return nodes;
+            return await target.LocateNodesAsync(expression, operation).ConfigureAwait(false);
         };
     }
 
@@ -1296,6 +1292,7 @@ internal sealed class SessionCatalog
             parts.Add("value " + Quote(AgentObservation.RedactText(node.Value, redactor, ObservationLimits.Text)));
         }
 
+        // Every state that holds in the contract's order, but `empty`, a state engines add to a located node for `toBeEmpty` alone.
         var states = new List<string>();
         void State(bool? on, string label)
         {
@@ -1307,10 +1304,12 @@ internal sealed class SessionCatalog
 
         State(node.States?.Checked, "checked");
         State(node.States?.Disabled, "disabled");
-        State(node.States?.Expanded, "expanded");
         State(node.States?.Selected, "selected");
+        State(node.States?.Expanded, "expanded");
         State(node.States?.Pressed, "pressed");
         State(node.States?.Focused, "focused");
+        State(node.States?.Hidden, "hidden");
+        State(node.States?.Secure, "secure");
         State(node.States?.Readonly, "readonly");
         if (states.Count > 0)
         {

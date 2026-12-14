@@ -165,6 +165,9 @@ public sealed partial class DevicePool
     /// <summary>The clients warm opened sessions with, per target, held for finish to close whatever warm got to.</summary>
     private readonly Dictionary<(string Target, string? Host), List<WarmedSession>> _warmed = [];
 
+    /// <summary>The closes of the sessions a slot gave up, per target, whose outcome the rollback and finish still report: a close that was refused or is still running names its session there.</summary>
+    private readonly Dictionary<(string Target, string? Host), ConcurrentDictionary<string, string?>> _abandoned = [];
+
     private readonly DeviceClientFactory _createClient;
 
     /// <summary>The run id of a worker started without prepare: its own, so its sessions never read as another run's.</summary>
@@ -393,6 +396,12 @@ public sealed partial class DevicePool
             finishes = _finishes.GetValueOrDefault((info.TargetName, info.HostId));
         }
 
+        // Closes an earlier run of this target left unreported belong to that run.
+        lock (_warmed)
+        {
+            _abandoned.Remove((info.TargetName, info.HostId));
+        }
+
         IReadOnlyList<SlotBinding> bindings;
         try
         {
@@ -403,6 +412,11 @@ public sealed partial class DevicePool
             // A finish ran while this prepare was still binding or warming: what warm opened after it is closed here, and the failure stays the one reported.
             await CloseWarmedAsync((info.TargetName, info.HostId)).ConfigureAwait(false);
             throw;
+        }
+        catch (Exception cause)
+        {
+            // What was bound and warmed goes back before the failure surfaces, within 30 seconds: no finish follows to give it a budget.
+            throw await RollbackAsync(cause, info).ConfigureAwait(false);
         }
 
         bool overtaken;
@@ -441,6 +455,43 @@ public sealed partial class DevicePool
     /// </summary>
     public async Task FinishAsync(MobileFinishInfo info, CancellationToken cancellationToken)
     {
+        var (unclosed, failure) = await ReleaseRunAsync(info, cancellationToken).ConfigureAwait(false);
+
+        // A close that failed is logged, as upstream's `closeWarmed` does: every run names its sessions after its own run id, so none is
+        // left for a later run to resume.
+        foreach (var close in unclosed)
+        {
+            info.Log($"a warmed session did not close: {close.Reason ?? PendingClose}");
+        }
+
+        if (failure is not null)
+        {
+            // A refused close is expected once the provider released its daemon, so only a failed release fails the finish, and it names what did not close.
+            throw unclosed.Count == 0 ? failure : WithDetail(failure, UnclosedSessions(unclosed)!);
+        }
+    }
+
+    /// <summary>The reason a close that had not finished when the budget ended is named by.</summary>
+    private const string PendingClose = "the close did not finish in time";
+
+    /// <summary>How long a prepare that failed part-way gets to undo what it did: no finish follows to give it a budget. Upstream's <c>ROLLBACK_TIMEOUT_MS</c>.</summary>
+    private static readonly TimeSpan RollbackTimeout = TimeSpan.FromSeconds(30);
+
+    /// <summary>The clock the rollback deadline and the close reserve read; tests replace it where upstream uses fake timers.</summary>
+    internal TimeProvider Clock { get; set; } = TimeProvider.System;
+
+    /// <summary>One warmed session whose close did not go through: <see cref="Reason"/> is null while the close was still running at the deadline.</summary>
+    internal sealed record UnclosedSession(string Session, string? Reason);
+
+    /// <summary>
+    /// Closes every session warm opened for the target and releases what the source acquired, at once, so a close that hangs never delays a
+    /// release. Returns the sessions that did not close, in name order, and the release failure, if any. Upstream's <c>closeAndRelease</c> (<c>leased.ts</c>).
+    /// </summary>
+    private async Task<(IReadOnlyList<UnclosedSession> Unclosed, Exception? Failure)> ReleaseRunAsync(
+        MobileFinishInfo info,
+        CancellationToken cancellationToken
+    )
+    {
         lock (_bound)
         {
             _finishes[(info.TargetName, info.HostId)] = _finishes.GetValueOrDefault((info.TargetName, info.HostId)) + 1;
@@ -454,31 +505,170 @@ public sealed partial class DevicePool
             sessions = held ?? [];
         }
 
-        // A session whose close does not finish in time stays on the list, with that as its reason.
-        var open = new ConcurrentDictionary<string, string>(StringComparer.Ordinal);
+        // A session whose close does not finish in time stays on the list, with that as its reason. A slot that gave up its session already
+        // closed it, and that outcome is carried over.
+        ConcurrentDictionary<string, string?>? carried;
+        lock (_warmed)
+        {
+            _abandoned.Remove((info.TargetName, info.HostId), out carried);
+        }
+
+        var open = carried ?? new ConcurrentDictionary<string, string?>(StringComparer.Ordinal);
         foreach (var warmed in sessions)
         {
-            open[warmed.Session] = "the close did not finish in time";
+            open[warmed.Session] = null;
+        }
+
+        // Leave time to report unconfirmed closes before the caller's own deadline.
+        var closeBudget = info.CleanupTimeout;
+        if (closeBudget > TimeSpan.FromMilliseconds(1) && closeBudget != Timeout.InfiniteTimeSpan)
+        {
+            closeBudget -= TimeSpan.FromTicks(
+                Math.Min(TimeSpan.FromMilliseconds(250).Ticks, (closeBudget.Ticks + 3) / 4)
+            );
+        }
+
+        Exception? failure = null;
+        var releasing = ReleaseAsync();
+        async Task ReleaseAsync()
+        {
+            try
+            {
+                await _source.FinishAsync(info, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception cause)
+            {
+                failure = cause;
+            }
         }
 
         var closing = CleanupBudget.WithinAsync(
             token => Task.WhenAll(sessions.Select(warmed => CloseTrackedAsync(warmed, open, token))),
-            info.CleanupTimeout,
-            cancellationToken
+            closeBudget,
+            cancellationToken,
+            Clock
         );
-        await Task.WhenAll(closing, _source.FinishAsync(info, cancellationToken)).ConfigureAwait(false);
+        await Task.WhenAll(closing, releasing).ConfigureAwait(false);
+        return (
+            [
+                .. open.OrderBy(pair => pair.Key, StringComparer.Ordinal)
+                    .Select(pair => new UnclosedSession(pair.Key, pair.Value)),
+            ],
+            failure
+        );
+    }
 
-        // A close that failed is logged, as upstream's `closeWarmed` does: every run names its sessions after its own run id, so none is
-        // left for a later run to resume.
-        foreach (var (_, reason) in open.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+    /// <summary>
+    /// Undoes what a prepare that failed part-way did, within 30 seconds, and returns the error to throw: <paramref name="cause"/> itself when
+    /// everything went back, else a new error of its kind naming what did not. A refused close is named only when the release failed too
+    /// (leased devices: the provider's daemon is gone by then), or when the sessions hold their devices from the next run (a local pool);
+    /// a close still running at the deadline always is. Upstream's <c>rollback</c> (<c>warm.ts</c>) with the <c>undo</c> of <c>leased.ts</c> and
+    /// <c>closeWarmed</c> of <c>pool.ts</c>.
+    /// </summary>
+    private async Task<Exception> RollbackAsync(Exception cause, MobilePrepareInfo info)
+    {
+        using var deadline = new CancellationTokenSource(RollbackTimeout, Clock);
+        var leased = _source is LeasedDevices;
+        try
         {
-            info.Log($"a warmed session did not close: {reason}");
+            return await RollbackCoreAsync(cause, info, leased, deadline.Token).ConfigureAwait(false);
         }
+        catch (Exception cleanup)
+        {
+            // The prepare's own failure is the one the caller needs; the cleanup's is its detail.
+            info.Log($"cleanup after failed prepare: {cleanup.Message}");
+            return WithDetail(cause, cleanup.Message);
+        }
+        finally
+        {
+            await deadline.CancelAsync().ConfigureAwait(false);
+        }
+    }
+
+    private async Task<Exception> RollbackCoreAsync(
+        Exception cause,
+        MobilePrepareInfo info,
+        bool leased,
+        CancellationToken token
+    )
+    {
+        {
+            var (unclosed, failure) = await ReleaseRunAsync(
+                    new MobileFinishInfo
+                    {
+                        RunId = info.RunId,
+                        TargetName = info.TargetName,
+                        HostId = info.HostId,
+                        Env = info.Env,
+                        Log = info.Log,
+                        CleanupTimeout = RollbackTimeout,
+                    },
+                    token
+                )
+                .ConfigureAwait(false);
+            List<string> problems = [];
+            if (leased)
+            {
+                var reported = failure is null ? unclosed.Where(close => close.Reason is null).ToList() : [.. unclosed];
+                if (UnclosedSessions(reported) is { } text)
+                {
+                    problems.Add(text);
+                }
+
+                if (failure is not null)
+                {
+                    problems.Add(DeviceErrors.Message(failure));
+                }
+            }
+            else if (UnclosedSessions(unclosed) is { } text)
+            {
+                // Under the default prefix a session left open holds its device from the next run, so the recovery is named.
+                problems.Add(
+                    _options.Session is null
+                        ? $"{text}. Release each held device with `npx agent-device close --session <name>`"
+                        : text
+                );
+            }
+
+            if (problems.Count == 0)
+            {
+                return cause;
+            }
+
+            var detail = string.Join('\n', problems);
+            info.Log($"cleanup after failed prepare: {detail}");
+            return WithDetail(cause, detail);
+        }
+    }
+
+    /// <summary><c>agent-device could not close session "&lt;name&gt;" (&lt;reason&gt;), ...</c>, or null when every close went through. Upstream's <c>unclosedSessions</c> (<c>warm.ts</c>).</summary>
+    private static string? UnclosedSessions(IEnumerable<UnclosedSession> closes)
+    {
+        var open = string.Join(", ", closes.Select(close => $"\"{close.Session}\" ({close.Reason ?? PendingClose})"));
+        return open.Length == 0 ? null : $"agent-device could not close session {open}";
+    }
+
+    /// <summary>A new error of <paramref name="cause"/>'s kind and code, <paramref name="cause"/> its cause, with <paramref name="detail"/> on a line after its message. Upstream's <c>withDetail</c> (<c>warm.ts</c>).</summary>
+    private static Exception WithDetail(Exception cause, string detail)
+    {
+        var text = $"{cause.Message}\n{detail}";
+        return cause switch
+        {
+            ConfigurationException configuration => new ConfigurationException(configuration.Code, text, configuration),
+            EngineException engine => new EngineException(engine.Code, text, engine.Retryable, engine),
+            OperationCanceledException => new EngineException(
+                EngineErrorCodes.Cancelled,
+                text,
+                retryable: false,
+                cause
+            ),
+            _ => new EngineException(EngineErrorCodes.EngineFailure, text, retryable: false, cause),
+        };
     }
 
     private static async Task CloseTrackedAsync(
         WarmedSession warmed,
-        ConcurrentDictionary<string, string> open,
+        ConcurrentDictionary<string, string?> open,
         CancellationToken cancellationToken
     )
     {
@@ -824,8 +1014,22 @@ public sealed partial class DevicePool
             held?.RemoveAll(warmed => warmed.Session == session);
         }
 
+        ConcurrentDictionary<string, string?> open;
+        lock (_warmed)
+        {
+            if (!_abandoned.TryGetValue(key, out open!))
+            {
+                _abandoned[key] = open = new ConcurrentDictionary<string, string?>(StringComparer.Ordinal);
+            }
+        }
+
+        foreach (var warmed in gone)
+        {
+            open[warmed.Session] = null;
+        }
+
         // As upstream's `untilAborted(closing, signal)`: wait for the closes, or for the caller to cancel.
-        await Task.WhenAll(gone.Select(warmed => CloseQuietlyAsync(warmed.Client, cancellationToken)))
+        await Task.WhenAll(gone.Select(warmed => CloseTrackedAsync(warmed, open, cancellationToken)))
             .WaitAsync(cancellationToken)
             .ConfigureAwait(false);
     }

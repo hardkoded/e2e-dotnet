@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage
+  xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+  xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+  x:Class="MobileBenchmark.PermissionPrompt"
+  Title="Permission Prompt"
+>
+  <Grid>
+    <VerticalStackLayout x:Name="Granted" IsVisible="False" VerticalOptions="Center" Padding="24">
+      <Label
+        AutomationId="success-message"
+        Text="Microphone enabled"
+        FontSize="20"
+        FontAttributes="Bold"
+        TextColor="#00AA00"
+        HorizontalTextAlignment="Center"
+      />
+    </VerticalStackLayout>
+    <VerticalStackLayout x:Name="Prompt" VerticalOptions="Center" Padding="24" Spacing="12">
+      <Label Text="Voice notes" FontSize="22" FontAttributes="Bold" HorizontalTextAlignment="Center" />
+      <Label
+        Text="Recording voice notes requires microphone access. Allow the permission when the system asks."
+        FontSize="14"
+        TextColor="#666666"
+        HorizontalTextAlignment="Center"
+      />
+      <Border
+        x:Name="DeniedBanner"
+        AutomationId="denied-banner"
+        IsVisible="False"
+        BackgroundColor="#FDECEA"
+        StrokeThickness="0"
+        StrokeShape="RoundRectangle 8"
+        Padding="12"
+      >
+        <Label
+          Text="Microphone access is denied. Enable it in system settings, then check again."
+          FontSize="14"
+          TextColor="#B00020"
+          HorizontalTextAlignment="Center"
+        />
+      </Border>
+      <Button
+        x:Name="Request"
+        AutomationId="request-permission"
+        Text="Enable microphone"
+        BackgroundColor="#111111"
+        TextColor="White"
+        HorizontalOptions="Center"
+        Clicked="OnRequest"
+      />
+      <Button
+        x:Name="OpenSettings"
+        AutomationId="open-settings"
+        Text="Open settings"
+        IsVisible="False"
+        BackgroundColor="Transparent"
+        TextColor="#0066CC"
+        HorizontalOptions="Center"
+        Clicked="OnOpenSettings"
+      />
+      <Button
+        x:Name="CheckAgain"
+        AutomationId="check-again"
+        Text="Check again"
+        IsVisible="False"
+        BackgroundColor="Transparent"
+        TextColor="#0066CC"
+        HorizontalOptions="Center"
+        Clicked="OnCheckAgain"
+      />
+    </VerticalStackLayout>
+  </Grid>
+</ContentPage>

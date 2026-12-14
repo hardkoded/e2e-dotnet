@@ -216,31 +216,6 @@ reads again.
 | --- | --- | --- |
 | `page` | [PageTarget](/api/E2E.Electron/PageTarget/) |  |
 
-<a id="E2E_Electron_Windows_FindAsync_"></a>
-<a id="E2E_Electron_Windows_FindAsync_E2E_Electron_WindowMatcher_E2E_Electron_WindowTitle_E2E_Engine_OperationContext_System_TimeProvider_"></a>
-
-### FindAsync(WindowMatcher, WindowTitle, OperationContext, TimeProvider?)
-
-
-```csharp
-public Task<AppWindow> FindAsync(WindowMatcher which, WindowTitle windowTitle, OperationContext operation, TimeProvider? clock = null)
-```
-
-
-The first open window `which` matches, waiting for it to open until a little before the operation's deadline. It is not
-shown: the caller activates it.
-
-**Parameters**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `which` | [WindowMatcher](/api/E2E.Electron/WindowMatcher/) | The matcher. |
-| `windowTitle` | [WindowTitle](/api/E2E.Electron/WindowTitle/) | Reads the OS window's title of a page. |
-| `operation` | [OperationContext](/api/E2E.Engine/OperationContext/) | The operation: its timeout bounds the wait. |
-| `clock` | [TimeProvider](https://learn.microsoft.com/dotnet/api/system.timeprovider) | .NET-only: the clock the lookup reads, so a test can drive it. Default: the system's. |
-
-**Returns:** [Task&lt;AppWindow&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
-
 <a id="E2E_Electron_Windows_First_"></a>
 <a id="E2E_Electron_Windows_First"></a>
 

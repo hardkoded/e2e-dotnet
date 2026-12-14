@@ -59,7 +59,7 @@ public static class MobileTools
                                 )
                                 .ConfigureAwait(false);
                         }
-                        catch (EngineException error) when (app is not null && DeviceErrors.IsAppNotInstalled(error))
+                        catch (Exception error) when (app is not null && DeviceErrors.IsAppNotInstalled(error))
                         {
                             throw new TestException(
                                 "INVALID_ARGUMENT",

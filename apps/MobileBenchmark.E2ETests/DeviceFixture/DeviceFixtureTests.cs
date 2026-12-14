@@ -82,6 +82,46 @@ public sealed class DeviceFixtureTests : BenchmarkTest
         Assert.That(await MobileContext.ClipboardAsync(), Is.EqualTo(text));
     }
 
+    // An iOS app reads its locale when it launches, so the app is closed and opened again after SetLocale. The Device
+    // section prints the locale the app launched in. The app ships English only, so iOS keeps its language and takes the
+    // region: fr-FR reaches it as en-FR. The target region is picked to differ from the one the simulator starts in. iOS only for now.
+    private static string? s_startingLocale;
+
+    [Test]
+    public async Task SetLocale_relaunches_the_app_in_the_new_locale()
+    {
+        Assume.That(Platform, Is.EqualTo(MobilePlatform.Ios), "iOS only for now");
+        var locale = Screen.GetByTestId("locale");
+        await Screen.GetByTestId("tab-device").TapAsync();
+        await Expect.That(locale).ToHaveTextAsync(new Regex("^locale: [a-z]{2,3}(-[A-Za-z0-9]+)*$"));
+        s_startingLocale = ((await locale.TextContentAsync()) ?? "").Trim();
+        var (target, expected) = s_startingLocale == "locale: en-FR" ? ("de-DE", "en-DE") : ("fr-FR", "en-FR");
+        await MobileContext.SetLocaleAsync(target);
+        await MobileContext.CloseAppAsync();
+        await OpenScenarioAsync("Control Inventory", () => MobileContext.OpenAppAsync(AppId));
+        await Screen.GetByTestId("tab-device").TapAsync();
+        await Expect.That(locale).ToHaveTextAsync($"locale: {expected}");
+    }
+
+    // e2e restores the device's locale when the attempt above ends, so this attempt, a later one, starts on the restored
+    // device when it runs on the same worker, where the starting locale is set. On another worker, or run alone, there is
+    // no starting locale to compare with and it only checks that neither locale the test above sets is left behind.
+    [Test]
+    public async Task The_next_test_returns_to_the_locale_the_device_started_in()
+    {
+        Assume.That(Platform, Is.EqualTo(MobilePlatform.Ios), "iOS only for now");
+        var locale = Screen.GetByTestId("locale");
+        await Screen.GetByTestId("tab-device").TapAsync();
+        if (s_startingLocale is null)
+        {
+            await Expect.That(locale).Not.ToHaveTextAsync(new Regex("^locale: en-(FR|DE)$"));
+        }
+        else
+        {
+            await Expect.That(locale).ToHaveTextAsync(s_startingLocale);
+        }
+    }
+
     [Test]
     public async Task Home_leaves_the_app_openApp_brings_it_back_where_it_was()
     {

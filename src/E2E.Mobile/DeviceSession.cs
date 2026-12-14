@@ -214,15 +214,28 @@ public sealed class DeviceSession : IEngineSession, IEngineFixtureHost
         EngineScreenshotOptions? options,
         OperationContext context,
         CancellationToken cancellationToken
-    ) =>
-        options is null
-            ? await _surface
-                .ScreenshotArtifactAsync(context.Timeout ?? E2E.Internal.Time.Unbounded, cancellationToken)
-                .ConfigureAwait(false)
-            : throw new EngineException(
+    )
+    {
+        if (options?.FullPage == true)
+        {
+            throw new EngineException(
                 "UNSUPPORTED_CAPABILITY",
-                "full-page screenshots are not supported by this engine."
+                "a device screenshot captures the screen; there is no page beyond it to capture"
             );
+        }
+
+        if (options?.Clip is not null)
+        {
+            throw new EngineException(
+                "UNSUPPORTED_CAPABILITY",
+                "a device screenshot captures the whole screen; it takes no clip"
+            );
+        }
+
+        return await _surface
+            .ScreenshotArtifactAsync(context.Timeout ?? E2E.Internal.Time.Unbounded, cancellationToken)
+            .ConfigureAwait(false);
+    }
 
     /// <inheritdoc />
     public Task StartVideoAsync(CancellationToken cancellationToken) => _surface.StartVideoAsync(cancellationToken);

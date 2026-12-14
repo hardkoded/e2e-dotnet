@@ -221,10 +221,20 @@ public sealed class DesktopSession : IEngineSession, IEngineFixtureHost
         EngineScreenshotOptions? options,
         OperationContext context,
         CancellationToken cancellationToken
-    ) =>
-        await _surface
+    )
+    {
+        if (options?.FullPage == true)
+        {
+            throw new EngineException(
+                "UNSUPPORTED_CAPABILITY",
+                "a desktop screenshot captures the window; there is no page beyond it to capture"
+            );
+        }
+
+        return await _surface
             .ScreenshotAsync(Operation(context, context.Timeout ?? _actionTimeout, cancellationToken), options?.Clip)
             .ConfigureAwait(false);
+    }
 
     /// <summary>Ends this attempt: the app the attempt launched is quit, and the worker's private state removed. Upstream's <c>endAttempt</c> then <c>dispose</c>.</summary>
     public async ValueTask DisposeAsync()

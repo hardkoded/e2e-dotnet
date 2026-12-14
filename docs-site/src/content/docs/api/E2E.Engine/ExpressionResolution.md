@@ -30,29 +30,6 @@ with the runner. .NET-only holder name: C# has no free functions.
 
 ## Methods
 
-<a id="E2E_Engine_ExpressionResolution_ExpressionSelectors_"></a>
-<a id="E2E_Engine_ExpressionResolution_ExpressionSelectors_E2E_LocatorExpression_"></a>
-
-### ExpressionSelectors(LocatorExpression)
-
-
-```csharp
-public static IReadOnlyList<string> ExpressionSelectors(LocatorExpression expression)
-```
-
-
-Every selector an expression holds, in the order it is first met: what an engine with a native selector language queries first, and
-answers the expression from. A `frame` expression's selector is not among them: resolution refuses a frame. Upstream's
-`expressionSelectors`.
-
-**Parameters**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `expression` | [LocatorExpression](/api/E2E/LocatorExpression/) |  |
-
-**Returns:** [IReadOnlyList&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1)
-
 <a id="E2E_Engine_ExpressionResolution_ResolveExpression_"></a>
 <a id="E2E_Engine_ExpressionResolution_ResolveExpression_E2E_LocatorExpression_System_Collections_Generic_IReadOnlyList_E2E_Engine_SemanticNode__E2E_Engine_ResolveExpressionOptions_"></a>
 
@@ -66,7 +43,7 @@ public static IReadOnlyList<SemanticNode> ResolveExpression(LocatorExpression ex
 
 Resolves one expression to the nodes it currently matches, in document order. `nodes` are the tree's top-level nodes
 (an observation root's children, or the root itself); every node under them is a candidate.
-`frame` is `FRAME_NOT_FOUND`: a semantic tree has no nested documents.
+A `custom` node goes to [Custom](/api/E2E.Engine/ResolveExpressionOptions/#E2E_Engine_ResolveExpressionOptions_Custom), and is `UNSUPPORTED_CAPABILITY` without one.
 
 **Parameters**
 

@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage
+  xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+  xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+  x:Class="MobileBenchmark.ApplePay"
+  Title="Apple Pay"
+>
+  <Grid>
+    <VerticalStackLayout x:Name="Done" IsVisible="False" VerticalOptions="Center" Padding="24" Spacing="16">
+      <Label
+        AutomationId="success-message"
+        Text="Payment complete: $8.99"
+        FontSize="20"
+        FontAttributes="Bold"
+        TextColor="#00AA00"
+        HorizontalTextAlignment="Center"
+      />
+    </VerticalStackLayout>
+    <VerticalStackLayout x:Name="Order" VerticalOptions="Center" Padding="24" Spacing="16">
+      <Label Text="Order summary" FontSize="22" FontAttributes="Bold" HorizontalTextAlignment="Center" />
+      <Border Stroke="#D0D0D0" StrokeThickness="0.5" StrokeShape="RoundRectangle 8" Padding="16">
+        <VerticalStackLayout Spacing="6">
+          <Label Text="Trail Mix 500 g — $6.99" FontSize="15" TextColor="#333333" />
+          <Label Text="Rush delivery — $2.00" FontSize="15" TextColor="#333333" />
+          <Label Text="Total — $8.99" FontSize="16" FontAttributes="Bold" />
+        </VerticalStackLayout>
+      </Border>
+      <Label
+        x:Name="Canceled"
+        AutomationId="payment-canceled"
+        Text="Payment canceled — the order was not placed"
+        IsVisible="False"
+        FontSize="14"
+        TextColor="#B00020"
+        HorizontalTextAlignment="Center"
+      />
+      <Label
+        x:Name="Failure"
+        AutomationId="payment-error"
+        IsVisible="False"
+        FontSize="14"
+        TextColor="#B00020"
+        HorizontalTextAlignment="Center"
+      />
+      <Button
+        x:Name="Pay"
+        AutomationId="apple-pay-button"
+        SemanticProperties.Description="Buy with Apple Pay"
+        Text=" Pay"
+        BackgroundColor="Black"
+        TextColor="White"
+        FontSize="18"
+        FontAttributes="Bold"
+        Clicked="OnPay"
+      />
+    </VerticalStackLayout>
+  </Grid>
+</ContentPage>

@@ -771,33 +771,6 @@ Sends a key to whatever holds focus. The harness has already validated the key.
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
-<a id="E2E_Engine_IEngineSession_ReadStyleAsync_"></a>
-<a id="E2E_Engine_IEngineSession_ReadStyleAsync_E2E_Engine_SemanticNode_System_Collections_Generic_IReadOnlyList_System_String__E2E_Engine_OperationContext_System_Threading_CancellationToken_"></a>
-
-### `ReadStyleAsync(SemanticNode, IReadOnlyList<string>, OperationContext, CancellationToken)`
-
-
-```csharp
-Task<IReadOnlyDictionary<string, string>> ReadStyleAsync(SemanticNode node, IReadOnlyList<string> properties, OperationContext context, CancellationToken cancellationToken)
-```
-
-
-Reads only the requested, allow-listed rendered properties ([ComputedStyleProperties](/api/E2E.Engine/ComputedStyles/#E2E_Engine_ComputedStyles_ComputedStyleProperties)) of a node this engine
-minted, without changing app state, and returns a string for every property requested. Throw `NODE_STALE` if the node no longer
-binds. The harness redacts the values before a tool sees them. Engines that declare [ComputedStyle](/api/E2E.Engine/EngineCapabilities/#E2E_Engine_EngineCapabilities_ComputedStyle)
-implement it; the default refuses with `UNSUPPORTED_CAPABILITY`. Upstream's `readStyle(ref, properties, operation)`.
-
-**Parameters**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `node` | [SemanticNode](/api/E2E.Engine/SemanticNode/) |  |
-| `properties` | [IReadOnlyList&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1) |  |
-| `context` | [OperationContext](/api/E2E.Engine/OperationContext/) |  |
-| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
-
-**Returns:** [Task&lt;IReadOnlyDictionary&lt;string, string&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
-
 <a id="E2E_Engine_IEngineSession_ResizeAsync_"></a>
 <a id="E2E_Engine_IEngineSession_ResizeAsync_E2E_Engine_TraceViewport_E2E_Engine_OperationContext_System_Threading_CancellationToken_"></a>
 
@@ -943,7 +916,8 @@ Task<string> ScreenshotArtifactAsync(string? label, EngineScreenshotOptions opti
 
 
 `ScreenshotArtifactAsync` of the whole page, cut to the clip when there is one:
-upstream's `artifacts.screenshot` with `options`. Only an engine that declares [FullPageScreenshots](/api/E2E.Engine/IEngine/#E2E_Engine_IEngine_FullPageScreenshots) receives it.
+upstream's `artifacts.screenshot` with `options`. An engine that cannot capture [FullPage](/api/E2E.Engine/EngineScreenshotOptions/#E2E_Engine_EngineScreenshotOptions_FullPage) throws
+`UNSUPPORTED_CAPABILITY`.
 
 **Parameters**
 
@@ -1136,6 +1110,31 @@ Task<EngineScreenshot> ScreenshotAsync(TimeSpan timeout, CancellationToken cance
 | `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
 
 **Returns:** [Task&lt;EngineScreenshot&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+
+<a id="E2E_Engine_IEngineSession_ScreenshotBlobAsync_"></a>
+<a id="E2E_Engine_IEngineSession_ScreenshotBlobAsync_E2E_Engine_EngineScreenshotOptions_E2E_Engine_OperationContext_System_Threading_CancellationToken_"></a>
+
+### ScreenshotBlobAsync(EngineScreenshotOptions?, OperationContext, CancellationToken)
+
+
+```csharp
+Task<Blob?> ScreenshotBlobAsync(EngineScreenshotOptions? options, OperationContext context, CancellationToken cancellationToken)
+```
+
+
+The redacted screenshot as a PNG [Blob](/api/E2E.Engine/Blob/), for the session to number, name, and write: upstream's `artifacts.screenshot(options, call)`.
+.NET-only member beside the path-returning overloads; null (the default) says the engine has only those, and the handle adapter reads the file
+they write instead.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `options` | [EngineScreenshotOptions](/api/E2E.Engine/EngineScreenshotOptions/) |  |
+| `context` | [OperationContext](/api/E2E.Engine/OperationContext/) |  |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task&lt;Blob&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
 
 <a id="E2E_Engine_IEngineSession_ScrollToAsync_"></a>
 <a id="E2E_Engine_IEngineSession_ScrollToAsync_E2E_Engine_ScrollEdge_E2E_Engine_OperationContext_System_Threading_CancellationToken_"></a>

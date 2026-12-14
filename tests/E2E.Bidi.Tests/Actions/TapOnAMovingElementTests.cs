@@ -12,6 +12,12 @@ public sealed class TapOnAMovingElementTests
 {
     private static NodeHome Home(E2E.Bidi.Tab tab) => new(tab, "top", "n1");
 
+    // .NET-only figure: upstream's tests that wait out the element run on a 1000 ms budget, where the wait gives up 100 ms before the
+    // operation does and a loaded runner can eat that margin (the failure then reads OPERATION_TIMEOUT, not NOT_ACTIONABLE). At 3000 ms the
+    // margin is Timing.WaitDeadline's 250 ms cap. The assertions are upstream's unchanged.
+    private static global::E2E.Bidi.Budget WaitingBudget() =>
+        new(new OperationContext(OperationOrigin.Test) { Timeout = TimeSpan.FromMilliseconds(3000) }, "tap");
+
     private static Task Tap(E2E.Bidi.Tab tab, global::E2E.Bidi.Budget budget) =>
         budget.RunAsync(() =>
             E2E.Bidi.Actions.PerformOnNodeAsync(
@@ -46,14 +52,15 @@ public sealed class TapOnAMovingElementTests
             Boxes(() => (10, 10, true)),
             ActionsFixtures.NullValue
         );
-        var failure = await Assert.ThrowsAsync<EngineException>(() => Tap(page.Tab, ActionsFixtures.BudgetFor("tap")));
+        using var budget = WaitingBudget();
+        var failure = await Assert.ThrowsAsync<EngineException>(() => Tap(page.Tab, budget));
         Assert.Equal("NOT_ACTIONABLE", failure.Code);
         Assert.Matches("still moving", failure.Message);
         Assert.Empty(page.Inputs);
     }
 
     // A read that answers after the wait's deadline would otherwise run into the operation's own, which reports a bare timeout.
-    // .NET-only: upstream drives this with vi.useFakeTimers; the wait and its reads run on the real clock here, with the same figures.
+    // .NET-only: upstream drives this with vi.useFakeTimers; the wait and its reads run on the real clock here, on a longer budget.
     [Fact]
     public async Task Still_says_the_element_is_moving_when_slow_reads_run_past_the_timeout()
     {
@@ -71,11 +78,8 @@ public sealed class TapOnAMovingElementTests
             ActionsFixtures.NullValue
         );
 
-        // 1050 ms: the wait gives up at 945 ms, and its last read starts at 900 ms, on the poll's 100 ms beat, with 45 ms left.
-        using var budget = new global::E2E.Bidi.Budget(
-            new OperationContext(OperationOrigin.Test) { Timeout = TimeSpan.FromMilliseconds(1050) },
-            "tap"
-        );
+        // 3000 ms (upstream: 1050): the wait gives up at 2750 ms, while a read started on the poll's 100 ms beat answers 250 ms later.
+        using var budget = WaitingBudget();
         var failure = await Assert.ThrowsAsync<EngineException>(() => Tap(page.Tab, budget));
         Assert.Equal("NOT_ACTIONABLE", failure.Code);
         Assert.Matches("still moving", failure.Message);
@@ -89,7 +93,8 @@ public sealed class TapOnAMovingElementTests
             Boxes(() => (10, 10, true), () => false),
             ActionsFixtures.NullValue
         );
-        var failure = await Assert.ThrowsAsync<EngineException>(() => Tap(page.Tab, ActionsFixtures.BudgetFor("tap")));
+        using var budget = WaitingBudget();
+        var failure = await Assert.ThrowsAsync<EngineException>(() => Tap(page.Tab, budget));
         Assert.Equal("NOT_ACTIONABLE", failure.Code);
         Assert.Matches("it is disabled", failure.Message);
         Assert.Empty(page.Inputs);

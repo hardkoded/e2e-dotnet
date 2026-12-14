@@ -108,7 +108,8 @@ public interface IWindowDriver : IAsyncDisposable
 
     /// <summary>
     /// Gives a control the keyboard focus. A control that is a window of its own takes its thread's focus in place, which leaves its window
-    /// behind the one in front; any other goes through UI Automation's focus, which brings its window forward. Upstream's <c>focus</c>.
+    /// behind the one in front, unless its app never activated that window (#3403); any other goes through UI Automation's focus, which
+    /// brings its window forward. Upstream's <c>focus</c>.
     /// </summary>
     Task FocusAsync(string handle, CancellationToken cancellationToken);
 

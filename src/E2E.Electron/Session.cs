@@ -193,18 +193,6 @@ public sealed class ElectronSession : IEngineSession, IEngineFixtureHost
     ) => _surface.PerformAtAsync(point, action, Operation(context, cancellationToken));
 
     /// <inheritdoc />
-    public Task<IReadOnlyDictionary<string, string>> ReadStyleAsync(
-        SemanticNode node,
-        IReadOnlyList<string> properties,
-        OperationContext context,
-        CancellationToken cancellationToken
-    )
-    {
-        ArgumentNullException.ThrowIfNull(node);
-        return _surface.ReadStyleAsync(node.Ref, properties, Operation(context, cancellationToken));
-    }
-
-    /// <inheritdoc />
     public Task<ViewportIntersection> ViewportIntersectionAsync(
         SemanticNode node,
         OperationContext context,

@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage
+  xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+  xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+  x:Class="MobileBenchmark.WebViewAccessibility"
+  Title="WebView Accessibility"
+>
+  <Grid RowDefinitions="Auto,*">
+    <VerticalStackLayout Padding="16">
+      <Label
+        x:Name="Status"
+        FontSize="14"
+        TextColor="#666666"
+        Text="Apply the coupon shown inside the web page (accept the terms first)"
+      />
+      <Label
+        x:Name="Success"
+        AutomationId="success-message"
+        Text="Coupon applied"
+        IsVisible="False"
+        FontSize="20"
+        FontAttributes="Bold"
+        TextColor="#00AA00"
+      />
+    </VerticalStackLayout>
+    <WebView x:Name="Browser" Grid.Row="1" AutomationId="coupon-webview" Navigating="OnNavigating" />
+  </Grid>
+</ContentPage>
