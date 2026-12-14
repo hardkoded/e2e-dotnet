@@ -154,6 +154,18 @@ public static partial class TextRules
     public static string SanitizeRecordedText(string text) =>
         RecordedControlCharacters().Replace(AnsiSequences().Replace(text, ""), "�");
 
+    /// <summary>
+    /// Upstream's <c>recordedText</c> (<c>internal/errors.ts</c>): text the run records, in the one order that keeps a value out of it. Redact,
+    /// strip terminal controls, redact again, then bound. Stripping can join the halves of a value an escape split, so the second redaction
+    /// catches it; the first still catches a value the strip itself would mangle. A caller that records raw text goes through here rather than
+    /// spelling the order itself.
+    /// </summary>
+    public static string RecordedText(string text, Func<string, string> redact, int? maxBytes = null)
+    {
+        var recorded = redact(SanitizeRecordedText(redact(text)));
+        return maxBytes is { } max ? TruncateUtf8(recorded, max) : recorded;
+    }
+
     /// <summary>Upstream's <c>truncateUtf8</c>: cuts the text so its UTF-8 encoding fits <paramref name="maxBytes"/>, never inside a character.</summary>
     public static string TruncateUtf8(string text, int maxBytes)
     {

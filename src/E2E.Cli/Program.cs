@@ -82,7 +82,7 @@ public static partial class Program
         }
         catch (E2EException ex)
         {
-            await Console.Error.WriteLineAsync("error " + ex.Code + ": " + Clean(ex.Message)).ConfigureAwait(false);
+            await Console.Error.WriteLineAsync("error " + ex.Code + ": " + Clean(TextRules.RecordedText(ex.Message, Secrecy.RedactError))).ConfigureAwait(false);
             return 1;
         }
     }

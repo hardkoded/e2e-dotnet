@@ -1546,10 +1546,9 @@ public sealed class E2ESession : IAsyncDisposable
                 )
                 : new ReportSkip(
                     Skip.RuntimeSkipCause(RuntimeSkip?.Cause),
-                    TextRules.TruncateUtf8(
-                        TextRules.SanitizeRecordedText(
-                            _scope.Redactor.Redact(RuntimeSkip?.Reason ?? error?.Message ?? "skipped")
-                        ),
+                    TextRules.RecordedText(
+                        RuntimeSkip?.Reason ?? error?.Message ?? "skipped",
+                        _scope.Redactor.Redact,
                         TextRules.MaxSkipReasonBytes
                     )
                 );

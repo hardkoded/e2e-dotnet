@@ -31,6 +31,24 @@ public sealed class SerializeErrorTests
         Assert.Equal("Unauthenticated request", colored.Message);
     }
 
+    // Not ported: "redacts a stack the control-character strip would otherwise reassemble" (the port's SerializedError carries no stack).
+    [Fact]
+    public void Redacts_a_value_the_control_character_strip_would_otherwise_reassemble()
+    {
+        const string secret = "SECRET-value-9381";
+        string Redact(string text) => text.Replace(secret, "<secret:api-key>");
+        // A page can put an ANSI escape through the middle of a value; stripping it joins the halves back together.
+        const string split = "SECRET-\u001b[31mvalue-9381";
+        var error = new TestException("ASSERTION_FAILED", $"the page showed {split}")
+        {
+            Details = new ErrorDetails { Observed = split },
+        };
+        var serialized = ErrorSerializer.Serialize(error, redact: Redact);
+        Assert.Equal("the page showed <secret:api-key>", serialized.Message);
+        Assert.Equal("<secret:api-key>", serialized.Details?.Observed);
+        Assert.DoesNotContain(secret, serialized.Message + serialized.Details?.Observed, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void Partial_Keeps_carriage_returns_in_the_message_and_the_details()
     {

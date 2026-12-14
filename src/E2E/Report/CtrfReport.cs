@@ -65,10 +65,10 @@ public static partial class CtrfReport
         var run = report.Run;
         var redact = options.Redact;
 
-        // Redacted before and after the controls go: taking one out can join the two halves of a value.
+        // Redacted before and after the controls go: taking one out can join the two halves of a value (upstream's recordedText).
         Func<string, string> clean = redact is null
             ? TextRules.SanitizeRecordedText
-            : text => redact(TextRules.SanitizeRecordedText(redact(text)));
+            : text => TextRules.RecordedText(text, redact);
         List<JsonObject> tests = [];
         var groups = Outcome.GroupsOf(run.SerialGroups);
         foreach (var result in run.Results.Where(Outcome.ListedInCi))
