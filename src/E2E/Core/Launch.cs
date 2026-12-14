@@ -52,24 +52,27 @@ public sealed record LaunchOptions
     public LaunchApp? App { get; init; }
 
     /// <summary>
-    /// Secret values by name, at least 6 characters each. Fill one through <see cref="Host.Secret"/>; an agent receives it by name only. The values
-    /// are redacted from what <c>Screen.Tree()</c> and the agent read, and from the errors this host throws.
+    /// Secret values by name, at least 6 characters each. An agent receives one by name only. The values
+    /// are redacted from what <c>Screen.Tree()</c> and the agent read, and from the errors a context throws.
     /// </summary>
     public IReadOnlyDictionary<string, string>? Secrets { get; init; }
+
+    /// <summary>Storage <c>context.storage.get()</c> read on a context of the same engine and app, restored into the first context.</summary>
+    public Blob? Storage { get; init; }
 
     /// <summary>Shows the browser window; default false. Devices ignore it. Upstream's <c>headed</c>.</summary>
     public bool Headed { get; init; }
 
     /// <summary>
     /// Default timeout of one operation: an action, a wait, a read, and <c>App.OpenAsync</c> or <c>App.RestartAsync</c>. Without it an action, a wait,
-    /// or a read gets 30 seconds, and an app open or restart 120 seconds. A session changes it with <see cref="Session.SetDefaultTimeout"/>. An agent
+    /// or a read gets 30 seconds, an app open or restart 120 seconds, and the engine's start 60 seconds. An agent
     /// step has its own, <c>ActAsync</c>'s timeout. There is no session deadline.
     /// </summary>
     public TimeSpan? Timeout { get; init; }
 
     /// <summary>
     /// Where screenshots, downloads, and recordings are written, from <see cref="Cwd"/>. Default: a fresh directory under the system temp directory,
-    /// deleted when the host closes.
+    /// deleted when the first context is disposed of.
     /// </summary>
     public string? ArtifactsDir { get; init; }
 
@@ -92,7 +95,7 @@ public sealed record LaunchOptions
     public IReadOnlyDictionary<string, string?>? Env { get; init; }
 
     /// <summary>
-    /// What happened outside operations, on the host or any session of it:
+    /// What happened outside operations, on any context:
     /// <list type="bullet">
     /// <item><description><see cref="SessionEvent.Notice"/>: progress such as provisioning, downloads, device leases.</description></item>
     /// <item><description><see cref="SessionEvent.Console"/>, <see cref="SessionEvent.PageError"/>, <see cref="SessionEvent.Network"/>, <see cref="SessionEvent.System"/>, <see cref="SessionEvent.Navigation"/>: what the app did on its own.</description></item>
@@ -102,516 +105,10 @@ public sealed record LaunchOptions
     public Action<SessionEvent>? OnEvent { get; init; }
 }
 
-/// <summary>What <see cref="Host.NewSessionAsync"/> is given. Upstream's <c>NewSessionOptions</c> (<c>core/launch.ts</c>).</summary>
-public sealed record NewSessionOptions
-{
-    /// <summary>A state <see cref="Session.SaveStateAsync"/> captured, or <see cref="SessionState.ImportAsync"/> read, on a host of the same engine, platform, and app.</summary>
-    public SessionState? State { get; init; }
-}
-
 /// <summary>
-/// One isolated session: a browser context, or the app on a device. Holds <see cref="Screen"/>, <see cref="App"/>, <see cref="Platform"/>, and
-/// <see cref="Browser"/>. Upstream's <c>Session</c> and <c>SessionControls</c> (<c>core/launch.ts</c>), over the port's <see cref="E2ESession"/>.
-/// </summary>
-public class Session : IAsyncDisposable
-{
-    private readonly E2ESession _session;
-    private readonly StandaloneAttempt _attempt;
-    private readonly StateIdentity _identity;
-    private readonly Action _onClosed;
-    private readonly ISessionGuest _guest;
-    private readonly Lazy<Task> _closing;
-
-    internal Session(
-        StandaloneAttempt attempt,
-        StateIdentity identity,
-        SessionInternals internals,
-        Action onClosed,
-        ISessionGuest guest
-    )
-    {
-        _guest = guest;
-        Internals = internals;
-        _attempt = attempt;
-        _session = attempt.Session;
-        _identity = identity;
-        _onClosed = onClosed;
-        _closing = new Lazy<Task>(CloseOnceAsync);
-    }
-
-    /// <summary>Semantic queries and the actions on their matches.</summary>
-    public Screen Screen => _session.Screen;
-
-    /// <summary>App lifecycle: open, restart, clear state, back, screenshot, recording.</summary>
-    public App App => _session.App;
-
-    /// <summary>The browser object of the session, whether or not the engine serves the alias: what <see cref="WebFixtures"/> wraps.</summary>
-    internal Browser BrowserCore => _session.BrowserCore;
-
-    /// <summary>The engine's platform label: <c>web</c>, <c>ios</c>, <c>android</c>, or an engine's own string.</summary>
-    public string Platform => _session.Context.Platform;
-
-    /// <summary>The engine's own session behind this one, which <see cref="IEngine{TFixtures}.CreateFixtures"/> builds the engine's fixtures from.</summary>
-    internal IEngineSession EngineSession =>
-        _session.EngineOrNull is { } started
-            ? Engine.EngineSession.Unwrap(started)
-            : throw new InvalidOperationException(
-                "The session runs an engine handle, which has no engine session to build fixtures from."
-            );
-
-    internal E2ESession E2E => _session;
-
-    /// <summary>What <see cref="CoreAgents.CreateAgent"/> reads off the session; see <see cref="SessionInternals"/>.</summary>
-    internal SessionInternals Internals { get; }
-
-    /// <summary>Captures the session's state (cookies, storage, app data) in memory. Persist it only with <see cref="SessionState.ExportAsync"/>. Upstream's <c>saveState</c>.</summary>
-    public Task<SessionState> SaveStateAsync(CancellationToken cancellationToken = default) =>
-        OpeningRedaction.RedactOpening(async () =>
-        {
-            var saved = await _session.CaptureStateAsync(cancellationToken).ConfigureAwait(false);
-            return SessionState.Captured(_identity, saved.State, saved.Secrets);
-        });
-
-    /// <summary>
-    /// The default timeout of operations started from now on: actions, waits, reads, and app opens and restarts. A running operation keeps the
-    /// deadline it started with. Throws <c>INVALID_ARGUMENT</c> unless <paramref name="timeout"/> is positive and finite. Upstream's <c>setDefaultTimeout</c>.
-    /// </summary>
-    public void SetDefaultTimeout(TimeSpan timeout)
-    {
-        if (timeout <= TimeSpan.Zero || timeout == System.Threading.Timeout.InfiniteTimeSpan)
-        {
-            throw new TestException("INVALID_ARGUMENT", "setDefaultTimeout takes a positive, finite time span");
-        }
-
-        _session.SetDefaultTimeouts(timeout);
-    }
-
-    /// <summary>Ends the session. Idempotent. Throws an <see cref="AggregateException"/> of the failures closing found, such as a cleanup that did not finish. Upstream's <c>close</c>.</summary>
-    public Task CloseAsync() => _closing.Value;
-
-    /// <inheritdoc cref="CloseAsync"/>
-    public async ValueTask DisposeAsync() => await CloseAsync().ConfigureAwait(false);
-
-    private async Task CloseOnceAsync()
-    {
-        // The closers run in order, before the attempt ends: an agent settles its replay cache here.
-        List<Exception> errors;
-        try
-        {
-            errors = await HostLifecycle
-                .CloseGuestSessionAsync(_attempt, _guest, Internals.Closers)
-                .ConfigureAwait(false);
-        }
-        finally
-        {
-            _onClosed();
-        }
-
-        HostLifecycle.ThrowClosingErrors(errors, "closing the session");
-    }
-}
-
-/// <summary>
-/// A session on an engine that contributes fixtures of its own: <see cref="Fixtures"/> holds them, such as <c>Device</c> on a mobile engine. Upstream's
-/// <c>Session&lt;Fixtures&gt;</c> (<c>core/launch.ts</c>), the session type intersected with the engine's fixtures; C# has no intersection, so the
-/// engine's fixtures are one member.
-/// </summary>
-/// <typeparam name="TFixtures">What the engine contributes, as <see cref="IEngine{TFixtures}"/> declares.</typeparam>
-public sealed class Session<TFixtures> : Session
-    where TFixtures : class
-{
-    internal Session(
-        StandaloneAttempt attempt,
-        StateIdentity identity,
-        SessionInternals internals,
-        Action onClosed,
-        ISessionGuest guest,
-        Func<IEngineSession, Context, TFixtures> fixtures
-    )
-        : base(attempt, identity, internals, onClosed, guest) =>
-        Fixtures = fixtures(
-            EngineSession,
-            E2E.Context.Context
-                ?? throw new EngineException(
-                    "WORKER_PROTOCOL",
-                    "the session has no context to build the engine's fixtures from"
-                )
-        );
-
-    /// <summary>What the engine contributes beside <see cref="Session.Screen"/>, <see cref="Session.App"/>, and <see cref="Session.Platform"/>.</summary>
-    public TFixtures Fixtures { get; }
-}
-
-/// <summary>One engine instance, initialized: the owner of the sessions opened on it, one at a time. Upstream's <c>Host</c> (<c>core/launch.ts</c>).</summary>
-public sealed class Host : IAsyncDisposable
-{
-    private readonly StandaloneHost _host;
-    private readonly IEngine? _engine;
-    private readonly EngineHandle? _handle;
-    private readonly string _target;
-    private readonly string _projectRoot;
-    private readonly HostOutput _output;
-    private readonly IReadOnlyDictionary<string, string> _secrets;
-    private readonly StateIdentity _identity;
-    private readonly TimeSpan? _timeout;
-    private readonly LaunchApp? _app;
-    private readonly bool _headed;
-    private readonly string _hostId;
-    private readonly Func<
-        StandaloneAttempt,
-        StateIdentity,
-        SessionInternals,
-        Action,
-        ISessionGuest,
-        Session
-    > _newSession;
-    private readonly Action _withdrawSecrets;
-    private readonly Action<SessionEvent>? _onEvent;
-
-    /// <summary>Whether the test that launched the host has taken charge of its end: it then withdraws the host's secrets at its own end, not at the host's.</summary>
-    private bool _owned;
-    private readonly Lock _gate = new();
-    private readonly Lazy<Task> _closing;
-    private Session? _open;
-
-    internal Host(
-        StandaloneHost host,
-        IEngine? engine,
-        EngineHandle? handle,
-        string target,
-        string projectRoot,
-        HostOutput output,
-        IReadOnlyDictionary<string, string> secrets,
-        StateIdentity identity,
-        TimeSpan? timeout,
-        LaunchApp? app,
-        bool headed,
-        Action withdrawSecrets,
-        string hostId,
-        Func<StandaloneAttempt, StateIdentity, SessionInternals, Action, ISessionGuest, Session>? newSession = null,
-        Action<SessionEvent>? onEvent = null
-    )
-    {
-        _onEvent = onEvent;
-        _hostId = hostId;
-        _withdrawSecrets = withdrawSecrets;
-        _newSession = newSession
-            ?? (
-                (attempt, sessionIdentity, internals, onClosed, guest) =>
-                    new Session(attempt, sessionIdentity, internals, onClosed, guest)
-            );
-        _headed = headed;
-        _app = app;
-        _host = host;
-        _engine = engine;
-        _handle = handle;
-        _target = target;
-        _projectRoot = projectRoot;
-        _output = output;
-        _secrets = secrets;
-        _identity = identity;
-        _timeout = timeout;
-        _closing = new Lazy<Task>(CloseOnceAsync);
-    }
-
-    /// <summary>The engine's platform label: <c>web</c>, <c>ios</c>, <c>android</c>, or an engine's own string.</summary>
-    public string Platform => _identity.Platform;
-
-    /// <summary>The handle of a secret passed to <see cref="Launch.LaunchHostAsync(E2E.Engine.IEngine, E2E.LaunchOptions, System.Threading.CancellationToken)"/>, for <c>FillAsync</c> or an agent's params. An unknown name throws <c>SECRET_UNAVAILABLE</c>.</summary>
-    public Secret Secret(string name)
-    {
-        if (name is null || !_secrets.TryGetValue(name, out var value))
-        {
-            var known = _secrets.Keys.ToList();
-            throw new ConfigurationException(
-                "SECRET_UNAVAILABLE",
-                $"secret {System.Text.Json.JsonSerializer.Serialize(name)} was not passed to launch; {(known.Count == 0 ? "it was given no secrets" : "it has " + string.Join(", ", known))}"
-            );
-        }
-
-        return E2E.Secret.Create(name, value);
-    }
-
-    /// <summary>Opens a session. One at a time: the previous one must be closed.</summary>
-    public Task<Session> NewSessionAsync(
-        NewSessionOptions? options = null,
-        CancellationToken cancellationToken = default
-    )
-    {
-        // Decided now, when the call is made: a session a running test opens is that test's, however long the opening takes.
-        var guest = SessionGuests.SessionGuest();
-        return guest.Opening(OpenGuestSessionAsync(options, guest, cancellationToken));
-    }
-
-    /// <summary>Hands a test the host this seat was reserved for; false when the test gave the seat up, and the host is the caller's to close.</summary>
-    internal bool TakeBy(IGuestSeat<IGuestHost, bool> seat) => _owned = seat.Take(new GuestHost(this));
-
-    private async Task<Session> OpenGuestSessionAsync(
-        NewSessionOptions? options,
-        ISessionGuest guest,
-        CancellationToken cancellationToken
-    )
-    {
-        try
-        {
-            return await OpeningRedaction
-                .RedactOpening(() => OpenSessionAsync(options, guest, cancellationToken))
-                .ConfigureAwait(false);
-        }
-        catch (Exception cause)
-        {
-            guest.Failed(cause);
-            throw;
-        }
-    }
-
-    // Opens one session on the host, for the guest that was decided when the call was made.
-    private async Task<Session> OpenSessionAsync(
-        NewSessionOptions? options,
-        ISessionGuest guest,
-        CancellationToken cancellationToken
-    )
-    {
-        if (_closing.IsValueCreated)
-        {
-            throw new EngineException("WORKER_PROTOCOL", "the host is closed");
-        }
-
-        var restored = options?.State is { } state ? SessionState.RestoredStateFor(state, _identity) : null;
-        var failures = new FailureWatch();
-        var attempt = await _host
-            .OpenAttemptAsync(
-                SessionOptions(restored, failures, guest),
-                Time.Link(cancellationToken, guest.Signal),
-                hosted: true
-            )
-            .ConfigureAwait(false);
-        try
-        {
-            failures.Watch(attempt.Session.Recorder);
-            var session = _newSession(
-                attempt,
-                _identity,
-                new SessionInternals(attempt, _projectRoot, failures),
-                () => Release(attempt),
-                guest
-            );
-            if (_timeout is { } timeout)
-            {
-                session.SetDefaultTimeout(timeout);
-            }
-
-            // What a program configured is known to the session from the start: the agent fills it by name, and every output redacts it.
-            attempt.Session.Remember(_secrets.Select(pair => E2E.Secret.Create(pair.Key, pair.Value)));
-            lock (_gate)
-            {
-                if (_closing.IsValueCreated)
-                {
-                    throw new EngineException("WORKER_PROTOCOL", "the host is closed");
-                }
-
-                _open = session;
-            }
-
-            if (!guest.Attach(new GuestSession(_projectRoot, session, attempt)))
-            {
-                await session.CloseAsync().ConfigureAwait(false);
-                throw new EngineException(
-                    EngineErrorCodes.Cancelled,
-                    "the test that opened the session ended before it was open"
-                )
-                {
-                    Mapped = true,
-                };
-            }
-
-            return session;
-        }
-        catch
-        {
-            await attempt.CloseAsync().ConfigureAwait(false);
-            throw;
-        }
-    }
-
-    /// <summary>Closes the open session, then the engine. Idempotent. Throws an <see cref="AggregateException"/> of the failures closing found. Upstream's <c>close</c>.</summary>
-    public Task CloseAsync() => _closing.Value;
-
-    /// <inheritdoc cref="CloseAsync"/>
-    public async ValueTask DisposeAsync() => await CloseAsync().ConfigureAwait(false);
-
-    private void Release(StandaloneAttempt attempt)
-    {
-        lock (_gate)
-        {
-            if (_open is { } open && ReferenceEquals(open.E2E, attempt.Session))
-            {
-                _open = null;
-            }
-        }
-    }
-
-    private async Task CloseOnceAsync()
-    {
-        Session? open;
-        lock (_gate)
-        {
-            open = _open;
-        }
-
-        List<Exception> errors;
-        try
-        {
-            errors = await HostLifecycle
-                .CloseHostAsync(
-                    async () =>
-                    {
-                        var found = new List<Exception>();
-                        try
-                        {
-                            if (open is not null)
-                            {
-                                await open.CloseAsync().ConfigureAwait(false);
-                            }
-                        }
-                        catch (AggregateException cause)
-                        {
-                            found.AddRange(cause.InnerExceptions);
-                        }
-                        catch (Exception cause)
-                        {
-                            found.Add(cause);
-                        }
-
-                        return found;
-                    },
-                    _host,
-                    _output
-                )
-                .ConfigureAwait(false);
-        }
-        finally
-        {
-            // The host's values are shared with the sessions beside it for as long as it is open. A test that launched the host keeps them
-            // shared until the test ends: it may close the host early and go on reading screens that show them.
-            if (!_owned)
-            {
-                _withdrawSecrets();
-            }
-        }
-
-        HostLifecycle.ThrowClosingErrors(errors, "closing the host");
-    }
-
-    private E2ESessionOptions SessionOptions(SavedSession? restored, FailureWatch failures, ISessionGuest guest) =>
-        new()
-        {
-            Engine = _engine,
-            EngineHandle = _handle,
-            TargetName = _target,
-            ProjectRoot = _projectRoot,
-            ResultsDirectory = _output.Dir,
-            AppIdentity = _identity.AppIdentity,
-            BaseUrl = _app?.Url,
-            BasicAuth = _app?.BasicAuth,
-            BundleId = _app?.BundleId,
-            AppPath = _app?.AppPath,
-            LaunchArguments = _app?.LaunchArguments,
-            LaunchArgumentValues = LaunchArgumentRules.WithoutNulls(_app?.LaunchArgumentValues),
-            Permissions = _app?.Permissions,
-            AllPermissions = _app?.AllPermissions ?? false,
-            TestTitle = "core",
-            Trace = new ResolvedRecording(RecordingMode.Off, RecordingSource.Default),
-            Video = new ResolvedRecording(RecordingMode.Off, RecordingSource.Default),
-            CacheEnabled = false,
-            CacheMode = CacheMode.Off,
-            EmitRunEvents = false,
-            // No session deadline: each operation keeps its own timeout.
-            TestTimeout = System.Threading.Timeout.InfiniteTimeSpan,
-            ActionTimeout = _timeout ?? E2EDefaults.ActionTimeout,
-            AssertionTimeout = _timeout ?? E2EDefaults.AssertionTimeout,
-            Headed = _headed,
-            HostId = _hostId,
-            OnEvent = _onEvent,
-            // Named after the token, never the target, whose name is the platform an engine reports, and a platform can be a secret's value.
-            ArtifactSegments = attemptId =>
-                ["core", .. ArtifactPaths.AttemptSegments(null, $"host-{_hostId}-{attemptId}", 0)],
-            CancelsOnClose = new CancelsOnClose(
-                () => new EngineException(EngineErrorCodes.Cancelled, "the session is closed") { Mapped = true },
-                call => new EngineException(
-                    EngineErrorCodes.Cancelled,
-                    "the session closed while " + call + " was running"
-                )
-            ),
-            // No report stands between an operation's error and the program, so the error itself is classified and redacted.
-            RedactThrown = true,
-            RetainSteps = Launch.RetainedSteps,
-            OnProgress = failures.OnProgress,
-            Mirror = guest.Mirror,
-            OnScreenshot = guest.Screenshot,
-            OnRecording = guest.Recording,
-            OnRecordingLink = guest.RecordingLink,
-            OnDownload = guest.Download,
-            // A test that keeps videos keeps one of each session it opens too, when the engine can record it; a program's own session records none.
-            VideoRecording = guest.RecordsVideo ? new VideoRecording(Keep.Always, VideoPolicy.BestEffort) : null,
-            State = restored,
-        };
-
-    // What the attempt a test runs in takes charge of: closing the host. Upstream's GuestHost.
-    private sealed class GuestHost(Host host) : IGuestHost
-    {
-        public Task CloseAsync() => host.CloseAsync();
-
-        public void Release() => host._withdrawSecrets();
-    }
-
-    // What the attempt a test runs in takes charge of: closing the session and cutting what it left running. Upstream's GuestSession.
-    private sealed class GuestSession(string root, Session session, StandaloneAttempt attempt) : IGuestSession
-    {
-        public string Root { get; } = root;
-
-        public bool Busy() => attempt.Session.Recorder.Busy;
-
-        public Exception? AbandonRunning() => attempt.Session.Recorder.AbandonRunning();
-
-        public Task CloseAsync() => session.CloseAsync();
-    }
-}
-
-/// <summary>
-/// A host on an engine that contributes fixtures: its sessions are <see cref="Session{TFixtures}"/>. Upstream's <c>Host&lt;Fixtures&gt;</c> (<c>core/launch.ts</c>).
-/// </summary>
-/// <typeparam name="TFixtures">What the engine contributes, as <see cref="IEngine{TFixtures}"/> declares.</typeparam>
-public sealed class Host<TFixtures> : IAsyncDisposable
-    where TFixtures : class
-{
-    private readonly Host _host;
-
-    internal Host(Host host) => _host = host;
-
-    /// <inheritdoc cref="Host.Platform"/>
-    public string Platform => _host.Platform;
-
-    /// <inheritdoc cref="Host.Secret"/>
-    public Secret Secret(string name) => _host.Secret(name);
-
-    /// <inheritdoc cref="Host.NewSessionAsync"/>
-    public async Task<Session<TFixtures>> NewSessionAsync(
-        NewSessionOptions? options = null,
-        CancellationToken cancellationToken = default
-    ) => (Session<TFixtures>)await _host.NewSessionAsync(options, cancellationToken).ConfigureAwait(false);
-
-    /// <inheritdoc cref="Host.CloseAsync"/>
-    public Task CloseAsync() => _host.CloseAsync();
-
-    /// <inheritdoc cref="CloseAsync"/>
-    public ValueTask DisposeAsync() => _host.DisposeAsync();
-}
-
-/// <summary>
-/// <c>launch</c> from <c>@e2e-dev/core</c>: drive a browser or a device from plain code, with no test runner, config file, or report. A host is
-/// one worker on one engine instance: it prepares the engine, initializes it, and opens sessions on it one at a time. Parallel work is more hosts.
-/// Upstream's <c>core/launch.ts</c>.
+/// <c>launch</c> from <c>@e2e-dev/core</c>: drive a browser or a device from plain code, with no test runner, config file, or report. It prepares
+/// the engine, starts one worker, and opens the first context on it; <see cref="Context.CreateAsync"/> opens siblings beside it, any number
+/// at once, on the same worker. Closing the first context closes every sibling and the engine. Upstream's <c>core/launch.ts</c>.
 /// </summary>
 public static class Launch
 {
@@ -628,7 +125,7 @@ public static class Launch
         IEngine engine,
         LaunchOptions? options = null,
         CancellationToken cancellationToken = default
-    ) => LaunchFamilyAsync(engine, null, options, cancellationToken);
+    ) => LaunchFamilyAsync(engine, null, options, cancellationToken, null);
 
     /// <summary>
     /// Launches an engine handle (<see cref="EngineManifest.DefineEngine"/>), as upstream's <c>launch</c> takes the handle <c>defineEngine</c>
@@ -642,21 +139,38 @@ public static class Launch
     {
         if (engine is null)
         {
-            throw new TestException(
-                "INVALID_ARGUMENT",
-                "launch takes an engine as its first argument and got null: pass an engine handle such as EngineManifest.DefineEngine(...)"
+            return Task.FromException<Context>(
+                new TestException(
+                    "INVALID_ARGUMENT",
+                    "launch takes an engine as its first argument and got null: call the engine's factory, such as EngineManifest.DefineEngine(...)"
+                )
             );
         }
 
-        return LaunchFamilyAsync(null, engine, options, cancellationToken);
+        return LaunchFamilyAsync(null, engine, options, cancellationToken, null);
     }
+
+    /// <summary>
+    /// Launches an engine that contributes fixtures (<see cref="IEngine{TFixtures}"/>), so each context it opens holds them as
+    /// <see cref="Context.Members{TFixtures}"/>: upstream's <c>launch&lt;Engine&gt;</c>, whose context carries the engine's fixtures.
+    /// </summary>
+    public static Task<Context> LaunchAsync<TFixtures>(
+        IEngine<TFixtures> engine,
+        LaunchOptions? options = null,
+        CancellationToken cancellationToken = default
+    )
+        where TFixtures : class =>
+        LaunchFamilyAsync(engine, null, options, cancellationToken, (session, controls) =>
+            engine.CreateFixtures(session, controls)
+        );
 
     /// <summary>Opens the worker <c>launch</c> checked and its first context. Upstream's <c>launchFamily</c>.</summary>
     private static async Task<Context> LaunchFamilyAsync(
         IEngine? engine,
         EngineHandle? handle,
         LaunchOptions? options,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        Func<IEngineSession, Context, object?>? fixtures
     )
     {
         if (engine is null && handle is null)
@@ -697,6 +211,7 @@ public static class Launch
 
         var secrets = CheckSecrets(options.Secrets);
         var projectRoot = Path.GetFullPath(options.Cwd ?? Directory.GetCurrentDirectory());
+        var cacheConfig = LaunchFamily.ResolveCacheConfig(options.Cache, projectRoot, options);
         var given = options.ArtifactsDir is null ? null : Path.GetFullPath(options.ArtifactsDir, projectRoot);
 
         // What the test launching the worker offers, when one is, and the seats in it: reserved before anything is awaited, so what opens is that test's and no later one's.
@@ -729,7 +244,8 @@ public static class Launch
                             projectRoot,
                             output,
                             secrets,
-                            worker.Identity,
+                            worker.AppIdentity,
+                            worker.StorageIdentity,
                             options,
                             agents is not null && agents.TryGetValue("default", out var configured)
                                 ? configured
@@ -738,7 +254,9 @@ public static class Launch
                             worker.HostId,
                             worker.OnEvent,
                             worker.WithdrawSecrets,
-                            linkedSignal
+                            linkedSignal,
+                            fixtures,
+                            cacheConfig
                         );
                     }))
                 .ConfigureAwait(false);
@@ -750,6 +268,7 @@ public static class Launch
             withdrawSecrets();
 
             // The seats are settled whatever the opening failed with.
+            guest.Failed(opening);
             if (seat?.Signal.IsCancellationRequested == true)
             {
                 owner?.GaveUp(opening);
@@ -763,177 +282,18 @@ public static class Launch
         }
     }
 
-    /// <summary>
-    /// Launches <paramref name="engine"/>: prepares it (a first-run browser download, a device lease), initializes one worker, and returns the host that
-    /// opens sessions on it. Hosts may share one engine instance: each starts a worker of its own.
-    /// </summary>
-    public static Task<Host> LaunchHostAsync(
-        IEngine engine,
-        LaunchOptions? options = null,
-        CancellationToken cancellationToken = default
-    ) => LaunchCoreAsync(engine, null, options, null, cancellationToken);
-
-    /// <summary>
-    /// Launches an engine handle (<see cref="EngineManifest.DefineEngine"/>), as upstream's <c>launch</c> takes the handle <c>defineEngine</c>
-    /// returns: prepares it, initializes one worker, and returns the host that opens sessions on it. The handle's own hooks run, its
-    /// <see cref="EngineHandle.StartAttempt"/> and <see cref="EngineHandle.EndAttempt"/> own each attempt, and a failed start still ends its
-    /// attempt. Hosts may share one handle: each starts a worker of its own.
-    /// </summary>
-    public static Task<Host> LaunchHostAsync(
-        EngineHandle engine,
-        LaunchOptions? options = null,
-        CancellationToken cancellationToken = default
-    )
-    {
-        if (engine is null)
-        {
-            throw new TestException(
-                "INVALID_ARGUMENT",
-                "launch takes an engine as its first argument and got null: pass an engine handle such as EngineManifest.DefineEngine(...)"
-            );
-        }
-
-        return LaunchCoreAsync(null, engine, options, null, cancellationToken);
-    }
-
-    /// <summary>
-    /// Launches an engine that contributes fixtures (<see cref="IEngine{TFixtures}"/>), so each session of the host holds them as <see cref="Session{TFixtures}.Fixtures"/>.
-    /// Upstream's <c>launch&lt;Fixtures&gt;</c>.
-    /// </summary>
-    public static async Task<Host<TFixtures>> LaunchHostAsync<TFixtures>(
-        IEngine<TFixtures> engine,
-        LaunchOptions? options = null,
-        CancellationToken cancellationToken = default
-    )
-        where TFixtures : class
-    {
-        var host = await LaunchCoreAsync(
-                engine,
-                null,
-                options,
-                (attempt, identity, internals, onClosed, guest) =>
-                    new Session<TFixtures>(attempt, identity, internals, onClosed, guest, engine.CreateFixtures),
-                cancellationToken
-            )
-            .ConfigureAwait(false);
-        return new Host<TFixtures>(host);
-    }
-
-    private static async Task<Host> LaunchCoreAsync(
-        IEngine? engine,
-        EngineHandle? handle,
-        LaunchOptions? options,
-        Func<StandaloneAttempt, StateIdentity, SessionInternals, Action, ISessionGuest, Session>? newSession,
-        CancellationToken cancellationToken
-    )
-    {
-        if (engine is null && handle is null)
-        {
-            throw new TestException(
-                "INVALID_ARGUMENT",
-                "launch takes an engine as its first argument and got null: pass an engine such as new WebEngine()"
-            );
-        }
-
-        // What the test launching the host offers, when one is, and the host's seat in it: reserved before anything is awaited, so the host is that test's and no later one's.
-        var owner = SessionGuests.CurrentGuests();
-        var seat = owner?.Host();
-
-        options ??= new LaunchOptions();
-        if (
-            options.Timeout is { } timeout
-            && (timeout <= TimeSpan.Zero || timeout == System.Threading.Timeout.InfiniteTimeSpan)
-        )
-        {
-            throw new TestException("INVALID_ARGUMENT", "launch timeout must be a positive, finite time span");
-        }
-
-        var secrets = CheckSecrets(options.Secrets);
-        var projectRoot = Path.GetFullPath(options.Cwd ?? Directory.GetCurrentDirectory());
-        var given = options.ArtifactsDir is null ? null : Path.GetFullPath(options.ArtifactsDir, projectRoot);
-        Host? host = null;
-        Action withdrawSecrets = static () => { };
-        try
-        {
-            var (launched, _) = await HostLifecycle
-                .OpenWithOutputAsync(given, "e2e-core-", async output =>
-                {
-                    host = await OpeningRedaction
-                        .RedactOpening(async () =>
-                        {
-                            var (worker, onEvent, identity, target, hostId, shared) = await OpenWorkerAsync(
-                                    engine,
-                                    handle,
-                                    options,
-                                    projectRoot,
-                                    secrets,
-                                    Time.Link(cancellationToken, seat?.Signal ?? default),
-                                    shared => withdrawSecrets = shared
-                                )
-                                .ConfigureAwait(false);
-                            var app = options.App;
-                            return new Host(
-                                worker,
-                                engine,
-                                handle,
-                                target,
-                                projectRoot,
-                                output,
-                                secrets,
-                                identity,
-                                options.Timeout,
-                                app,
-                                options.Headed,
-                                withdrawSecrets,
-                                hostId,
-                                newSession,
-                                onEvent
-                            );
-                        })
-                        .ConfigureAwait(false);
-                    // A host a test launched is the test's to end: the attempt closes it if the test does not.
-                    if (seat is not null && !host.TakeBy(seat))
-                    {
-                        await host.CloseAsync().ConfigureAwait(false);
-                        var gaveUp = new EngineException(
-                            EngineErrorCodes.Cancelled,
-                            "the test that launched the host ended before it was open"
-                        )
-                        {
-                            Mapped = true,
-                        };
-                        owner?.GaveUp(gaveUp);
-                        throw gaveUp;
-                    }
-
-                    return host;
-                })
-                .ConfigureAwait(false);
-            return launched;
-        }
-        catch (Exception opening) when (host is null)
-        {
-            withdrawSecrets();
-            if (seat?.Signal.IsCancellationRequested == true)
-            {
-                owner?.GaveUp(opening);
-            }
-
-            throw;
-        }
-    }
-
     /// <summary>What <see cref="OpenWorkerAsync"/> opened: the worker and what the contexts on it share.</summary>
     private sealed record OpenedWorker(
         StandaloneHost Worker,
         Action<SessionEvent>? OnEvent,
-        StateIdentity Identity,
+        string AppIdentity,
+        string StorageIdentity,
         string Target,
         string HostId,
         Action WithdrawSecrets
     );
 
-    /// <summary>Prepares the engine and starts one worker scope, for <see cref="LaunchCoreAsync"/> and <see cref="LaunchFamilyAsync"/>. Upstream's <c>openCoreHost</c> call and what leads to it.</summary>
+    /// <summary>Prepares the engine and starts one worker scope for <see cref="LaunchFamilyAsync"/>. Upstream's <c>openCoreHost</c> call and what leads to it.</summary>
     private static async Task<OpenedWorker> OpenWorkerAsync(
         IEngine? engine,
         EngineHandle? handle,
@@ -994,16 +354,15 @@ public static class Launch
             ? TargetApps.Validate(target, engine, declaredApp)
             : TargetApps.Validate(target, handle!, declaredApp);
         var resolved = TargetApps.ResolveTargetApp(target, declaredApp, projectRoot, appIdentity: appIdentity);
-        var identity = new StateIdentity(
-            engine?.Name ?? handle!.Name,
-            target,
-            (
-                engine is not null
-                    ? Sessions.TargetIdentity(target, target, engine, resolved)
-                    : Sessions.TargetIdentity(target, target, handle!, resolved)
-            ).AppIdentity,
-            resolved.Identity
-        );
+        var targetIdentity = engine is not null
+            ? Sessions.TargetIdentity(target, target, engine, resolved)
+            : Sessions.TargetIdentity(target, target, handle!, resolved);
+        var storageIdentity = Sessions.StorageIdentity(targetIdentity);
+        // Checked before the engine prepares, and again as it restores: an expired or mismatched Blob downloads no browser and leases no device.
+        if (options.Storage is { } storage)
+        {
+            StorageBlob.RestorableStorage("launch()", storage, storageIdentity, target);
+        }
         var withdrawSecrets = Secrecy.ShareStaticSecrets(
             secrets.Select(pair => E2E.Secret.Create(pair.Key, pair.Value))
         );
@@ -1022,6 +381,7 @@ public static class Launch
                     ProjectRoot = projectRoot,
                     Env = options.Env,
                     CancellationToken = cancellation,
+                    LaunchTimeout = options.Timeout ?? E2EDefaults.LaunchTimeout,
                     Concurrent = concurrent,
                     Headed = options.Headed,
                     Notice = onEvent is null
@@ -1030,7 +390,15 @@ public static class Launch
                 }
             )
             .ConfigureAwait(false);
-        return new OpenedWorker(worker, onEvent, identity, target, hostId, withdrawSecrets);
+        return new OpenedWorker(
+            worker,
+            onEvent,
+            targetIdentity.AppIdentity,
+            storageIdentity,
+            target,
+            hostId,
+            withdrawSecrets
+        );
     }
 
     private static Dictionary<string, string> CheckSecrets(IReadOnlyDictionary<string, string>? secrets)
@@ -1073,14 +441,17 @@ internal sealed class LaunchFamily
     private readonly string _projectRoot;
     private readonly HostOutput _output;
     private readonly IReadOnlyDictionary<string, string> _secrets;
-    private readonly StateIdentity _identity;
+    private readonly string _appIdentity;
+    private readonly string _engineName;
+    private readonly CacheConfig _cacheConfig;
+    private readonly string _storageIdentity;
+    private readonly Func<IEngineSession, Context, object?>? _fixtures;
     private readonly LaunchOptions _options;
     private readonly AgentOptions _agent;
     private readonly CancellationToken _signal;
     private readonly string _hostId;
     private readonly Action<SessionEvent>? _onEvent;
     private readonly Action _withdrawSecrets;
-    private readonly ContextNames _names = new();
     private readonly Lock _gate = new();
     private readonly HashSet<ContextLifetime> _open = [];
 
@@ -1101,14 +472,17 @@ internal sealed class LaunchFamily
         string projectRoot,
         HostOutput output,
         IReadOnlyDictionary<string, string> secrets,
-        StateIdentity identity,
+        string appIdentity,
+        string storageIdentity,
         LaunchOptions options,
         AgentOptions agent,
         CancellationToken signal,
         string hostId,
         Action<SessionEvent>? onEvent,
         Action withdrawSecrets,
-        IDisposable ownedSignal
+        IDisposable ownedSignal,
+        Func<IEngineSession, Context, object?>? fixtures,
+        CacheConfig cacheConfig
     )
     {
         _ownedSignal = ownedSignal;
@@ -1119,7 +493,11 @@ internal sealed class LaunchFamily
         _projectRoot = projectRoot;
         _output = output;
         _secrets = secrets;
-        _identity = identity;
+        _appIdentity = appIdentity;
+        _engineName = engine?.Name ?? handle!.Name;
+        _cacheConfig = cacheConfig;
+        _storageIdentity = storageIdentity;
+        _fixtures = fixtures;
         _options = options;
         _agent = agent;
         _signal = signal;
@@ -1131,6 +509,59 @@ internal sealed class LaunchFamily
 
     /// <summary>Set once the first context's close started: no context opens after it.</summary>
     private bool Closing => _disposing.IsValueCreated;
+
+    /// <summary>
+    /// The replay cache <c>launch()</c> was given, with its directory resolved against the project root and the
+    /// <c>E2E_CACHE_DIR</c> variable replacing it beside no custom store, as a config's does; off when none was given.
+    /// </summary>
+    internal static CacheConfig ResolveCacheConfig(CacheConfig? cache, string projectRoot, LaunchOptions options)
+    {
+        if (cache is null)
+        {
+            return new CacheConfig { Mode = CacheMode.Off };
+        }
+
+        if (cache.Strict && cache.Mode == CacheMode.Off)
+        {
+            throw new ConfigurationException(
+                "INVALID_CONFIG",
+                "cache.strict needs the replay cache: cache must be on for a strict replay to fail a step it does not replay whole"
+            );
+        }
+
+        var directory = cache.Directory;
+        if (
+            cache.Store is null
+            && (
+                options.Env is { } env
+                    ? env.TryGetValue("E2E_CACHE_DIR", out var variable)
+                        ? variable
+                        : null
+                    : Environment.GetEnvironmentVariable("E2E_CACHE_DIR")
+            )
+                is { Length: > 0 } shared
+            && !string.IsNullOrWhiteSpace(shared)
+        )
+        {
+            directory = shared;
+        }
+
+        return new CacheConfig
+        {
+            Mode = cache.Mode,
+            Directory = Path.IsPathFullyQualified(directory) ? directory : Path.GetFullPath(directory, projectRoot),
+            Strict = cache.Strict,
+            Store = cache.Store,
+        };
+    }
+
+    /// <summary>The engine's own session behind a context, which a typed launch builds its fixtures from.</summary>
+    private static IEngineSession EngineSessionOf(StandaloneAttempt attempt) =>
+        attempt.Session.EngineOrNull is { } started
+            ? EngineSession.Unwrap(started)
+            : throw new InvalidOperationException(
+                "The session runs an engine handle, which has no engine session to build fixtures from."
+            );
 
     /// <summary>What every call on a context closed fails with, as the docs promise for each operation after <c>close()</c>. Upstream's <c>disposedOf</c>.</summary>
     private static InfrastructureException DisposedOf() => new("CANCELLED", "the context is closed");
@@ -1170,7 +601,13 @@ internal sealed class LaunchFamily
         try
         {
             return await guest
-                .Opening(OpenContextAsync(new ContextRequest("launch()", null, null, default), guest, first: true))
+                .Opening(
+                    OpenContextAsync(
+                        new ContextRequest("launch()", null, null, _options.Storage, default),
+                        guest,
+                        first: true
+                    )
+                )
                 .ConfigureAwait(false);
         }
         catch (Exception cause)
@@ -1196,7 +633,7 @@ internal sealed class LaunchFamily
     /// <summary><c>create()</c> on any context of the family: a sibling on the same worker, for the guest decided when the call was made. Upstream's <c>createSibling</c>.</summary>
     private Task<Context> CreateSiblingAsync(ContextOptions options)
     {
-        NamedContext named;
+        NamedContext? named;
         ISessionGuest guest;
         try
         {
@@ -1214,19 +651,28 @@ internal sealed class LaunchFamily
             }
 
             var name = options.Name is null ? null : ContextOptionChecks.CheckContextName(options.Name);
-            ContextOptionChecks.CheckSignal("context.create()", options.Signal);
-            if (options.Signal is { IsCancellationRequested: true })
+            var (storage, _) = ContextOptionChecks.ContextState("context.create()", options);
+            if (storage is not null)
             {
-                throw new InfrastructureException("CANCELLED", "context.create() was cancelled before it started");
+                StorageBlob.RestorableStorage("context.create()", storage, _storageIdentity, _target);
             }
 
-            // Reserved across the test, whichever create() made the context, before anything is awaited: a second one of the name is refused however long this one takes.
-            named = name is null ? _names.TakeUnnamed() : _names.Take(name);
-            guest = SessionGuests.CurrentGuests() is { } owner
-                ? SessionGuests.OwnedGuestOf(owner, named)
-                : SessionGuests.SessionGuest();
+            var owner = SessionGuests.CurrentGuests();
+            if (owner is null)
+            {
+                named = null;
+                guest = SessionGuests.SessionGuest();
+            }
+            else
+            {
+                // Reserved across the test, whichever create() made the context, before anything is awaited: a second one of the name is refused however long this one takes.
+                named = name is null ? owner.Names.TakeUnnamed() : owner.Names.Take(name);
+                guest = SessionGuests.OwnedGuestOf(owner, named, "context.CreateAsync()");
+            }
         }
-        catch (Exception cause) when (cause is E2EException)
+#pragma warning disable CA1031 // A create() refused before anything is awaited rejects as one nobody handled, whatever refused it.
+        catch (Exception cause)
+#pragma warning restore CA1031
         {
             return Task.FromException<Context>(cause);
         }
@@ -1234,12 +680,18 @@ internal sealed class LaunchFamily
         return guest.Opening(OpenSiblingAsync(named, guest, options));
     }
 
-    private async Task<Context> OpenSiblingAsync(NamedContext named, ISessionGuest guest, ContextOptions options)
+    private async Task<Context> OpenSiblingAsync(NamedContext? named, ISessionGuest guest, ContextOptions options)
     {
         try
         {
             return await OpenContextAsync(
-                    new ContextRequest("context.create()", named, options.Storage, options.Signal ?? default),
+                    new ContextRequest(
+                        "context.create()",
+                        named,
+                        options.Name,
+                        options.Storage,
+                        options.Signal ?? default
+                    ),
                     guest,
                     first: false
                 )
@@ -1250,11 +702,11 @@ internal sealed class LaunchFamily
             // Nothing was recorded under the key of a context never seated: the next of its name takes it.
             if (guest is IOwnedGuest { Attached: true })
             {
-                named.Release();
+                named?.Release();
             }
             else
             {
-                named.GiveBack();
+                named?.GiveBack();
             }
 
             guest.Failed(cause);
@@ -1277,7 +729,7 @@ internal sealed class LaunchFamily
             abandoned.Token,
             _signal
         );
-        var own = new ContextLifetime(this, guest, request.Named, abandoned, linked);
+        var own = new ContextLifetime(this, guest, request.Named, abandoned, linked, first);
         lock (_gate)
         {
             // Counted among the family's contexts while it opens: the first context's close ends it too.
@@ -1286,12 +738,23 @@ internal sealed class LaunchFamily
 
         try
         {
+            // Checked again past the engine's preparation, which can take long enough for a Blob to expire.
             var state = request.Storage is { } storage
-                ? new SavedSession(
-                    new EngineStorageData(await storage.ToArrayAsync(linked.Token).ConfigureAwait(false)),
-                    []
-                )
+                ? await StorageBlob
+                    .RestoredStorageAsync(request.Api, storage, _storageIdentity, _target, linked.Token)
+                    .ConfigureAwait(false)
                 : null;
+            own.Cache =
+                _cacheConfig.Mode == CacheMode.Off
+                    ? null
+                    : CacheContexts.CreateAgentCacheContext(
+                        _cacheConfig,
+                        _projectRoot,
+                        0,
+                        "@e2e-dev/core",
+                        $"core:{request.Name ?? "default"}",
+                        new CacheTargetIdentity(_target, _target, _engineName, _appIdentity)
+                    );
             own.Opening = OpeningRedaction.RedactOpening(() =>
                 _host.OpenAttemptAsync(SessionOptions(own, request, state), linked.Token, hosted: true)
             );
@@ -1341,6 +804,16 @@ internal sealed class LaunchFamily
                     "WORKER_PROTOCOL",
                     "the context fixture of a launch() attempt is not a launched context"
                 );
+            }
+
+            var built = attempt.Session.Context.Context!;
+            built.SetStorage(new ContextStorage(attempt.Session, _storageIdentity, _target, _engineName));
+            if (_fixtures is not null)
+            {
+                // A factory's failure can quote a configured secret, as an engine open's can: sanitize it the same way.
+                built.FixturesSlot = await OpeningRedaction
+                    .RedactOpening(() => Task.FromResult(_fixtures(EngineSessionOf(attempt), built)))
+                    .ConfigureAwait(false);
             }
         }
         catch
@@ -1419,8 +892,20 @@ internal sealed class LaunchFamily
                 return;
             }
 
+            // Cancellation cuts running calls at the attempt's close. Only steps verified before close can confirm recordings.
+            var settlement = opened.Session.BudgetCancelled ? null : own.Failures.Settlement(opened.Session.Recorder);
+            List<Func<Task>>? closers = own.Cache is null
+                ? null
+                :
+                [
+                    () =>
+                        Time.WaitAtMost(
+                            Task.Run(() => CacheContexts.SettleStagedTraces(own.Cache, settlement)),
+                            E2EDefaults.CleanupTimeout
+                        ),
+                ];
             HostLifecycle.ThrowClosingErrors(
-                await HostLifecycle.CloseGuestSessionAsync(opened, own.Guest).ConfigureAwait(false),
+                await HostLifecycle.CloseGuestSessionAsync(opened, own.Guest, closers).ConfigureAwait(false),
                 "disposing of the context"
             );
         }
@@ -1513,11 +998,9 @@ internal sealed class LaunchFamily
     private E2ESessionOptions SessionOptions(ContextLifetime own, ContextRequest request, SavedSession? restored)
     {
         var named = request.Named;
-        var cache = _options.Cache;
-        var cacheOn = cache is { Mode: not CacheMode.Off };
         var agents = _options.Agents;
         var maker = new SiblingMaker(this, own);
-        var close = request.Named is null ? (Func<Task>)DisposeAllAsync : () => own.Closing.Value;
+        var close = own.First ? (Func<Task>)DisposeAllAsync : () => own.Closing.Value;
         return new E2ESessionOptions
         {
             Engine = _engine,
@@ -1525,7 +1008,7 @@ internal sealed class LaunchFamily
             TargetName = _target,
             ProjectRoot = _projectRoot,
             ResultsDirectory = _output.Dir,
-            AppIdentity = _identity.AppIdentity,
+            AppIdentity = _appIdentity,
             BaseUrl = _options.App?.Url,
             BasicAuth = _options.App?.BasicAuth,
             BundleId = _options.App?.BundleId,
@@ -1554,10 +1037,10 @@ internal sealed class LaunchFamily
             Agents = agents
                 ?.Where(pair => !string.Equals(pair.Key, "default", StringComparison.Ordinal))
                 .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal),
-            Cache = cacheOn ? cache!.Store ?? new FileStepCache(Path.GetFullPath(cache.Directory, _projectRoot)) : null,
-            CacheEnabled = cacheOn,
-            CacheMode = cacheOn ? cache!.Mode : CacheMode.Off,
-            CacheStrict = cacheOn && cache!.Strict,
+            Cache = null,
+            CacheEnabled = false,
+            CacheMode = CacheMode.Off,
+            AgentCache = own.Cache,
             EmitRunEvents = false,
             // No session deadline: each operation keeps its own timeout.
             TestTimeout = Timeout.InfiniteTimeSpan,
@@ -1589,14 +1072,21 @@ internal sealed class LaunchFamily
             // A test that keeps videos keeps one of each context it opens too, when the engine can record it; a program's own context records none.
             VideoRecording = own.Guest.RecordsVideo ? new VideoRecording(Keep.Always, VideoPolicy.BestEffort) : null,
             State = restored,
-            ContextOwner = named is null
-                ? new ContextOwner(maker, close, launched: true)
-                : new ContextOwner(maker, named.Name, named.Key, close) { Launched = true },
+            ContextOwner = new ContextOwner(maker, request.Name, named?.Key ?? request.Name ?? "default", close)
+            {
+                Launched = true,
+            },
         };
     }
 
     /// <summary>What opens a context: the call, the name it took, the storage it restores, and the signal that cancels it.</summary>
-    private sealed record ContextRequest(string Api, NamedContext? Named, Blob? Storage, CancellationToken Signal);
+    private sealed record ContextRequest(
+        string Api,
+        NamedContext? Named,
+        string? Name,
+        Blob? Storage,
+        CancellationToken Signal
+    );
 
     /// <summary>What a context holds of its own, from the start of its opening until its close finished. Upstream's <c>ContextLifetime</c> (<c>closeOwn</c>'s closure).</summary>
     private sealed class ContextLifetime
@@ -1606,11 +1096,13 @@ internal sealed class LaunchFamily
             ISessionGuest guest,
             NamedContext? named,
             CancellationTokenSource abandoned,
-            CancellationTokenSource linked
+            CancellationTokenSource linked,
+            bool first
         )
         {
             Guest = guest;
             Named = named;
+            First = first;
             Abandoned = abandoned;
             Linked = linked;
             Closing = new Lazy<Task>(() => family.CloseOwnAsync(this));
@@ -1619,6 +1111,12 @@ internal sealed class LaunchFamily
         public ISessionGuest Guest { get; }
 
         public NamedContext? Named { get; }
+
+        /// <summary>Whether this is the first context, whose close ends the family.</summary>
+        public bool First { get; }
+
+        /// <summary>The replay cache of this context's agent steps, settled when it closes.</summary>
+        public AgentCacheContext? Cache { get; set; }
 
         /// <summary>Aborts the opening when the context is closed before it is open.</summary>
         public CancellationTokenSource Abandoned { get; }

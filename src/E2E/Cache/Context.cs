@@ -16,7 +16,7 @@ internal sealed record AgentCacheStrict(string Advice, string RecordAdvice);
 
 /// <summary>
 /// Upstream's <c>AgentCacheContext</c> (<c>cache/context.ts</c>), as far as the port has it: the resolved store, whether the attempt
-/// may replay, and, for a context a program created (<see cref="CoreAgents"/>), the <c>claimKey</c> that names its recordings and the
+/// may replay, and, for a context a program created, the <c>claimKey</c> that names its recordings and the
 /// <c>staged</c> acts it settles. A test's attempt keeps both on <c>AttemptScope</c>, which builds its context per act.
 /// </summary>
 internal sealed record AgentCacheContext(

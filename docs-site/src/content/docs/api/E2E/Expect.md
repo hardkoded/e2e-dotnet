@@ -157,6 +157,41 @@ Matches an object that has every member of `sample`, equal by `ToEqual` rules.
 
 **Returns:** [AsymmetricMatcher](/api/E2E/AsymmetricMatcher/)
 
+<a id="E2E_Expect_Of_"></a>
+<a id="E2E_Expect_Of__1_System_Object_"></a>
+
+### `Of<TSurface>(object)`
+
+
+```csharp
+public static TSurface Of<TSurface>(object member) where TSurface : class
+```
+
+
+The matchers an engine attached to `member` with `Expectable&lt;T&gt;`, as `TSurface`:
+upstream's `expect(member)` reads that surface where a TypeScript type brands the member. .NET-only name: `That<T>(T)` already
+takes every object as a value, and a C# overload cannot tell an expectable one from another.
+
+**Type parameters**
+
+| Name | Description |
+| --- | --- |
+| `TSurface` |  |
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `member` | [object](https://learn.microsoft.com/dotnet/api/system.object) |  |
+
+**Returns:** `TSurface`
+
+**Exceptions**
+
+| Type | Condition |
+| --- | --- |
+| [TestException](/api/E2E/TestException/) | `INVALID_ARGUMENT`: `member` has no expectation surface, or one of another type. |
+
 <a id="E2E_Expect_Poll_"></a>
 <a id="E2E_Expect_Poll__1_System_Func_System_Threading_CancellationToken_System_Threading_Tasks_Task___0___E2E_PollOptions_"></a>
 

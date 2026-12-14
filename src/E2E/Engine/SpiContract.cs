@@ -63,6 +63,13 @@ public sealed class EngineAttemptContext
     /// app content out of phase names.
     /// </summary>
     public Action<string, double>? OnTiming { get; init; }
+
+    /// <summary>
+    /// Takes what the handle reports as it runs (<c>notice</c>, <c>error</c>, and the app's events), as <see cref="EngineOpenOptions.OnEvent"/>
+    /// does. .NET-only, temporary: an in-tree engine reports beside its other sinks until it moves onto <see cref="EngineSessionHandle"/>, which
+    /// opens with <see cref="EngineOpenOptions.OnEvent"/> alone. A sink that throws never fails the attempt.
+    /// </summary>
+    public Action<EngineEvent>? OnEvent { get; init; }
 }
 
 /// <summary>

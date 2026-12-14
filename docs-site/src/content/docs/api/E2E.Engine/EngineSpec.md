@@ -105,6 +105,22 @@ Ends an attempt's isolation, within the cleanup budget.
 
 **Value:** [Func&lt;EngineCleanupContext, Task&gt;](https://learn.microsoft.com/dotnet/api/system.func-2)
 
+<a id="E2E_Engine_EngineSpec_Extend_"></a>
+<a id="E2E_Engine_EngineSpec_Extend"></a>
+
+### Extend
+
+
+```csharp
+public Func<EngineStepFactory, Screen, EngineExtension>? Extend { get; init; }
+```
+
+
+Platform-specific test APIs and agent tools built over this engine's attempt ([Extend](/api/E2E.Engine/EngineSessionHandle/#E2E_Engine_EngineSessionHandle_Extend)), temporary while
+[EngineHandle](/api/E2E.Engine/EngineHandle/) stands in for the contract-v2 handle: [EngineHandleBridge](/api/E2E.Engine/EngineHandleBridge/) forwards it. Core calls it once per attempt.
+
+**Value:** [Func&lt;EngineStepFactory, Screen, EngineExtension&gt;](https://learn.microsoft.com/dotnet/api/system.func-3)
+
 <a id="E2E_Engine_EngineSpec_Finish_"></a>
 <a id="E2E_Engine_EngineSpec_Finish"></a>
 

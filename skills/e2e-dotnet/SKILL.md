@@ -58,6 +58,8 @@ Writing your own engine (`reference/engine`): a session is built over the
 that handle (with `EngineName` for messages), not an `EngineHandle`; wrap one
 with `EngineHandleBridge.ToSessionHandle`. `EngineArtifacts.Screenshot` returns
 a `Blob`, not bytes. `switchTab` and `closeTab` come from a handle's `Screens`.
+A handle's `Extend` adds its own members, recorded steps and agent tools: a test
+reads them as `context.Members<T>()` and `Expect.Of<TSurface>(member)`.
 
 Two sibling skills install with `npx skills add hardkoded/e2e-dotnet --skill <name>`.
 `create-verification-skill` writes a project-local `verify-<app>` skill.

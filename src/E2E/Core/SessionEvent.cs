@@ -7,7 +7,7 @@ namespace E2E;
 /// <summary>
 /// What happened outside operations, on a host or any session of it, as <see cref="LaunchOptions.OnEvent"/> hears it. Upstream's <c>SessionEvent</c>
 /// (<c>engine/session.ts</c>), the engine events other than a download or a snapshot: <see cref="Notice"/>, <see cref="Console"/>,
-/// <see cref="PageError"/>, <see cref="Network"/>, <see cref="System"/>, and <see cref="Navigation"/>.
+/// <see cref="PageError"/>, <see cref="Network"/>, <see cref="System"/>, <see cref="Navigation"/>, and <see cref="Failure"/>.
 /// </summary>
 public abstract record SessionEvent
 {
@@ -41,6 +41,12 @@ public abstract record SessionEvent
     /// <summary>Where the app went on its own, as one line: <c>navigated to /login</c>. Upstream's <c>{ type: 'navigation', line }</c>.</summary>
     /// <param name="Line">The line, with the host's secrets redacted.</param>
     public sealed record Navigation(string Line) : SessionEvent;
+
+    /// <summary>
+    /// A failure on a path no call awaited, such as a throwing route handler; the session's close fails with it. Upstream's <c>{ type: 'error', error }</c>.
+    /// </summary>
+    /// <param name="Cause">The failure as a program hears it: its code, and its message with the host's secrets redacted. Its inner exception is dropped.</param>
+    public sealed record Failure(Exception Cause) : SessionEvent;
 }
 
 /// <summary>What a program hears of the app: the session's app log and navigations as events, redacted. Upstream's <c>redactHeardEvent</c> (<c>engine/session-routes.ts</c>).</summary>
@@ -78,7 +84,28 @@ internal static class HeardEvents
                 Error = network.Error is null ? null : redact(network.Error),
             },
             SessionEvent.Navigation navigation => navigation with { Line = redact(navigation.Line) },
+            SessionEvent.Failure error => error with { Cause = RedactedError(error.Cause, redact) },
             _ => heard,
+        };
+
+    // An error's own code and its message redacted, and its cause dropped: the stack and the fields of an engine's error can quote what the app printed (upstream's redactedError).
+    private static Exception RedactedError(Exception cause, Func<string, string> redact) =>
+        new E2EException(
+            cause is E2EException { Code: var code } ? code : EngineErrorCodes.EngineFailure,
+            redact(cause.Message)
+        )
+        {
+            Details = cause is E2EException { Details: { } details }
+                ? details with
+                {
+                    Locator = details.Locator is null ? null : redact(details.Locator),
+                    Expected = details.Expected is null ? null : redact(details.Expected),
+                    Observed = details.Observed is null ? null : redact(details.Observed),
+                    Role = details.Role is null ? null : redact(details.Role),
+                    Name = details.Name is null ? null : redact(details.Name),
+                    TestId = details.TestId is null ? null : redact(details.TestId),
+                }
+                : null,
         };
 
     /// <summary>Tells a program's listener one event; what it throws is the program's, so it never fails the session. Upstream's <c>tell</c>.</summary>

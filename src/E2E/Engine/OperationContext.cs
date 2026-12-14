@@ -72,6 +72,19 @@ public sealed record OperationContext(OperationOrigin Origin)
     /// </summary>
     public string? Screen { get; init; }
 
+    /// <summary>
+    /// A best-effort read of the harness's own (failure evidence, a held screen, a hint, the attempt's video), which leaves a pending <c>error</c>
+    /// event for the step or the settle it fails. The engine never sees it. Upstream's <c>SessionCall.diagnostic</c>.
+    /// </summary>
+    public bool Diagnostic { get; init; }
+
+    /// <summary><paramref name="operation"/> as a diagnostic read. Upstream's <c>diagnosticCall</c> (<c>engine/surface.ts</c>).</summary>
+    public static OperationContext DiagnosticCall(OperationContext operation)
+    {
+        ArgumentNullException.ThrowIfNull(operation);
+        return operation with { Diagnostic = true };
+    }
+
     /// <summary>A test's own step: an engine may act without settling.</summary>
     public static OperationContext Test { get; } = new(OperationOrigin.Test);
 

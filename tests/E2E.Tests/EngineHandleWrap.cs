@@ -35,6 +35,7 @@ internal static class EngineHandleWrap
             Keyboard = inner.Keyboard,
             Screens = inner.Screens,
             Members = inner.Members,
+            Extend = inner.Extend,
             Sibling = inner.Sibling,
             Session = inner.Session,
             State = inner.State,

@@ -1298,31 +1298,6 @@ it. Upstream's `stopVideo`.
 **Returns:** [Task&lt;IReadOnlyList&lt;VideoSegment&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
 
 <a id="E2E_Engine_IEngineSession_SwipeAsync_"></a>
-<a id="E2E_Engine_IEngineSession_SwipeAsync_E2E_Engine_ScrollDirection_System_Nullable_E2E_Engine_Momentum__E2E_Engine_OperationContext_System_Threading_CancellationToken_"></a>
-
-### SwipeAsync(ScrollDirection, Momentum?, OperationContext, CancellationToken)
-
-
-```csharp
-Task SwipeAsync(ScrollDirection direction, Momentum? momentum, OperationContext context, CancellationToken cancellationToken)
-```
-
-
-`SwipeAsync` with `context`: upstream swipes the screen root
-through `perform(root, swipe, operation)`. The default drops the context, as `PerformAsync` does.
-
-**Parameters**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `direction` | [ScrollDirection](/api/E2E.Engine/ScrollDirection/) |  |
-| `momentum` | `Momentum?` |  |
-| `context` | [OperationContext](/api/E2E.Engine/OperationContext/) |  |
-| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
-
-**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
-
-<a id="E2E_Engine_IEngineSession_SwipeAsync_E2E_Engine_ScrollDirection_System_Nullable_E2E_Engine_Momentum__System_Threading_CancellationToken_"></a>
 <a id="E2E_Engine_IEngineSession_SwipeAsync_E2E_Engine_ScrollDirection_System_Nullable_E2E_Engine_Momentum__E2E_Engine_OperationContext_System_Boolean_System_Threading_CancellationToken_"></a>
 
 ### SwipeAsync(ScrollDirection, Momentum?, OperationContext, bool, CancellationToken)
@@ -1349,6 +1324,31 @@ of the target. An engine can use it to shorten the wait between swipes. The defa
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
+<a id="E2E_Engine_IEngineSession_SwipeAsync_E2E_Engine_ScrollDirection_System_Nullable_E2E_Engine_Momentum__E2E_Engine_OperationContext_System_Threading_CancellationToken_"></a>
+
+### SwipeAsync(ScrollDirection, Momentum?, OperationContext, CancellationToken)
+
+
+```csharp
+Task SwipeAsync(ScrollDirection direction, Momentum? momentum, OperationContext context, CancellationToken cancellationToken)
+```
+
+
+`SwipeAsync` with `context`: upstream swipes the screen root
+through `perform(root, swipe, operation)`. The default drops the context, as `PerformAsync` does.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `direction` | [ScrollDirection](/api/E2E.Engine/ScrollDirection/) |  |
+| `momentum` | `Momentum?` |  |
+| `context` | [OperationContext](/api/E2E.Engine/OperationContext/) |  |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
+<a id="E2E_Engine_IEngineSession_SwipeAsync_E2E_Engine_ScrollDirection_System_Nullable_E2E_Engine_Momentum__System_Threading_CancellationToken_"></a>
 
 ### SwipeAsync(ScrollDirection, Momentum?, CancellationToken)
 

@@ -445,7 +445,7 @@ internal sealed partial class MobileSurface
         var booted = await CommandAsync(
                 "boot",
                 DeviceMethods.DevicesBoot,
-                DevicePool.BootRequest(Selection),
+                WarmedSessions.BootRequest(Selection),
                 cancellationToken
             )
             .ConfigureAwait(false);
@@ -486,7 +486,7 @@ internal sealed partial class MobileSurface
                 target,
                 null,
                 cancellationToken,
-                InputBudget("open link", context.Timeout ?? ActionTimeout, cancellationToken)
+                InputBudget("open link", context.Timeout ?? ActionTimeout, cancellationToken, context.TimeoutSignal)
             )
             .ConfigureAwait(false);
     }
@@ -543,7 +543,7 @@ internal sealed partial class MobileSurface
     public async Task BackAsync(OperationContext context, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
-        var input = InputBudget("back", cancellationToken);
+        var input = InputBudget("back", cancellationToken, context.TimeoutSignal);
         var before = _latestScreen;
         await CommandAsync(
                 "back",

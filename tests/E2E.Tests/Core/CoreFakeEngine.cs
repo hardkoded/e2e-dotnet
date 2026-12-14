@@ -43,10 +43,12 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
         IReadOnlyList<string>? videoLinks = null,
         bool fills = false,
         bool locate = false,
-        string platform = "fake"
+        string platform = "fake",
+        string version = "1"
     )
     {
         Platform = platform;
+        Version = version;
         _fills = fills;
         VideoLinks = videoLinks ?? [];
         Scene = scene ?? [new SemanticNode(new NodeRef("submit", ""), Role: "button", Name: "Submit")];
@@ -207,6 +209,9 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
     /// <summary>Throws when a session captures its state.</summary>
     public Func<Exception?>? OnCapture { get; init; }
 
+    /// <summary>The expiry a capture reports, as an engine's stored state carries one.</summary>
+    public string? StateExpiresAt { get; init; }
+
     public IReadOnlyList<SemanticNode> Scene { get; }
 
     // With <c>fills</c>, a field shows what was filled into it, as upstream's scripted scene does.
@@ -250,7 +255,8 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
 
     public string? FixtureName => "gadget";
 
-    public string Version => "1";
+    /// <summary>The engine's version. Upstream's <c>version</c> option of <c>createFakeEngine</c>.</summary>
+    public string Version { get; }
 
     public EngineCapabilities Capabilities { get; }
 
@@ -271,6 +277,8 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
         {
             _startOptions.Add(options);
         }
+
+        OnStart?.Invoke(options);
 
         if (StartupLogLine is { } line)
         {
@@ -294,6 +302,18 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
 
     /// <summary>Told to a session's app log while it starts, before any step: what an app prints as it boots.</summary>
     public string? StartupLogLine { get; init; }
+
+    /// <summary>Runs when a session starts, with what its start was given: where a test tells a notice through <see cref="EngineStartOptions.OnEvent"/>. Upstream's <c>onStart(options)</c>.</summary>
+    public Action<EngineStartOptions>? OnStart { get; init; }
+
+    /// <summary>Reports one event to the session started <paramref name="index"/>th, through the <c>OnEvent</c> it opened with. Upstream's <c>fake.emit(index, event)</c>.</summary>
+    public void Emit(int index, EngineEvent engineEvent)
+    {
+        lock (_startOptions)
+        {
+            _startOptions[index].OnEvent!(engineEvent);
+        }
+    }
 
     /// <summary>Runs when the engine prepares, with what its prepare was given: where a test tells a notice through <see cref="EnginePrepareInfo.Log"/>, as upstream's <c>onStart(options)</c> does with <c>options.onEvent</c>.</summary>
     public Action<EnginePrepareInfo>? OnPrepare { get; init; }
@@ -455,7 +475,9 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
         public Task<EngineStorageData> CaptureStateAsync(CancellationToken cancellationToken) =>
             owner.OnCapture?.Invoke() is { } failure
                 ? Task.FromException<EngineStorageData>(failure)
-                : Task.FromResult(new EngineStorageData(Encoding.UTF8.GetBytes("""{"ok":true}""")));
+                : Task.FromResult(
+                    new EngineStorageData(Encoding.UTF8.GetBytes("""{"ok":true}"""), owner.StateExpiresAt)
+                );
 
         public Task RestoreStateAsync(EngineStorageData state, CancellationToken cancellationToken)
         {

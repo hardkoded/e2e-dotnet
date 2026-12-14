@@ -63,6 +63,32 @@ internal sealed class AppLogRoute
         }
     }
 
+    /// <summary>
+    /// The line a request an engine reported leaves in the app log, with the request itself: <c>GET /api 503 Service Unavailable</c>, or the
+    /// error in place of the outcome. Upstream's <c>appLogEntry</c> (<c>engine/session-routes.ts</c>), for its <c>network</c> event.
+    /// </summary>
+    internal static AppLogEntry AppLogEntryOf(EngineEvent.Network network)
+    {
+        ArgumentNullException.ThrowIfNull(network);
+        var reason = string.IsNullOrEmpty(network.StatusText) ? "" : " " + network.StatusText;
+        var outcome = network.Error
+            ?? (
+                network.Status is { } status
+                    ? status.ToString(System.Globalization.CultureInfo.InvariantCulture) + reason
+                    : ""
+            );
+        var level =
+            network.Error is not null || network.Status >= 500 ? AppLogLevel.Error
+            : network.Status >= 400 ? AppLogLevel.Warning
+            : AppLogLevel.Info;
+        return new AppLogEntry(
+            AppLogSource.Network,
+            level,
+            $"{network.Method} {network.Url}{(outcome.Length == 0 ? "" : " " + outcome)}",
+            new AppLogRequest(network.Method, network.Url, network.Status, network.Error)
+        );
+    }
+
     /// <summary>Takes one line saying where the app went; a blank one is dropped.</summary>
     public void Navigated(string? line)
     {

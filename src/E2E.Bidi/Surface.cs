@@ -275,12 +275,12 @@ internal sealed class BidiSurface
         }
 
         Emit(
-            new EngineEvent.ConsoleLine(
+            new EngineEvent.Console(
                 level switch
                 {
-                    "error" => "error",
-                    "warn" => "warning",
-                    _ => "info",
+                    "error" => AppLogLevel.Error,
+                    "warn" => AppLogLevel.Warning,
+                    _ => AppLogLevel.Info,
                 },
                 text
             )
@@ -291,7 +291,7 @@ internal sealed class BidiSurface
     public void BrowserLost(string? reason)
     {
         _lostReason ??= string.IsNullOrEmpty(reason) ? "the BiDi connection closed" : reason;
-        Emit(new EngineEvent.SystemLine("error", $"the browser went away: {_lostReason}"));
+        Emit(new EngineEvent.System(AppLogLevel.Error, $"the browser went away: {_lostReason}"));
     }
 
     /// <summary>A top-level context nothing of the engine's created: a tab the app opened (window.open, a link with a target), shown only when asked. Upstream's <c>adoptPopup</c>.</summary>

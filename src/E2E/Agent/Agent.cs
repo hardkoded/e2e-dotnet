@@ -66,18 +66,14 @@ public sealed partial class Agent
     /// <summary>The looks of the newest act.</summary>
     internal ObservationFeed Feed => _feed;
 
-    // The agent a program created over a core session, which brings its own configuration and replay cache; null for a test's agent.
-    private readonly CoreAgentBinding? _binding;
-
-    internal Agent(AttemptScope scope, CoreAgentBinding? binding = null)
+    internal Agent(AttemptScope scope)
     {
         _scope = scope;
-        _binding = binding;
         _feed = new ObservationFeed(scope.Target, TimeProvider.System) { Scope = scope };
     }
 
-    // Upstream's `select` of the agent context: the agent a call runs as. A core agent is the one it was created with.
-    private ResolvedAgent Select(string? name) => _binding is null ? _scope.Select(name) : _binding.Select(name);
+    // Upstream's `select` of the agent context: the agent a call runs as.
+    private ResolvedAgent Select(string? name) => _scope.Select(name);
 
     public Task<ActResult> ActAsync(
         string instruction,
@@ -85,15 +81,6 @@ public sealed partial class Agent
         CancellationToken cancellationToken = default
     )
     {
-        // A test's agent has no cache of its own to name: a recording is keyed by the test, so CachingActOptions belongs to a core agent.
-        if (options is CachingActOptions)
-        {
-            throw new TestException(
-                "INVALID_ARGUMENT",
-                "CachingActOptions (CacheKey, Cache) is for an agent created with CoreAgents.CreateAgent; pass ActOptions"
-            );
-        }
-
         return _scope.Track(RunActStepAsync(instruction, options, cancellationToken));
     }
 
@@ -969,7 +956,10 @@ public sealed partial class Agent
         try
         {
             var relative = await _scope
-                .Target.Artifacts.ScreenshotAsync("assert", _scope.AgentOperation(token))
+                .Target.Artifacts.ScreenshotAsync(
+                    "assert",
+                    OperationContext.DiagnosticCall(_scope.AgentOperation(token))
+                )
                 .ConfigureAwait(false);
             _scope.Steps.AttachArtifact(artifacts.Sink.Register(Reports.ArtifactKind.Screenshot, relative));
             return relative;
@@ -1886,8 +1876,19 @@ internal sealed class AttemptScope : ISecretFillRuntime
 
     public void Implicate() => ImplicatesUnconfirmed = true;
 
+    /// <summary>The worker's models: a model the provider refused is reported through it once (upstream's <c>runtime.reportUnservedModel</c>).</summary>
+    public WorkerModels Models { get; init; } = new();
+
     public static bool KeepsCache(Exception? error) =>
         StepTraceSession.FailedStepOutcome(error) == StepOutcome.NoVerdict;
+
+    private void ReportUnservedModel(AgentException error)
+    {
+        if (ModelHttp.UnservedModelError(error) is { } unserved)
+        {
+            Models.UnservedModel(unserved);
+        }
+    }
 
     public async Task Track(Task call)
     {
@@ -1897,11 +1898,13 @@ internal sealed class AttemptScope : ISecretFillRuntime
         }
         catch (AgentException ex) when (KeepsCache(ex))
         {
+            ReportUnservedModel(ex);
             KeepCache = true;
             throw;
         }
-        catch (AgentException)
+        catch (AgentException ex)
         {
+            ReportUnservedModel(ex);
             Implicate();
             throw;
         }
@@ -1919,11 +1922,13 @@ internal sealed class AttemptScope : ISecretFillRuntime
         }
         catch (AgentException ex) when (KeepsCache(ex))
         {
+            ReportUnservedModel(ex);
             KeepCache = true;
             throw;
         }
-        catch (AgentException)
+        catch (AgentException ex)
         {
+            ReportUnservedModel(ex);
             Implicate();
             throw;
         }
@@ -1971,8 +1976,11 @@ internal sealed class AttemptScope : ISecretFillRuntime
     /// Upstream's <c>session.observe(operation, options)</c> for the agent: one capture of the attempt's <see cref="Target"/>, under the action timeout
     /// the engine bounds its reads by and the caller's cancellation. The session mints the revision and routes the screen to the trace.
     /// </summary>
-    public Task<SessionObservation> ObserveTargetAsync(ObserveOptions? options, CancellationToken token) =>
-        Target.ObserveAsync(AgentOperation(token), options);
+    public Task<SessionObservation> ObserveTargetAsync(
+        ObserveOptions? options,
+        CancellationToken token,
+        bool diagnostic = false
+    ) => Target.ObserveAsync(AgentOperation(token) with { Diagnostic = diagnostic }, options);
 
     /// <summary>.NET-only: the agent's <see cref="OperationContext"/> under the action timeout, which carries the caller's cancellation as upstream's <c>signal</c>.</summary>
     public OperationContext AgentOperation(CancellationToken token) =>
@@ -2455,6 +2463,12 @@ internal sealed class AttemptScope : ISecretFillRuntime
 
     private readonly string? _appIdentity;
 
+    /// <summary>
+    /// What the engine adds to every agent's tools (<see cref="EngineExtension.AgentTools"/>), read when a call selects its agent, and the engine's
+    /// name for the refusal. Upstream's <c>AgentContext.withEngineTools</c>.
+    /// </summary>
+    internal Func<IReadOnlyDictionary<string, AgentTool>?>? EngineAgentTools { get; set; }
+
     /// <summary>The agent a call names, or <c>default</c>. An unknown name is <c>INVALID_ARGUMENT</c>.</summary>
     public ResolvedAgent Select(string? name)
     {
@@ -2466,7 +2480,7 @@ internal sealed class AttemptScope : ISecretFillRuntime
         name ??= AgentName;
         if (Agents.TryGetValue(name, out var agent))
         {
-            return agent;
+            return EngineAgentTools is { } engineTools ? agent.WithEngineTools(engineTools(), EngineName) : agent;
         }
 
         throw new TestException(

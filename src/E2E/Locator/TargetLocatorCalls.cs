@@ -19,7 +19,8 @@ internal static class TargetLocatorCalls
     internal static OperationContext Operation(
         CancellationToken token,
         TimeSpan? timeout = null,
-        string? screen = null
+        string? screen = null,
+        bool diagnostic = false
     ) =>
         OperationContext.Test with
         {
@@ -27,6 +28,7 @@ internal static class TargetLocatorCalls
             TimeoutSignal = TimeoutSignals.For(token),
             Timeout = timeout,
             Screen = screen,
+            Diagnostic = diagnostic,
         };
 
     /// <summary><paramref name="operation"/> cancelled by <paramref name="token"/>.</summary>
@@ -41,8 +43,12 @@ internal static class TargetLocatorCalls
     internal static async Task<Observation> ObserveAsync(
         ITargetSession target,
         CancellationToken token,
-        string? screen = null
-    ) => (await target.ObserveAsync(Operation(token, screen: screen)).ConfigureAwait(false)).ToObservation();
+        string? screen = null,
+        bool diagnostic = false
+    ) =>
+        (
+            await target.ObserveAsync(Operation(token, screen: screen, diagnostic: diagnostic)).ConfigureAwait(false)
+        ).ToObservation();
 
     /// <summary>Upstream's <c>session.observe</c> within the operation budget <paramref name="timeout"/>.</summary>
     internal static async Task<Observation> ObserveAsync(

@@ -29,6 +29,22 @@ What `LaunchAsync` is given. Upstream's `LaunchOptions` (`core/launch.ts`).
 
 ## Properties
 
+<a id="E2E_LaunchOptions_Agents_"></a>
+<a id="E2E_LaunchOptions_Agents"></a>
+
+### Agents
+
+
+```csharp
+public IReadOnlyDictionary<string, AgentOptions>? Agents { get; init; }
+```
+
+
+The agents [Agent](/api/E2E/Context/#E2E_Context_Agent) runs, by name: `default` is the one an agent call without [Agent](/api/E2E/ActOptions/#E2E_ActOptions_Agent) uses. The model
+loads on the first agent call, not before. Upstream's `agents`.
+
+**Value:** [IReadOnlyDictionary&lt;string, AgentOptions&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlydictionary-2)
+
 <a id="E2E_LaunchOptions_App_"></a>
 <a id="E2E_LaunchOptions_App"></a>
 
@@ -59,6 +75,21 @@ Where screenshots, downloads, and recordings are written, from [Cwd](#E2E_Launch
 deleted when the host closes.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
+
+<a id="E2E_LaunchOptions_Cache_"></a>
+<a id="E2E_LaunchOptions_Cache"></a>
+
+### Cache
+
+
+```csharp
+public CacheConfig? Cache { get; init; }
+```
+
+
+The replay cache of `Agent.ActAsync`; default off. Upstream's `cache`, which also takes a mode: [Mode](/api/E2E/CacheConfig/#E2E_CacheConfig_Mode).
+
+**Value:** [CacheConfig](/api/E2E/CacheConfig/)
 
 <a id="E2E_LaunchOptions_Cwd_"></a>
 <a id="E2E_LaunchOptions_Cwd"></a>
@@ -139,6 +170,21 @@ Secret values by name, at least 6 characters each. Fill one through [Secret(stri
 are redacted from what `Screen.Tree()` and the agent read, and from the errors this host throws.
 
 **Value:** [IReadOnlyDictionary&lt;string, string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlydictionary-2)
+
+<a id="E2E_LaunchOptions_Signal_"></a>
+<a id="E2E_LaunchOptions_Signal"></a>
+
+### Signal
+
+
+```csharp
+public CancellationToken Signal { get; init; }
+```
+
+
+Cancels opening and operations on every context. Close each open context even after cancelling. Upstream's `signal`, whose `AbortSignal` a [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) stands for.
+
+**Value:** [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken)
 
 <a id="E2E_LaunchOptions_Timeout_"></a>
 <a id="E2E_LaunchOptions_Timeout"></a>

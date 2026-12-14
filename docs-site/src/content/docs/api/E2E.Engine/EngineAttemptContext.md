@@ -119,6 +119,23 @@ Takes one line saying where the app went on its own. Upstream's `navigation`.
 
 **Value:** [Action&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.action-1)
 
+<a id="E2E_Engine_EngineAttemptContext_OnEvent_"></a>
+<a id="E2E_Engine_EngineAttemptContext_OnEvent"></a>
+
+### OnEvent
+
+
+```csharp
+public Action<EngineEvent>? OnEvent { get; init; }
+```
+
+
+Takes what the handle reports as it runs (`notice`, `error`, and the app's events), as [OnEvent](/api/E2E.Engine/EngineOpenOptions/#E2E_Engine_EngineOpenOptions_OnEvent)
+does. .NET-only, temporary: an in-tree engine reports beside its other sinks until it moves onto [EngineSessionHandle](/api/E2E.Engine/EngineSessionHandle/), which
+opens with [OnEvent](/api/E2E.Engine/EngineOpenOptions/#E2E_Engine_EngineOpenOptions_OnEvent) alone. A sink that throws never fails the attempt.
+
+**Value:** [Action&lt;EngineEvent&gt;](https://learn.microsoft.com/dotnet/api/system.action-1)
+
 <a id="E2E_Engine_EngineAttemptContext_OnTiming_"></a>
 <a id="E2E_Engine_EngineAttemptContext_OnTiming"></a>
 

@@ -110,6 +110,19 @@ public Func<EngineCleanupContext, Task>? EndAttempt { get; }
 
 **Value:** [Func&lt;EngineCleanupContext, Task&gt;](https://learn.microsoft.com/dotnet/api/system.func-2)
 
+<a id="E2E_Engine_EngineHandle_Extend_"></a>
+<a id="E2E_Engine_EngineHandle_Extend"></a>
+
+### Extend
+
+
+```csharp
+public Func<EngineStepFactory, Screen, EngineExtension>? Extend { get; }
+```
+
+
+**Value:** [Func&lt;EngineStepFactory, Screen, EngineExtension&gt;](https://learn.microsoft.com/dotnet/api/system.func-3)
+
 <a id="E2E_Engine_EngineHandle_Finish_"></a>
 <a id="E2E_Engine_EngineHandle_Finish"></a>
 

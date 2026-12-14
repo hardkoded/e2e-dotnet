@@ -62,6 +62,36 @@ The harness's assertion timeout.
 
 **Value:** [EngineStepBudget](./)
 
+<a id="E2E_Engine_EngineStepBudget_Lifecycle_"></a>
+<a id="E2E_Engine_EngineStepBudget_Lifecycle"></a>
+
+### Lifecycle
+
+
+```csharp
+public static EngineStepBudget Lifecycle { get; }
+```
+
+
+The lifecycle timeout (`launch({ timeout })` or the config's `timeout`), capped by the test.
+
+**Value:** [EngineStepBudget](./)
+
+<a id="E2E_Engine_EngineStepBudget_Navigation_"></a>
+<a id="E2E_Engine_EngineStepBudget_Navigation"></a>
+
+### Navigation
+
+
+```csharp
+public static EngineStepBudget Navigation { get; }
+```
+
+
+The navigation timeout, which is the lifecycle timeout where none is set; capped by the test.
+
+**Value:** [EngineStepBudget](./)
+
 <a id="E2E_Engine_EngineStepBudget_None_"></a>
 <a id="E2E_Engine_EngineStepBudget_None"></a>
 

@@ -53,6 +53,16 @@ internal static class Sessions
         return TargetIdentity(targetName, platform, engine.Name, engine.Version, app);
     }
 
+    /// <summary>
+    /// Whose storage a Blob is: the engine and its version, the platform, and the app's identity, as a string
+    /// (<c>storageIdentity</c> of upstream's <c>run/storage-blob.ts</c>). A target's name is left out, so another
+    /// program's target over the same app restores it.
+    /// </summary>
+    public static string StorageIdentity(SessionIdentity identity) =>
+        JsonSerializer.Serialize(
+            new[] { identity.EngineName, identity.EngineVersion, identity.Platform, identity.AppIdentity }
+        );
+
     private static SessionIdentity TargetIdentity(
         string targetName,
         string platform,
@@ -79,7 +89,14 @@ internal static class Sessions
 /// Name and value pairs the saving session learned beyond the static config values (upstream's <c>SavedSecrets</c>); they travel only
 /// inside the encrypted payload.
 /// </param>
-internal sealed record SavedSession(EngineStorageData State, IReadOnlyList<(string Name, string Value)> Secrets);
+internal sealed record SavedSession(EngineStorageData State, IReadOnlyList<(string Name, string Value)> Secrets)
+{
+    /// <summary>
+    /// Re-checks the restore before the engine restores it, as upstream's <c>RestoredState.check</c> does: a storage Blob
+    /// that expired or mismatched since it was checked at opening is refused here instead.
+    /// </summary>
+    internal Action? Check { get; init; }
+}
 
 /// <summary>
 /// Collects the states saved by one setup attempt and owns the setup session contract (upstream's <c>SessionStaging</c>,

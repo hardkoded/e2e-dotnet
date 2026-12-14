@@ -88,6 +88,9 @@ internal sealed class AttemptGuestSessions
     // Sessions named so far: launch-1, launch-2, in the order they joined.
     private int _named;
 
+    // The names of the contexts one test made, by either create(): the registry MadeContexts and a launch()'s siblings share, so one open context per name whatever made it.
+    internal ContextNames Names { get; } = new();
+
     // Whether the attempt still takes hosts and sessions; false from the start of Settle.
     private bool _taking = true;
 
@@ -972,6 +975,14 @@ internal sealed class AttemptGuestSessions
     {
         public bool Video => owner._options.Keep is not null;
 
+        public ContextNames Names => owner.Names;
+
+        public MadeGuest LaunchName()
+        {
+            var name = owner.NextLaunch();
+            return new MadeGuest(name.Actor, name.Key);
+        }
+
         public IGuestSeat<IGuestHost, bool> Host() => owner.SeatFor<IGuestHost, bool>("launch()", host =>
             {
                 lock (owner._gate)
@@ -983,19 +994,20 @@ internal sealed class AttemptGuestSessions
                 return true;
             });
 
-        public IGuestSeat<IGuestSession, IGuestSteps> Session(MadeGuest? made = null)
+        public IGuestSeat<IGuestSession, IGuestSteps> Session(MadeGuest? made = null, string? call = null)
         {
             var name = made is null ? owner.NextLaunch() : new GuestName(made.Name, made.Key);
             return owner.SeatFor<IGuestSession, IGuestSteps>(
-                made is null ? "host.NewSessionAsync()" : "context.CreateAsync()",
+                call ?? (made is null ? "launch()" : "context.CreateAsync()"),
                 session =>
                 {
                     lock (owner._gate)
                     {
                         owner._sessions.Add(session);
-                        owner._labels[session] = made is null
-                            ? "the session the test opened with host.NewSessionAsync()"
-                            : $"the context \"{made.Name}\" the test made with context.CreateAsync()";
+                        owner._labels[session] =
+                            call == "launch()" || made is null
+                                ? "the context the test opened with launch()"
+                                : $"the context \"{made.Name}\" the test made with context.CreateAsync()";
                     }
 
                     return owner.MirrorOf(name, session.Root);
