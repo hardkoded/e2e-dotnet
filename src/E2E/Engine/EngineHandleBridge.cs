@@ -27,7 +27,7 @@ public static class EngineHandleBridge
         ArgumentNullException.ThrowIfNull(engine);
         var session = engine.Session;
         var navigate = session?.Open is not null ? session.Open : session?.OpenLink;
-        return new EngineSessionHandle
+        var handle = new EngineSessionHandle
         {
             Observe = engine.Observe is { } observe ? (options, call) => observe(Operation(call), options) : null,
             Locate = engine.Locate is { } locate ? (expression, call) => locate(expression, Operation(call)) : null,
@@ -66,7 +66,19 @@ public static class EngineHandleBridge
                     ? end(new EngineCleanupContext(options.Signal, options.Timeout ?? Internal.Time.Unbounded))
                     : Task.CompletedTask,
         };
+        Sources.AddOrUpdate(handle, engine);
+        return handle;
     }
+
+    // The handle each session handle was built over, so the worker can tell that closing a session already ended the engine's attempt.
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<
+        EngineSessionHandle,
+        EngineHandle
+    > Sources = new();
+
+    /// <summary>The <see cref="EngineHandle"/> <paramref name="handle"/> was built over by <see cref="ToSessionHandle"/>, or null.</summary>
+    internal static EngineHandle? SourceOf(EngineSessionHandle handle) =>
+        Sources.TryGetValue(handle, out var source) ? source : null;
 
     /// <summary>The context of a call the engine's hooks read: upstream's <c>EngineCall</c> as the port's engines took it before the contract (<c>OperationContext</c>).</summary>
     internal static OperationContext Operation(EngineCall call) =>
@@ -118,14 +130,7 @@ public static class EngineHandleBridge
         new()
         {
             Screenshot = artifacts.Screenshot is { } screenshot
-                ? async (options, call) =>
-                {
-                    var png = await screenshot(options, Operation(call)).ConfigureAwait(false);
-                    using var source = png.OpenRead();
-                    using var copy = new MemoryStream();
-                    await source.CopyToAsync(copy, 81920, call.Signal).ConfigureAwait(false);
-                    return copy.ToArray();
-                }
+                ? (options, call) => screenshot(options, Operation(call))
                 : null,
             StartVideo = artifacts.StartVideo is { } start ? call => start(Operation(call)) : null,
             StopVideo = artifacts.StopVideo is { } stop ? call => stop(Operation(call)) : null,

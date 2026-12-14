@@ -41,7 +41,7 @@ public sealed class TargetSessionLocatedTests
             }
         );
         return EngineSessionFactory.CreateEngineSession(
-            new EngineSessionOptions { Engine = engine.Handle, TargetName = "t" }
+            new EngineSessionOptions { Engine = EngineHandleBridge.ToSessionHandle(engine.Handle), TargetName = "t" }
         );
     }
 

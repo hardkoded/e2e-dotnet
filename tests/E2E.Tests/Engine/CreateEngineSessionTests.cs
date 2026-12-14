@@ -109,7 +109,11 @@ public sealed class CreateEngineSessionTests
 
     private static ITargetSession Session(EngineSpec spec) =>
         EngineSessionFactory.CreateEngineSession(
-            new EngineSessionOptions { Engine = EngineManifest.DefineEngine(spec), TargetName = "toy-target" }
+            new EngineSessionOptions
+            {
+                Engine = EngineHandleBridge.ToSessionHandle(EngineManifest.DefineEngine(spec)),
+                TargetName = "toy-target",
+            }
         );
 
     [Fact]
@@ -300,26 +304,28 @@ public sealed class CreateEngineSessionTests
         EngineSessionFactory.CreateEngineSession(
             new EngineSessionOptions
             {
-                Engine = EngineManifest.DefineEngine(
-                    Toy() with
-                    {
-                        Observe = (_, _) =>
+                Engine = EngineHandleBridge.ToSessionHandle(
+                    EngineManifest.DefineEngine(
+                        Toy() with
                         {
-                            clock.Advance(observe);
-                            return Task.FromResult(
-                                new EngineSnapshot(
-                                    new SemanticNode(new NodeRef("screen", ""), Role: "root", Children: []),
-                                    Snapshot.Viewport
-                                )
-                            );
-                        },
-                        Actions = ["swipe"],
-                        Perform = (_, _, operation) =>
-                        {
-                            budgets.Add(operation.Timeout);
-                            return Task.CompletedTask;
-                        },
-                    }
+                            Observe = (_, _) =>
+                            {
+                                clock.Advance(observe);
+                                return Task.FromResult(
+                                    new EngineSnapshot(
+                                        new SemanticNode(new NodeRef("screen", ""), Role: "root", Children: []),
+                                        Snapshot.Viewport
+                                    )
+                                );
+                            },
+                            Actions = ["swipe"],
+                            Perform = (_, _, operation) =>
+                            {
+                                budgets.Add(operation.Timeout);
+                                return Task.CompletedTask;
+                            },
+                        }
+                    )
                 ),
                 TargetName = "toy-target",
             },
