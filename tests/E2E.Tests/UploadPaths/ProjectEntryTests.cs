@@ -28,6 +28,7 @@ public sealed class ProjectEntryTests : IDisposable
         catch (Exception error) when (error is UnauthorizedAccessException or IOException)
         {
             // Windows without the privilege to link: the symlink tests return early.
+            _linked = false;
         }
     }
 
