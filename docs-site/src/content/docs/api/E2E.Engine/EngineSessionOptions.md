@@ -29,6 +29,51 @@ Upstream's `createEngineSession` options (`engine/session.ts`).
 
 ## Properties
 
+<a id="E2E_Engine_EngineSessionOptions_ArtifactsDir_"></a>
+<a id="E2E_Engine_EngineSessionOptions_ArtifactsDir"></a>
+
+### ArtifactsDir
+
+
+```csharp
+public string? ArtifactsDir { get; init; }
+```
+
+
+Absolute directory of the attempt's artifacts: the videos an engine hands over as data are written under it.
+
+**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
+
+<a id="E2E_Engine_EngineSessionOptions_EngineName_"></a>
+<a id="E2E_Engine_EngineSessionOptions_EngineName"></a>
+
+### EngineName
+
+
+```csharp
+public string EngineName { get; init; }
+```
+
+
+The engine's name, for error messages. .NET-only: upstream reads it from the `EngineHandle` it takes, and the port's handle is the opened one.
+
+**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
+
+<a id="E2E_Engine_EngineSessionOptions_Redact_"></a>
+<a id="E2E_Engine_EngineSessionOptions_Redact"></a>
+
+### Redact
+
+
+```csharp
+public Func<string, string>? Redact { get; init; }
+```
+
+
+Redacts a caller's label before it names a file, so no secret lands in it; the session's ledger exists only once the session does. Upstream's `redact`.
+
+**Value:** [Func&lt;string, string&gt;](https://learn.microsoft.com/dotnet/api/system.func-2)
+
 <a id="E2E_Engine_EngineSessionOptions_Engine_"></a>
 <a id="E2E_Engine_EngineSessionOptions_Engine"></a>
 
@@ -36,13 +81,13 @@ Upstream's `createEngineSession` options (`engine/session.ts`).
 
 
 ```csharp
-public EngineHandle? Engine { get; init; }
+public EngineSessionHandle? Engine { get; init; }
 ```
 
 
-The engine handle, or null for a target that declares none.
+The handle the engine opened, or null for a target that declares none. Upstream's `engine`.
 
-**Value:** [EngineHandle](/api/E2E.Engine/EngineHandle/)
+**Value:** [EngineSessionHandle](/api/E2E.Engine/EngineSessionHandle/)
 
 <a id="E2E_Engine_EngineSessionOptions_TargetName_"></a>
 <a id="E2E_Engine_EngineSessionOptions_TargetName"></a>

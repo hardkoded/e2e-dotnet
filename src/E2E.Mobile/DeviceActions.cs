@@ -321,6 +321,7 @@ internal sealed class DeviceActions : IDeviceActions
                 break;
             case LocatorAction.Swipe swipe:
                 await SwipeNodeAsync(
+                        session,
                         client,
                         target,
                         swipe.Direction,
@@ -414,6 +415,7 @@ internal sealed class DeviceActions : IDeviceActions
     }
 
     private static async Task SwipeNodeAsync(
+        MobileSurface session,
         IDeviceClient client,
         NodeBinding target,
         ScrollDirection direction,
@@ -423,23 +425,14 @@ internal sealed class DeviceActions : IDeviceActions
         CancellationToken cancellationToken
     )
     {
-        if (target.Node.Rect is not { } rect)
+        if (target.Node.Rect is null)
         {
             throw DeviceSupport.NotActionable($"node {target.Id} has no bounds to swipe within");
         }
 
-        if (target.OriginUnknown)
-        {
-            throw DeviceSupport.NotActionable(
-                $"perform swipe failed: the {DeviceErrors.OriginUnknownBounds} Nothing was sent. Swipe the screen with screen.swipe({{ direction }}), or between screen points with screen.swipe({{ from, to }}) not taken from those bounds."
-            );
-        }
-
-        var (from, to) = DeviceSupport.SwipeWithin(
-            new Rect(rect.X, rect.Y, rect.Width, rect.Height),
-            direction,
-            momentum
-        );
+        // The gesture runs inside the node's box cut off above the soft keyboard, as scrollTo does.
+        var region = await session.SwipeRegionAsync(target, input, cancellationToken).ConfigureAwait(false);
+        var (from, to) = DeviceSupport.SwipeWithin(region, direction, momentum);
         await MobileSurface
             .SendInputAsync(
                 input,
@@ -706,6 +699,7 @@ internal sealed class DeviceActions : IDeviceActions
                 async (client, target, _, input, token) =>
                 {
                     await SwipeNodeAsync(
+                            session,
                             client,
                             target,
                             direction,

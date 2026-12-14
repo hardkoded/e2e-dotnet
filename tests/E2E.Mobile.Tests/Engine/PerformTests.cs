@@ -66,6 +66,8 @@ public sealed class PerformTests
             // Space is typed like a character, the unfocused field tapped first.
             ("interactions.press", """{"ref":"@e7","settle":true,"settleQuietMs":150}"""),
             ("interactions.type", """{"text":" "}"""),
+            // The node swipe re-reads the screen for the keyboard-aware region.
+            ("capture.snapshot", """{"interactiveOnly":false}"""),
             ("interactions.swipe", """{"from":{"x":195,"y":620},"to":{"x":195,"y":420}}"""),
             // The root swipe is the viewport swipe: agent-device's whole-screen scroll at its default amount, a test's step carries no settle wait.
             ("interactions.scroll", """{"direction":"up","postGestureStabilization":false}"""),

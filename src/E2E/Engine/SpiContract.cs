@@ -188,6 +188,12 @@ public sealed record EngineCall(CancellationToken Signal, TimeSpan Timeout, Oper
     /// focused screen. Upstream's <c>screenId</c>.
     /// </summary>
     public string? ScreenId { get; init; }
+
+    /// <summary>
+    /// .NET-only: the token that cancels when the call's budget ran out, as opposed to the caller stopping it (see <see cref="OperationContext.TimeoutSignal"/>).
+    /// Upstream tells the two by the abort reason of <see cref="Signal"/>; a <see cref="CancellationToken"/> carries none.
+    /// </summary>
+    public CancellationToken TimeoutSignal { get; init; }
 }
 
 /// <summary>

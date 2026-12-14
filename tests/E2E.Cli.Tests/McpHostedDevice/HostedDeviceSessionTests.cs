@@ -220,7 +220,7 @@ public sealed class HostedDeviceSessionTests : IDisposable
         await host.OpenAsync(new Mcp.OpenSessionOptions());
         var closed = await host.CloseAsync("done");
         Assert.Contains("Cleanup:", closed, StringComparison.Ordinal);
-        Assert.Contains("could not release a device: stop failed", closed, StringComparison.Ordinal);
+        Assert.Contains("could not release device lease-secret-id: stop failed", closed, StringComparison.Ordinal);
         Assert.False(host.IsOpen);
         Assert.Equal((1, 1), (cloud.Acquired, cloud.Released));
     }
@@ -250,11 +250,13 @@ public sealed class HostedDeviceSessionTests : IDisposable
         var closed = Text(await specs["close_session"].Call(Json("{}"), CancellationToken.None));
         Assert.DoesNotContain("limrun-key-12345", closed, StringComparison.Ordinal);
         Assert.Contains("<secret:LIMRUN_API_KEY>", closed, StringComparison.Ordinal);
+        Assert.DoesNotContain("lease-secret-id", opened, StringComparison.Ordinal);
+
+        // A release that failed names its lease, as upstream's releaseAll does; the daemon token stays out of every output.
+        Assert.Contains("could not release device lease-secret-id", closed, StringComparison.Ordinal);
         Assert.All(new[] { opened, closed }, shown =>
-        {
-            Assert.DoesNotContain("lease-secret-id", shown, StringComparison.Ordinal);
-            Assert.DoesNotContain("daemon-secret-token", shown, StringComparison.Ordinal);
-        });
+            Assert.DoesNotContain("daemon-secret-token", shown, StringComparison.Ordinal)
+        );
     }
 
     private static JsonElement Json(string json)

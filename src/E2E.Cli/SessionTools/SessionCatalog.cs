@@ -1236,19 +1236,12 @@ internal sealed class SessionCatalog
         E2ESession session
     )
     {
-        // A session locates through its target session, which mints the refs the nodes are read back by.
+        // A session locates through its target session, which mints the refs of the nodes it answers.
         var target = session.TargetSession;
         return async (expression, token) =>
         {
             var operation = OperationContext.Agent with { Signal = token, Timeout = LineLocateBudget };
-            var refs = await target.LocateAsync(expression, operation).ConfigureAwait(false);
-            var nodes = new List<SemanticNode>(refs.Count);
-            foreach (var reference in refs)
-            {
-                nodes.Add(await target.ReadAsync(reference, operation).ConfigureAwait(false));
-            }
-
-            return nodes;
+            return await target.LocateNodesAsync(expression, operation).ConfigureAwait(false);
         };
     }
 

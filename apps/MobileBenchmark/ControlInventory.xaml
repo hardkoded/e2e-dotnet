@@ -238,10 +238,11 @@
         </VerticalStackLayout>
       </VerticalStackLayout>
 
-      <!-- What the device tells the app: the network state, a position read on demand, and the outcome of a biometric prompt. -->
+      <!-- What the device tells the app: the network state, the locale it launched in, a position read on demand, and the outcome of a biometric prompt. -->
       <VerticalStackLayout x:Name="DeviceSection" Spacing="12" IsVisible="False">
         <Label x:Name="NetworkState" AutomationId="network-state" Text="network: unknown" />
         <Label x:Name="NetworkType" AutomationId="network-type" Text="network type: unknown" />
+        <Label x:Name="Locale" AutomationId="locale" Text="locale: unknown" />
         <Button
           AutomationId="read-location"
           Text="Read location"
