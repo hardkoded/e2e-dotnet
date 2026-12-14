@@ -63,6 +63,20 @@ public sealed class AsymmetricMatchersTests
     }
 
     [Fact]
+    public void Partial_Reuses_expect_stringMatching_across_fields_with_a_global_or_sticky_pattern()
+    {
+        // Upstream loops over /paid/g and /paid/y with lastIndex preset to 2 on the caller's pattern, and checks the
+        // pattern still reports 2 afterwards. A .NET Regex has no g/y flags or lastIndex: IsMatch searches from the
+        // beginning on every call, so the plain pattern is upstream's global one, and a sticky pattern is written
+        // anchored at the beginning (\G), which matches "paid" but not "unpaid".
+        var paid = Expect.StringMatching(new Regex("paid"));
+        Expect.That(new { before = "paid", after = "paid" }).ToEqual(new { before = paid, after = paid });
+        var sticky = Expect.StringMatching(new Regex(@"\Gpaid"));
+        Expect.That(new { before = "paid", after = "paid" }).ToEqual(new { before = sticky, after = sticky });
+        Expect.That("unpaid").Not.ToEqual(Expect.StringMatching(new Regex(@"\Gpaid")));
+    }
+
+    [Fact]
     public void Are_honoured_inside_every_structural_matcher()
     {
         var payload = new
