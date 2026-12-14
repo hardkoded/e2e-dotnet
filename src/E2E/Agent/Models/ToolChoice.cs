@@ -258,8 +258,12 @@ internal sealed class ToolChoiceViolationException(string finishReason)
 /// <c>cause ?? lastError</c>. <c>ModelHttp.SendAsync</c> attaches it as the inner exception of the <c>AgentException</c> it throws once
 /// its retries are spent (an <c>AgentException</c> stays the type callers match; it is sealed and public).
 /// </summary>
-internal sealed class RetryError(string message, IReadOnlyList<Exception> errors) : Exception(message)
+internal sealed class RetryError(string message, IReadOnlyList<Exception> errors, string reason = "maxRetriesExceeded")
+    : Exception(message)
 {
+    /// <summary>Upstream's <c>reason</c>: <c>maxRetriesExceeded</c> for spent retries, <c>abort</c> for a chain the deadline cut short.</summary>
+    public string Reason { get; } = reason;
+
     /// <summary>Upstream's <c>errors</c>: the failure of each attempt, oldest first.</summary>
     public IReadOnlyList<Exception> Errors { get; } = [.. errors];
 
