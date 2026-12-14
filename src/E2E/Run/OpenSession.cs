@@ -523,7 +523,8 @@ public sealed class E2EHost<TFixtures> : IAsyncDisposable
             _engine.CreateFixtures(
                 EngineSession.Unwrap(attempt.Session.Engine),
                 attempt.Session.Context.Context
-                    ?? throw new InvalidOperationException(
+                    ?? throw new EngineException(
+                        "WORKER_PROTOCOL",
                         "the session has no context to build the engine's fixtures from"
                     )
             )

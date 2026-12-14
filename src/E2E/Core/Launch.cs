@@ -232,7 +232,10 @@ public sealed class Session<TFixtures> : Session
         Fixtures = fixtures(
             EngineSession,
             E2E.Context.Context
-                ?? throw new InvalidOperationException("the session has no context to build the engine's fixtures from")
+                ?? throw new EngineException(
+                    "WORKER_PROTOCOL",
+                    "the session has no context to build the engine's fixtures from"
+                )
         );
 
     /// <summary>What the engine contributes beside <see cref="Session.Screen"/>, <see cref="Session.App"/>, and <see cref="Session.Platform"/>.</summary>
