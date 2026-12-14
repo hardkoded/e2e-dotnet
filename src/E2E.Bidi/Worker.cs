@@ -640,12 +640,7 @@ internal sealed class BidiWorker
                 .Network.OnFetchError.AddObserver(@event =>
                     Owner(@event.BrowsingContextId)
                         ?.Emit(
-                            new EngineEvent.NetworkFailure(
-                                @event.Request.Method,
-                                @event.Request.Url,
-                                null,
-                                @event.ErrorText
-                            )
+                            new EngineEvent.Network(@event.Request.Method, @event.Request.Url, Error: @event.ErrorText)
                         )
                 )
                 .Unobserve,
@@ -659,7 +654,7 @@ internal sealed class BidiWorker
 
                     Owner(@event.BrowsingContextId)
                         ?.Emit(
-                            new EngineEvent.NetworkFailure(
+                            new EngineEvent.Network(
                                 @event.Request.Method,
                                 @event.Request.Url,
                                 (int)@event.Response.Status

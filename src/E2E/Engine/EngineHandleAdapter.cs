@@ -483,6 +483,7 @@ public static class EngineHandleAdapter
                     Navigation = context.Navigation,
                     Environment = context.Environment,
                     OnTiming = context.OnTiming,
+                    OnEvent = context.OnEvent,
                     // The raw observation the caller's trace takes: a snapshot would drop what the trace reads.
                     Screen = Screen,
                     Download = context.Download,
@@ -505,6 +506,7 @@ public static class EngineHandleAdapter
                 Navigation = context.Navigation,
                 Environment = context.Environment,
                 Download = context.Download,
+                OnEvent = context.OnEvent,
                 // A screen the engine reports for the trace is display-only: its refs are never kept, so none can be acted on.
                 Screen = context.Screen is { } screen
                     ? observation => screen(ToSnapshot(observation, Qualify(NextGeneration())))

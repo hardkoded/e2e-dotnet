@@ -59,16 +59,6 @@ public sealed class SessionHostTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Tells_the_engine_it_serves_a_live_session_which_no_test_run_is()
-    {
-        var fake = new FakeEngine();
-        var session = Host(fake);
-        await session.OpenAsync(new Mcp.OpenSessionOptions());
-        Assert.True(fake.Inits[0].LiveSession);
-        await session.CloseAsync("done");
-    }
-
-    [Fact]
     public async Task Boots_the_engine_headed_when_asked_and_headless_otherwise()
     {
         var headedValues = new List<bool>();

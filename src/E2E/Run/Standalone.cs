@@ -61,9 +61,6 @@ internal sealed record StandaloneHostOptions
 
     /// <summary>Whether the engine shows its surface, a browser window; <c>--headed</c>. Upstream's <c>headed</c>.</summary>
     public bool Headed { get; init; }
-
-    /// <summary>Whether the worker serves a live <c>e2e mcp</c> session, which its engine is told; see <see cref="EngineInitInfo.LiveSession"/>. Upstream's <c>WorkerPolicy.liveSession</c>.</summary>
-    public bool LiveSession { get; init; }
 }
 
 /// <summary>
@@ -146,7 +143,6 @@ internal static class Standalone
                     ),
                     CleanupTimeout = options.CleanupTimeout,
                     LaunchTimeout = options.LaunchTimeout,
-                    LiveSession = options.LiveSession,
                     Notice = options.OnNotice is { } onNotice ? (_, line) => onNotice(line) : null,
                     CancellationToken = cancellationToken,
                 }
@@ -361,7 +357,6 @@ internal sealed class StandaloneHost
             Env = _env,
             Notice = Notice,
             Headed = _options.Headed,
-            LiveSession = _options.LiveSession,
         };
         var prepared = _options.EngineHandle is { } handle
             ? await _engines

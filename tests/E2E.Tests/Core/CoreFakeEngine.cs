@@ -272,6 +272,8 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
             _startOptions.Add(options);
         }
 
+        OnStart?.Invoke(options);
+
         if (StartupLogLine is { } line)
         {
             options.AppLog?.Invoke(new AppLogEntry(AppLogSource.Console, AppLogLevel.Info, line));
@@ -294,6 +296,18 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
 
     /// <summary>Told to a session's app log while it starts, before any step: what an app prints as it boots.</summary>
     public string? StartupLogLine { get; init; }
+
+    /// <summary>Runs when a session starts, with what its start was given: where a test tells a notice through <see cref="EngineStartOptions.OnEvent"/>. Upstream's <c>onStart(options)</c>.</summary>
+    public Action<EngineStartOptions>? OnStart { get; init; }
+
+    /// <summary>Reports one event to the session started <paramref name="index"/>th, through the <c>OnEvent</c> it opened with. Upstream's <c>fake.emit(index, event)</c>.</summary>
+    public void Emit(int index, EngineEvent engineEvent)
+    {
+        lock (_startOptions)
+        {
+            _startOptions[index].OnEvent!(engineEvent);
+        }
+    }
 
     /// <summary>Runs when the engine prepares, with what its prepare was given: where a test tells a notice through <see cref="EnginePrepareInfo.Log"/>, as upstream's <c>onStart(options)</c> does with <c>options.onEvent</c>.</summary>
     public Action<EnginePrepareInfo>? OnPrepare { get; init; }

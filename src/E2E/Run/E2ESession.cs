@@ -481,19 +481,22 @@ public sealed class E2ESession : IAsyncDisposable
         var ledger = new List<(string Name, string Value)>();
         // What a program hears of the app: redacted by the session's ledger once it exists, and by the process's before.
         var hearing = new AttemptScope?[1];
+        Action<SessionEvent>? tell = null;
         if (options.OnEvent is { } hear)
         {
+            tell = heard =>
+                hear(
+                    HeardEvents.Redacted(heard, text =>
+                        Volatile.Read(ref hearing[0]) is { } own
+                            ? own.Redactor.Redact(OpenSession.Redact(text))
+                            : RedactWithStartupLedger(ledger, text)
+                    )
+                );
             appLog.Heard = appEvent =>
             {
                 if (HeardEvents.Of(appEvent) is { } heard)
                 {
-                    hear(
-                        HeardEvents.Redacted(heard, text =>
-                            Volatile.Read(ref hearing[0]) is { } own
-                                ? own.Redactor.Redact(OpenSession.Redact(text))
-                                : RedactWithStartupLedger(ledger, text)
-                        )
-                    );
+                    tell(heard);
                 }
             };
         }
@@ -509,7 +512,6 @@ public sealed class E2ESession : IAsyncDisposable
             TargetName = options.TargetName,
             HostId = options.HostId,
             Headed = options.Headed,
-            LiveSession = options.LiveSession,
             Log = options.OnNotice,
             RunId = AttemptReport.RunId,
             Permissions = options.Permissions,
@@ -535,7 +537,6 @@ public sealed class E2ESession : IAsyncDisposable
                     RunId = AttemptReport.RunId,
                     LaunchTimeout = options.LaunchTimeout,
                     CleanupTimeout = options.CleanupTimeout,
-                    LiveSession = options.LiveSession,
                     OnNotice = options.OnNotice,
                     Start = attemptStart,
                     Debug = new DebugTrace(options.Debug),
@@ -568,6 +569,17 @@ public sealed class E2ESession : IAsyncDisposable
                                 Environment = environment.Push,
                                 Download = downloads.Push,
                                 Screen = screens.Push,
+                                // A notice after the engine started, and a failure no call awaited: the close fails with the failure.
+                                Notice = tell is null ? null : message => tell(new SessionEvent.Notice(message)),
+                                Failure = cause =>
+                                {
+                                    if (unsettled.Count < MaxUnsettled)
+                                    {
+                                        unsettled.Enqueue(cause);
+                                    }
+
+                                    tell?.Invoke(new SessionEvent.Failure(cause));
+                                },
                                 Ledger = ledger,
                             },
                             timeout.Token,
@@ -2959,9 +2971,6 @@ public sealed record E2ESessionOptions
 
     /// <summary>Whether the engine shows its surface; handed to the engine's start. Upstream's <c>headed</c>.</summary>
     internal bool Headed { get; init; }
-
-    /// <summary>Whether the session is a live <c>e2e mcp</c> session that runs no test first; handed to the engine's init. Upstream's <c>liveSession</c> of <c>WorkerPolicy</c>.</summary>
-    internal bool LiveSession { get; init; }
 
     /// <summary>Takes a progress line an engine hook logs while the session opens. Upstream's <c>events.onNotice</c>.</summary>
     internal Action<string>? OnNotice { get; init; }

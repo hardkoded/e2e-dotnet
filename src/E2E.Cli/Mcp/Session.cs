@@ -664,9 +664,6 @@ internal sealed class SessionHost : IDisposable
                             CleanupTimeout = config.CleanupTimeout,
                             ActionTimeout = config.ActionTimeout,
                             AssertionTimeout = config.AssertionTimeout,
-
-                            // A session that runs a collected test first is a test run: the test must not reach what only a live session may.
-                            LiveSession = options.Test is null,
                             OnNotice = line =>
                             {
                                 if (Volatile.Read(ref openingApp))

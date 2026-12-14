@@ -25,9 +25,6 @@ internal sealed record DesktopInitInfo
 
     public bool Headed { get; init; }
 
-    /// <summary>The worker serves a live <c>e2e mcp</c> session; see <see cref="EngineInitInfo.LiveSession"/>. Upstream's <c>liveSession</c>.</summary>
-    public bool LiveSession { get; init; }
-
     /// <summary>The target's name, for the errors init raises about the config. Upstream's <c>targetName</c>.</summary>
     public string? TargetName { get; init; }
 
