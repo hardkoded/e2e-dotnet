@@ -2,7 +2,7 @@ namespace MobileBenchmark;
 
 /// <summary>
 /// Upstream's Error Recovery scenario: the first load always fails with a retryable error banner, the retry always
-/// succeeds, and finishing the flow requires confirming a destructive action through a modal.
+/// succeeds, and finishing the flow requires confirming a destructive action through a native modal page.
 /// </summary>
 public partial class ErrorRecovery : ContentPage
 {
@@ -35,14 +35,12 @@ public partial class ErrorRecovery : ContentPage
 
     private async void OnRetry(object? sender, EventArgs e) => await LoadAsync();
 
-    private void OnDeleteDraft(object? sender, EventArgs e) => Backdrop.IsVisible = true;
-
-    private void OnConfirmCancel(object? sender, EventArgs e) => Backdrop.IsVisible = false;
-
-    private void OnConfirmDelete(object? sender, EventArgs e)
-    {
-        Backdrop.IsVisible = false;
-        Drafts.IsVisible = false;
-        Success.IsVisible = true;
-    }
+    private async void OnDeleteDraft(object? sender, EventArgs e) =>
+        await Navigation.PushModalAsync(
+            new ConfirmDeleteSheet(() =>
+            {
+                Drafts.IsVisible = false;
+                Success.IsVisible = true;
+            })
+        );
 }

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage
+  xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+  xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+  x:Class="MobileBenchmark.ModalFlowSheet"
+  Title="Benchmark modal"
+>
+  <VerticalStackLayout AutomationId="modal-card" VerticalOptions="End" Padding="24" Spacing="12">
+    <Label Text="Benchmark modal" FontSize="18" FontAttributes="Bold" />
+    <Label Text="Tap Continue, then accept the native alert to finish." FontSize="15" />
+    <Button
+      AutomationId="continue-button"
+      Text="Continue"
+      SemanticProperties.Description="Continue"
+      Clicked="OnContinue"
+    />
+    <Button AutomationId="close-modal-button" Text="Close" SemanticProperties.Description="Close" Clicked="OnClose" />
+  </VerticalStackLayout>
+</ContentPage>
