@@ -1,6 +1,6 @@
 ---
 title: "CheckedLaunchOptions"
-description: "What electron.launch() was given, checked. Upstream's return shape of checkLaunchOptions."
+description: "What context.launch() was given, checked. Upstream's return shape of checkLaunchOptions."
 editUrl: false
 prev: false
 next: false
@@ -19,7 +19,7 @@ public sealed record CheckedLaunchOptions : IEquatable<CheckedLaunchOptions>
 ```
 
 
-What `electron.launch()` was given, checked. Upstream's return shape of `checkLaunchOptions`.
+What `context.launch()` was given, checked. Upstream's return shape of `checkLaunchOptions`.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 
@@ -40,7 +40,7 @@ public CheckedLaunchOptions(IReadOnlyList<string> Args, IReadOnlyDictionary<stri
 ```
 
 
-What `electron.launch()` was given, checked. Upstream's return shape of `checkLaunchOptions`.
+What `context.launch()` was given, checked. Upstream's return shape of `checkLaunchOptions`.
 
 **Parameters**
 

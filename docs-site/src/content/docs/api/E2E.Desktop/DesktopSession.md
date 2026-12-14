@@ -535,77 +535,6 @@ The open screens of the session, the first one at the front ([List](/api/E2E.Eng
 
 **Returns:** [Task&lt;IReadOnlyList&lt;EngineScreen&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
 
-<a id="E2E_Desktop_DesktopSession_ScreenshotArtifactAsync_"></a>
-<a id="E2E_Desktop_DesktopSession_ScreenshotArtifactAsync_System_String_System_Threading_CancellationToken_"></a>
-
-### ScreenshotArtifactAsync(string?, CancellationToken)
-
-
-```csharp
-public Task<string> ScreenshotArtifactAsync(string? label, CancellationToken cancellationToken)
-```
-
-
-Captures a redacted screenshot into the attempt's artifact directory and returns its artifact-relative path, `screenshots/NNN-label.png`.
-Every secure field is covered before the file is written. Upstream's `session.artifacts.screenshot`; an engine that keeps none
-fails with `UNSUPPORTED_CAPABILITY`, as upstream's guard does.
-
-**Parameters**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `label` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
-| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
-
-**Returns:** [Task&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
-
-<a id="E2E_Desktop_DesktopSession_ScreenshotArtifactAsync_System_String_System_TimeSpan_E2E_Engine_OperationContext_System_Threading_CancellationToken_"></a>
-
-### ScreenshotArtifactAsync(string?, TimeSpan, OperationContext, CancellationToken)
-
-
-```csharp
-public Task<string> ScreenshotArtifactAsync(string? label, TimeSpan timeout, OperationContext context, CancellationToken cancellationToken)
-```
-
-
-`ScreenshotArtifactAsync` with `context`: upstream's `artifacts.screenshot`. The default passes the timeout on as the context's timeout (.NET-only).
-
-**Parameters**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `label` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
-| `timeout` | [TimeSpan](https://learn.microsoft.com/dotnet/api/system.timespan) |  |
-| `context` | [OperationContext](/api/E2E.Engine/OperationContext/) |  |
-| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
-
-**Returns:** [Task&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
-
-<a id="E2E_Desktop_DesktopSession_ScreenshotArtifactAsync_System_String_System_TimeSpan_System_Threading_CancellationToken_"></a>
-
-### ScreenshotArtifactAsync(string?, TimeSpan, CancellationToken)
-
-
-```csharp
-public Task<string> ScreenshotArtifactAsync(string? label, TimeSpan timeout, CancellationToken cancellationToken)
-```
-
-
-`ScreenshotArtifactAsync` within `timeout`, the operation budget its snapshot
-and capture share (upstream's `artifacts.screenshot`). The default passes it on as the call's timeout (.NET-only, as
-`ObserveAsync`).
-
-**Parameters**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `label` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
-| `timeout` | [TimeSpan](https://learn.microsoft.com/dotnet/api/system.timespan) |  |
-| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
-
-**Returns:** [Task&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
-
 <a id="E2E_Desktop_DesktopSession_ScreenshotAsync_"></a>
 <a id="E2E_Desktop_DesktopSession_ScreenshotAsync_System_Threading_CancellationToken_"></a>
 
@@ -673,6 +602,31 @@ public Task<EngineScreenshot> ScreenshotAsync(TimeSpan timeout, CancellationToke
 | `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
 
 **Returns:** [Task&lt;EngineScreenshot&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+
+<a id="E2E_Desktop_DesktopSession_ScreenshotBlobAsync_"></a>
+<a id="E2E_Desktop_DesktopSession_ScreenshotBlobAsync_E2E_Engine_EngineScreenshotOptions_E2E_Engine_OperationContext_System_Threading_CancellationToken_"></a>
+
+### ScreenshotBlobAsync(EngineScreenshotOptions?, OperationContext, CancellationToken)
+
+
+```csharp
+public Task<Blob?> ScreenshotBlobAsync(EngineScreenshotOptions? options, OperationContext context, CancellationToken cancellationToken)
+```
+
+
+The redacted screenshot as a PNG [Blob](/api/E2E.Engine/Blob/), for the session to number, name, and write: upstream's `artifacts.screenshot(options, call)`.
+.NET-only member beside the path-returning overloads; null (the default) says the engine has only those, and the handle adapter reads the file
+they write instead.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `options` | [EngineScreenshotOptions](/api/E2E.Engine/EngineScreenshotOptions/) |  |
+| `context` | [OperationContext](/api/E2E.Engine/OperationContext/) |  |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task&lt;Blob&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
 
 <a id="E2E_Desktop_DesktopSession_SwipeAsync_"></a>
 <a id="E2E_Desktop_DesktopSession_SwipeAsync_E2E_Engine_ScrollDirection_System_Nullable_E2E_Engine_Momentum__E2E_Engine_OperationContext_System_Threading_CancellationToken_"></a>

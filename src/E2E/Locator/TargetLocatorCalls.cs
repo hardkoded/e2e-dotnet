@@ -61,33 +61,14 @@ internal static class TargetLocatorCalls
         string? screen = null
     ) => (await target.ObserveAsync(Operation(token, budget, screen), options).ConfigureAwait(false)).ToObservation();
 
-    /// <summary>Upstream's <c>session.locate</c>, with each ref read back as the node the resolution minted it for.</summary>
-    internal static async Task<IReadOnlyList<SemanticNode>> LocateAsync(
+    /// <summary>Upstream's <c>session.locateNodes</c>: the matched nodes, under the refs the resolve minted.</summary>
+    internal static Task<IReadOnlyList<SemanticNode>> LocateAsync(
         ITargetSession target,
         LocatorExpression expression,
         TimeSpan timeout,
         CancellationToken token,
         string? screen = null
-    )
-    {
-        var operation = Operation(token, timeout, screen);
-        var refs = await target.LocateAsync(expression, operation).ConfigureAwait(false);
-        var nodes = new List<SemanticNode>(refs.Count);
-        foreach (var reference in refs)
-        {
-            nodes.Add(await target.ReadAsync(reference, operation).ConfigureAwait(false));
-        }
-
-        return nodes;
-    }
-
-    /// <summary>Upstream's <c>session.read</c>.</summary>
-    internal static Task<SemanticNode> ReadAsync(
-        ITargetSession target,
-        SemanticNode node,
-        OperationContext operation,
-        CancellationToken token
-    ) => target.ReadAsync(node.Ref, Signalled(operation, token));
+    ) => target.LocateNodesAsync(expression, Operation(token, timeout, screen));
 
     /// <summary>Upstream's <c>session.viewportIntersection</c>.</summary>
     internal static Task<ViewportIntersection> ViewportIntersectionAsync(

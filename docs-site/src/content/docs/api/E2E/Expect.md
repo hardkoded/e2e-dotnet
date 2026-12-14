@@ -240,26 +240,6 @@ Re-reads `read` until the chosen matcher holds or the timeout passes.
 **Returns:** `PollExpectation&lt;T&gt;`
 
 <a id="E2E_Expect_Soft_"></a>
-<a id="E2E_Expect_Soft_E2E_Browser_"></a>
-
-### Soft(Browser)
-
-
-```csharp
-public static SoftBrowserExpect Soft(Browser browser)
-```
-
-
-The browser matchers, but a failure is kept as `Soft` keeps one.
-
-**Parameters**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `browser` | [Browser](/api/E2E/Browser/) |  |
-
-**Returns:** [SoftBrowserExpect](/api/E2E/SoftBrowserExpect/)
-
 <a id="E2E_Expect_Soft_E2E_Locator_System_String_"></a>
 
 ### Soft(Locator, string?)
@@ -487,26 +467,6 @@ Matches a string that matches `sample`.
 **Returns:** [AsymmetricMatcher](/api/E2E/AsymmetricMatcher/)
 
 <a id="E2E_Expect_That_"></a>
-<a id="E2E_Expect_That_E2E_Browser_"></a>
-
-### That(Browser)
-
-
-```csharp
-public static BrowserExpect That(Browser browser)
-```
-
-
-Waits for the browser's URL or title with [BrowserExpect](/api/E2E/BrowserExpect/). A passing matcher verifies the previous act.
-
-**Parameters**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `browser` | [Browser](/api/E2E/Browser/) |  |
-
-**Returns:** [BrowserExpect](/api/E2E/BrowserExpect/)
-
 <a id="E2E_Expect_That_E2E_Locator_System_String_"></a>
 
 ### That(Locator, string?)

@@ -38,7 +38,7 @@ public Locator? Within { get; init; }
 ```
 
 
-A locator from [Screen](/api/E2E/Screen/) or [Browser](/api/E2E/Browser/), filtered or not: the selector runs from each element it matches. One
+A locator from [Screen](/api/E2E/Screen/) or `Browser`, filtered or not: the selector runs from each element it matches. One
 from [FrameScreen](/api/E2E/FrameScreen/) keeps its frame, so the result is inside that frame.
 
 **Value:** [Locator](/api/E2E/Locator/)

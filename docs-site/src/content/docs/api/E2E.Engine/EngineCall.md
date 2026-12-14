@@ -116,3 +116,19 @@ public TimeSpan Timeout { get; init; }
 The time the engine has for the call, at least 1 ms. Upstream's `timeoutMs`.
 
 **Value:** [TimeSpan](https://learn.microsoft.com/dotnet/api/system.timespan)
+
+<a id="E2E_Engine_EngineCall_TimeoutSignal_"></a>
+<a id="E2E_Engine_EngineCall_TimeoutSignal"></a>
+
+### TimeoutSignal
+
+
+```csharp
+public CancellationToken TimeoutSignal { get; init; }
+```
+
+
+.NET-only: the token that cancels when the call's budget ran out, as opposed to the caller stopping it (see [TimeoutSignal](/api/E2E.Engine/OperationContext/#E2E_Engine_OperationContext_TimeoutSignal)).
+Upstream tells the two by the abort reason of [Signal](#E2E_Engine_EngineCall_Signal); a [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) carries none.
+
+**Value:** [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken)

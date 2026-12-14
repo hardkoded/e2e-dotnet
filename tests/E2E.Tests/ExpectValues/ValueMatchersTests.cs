@@ -469,6 +469,26 @@ public sealed class ValueMatchersTests
     }
 
     [Fact]
+    public void ToMatchObject_compares_a_RegExp_by_source_and_flags()
+    {
+        var route = new { path = new Regex("cart", RegexOptions.IgnoreCase), method = "GET" };
+        Expect.That(route).ToMatchObject(new { path = new Regex("cart", RegexOptions.IgnoreCase) });
+        Expect.That(route).Not.ToMatchObject(new { path = new Regex("checkout", RegexOptions.IgnoreCase) });
+        Expect.That(route).Not.ToMatchObject(new { path = new Regex("cart") });
+        Expect
+            .That(new { rules = new object[] { new { path = (object?)null } } })
+            .Not.ToMatchObject(
+                new { rules = new object[] { new { path = new Regex("cart", RegexOptions.IgnoreCase) } } }
+            );
+        FailsWith(
+            () => Expect.That(new { status = "failed" }).ToMatchObject(new { status = new Regex("^paid$") }),
+            "to match object"
+        );
+        Expect.That(new { status = "paid" }).Not.ToMatchObject(new { status = new Regex("^paid$") });
+        Expect.That(new { status = "paid" }).ToMatchObject(new { status = Expect.StringMatching("^paid$") });
+    }
+
+    [Fact]
     public void ToHaveLength_reads_a_length()
     {
         Expect.That("abc").ToHaveLength(3);

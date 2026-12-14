@@ -40,9 +40,10 @@ public sealed class TranslateProvisioningErrorTests
             "",
             CancellationToken.None
         );
-        var (category, code, _, _) = ErrorSerializer.Classify(cancelled);
+        var (category, code, message, _) = ErrorSerializer.Classify(cancelled);
         Assert.Equal("infrastructure", category);
         Assert.Equal(EngineErrorCodes.Cancelled, code);
+        Assert.Equal("browser install cancelled", message);
     }
 
     // .NET-only: upstream has no caller token, so these pin the caller's cancel, not a case the upstream it names.

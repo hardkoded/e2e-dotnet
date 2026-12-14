@@ -145,15 +145,20 @@ public static string ResolveNavigationUrl(string input, NormalizedBaseUrl? baseU
 ```
 
 
-Resolves a navigation URL against `baseUrl` and refuses every scheme but http(s), except the exact `about:blank`. Returns the absolute URL string. Any http(s) origin is admitted: a click can reach one just as well, so a gate on typed navigation alone would guard nothing. The rule is an allowlist because a browser wraps and nests schemes (`view-source:file:`, `blob:`, `filesystem:`), and a list of forbidden ones misses the wrapper.
-`file:` passes only on a target whose app is itself a file, and only for a file in that file's directory or below it, never a directory. A relative reference with nothing to resolve against is `APP_URL_REQUIRED`, a malformed or refused one `POLICY_DENIED`. Upstream's `resolveNavigationUrl`, exported so a browser engine resolves the raw URL `navigate` hands it.
+Resolves a navigation URL against `baseUrl` and refuses every scheme but http(s), except the exact
+`about:blank`. Returns the absolute URL string. Any http(s) origin is admitted: a click can reach one just as well, so a gate
+on typed navigation alone would guard nothing. The rule is an allowlist because a browser wraps and nests schemes
+(`view-source:file:`, `blob:`, `filesystem:`), and a list of forbidden ones misses the wrapper.
+`file:` passes only on a target whose app is itself a file, and only for a file in that file's directory or below it, never a
+directory. A relative reference with nothing to resolve against is `APP_URL_REQUIRED`, a malformed or refused one
+`POLICY_DENIED`. Upstream's `resolveNavigationUrl`, exported so a browser engine resolves the raw URL `navigate` hands it.
 
 **Parameters**
 
 | Name | Type | Description |
 | --- | --- | --- |
 | `input` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
-| `baseUrl` | [NormalizedBaseUrl?](/api/E2E.Internal/NormalizedBaseUrl/) |  |
+| `baseUrl` | [NormalizedBaseUrl](/api/E2E.Internal/NormalizedBaseUrl/) |  |
 
 **Returns:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 

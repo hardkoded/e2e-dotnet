@@ -1,6 +1,6 @@
 ---
 title: "AgentToolContext"
-description: "What a project tool reaches of the step it runs in (upstream's ToolContext): a look at the screen, the rendered properties of a node, and a screenshot kept a..."
+description: "What a project tool reaches of the step it runs in (upstream's ToolContext): a look at the screen and a screenshot kept as evidence of the step. A tool that..."
 editUrl: false
 prev: false
 next: false
@@ -19,8 +19,8 @@ public sealed class AgentToolContext
 ```
 
 
-What a project tool reaches of the step it runs in (upstream's `ToolContext`): a look at the screen, the rendered properties of a node,
-and a screenshot kept as evidence of the step. A tool that changes the app may not look: it observes in a separate call.
+What a project tool reaches of the step it runs in (upstream's `ToolContext`): a look at the screen and a screenshot kept
+as evidence of the step. A tool that changes the app may not look: it observes in a separate call.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 
@@ -92,6 +92,3 @@ Upstream's `observe`. A mutating tool is refused with `POLICY_DENIED`. Over MCP 
 | `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
 
 **Returns:** [Task&lt;ExecutorObservation&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
-
-<a id="E2E_AgentToolContext_ReadAsync_"></a>
-

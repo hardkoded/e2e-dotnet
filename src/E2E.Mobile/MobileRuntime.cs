@@ -56,7 +56,15 @@ internal sealed partial class MobileRuntime
     internal IDeviceActions Actions { get; set; } = new DeviceActions();
 
     /// <summary>The clock the transition budget counts on. Tests replace it with one the delays advance.</summary>
-    internal TimeProvider Clock { get; set; } = TimeProvider.System;
+    internal TimeProvider Clock
+    {
+        get;
+        set
+        {
+            field = value;
+            Pool.Clock = value;
+        }
+    } = TimeProvider.System;
 
     /// <summary>The wait between two attempts at a sparse snapshot. Tests replace it to spend no time.</summary>
     internal Func<TimeSpan, CancellationToken, Task> Delay { get; set; } =

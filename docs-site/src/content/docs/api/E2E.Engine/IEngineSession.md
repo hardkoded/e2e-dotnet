@@ -771,7 +771,6 @@ Sends a key to whatever holds focus. The harness has already validated the key.
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
-
 <a id="E2E_Engine_IEngineSession_ResizeAsync_"></a>
 <a id="E2E_Engine_IEngineSession_ResizeAsync_E2E_Engine_TraceViewport_E2E_Engine_OperationContext_System_Threading_CancellationToken_"></a>
 
@@ -917,7 +916,8 @@ Task<string> ScreenshotArtifactAsync(string? label, EngineScreenshotOptions opti
 
 
 `ScreenshotArtifactAsync` of the whole page, cut to the clip when there is one:
-upstream's `artifacts.screenshot` with `options`. Only an engine that declares [FullPageScreenshots](/api/E2E.Engine/IEngine/#E2E_Engine_IEngine_FullPageScreenshots) receives it.
+upstream's `artifacts.screenshot` with `options`. An engine that cannot capture [FullPage](/api/E2E.Engine/EngineScreenshotOptions/#E2E_Engine_EngineScreenshotOptions_FullPage) throws
+`UNSUPPORTED_CAPABILITY`.
 
 **Parameters**
 
@@ -1110,6 +1110,31 @@ Task<EngineScreenshot> ScreenshotAsync(TimeSpan timeout, CancellationToken cance
 | `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
 
 **Returns:** [Task&lt;EngineScreenshot&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+
+<a id="E2E_Engine_IEngineSession_ScreenshotBlobAsync_"></a>
+<a id="E2E_Engine_IEngineSession_ScreenshotBlobAsync_E2E_Engine_EngineScreenshotOptions_E2E_Engine_OperationContext_System_Threading_CancellationToken_"></a>
+
+### ScreenshotBlobAsync(EngineScreenshotOptions?, OperationContext, CancellationToken)
+
+
+```csharp
+Task<Blob?> ScreenshotBlobAsync(EngineScreenshotOptions? options, OperationContext context, CancellationToken cancellationToken)
+```
+
+
+The redacted screenshot as a PNG [Blob](/api/E2E.Engine/Blob/), for the session to number, name, and write: upstream's `artifacts.screenshot(options, call)`.
+.NET-only member beside the path-returning overloads; null (the default) says the engine has only those, and the handle adapter reads the file
+they write instead.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `options` | [EngineScreenshotOptions](/api/E2E.Engine/EngineScreenshotOptions/) |  |
+| `context` | [OperationContext](/api/E2E.Engine/OperationContext/) |  |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task&lt;Blob&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
 
 <a id="E2E_Engine_IEngineSession_ScrollToAsync_"></a>
 <a id="E2E_Engine_IEngineSession_ScrollToAsync_E2E_Engine_ScrollEdge_E2E_Engine_OperationContext_System_Threading_CancellationToken_"></a>

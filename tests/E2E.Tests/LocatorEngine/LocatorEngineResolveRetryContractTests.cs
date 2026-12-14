@@ -234,7 +234,7 @@ public sealed class LocatorEngineResolveRetryContractTests
         var engine = scripted.Engine;
 
         var error = await Assert.ThrowsAnyAsync<Exception>(() =>
-            engine.ResolveNowAsync(
+            engine.ReadAllNowAsync(
                 ScriptedLocatorEngine.Expression,
                 CancellationToken.None,
                 engine.Reads(engine.DeadlineFor())
@@ -257,7 +257,7 @@ public sealed class LocatorEngineResolveRetryContractTests
         var engine = scripted.Engine;
 
         var error = await Assert.ThrowsAnyAsync<Exception>(() =>
-            engine.ResolveNowAsync(
+            engine.ReadAllNowAsync(
                 ScriptedLocatorEngine.Expression,
                 CancellationToken.None,
                 engine.Reads(engine.DeadlineFor())

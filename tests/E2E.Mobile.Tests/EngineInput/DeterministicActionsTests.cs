@@ -999,9 +999,89 @@ public sealed class DeterministicActionsTests
         await session.PerformAsync(root, Swipe(), OperationContext.Test, CancellationToken.None);
         await session.PerformAsync(scroller, Swipe(), OperationContext.Test, CancellationToken.None);
 
-        // The control moved from y 320 to 350 after the gesture, then rested.
-        Assert.Equal(2, reads);
+        // The control moved from y 320 to 350 after the gesture, then rested; the
+        // third read is the swipe's own read of the keyboard-aware region.
+        Assert.Equal(3, reads);
         Assert.True(h.Fake.LastArgs("interactions.swipe")!["from"]!["y"]!.GetValue<double>() > 320);
+    }
+
+    private static JsonObject KeyboardSnapshot(JsonNode keyboard) =>
+        FakeDeviceClient.SnapshotOf(
+            SettingsNodes,
+            ("viewport", new JsonObject { ["width"] = 390, ["height"] = 844 }),
+            ("keyboard", keyboard)
+        );
+
+    [Fact]
+    public async Task Swipes_a_node_inside_the_part_of_its_box_above_the_soft_keyboard()
+    {
+        var h = Resting();
+        var session = await OpenAttempt(h);
+        // The keyboard covers the screen from y 583, while the Scroller runs y 320..720.
+        h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ => KeyboardSnapshot(
+                new JsonObject
+                {
+                    ["kind"] = "visible",
+                    ["frame"] = new JsonObject
+                    {
+                        ["x"] = 0,
+                        ["y"] = 583,
+                        ["width"] = 390,
+                        ["height"] = 261,
+                    },
+                }
+            ));
+        var scroller = await Observed(session, "Scroller");
+
+        await session.PerformAsync(scroller, Swipe(), OperationContext.Test, CancellationToken.None);
+
+        // The swipe runs in the box cut off at the keyboard, y 320..583: both ends of the gesture stay above it.
+        var sent = h.Fake.LastArgs("interactions.swipe")!;
+        Assert.Equal(195, sent["from"]!["x"]!.GetValue<double>());
+        Assert.Equal(517.25, sent["from"]!["y"]!.GetValue<double>());
+        Assert.Equal(195, sent["to"]!["x"]!.GetValue<double>());
+        Assert.Equal(385.75, sent["to"]!["y"]!.GetValue<double>());
+        Assert.False(sent["postGestureStabilization"]!.GetValue<bool>());
+    }
+
+    public static TheoryData<string, string, string> KeyboardSwipeRefusals =>
+        new()
+        {
+            { "a keyboard that covers the whole node", "covers", "the soft keyboard covers node" },
+            { "a keyboard that is up with no bounds", "unknown", "keyboard is up and its bounds are unknown" },
+        };
+
+    [Theory]
+    [MemberData(nameof(KeyboardSwipeRefusals))]
+    public async Task Refuses_a_node_swipe_with_x_and_sends_nothing(string name, string fact, string message)
+    {
+        Assert.NotEmpty(name);
+        var h = Resting();
+        var session = await OpenAttempt(h);
+        JsonNode keyboard =
+            fact == "covers"
+                ? new JsonObject
+                {
+                    ["kind"] = "visible",
+                    ["frame"] = new JsonObject
+                    {
+                        ["x"] = 0,
+                        ["y"] = 300,
+                        ["width"] = 390,
+                        ["height"] = 544,
+                    },
+                }
+                : new JsonObject { ["kind"] = "visibility-only", ["visible"] = true };
+        h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ => KeyboardSnapshot(keyboard.DeepClone()));
+        var scroller = await Observed(session, "Scroller");
+
+        var failure = await Assert.ThrowsAsync<EngineException>(() =>
+            session.PerformAsync(scroller, Swipe(), OperationContext.Test, CancellationToken.None)
+        );
+
+        Assert.Equal(EngineErrorCodes.NotActionable, failure.Code);
+        Assert.Contains(message, failure.Message);
+        Assert.DoesNotContain("interactions.swipe", h.Fake.Methods());
     }
 
     private static JsonObject OriginUnknownSnapshot()

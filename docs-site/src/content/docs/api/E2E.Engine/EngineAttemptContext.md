@@ -130,7 +130,9 @@ public Action<string, double>? OnTiming { get; init; }
 ```
 
 
-Takes one completed phase in milliseconds, named with a fixed `mobile.*`-style label, when the run is debugging (`E2E_DEBUG`, the port's `--debug`). Null otherwise. Upstream's `EngineOpenOptions.onTiming`. Keep arguments and app content out of phase names.
+Takes one completed phase in milliseconds, named with a fixed `mobile.*`-style label, when the run is debugging
+(`E2E_DEBUG`, the port's `--debug`). Null otherwise. Upstream's `EngineOpenOptions.onTiming`. Keep arguments and
+app content out of phase names.
 
 **Value:** [Action&lt;string, double&gt;](https://learn.microsoft.com/dotnet/api/system.action-2)
 

@@ -20,7 +20,7 @@ public sealed class RevocableHandle<T>
     private T? _held;
     private Task? _disposal;
 
-    /// <summary>Wraps <paramref name="value"/> so a handle stops reaching it once disposed; <paramref name="close"/> releases it, once.</summary>
+    /// <summary>Wraps <paramref name="value"/> so a handle stops reaching it once disposed; <paramref name="close"/> releases it once and must not await <see cref="DisposeAsync"/>.</summary>
     public RevocableHandle(T value, Func<Task> close, string what = "handle", string? attemptId = null)
     {
         ArgumentNullException.ThrowIfNull(value);
@@ -51,7 +51,51 @@ public sealed class RevocableHandle<T>
             if (_disposal is null)
             {
                 _held = null;
-                _disposal = _close();
+
+                // Published before close runs, so a reentrant dispose or a synchronous throw still shares this one disposal. Upstream resolves
+                // the promise with close's own result, so returning handle.dispose() from close rejects instead of deadlocking; a task
+                // awaited from inside its own close cannot complete, so the close must not await DisposeAsync.
+                var disposal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                _disposal = disposal.Task;
+                try
+                {
+                    var closing = _close();
+                    if (ReferenceEquals(closing, disposal.Task))
+                    {
+                        disposal.SetException(
+                            new InvalidOperationException($"the close of this {_what} returned its own disposal")
+                        );
+                    }
+                    else
+                    {
+                        _ = closing.ContinueWith(
+                            static (task, state) =>
+                            {
+                                var source = (TaskCompletionSource)state!;
+                                if (task.IsFaulted)
+                                {
+                                    source.TrySetException(task.Exception!.InnerExceptions);
+                                }
+                                else if (task.IsCanceled)
+                                {
+                                    source.TrySetCanceled();
+                                }
+                                else
+                                {
+                                    source.TrySetResult();
+                                }
+                            },
+                            disposal,
+                            CancellationToken.None,
+                            TaskContinuationOptions.ExecuteSynchronously,
+                            TaskScheduler.Default
+                        );
+                    }
+                }
+                catch (Exception cause)
+                {
+                    disposal.TrySetException(cause);
+                }
             }
 
             return _disposal;

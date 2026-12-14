@@ -1,6 +1,6 @@
 ---
 title: "HeldInput"
-description: "Keys and mouse buttons electron.keyboard.down and electron.mouse.down hold across an app's windows. Upstream's HeldInput."
+description: "Keys and mouse buttons context.keyboard.down and context.mouse.down hold across an app's windows. Upstream's HeldInput."
 editUrl: false
 prev: false
 next: false
@@ -19,7 +19,7 @@ public sealed class HeldInput
 ```
 
 
-Keys and mouse buttons `electron.keyboard.down` and `electron.mouse.down` hold across an app's windows. Upstream's `HeldInput`.
+Keys and mouse buttons `context.keyboard.down` and `context.mouse.down` hold across an app's windows. Upstream's `HeldInput`.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 

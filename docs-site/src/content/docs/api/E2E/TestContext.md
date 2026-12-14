@@ -53,21 +53,6 @@ public required App App { get; init; }
 
 **Value:** [App](/api/E2E/App/)
 
-<a id="E2E_TestContext_Browser_"></a>
-<a id="E2E_TestContext_Browser"></a>
-
-### Browser
-
-
-```csharp
-public required Browser Browser { get; init; }
-```
-
-
-The browser fixture. Its members fail with `UNSUPPORTED_CAPABILITY` on an engine without a browser.
-
-**Value:** [Browser](/api/E2E/Browser/)
-
 <a id="E2E_TestContext_CancellationToken_"></a>
 <a id="E2E_TestContext_CancellationToken"></a>
 

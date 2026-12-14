@@ -54,7 +54,6 @@ CloseTab = 16384
 
 **Value:** [EngineCapabilities](./)
 
-
 <a id="E2E_Engine_EngineCapabilities_History"></a>
 
 ### History

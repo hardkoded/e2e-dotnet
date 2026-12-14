@@ -260,18 +260,18 @@ Ends the attempt's isolation within the operation's budget. Idempotent.
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
-<a id="E2E_Engine_ITargetSession_LocateAsync_"></a>
-<a id="E2E_Engine_ITargetSession_LocateAsync_E2E_LocatorExpression_E2E_Engine_OperationContext_"></a>
+<a id="E2E_Engine_ITargetSession_LocateNodesAsync_"></a>
+<a id="E2E_Engine_ITargetSession_LocateNodesAsync_E2E_LocatorExpression_E2E_Engine_OperationContext_"></a>
 
-### LocateAsync(LocatorExpression, OperationContext)
+### LocateNodesAsync(LocatorExpression, OperationContext)
 
 
 ```csharp
-Task<IReadOnlyList<NodeRef>> LocateAsync(LocatorExpression expression, OperationContext operation)
+Task<IReadOnlyList<SemanticNode>> LocateNodesAsync(LocatorExpression expression, OperationContext operation)
 ```
 
 
-Resolves a query immediately; the runner owns query polling and strictness.
+Resolves a query immediately, returning each match with a fresh ref and its own fields (only observations include children); the runner owns query polling and strictness. Upstream's `locateNodes`.
 
 **Parameters**
 
@@ -280,7 +280,7 @@ Resolves a query immediately; the runner owns query polling and strictness.
 | `expression` | [LocatorExpression](/api/E2E/LocatorExpression/) |  |
 | `operation` | [OperationContext](/api/E2E.Engine/OperationContext/) |  |
 
-**Returns:** [Task&lt;IReadOnlyList&lt;NodeRef&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+**Returns:** [Task&lt;IReadOnlyList&lt;SemanticNode&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
 
 <a id="E2E_Engine_ITargetSession_ObserveAsync_"></a>
 <a id="E2E_Engine_ITargetSession_ObserveAsync_E2E_Engine_OperationContext_E2E_Engine_ObserveOptions_"></a>
@@ -349,28 +349,6 @@ Performs one pointer action at a viewport point, in CSS pixels, with no node beh
 | `operation` | [OperationContext](/api/E2E.Engine/OperationContext/) |  |
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
-
-<a id="E2E_Engine_ITargetSession_ReadAsync_"></a>
-<a id="E2E_Engine_ITargetSession_ReadAsync_E2E_Engine_NodeRef_E2E_Engine_OperationContext_"></a>
-
-### ReadAsync(NodeRef, OperationContext)
-
-
-```csharp
-Task<SemanticNode> ReadAsync(NodeRef reference, OperationContext operation)
-```
-
-
-Reads one node from the resolution that minted its ref.
-
-**Parameters**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `reference` | [NodeRef](/api/E2E.Engine/NodeRef/) |  |
-| `operation` | [OperationContext](/api/E2E.Engine/OperationContext/) |  |
-
-**Returns:** [Task&lt;SemanticNode&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
 
 <a id="E2E_Engine_ITargetSession_RootRefAsync_"></a>
 <a id="E2E_Engine_ITargetSession_RootRefAsync_E2E_Engine_OperationContext_"></a>

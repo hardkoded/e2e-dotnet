@@ -8,9 +8,10 @@ using System.Text.RegularExpressions;
 namespace E2E.Tests.ExpectPoll;
 
 /// <summary>
-/// Upstream's <c>describe('expect.poll')</c>. "A negated global regexp never passes on an unchanged matching value" is not
-/// ported: a .NET regular expression has no global flag. "Refuses a bound that is not a number on the first read instead of
-/// retrying it" is ported in part (<c>Partial_</c>): the ordering bounds are <c>double</c>, so an <c>undefined</c> bound cannot be
+/// Upstream's <c>describe('expect.poll')</c>. The global-regexp tests are ported in part (<c>Partial_</c>): a .NET regular
+/// expression has no global flag, so each uses the plain pattern, whose <c>IsMatch</c> starts at the beginning on every
+/// read, as upstream's comparisons restarting at index zero do. "Refuses a bound that is not a number on the first read
+/// instead of retrying it" is ported in part (<c>Partial_</c>): the ordering bounds are <c>double</c>, so an <c>undefined</c> bound cannot be
 /// passed and the refusal runs on a negative length. The nested "inside an attempt" describe is in
 /// <see cref="InsideAnAttemptTests"/>. The tests run on a stepping clock, so no test waits for a real pause.
 /// </summary>
@@ -221,6 +222,27 @@ public sealed class ExpectPollTests
                 .ToBeAsync("done")
         );
         Assert.InRange(reads, 3, 6);
+    }
+
+    [Fact]
+    public async Task Partial_A_negated_global_regexp_never_passes_on_an_unchanged_matching_value()
+    {
+        // Upstream's /done/g: a .NET Regex has no global flag, and IsMatch starts at the beginning on every read, so
+        // a negated match on an unchanged value never passes.
+        var message = await FailsWith(() =>
+            Expect.Poll(() => "done", Options(60, 5)).Not.ToMatchAsync(new Regex("done"))
+        );
+        Assert.Contains("last: expected \"done\" not to match", message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Partial_Waits_for_the_value_to_change_under_a_negated_expect_stringMatching()
+    {
+        var status = new Settling<string>("running", "done", 2);
+        await _time.RunAsync(
+            Expect.Poll(status.Read, Every(5)).Not.ToEqualAsync(Expect.StringMatching(new Regex("running")))
+        );
+        Assert.Equal(3, status.Reads);
     }
 
     [Fact]

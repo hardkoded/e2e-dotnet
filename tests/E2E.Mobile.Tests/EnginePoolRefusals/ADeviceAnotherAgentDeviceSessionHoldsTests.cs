@@ -320,6 +320,30 @@ public sealed class ADeviceAnotherAgentDeviceSessionHoldsTests
     }
 
     [Fact]
+    public async Task Names_a_session_the_rollback_could_not_close_once_beside_the_boot_refusal_with_the_recovery()
+    {
+        var pool = new Pool(
+            (fake, _) =>
+            {
+                fake.Respond(DeviceMethods.DevicesList, _ => new JsonArray(Device("A")));
+                fake.Respond(DeviceMethods.DevicesBoot, Refuse(id => Claimed(id), ["A"]));
+                fake.Respond(DeviceMethods.SessionsClose, _ =>
+                    throw new AgentDeviceError("COMMAND_FAILED", "close refused")
+                );
+            }
+        );
+        var session = Harness.SessionFor("ios", 0);
+        var text = await pool.PrepareAsync();
+        Assert.Matches("^rejected: boot failed: ios device A is owned by session", text);
+        Assert.Contains(
+            $"\nagent-device could not close session \"{session}\" (close refused). Release each held device with `npx agent-device close --session <name>`",
+            text,
+            StringComparison.Ordinal
+        );
+        Assert.Equal(2, text.Split(session).Length);
+    }
+
+    [Fact]
     public async Task Opens_a_second_context_on_the_next_device_another_session_does_not_hold()
     {
         var pool = new Pool(

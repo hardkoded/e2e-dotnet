@@ -96,7 +96,7 @@ public static CheckedLaunchOptions CheckLaunchOptions(IReadOnlyList<string>? lau
 ```
 
 
-What `electron.launch()` was given, checked: the arguments, variables, and directory one test adds to its launches. Upstream's
+What `context.launch()` was given, checked: the arguments, variables, and directory one test adds to its launches. Upstream's
 `checkLaunchOptions`; the unknown-key and wrong-type checks of its untyped bag are the C# type's.
 
 **Parameters**

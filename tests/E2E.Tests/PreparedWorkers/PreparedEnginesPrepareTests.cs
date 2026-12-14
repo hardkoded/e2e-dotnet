@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using E2E.Engine;
+using E2E.Tests.BrowserProvider;
 
 namespace E2E.Tests.PreparedWorkers;
 
@@ -47,6 +48,46 @@ public sealed class PreparedEnginesPrepareTests
         Assert.Equal(4723, first["port"]);
         Assert.Null(prepared.Workers[1]);
         Assert.Equal("B", prepared.Workers[2]);
+    }
+
+    [Fact]
+    public async Task Keeps_an_interrupted_prepare_CANCELLED_and_names_the_lease_its_rollback_could_not_release_PARTIAL_WebEngine_is_not_prepared_through_PreparedEngines()
+    {
+        using var interrupt = new CancellationTokenSource();
+        var firstLeased = new TaskCompletionSource();
+        var farm = new ToyCloud(failRelease: true);
+        farm.OnAcquire = async (request, _) =>
+        {
+            if (request.Slot == 0)
+            {
+                var lease = await farm.Grant(request);
+                firstLeased.SetResult();
+                return lease;
+            }
+
+            await firstLeased.Task;
+            await interrupt.CancelAsync();
+            throw new InvalidOperationException("gave up");
+        };
+        var engine = new WebEngine(new WebEngineOptions { Browser = farm });
+        var info = new EnginePrepareInfo
+        {
+            RunId = "run",
+            TargetName = "web",
+            Slots = 2,
+            Env = new Dictionary<string, string?>(),
+            Log = _ => { },
+        };
+
+        // Partial: WebEngine does not implement IPreparableEngine, so PreparedEngines cannot prepare it; the engine's own prepare is
+        // translated as PreparedEngines.AwaitAsync does, with the interrupt as the caller's token.
+        var thrown = await Assert.ThrowsAsync<EngineException>(() => engine.PrepareAsync(info, interrupt.Token));
+        var error = ErrorSerializer.TranslateProvisioningError(thrown, "", interrupt.Token);
+
+        var (category, code, message, _) = ErrorSerializer.Classify(error);
+        Assert.Equal("infrastructure", category);
+        Assert.Equal("CANCELLED", code);
+        Assert.Contains("could not release browser lease-0: stop failed", message, StringComparison.Ordinal);
     }
 
     [Fact]

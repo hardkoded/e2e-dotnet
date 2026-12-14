@@ -21,13 +21,22 @@ namespace E2E.Engine;
 /// </summary>
 public static class EngineHandleBridge
 {
-    /// <summary>Builds the handle <paramref name="engine"/> opens: what it declares is what the handle declares.</summary>
-    public static EngineSessionHandle ToSessionHandle(EngineHandle engine)
+    /// <summary>
+    /// Builds the handle <paramref name="engine"/> opens: what it declares is what the handle declares. <paramref name="runId"/> and
+    /// <paramref name="attemptId"/> name the attempt the handle serves in every call the engine hears (.NET-only: upstream names it once, in
+    /// <c>EngineOpenOptions.attemptId</c>, and the port's hooks read it from the call).
+    /// </summary>
+    public static EngineSessionHandle ToSessionHandle(
+        EngineHandle engine,
+        string? runId = null,
+        string? attemptId = null
+    )
     {
         ArgumentNullException.ThrowIfNull(engine);
+        OperationContext Operation(EngineCall call) => EngineHandleBridge.Operation(call, runId, attemptId);
         var session = engine.Session;
         var navigate = session?.Open is not null ? session.Open : session?.OpenLink;
-        return new EngineSessionHandle
+        var handle = new EngineSessionHandle
         {
             Observe = engine.Observe is { } observe ? (options, call) => observe(Operation(call), options) : null,
             Locate = engine.Locate is { } locate ? (expression, call) => locate(expression, Operation(call)) : null,
@@ -53,30 +62,52 @@ public static class EngineHandleBridge
             Resize = session?.Resize is { } resize ? (size, call) => resize(size, Operation(call)) : null,
             Restart = session?.Restart is { } restart ? call => restart(Operation(call)) : null,
             Reset = session?.Reset is { } reset ? call => reset(Operation(call)) : null,
-            Flush = engine.SettleAttempt is { } settle ? call => settle(Cleanup(call)) : null,
-            Keyboard = engine.Keyboard is { } keyboard ? Keyboard(keyboard) : null,
-            Screens = engine.Screens is { } screens ? Screens(screens) : null,
-            Storage = engine.State is { } state ? Storage(state) : null,
-            Artifacts = engine.Artifacts is { } artifacts ? Artifacts(artifacts) : null,
+            Flush = engine.SettleAttempt is { } settle ? call => settle(Cleanup(call, attemptId)) : null,
+            Keyboard = engine.Keyboard is { } keyboard ? Keyboard(keyboard, Operation) : null,
+            Screens = engine.Screens is { } screens ? Screens(screens, Operation) : null,
+            Storage = engine.State is { } state ? Storage(state, Operation) : null,
+            Artifacts = engine.Artifacts is { } artifacts ? Artifacts(artifacts, Operation) : null,
             Dispose = options =>
                 engine.EndAttempt is { } end
-                    ? end(new EngineCleanupContext(options.Signal, options.Timeout ?? Internal.Time.Unbounded))
+                    ? end(
+                        new EngineCleanupContext(options.Signal, options.Timeout ?? Internal.Time.Unbounded)
+                        {
+                            AttemptId = attemptId,
+                        }
+                    )
                     : Task.CompletedTask,
         };
+        Sources.AddOrUpdate(handle, engine);
+        return handle;
     }
 
+    // The handle each session handle was built over, so the worker can tell that closing a session already ended the engine's attempt.
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<
+        EngineSessionHandle,
+        EngineHandle
+    > Sources = new();
+
+    /// <summary>The <see cref="EngineHandle"/> <paramref name="handle"/> was built over by <see cref="ToSessionHandle"/>, or null.</summary>
+    internal static EngineHandle? SourceOf(EngineSessionHandle handle) =>
+        Sources.TryGetValue(handle, out var source) ? source : null;
+
     /// <summary>The context of a call the engine's hooks read: upstream's <c>EngineCall</c> as the port's engines took it before the contract (<c>OperationContext</c>).</summary>
-    internal static OperationContext Operation(EngineCall call) =>
+    internal static OperationContext Operation(EngineCall call, string? runId = null, string? attemptId = null) =>
         new(call.Origin)
         {
+            RunId = runId ?? "",
+            AttemptId = attemptId ?? "",
             Signal = call.Signal,
-            Timeout = call.Timeout,
+            TimeoutSignal = call.TimeoutSignal,
+            // A call built from an operation with no budget carries the unbounded one; the engine's hook sees no budget, as it did before the contract.
+            Timeout = call.Timeout >= Internal.Time.Unbounded ? null : call.Timeout,
             Screen = call.ScreenId,
         };
 
-    private static EngineCleanupContext Cleanup(EngineCall call) => new(call.Signal, call.Timeout);
+    private static EngineCleanupContext Cleanup(EngineCall call, string? attemptId) =>
+        new(call.Signal, call.Timeout) { AttemptId = attemptId };
 
-    private static EngineKeyboard Keyboard(EngineKeyboardSpec keyboard) =>
+    private static EngineKeyboard Keyboard(EngineKeyboardSpec keyboard, Func<EngineCall, OperationContext> Operation) =>
         new()
         {
             Type = keyboard.Type is { } type
@@ -95,7 +126,7 @@ public static class EngineHandleBridge
             Dismiss = keyboard.Dismiss is { } dismiss ? call => dismiss(Operation(call)) : null,
         };
 
-    private static EngineScreens Screens(EngineScreensSpec screens) =>
+    private static EngineScreens Screens(EngineScreensSpec screens, Func<EngineCall, OperationContext> Operation) =>
         new()
         {
             List = screens.List is { } list ? call => list(Operation(call)) : null,
@@ -104,25 +135,21 @@ public static class EngineHandleBridge
             Open = screens.Open is { } open ? call => open(Operation(call)) : null,
         };
 
-    private static EngineStorage Storage(EngineStateSpec state) =>
+    private static EngineStorage Storage(EngineStateSpec state, Func<EngineCall, OperationContext> Operation) =>
         new()
         {
             Get = state.Capture is { } capture ? call => capture(Operation(call)) : null,
             Set = state.Restore is { } restore ? (data, call) => restore(data, Operation(call)) : null,
         };
 
-    private static EngineArtifacts Artifacts(EngineArtifactsSpec artifacts) =>
+    private static EngineArtifacts Artifacts(
+        EngineArtifactsSpec artifacts,
+        Func<EngineCall, OperationContext> Operation
+    ) =>
         new()
         {
             Screenshot = artifacts.Screenshot is { } screenshot
-                ? async (options, call) =>
-                {
-                    var png = await screenshot(options, Operation(call)).ConfigureAwait(false);
-                    using var source = png.OpenRead();
-                    using var copy = new MemoryStream();
-                    await source.CopyToAsync(copy, 81920, call.Signal).ConfigureAwait(false);
-                    return copy.ToArray();
-                }
+                ? (options, call) => screenshot(options, Operation(call))
                 : null,
             StartVideo = artifacts.StartVideo is { } start ? call => start(Operation(call)) : null,
             StopVideo = artifacts.StopVideo is { } stop ? call => stop(Operation(call)) : null,
