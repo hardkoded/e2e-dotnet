@@ -90,6 +90,7 @@ jobs:
       # #3641 (Android) and the iOS follow-up it links.
       - name: Run the MobileBenchmark tests on an emulator
         continue-on-error: true
+        timeout-minutes: 40
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 36
@@ -98,13 +99,14 @@ jobs:
           profile: pixel_7
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           disable-animations: true
-          script: dotnet test apps/MobileBenchmark.E2ETests --no-build -c Debug --filter "FullyQualifiedName!~CapturedSnapshots" --blame-hang-timeout 10m --logger "trx;LogFileName=android.trx" --results-directory TestResults
+          script: dotnet test apps/MobileBenchmark.E2ETests --no-build -c Debug --filter "FullyQualifiedName!~CapturedSnapshots" --blame-hang-timeout 10m --logger "console;verbosity=normal" --logger "trx;LogFileName=android.trx" --results-directory TestResults
         env:
           E2E_MOBILE_PLATFORM: android
 
       - name: Upload the test results
         if: ${{ !cancelled() }}
         continue-on-error: true
+        timeout-minutes: 40
         uses: actions/upload-artifact@v4
         with:
           name: mobile-benchmark-android-results
@@ -177,13 +179,15 @@ jobs:
       # #3641 (Android) and the iOS follow-up it links.
       - name: Run the MobileBenchmark tests on a simulator
         continue-on-error: true
-        run: dotnet test apps/MobileBenchmark.E2ETests --no-build -c Debug --filter "FullyQualifiedName!~CapturedSnapshots" --blame-hang-timeout 10m --logger "trx;LogFileName=ios.trx" --results-directory TestResults
+        timeout-minutes: 40
+        run: dotnet test apps/MobileBenchmark.E2ETests --no-build -c Debug --filter "FullyQualifiedName!~CapturedSnapshots" --blame-hang-timeout 10m --logger "console;verbosity=normal" --logger "trx;LogFileName=ios.trx" --results-directory TestResults
         env:
           E2E_MOBILE_PLATFORM: ios
 
       - name: Upload the test results
         if: ${{ !cancelled() }}
         continue-on-error: true
+        timeout-minutes: 40
         uses: actions/upload-artifact@v4
         with:
           name: mobile-benchmark-ios-results
