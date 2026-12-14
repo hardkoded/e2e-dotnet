@@ -333,7 +333,7 @@ internal sealed class BidiBrowser
     /// <summary>Polls <paramref name="read"/> until it matches, or fails with the last read a little before the call's own timeout. Upstream's <c>poll</c>.</summary>
     private async Task PollAsync(OperationContext call, PollCall what, string label, Func<TimeSpan, Task<Sample>> read)
     {
-        var deadline = Budget.WaitDeadline(call.Timeout ?? Time.Unbounded);
+        var deadline = Timing.WaitDeadline(call.Timeout ?? Time.Unbounded);
         Sample? last = null;
         await Time.PollConditionAsync(
                 new PollConditionOptions

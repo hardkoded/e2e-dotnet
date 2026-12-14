@@ -1234,27 +1234,6 @@ internal sealed class BidiSurface
 
     // --- reads of one node ---
 
-    /// <summary>Reads computed style properties of a node. Upstream's <c>readStyle</c>.</summary>
-    public async Task<IReadOnlyDictionary<string, string>> ReadStyleAsync(
-        NodeRef reference,
-        IReadOnlyList<string> properties,
-        OperationContext call
-    )
-    {
-        var requested = ComputedStyles.ValidateComputedStyleProperties(properties);
-        var home = Home(reference, call);
-        return await Budgets
-            .WithBudgetAsync(call, "read computed style", async _ =>
-                (IReadOnlyDictionary<string, string>)(
-                    await home
-                        .Tab.OpAsync<Dictionary<string, string>>(home, NodeOps.ReadStyle, [requested], call.Signal)
-                        .ConfigureAwait(false)
-                    ?? []
-                )
-            )
-            .ConfigureAwait(false);
-    }
-
     /// <summary>Measures how much of a node is inside its tab's viewport. Upstream's <c>measureViewportIntersection</c>.</summary>
     public async Task<ViewportIntersection> MeasureViewportIntersectionAsync(NodeRef reference, OperationContext call)
     {

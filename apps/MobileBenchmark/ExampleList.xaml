@@ -45,10 +45,34 @@
         Clicked="OnProductCatalogClicked"
       />
       <Button
+        AutomationId="Broken Accessibility"
+        Text="Broken Accessibility"
+        SemanticProperties.Description="Broken Accessibility. Whole screen merged into one a11y node (accessible=true) — snapshot is useless, vision required."
+        Clicked="OnBrokenAccessibilityClicked"
+      />
+      <Button
+        AutomationId="Vision Only"
+        Text="Vision Only"
+        SemanticProperties.Description="Vision Only. A11y tree fully hidden like a canvas-rendered (Flutter-style) app — pure pixel-driven flow."
+        Clicked="OnVisionOnlyClicked"
+      />
+      <Button
         AutomationId="Gestures"
         Text="Gestures"
         SemanticProperties.Description="Gestures. Long-press, swipe left, and double-tap targets in sequence."
         Clicked="OnGesturesClicked"
+      />
+      <Button
+        AutomationId="Flattened Registration Form"
+        Text="Flattened Registration Form"
+        SemanticProperties.Description="Flattened Registration Form. Multi-field registration form merged into one a11y node (accessible=true) — fields must be focused from vision and typed into via focused typing."
+        Clicked="OnFlattenedFormClicked"
+      />
+      <Button
+        AutomationId="Flattened Login"
+        Text="Flattened Login"
+        SemanticProperties.Description="Flattened Login. Login form merged into one a11y node (accessible=true) - credentials must be filled from vision via focused fill, success visible only in pixels."
+        Clicked="OnFlattenedLoginClicked"
       />
       <Button
         AutomationId="Sticky Chrome Target"

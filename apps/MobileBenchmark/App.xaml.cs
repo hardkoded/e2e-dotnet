@@ -58,6 +58,10 @@ public partial class App : Application
             "debounced-search" => nameof(DebouncedSearch),
             "error-recovery" => nameof(ErrorRecovery),
             "choice-controls" => nameof(ChoiceControls),
+            "broken-accessibility" => nameof(BrokenAccessibility),
+            "vision-only" => nameof(VisionOnly),
+            "flattened-registration-form" => nameof(FlattenedForm),
+            "flattened-login" => nameof(FlattenedLogin),
             _ => null,
         };
         if (route is null)

@@ -53,7 +53,6 @@ public static class ElectronEngine
                 Dispose = surface.DisposeAsync,
                 Observe = surface.ObserveAsync,
                 Locate = surface.LocateAsync,
-                ReadStyle = surface.ReadStyleAsync,
                 ViewportIntersection = surface.ViewportIntersectionAsync,
                 Perform = surface.PerformAsync,
                 Actions = [.. EngineActionKinds.Locator, "blur", "multiTap", "setInputFilePayloads"],

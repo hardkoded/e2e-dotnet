@@ -39,6 +39,9 @@ public sealed class TapOnAMovingElementTests
         Assert.Equal(["move 210,20", "pointerDown", "pointerUp"], Pointer(page.Inputs));
     }
 
+    // .NET-only figures: upstream drives this with vi.useFakeTimers; on the real clock the shared 1000 ms budget leaves only a
+    // 100 ms margin between the wait's deadline and the operation's, which parallel test load can eat (the failure then reads
+    // OPERATION_TIMEOUT). A 5000 ms budget raises the margin to its 250 ms cap; the assertions are upstream's unchanged.
     [Fact]
     public async Task Times_out_saying_the_element_is_still_moving_when_it_never_stops()
     {
@@ -46,7 +49,11 @@ public sealed class TapOnAMovingElementTests
             Boxes(() => (10, 10, true)),
             ActionsFixtures.NullValue
         );
-        var failure = await Assert.ThrowsAsync<EngineException>(() => Tap(page.Tab, ActionsFixtures.BudgetFor("tap")));
+        using var budget = new global::E2E.Bidi.Budget(
+            new OperationContext(OperationOrigin.Test) { Timeout = TimeSpan.FromMilliseconds(5000) },
+            "tap"
+        );
+        var failure = await Assert.ThrowsAsync<EngineException>(() => Tap(page.Tab, budget));
         Assert.Equal("NOT_ACTIONABLE", failure.Code);
         Assert.Matches("still moving", failure.Message);
         Assert.Empty(page.Inputs);

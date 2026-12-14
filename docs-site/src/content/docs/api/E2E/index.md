@@ -94,8 +94,6 @@ The core. Agent, Screen, Expect, the engines, model clients, config, and the rep
 | [ExecutorObserveOptions](/api/E2E/ExecutorObserveOptions/) | What an executor asks ObserveAsync to include beyond the text. |
 | [ExecutorPixels](/api/E2E/ExecutorPixels/) | Masked viewport pixels cleared for model input: the engine's capture, sized for the model, and its proven mask count. |
 | [ExecutorQuestion](/api/E2E/ExecutorQuestion/) | One question of the judgment tier (WaitFor, Extract) put to an executor that answers them itself (AnswerAsync). Upstream's ExecutorQuestion. The runner has already captured and redacted the evidence, and it validates the answer and asks again when it is invalid. |
-| [ExecutorReadOptions](/api/E2E/ExecutorReadOptions/) | What an executor asks ReadAsync to measure on a node (upstream's ExecutorReadOptions). |
-| [ExecutorReadResult](/api/E2E/ExecutorReadResult/) | What ReadAsync measured on a node (upstream's ExecutorReadResult). |
 | [ExecutorSecret](/api/E2E/ExecutorSecret/) | A secret declared in a step's params: its stable name and what it is for. Never its value. |
 | [ExecutorStep](/api/E2E/ExecutorStep/) | One step handed to an executor. An Act plans and executes a flow. An Assert judges a condition and must not change the app. |
 | [ExecutorTabs](/api/E2E/ExecutorTabs/) | The open tabs of a screen (upstream's ExecutorObservation.tabs), numbered from 1 in the order they opened. |

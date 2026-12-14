@@ -355,7 +355,6 @@ public sealed class WebEngineLifecycleTests
             | EngineCapabilities.Actions
             | EngineCapabilities.Location
             | EngineCapabilities.Keyboard
-            | EngineCapabilities.ComputedStyle
             | EngineCapabilities.ViewportIntersection
             | EngineCapabilities.State;
         Assert.Equal(Tier, engine.Capabilities & Tier);

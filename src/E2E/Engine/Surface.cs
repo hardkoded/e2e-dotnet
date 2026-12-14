@@ -38,13 +38,6 @@ public interface ITargetSession
     /// <summary>Reads one node from the resolution that minted its ref.</summary>
     Task<SemanticNode> ReadAsync(NodeRef reference, OperationContext operation);
 
-    /// <summary>Reads the requested, allow-listed rendered properties of a node without changing app state (upstream's <c>readStyle</c>); <c>UNSUPPORTED_CAPABILITY</c> without the computed-style capability.</summary>
-    Task<IReadOnlyDictionary<string, string>> ReadStyleAsync(
-        NodeRef reference,
-        IReadOnlyList<string> properties,
-        OperationContext operation
-    );
-
     /// <summary>Measures how much of a located node is inside the viewport, checked against the contract's shape (upstream's <c>viewportIntersection</c>).</summary>
     Task<ViewportIntersection> ViewportIntersectionAsync(NodeRef reference, OperationContext operation);
 

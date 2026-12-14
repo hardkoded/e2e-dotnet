@@ -1853,12 +1853,6 @@ public sealed class AcpTests : IDisposable
             CancellationToken cancellationToken = default
         ) => _inner.ObserveAsync(options, cancellationToken);
 
-        public override Task<ExecutorReadResult> ReadAsync(
-            ExecutorTarget target,
-            ExecutorReadOptions options,
-            CancellationToken cancellationToken = default
-        ) => _inner.ReadAsync(target, options, cancellationToken);
-
         public override void AttachTranscript(string text) => _inner.AttachTranscript(text);
 
         public override void AttachTurns(IReadOnlyList<StepTurn> turns) => _inner.AttachTurns(turns);

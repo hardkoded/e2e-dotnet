@@ -12,7 +12,7 @@ namespace E2E.Engine;
 /// <see cref="EngineSessionFactory.CreateEngineSession(EngineSessionOptions)"/> has an input before #2341 defines the engines as handles. Upstream's engines
 /// are handles; this adapter is removed with <see cref="IEngine"/>. The handle serves one attempt at a time, as one worker does. The pointer actions and the keyboard dismissal an <see cref="IEngineSession"/> declares per session are declared on the <see cref="IEngine"/> up front (<see cref="IEngine.PointerActionKinds"/>, <see cref="IEngine.CanDismissKeyboard"/>), as a handle declares them. Each node an
 /// observation or a locate returns is minted a <see cref="NodeRef"/> whose id is the engine's own <see cref="SemanticNode.Ref"/>, and the
-/// adapter keeps the nodes by id so a <c>Perform</c> or <c>ReadStyle</c> on a ref reaches the engine with the node it minted. A locator an
+/// adapter keeps the nodes by id so a <c>Perform</c> on a ref reaches the engine with the node it minted. A locator an
 /// engine does not resolve itself is resolved over its observation, so every handle has <c>Locate</c>, as upstream's engines do.
 /// </summary>
 public static class EngineHandleAdapter
@@ -178,7 +178,6 @@ public static class EngineHandleAdapter
             Perform = actionKinds.Length == 0 ? null : holder.PerformAsync,
             Actions = actionKinds.Length == 0 ? null : [.. actionKinds],
             TapModifiers = capabilities.HasFlag(EngineCapabilities.TapModifiers) ? true : null,
-            ReadStyle = capabilities.HasFlag(EngineCapabilities.ComputedStyle) ? holder.ReadStyleAsync : null,
             ViewportIntersection = capabilities.HasFlag(EngineCapabilities.ViewportIntersection)
                 ? holder.ViewportIntersectionAsync
                 : null,
@@ -614,12 +613,6 @@ public static class EngineHandleAdapter
 
         internal Task PerformAtAsync(Point point, PointerAction action, OperationContext operation) =>
             Require().PerformAtAsync(point, action, operation, operation.Signal);
-
-        internal Task<IReadOnlyDictionary<string, string>> ReadStyleAsync(
-            NodeRef reference,
-            IReadOnlyList<string> properties,
-            OperationContext operation
-        ) => Require().ReadStyleAsync(Node(reference), properties, operation, operation.Signal);
 
         internal Task<ViewportIntersection> ViewportIntersectionAsync(NodeRef reference, OperationContext operation) =>
             Require().ViewportIntersectionAsync(Node(reference), operation, operation.Signal);

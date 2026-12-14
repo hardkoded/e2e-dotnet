@@ -185,7 +185,7 @@ internal static class Menu
                 {
                     Deadline = budget.Waits,
                     Clock = budget.Clock,
-                    Token = budget.Operation.Signal,
+                    Token = budget.Call.Signal,
                     Negated = false,
                     Evaluate = async () =>
                     {

@@ -83,10 +83,8 @@ same dictionary. A config file cannot declare one as code.
   `report_finding`) is `INVALID_CONFIG`.
 - A tool that needs the screen takes the second `AgentTool` constructor,
   whose delegate also gets an `AgentToolContext`: `ObserveAsync` (read-only
-  tools only; a mutating tool gets `POLICY_DENIED`), `ReadAsync`, and
-  `AttachScreenshotAsync`. A read-only tool can read a node's computed style
-  with `context.ReadAsync(new ExecutorTarget(id), new ExecutorReadOptions { Style = ["color"] })`
-  (the web engine; allow-listed properties in `ComputedStyles.ComputedStyleProperties`).
+  tools only; a mutating tool gets `POLICY_DENIED`) and
+  `AttachScreenshotAsync`.
   `AttachScreenshotAsync(pixels, label)` adds the image to the step's artifacts
   and returns its artifact id. A reused label gets a numbered file
   (`evidence-2.png`) and never overwrites the earlier image.
@@ -94,8 +92,7 @@ same dictionary. A config file cannot declare one as code.
   tools built with the second constructor: `config.WithTools(tools, agent)` puts
   them beside the declared ones (a tool of the same name replaces it). An MCP
   session serves them with a context that can `ObserveAsync` (the whole screen,
-  with the tree and pixels it asks for), `ReadAsync` (a read-only tool, on an
-  engine that reads computed styles) and `AttachScreenshotAsync`, which saves
+  with the tree and pixels it asks for) and `AttachScreenshotAsync`, which saves
   the PNG under `<output>/results/mcp/<session>/` and returns
   `<session>:artifact:<n>`. A custom platform is set
   the same way: `config.WithTarget(name, handle)` takes the engine handle's platform,

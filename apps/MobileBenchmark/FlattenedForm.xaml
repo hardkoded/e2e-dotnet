@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage
+  xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+  xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+  xmlns:local="clr-namespace:MobileBenchmark"
+  x:Class="MobileBenchmark.FlattenedForm"
+  Title="Flattened Registration Form"
+>
+  <!-- No AutomationId and no SemanticProperties anywhere: the fields and the button have no ids. -->
+  <Grid>
+    <ScrollView x:Name="FormSection">
+      <local:MergedStack Padding="24" Spacing="16">
+        <Label Text="Create your benchmark account" FontSize="20" FontAttributes="Bold" />
+        <VerticalStackLayout Spacing="6">
+          <Label Text="First name" FontSize="14" TextColor="#333333" />
+          <Entry x:Name="FirstName" ReturnType="Next" TextChanged="OnTextChanged" />
+          <Label
+            x:Name="FirstNameError"
+            Text="Please enter your first name"
+            FontSize="13"
+            TextColor="#cc0000"
+            IsVisible="False"
+          />
+        </VerticalStackLayout>
+        <VerticalStackLayout Spacing="6">
+          <Label Text="Last name" FontSize="14" TextColor="#333333" />
+          <Entry x:Name="LastName" TextChanged="OnTextChanged" />
+          <Label
+            x:Name="LastNameError"
+            Text="Please enter your last name"
+            FontSize="13"
+            TextColor="#cc0000"
+            IsVisible="False"
+          />
+        </VerticalStackLayout>
+        <VerticalStackLayout Spacing="6">
+          <Label Text="Email address" FontSize="14" TextColor="#333333" />
+          <Entry x:Name="Email" Keyboard="Email" TextChanged="OnTextChanged" />
+          <Label
+            x:Name="EmailError"
+            Text="Please enter a valid email address"
+            FontSize="13"
+            TextColor="#cc0000"
+            IsVisible="False"
+          />
+        </VerticalStackLayout>
+        <VerticalStackLayout Spacing="6">
+          <Label Text="Set password" FontSize="14" TextColor="#333333" />
+          <Entry x:Name="Password" IsPassword="True" TextChanged="OnTextChanged" />
+          <Label
+            x:Name="PasswordError"
+            Text="Password must be at least 8 characters"
+            FontSize="13"
+            TextColor="#cc0000"
+            IsVisible="False"
+          />
+        </VerticalStackLayout>
+        <Label
+          Text="Passwords must contain a minimum of 8 characters. By signing up you confirm you have read the benchmark terms. This filler paragraph exists so the form spans roughly two screens and the scroll indicator reports multiple pages, matching the production app this scenario was distilled from."
+          FontSize="13"
+          TextColor="#666666"
+          LineHeight="1.5"
+          Margin="0,40"
+        />
+        <Button Text="CREATE ACCOUNT" BackgroundColor="#111111" TextColor="White" Clicked="OnCreateAccount" />
+        <Label
+          Text="More filler content below the primary action: support links, privacy policy, and terms and conditions would normally live here. It pads the scroll extent so off-screen estimation has something to measure."
+          FontSize="13"
+          TextColor="#666666"
+          LineHeight="1.5"
+          Margin="0,40"
+        />
+      </local:MergedStack>
+    </ScrollView>
+    <local:MergedStack x:Name="SuccessSection" VerticalOptions="Center" IsVisible="False">
+      <Label
+        Text="Account created"
+        FontSize="20"
+        FontAttributes="Bold"
+        TextColor="#00aa00"
+        HorizontalTextAlignment="Center"
+      />
+    </local:MergedStack>
+  </Grid>
+</ContentPage>
