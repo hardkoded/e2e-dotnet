@@ -39,18 +39,11 @@ public sealed class ASelectorTests(LocateWindow fixture) : IClassFixture<LocateW
     [Fact]
     public async Task Answers_the_documents_element_as_a_node_its_operations_take()
     {
-        await Opened.SetContentAsync("""<html style="color: rgb(1, 2, 3)"><body><p>Text</p></body></html>""");
+        await Opened.SetContentAsync("""<html><body><p>Text</p></body></html>""");
         var html = (await Locate(LocateWindow.Css("html")))[0];
         Assert.NotEqual(E2E.Electron.Windows.RootId, html.Ref.Id);
         var (_, node) = fixture.Windows.Bind(html.Ref);
         var backend = await fixture.DevTools.BackendNodeOfAsync(fixture.Window.Page, node);
-        var style = await fixture.DevTools.CallOnAsync<Dictionary<string, string>>(
-            fixture.Window.Page,
-            backend,
-            "readStyle",
-            (object)new[] { "color" }
-        );
-        Assert.Equal("rgb(1, 2, 3)", style!["color"]);
         var intersection = await fixture.DevTools.CallOnAsync(fixture.Window.Page, backend, "viewportIntersection");
         Assert.True(intersection.GetProperty("ratio").GetDouble() > 0);
     }

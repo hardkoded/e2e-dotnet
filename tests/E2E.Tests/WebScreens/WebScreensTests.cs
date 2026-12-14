@@ -364,8 +364,6 @@ public sealed class WebScreensTests : IAsyncLifetime
                 "moved",
                 (await opened.EvaluateAsync(popup.Id, "document.querySelector('#sink').textContent")).GetString()
             );
-            var style = await opened.Handle.ReadStyleAsync(count, ["display"], At(popup.Id), None);
-            Assert.Equal("inline-block", style["display"]);
 
             // The drag scrolled its target into view.
             Assert.True((await opened.Handle.ViewportIntersectionAsync(sink, At(popup.Id), None)).Intersects);
@@ -469,7 +467,7 @@ public sealed class WebScreensTests : IAsyncLifetime
 
             // No screen named is the tab shown, the first one here.
             await StaleAsync(opened.PerformAsync(seenSecond, new LocatorAction.Tap()));
-            await StaleAsync(opened.Handle.ReadStyleAsync(seenSecond, ["display"], At(FirstScreen), None));
+            await StaleAsync(opened.Handle.ViewportIntersectionAsync(seenSecond, At(FirstScreen), None));
             Assert.Equal("0", (await opened.EvaluateAsync(FirstScreen, Taps)).GetString());
             Assert.Equal("0", (await opened.EvaluateAsync(popup.Id, Taps)).GetString());
         });

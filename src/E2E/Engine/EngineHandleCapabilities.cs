@@ -35,7 +35,6 @@ internal static class EngineHandleCapabilities
         Add(ref flags, session?.Resize is not null, EngineCapabilities.Resize);
         Add(ref flags, session?.SwitchTab is not null, EngineCapabilities.SwitchTab);
         Add(ref flags, session?.CloseTab is not null, EngineCapabilities.CloseTab);
-        Add(ref flags, engine.ReadStyle is not null, EngineCapabilities.ComputedStyle);
         Add(ref flags, session?.OpenLink is not null, EngineCapabilities.OpenLink);
         Add(ref flags, engine.ViewportIntersection is not null, EngineCapabilities.ViewportIntersection);
         return flags;

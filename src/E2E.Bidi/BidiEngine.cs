@@ -62,7 +62,6 @@ public static class BidiEngine
                 TapModifiers = true,
                 PerformAt = handle.PerformAtAsync,
                 PointerActions = EngineActionKinds.Pointer,
-                ReadStyle = handle.ReadStyleAsync,
                 ViewportIntersection = handle.ViewportIntersectionAsync,
                 // Both browsers paint the whole page past the viewport, and the masks with it.
                 Keyboard = new EngineKeyboardSpec { Type = handle.TypeAsync, Press = handle.PressAsync },

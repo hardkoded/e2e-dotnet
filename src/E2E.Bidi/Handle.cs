@@ -255,12 +255,6 @@ internal sealed class BidiHandle(ResolvedBidiOptions options)
     internal Task PerformAtAsync(Point point, PointerAction action, OperationContext call) =>
         Surface.PerformAtAsync(point, action, call);
 
-    internal Task<IReadOnlyDictionary<string, string>> ReadStyleAsync(
-        NodeRef reference,
-        IReadOnlyList<string> properties,
-        OperationContext call
-    ) => Surface.ReadStyleAsync(reference, properties, call);
-
     internal Task<ViewportIntersection> ViewportIntersectionAsync(NodeRef reference, OperationContext call) =>
         Surface.MeasureViewportIntersectionAsync(reference, call);
 

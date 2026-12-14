@@ -760,17 +760,6 @@ public static class EngineSessionFactory
             return Task.FromResult(node);
         }
 
-        public async Task<IReadOnlyDictionary<string, string>> ReadStyleAsync(
-            NodeRef reference,
-            IReadOnlyList<string> properties,
-            OperationContext operation
-        )
-        {
-            var readStyle = _engine?.ReadStyle ?? throw Unsupported("computed styles");
-            return await Call("computed styles", () => readStyle(reference, properties, operation))
-                .ConfigureAwait(false);
-        }
-
         public async Task<ViewportIntersection> ViewportIntersectionAsync(NodeRef reference, OperationContext operation)
         {
             var measure = _engine?.ViewportIntersection ?? throw Unsupported("viewport geometry (toBeInViewport)");

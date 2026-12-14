@@ -35,7 +35,6 @@ public sealed class ElectronTests
 
         Assert.Contains("setInputFiles", engine.Actions!);
         Assert.Contains("setInputFilePayloads", engine.Actions!);
-        Assert.Contains("computed-style", engine.Capabilities);
         Assert.Contains("viewport-intersection", engine.Capabilities);
         Assert.NotNull(engine.Artifacts?.StartVideo);
         Assert.NotNull(engine.Artifacts?.StopVideo);

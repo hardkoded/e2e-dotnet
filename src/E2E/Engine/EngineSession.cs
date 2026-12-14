@@ -215,17 +215,6 @@ internal sealed class EngineSession : IEngineSession, IEngineFixtureHost
             _engine.PerformAtAsync(point, action, Stamp(context), cancellationToken)
         );
 
-    public Task<IReadOnlyDictionary<string, string>> ReadStyleAsync(
-        SemanticNode node,
-        IReadOnlyList<string> properties,
-        OperationContext context,
-        CancellationToken cancellationToken
-    ) => Guard("computed styles", cancellationToken, () =>
-        {
-            RejectSuperseded(node);
-            return _engine.ReadStyleAsync(node, properties, Stamp(context), cancellationToken);
-        });
-
     public bool MeasuresViewport => _engine.MeasuresViewport;
 
     /// <summary>

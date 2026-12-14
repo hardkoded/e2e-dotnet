@@ -942,9 +942,9 @@ public sealed class SessionHostTests : IAsyncLifetime
         await host.CloseAsync("done", id);
     }
 
-    /// <summary>.NET-only: no upstream <c>it</c> covers a project tool of an MCP session that reads a node or keeps a screenshot, which upstream's session context supports (<c>mcp-step-attachment.test.ts</c> covers only the attached path).</summary>
+    /// <summary>.NET-only: no upstream <c>it</c> covers a project tool of an MCP session that keeps a screenshot, which upstream's session context supports (<c>mcp-step-attachment.test.ts</c> covers only the attached path).</summary>
     [Fact]
-    public async Task Serves_a_project_tool_that_reads_a_node_and_attaches_a_screenshot()
+    public async Task Serves_a_project_tool_that_attaches_a_screenshot()
     {
         var empty = new JsonObject
         {
@@ -959,27 +959,6 @@ public sealed class SessionHostTests : IAsyncLifetime
                 config.WithTools(
                     new Dictionary<string, AgentTool>
                     {
-                        ["read_color"] = new AgentTool(
-                            "Read the color of a node.",
-                            empty,
-                            mutates: false,
-                            async (_, context, cancellationToken) =>
-                            {
-                                var observation = await context.ObserveAsync(null, cancellationToken);
-                                var node = Regex.Match(
-                                    observation.Text,
-                                    @"#(\S+) button",
-                                    RegexOptions.None,
-                                    TimeSpan.FromSeconds(5)
-                                );
-                                await context.ReadAsync(
-                                    new ExecutorTarget(node.Groups[1].Value),
-                                    new ExecutorReadOptions { Style = ["color"] },
-                                    cancellationToken
-                                );
-                                return "read";
-                            }
-                        ),
                         ["capture_evidence"] = new AgentTool(
                             "Keep a screenshot as evidence.",
                             empty,
@@ -995,11 +974,6 @@ public sealed class SessionHostTests : IAsyncLifetime
                 )
         );
         var id = SessionId(await host.OpenAsync(new Mcp.OpenSessionOptions()));
-
-        // The read reaches the engine: the fake declares no computed-style capability, which is not the host refusing a read.
-        var read = await host.CallAsync(id, "read_color", Json("{}"), CancellationToken.None);
-        Assert.NotEqual("read", Text(read));
-        Assert.DoesNotContain("cannot read node properties", Text(read), StringComparison.Ordinal);
 
         var attached = Text(await host.CallAsync(id, "capture_evidence", Json("{}"), CancellationToken.None));
         Assert.Equal(id + ":artifact:0", attached);

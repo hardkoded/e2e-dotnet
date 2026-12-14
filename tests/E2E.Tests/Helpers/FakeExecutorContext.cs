@@ -195,12 +195,6 @@ internal sealed class FakeExecutorContext
         public Task<SemanticNode> ReadAsync(NodeRef reference, OperationContext operation) =>
             throw new NotSupportedException();
 
-        public Task<IReadOnlyDictionary<string, string>> ReadStyleAsync(
-            NodeRef reference,
-            IReadOnlyList<string> properties,
-            OperationContext operation
-        ) => throw new NotSupportedException();
-
         public Task<global::E2E.Engine.ViewportIntersection> ViewportIntersectionAsync(
             NodeRef reference,
             OperationContext operation
