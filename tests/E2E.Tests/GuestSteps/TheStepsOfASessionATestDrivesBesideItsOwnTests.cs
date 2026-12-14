@@ -17,7 +17,7 @@ public sealed class TheStepsOfASessionATestDrivesBesideItsOwnTests
         StepRecorder Session,
         GuestMirror Mirror,
         List<global::E2E.StepProgress> Told
-    ) Pair(string actor = "launch-1", string? sessionRoot = null, Func<string, string>? redact = null)
+    ) Pair(string actor = "reviewer", string? sessionRoot = null, Func<string, string>? redact = null)
     {
         var told = new List<global::E2E.StepProgress>();
         var test = new StepRecorder(
@@ -65,7 +65,7 @@ public sealed class TheStepsOfASessionATestDrivesBesideItsOwnTests
         Assert.Equal(
             [
                 (0, "test-attempt:0", (string?)null, "app.open", "/"),
-                (1, "test-attempt:1", "launch-1", "locator.tap", "Confirm"),
+                (1, "test-attempt:1", "reviewer", "locator.tap", "Confirm"),
                 (2, "test-attempt:2", null, "locator.tap", "Send"),
             ],
             test.All().Select(step => (step.Index, step.Id, step.Actor, step.Api, step.Label))
@@ -77,13 +77,13 @@ public sealed class TheStepsOfASessionATestDrivesBesideItsOwnTests
     [Fact]
     public async Task Tells_reporters_of_the_step_under_the_tests_own_identity_with_the_sessions_name()
     {
-        var (_, session, _, told) = Pair("launch-2");
+        var (_, session, _, told) = Pair("guest");
         await session.RunAsync(StepKind.App, "app.open", "/b", () => Task.CompletedTask);
 
         Assert.Equal(
             [
-                (StepProgressPhase.Start, new StepProgressIdentity("test-attempt", 0, "test-attempt:0", 0, "launch-2")),
-                (StepProgressPhase.End, new StepProgressIdentity("test-attempt", 0, "test-attempt:0", 0, "launch-2")),
+                (StepProgressPhase.Start, new StepProgressIdentity("test-attempt", 0, "test-attempt:0", 0, "guest")),
+                (StepProgressPhase.End, new StepProgressIdentity("test-attempt", 0, "test-attempt:0", 0, "guest")),
             ],
             told.Select(progress => (progress.Phase, progress.Identity!))
         );
@@ -100,7 +100,7 @@ public sealed class TheStepsOfASessionATestDrivesBesideItsOwnTests
         );
 
         var step = test.All()[0];
-        Assert.Equal(("launch-1", StepStatus.Failed, "no such button"), (step.Actor, step.Status, step.Error?.Message));
+        Assert.Equal(("reviewer", StepStatus.Failed, "no such button"), (step.Actor, step.Status, step.Error?.Message));
     }
 
     [Fact]
@@ -147,7 +147,7 @@ public sealed class TheStepsOfASessionATestDrivesBesideItsOwnTests
 
         var step = test.All()[0];
         Assert.Equal(
-            (StepKind.Agent, "launch-1", 2, 30L),
+            (StepKind.Agent, "reviewer", 2, 30L),
             (step.Kind, step.Actor, step.Metrics!.ModelCalls, step.Model!.InputTokens)
         );
         Assert.Equal(["tap({\"target\":\"n1\"})"], step.Turns![0].Calls);
@@ -197,6 +197,17 @@ public sealed class TheStepsOfASessionATestDrivesBesideItsOwnTests
         Assert.Equal("typed <secret:otp>", step.Turns[0].Outcome);
         Assert.Equal("the screen read <secret:otp>", step.Cache!.Detail);
         Assert.Equal(("typed <secret:otp>", "I read <secret:otp>"), (step.Events[0].Detail, step.Events[0].Reasoning));
+    }
+
+    [Fact]
+    public async Task Hands_the_test_a_long_label_whole_so_the_test_redacts_a_value_it_alone_knows_past_the_reports_cut()
+    {
+        const string value = "known-to-the-test-only-7719";
+        var (test, session, _, _) = Pair(redact: text => text.Replace(value, "<secret:otp>", StringComparison.Ordinal));
+        var longLabel = new string('x', 8185) + value;
+        await session.RunAsync(StepKind.Resource, "request.get", longLabel, () => Task.CompletedTask);
+
+        Assert.Equal(new string('x', 8185) + "<secret:otp>", test.All()[0].Label);
     }
 
     [Fact]
@@ -292,7 +303,7 @@ public sealed class TheStepsOfASessionATestDrivesBesideItsOwnTests
         });
         mirror.Cut();
 
-        Assert.Equal(("launch-1", StepStatus.Cancelled), (test.All()[0].Actor, test.All()[0].Status));
+        Assert.Equal(("reviewer", StepStatus.Cancelled), (test.All()[0].Actor, test.All()[0].Status));
         Assert.Equal(["looked once"], test.All()[0].Events.Select(stepEvent => stepEvent.Detail));
         var last = told[^1];
         Assert.Equal((StepProgressPhase.End, StepStatus.Cancelled), (last.Phase, last.Status));

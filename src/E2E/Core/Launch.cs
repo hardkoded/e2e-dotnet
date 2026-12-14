@@ -1242,5 +1242,8 @@ internal sealed class LaunchFamily
         public Exception? AbandonRunning() => attempt.Session.Recorder.AbandonRunning();
 
         public Task CloseAsync() => close();
+
+        // A launched session's secrets are its host's: the host's own `Release` stops sharing them.
+        public void Release() { }
     }
 }

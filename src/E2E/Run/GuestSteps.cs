@@ -20,6 +20,9 @@ internal interface IGuestSession
 
     /// <summary>Closes the session: cancels what runs on it, and hands over the video it recorded.</summary>
     Task CloseAsync();
+
+    /// <summary>Stops sharing the secrets the session knew. The attempt calls it at its own end, not at the session's: a test may close the context early and go on reading screens that show them.</summary>
+    void Release();
 }
 
 /// <summary>What a host a test launched offers the attempt that takes charge of it. Upstream's <c>GuestHost</c> (<c>run/guest-steps.ts</c>).</summary>

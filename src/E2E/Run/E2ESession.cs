@@ -35,6 +35,7 @@ public sealed class E2ESession : IAsyncDisposable
     private EngineSessions? _ownedWorker;
     private LaunchedSession _launched = null!;
     private bool _sharesLaunch;
+    private Action<Action>? _holdSecrets;
     private TraceOutput? _trace;
     private AttemptSessions? _sessions;
     private int _evidenceTried;
@@ -1134,6 +1135,7 @@ public sealed class E2ESession : IAsyncDisposable
                     _ownedWorker = OwnsWorker(options, workerEngineSessions) ? engineSessions : null,
                     _launched = launched,
                     _sharesLaunch = options.Shared is not null,
+                    _holdSecrets = options.HoldSecrets,
                     _trace = trace,
                     _sessions = options.Sessions,
                     _credentials = hold,
@@ -2242,7 +2244,16 @@ public sealed class E2ESession : IAsyncDisposable
 
             _errorRedaction.Dispose();
             _credentials?.Dispose();
-            _scope.ReleaseSessionLedger();
+            // A context a test made keeps what it learned shared until the test's attempt ends (`holdSecrets`).
+            if (_holdSecrets is { } hold)
+            {
+                hold(_scope.ReleaseSessionLedger);
+            }
+            else
+            {
+                _scope.ReleaseSessionLedger();
+            }
+
             _scope.Ended.Dispose();
             _budget.Dispose();
             WriteDebug(_scope.Debug, _debugOutput, _scope.Steps.All());
@@ -3151,6 +3162,9 @@ public sealed record E2ESessionOptions
     /// the ones before its own. The host that launched the shared session closes it.
     /// </summary>
     internal SharedSerialSession? Shared { get; init; }
+
+    /// <summary>Takes what ends the session's sharing of the secrets it learned, for the caller to run later. Upstream's <c>holdSecrets</c> of <c>StandaloneSessionOptions</c>.</summary>
+    internal Action<Action>? HoldSecrets { get; init; }
 
     /// <summary>How many finished steps the session keeps, for a program whose session has no report. Upstream's <c>retainSteps</c> of <c>StandaloneSessionOptions</c>.</summary>
     internal int? RetainSteps { get; init; }

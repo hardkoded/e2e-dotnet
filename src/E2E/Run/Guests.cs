@@ -343,20 +343,27 @@ internal sealed class AttemptGuestSessions
     }
 
     /// <summary>
-    /// Stops sharing the secrets of the hosts the test launched. Call it last, once the artifacts have settled: a download still being rewritten is
+    /// Stops sharing the secrets of the hosts the test launched and the contexts it made. Call it last, once the artifacts have settled: a download still being rewritten is
     /// redacted with them.
     /// </summary>
     public void Release()
     {
         List<IGuestHost> hosts;
+        List<IGuestSession> sessions;
         lock (_gate)
         {
             hosts = [.. _hosts];
+            sessions = [.. _sessions];
         }
 
         foreach (var host in hosts)
         {
             host.Release();
+        }
+
+        foreach (var session in sessions)
+        {
+            session.Release();
         }
     }
 

@@ -179,7 +179,8 @@ internal sealed class MadeContexts : IContextMaker
         try
         {
             // Taken before anything is awaited, so a second create() of the same name is refused however long this one takes.
-            made = _hosting.Guests.Names.Take(CheckOptions(options));
+            var name = CheckOptions(options);
+            made = name is null ? _hosting.Guests.Names.TakeUnnamed() : _hosting.Guests.Names.Take(name);
         }
         catch (Exception cause) when (cause is E2EException)
         {
@@ -215,7 +216,7 @@ internal sealed class MadeContexts : IContextMaker
         }
     }
 
-    private string CheckOptions(ContextOptions? options)
+    private string? CheckOptions(ContextOptions? options)
     {
         if (options is null)
         {
@@ -225,7 +226,7 @@ internal sealed class MadeContexts : IContextMaker
             );
         }
 
-        var name = ContextOptionChecks.CheckContextName(options.Name);
+        var name = options.Name is null ? null : ContextOptionChecks.CheckContextName(options.Name);
 
         // Upstream's contextState: a storage that is not a Blob cannot be held by this typed record, and its signal check is
         // ContextOptionChecks.CheckSignal; an already-cancelled signal is refused before a name is taken, a session is read,
@@ -259,7 +260,7 @@ internal sealed class MadeContexts : IContextMaker
                 throw new ConfigurationException(
                     "INVALID_CONFIG",
                     TextRules.WithHint(
-                        $"context.create({{ name: \"{name}\", session: \"{session}\" }}) starts from a session the test does not list, so the setup test that saves it may not have run",
+                        $"context.create({{ {(name is null ? "" : $"name: \"{name}\", ")}session: \"{session}\" }}) starts from a session the test does not list, so the setup test that saves it may not have run",
                         $"add [E2ESessions(\"{session}\")] to the test"
                     )
                 );
@@ -296,6 +297,45 @@ internal sealed class MadeContexts : IContextMaker
         StandaloneAttempt? attempt = null;
         Task? closing = null;
         CancellationTokenSource? linked = null;
+        var held = new List<Action>();
+        var released = false;
+        // .NET-only: what a session learns is visible beside it only while a host is open (`Secrecy.Beside`), and a context the test made is open beside the test's own.
+        Action? withdrawBeside = Secrecy.ShareStaticSecrets([]);
+        var gate = new Lock();
+
+        // What the context learned stays shared until the attempt's own end: a test may close the context early and go on reading screens that show it.
+        void releaseSecrets()
+        {
+            Action[] each;
+            lock (gate)
+            {
+                released = true;
+                each = [.. held];
+                held.Clear();
+            }
+
+            foreach (var withdraw in each)
+            {
+                withdraw();
+            }
+
+            Interlocked.Exchange(ref withdrawBeside, null)?.Invoke();
+        }
+
+        void holdSecrets(Action withdraw)
+        {
+            lock (gate)
+            {
+                if (!released)
+                {
+                    held.Add(withdraw);
+                    return;
+                }
+            }
+
+            withdraw();
+        }
+
         Task Close()
         {
             return closing ??= CloseOnceAsync();
@@ -379,13 +419,23 @@ internal sealed class MadeContexts : IContextMaker
                 )
                 .ConfigureAwait(false);
             attempt = await host.OpenAttemptAsync(
-                    SessionOptions(made, output, options.Session, state, guest, () => Close(), () => attempt, sibling),
+                    SessionOptions(
+                        made,
+                        output,
+                        options.Session,
+                        state,
+                        guest,
+                        () => Close(),
+                        () => attempt,
+                        sibling,
+                        holdSecrets
+                    ),
                     openingSignal,
                     hosted: true
                 )
                 .ConfigureAwait(false);
             var opened = attempt;
-            if (!guest.Attach(new GuestSession(environment.ProjectRoot ?? "", opened, Close)))
+            if (!guest.Attach(new GuestSession(environment.ProjectRoot ?? "", opened, Close, releaseSecrets)))
             {
                 throw new EngineException(
                     EngineErrorCodes.Cancelled,
@@ -400,6 +450,8 @@ internal sealed class MadeContexts : IContextMaker
         }
         catch
         {
+            // Never attached, so the attempt will not release what it shared.
+            releaseSecrets();
             try
             {
                 await Close().ConfigureAwait(false);
@@ -430,7 +482,8 @@ internal sealed class MadeContexts : IContextMaker
         IOwnedGuest guest,
         Func<Task> close,
         Func<StandaloneAttempt?> attempt,
-        EngineHandle? sibling
+        EngineHandle? sibling,
+        Action<Action> holdSecrets
     )
     {
         var (name, key) = (made.Name, made.Key);
@@ -454,6 +507,8 @@ internal sealed class MadeContexts : IContextMaker
                 : null,
             State = state,
             Shared = null,
+            // A secret the context comes to know after the attempt released its others is withdrawn at once, not leaked into later tests.
+            HoldSecrets = holdSecrets,
             OffersGuests = false,
             PublishesAttempt = false,
             LaunchesSerialGroup = false,
@@ -499,7 +554,8 @@ internal sealed class MadeContexts : IContextMaker
     }
 
     // What the attempt a test runs in takes charge of: closing the context's session and cutting what it left running. Upstream's GuestSession.
-    private sealed class GuestSession(string root, StandaloneAttempt attempt, Func<Task> close) : IGuestSession
+    private sealed class GuestSession(string root, StandaloneAttempt attempt, Func<Task> close, Action release)
+        : IGuestSession
     {
         public string Root { get; } = root;
 
@@ -508,5 +564,7 @@ internal sealed class MadeContexts : IContextMaker
         public Exception? AbandonRunning() => attempt.Session.Recorder.AbandonRunning();
 
         public Task CloseAsync() => close();
+
+        public void Release() => release();
     }
 }

@@ -217,9 +217,7 @@ public sealed class CoreLaunchLifecycleTests : IAsyncLifetime
 
     [Theory]
     [InlineData(true)]
-    [InlineData(
-        false,
-    )]
+    [InlineData(false)]
     public async Task ReportsCleanupOfAFailedCreateOnceWithAnotherContextOpen(bool otherOpen)
     {
         var closing = new TaskCompletionSource();
