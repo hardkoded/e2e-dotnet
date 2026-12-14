@@ -24,7 +24,7 @@ internal static class ContextOptionChecks
     );
 
     /// <summary>
-    /// The names a context may not take, each with why: a context's files are named after it beside the test's own and its <c>launch()</c> sessions', on a
+    /// The names a context may not take, each with why: a context's files are named after it beside the test's own, on a
     /// disk that may not tell case apart. A later part of a video needs none: it is <c>&lt;key&gt;~part&lt;n&gt;</c>, and <c>~</c> is in no name.
     /// </summary>
     private static readonly (Regex Pattern, string Why)[] TakenNames =
@@ -36,14 +36,6 @@ internal static class ContextOptionChecks
                 TimeSpan.FromSeconds(1)
             ),
             "that is the test's own"
-        ),
-        (
-            new Regex(
-                @"^launch-\d+\z",
-                RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
-                TimeSpan.FromSeconds(1)
-            ),
-            "a session opened with launch() is called that in the report"
         ),
         (
             new Regex(@"^video\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1)),

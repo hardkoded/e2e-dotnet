@@ -71,6 +71,9 @@ public sealed class E2ESession : IAsyncDisposable
     private SessionEvents? _events;
     private AttemptGuestSessions? _guests;
 
+    // Takes the release of the session's shared secrets, for an attempt that keeps them shared until its own end. Upstream's `holdSecrets`.
+    private Action<Action>? _holdSecrets;
+
     /// <summary>The replay caches of the contexts the test made (upstream's <c>ContextRecordings</c>); null when the attempt's cache is off or it offers no contexts.</summary>
     private ContextRecordings? _contextRecordings;
     private IDisposable? _published;
@@ -1136,6 +1139,7 @@ public sealed class E2ESession : IAsyncDisposable
                     _trace = trace,
                     _sessions = options.Sessions,
                     _credentials = hold,
+                    _holdSecrets = options.HoldSecrets,
                     _config = options.Config,
                     _events = events,
                     _testTimeout = options.TestTimeout,
@@ -1145,7 +1149,7 @@ public sealed class E2ESession : IAsyncDisposable
                 };
                 if (options.OffersGuests || options.PublishesAttempt)
                 {
-                    // The hosts and sessions the test opens beside its own: their steps are recorded with its own, and the attempt ends them.
+                    // The contexts the test makes beside its own: their steps are recorded with its own, and the attempt ends them.
                     AttemptGuestSessions? guests = null;
                     if (options.OffersGuests)
                     {
@@ -1201,7 +1205,6 @@ public sealed class E2ESession : IAsyncDisposable
                     session._publishedAttempt = new PublishedAttempt
                     {
                         AttemptId = scope.AttemptId,
-                        Guests = guests?.Offer,
                         SetTimeout = options.OffersGuests ? session.SetTimeoutOf(attemptTimeout) : null,
                         Step = options.OffersGuests ? session.AttemptStep : null,
                         ToPass = options.Config?.ToPass,
@@ -2241,7 +2244,16 @@ public sealed class E2ESession : IAsyncDisposable
 
             _errorRedaction.Dispose();
             _credentials?.Dispose();
-            _scope.ReleaseSessionLedger();
+            // The session's secrets are its own again from here, unless the attempt that made it holds them until its own end.
+            if (_holdSecrets is { } holdSecrets)
+            {
+                holdSecrets(_scope.ReleaseSessionLedger);
+            }
+            else
+            {
+                _scope.ReleaseSessionLedger();
+            }
+
             _scope.Ended.Dispose();
             _budget.Dispose();
             WriteDebug(_scope.Debug, _debugOutput, _scope.Steps.All());
@@ -3132,11 +3144,17 @@ public sealed record E2ESessionOptions
     internal VideoRecording? VideoRecording { get; init; }
 
     /// <summary>
-    /// Whether the session takes in the hosts and sessions its test opens beside it with <see cref="Launch"/> (<see cref="AttemptGuestSessions"/>), and
-    /// is published for them to find (<see cref="Attempts.PublishAttempt"/>). A test's attempt does; a hosted one does not. Upstream's <c>guests</c> of
+    /// Whether the session takes in the contexts its test makes beside it with <see cref="Context.CreateAsync"/> (<see cref="AttemptGuestSessions"/>), and
+    /// is published (<see cref="Attempts.PublishAttempt"/>). A test's attempt does; a hosted one does not. Upstream's <c>guests</c> of
     /// the attempt <c>execute.ts</c> publishes.
     /// </summary>
     internal bool OffersGuests { get; init; }
+
+    /// <summary>
+    /// Takes the release of the secrets the session shared when it closes, instead of the session releasing them: the attempt that made it calls it at its
+    /// own end, so a test may close a context and go on reading screens that show them. Upstream's <c>holdSecrets</c> (<c>run/worker-engine.ts</c>).
+    /// </summary>
+    internal Action<Action>? HoldSecrets { get; init; }
 
     /// <summary>
     /// Whether the session publishes its attempt (<see cref="Attempts.PublishAttempt"/>) without offering guests, so an <c>expect.poll</c> in its flow reads

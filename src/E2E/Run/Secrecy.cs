@@ -454,7 +454,7 @@ internal static class Secrecy
     }
 
     /// <summary>
-    /// Shares the static values of <paramref name="secrets"/> until the returned action is called: what a <c>launch()</c> host does while it is
+    /// Shares the static values of <paramref name="secrets"/> until the returned action is called: what a <c>launch()</c> worker does while it is
     /// open, so a session beside it redacts them before the host opens a session of its own, and between two. Upstream's <c>shareStaticSecrets</c>.
     /// </summary>
     public static Action ShareStaticSecrets(IEnumerable<Secret> secrets)
@@ -574,12 +574,14 @@ internal static class Secrecy
     {
         private readonly HashSet<(string Name, string Value)> _mine = [];
         private readonly SharedSecrets _state = Shared();
+        private bool _withdrawn;
 
         public void Add(string name, string value)
         {
             lock (_state.Item1)
             {
-                if (!_mine.Add((name, value)))
+                // Withdrawal is terminal: a secret provider that resolves after close must not repopulate shared secrets.
+                if (_withdrawn || !_mine.Add((name, value)))
                 {
                     return;
                 }
@@ -607,6 +609,7 @@ internal static class Secrecy
         {
             lock (_state.Item1)
             {
+                _withdrawn = true;
                 foreach (var key in _mine)
                 {
                     if (!_state.Item1.TryGetValue(key, out var held))
