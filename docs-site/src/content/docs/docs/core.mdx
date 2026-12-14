@@ -16,6 +16,26 @@ import { Aside } from '@astrojs/starlight/components';
 | Drive an app from your own program: a script, a scraper, a bot, test data setup | `Launch.LaunchAsync`. |
 | Open a second browser or device inside a test | `Launch.LaunchAsync`. See [Open a host inside a test](#open-a-host-inside-a-test). |
 
+## Launch straight into a context
+
+`Launch.LaunchAsync` prepares an engine, starts one worker, and returns the first `Context` on it: `Screen`, `App`, `Agent`, and `Platform`, with no host or session between. `context.CreateAsync()` opens a sibling beside it on the same worker, any number at once; give one a `Name` (1 through 64 ASCII letters, numbers, `_`, `-`, or `.`), or it is called `context-<n>`, and it may restore a `Storage` blob and take its own `Signal`. Closing the first context closes every context the launch made, then the engine, and throws an `AggregateException` of what closing found. A sibling closes alone with its own `CloseAsync`. Contexts may share one engine instance: each `LaunchAsync` call starts a worker of its own.
+
+```csharp
+using E2E;
+using E2E.Engine;
+
+var shop = await Launch.LaunchAsync(
+    new WebEngine(),
+    new LaunchOptions { App = new LaunchApp { Url = "https://shop.example.com" } }
+);
+var admin = await shop.CreateAsync(new ContextOptions { Name = "admin" });
+await shop.App.OpenAsync("/");
+await admin.App.OpenAsync("/admin");
+await shop.CloseAsync(); // closes admin too, then the engine
+```
+
+`LaunchOptions` takes `Agents` (`default` is the agent `context.Agent` runs), `Cache` (the replay cache of `Agent.ActAsync`; default off), `Signal` (cancels opening and every operation on every context), `Timeout`, `Headed`, `ArtifactsDir`, `Cwd`, `OnEvent`, `Secrets`, and `App`. A tool factory in `Agents` is `INVALID_CONFIG`: a program starts no services for one to read. The `Host` and `Session` API below is the one this replaces; it stays, as `Launch.LaunchHostAsync`, until it is removed.
+
 ## Drive a browser
 
 `Launch.LaunchAsync` prepares an engine and returns a `Host`. It also takes an `EngineHandle` (`EngineManifest.DefineEngine(...)`) as its first argument, as upstream's `launch` takes a handle: the handle's `StartAttempt` and `EndAttempt` own each attempt, so an attempt whose start fails still ends, and a host whose failed launch could not end its attempt is closed for good, its cleanup failure thrown from the host's close. A `Session` is one isolated browser context on that host, and it holds `Screen`, `App`, and `Platform`. An engine that contributes fixtures (`IEngine<TFixtures>`, such as `MobileEngineAdapter` with `MobileFixtures`) makes `LaunchAsync` return a `Host<TFixtures>` whose sessions are `Session<TFixtures>`. `WebEngine` is one too (`WebFixtures`): `session.Fixtures.App` is a `WebApp`, the `App` with `BaseUrl` always set, since a web target always declares `app.url`. `MobileFixtures` holds the session's `Context` (a `MobileContext`, with the device's members flat on it) and `Screen`. The Electron and desktop fixtures hold nothing of their own: their members are flat on the context of a test (see [Context](/reference/context/)).

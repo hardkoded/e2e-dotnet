@@ -18,7 +18,7 @@ public sealed class MobileFixturesTests : IDisposable
     public async Task Hands_a_launched_session_its_mobile_context_and_screen()
     {
         var harness = Harness.Create();
-        await using var host = await Launch.LaunchAsync(
+        await using var host = await Launch.LaunchHostAsync(
             harness.Engine,
             new LaunchOptions
             {

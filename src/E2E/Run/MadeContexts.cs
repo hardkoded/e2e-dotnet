@@ -60,6 +60,41 @@ internal sealed class ContextNames
     /// <summary>How many contexts the test made under each name, in lower case.</summary>
     private readonly Dictionary<string, int> _made = [];
 
+    /// <summary>Skips explicit names and contexts previously opened in this test. Upstream's <c>nextName</c>.</summary>
+    private string NextName()
+    {
+        lock (_gate)
+        {
+            var count = 1;
+            while (
+                _made.TryGetValue($"context-{count.ToString(CultureInfo.InvariantCulture)}", out var taken) && taken > 0
+            )
+            {
+                count++;
+            }
+
+            return $"context-{count.ToString(CultureInfo.InvariantCulture)}";
+        }
+    }
+
+    /// <summary>Takes the next <c>context-&lt;n&gt;</c> for a context opened unnamed, past every one the test's contexts took. Upstream's <c>takeUnnamed</c>.</summary>
+    public NamedContext TakeUnnamed()
+    {
+        // A concurrent caller may take the name between NextName and Take: the loser asks again and gets the next one.
+        while (true)
+        {
+            try
+            {
+                return Take(NextName());
+            }
+            catch (TestException taken)
+            {
+                // The name was taken meanwhile.
+                _ = taken;
+            }
+        }
+    }
+
     /// <summary>
     /// Takes <paramref name="name"/> for a context opening now, with its key: the name, and from the second context of that name on, its count too. The
     /// agent's recordings, the unnamed screenshots, and the video are all named after the key, so a name taken again after its context closed starts apart

@@ -48,7 +48,7 @@ public sealed class CoreTests : IAsyncLifetime
 
     private async Task<Host> HostOf(CoreFakeEngine engine, LaunchOptions? options = null)
     {
-        var opened = await Launch.LaunchAsync(
+        var opened = await Launch.LaunchHostAsync(
             (IEngine)engine,
             (options ?? new LaunchOptions()) with
             {
@@ -62,7 +62,7 @@ public sealed class CoreTests : IAsyncLifetime
 
     private async Task<Host<CoreFakeFixtures>> FixtureHostOf(CoreFakeEngine engine, LaunchOptions? options = null)
     {
-        var opened = await Launch.LaunchAsync(
+        var opened = await Launch.LaunchHostAsync(
             engine,
             (options ?? new LaunchOptions()) with
             {
@@ -181,7 +181,7 @@ public sealed class CoreTests : IAsyncLifetime
                 index == 0 ? throw new InvalidOperationException("launch broke") : Task.CompletedTask,
             onEndAttempt: () => throw new InvalidOperationException("isolation did not close")
         );
-        var opened = await Launch.LaunchAsync(
+        var opened = await Launch.LaunchHostAsync(
             fake.Handle,
             new LaunchOptions { Cwd = _dir, Env = new Dictionary<string, string?>() }
         );
@@ -205,7 +205,7 @@ public sealed class CoreTests : IAsyncLifetime
     public async Task Lets_a_launch_over_an_engine_handle_open_and_close_a_session()
     {
         var fake = new LaunchFailureEngine();
-        var opened = await Launch.LaunchAsync(
+        var opened = await Launch.LaunchHostAsync(
             fake.Handle,
             new LaunchOptions { Cwd = _dir, Env = new Dictionary<string, string?>() }
         );
@@ -396,10 +396,10 @@ public sealed class CoreTests : IAsyncLifetime
     [Fact]
     public async Task Partial_Refuses_what_is_not_an_engine_and_a_relative_artifactsDir_resolves_from_cwd()
     {
-        var missing = await Assert.ThrowsAsync<TestException>(() => Launch.LaunchAsync((IEngine)null!));
+        var missing = await Assert.ThrowsAsync<TestException>(() => Launch.LaunchHostAsync((IEngine)null!));
         Assert.Equal("INVALID_ARGUMENT", missing.Code);
         Assert.Contains("launch takes an engine", missing.Message, StringComparison.Ordinal);
-        var missingHandle = await Assert.ThrowsAsync<TestException>(() => Launch.LaunchAsync((EngineHandle)null!));
+        var missingHandle = await Assert.ThrowsAsync<TestException>(() => Launch.LaunchHostAsync((EngineHandle)null!));
         Assert.Equal("INVALID_ARGUMENT", missingHandle.Code);
         Assert.Contains("launch takes an engine", missingHandle.Message, StringComparison.Ordinal);
 
@@ -770,7 +770,7 @@ public sealed class CoreTests : IAsyncLifetime
 
             var dropped = new CoreFakeEngine();
             var dropping = await Assert.ThrowsAsync<EngineException>(() =>
-                Launch.LaunchAsync(
+                Launch.LaunchHostAsync(
                     (IEngine)dropped,
                     new LaunchOptions
                     {

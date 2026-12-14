@@ -32,7 +32,7 @@ public sealed class ALaunchSessionOpenedInALaterTestOfASerialGroupTests : E2ETes
     [Test, DependsOnTest(nameof(First_test_opens_the_page))]
     public async Task Records_the_steps_of_a_session_launched_in_the_second_test()
     {
-        var host = await Launch.LaunchAsync(
+        var host = await Launch.LaunchHostAsync(
             new WebEngine(new WebEngineOptions()),
             new LaunchOptions { App = new LaunchApp { Url = E2E.Playground.Testbed.Url } }
         );
@@ -52,7 +52,7 @@ public sealed class ALaunchSessionOpenedInALaterTestOfASerialGroupTests : E2ETes
     [Test, DependsOnTest(nameof(Records_the_steps_of_a_session_launched_in_the_second_test))]
     public async Task Abandons_what_the_third_test_left_running_on_a_host_it_launched()
     {
-        var host = await Launch.LaunchAsync(
+        var host = await Launch.LaunchHostAsync(
             new WebEngine(new WebEngineOptions()),
             new LaunchOptions { App = new LaunchApp { Url = E2E.Playground.Testbed.Url } }
         );

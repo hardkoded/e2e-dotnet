@@ -338,7 +338,7 @@ internal sealed class Desktop
 
 /// <summary>
 /// What a session on a <see cref="DesktopEngineAdapter"/> holds beside <c>Screen</c> and <c>App</c>: nothing of its own, since the app's members are flat on <see cref="DesktopContext"/>. Read it from
-/// <see cref="Session{TFixtures}.Fixtures"/> on a host launched through <see cref="Launch.LaunchAsync{TFixtures}"/>. Upstream's
+/// <see cref="Session{TFixtures}.Fixtures"/> on a host launched through <see cref="Launch.LaunchHostAsync{TFixtures}"/>. Upstream's
 /// <c>DesktopFixtures</c> (<c>fixtures.ts</c>).
 /// </summary>
 public sealed class DesktopFixtures

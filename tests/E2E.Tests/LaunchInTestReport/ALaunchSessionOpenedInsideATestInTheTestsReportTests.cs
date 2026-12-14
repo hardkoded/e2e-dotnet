@@ -11,7 +11,7 @@ namespace E2E.Tests.LaunchInTestReport;
 
 /// <summary>
 /// Upstream: packages/e2e/tests/integration/launch-in-test-report.test.ts, describe('a launch() session opened inside a test, in the test's report'):
-/// a test that opens a second session with <c>Launch.LaunchAsync</c>. The session's steps are in the test's record, each under the session's name and
+/// a test that opens a second session with <c>Launch.LaunchHostAsync</c>. The session's steps are in the test's record, each under the session's name and
 /// in the order they began, its video is among the test's artifacts, and the attempt owns its end: a session the test left open, or left a step
 /// running on, is closed with it.
 /// </summary>
@@ -63,7 +63,7 @@ public sealed class ALaunchSessionOpenedInsideATestInTheTestsReportTests : IAsyn
     }
 
     private static Task<Host> Launched(CoreFakeEngine engine, TimeSpan? timeout = null) =>
-        Launch.LaunchAsync(
+        Launch.LaunchHostAsync(
             (IEngine)engine,
             new LaunchOptions
             {
@@ -263,7 +263,7 @@ public sealed class ALaunchSessionOpenedInsideATestInTheTestsReportTests : IAsyn
             {
                 await session.App.OpenAsync("/");
                 _customArtifactsDir = Directory.CreateTempSubdirectory("e2e-guest-artifacts-").FullName;
-                var host = await Launch.LaunchAsync(
+                var host = await Launch.LaunchHostAsync(
                     (IEngine)Second(),
                     new LaunchOptions
                     {

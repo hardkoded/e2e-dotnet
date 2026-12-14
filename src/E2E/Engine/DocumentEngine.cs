@@ -581,7 +581,7 @@ public static class DocumentEngine
 
 /// <summary>
 /// .NET-only (#3089): the document engine as an <see cref="IEngine"/>, for the harness paths that still take one
-/// (<see cref="Launch.LaunchAsync(IEngine, LaunchOptions?, CancellationToken)"/>, and the session-level contract fakes in the tests).
+/// (<see cref="Launch.LaunchHostAsync(IEngine, LaunchOptions?, CancellationToken)"/>, and the session-level contract fakes in the tests).
 /// The document engine itself is the handle <see cref="DocumentEngine.Create"/> builds; this adapter starts the same session over the
 /// same world, so a launch drives the document exactly as a handle does. Removed with <see cref="IEngine"/> (#2341).
 /// </summary>

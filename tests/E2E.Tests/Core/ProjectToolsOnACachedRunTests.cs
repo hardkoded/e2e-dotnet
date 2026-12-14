@@ -117,7 +117,7 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
         IEngine? engine = null
     )
     {
-        var opened = await Launch.LaunchAsync(
+        var opened = await Launch.LaunchHostAsync(
             engine ?? new DocumentEngineAdapter(world!),
             new LaunchOptions
             {
