@@ -1296,6 +1296,7 @@ internal sealed class SessionCatalog
             parts.Add("value " + Quote(AgentObservation.RedactText(node.Value, redactor, ObservationLimits.Text)));
         }
 
+        // Every state that holds in the contract's order, but `empty`, a state engines add to a located node for `toBeEmpty` alone.
         var states = new List<string>();
         void State(bool? on, string label)
         {
@@ -1307,10 +1308,12 @@ internal sealed class SessionCatalog
 
         State(node.States?.Checked, "checked");
         State(node.States?.Disabled, "disabled");
-        State(node.States?.Expanded, "expanded");
         State(node.States?.Selected, "selected");
+        State(node.States?.Expanded, "expanded");
         State(node.States?.Pressed, "pressed");
         State(node.States?.Focused, "focused");
+        State(node.States?.Hidden, "hidden");
+        State(node.States?.Secure, "secure");
         State(node.States?.Readonly, "readonly");
         if (states.Count > 0)
         {

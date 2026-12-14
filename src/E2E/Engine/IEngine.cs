@@ -492,16 +492,6 @@ public interface IEngine
     bool OpensScreens => false;
 
     /// <summary>
-    /// The engine captures the whole scrollable page: <see cref="IEngineSession.ScreenshotArtifactAsync(string?, EngineScreenshotOptions, OperationContext, CancellationToken)"/>
-    /// honors <see cref="EngineScreenshotOptions"/>, and <see cref="IEngineSession.ObserveAsync(ObserveOptions?, TimeSpan, OperationContext, CancellationToken)"/> honors
-    /// <see cref="ObserveOptions.FullPage"/> beside <see cref="ObserveOptions.Pixels"/>, for <c>App.ScreenshotAsync(new AppScreenshotOptions { FullPage = true })</c> and
-    /// <c>ToHaveScreenshotAsync(new ScreenScreenshotOptions { FullPage = true })</c>. Requires <see cref="EngineCapabilities.Screenshot"/>. A full-page
-    /// capture masks every secure field on the page, not only those in the viewport. Without it the harness fails a full-page capture with
-    /// <c>UNSUPPORTED_CAPABILITY</c> before it reaches the engine. Upstream's <c>Engine.fullPageScreenshots</c>.
-    /// </summary>
-    bool FullPageScreenshots => false;
-
-    /// <summary>
     /// Every secret the engine's options hold (a <c>Secrets.Get</c> handle that went into an engine option), so the
     /// config can check each against <c>secrets</c>. Upstream's <c>EngineHandle.secrets</c>. The default holds none, so an engine without a secret option keeps compiling.
     /// </summary>
@@ -933,7 +923,8 @@ public interface IEngineSession : IAsyncDisposable
 
     /// <summary>
     /// <see cref="ScreenshotArtifactAsync(string?, OperationContext, CancellationToken)"/> of the whole page, cut to the clip when there is one:
-    /// upstream's <c>artifacts.screenshot</c> with <c>options</c>. Only an engine that declares <see cref="IEngine.FullPageScreenshots"/> receives it.
+    /// upstream's <c>artifacts.screenshot</c> with <c>options</c>. An engine that cannot capture <see cref="EngineScreenshotOptions.FullPage"/> throws
+    /// <c>UNSUPPORTED_CAPABILITY</c>.
     /// </summary>
     Task<string> ScreenshotArtifactAsync(
         string? label,
@@ -1048,14 +1039,14 @@ public interface IEngineSession : IAsyncDisposable
 public sealed record EngineScreenshot(byte[] Png, double Scale, int? MaskedRegionCount = null, Point? Scroll = null);
 
 /// <summary>
-/// What <c>ScreenshotArtifactAsync</c> captures when it is not the viewport. Upstream's <c>EngineScreenshotOptions</c>: <c>fullPage</c> is always
-/// true there, so an instance of this type is a full-page capture.
+/// What <c>ScreenshotArtifactAsync</c> captures when it is not the viewport. Upstream's <c>EngineScreenshotOptions</c>.
 /// </summary>
+/// <param name="FullPage">The whole scrollable page, every secure field on it masked. An engine that cannot capture it throws <c>UNSUPPORTED_CAPABILITY</c>.</param>
 /// <param name="Clip">
 /// The part of the page to keep, in CSS pixels from the page's top-left corner: finite, with a width and height above 0, as the harness checked.
 /// Keep the part of it on the page; throw <c>INVALID_ARGUMENT</c> when none of it is. Null keeps the whole page.
 /// </param>
-public sealed record EngineScreenshotOptions(BoundingBox? Clip = null);
+public sealed record EngineScreenshotOptions(bool FullPage = false, BoundingBox? Clip = null);
 
 /// <summary>
 /// The facts handed to an engine's prepare (<see cref="IPreparableEngine.PrepareAsync"/>), once per run and target in the runner

@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using E2E.Engine;
+using E2E.Internal;
 
 namespace E2E;
 
@@ -19,13 +20,21 @@ internal static class TargetLocatorCalls
         CancellationToken token,
         TimeSpan? timeout = null,
         string? screen = null
-    ) => OperationContext.Test with { Signal = token, Timeout = timeout, Screen = screen };
+    ) =>
+        OperationContext.Test with
+        {
+            Signal = token,
+            TimeoutSignal = TimeoutSignals.For(token),
+            Timeout = timeout,
+            Screen = screen,
+        };
 
     /// <summary><paramref name="operation"/> cancelled by <paramref name="token"/>.</summary>
     private static OperationContext Signalled(OperationContext operation, CancellationToken token) =>
         operation with
         {
             Signal = token,
+            TimeoutSignal = TimeoutSignals.For(token),
         };
 
     /// <summary>Upstream's <c>session.observe</c>.</summary>

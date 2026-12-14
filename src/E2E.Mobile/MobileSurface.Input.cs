@@ -26,7 +26,7 @@ internal sealed partial class MobileSurface
     {
         ArgumentNullException.ThrowIfNull(action);
         ArgumentNullException.ThrowIfNull(context);
-        var input = InputBudget(PointerLabel(action), cancellationToken);
+        var input = InputBudget(PointerLabel(action), cancellationToken, context.TimeoutSignal);
         var before = _latestScreen;
         await CommandAsync(
                 $"{PointerLabel(action)} at point",

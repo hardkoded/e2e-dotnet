@@ -338,20 +338,36 @@ internal sealed partial class MobileSurface
     public Task<T> CommandAsync<T>(
         string label,
         Func<IDeviceClient, CancellationToken, Task<T>> run,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        CancellationToken timeoutSignal = default,
+        Func<bool>? inputSent = null
     )
     {
         var client = Client;
-        return DeviceErrors.RunCommandAsync(label, token => Track(run(client, token)), cancellationToken, _where);
+        return DeviceErrors.RunCommandAsync(
+            label,
+            token => Track(run(client, token)),
+            cancellationToken,
+            _where,
+            timeoutSignal,
+            inputSent
+        );
     }
 
     /// <summary>The budget one input runs under. Its device commands stay in flight until they settle. Upstream's <c>inputBudget</c>.</summary>
-    internal InputBudget InputBudget(string label, CancellationToken signal) =>
-        InputBudget(label, ActionTimeout, signal);
+    internal InputBudget InputBudget(
+        string label,
+        CancellationToken signal,
+        CancellationToken timeoutSignal = default
+    ) => InputBudget(label, ActionTimeout, signal, timeoutSignal);
 
     /// <summary>The budget of one operation on <paramref name="timeout"/>, such as the <c>timeout</c> a locate gets. Upstream's <c>inputBudget(label, timeoutMs)</c>.</summary>
-    internal InputBudget InputBudget(string label, TimeSpan timeout, CancellationToken signal) =>
-        new(label, timeout, pending => Track(pending), _runtime.Clock, signal, _timing);
+    internal InputBudget InputBudget(
+        string label,
+        TimeSpan timeout,
+        CancellationToken signal,
+        CancellationToken timeoutSignal = default
+    ) => new(label, timeout, pending => Track(pending), _runtime.Clock, signal, _timing, timeoutSignal);
 
     /// <summary>
     /// Runs <paramref name="work"/> and reports how long it took under <c>mobile.{phase}</c>, whether it succeeds, fails or is cancelled. A
@@ -573,6 +589,14 @@ internal sealed partial class MobileSurface
         CancellationToken cancellationToken
     )
     {
+        if (options is { Pixels: true, FullPage: true })
+        {
+            throw new EngineException(
+                "UNSUPPORTED_CAPABILITY",
+                "a device observation captures the screen; there is no page beyond it to capture"
+            );
+        }
+
         var budget = InputBudget("observe", timeout, cancellationToken);
         var raw = await SnapshotOrEmptyAsync(Options.Snapshot == SnapshotMode.Interactive, budget, cancellationToken)
             .ConfigureAwait(false);

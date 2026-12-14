@@ -332,7 +332,7 @@ public sealed class PixelsTests : IAsyncLifetime
             new DevTools(),
             launched.Windows.Require(),
             () => null,
-            new EngineScreenshotOptions()
+            new EngineScreenshotOptions(true)
         );
         var image = Inspect(png);
         Assert.True(image.Height > 1300);
@@ -352,7 +352,12 @@ public sealed class PixelsTests : IAsyncLifetime
         await launched.LaunchAsync();
         var window = launched.Windows.Require();
         await window.Page.EvaluateAsync<object>("() => scrollTo(0, 500)");
-        var png = await Capture.ScreenshotBytesAsync(new DevTools(), window, () => null, new EngineScreenshotOptions());
+        var png = await Capture.ScreenshotBytesAsync(
+            new DevTools(),
+            window,
+            () => null,
+            new EngineScreenshotOptions(true)
+        );
         var image = Inspect(png);
         Assert.Equal(0, image.Red);
         Assert.Equal([0, 0, 0], image.At(100, 120));
@@ -374,7 +379,7 @@ public sealed class PixelsTests : IAsyncLifetime
         var window = launched.Windows.Require();
         await Reading.PollAsync(() => window.Page.EvaluateAsync<double>("() => devicePixelRatio"), 1.5);
         var whole = Inspect(
-            await Capture.ScreenshotBytesAsync(new DevTools(), window, () => null, new EngineScreenshotOptions())
+            await Capture.ScreenshotBytesAsync(new DevTools(), window, () => null, new EngineScreenshotOptions(true))
         );
         // 200 CSS pixels wide and 1580 tall, at 1.5 image pixels each.
         Assert.Equal((300, 2370, 0), (whole.Width, whole.Height, whole.Red));
@@ -383,7 +388,7 @@ public sealed class PixelsTests : IAsyncLifetime
                 new DevTools(),
                 window,
                 () => null,
-                new EngineScreenshotOptions(new BoundingBox(0, 900, 100, 40))
+                new EngineScreenshotOptions(true, new BoundingBox(0, 900, 100, 40))
             )
         );
         Assert.Equal((150, 60), (clipped.Width, clipped.Height));
@@ -400,7 +405,7 @@ public sealed class PixelsTests : IAsyncLifetime
         await launched.LaunchAsync();
         var window = launched.Windows.Require();
         var refused = await Assert.ThrowsAnyAsync<E2EException>(() =>
-            Capture.ScreenshotBytesAsync(new DevTools(), window, () => null, new EngineScreenshotOptions())
+            Capture.ScreenshotBytesAsync(new DevTools(), window, () => null, new EngineScreenshotOptions(true))
         );
         Assert.Equal("UNSUPPORTED_CAPABILITY", refused.Code);
         Assert.Contains("past the 16384 pixels", refused.Message);
@@ -409,7 +414,7 @@ public sealed class PixelsTests : IAsyncLifetime
                 new DevTools(),
                 window,
                 () => null,
-                new EngineScreenshotOptions(new BoundingBox(0, 18000, 100, 100))
+                new EngineScreenshotOptions(true, new BoundingBox(0, 18000, 100, 100))
             )
         );
         Assert.Equal((100, 100), (clipped.Width, clipped.Height));
@@ -427,7 +432,7 @@ public sealed class PixelsTests : IAsyncLifetime
             new DevTools(),
             window,
             () => null,
-            new EngineScreenshotOptions(new BoundingBox(10, 1500, 50, 40))
+            new EngineScreenshotOptions(true, new BoundingBox(10, 1500, 50, 40))
         );
         var image = Inspect(png);
         Assert.Equal((50, 40), (image.Width, image.Height));
@@ -437,7 +442,7 @@ public sealed class PixelsTests : IAsyncLifetime
                 new DevTools(),
                 window,
                 () => null,
-                new EngineScreenshotOptions(new BoundingBox(0, 5000, 10, 10))
+                new EngineScreenshotOptions(true, new BoundingBox(0, 5000, 10, 10))
             )
         );
         Assert.Equal("INVALID_ARGUMENT", outside.Code);

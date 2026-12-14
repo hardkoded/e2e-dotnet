@@ -102,7 +102,7 @@ public sealed class DesktopSurfaceAttachingToARunningCopyTests : SurfaceTestBase
     }
 
     [Fact]
-    public async Task Never_quits_an_attached_copy_on_desktop_closeApp_and_lets_it_go_when_the_app_opens_again()
+    public async Task Never_quits_an_attached_copy_on_context_closeApp_and_lets_it_go_when_the_app_opens_again()
     {
         var (surface, fake, _) = await Launched(new Scenario { ["runningCopies"] = [RunningCopy()] }, Attach);
         var copy = fake.Pid;
@@ -113,7 +113,7 @@ public sealed class DesktopSurfaceAttachingToARunningCopyTests : SurfaceTestBase
     }
 
     [Fact]
-    public async Task Refuses_desktop_closeApp_that_came_while_the_attach_was_still_looking_for_the_copy()
+    public async Task Refuses_context_closeApp_that_came_while_the_attach_was_still_looking_for_the_copy()
     {
         var (surface, fake) = await Initialized(
             new Scenario { ["runningCopies"] = [Slowly(RunningCopy(), 200)] },
@@ -175,7 +175,7 @@ public sealed class DesktopSurfaceAttachingToARunningCopyTests : SurfaceTestBase
     }
 
     [Fact]
-    public async Task Opens_an_attached_copy_that_opens_no_window_on_the_reopen_event_on_an_empty_screen_without_waiting_for_one()
+    public async Task Opens_an_attached_copy_that_opens_no_window_on_the_reopen_event_with_no_window_without_waiting_for_one()
     {
         var (surface, fake) = await Initialized(
             new Scenario
@@ -195,7 +195,7 @@ public sealed class DesktopSurfaceAttachingToARunningCopyTests : SurfaceTestBase
         Assert.Equal(fake.ProcessStarted(fake.Pid), call[1]);
         Assert.NotNull(call[2]);
         Assert.Equal(
-            "SpikeForm showed no window and opened none on the reopen event a click on its Dock icon sends; the session opens on an empty screen",
+            "SpikeForm showed no window and opened none on the reopen event a click on its Dock icon sends; the session opens with no window",
             Logs[^1]
         );
         Assert.Empty((await surface.ObserveAsync(Operation(), null)).Roots[0].Children ?? []);
@@ -218,7 +218,7 @@ public sealed class DesktopSurfaceAttachingToARunningCopyTests : SurfaceTestBase
     }
 
     [Fact]
-    public async Task Opens_on_an_empty_screen_and_says_why_when_the_reopen_event_could_not_be_sent()
+    public async Task Opens_with_no_window_and_says_why_when_the_reopen_event_could_not_be_sent()
     {
         const string Reason =
             "2 copies of dev.e2e.spike.form run, and the reopen event names the app by its bundle id, so it could reach another copy";
@@ -233,7 +233,7 @@ public sealed class DesktopSurfaceAttachingToARunningCopyTests : SurfaceTestBase
         );
         await surface.RestartAsync(Operation());
         Assert.Equal(
-            $"SpikeForm shows no window, and the session could not send it the reopen event that opens one ({Reason}); it opens on an empty screen",
+            $"SpikeForm shows no window, and the session could not send it the reopen event that opens one ({Reason}); it opens with no window",
             Logs[^1]
         );
         Assert.Empty((await surface.ObserveAsync(Operation(), null)).Roots[0].Children ?? []);

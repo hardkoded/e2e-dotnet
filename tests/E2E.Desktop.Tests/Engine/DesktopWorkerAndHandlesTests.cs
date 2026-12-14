@@ -110,7 +110,7 @@ public sealed class DesktopWorkerAndHandlesTests : SurfaceTestBase
             );
             await engine.Session!.Restart!(OperationContext.Test);
             var shot = await engine.Artifacts!.Screenshot!(
-                new EngineScreenshotOptions(new BoundingBox(0, 0, 100, 50)),
+                new EngineScreenshotOptions(Clip: new BoundingBox(0, 0, 100, 50)),
                 OperationContext.Test
             );
             Assert.NotNull(shot);

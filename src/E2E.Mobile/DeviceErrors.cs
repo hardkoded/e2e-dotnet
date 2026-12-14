@@ -350,13 +350,33 @@ public static partial class DeviceErrors
         string label,
         Func<CancellationToken, Task<T>> work,
         CancellationToken cancellationToken,
-        string? where = null
+        string? where = null,
+        CancellationToken timeoutSignal = default,
+        Func<bool>? inputSent = null
     )
     {
+        Task<T>? running = null;
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
-            return await work(cancellationToken).WaitAsync(cancellationToken).ConfigureAwait(false);
+            running = work(cancellationToken);
+            return await running.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+            when (Timing.CallAborted(cancellationToken, timeoutSignal, label).Code == EngineErrorCodes.OperationTimeout)
+        {
+            // The operation's own budget ended the wait (upstream's `callAborted`), not the caller. A command that already failed with its own
+            // classified error (an input that may have landed) keeps it,
+            // and one whose input went out may have landed.
+            throw running is { IsFaulted: true } && running.Exception!.InnerException is { } failed
+                ? TranslateError(failed, label, where)
+            : inputSent?.Invoke() == true
+                ? new EngineException(
+                    EngineErrorCodes.ActionMayHaveCommitted,
+                    $"{label} timed out before the device answered; its input may have been dispatched",
+                    retryable: false
+                )
+            : new EngineException(EngineErrorCodes.OperationTimeout, $"{label} timed out", retryable: false);
         }
         catch (Exception cause)
         {

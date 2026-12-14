@@ -291,7 +291,7 @@ internal sealed partial class ElectronSurface
         // A dialog the app left unanswered is this step's failure, not one of the next app's.
         FailOnDialog();
         // Started now: the quit, and a launch or quit ahead in the queue, spend the operation's time too.
-        var budget = new Budget(operation, "app.open");
+        using var budget = new Budget(operation, "app.open");
         await _app.SerializedAsync(async () =>
             {
                 // A call cancelled, or out of time, while it waited for its turn does nothing to the app.
@@ -308,7 +308,7 @@ internal sealed partial class ElectronSurface
     public async Task ResetAsync(OperationContext operation)
     {
         FailOnDialog();
-        var budget = new Budget(operation, "app.clearState");
+        using var budget = new Budget(operation, "app.clearState");
         await _app.SerializedAsync(async () =>
             {
                 budget.Check();
@@ -344,7 +344,7 @@ internal sealed partial class ElectronSurface
     public async Task LaunchWithAsync(LaunchExtra extra, OperationContext operation)
     {
         FailOnDialog();
-        var budget = new Budget(operation, "context.launch");
+        using var budget = new Budget(operation, "context.launch");
         await _app.SerializedAsync(async () =>
             {
                 budget.Check();

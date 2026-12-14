@@ -165,7 +165,7 @@ public interface ISessionArtifacts
 {
     /// <summary>
     /// Captures a redacted screenshot and returns an artifact-relative path; <paramref name="options"/> fails with <c>UNSUPPORTED_CAPABILITY</c>
-    /// on an engine that does not declare <see cref="EngineSpec.FullPageScreenshots"/>.
+    /// on an engine that cannot capture it.
     /// </summary>
     Task<string> ScreenshotAsync(string? label, OperationContext operation, EngineScreenshotOptions? options = null);
 

@@ -366,7 +366,8 @@ internal static unsafe partial class Actions
     /// the front first, which takes the foreground window and the keyboard from the app the user has in front. Windows' focus and
     /// activation calls act on the calling thread's input state only, so a thread of its own shares the app's input state for the
     /// call (<c>AttachThreadInput</c>): the window becomes the active one of its app, and the foreground window and the keyboard
-    /// stay where they were. The call waits for the app to handle its focus messages, which an app that stopped responding never
+    /// stay where they were. A window its app never activated is the exception: Windows raises it and can make it the foreground one
+    /// (#3403). The call waits for the app to handle its focus messages, which an app that stopped responding never
     /// does, so it is not made for an app Windows reads as hung, and is waited for as long as a press is (<see cref="s_invokeWait"/>,
     /// <see cref="Hang.Bounded"/>). A call still running then may yet reach the app: it fails as unresponsive and delivered, and the
     /// helper thread stays attached until the app answers, the only one for that app. False when the app's input state cannot be

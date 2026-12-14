@@ -231,6 +231,14 @@ public sealed partial class WindowSession : IEngineSession
         CancellationToken cancellationToken
     )
     {
+        if (options?.FullPage == true)
+        {
+            throw new EngineException(
+                "UNSUPPORTED_CAPABILITY",
+                "a window screenshot captures the window; there is no page beyond it to capture"
+            );
+        }
+
         _ = _artifactsDir ?? throw WinAppSupport.InvalidState("screenshot outside an attempt");
         var masked = await ScreenshotAsync(cancellationToken).ConfigureAwait(false);
         return Blob.FromBytes(masked.Png, "image/png");

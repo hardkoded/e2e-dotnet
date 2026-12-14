@@ -99,6 +99,7 @@ internal sealed class FakeScreensEngine
 
     private readonly Dictionary<string, int> _counts = [];
     private readonly HashSet<string> _ended = [];
+    private int _closes;
     private readonly List<string> _events = [];
     private readonly List<EngineStorageData> _restoredStates = [];
     private readonly List<int> _restoredOn = [];
@@ -267,7 +268,7 @@ internal sealed class FakeScreensEngine
     {
         lock (_attemptIds)
         {
-            return (_starts, _attemptIds.Count, _ended.Count, _disposes);
+            return (_starts, _attemptIds.Count, _closes, _disposes);
         }
     }
 
@@ -275,8 +276,14 @@ internal sealed class FakeScreensEngine
     {
         lock (_attemptIds)
         {
-            // A handle is released once. The port calls an engine's EndAttempt twice for one attempt (the target session's close and the worker's end, #3447), so a second call is not a second close.
-            if (!_attemptIds.Contains(attemptId) || !_ended.Add(attemptId))
+            // Every end counts, as upstream's fake counts each dispose: a handle ended twice makes closes exceed opens.
+            if (!_attemptIds.Contains(attemptId))
+            {
+                return;
+            }
+
+            _closes++;
+            if (!_ended.Add(attemptId))
             {
                 return;
             }

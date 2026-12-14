@@ -53,7 +53,7 @@ public sealed class DesktopSurfaceQuittingTests : SurfaceTestBase
     }
 
     [Fact]
-    public async Task Closes_the_app_on_desktop_closeApp_and_opens_it_fresh_again()
+    public async Task Closes_the_app_on_context_closeApp_and_opens_it_fresh_again()
     {
         var (surface, fake, _) = await Launched([], new LaunchOptions { Observe = false });
         var first = fake.Pid;
@@ -64,7 +64,7 @@ public sealed class DesktopSurfaceQuittingTests : SurfaceTestBase
     }
 
     [Fact]
-    public async Task Kills_nothing_on_a_desktop_closeApp_cancelled_before_the_kill_and_quits_the_app_on_the_next_try()
+    public async Task Kills_nothing_on_a_context_closeApp_cancelled_before_the_kill_and_quits_the_app_on_the_next_try()
     {
         var (surface, fake, _) = await Launched([], new LaunchOptions { Observe = false });
         using var cancelled = new CancellationTokenSource();
@@ -95,7 +95,7 @@ public sealed class DesktopSurfaceQuittingTests : SurfaceTestBase
     }
 
     [Fact]
-    public async Task Presses_a_key_into_the_apps_window_through_desktop_keyboard_press_for_an_app_with_no_control_that_takes_focus()
+    public async Task Presses_a_key_into_the_apps_window_through_context_keyboard_press_for_an_app_with_no_control_that_takes_focus()
     {
         var (surface, fake, _) = await Launched();
         await FixtureOf(surface).Keyboard.PressAsync("ControlOrMeta+2");
@@ -104,7 +104,7 @@ public sealed class DesktopSurfaceQuittingTests : SurfaceTestBase
     }
 
     [Fact]
-    public async Task Types_into_the_focused_field_through_desktop_keyboard_type_without_clearing_it()
+    public async Task Types_into_the_focused_field_through_context_keyboard_type_without_clearing_it()
     {
         var (surface, fake, _) = await Launched();
         await FixtureOf(surface).Keyboard.TypeAsync("ada");
