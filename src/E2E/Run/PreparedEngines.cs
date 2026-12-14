@@ -399,11 +399,6 @@ internal sealed class PreparedEngines
         ArgumentNullException.ThrowIfNull(engine);
         ArgumentNullException.ThrowIfNull(scope);
         ArgumentNullException.ThrowIfNull(env);
-        if (engine.Init is null)
-        {
-            return Task.CompletedTask;
-        }
-
         EngineSessions worker;
         lock (_targets)
         {
