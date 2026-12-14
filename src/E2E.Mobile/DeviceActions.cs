@@ -82,8 +82,8 @@ internal sealed class DeviceActions : IDeviceActions
         // A scroll to an edge runs as long as the operation's budget says, however many drags that takes.
         var input =
             action is LocatorAction.ScrollTo && context.Timeout is { } scrollBudget
-                ? session.InputBudget(KindOf(action), scrollBudget, cancellationToken)
-                : session.InputBudget(KindOf(action), cancellationToken);
+                ? session.InputBudget(KindOf(action), scrollBudget, cancellationToken, context.TimeoutSignal)
+                : session.InputBudget(KindOf(action), cancellationToken, context.TimeoutSignal);
 
         // The observation root is the screen: a swipe on it scrolls the whole viewport, which is the one action a screen
         // takes. It sends no amount and keeps agent-device's default for every momentum: agent-device centres the
@@ -561,7 +561,7 @@ internal sealed class DeviceActions : IDeviceActions
             direction,
             context,
             continuation,
-            session.InputBudget("swipe", cancellationToken),
+            session.InputBudget("swipe", cancellationToken, context.TimeoutSignal),
             cancellationToken
         );
     }
