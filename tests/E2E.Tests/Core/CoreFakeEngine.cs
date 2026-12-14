@@ -189,6 +189,9 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
     /// </summary>
     public Func<LocatorExpression, OperationContext, Task<IReadOnlyList<SemanticNode>>>? OnLocate { get; init; }
 
+    /// <summary>Runs before a session answers an observation. Upstream's <c>observe</c> option of <c>createFakeEngine</c>.</summary>
+    public Func<Task>? OnObserve { get; init; }
+
     /// <summary>Throws when a session captures its state.</summary>
     public Func<Exception?>? OnCapture { get; init; }
 
@@ -375,8 +378,15 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
                 ),
             ];
 
-        public Task<Observation> ObserveAsync(CancellationToken cancellationToken) =>
-            Task.FromResult(new Observation { Route = "/", Roots = [.. (owner.Observed()).Select(n => n)] });
+        public async Task<Observation> ObserveAsync(CancellationToken cancellationToken)
+        {
+            if (owner.OnObserve is { } observe)
+            {
+                await observe().ConfigureAwait(false);
+            }
+
+            return new Observation { Route = "/", Roots = [.. (owner.Observed()).Select(n => n)] };
+        }
 
         public Task<Observation> ObserveAsync(OperationContext context, CancellationToken cancellationToken)
         {

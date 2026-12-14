@@ -169,6 +169,9 @@ public sealed class E2ESession : IAsyncDisposable
     /// <summary>The attempt's step timeline as the report tells it. Upstream's <c>steps()</c>, which returns <c>StepRecord[]</c>.</summary>
     public IReadOnlyList<E2E.Reports.ReportStep> Steps() => [.. StepRecords.Select(StepProgressWire.Public)];
 
+    /// <summary>The scope the body's polls belong to; closed once the body's phase is over (upstream's <c>bodyPolls</c>).</summary>
+    internal PollScope? BodyPolls => _publishedAttempt?.Polls;
+
     /// <summary>The attempt's step timeline, which a program's agent reads the verified steps off (upstream's <c>attempt.steps</c>).</summary>
     internal StepRecorder Recorder => _scope.Steps;
 
@@ -1501,7 +1504,7 @@ public sealed class E2ESession : IAsyncDisposable
         }
     }
 
-    /// <summary>The phase the attempt's verdict failed in, when a hook failed it (upstream's <c>failurePhase</c>): <c>afterEach</c>. Null leaves the error without a phase.</summary>
+    /// <summary>The phase the attempt's verdict failed in, (upstream's <c>failurePhase</c>): <c>beforeEach</c>, <c>body</c>, or <c>afterEach</c>. Null leaves the error without a phase.</summary>
     internal string? FailurePhase { get; set; }
 
     /// <summary>Records a hook that failed after the body (a failed <c>[TearDown]</c>), which the report tells as an <c>afterEach</c> secondary error beside the body's error.</summary>

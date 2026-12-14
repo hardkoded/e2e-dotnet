@@ -338,6 +338,12 @@ internal sealed class LocatorEngine
     internal static TestException LateAction(string kind, string target) =>
         new("ACTION_FAILED", "operation timed out before the " + kind + " was sent: " + target);
 
+    /// <summary>The failure of an action that was not sent: its phase was cancelled, or its deadline passed first (upstream's <c>lateAction</c> method).</summary>
+    private static TestException LateAction(string kind, string target, CancellationToken signal) =>
+        signal.IsCancellationRequested
+            ? new TestException(ErrorSerializer.Cancelled, "operation cancelled")
+            : LateAction(kind, target);
+
     /// <summary>The token an operation runs under: the caller's, ending with the running phase's too (upstream's <c>signal</c>).</summary>
     internal CancellationToken Token(CancellationToken cancellationToken) =>
         Time.Link(cancellationToken, _options.Cancellation());
@@ -915,8 +921,9 @@ internal sealed class LocatorEngine
                 var action = await build(window, token).ConfigureAwait(false);
                 if (window.Expired(Clock.GetUtcNow()))
                 {
-                    var late = LateAction(KindOf(action), expression.Describe());
-                    RecordAction(node, action, startedAt, stamp, waitedMs, stale, StepEventStatus.Failed, late.Code);
+                    var late = LateAction(KindOf(action), expression.Describe(), token);
+                    var status = token.IsCancellationRequested ? StepEventStatus.Cancelled : StepEventStatus.Failed;
+                    RecordAction(node, action, startedAt, stamp, waitedMs, stale, status, late.Code);
                     throw late;
                 }
 
@@ -1389,8 +1396,8 @@ internal sealed class LocatorEngine
 
         if (deadline.Expired(Clock.GetUtcNow()))
         {
-            var late = LateAction(kind, at);
-            Record(StepEventStatus.Failed, late.Code);
+            var late = LateAction(kind, at, token);
+            Record(token.IsCancellationRequested ? StepEventStatus.Cancelled : StepEventStatus.Failed, late.Code);
             throw late;
         }
 
