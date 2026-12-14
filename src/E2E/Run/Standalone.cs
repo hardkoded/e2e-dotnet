@@ -379,7 +379,7 @@ internal sealed class StandaloneHost
         if (_options.EngineHandle is { } initialized)
         {
             await _engines
-                .InitEngineOnceAsync(
+                .StartWorkerOnceAsync(
                     initialized,
                     _options.TargetName,
                     scope,

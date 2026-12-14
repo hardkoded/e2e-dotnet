@@ -32,6 +32,7 @@ public sealed class E2ESession : IAsyncDisposable
     private int _disposed;
     private ExecuteVideo? _video;
     private EngineSessions _engineSessions = null!;
+    private EngineSessions? _ownedWorker;
     private LaunchedSession _launched = null!;
     private bool _sharesLaunch;
     private TraceOutput? _trace;
@@ -499,6 +500,28 @@ public sealed class E2ESession : IAsyncDisposable
 
         // The worker-scoped instance the caller holds (upstream's one EngineSessions per worker) is used when given, so the attempt's
         // launch, settle and close run on the worker's instance; otherwise a fresh one is built for the attempt.
+        var attemptStart = new EngineStartOptions
+        {
+            BaseUrl = baseUrl,
+            TargetName = options.TargetName,
+            HostId = options.HostId,
+            Headed = options.Headed,
+            LiveSession = options.LiveSession,
+            Log = options.OnNotice,
+            RunId = AttemptReport.RunId,
+            Permissions = options.Permissions,
+            AllPermissions = options.AllPermissions,
+            BasicAuth = options.BasicAuth,
+            BundleId = options.BundleId,
+            AppPath = options.AppPath,
+            LinkBase = options.LinkBase,
+            LaunchArguments = options.LaunchArguments,
+            LaunchArgumentValues = options.LaunchArgumentValues,
+            ActionTimeout = options.ActionTimeout,
+            ProjectRoot = projectRoot,
+            Env = env,
+        };
+
         var engineSessions = workerEngineSessions
             ?? new EngineSessions(
                 new EngineSessionsOptions
@@ -511,27 +534,7 @@ public sealed class E2ESession : IAsyncDisposable
                     CleanupTimeout = options.CleanupTimeout,
                     LiveSession = options.LiveSession,
                     OnNotice = options.OnNotice,
-                    Start = new EngineStartOptions
-                    {
-                        BaseUrl = baseUrl,
-                        TargetName = options.TargetName,
-                        HostId = options.HostId,
-                        Headed = options.Headed,
-                        LiveSession = options.LiveSession,
-                        Log = options.OnNotice,
-                        RunId = AttemptReport.RunId,
-                        Permissions = options.Permissions,
-                        AllPermissions = options.AllPermissions,
-                        BasicAuth = options.BasicAuth,
-                        BundleId = options.BundleId,
-                        AppPath = options.AppPath,
-                        LinkBase = options.LinkBase,
-                        LaunchArguments = options.LaunchArguments,
-                        LaunchArgumentValues = options.LaunchArgumentValues,
-                        ActionTimeout = options.ActionTimeout,
-                        ProjectRoot = projectRoot,
-                        Env = env,
-                    },
+                    Start = attemptStart,
                     Debug = new DebugTrace(options.Debug),
                     Services = options.Services,
                 }
@@ -551,6 +554,7 @@ public sealed class E2ESession : IAsyncDisposable
                                 Identity = options.Sessions?.Identity,
                                 Video = recording,
                                 Traced = screens.Traced,
+                                Start = attemptStart,
                             },
                             attemptId,
                             attemptDir,
@@ -570,6 +574,12 @@ public sealed class E2ESession : IAsyncDisposable
         }
         catch
         {
+            // A launch that failed after the worker started leaves a worker nobody else ends: it is this launch's own.
+            if (OwnsWorker(options, workerEngineSessions))
+            {
+                await engineSessions.DisposeAsync(onFailure: onCleanupFailure).ConfigureAwait(false);
+            }
+
             budget.Dispose();
             timeout.Dispose();
             WriteDebug(debug, options.DebugOutput);
@@ -1056,6 +1066,7 @@ public sealed class E2ESession : IAsyncDisposable
                     _cancelsOnClose = options.CancelsOnClose,
                     _video = video,
                     _engineSessions = engineSessions,
+                    _ownedWorker = OwnsWorker(options, workerEngineSessions) ? engineSessions : null,
                     _launched = launched,
                     _sharesLaunch = options.Shared is not null,
                     _trace = trace,
@@ -1174,6 +1185,12 @@ public sealed class E2ESession : IAsyncDisposable
 #pragma warning restore CA1031
             {
                 onCleanupFailure?.Invoke(EngineSessions.CleanupError(cleanupFailure));
+            }
+
+            // The worker this launch started for itself goes with it; one the host supplied, or the host's prepared engines own, is not this launch's.
+            if (OwnsWorker(options, workerEngineSessions))
+            {
+                await engineSessions.DisposeAsync(onFailure: onCleanupFailure).ConfigureAwait(false);
             }
 
             budget.Dispose();
@@ -2063,6 +2080,18 @@ public sealed class E2ESession : IAsyncDisposable
         }
         finally
         {
+            // The worker this session started for itself ends with its attempt.
+            if (_ownedWorker is { } ownedWorker)
+            {
+                await ownedWorker
+                    .DisposeAsync(onFailure: failure =>
+                    {
+                        _cleanupErrors.Add(EngineSessions.CleanupError(failure));
+                        CleanupFailed = true;
+                    })
+                    .ConfigureAwait(false);
+            }
+
             _errorRedaction.Dispose();
             _credentials?.Dispose();
             _scope.ReleaseSessionLedger();
@@ -2086,6 +2115,11 @@ public sealed class E2ESession : IAsyncDisposable
             System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(videoFailure);
         }
     }
+
+    // .NET-only: a session started without a host owns the worker it starts when the engine has an Init to undo (its start may open a browser).
+    // A handle with nothing to start is disposed by the prepared engines' finish, as is every handle a host prepared.
+    private static bool OwnsWorker(E2ESessionOptions options, EngineSessions? supplied) =>
+        supplied is null && options.Shared is null && options.EngineHandle?.Init is not null;
 
     // Tells the executors that hold state for the attempt it is over.
     private void EndAttempt()
