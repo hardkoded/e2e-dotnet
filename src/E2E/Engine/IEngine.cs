@@ -231,7 +231,7 @@ public sealed class EngineStartOptions
     /// <summary>The target's name, for the errors an engine raises about its <c>app</c>. Upstream's <c>EngineInitContext.targetName</c>.</summary>
     public string? TargetName { get; init; }
 
-    /// <summary>The <c>launch()</c> host this worker belongs to; see <see cref="IEngineHostIdentity.HostId"/>. Upstream's <c>EngineInitInfo.hostId</c>.</summary>
+    /// <summary>The <c>launch()</c> host this worker belongs to; hosts name their targets alike, so this keeps them apart. Upstream's <c>EngineInitInfo.hostId</c>.</summary>
     public string? HostId { get; init; }
 
     /// <summary>
@@ -1046,9 +1046,9 @@ public sealed record EngineScreenshotOptions(bool FullPage = false, BoundingBox?
 /// The facts handed to an engine's prepare (<see cref="IPreparableEngine.PrepareAsync"/>), once per run and target in the runner
 /// process, before any worker exists. Upstream's <c>EnginePrepareInfo</c>.
 /// </summary>
-public sealed record EnginePrepareInfo : IEngineHostIdentity
+public sealed record EnginePrepareInfo
 {
-    /// <inheritdoc/>
+    /// <summary>Set when a <c>launch()</c> host holds the target: a token no other host has. Upstream's <c>hostId</c>.</summary>
     public string? HostId { get; init; }
 
     /// <summary>The run id.</summary>
@@ -1121,9 +1121,9 @@ public sealed record EnginePrepareResult
 /// The facts handed to an engine's finish (<see cref="IPreparableEngine.FinishAsync"/>), once per run and target after the last worker is
 /// gone, with the cleanup budget of one hook. Upstream's <c>EngineFinishInfo</c>.
 /// </summary>
-public sealed record EngineFinishInfo : IEngineHostIdentity
+public sealed record EngineFinishInfo
 {
-    /// <inheritdoc/>
+    /// <summary>Set when a <c>launch()</c> host holds the target: a token no other host has. Upstream's <c>hostId</c>.</summary>
     public string? HostId { get; init; }
 
     /// <summary>The run id.</summary>
@@ -1332,9 +1332,9 @@ public enum EngineDoctorStatus
 public sealed record EngineDoctorCheck(string Id, EngineDoctorStatus Status, string? Message = null);
 
 /// <summary>What a worker's init is given, once per worker, before its first attempt. Upstream's <c>EngineInitInfo</c>.</summary>
-public sealed record EngineInitInfo : IEngineHostIdentity
+public sealed record EngineInitInfo
 {
-    /// <inheritdoc/>
+    /// <summary>Set when a <c>launch()</c> host holds the target: a token no other host has. Upstream's <c>hostId</c>.</summary>
     public string? HostId { get; init; }
 
     public required string RunId { get; init; }
@@ -1371,14 +1371,4 @@ public sealed record EngineInitInfo : IEngineHostIdentity
     /// in process takes its own token, and this stays the default, never canceled.
     /// </summary>
     public CancellationToken Signal { get; init; }
-}
-
-/// <summary>Who holds a target, for the lifecycle hooks: prepare, init, finish. Upstream's <c>EngineHostIdentity</c> (<c>engine/contract.ts</c>).</summary>
-public interface IEngineHostIdentity
-{
-    /// <summary>
-    /// Set when a <c>launch()</c> host holds the target: a token no other host has. Hosts name their targets alike, so an engine that names
-    /// what it holds after the target (a device session) adds this to keep hosts apart. Upstream's <c>hostId</c>.
-    /// </summary>
-    string? HostId { get; }
 }

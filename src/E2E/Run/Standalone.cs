@@ -41,7 +41,7 @@ internal sealed record StandaloneHostOptions
 
     public required string ProjectRoot { get; init; }
 
-    /// <summary>Set by a <c>launch()</c> host, for its engine; see <see cref="IEngineHostIdentity.HostId"/>.</summary>
+    /// <summary>Set by a <c>launch()</c> host, for its engine; the target is held by one host.</summary>
     public string? HostId { get; init; }
 
     /// <summary>The run's environment: where an engine's prepare reads a token from, and what the worker reads. Null is the process environment.</summary>

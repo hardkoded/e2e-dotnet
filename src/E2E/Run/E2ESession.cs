@@ -3227,7 +3227,7 @@ public sealed record E2ESessionOptions
     /// </summary>
     internal string? RerunDir { get; init; }
 
-    /// <summary>The <c>launch()</c> host this session belongs to, handed to the engine; see <see cref="IEngineHostIdentity.HostId"/>.</summary>
+    /// <summary>The <c>launch()</c> host this session belongs to, handed to the engine; the target is held by one host.</summary>
     internal string? HostId { get; init; }
 
     /// <summary>
