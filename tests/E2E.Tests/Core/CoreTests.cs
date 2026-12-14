@@ -283,17 +283,9 @@ public sealed class CoreTests : IAsyncLifetime
             }
         );
         var session = await opened.NewSessionAsync();
-        fake.Emit(0, new AppLogEntry(AppLogSource.Console, AppLogLevel.Error, "token launch-event-token-1"));
-        fake.Emit(
-            0,
-            new AppLogEntry(
-                AppLogSource.Network,
-                AppLogLevel.Error,
-                "GET https://app.test/?t=launch-event-token-1 500",
-                new AppLogRequest("GET", "https://app.test/?t=launch-event-token-1", 500)
-            )
-        );
-        fake.Navigate(0, "navigated to /?t=launch-event-token-1");
+        fake.Emit(0, new EngineEvent.Console(AppLogLevel.Error, "token launch-event-token-1"));
+        fake.Emit(0, new EngineEvent.Network("GET", "https://app.test/?t=launch-event-token-1", 500));
+        fake.Emit(0, new EngineEvent.Navigation("navigated to /?t=launch-event-token-1"));
         await session.CloseAsync();
 
         Assert.Equal(

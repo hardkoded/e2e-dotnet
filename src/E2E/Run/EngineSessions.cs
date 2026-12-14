@@ -986,7 +986,7 @@ internal sealed class EngineSessions
                         sinks.AppLog(new AppLogEntry(AppLogSource.Error, AppLogLevel.Error, pageError.Text));
                         break;
                     case EngineEvent.Network network:
-                        sinks.AppLog(AppLogEntryOf(network));
+                        sinks.AppLog(AppLogRoute.AppLogEntryOf(network));
                         break;
                     case EngineEvent.System system:
                         sinks.AppLog(new AppLogEntry(AppLogSource.System, system.Level, system.Text));
@@ -1009,17 +1009,6 @@ internal sealed class EngineSessions
                 // Dropped.
             }
         };
-
-    /// <summary>The line a failed or error-status request leaves in the app log, with the request itself. Upstream's <c>appLogEntry</c> (<c>engine/session-routes.ts</c>).</summary>
-    private static AppLogEntry AppLogEntryOf(EngineEvent.Network network) =>
-        new(
-            AppLogSource.Network,
-            AppLogLevel.Error,
-            network.Error is { } error
-                ? $"{network.Method} {network.Url} failed: {error}"
-                : $"{network.Method} {network.Url} {network.Status?.ToString(CultureInfo.InvariantCulture)}{(string.IsNullOrEmpty(network.StatusText) ? "" : " " + network.StatusText)}",
-            new AppLogRequest(network.Method, network.Url, network.Status, network.Error)
-        );
 
     // The sink takes a file on disk (the port's shape of upstream's Blob download): a blob over a file the engine keeps is handed over as it is,
     // any other is spooled to a file of its own, removed once the sink is done with it.
