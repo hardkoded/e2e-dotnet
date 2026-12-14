@@ -7,8 +7,11 @@ name: mobile
 # job nothing in CI compiles it and a broken XAML page or handler merges
 # unnoticed until someone builds it on a Mac.
 #
-# Running MobileBenchmark.E2ETests on a booted simulator and emulator is
-# tracked separately (#3516); this job is the two-platform build gate.
+# Each job then boots a device (an iOS simulator, an Android emulator),
+# installs the build and runs the MobileBenchmark.E2ETests suite on it, as
+# upstream's `mobile` workflow runs its deterministic suite on both. The suite
+# needs no model: the test filter leaves out the hand-run snapshot capture
+# (every test there is [Explicit]). The agentic `tests-agent` replay is #3501.
 
 on:
   push:
@@ -26,6 +29,9 @@ on:
 
 permissions:
   contents: read
+
+env:
+  DOTNET_NOLOGO: "1"
 
 jobs:
   android:
@@ -52,8 +58,55 @@ jobs:
       - name: Restore the workloads the app needs
         run: dotnet workload restore apps/MobileBenchmark/MobileBenchmark.csproj
 
+      # A signed .apk with its assemblies embedded: a Debug build otherwise
+      # relies on fast deployment, which an installed-from-file apk lacks.
       - name: Build the mobile benchmark app (Android)
-        run: dotnet build apps/MobileBenchmark -f net11.0-android -c Debug
+        run: dotnet build apps/MobileBenchmark -f net11.0-android -c Debug -t:SignAndroidPackage -p:EmbedAssembliesIntoApk=true
+
+      - name: Find the apk
+        run: |
+          apk="$(find "$PWD/apps/MobileBenchmark/bin/Debug/net11.0-android" -name '*-Signed.apk' | head -n 1)"
+          test -n "$apk"
+          echo "E2E_MOBILE_APP_PATH=$apk" >> "$GITHUB_ENV"
+
+      # MobileEngine starts agent-device through npx.
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Build the tests
+        run: dotnet build apps/MobileBenchmark.E2ETests -c Debug
+
+      - name: Enable KVM for the emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      # The emulator lives for this step only; the action ends it afterwards.
+      - name: Run the MobileBenchmark tests on an emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          arch: x86_64
+          target: google_apis
+          profile: pixel_7
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          disable-animations: true
+          script: dotnet test apps/MobileBenchmark.E2ETests --no-build -c Debug --filter "FullyQualifiedName!~CapturedSnapshots" --blame-hang-timeout 10m --logger "trx;LogFileName=android.trx" --results-directory TestResults
+        env:
+          E2E_MOBILE_PLATFORM: android
+
+      - name: Upload the test results
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: mobile-benchmark-android-results
+          path: TestResults
+          if-no-files-found: warn
+          retention-days: 7
 
   ios:
     name: mobile-ios
@@ -85,3 +138,47 @@ jobs:
 
       - name: Build the mobile benchmark app (iOS simulator)
         run: dotnet build apps/MobileBenchmark -f net11.0-ios -r iossimulator-arm64 -c Debug
+
+      - name: Find the app
+        run: |
+          app="$(find "$PWD/apps/MobileBenchmark/bin/Debug/net11.0-ios/iossimulator-arm64" -maxdepth 1 -name 'MobileBenchmark.app' | head -n 1)"
+          test -n "$app"
+          echo "E2E_MOBILE_APP_PATH=$app" >> "$GITHUB_ENV"
+
+      # MobileEngine starts agent-device through npx.
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Build the tests
+        run: dotnet build apps/MobileBenchmark.E2ETests -c Debug
+
+      # The newest available iPhone on the newest iOS runtime. `bootstatus -b`
+      # boots a device that is not up yet and waits for it.
+      - name: Boot a simulator
+        run: |
+          set -euo pipefail
+          UDID="$(xcrun simctl list devices available -j | jq -r '
+            [.devices | to_entries[] | select(.key | test("SimRuntime.iOS-")) | .key as $runtime
+              | .value[] | select(.name | startswith("iPhone")) | {udid, $runtime}]
+            | sort_by(.runtime) | last | .udid')"
+          test -n "$UDID" && test "$UDID" != null
+          echo "booting $UDID"
+          xcrun simctl bootstatus "$UDID" -b
+          echo "E2E_MOBILE_DEVICE=$UDID" >> "$GITHUB_ENV"
+
+      - name: Run the MobileBenchmark tests on a simulator
+        run: dotnet test apps/MobileBenchmark.E2ETests --no-build -c Debug --filter "FullyQualifiedName!~CapturedSnapshots" --blame-hang-timeout 10m --logger "trx;LogFileName=ios.trx" --results-directory TestResults
+        env:
+          E2E_MOBILE_PLATFORM: ios
+
+      - name: Upload the test results
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: mobile-benchmark-ios-results
+          path: TestResults
+          if-no-files-found: warn
+          retention-days: 7

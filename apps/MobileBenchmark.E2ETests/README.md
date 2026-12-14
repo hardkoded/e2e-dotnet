@@ -16,7 +16,7 @@ The tests that drive [`apps/MobileBenchmark`](../MobileBenchmark) with `MobileEn
 | `Smoke` | `smoke.e2e.ts`, the test outside a `describe` | The home list lists the scenarios and opens Login Form, with the home checks on the one launch. No model. |
 | `CapturedSnapshots` | `tests-capture/snapshots.e2e.ts`, `describe('ios')` and `describe('android')` | `IosTests` and `AndroidTests`: the raw snapshot of the home list and of each scenario's first screen, written to `tests/E2E.Mobile.Tests/Fixtures/snapshots/`. Hand-run, so every test is `[Explicit]`. `SwiftUIBar/` is upstream's `tests-capture/swiftui-bar` fixture (`capture.sh <simulator-udid>`). No model. |
 
-All tests are in the `RealModel` and `Device` categories, so `TestCategory!=RealModel` skips them, and CI does too. They need a booted simulator or emulator and the app's build; see [`samples/MobileApp.E2ETests`](../../samples/MobileApp.E2ETests/README.md) for the prerequisites and `E2E_MOBILE_*` variables.
+All tests are in the `RealModel` and `Device` categories, so `TestCategory!=RealModel` skips them, and the main CI job does too. The `mobile` workflow (`.github/workflows/mobile.yml`) runs them, all but the hand-run `CapturedSnapshots`, on an iOS simulator and an Android emulator, as upstream's `mobile` workflow runs its deterministic suite. The agentic replay is not there yet. They need a booted simulator or emulator and the app's build; see [`samples/MobileApp.E2ETests`](../../samples/MobileApp.E2ETests/README.md) for the prerequisites and `E2E_MOBILE_*` variables.
 
 ```bash
 dotnet build apps/MobileBenchmark -f net11.0-ios -r iossimulator-arm64
