@@ -109,23 +109,51 @@ public static class EngineHandleBridge
             {
                 if (handle?.Init is { } init)
                 {
-                    await init(
-                            new EngineInitInfo
-                            {
-                                RunId = start.RunId,
-                                TargetName = start.TargetName,
-                                HostId = start.HostId,
-                                WorkerSlot = start.WorkerSlot,
-                                Env = start.Env ?? new Dictionary<string, string?>(),
-                                Headed = options.Headed,
-                                LiveSession = start.LiveSession,
-                                ProjectRoot = options.ProjectRoot,
-                                App = options.App,
-                                Log = options.OnNotice,
-                                Signal = options.Signal,
-                            }
-                        )
-                        .ConfigureAwait(false);
+                    try
+                    {
+                        await init(
+                                new EngineInitInfo
+                                {
+                                    RunId = start.RunId,
+                                    TargetName = start.TargetName,
+                                    HostId = start.HostId,
+                                    WorkerSlot = start.WorkerSlot,
+                                    Env = start.Env ?? new Dictionary<string, string?>(),
+                                    Headed = options.Headed,
+                                    LiveSession = start.LiveSession,
+                                    ProjectRoot = options.ProjectRoot,
+                                    App = options.App,
+                                    Log = options.OnNotice,
+                                    Signal = options.Signal,
+                                }
+                            )
+                            .ConfigureAwait(false);
+                    }
+                    catch
+                    {
+                        // A failed init still holds what it acquired before it threw: release it, and let the init's own error through.
+                        if (handle.Dispose is { } release)
+                        {
+                            await Task.Run(() =>
+                                    release(
+                                        new EngineDisposeContext
+                                        {
+                                            CleanupTimeout = Internal.Time.Unbounded,
+                                            Signal = CancellationToken.None,
+                                        }
+                                    )
+                                )
+                                .ContinueWith(
+                                    static done => done.Exception,
+                                    CancellationToken.None,
+                                    TaskContinuationOptions.ExecuteSynchronously,
+                                    TaskScheduler.Default
+                                )
+                                .ConfigureAwait(false);
+                        }
+
+                        throw;
+                    }
                 }
 
                 return new EngineWorker

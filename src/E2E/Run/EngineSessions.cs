@@ -223,7 +223,7 @@ internal sealed class EngineSessions
                 _ = _worker.ContinueWith(
                     _ => Volatile.Write(ref _workerFailed, true),
                     CancellationToken.None,
-                    TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+                    TaskContinuationOptions.NotOnRanToCompletion | TaskContinuationOptions.ExecuteSynchronously,
                     TaskScheduler.Default
                 );
             }
@@ -339,23 +339,54 @@ internal sealed class EngineSessions
             return;
         }
 
+        await DisposeWithinBudgetAsync(worker.Dispose, "disposing the engine worker", reuseSignal, onFailure)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// .NET-only: disposes the engine handle of a worker nobody started (the run's prepare failed first), as the in-tree handle's own dispose, within
+    /// the cleanup budget. Starting a worker would run the handle's <c>Init</c> during teardown, with no budget of its own.
+    /// </summary>
+    public Task DisposeUnstartedAsync(Action<Exception>? onFailure = null)
+    {
+        if (_worker is not null || _options.Handle?.Dispose is not { } dispose)
+        {
+            return Task.CompletedTask;
+        }
+
+        return DisposeWithinBudgetAsync(
+            options =>
+                dispose(
+                    new EngineDisposeContext
+                    {
+                        CleanupTimeout = _options.CleanupTimeout,
+                        Signal = options.Signal,
+                        ReuseSignal = options.ReuseSignal,
+                    }
+                ),
+            "disposing the engine",
+            null,
+            onFailure
+        );
+    }
+
+    private async Task DisposeWithinBudgetAsync(
+        Func<EngineDisposeOptions, Task> dispose,
+        string label,
+        CancellationToken? reuseSignal,
+        Action<Exception>? onFailure
+    )
+    {
         try
         {
-            await Lifecycle(
-                    "disposing the engine worker",
-                    _options.CleanupTimeout,
-                    "cleanup",
-                    CancellationToken.None,
-                    signal =>
-                        worker.Dispose(
-                            new EngineDisposeOptions
-                            {
-                                Timeout = _options.CleanupTimeout,
-                                Signal = signal,
-                                ReuseSignal = reuseSignal,
-                            }
-                        )
-                )
+            await Lifecycle(label, _options.CleanupTimeout, "cleanup", CancellationToken.None, signal => dispose(
+                        new EngineDisposeOptions
+                        {
+                            Timeout = _options.CleanupTimeout,
+                            Signal = signal,
+                            ReuseSignal = reuseSignal,
+                        }
+                    ))
                 .ConfigureAwait(false);
         }
 #pragma warning disable CA1031 // A failed dispose is a run error; the worker's end goes on.

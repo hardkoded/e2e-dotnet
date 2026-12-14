@@ -669,7 +669,7 @@ internal sealed class PreparedEngines
             }
             else
             {
-                var unshared = new EngineSessions(
+                await new EngineSessions(
                     new EngineSessionsOptions
                     {
                         Handle = disposable,
@@ -678,10 +678,7 @@ internal sealed class PreparedEngines
                         CleanupTimeout = disposeBudget,
                         Start = new EngineStartOptions { TargetName = targetName, RunId = scope.RunId },
                     }
-                );
-                // Nothing started this handle's worker yet: start it, so its dispose is the one the contract runs.
-                await unshared.StartWorkerOnceAsync().ConfigureAwait(false);
-                await unshared.DisposeAsync(onFailure: scope.OnFailure).ConfigureAwait(false);
+                ).DisposeUnstartedAsync(onFailure: scope.OnFailure).ConfigureAwait(false);
             }
         }
         else if (engine is IDisposableEngine disposableEngine && !scope.SharesWorker)
