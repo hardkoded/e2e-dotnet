@@ -54,41 +54,46 @@ which stands for the abort reason a [CancellationToken](https://learn.microsoft.
 **Returns:** [EngineException](/api/E2E/EngineException/)
 
 <a id="E2E_Engine_Timing_RaceAbortAsync_"></a>
-<a id="E2E_Engine_Timing_RaceAbortAsync_System_Func_System_Threading_Tasks_Task__System_Threading_CancellationToken_System_String_"></a>
+<a id="E2E_Engine_Timing_RaceAbortAsync_System_Func_System_Threading_Tasks_Task__System_Threading_CancellationToken_System_String_System_Threading_CancellationToken_"></a>
 
-### `RaceAbortAsync(Func<Task>, CancellationToken, string)`
+### `RaceAbortAsync(Func<Task>, CancellationToken, string, CancellationToken)`
 
 
 ```csharp
-public static Task RaceAbortAsync(Func<Task> work, CancellationToken cancellationToken, string label)
+public static Task RaceAbortAsync(Func<Task> work, CancellationToken cancellationToken, string label, CancellationToken timeoutSignal = default)
 ```
 
 
 Checks cancellation before dispatching the work, then abandons the wait on abort. The work an abort abandons keeps running,
-and its late failure is absorbed so it never surfaces as an unobserved exception.
+and its late failure is absorbed so it never surfaces as an unobserved exception. An abort whose budget ran out
+(`timeoutSignal` is cancelled, as upstream's abort reason is a timeout reason) rejects as `OPERATION_TIMEOUT`;
+any other abort rejects as `CANCELLED`.
 
 **Parameters**
 
 | Name | Type | Description |
 | --- | --- | --- |
-| `work` | [Func&lt;Task&gt;](https://learn.microsoft.com/dotnet/api/system.func-1) |  |
-| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
-| `label` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
+| `work` | [Func&lt;Task&gt;](https://learn.microsoft.com/dotnet/api/system.func-1) | The work to dispatch. |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) | The signal that abandons the wait. Upstream's `signal`. |
+| `label` | [string](https://learn.microsoft.com/dotnet/api/system.string) | What the call does, for the error. |
+| `timeoutSignal` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) | The token that cancels when the call's budget ran out. Default: never. |
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
-<a id="E2E_Engine_Timing_RaceAbortAsync__1_System_Func_System_Threading_Tasks_Task___0___System_Threading_CancellationToken_System_String_"></a>
+<a id="E2E_Engine_Timing_RaceAbortAsync__1_System_Func_System_Threading_Tasks_Task___0___System_Threading_CancellationToken_System_String_System_Threading_CancellationToken_"></a>
 
-### `RaceAbortAsync<T>(Func<Task<T>>, CancellationToken, string)`
+### `RaceAbortAsync<T>(Func<Task<T>>, CancellationToken, string, CancellationToken)`
 
 
 ```csharp
-public static Task<T> RaceAbortAsync<T>(Func<Task<T>> work, CancellationToken cancellationToken, string label)
+public static Task<T> RaceAbortAsync<T>(Func<Task<T>> work, CancellationToken cancellationToken, string label, CancellationToken timeoutSignal = default)
 ```
 
 
 Checks cancellation before dispatching the work, then abandons the wait on abort. The work an abort abandons keeps running,
-and its late failure is absorbed so it never surfaces as an unobserved exception.
+and its late failure is absorbed so it never surfaces as an unobserved exception. An abort whose budget ran out
+(`timeoutSignal` is cancelled, as upstream's abort reason is a timeout reason) rejects as `OPERATION_TIMEOUT`;
+any other abort rejects as `CANCELLED`.
 
 **Type parameters**
 
@@ -100,9 +105,10 @@ and its late failure is absorbed so it never surfaces as an unobserved exception
 
 | Name | Type | Description |
 | --- | --- | --- |
-| `work` | [Func&lt;Task&lt;T&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.func-1) |  |
-| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
-| `label` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
+| `work` | [Func&lt;Task&lt;T&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.func-1) | The work to dispatch. |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) | The signal that abandons the wait. Upstream's `signal`. |
+| `label` | [string](https://learn.microsoft.com/dotnet/api/system.string) | What the call does, for the error. |
+| `timeoutSignal` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) | The token that cancels when the call's budget ran out. Default: never. |
 
 **Returns:** [Task&lt;T&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
 
