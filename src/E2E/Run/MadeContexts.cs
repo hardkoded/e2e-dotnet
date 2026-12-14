@@ -3,8 +3,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Globalization;
-using System.Text.Json;
-using System.Text.RegularExpressions;
 using E2E.Engine;
 using E2E.Internal;
 
@@ -139,41 +137,6 @@ internal sealed class ContextNames
 /// </summary>
 internal sealed class MadeContexts : IContextMaker
 {
-    /// <summary>1 through 64 characters of the filename alphabet, and never only dots: the name is a video's file name.</summary>
-    private static readonly Regex ContextNamePattern = new(
-        @"^(?!\.+\z)[A-Za-z0-9_.-]{1,64}\z",
-        RegexOptions.CultureInvariant,
-        TimeSpan.FromSeconds(1)
-    );
-
-    /// <summary>
-    /// The names a context may not take, each with why: a context's files are named after it beside the test's own and its <c>launch()</c> sessions', on a
-    /// disk that may not tell case apart. A later part of a video needs none: it is <c>&lt;key&gt;~part&lt;n&gt;</c>, and <c>~</c> is in no name.
-    /// </summary>
-    private static readonly (Regex Pattern, string Why)[] TakenNames =
-    [
-        (
-            new Regex(
-                "^" + Regex.Escape(Context.DefaultName) + @"\z",
-                RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
-                TimeSpan.FromSeconds(1)
-            ),
-            "that is the test's own"
-        ),
-        (
-            new Regex(
-                @"^launch-\d+\z",
-                RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
-                TimeSpan.FromSeconds(1)
-            ),
-            "a session opened with launch() is called that in the report"
-        ),
-        (
-            new Regex(@"^video\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1)),
-            "the test's own video is called that"
-        ),
-    ];
-
     private readonly E2ESessionOptions _environment;
     private readonly ContextHosting _hosting;
     private readonly Lock _gate = new();
@@ -239,28 +202,12 @@ internal sealed class MadeContexts : IContextMaker
             );
         }
 
-        var name = options.Name;
-        if (name is null || !SafeMatch(ContextNamePattern, name))
-        {
-            throw new TestException(
-                "INVALID_ARGUMENT",
-                $"context.create() needs a name of 1 through 64 ASCII letters, numbers, \"_\", \"-\", or \".\", got {JsonSerializer.Serialize(name)}: it names the context's steps, video, and recordings"
-            );
-        }
+        var name = ContextOptionChecks.CheckContextName(options.Name);
 
-        foreach (var (pattern, why) in TakenNames)
-        {
-            if (SafeMatch(pattern, name))
-            {
-                throw new TestException(
-                    "INVALID_ARGUMENT",
-                    $"context.create() cannot name a context \"{name}\": {why}"
-                );
-            }
-        }
-
-        // Upstream's contextState: a storage that is not a Blob or a signal that is not an AbortSignal cannot be held by this typed
-        // record; an already-cancelled signal is refused before a name is taken, a session is read, or an engine starts.
+        // Upstream's contextState: a storage that is not a Blob cannot be held by this typed record, and its signal check is
+        // ContextOptionChecks.CheckSignal; an already-cancelled signal is refused before a name is taken, a session is read,
+        // or an engine starts.
+        ContextOptionChecks.CheckSignal("context.create()", options.Signal);
         if (options.Signal is { IsCancellationRequested: true })
         {
             throw new InfrastructureException("CANCELLED", "context.create() was cancelled before it started");
@@ -297,18 +244,6 @@ internal sealed class MadeContexts : IContextMaker
         }
 
         return name;
-    }
-
-    private static bool SafeMatch(Regex pattern, string text)
-    {
-        try
-        {
-            return pattern.IsMatch(text);
-        }
-        catch (RegexMatchTimeoutException)
-        {
-            return false;
-        }
     }
 
     private async Task<Context> OpenAsync(NamedContext made, IOwnedGuest guest, ContextOptions options)
