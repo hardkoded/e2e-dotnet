@@ -39,7 +39,7 @@ public string? Chromium { get; }
 ```
 
 
-The Chromium version the app runs; &lt;a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null"&gt;null&lt;/a&gt; before the app first launched.
+The Chromium version the app runs; null before the app first launched.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
@@ -54,6 +54,6 @@ public string? Version { get; }
 ```
 
 
-The Electron version, such as `39.2.0`; &lt;a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null"&gt;null&lt;/a&gt; when it is not known yet.
+The Electron version, such as `39.2.0`; null when it is not known yet.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)

@@ -62,10 +62,10 @@ but cannot invent one: the runtime rejects a runtime code it did not record.
 
 ## Methods
 
+<a id="E2E_StepExecutors_DefineExecutor_"></a>
 <a id="E2E_StepExecutors_DefineExecutor__1___0_"></a>
-<a id="E2E_StepExecutors_DefineExecutor``1(``0)"></a>
 
-### DefineExecutor&lt;TExecutor&gt;(TExecutor)
+### `DefineExecutor<TExecutor>(TExecutor)`
 
 
 ```csharp
@@ -76,13 +76,19 @@ public static TExecutor DefineExecutor<TExecutor>(TExecutor executor) where TExe
 Returns `executor` as given, typed as its own class so a custom executor keeps its members where a [IStepExecutor](/api/E2E/IStepExecutor/)
 is expected. Upstream's `defineExecutor` (`agent/executor.ts`).
 
+**Type parameters**
+
+| Name | Description |
+| --- | --- |
+| `TExecutor` |  |
+
 **Parameters**
 
 | Name | Type | Description |
 | --- | --- | --- |
-| `executor` | TExecutor |  |
+| `executor` | `TExecutor` |  |
 
-**Returns:** TExecutor
+**Returns:** `TExecutor`
 
 <a id="E2E_StepExecutors_IsRuntimeHardStop_"></a>
 <a id="E2E_StepExecutors_IsRuntimeHardStop_E2E_E2EException_"></a>

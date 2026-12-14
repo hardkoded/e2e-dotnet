@@ -491,6 +491,8 @@ function renderComment(value, fromId) {
     text = text.replace(/<para>([\s\S]*?)<\/para>/gi, (_, inner) => `\n\n${inner.trim()}\n\n`);
     text = text.replace(/<br\s*\/?>/gi, "\n");
     text = text.replace(/<(c|code)(?:\s+class="(?:paramref|typeparamref)")?>([\s\S]*?)<\/\1>/gi, (_, _tag, code) => `\`${decode(code).replace(/`/g, "")}\``);
+    // <see langword="null"/> comes out of DocFX as an anchor to the C# keyword docs. Keep the keyword as plain text.
+    text = text.replace(/<a\s+href="https:\/\/learn\.microsoft\.com\/dotnet\/csharp\/language-reference\/[^"]*">([\s\S]*?)<\/a>/gi, "$1");
     text = text.replace(/<paramref\s+name="([^"]+)"\s*\/>/gi, "`$1`");
     text = text.replace(/<typeparamref\s+name="([^"]+)"\s*\/>/gi, "`$1`");
     text = text.replace(/<(strong|b)>([\s\S]*?)<\/\1>/gi, "**$2**");

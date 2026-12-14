@@ -82,7 +82,7 @@ public Task<bool> IsActiveAsync(CancellationToken cancellationToken = default)
 ```
 
 
-Whether this is the active screen, the one an engine fixture and the agent act on. &lt;a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool"&gt;false&lt;/a&gt; once it has closed.
+Whether this is the active screen, the one an engine fixture and the agent act on. false once it has closed.
 
 **Parameters**
 

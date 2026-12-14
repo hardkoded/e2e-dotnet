@@ -101,7 +101,7 @@ Indicates whether the current object is equal to another object of the same type
 | --- | --- | --- |
 | `other` | [CustomLocatorValue](./) | An object to compare with this object. |
 
-**Returns:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean) — &lt;a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool"&gt;true&lt;/a&gt; if the current object is equal to the `other` parameter; otherwise, &lt;a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool"&gt;false&lt;/a&gt;.
+**Returns:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean) — true if the current object is equal to the `other` parameter; otherwise, false.
 
 <a id="E2E_CustomLocatorValue_Equals_System_Object_"></a>
 
@@ -121,7 +121,7 @@ Determines whether the specified object is equal to the current object.
 | --- | --- | --- |
 | `obj` | [object](https://learn.microsoft.com/dotnet/api/system.object) | The object to compare with the current object. |
 
-**Returns:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean) — &lt;a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool"&gt;true&lt;/a&gt; if the specified object  is equal to the current object; otherwise, &lt;a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool"&gt;false&lt;/a&gt;.
+**Returns:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean) — true if the specified object  is equal to the current object; otherwise, false.
 
 <a id="E2E_CustomLocatorValue_GetHashCode_"></a>
 <a id="E2E_CustomLocatorValue_GetHashCode"></a>

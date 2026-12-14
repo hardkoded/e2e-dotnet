@@ -54,6 +54,6 @@ Renders the run as one markdown page: a pull request comment body, a job summary
 | Name | Type | Description |
 | --- | --- | --- |
 | `report` | [Report](/api/E2E.Reports/Report/) | The report a reporter receives ([Report](/api/E2E.Reports/FinishedRun/#E2E_Reports_FinishedRun_Report)). |
-| `options` | [MarkdownReportOptions](/api/E2E.Reports/MarkdownReportOptions/) | What the page links to and how it names itself; &lt;a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null"&gt;null&lt;/a&gt; for none. |
+| `options` | [MarkdownReportOptions](/api/E2E.Reports/MarkdownReportOptions/) | What the page links to and how it names itself; null for none. |
 
 **Returns:** [string](https://learn.microsoft.com/dotnet/api/system.string) — The page: markdown, at most about 60,000 characters.

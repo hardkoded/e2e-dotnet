@@ -41,7 +41,7 @@ public string? Function { get; }
 
 
 The source of a function the page calls, such as `() => { ... }`,
-or &lt;a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null"&gt;null&lt;/a&gt; for source or a file. It cannot close over test
+or null for source or a file. It cannot close over test
 variables; `Browser.AddInitScriptAsync` passes it one JSON argument.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
@@ -57,7 +57,7 @@ public string? Path { get; }
 ```
 
 
-The file of JavaScript source, relative to the project root, or &lt;a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null"&gt;null&lt;/a&gt; for source or a function.
+The file of JavaScript source, relative to the project root, or null for source or a function.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
@@ -72,7 +72,7 @@ public string? Source { get; }
 ```
 
 
-The JavaScript source, or &lt;a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null"&gt;null&lt;/a&gt; for a file or a function.
+The JavaScript source, or null for a file or a function.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
