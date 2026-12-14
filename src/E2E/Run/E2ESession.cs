@@ -769,7 +769,6 @@ public sealed class E2ESession : IAsyncDisposable
                                 .LocateAsync(target, expression, timeout, token, screenId)
                                 .ConfigureAwait(false)
                         ).ToArray(),
-                    Read = (node, operation, token) => TargetLocatorCalls.ReadAsync(target, node, operation, token),
                     ViewportIntersection = target.MeasuresViewport
                         ? (node, operation, token) =>
                             TargetLocatorCalls.ViewportIntersectionAsync(target, node, operation, token)

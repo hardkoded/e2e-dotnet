@@ -8,10 +8,7 @@ using E2E.Engine;
 namespace E2E.Tests.LocatorEngine;
 
 /// <summary>
-/// Upstream's <c>LocatorEngine reads that do not wait</c>. The port's locate answers the nodes themselves, so there is no separate
-/// <c>session.read</c> call: the 'readNow answers null for a node that went stale between resolve and read, without a second read' it has
-/// nothing to run and is not ported, and the 'readNow re-resolves after a stale resolve' it, which counts a read, is <c>Partial_</c>: it
-/// checks the resolves and the node, not a read call.
+/// Upstream's <c>LocatorEngine reads that do not wait</c>.
 /// </summary>
 public sealed class LocatorEngineReadsThatDoNotWaitTests
 {
@@ -32,6 +29,7 @@ public sealed class LocatorEngineReadsThatDoNotWaitTests
 
         Assert.Empty(matches);
         Assert.Equal(1, scripted.Resolves);
+        Assert.Equal(0, scripted.NodeReads);
         Assert.True(watch.Elapsed < TimeSpan.FromMilliseconds(1_000), "took " + watch.Elapsed);
     }
 
@@ -69,10 +67,11 @@ public sealed class LocatorEngineReadsThatDoNotWaitTests
 
         Assert.Null(await scripted.Engine.ReadNowAsync(Expression, CancellationToken.None));
         Assert.Equal(1, scripted.Resolves);
+        Assert.Equal(0, scripted.NodeReads);
     }
 
     [Fact]
-    public async Task Partial_ReadNow_re_resolves_after_a_stale_resolve_as_a_poll_would_then_reads_the_node()
+    public async Task ReadNow_re_resolves_after_a_stale_resolve_as_a_poll_would_then_reads_the_node()
     {
         var scripted = ScriptedLocatorEngine.Make([ScriptedLocatorEngine.Stale, ScriptedLocatorEngine.Nodes(Node)]);
 
@@ -80,6 +79,7 @@ public sealed class LocatorEngineReadsThatDoNotWaitTests
 
         Assert.Equal(Node.Ref, node?.Ref);
         Assert.Equal(2, scripted.Resolves);
+        Assert.Equal(1, scripted.NodeReads);
     }
 
     [Fact]
@@ -99,6 +99,7 @@ public sealed class LocatorEngineReadsThatDoNotWaitTests
         Assert.Equal("LOCATOR_NOT_FOUND", ErrorSerializer.Classify(error).Code);
         Assert.True(watch.Elapsed >= TimeSpan.FromMilliseconds(300), "failed after " + watch.Elapsed);
         Assert.True(scripted.Resolves > 1);
+        Assert.Equal(0, scripted.NodeReads);
     }
 
     [Fact]
@@ -132,5 +133,6 @@ public sealed class LocatorEngineReadsThatDoNotWaitTests
 
         Assert.Empty(await scripted.Engine.ReadAllNowAsync(Expression, CancellationToken.None));
         Assert.Equal(1, scripted.Resolves);
+        Assert.Equal(0, scripted.NodeReads);
     }
 }

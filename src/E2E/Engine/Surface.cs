@@ -32,8 +32,8 @@ public interface ITargetSession
     /// <summary>Captures one atomic agent observation; the harness redacts it downstream.</summary>
     Task<SessionObservation> ObserveAsync(OperationContext operation, ObserveOptions? options = null);
 
-    /// <summary>Resolves a query immediately; the runner owns query polling and strictness.</summary>
-    Task<IReadOnlyList<NodeRef>> LocateAsync(LocatorExpression expression, OperationContext operation);
+    /// <summary>Resolves a query immediately, answering the matched nodes under the refs it minted; the runner owns query polling and strictness. Upstream's <c>locateNodes</c>.</summary>
+    Task<IReadOnlyList<SemanticNode>> LocateNodesAsync(LocatorExpression expression, OperationContext operation);
 
     /// <summary>Reads one node from the resolution that minted its ref.</summary>
     Task<SemanticNode> ReadAsync(NodeRef reference, OperationContext operation);

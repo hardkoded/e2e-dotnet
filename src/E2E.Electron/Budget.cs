@@ -165,7 +165,7 @@ public sealed class Budget : IDisposable
     /// <summary>The abort reason of the call: its timeout signal when that cancelled first, none when the caller's cancel came first.</summary>
     private CancellationToken Reason => !_firstAbortSeen || _timedOutFirst ? Operation.TimeoutSignal : default;
 
-    /// <summary>A cancellation <see cref="Timing.RaceAbortAsync{T}(Func{Task{T}}, CancellationToken, string)"/> reports, read as the call's abort reason says (<see cref="Timing.CallAborted"/>).</summary>
+    /// <summary>A cancellation <see cref="Timing.RaceAbortAsync{T}(Func{Task{T}}, CancellationToken, string, CancellationToken)"/> reports, read as the call's abort reason says (<see cref="Timing.CallAborted"/>).</summary>
     private Exception Aborted(Exception cause) =>
         cause is EngineException { Code: EngineErrorCodes.Cancelled }
         && Timing.CallAborted(Operation.Signal, Reason, Label).Code == EngineErrorCodes.OperationTimeout

@@ -1586,7 +1586,7 @@ internal sealed partial class ActionDispatcher : IExecutorActions
                 await perform(node, relocations).ConfigureAwait(false);
                 return node;
             }
-            catch (EngineException ex) when (ex.Code == EngineErrorCodes.NodeStale)
+            catch (EngineException ex) when (ex is { Code: EngineErrorCodes.NodeStale, Retryable: true })
             {
                 var relocated =
                     relocations < MaxStaleRelocations

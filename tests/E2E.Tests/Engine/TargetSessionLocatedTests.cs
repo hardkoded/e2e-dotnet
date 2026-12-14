@@ -55,7 +55,7 @@ public sealed class TargetSessionLocatedTests
             .ToArray();
         var target = await TargetAsync(() => nodes, performed);
 
-        var refs = await target.LocateAsync(Query, OperationContext.Test);
+        var refs = (await target.LocateNodesAsync(Query, OperationContext.Test)).Select(found => found.Ref).ToList();
         Assert.Equal(1100, refs.Count);
         foreach (var reference in refs)
         {
@@ -74,7 +74,7 @@ public sealed class TargetSessionLocatedTests
         NodeRef latest = null!;
         for (var i = 0; i < EngineSessionFactory.MaxLocatedRefs + 5; i++)
         {
-            latest = (await target.LocateAsync(Query, OperationContext.Test))[0];
+            latest = (await target.LocateNodesAsync(Query, OperationContext.Test))[0].Ref;
         }
 
         await target.PerformAsync(latest, new LocatorAction.Tap(), OperationContext.Test);

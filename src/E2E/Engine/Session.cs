@@ -679,29 +679,32 @@ public static class EngineSessionFactory
             return observation;
         }
 
-        public async Task<IReadOnlyList<NodeRef>> LocateAsync(LocatorExpression expression, OperationContext operation)
+        public async Task<IReadOnlyList<SemanticNode>> LocateNodesAsync(
+            LocatorExpression expression,
+            OperationContext operation
+        )
         {
             var m = Memory(operation);
             var locate = _engine?.Locate ?? throw Unsupported("locators (screen)");
             var nodes = (await Call("locators (screen)", () => locate(expression, operation)).ConfigureAwait(false))
                 .Where(node => !(expression.Visible && node.States?.Hidden == true))
                 .ToList();
-            var refs = new List<NodeRef>(nodes.Count);
+            var stamped = new List<SemanticNode>(nodes.Count);
             lock (_locatedGate)
             {
                 _locateRevision++;
                 var locateRev = $"l{_locateRevision}";
                 foreach (var node in nodes)
                 {
-                    var stamped = StampRevision(node, locateRev);
-                    m.Located[stamped.Ref.Id] = stamped;
-                    m.Sequence[stamped.Ref.Id] = ++m.Counter;
-                    m.Order.Enqueue((stamped.Ref.Id, m.Counter));
-                    refs.Add(stamped.Ref);
+                    var located = StampRevision(node, locateRev);
+                    m.Located[located.Ref.Id] = located;
+                    m.Sequence[located.Ref.Id] = ++m.Counter;
+                    m.Order.Enqueue((located.Ref.Id, m.Counter));
+                    stamped.Add(located);
                 }
 
                 // Pruned oldest-first, but never below what this one resolution returned: a locator matching more than the bound still reads every match.
-                var keep = Math.Max(MaxLocatedRefs, refs.Count);
+                var keep = Math.Max(MaxLocatedRefs, stamped.Count);
                 // Entries of a ref located again behind a live head are dropped once they outnumber the live ones, so the queue stays bounded.
                 if (m.Order.Count > 2 * keep)
                 {
@@ -735,7 +738,7 @@ public static class EngineSessionFactory
                 }
             }
 
-            return refs;
+            return stamped;
         }
 
         public Task<SemanticNode> ReadAsync(NodeRef reference, OperationContext operation)
@@ -767,8 +770,10 @@ public static class EngineSessionFactory
         )
         {
             var readStyle = _engine?.ReadStyle ?? throw Unsupported("computed styles");
-            return await Call("computed styles", () => readStyle(reference, properties, operation))
-                .ConfigureAwait(false);
+
+            // Held to the allowlist here, so no caller can ask an engine for a URL-bearing or generated value.
+            var allowed = ComputedStyles.ValidateComputedStyleProperties(properties);
+            return await Call("computed styles", () => readStyle(reference, allowed, operation)).ConfigureAwait(false);
         }
 
         public async Task<ViewportIntersection> ViewportIntersectionAsync(NodeRef reference, OperationContext operation)
