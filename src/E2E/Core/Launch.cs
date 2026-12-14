@@ -954,6 +954,11 @@ internal sealed class LaunchFamily
         {
             _open.Remove(own);
             last = _open.Count == 0;
+            if (last)
+            {
+                // The worker is ending from here on: a create() racing this close is refused, not opened on it.
+                _ = CloseHostOnceLocked();
+            }
         }
 
         own.Named?.Release();
@@ -982,9 +987,11 @@ internal sealed class LaunchFamily
     {
         lock (_gate)
         {
-            return _hostClose ??= CloseHostCoreAsync();
+            return CloseHostOnceLocked();
         }
     }
+
+    private Task<List<Exception>> CloseHostOnceLocked() => _hostClose ??= CloseHostCoreAsync();
 
     private async Task<List<Exception>> CloseHostCoreAsync()
     {
