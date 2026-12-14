@@ -48,7 +48,14 @@ public sealed class SkipAfterFailureTests : IDisposable
                     [],
                     longReason
                 ),
-                new DiscoveredTest("split static", "E2E.Tests.SkipAfterFailure", "Skipping", "split static", [], splitReason),
+                new DiscoveredTest(
+                    "split static",
+                    "E2E.Tests.SkipAfterFailure",
+                    "Skipping",
+                    "split static",
+                    [],
+                    splitReason
+                ),
             ],
             [],
             [("key", Token)],

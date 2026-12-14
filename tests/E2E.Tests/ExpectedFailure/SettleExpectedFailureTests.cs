@@ -168,11 +168,7 @@ public sealed class SettleExpectedFailureTests
     public void Redacts_a_reason_the_control_character_strip_would_otherwise_reassemble()
     {
         string Redact(string text) => text.Replace("hunter2", "[REDACTED]");
-        var covered = Settle(
-            Attempt(AttemptStatus.Failed, Failure("test")),
-            "token hunter\u001b[31m2 leaks",
-            Redact
-        );
+        var covered = Settle(Attempt(AttemptStatus.Failed, Failure("test")), "token hunter\u001b[31m2 leaks", Redact);
         Assert.Equal("token [REDACTED] leaks", covered.ExpectedFailure?.Reason);
     }
 
