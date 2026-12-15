@@ -663,14 +663,11 @@ public sealed class DeviceProviderTests
     [Fact]
     public async Task Names_both_unclosed_sessions_and_every_rejected_release_when_a_warm_up_fails()
     {
-        var releases = 0;
         var cloud = new ToyCloud
         {
-            OnRelease = _ =>
+            OnRelease = lease =>
                 Task.FromException(
-                    new InvalidOperationException(
-                        Interlocked.Increment(ref releases) == 1 ? "access denied" : "service unavailable"
-                    )
+                    new InvalidOperationException(lease.Id == "lease-0" ? "access denied" : "service unavailable")
                 ),
         };
         var h = Over(cloud);
