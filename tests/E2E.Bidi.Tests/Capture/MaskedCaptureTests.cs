@@ -274,4 +274,95 @@ public sealed class MaskedCaptureTests
         await using var _ = browser;
         Assert.Equal(s_png, await Shoot(tab));
     }
+
+    [Fact]
+    public async Task Waits_for_in_flight_place_masks_calls_to_settle_before_running_remove_masks_when_metrics_rejects()
+    {
+        List<string> events = [];
+        var framePlace = new TaskCompletionSource<FakeAnswer>(TaskCreationOptions.RunContinuationsAsynchronously);
+        void Record(string name)
+        {
+            lock (events)
+            {
+                events.Add(name);
+            }
+        }
+
+        List<string> Seen()
+        {
+            lock (events)
+            {
+                return [.. events];
+            }
+        }
+
+        await using var browser = await FakeBrowser.StartAsync(command =>
+        {
+            if (command.Method == "browsingContext.getTree")
+            {
+                return Task.FromResult(FakeAnswer.Success($$"""{"contexts":[{{Info("top", Info("frame", ""))}}]}"""));
+            }
+
+            var name =
+                command.Params.TryGetProperty("arguments", out var arguments) && arguments.GetArrayLength() > 0
+                    ? arguments[0].GetProperty("value").GetString()
+                    : null;
+            var context = command.Params.GetProperty("target").GetProperty("context").GetString()!;
+            if (name is null)
+            {
+                return Task.FromResult(
+                    FakeAnswer.Success("""{"type":"success","realm":"r","result":{"type":"null"}}""")
+                );
+            }
+
+            if (name == "metrics")
+            {
+                Record("metrics:reject");
+                return Task.FromResult(
+                    FakeAnswer.Success(
+                        """{"type":"exception","realm":"r","exceptionDetails":{"text":"metrics failed","lineNumber":0,"columnNumber":0,"exception":{"type":"error"},"stackTrace":{"callFrames":[]}}}"""
+                    )
+                );
+            }
+
+            if (name == "placeMasks" && context == "frame")
+            {
+                Record("place:frame:start");
+                return framePlace.Task;
+            }
+
+            if (name == "removeMasks")
+            {
+                Record($"remove:{context}");
+            }
+
+            return Task.FromResult(FakeAnswer.Success(Value(JsonSerializer.Serialize(s_clean))));
+        });
+        var tab = new E2E.Bidi.Tab(browser.Driver, "top");
+        var pending = CatchAsync(Shoot(tab));
+        await FakeBrowserSession.WaitForAsync(() =>
+            Seen().Contains("metrics:reject") && Seen().Contains("place:frame:start")
+        );
+        await Task.Delay(20);
+        Assert.DoesNotContain(Seen(), entry => entry.StartsWith("remove:", StringComparison.Ordinal));
+        Record("place:frame:done");
+        framePlace.SetResult(FakeAnswer.Success(Value(JsonSerializer.Serialize(s_password))));
+        var error = await pending;
+        Assert.NotNull(error);
+        var order = Seen();
+        Assert.True(order.IndexOf("place:frame:done") < order.IndexOf("remove:frame"));
+    }
+
+    private static async Task<Exception?> CatchAsync(Task work)
+    {
+        try
+        {
+            await work;
+            return null;
+        }
+        catch (Exception cause)
+        {
+            return cause;
+        }
+    }
 }

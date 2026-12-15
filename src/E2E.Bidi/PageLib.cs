@@ -20,12 +20,14 @@ namespace E2E.Bidi;
 /// <param name="IdSeed">The number the first id the read stamps is made from, reserved with <see cref="ReadContext.ReserveIds"/>.</param>
 /// <param name="NameLimit">The most a name is cut to; a <c>tree</c> read only.</param>
 /// <param name="TextLimit">The most a text is cut to; a <c>tree</c> read only.</param>
+/// <param name="Filter">Restricts the nodes an <c>all</c> read lists to candidates for one locator query when set.</param>
 internal sealed record ReadModeOptions(
     string Kind,
     int MaxNodes,
     long IdSeed,
     int? NameLimit = null,
-    int? TextLimit = null
+    int? TextLimit = null,
+    AllCandidateFilter? Filter = null
 );
 
 /// <summary>What one read of a document asks of the reader. Upstream's <c>ReadOptions</c>.</summary>
