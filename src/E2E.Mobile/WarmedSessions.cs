@@ -107,25 +107,15 @@ internal sealed class WarmedSessions
         {
             // The close at once is not tracked: its outcome is the boot's close, below.
             using var bound = new CancellationTokenSource(RollbackTimeout);
-            try
-            {
-                await client.CallAsync(DeviceMethods.SessionsClose, null, bound.Token).ConfigureAwait(false);
-            }
-            catch (Exception)
-            {
-                // The tracked close after the boot reports the outcome.
-            }
+            await client
+                .CallAsync(DeviceMethods.SessionsClose, null, bound.Token)
+                .ContinueWith(static _ => { }, TaskScheduler.Default)
+                .ConfigureAwait(false);
         });
         return Task.Run(async () =>
         {
-            try
-            {
-                await boot.ConfigureAwait(false);
-            }
-            catch (Exception)
-            {
-                // A boot that failed still opened the session: close it all the same.
-            }
+            // A boot that failed still opened the session: close it all the same.
+            await boot.ContinueWith(static _ => { }, TaskScheduler.Default).ConfigureAwait(false);
 
             await CloseTrackedAsync(warmed, _closes, CancellationToken.None).ConfigureAwait(false);
         });
@@ -296,14 +286,8 @@ internal sealed class WarmedSessions
             // A boot that already settled has only its close left: join it, so the rollback that follows reports its outcome, not a race with it.
             if (boot.IsCompleted)
             {
-                try
-                {
-                    await closing.WaitAsync(RollbackTimeout, CancellationToken.None).ConfigureAwait(false);
-                }
-                catch (TimeoutException)
-                {
-                    // A close that outlasts the rollback is named by the rollback as unfinished.
-                }
+                // A close that outlasts the rollback is named by the rollback as unfinished.
+                await Task.WhenAny(closing, Task.Delay(RollbackTimeout)).ConfigureAwait(false);
             }
 
             throw;
