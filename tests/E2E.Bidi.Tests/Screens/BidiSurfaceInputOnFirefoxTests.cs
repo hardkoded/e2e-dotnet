@@ -97,16 +97,15 @@ public sealed class BidiSurfaceInputOnFirefoxTests
         // The released continuation has no completion handle (upstream's test settles with a 20 ms macrotask because JS drains
         // microtasks before it; .NET has no such drain), so finally wait a bounded window for the activation itself: without the
         // hold's `late` flag it is recorded well inside this window (mutation-checked), with it nothing ever arrives.
-        try
+        var window = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var timer = new Timer(_ => window.TrySetResult(), null, 2_000, Timeout.Infinite);
+        var waiting = Fake.WaitForAsync(
+            () => fake.AllSent.Skip(from).Any(each => each.Method == "browsingContext.activate"),
+            2_000
+        );
+        if (await Task.WhenAny(waiting, window.Task) == waiting)
         {
-            await Fake.WaitForAsync(
-                () => fake.AllSent.Skip(from).Any(each => each.Method == "browsingContext.activate"),
-                2_000
-            );
-        }
-        catch (TimeoutException)
-        {
-            // No activation appeared: the guard held.
+            await waiting;
         }
         Assert.False(gestured);
         Assert.Empty(
