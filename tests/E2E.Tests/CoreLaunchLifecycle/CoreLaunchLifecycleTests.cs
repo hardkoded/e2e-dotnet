@@ -370,6 +370,42 @@ public sealed class CoreLaunchLifecycleTests : IAsyncLifetime
         Assert.Contains("launch({ secrets })", missing.Message, StringComparison.Ordinal);
     }
 
+    // .NET-only (no upstream it): the launch's own refusals of a secret given twice, or one left null with no variable set.
+    [Fact]
+    public async Task RefusesALaunchSecretGivenTwiceOrLeftNullWithNoVariable()
+    {
+        var twice = await Assert.ThrowsAsync<ConfigurationException>(() =>
+            Launch.LaunchAsync(
+                new CoreFakeEngine(),
+                Options(
+                    new LaunchOptions
+                    {
+                        Secrets = new Dictionary<string, string?> { ["CODE"] = "one-time-code-1" },
+                        SecretProviders = new Dictionary<string, SecretProvider>
+                        {
+                            ["CODE"] = _ => Task.FromResult("one-time-code-2"),
+                        },
+                    }
+                )
+            )
+        );
+        Assert.Equal("INVALID_CONFIG", twice.Code);
+        var unset = await Assert.ThrowsAsync<ConfigurationException>(() =>
+            Launch.LaunchAsync(
+                new CoreFakeEngine(),
+                Options(
+                    new LaunchOptions
+                    {
+                        Env = new Dictionary<string, string?>(),
+                        Secrets = new Dictionary<string, string?> { ["PIN"] = null },
+                    }
+                )
+            )
+        );
+        Assert.Equal("INVALID_CONFIG", unset.Code);
+        Assert.Contains("E2E_SECRET_PIN", unset.Message, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task KeepsAProviderValueRedactedForExistingAndNewContextsUntilRuntimeDispose()
     {

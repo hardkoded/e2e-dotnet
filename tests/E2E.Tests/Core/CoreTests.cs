@@ -831,7 +831,7 @@ public sealed class CoreTests : IAsyncLifetime
 
     // Upstream's `secrets.get('NOPE')` is a deferred handle that fails when filled; the port's Secrets.Get fails at the lookup, with the same code.
     [Fact]
-    public async Task Hands_secrets_out_by_name_and_redacts_their_values_from_what_the_screen_reads()
+    public async Task Partial_Hands_secrets_out_by_name_and_redacts_their_values_from_what_the_screen_reads()
     {
         var fake = new CoreFakeEngine(Password());
         var context = await HostOf(

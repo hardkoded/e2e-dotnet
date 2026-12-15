@@ -422,6 +422,14 @@ public static class Launch
                 );
             }
 
+            if (options.SecretProviders?.GetValueOrDefault(name) is null && options.Secrets?.ContainsKey(name) != true)
+            {
+                throw new ConfigurationException(
+                    "INVALID_CONFIG",
+                    $"launch secret \"{name}\" has no provider function"
+                );
+            }
+
             names.Add(name);
         }
 
