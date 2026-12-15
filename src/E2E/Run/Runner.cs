@@ -462,14 +462,7 @@ internal static partial class Runner
                     ErrorSerializer.ExitCodeForCategory(ErrorSerializer.Classify(failure).Category)
                 )
             );
-            try
-            {
-                interrupt.Cancel();
-            }
-            catch (ObjectDisposedException)
-            {
-                // The run is over: there is nothing left to stop.
-            }
+            interrupt.Cancel();
         });
         using var strayBetween = StrayRejections.OnBetween(
             (last, cause) =>
