@@ -113,7 +113,7 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
 
     private async Task<Context> HostOf(
         DocumentWorld? world,
-        IReadOnlyDictionary<string, string>? secrets = null,
+        IReadOnlyDictionary<string, string?>? secrets = null,
         IEngine? engine = null,
         LaunchOptions? options = null
     )
@@ -151,7 +151,7 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
 
         public Action<int>? Before { get; init; }
 
-        public Func<int, IReadOnlyDictionary<string, string>?>? Secrets { get; init; }
+        public Func<int, IReadOnlyDictionary<string, string?>?>? Secrets { get; init; }
 
         public int? StrictFrom { get; init; }
 
@@ -251,7 +251,7 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
         bool cache = true,
         int? maxSteps = null,
         Func<int, IReadOnlyDictionary<string, object?>>? parameters = null,
-        Func<int, IReadOnlyDictionary<string, string>?>? secrets = null
+        Func<int, IReadOnlyDictionary<string, string?>?>? secrets = null
     )
     {
         var prompts = new List<string>();
@@ -589,7 +589,7 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
         var played = await CheckoutAsync(
             _ => [Turn.Add, turn, Turn.Pay],
             _ => Tools(("lookup", tool)),
-            secrets: _ => new Dictionary<string, string> { ["tok"] = secret }
+            secrets: _ => new Dictionary<string, string?> { ["tok"] = secret }
         );
 
         AssertCache(played.Results[1], reason: "gap", replayed: 1, total: 2);
@@ -728,7 +728,7 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
             rounds: 3,
             secrets: _ =>
                 label.StartsWith("returns what no cache", StringComparison.Ordinal)
-                    ? new Dictionary<string, string> { ["tok"] = "tok-secret-481920" }
+                    ? new Dictionary<string, string?> { ["tok"] = "tok-secret-481920" }
                     : null
         );
 
@@ -874,7 +874,7 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
                 Done = _ => Task.CompletedTask,
                 Rounds = 1,
                 Cache = false,
-                Secrets = _ => new Dictionary<string, string> { ["pin"] = "482910" },
+                Secrets = _ => new Dictionary<string, string?> { ["pin"] = "482910" },
             }
         );
 

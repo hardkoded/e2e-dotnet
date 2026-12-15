@@ -71,7 +71,7 @@ public sealed class CoreContextOpeningTests : IAsyncLifetime
             {
                 Cwd = _dir,
                 App = FakeApp,
-                Secrets = new Dictionary<string, string> { ["TOKEN"] = Token },
+                Secrets = new Dictionary<string, string?> { ["TOKEN"] = Token },
             }
         );
         var storage = await saving.Storage.GetAsync();
@@ -159,7 +159,7 @@ public sealed class CoreContextOpeningTests : IAsyncLifetime
                 {
                     Cwd = _dir,
                     App = FakeApp,
-                    Secrets = new Dictionary<string, string> { ["SECRET"] = secret },
+                    Secrets = new Dictionary<string, string?> { ["SECRET"] = secret },
                 }
             )
         );
@@ -174,7 +174,7 @@ public sealed class CoreContextOpeningTests : IAsyncLifetime
             new LaunchOptions
             {
                 App = FakeApp,
-                Secrets = new Dictionary<string, string> { ["SECRET"] = secret },
+                Secrets = new Dictionary<string, string?> { ["SECRET"] = secret },
             }
         );
         var sibling = await Failure(context.CreateAsync(new ContextOptions()));
@@ -228,7 +228,7 @@ public sealed class CoreContextOpeningTests : IAsyncLifetime
                     {
                         Cwd = _dir,
                         App = FakeApp,
-                        Secrets = new Dictionary<string, string> { ["SECRET"] = secret },
+                        Secrets = new Dictionary<string, string?> { ["SECRET"] = secret },
                     }
                 )
             )
@@ -243,7 +243,7 @@ public sealed class CoreContextOpeningTests : IAsyncLifetime
             new LaunchOptions
             {
                 App = FakeApp,
-                Secrets = new Dictionary<string, string> { ["SECRET"] = secret },
+                Secrets = new Dictionary<string, string?> { ["SECRET"] = secret },
             }
         );
         Sanitized(await Failure(context.CreateAsync(new ContextOptions())));

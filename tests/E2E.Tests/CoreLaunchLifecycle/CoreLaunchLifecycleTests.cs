@@ -329,30 +329,86 @@ public sealed class CoreLaunchLifecycleTests : IAsyncLifetime
         Assert.Contains("agents.default", error.Message, StringComparison.Ordinal);
     }
 
-    // Upstream's secrets also take a provider function, an entry left undefined reads E2E_SECRET_<NAME>, and a name launch lacks fails with SECRET_UNAVAILABLE naming launch({ secrets }): the port's launch takes values only.
+    // Upstream's `secrets.get('MISSING')` is a deferred handle whose fill rejects; `Context.Secrets.Get` throws at the lookup, with the same code and message.
     [Fact]
-    public async Task Partial_TakesASecretGivenInCode()
+    public async Task Partial_TakesASecretProviderPrefersAValueItWasGivenOverE2ESecretNameAndNamesLaunchSecretsForOneItLacks()
     {
-        var fields = new[] { "Token" }.Select(name => new SemanticNode(
+        var fields = new[] { "Token", "Key", "Pin" }.Select(name => new SemanticNode(
             new NodeRef(name.ToLowerInvariant(), ""),
             Role: "textbox",
             Name: name,
             Value: ""
         ));
         var engine = new CoreFakeEngine([.. fields]);
+        // An entry left null still reads its E2E_SECRET_<NAME>, beside ones given in code.
         var context = await Host(
             engine,
-            new LaunchOptions { Secrets = new Dictionary<string, string> { ["TOKEN"] = "given-in-code" } }
+            new LaunchOptions
+            {
+                Env = new Dictionary<string, string?>
+                {
+                    ["E2E_SECRET_TOKEN"] = "from-the-environment",
+                    ["E2E_SECRET_KEY"] = "overridden-provider",
+                    ["E2E_SECRET_PIN"] = "pin-from-the-environment",
+                },
+                Secrets = new Dictionary<string, string?> { ["TOKEN"] = "given-in-code", ["PIN"] = null },
+                SecretProviders = new Dictionary<string, SecretProvider>
+                {
+                    ["KEY"] = _ => Task.FromResult("from-a-provider"),
+                },
+            }
         );
         await context.App.OpenAsync("/");
-        await context.Screen.GetByRole("textbox", "Token").FillAsync(Secret.Create("TOKEN", "given-in-code"));
-        var fill = Assert.IsType<LocatorAction.Fill>(Assert.Single(engine.Performed).Action);
-        Assert.Equal("given-in-code", fill.Value);
+        await context.Screen.GetByRole("textbox", "Token").FillAsync(context.Secrets.Get("TOKEN"));
+        await context.Screen.GetByRole("textbox", "Key").FillAsync(context.Secrets.Get("KEY"));
+        await context.Screen.GetByRole("textbox", "Pin").FillAsync(context.Secrets.Get("PIN"));
+        Assert.Equal(
+            ["given-in-code", "from-a-provider", "pin-from-the-environment"],
+            engine.Performed.Select(call => call.Action).OfType<LocatorAction.Fill>().Select(fill => fill.Value)
+        );
+        var missing = Assert.Throws<TestException>(() => context.Secrets.Get("MISSING"));
+        Assert.Equal("SECRET_UNAVAILABLE", missing.Code);
+        Assert.Contains("launch({ secrets })", missing.Message, StringComparison.Ordinal);
     }
 
-    // Upstream's CODE secret is a provider function; the port's launch takes the value.
+    // .NET-only (no upstream it): the launch's own refusals of a secret given twice, or one left null with no variable set.
     [Fact]
-    public async Task Partial_KeepsAGivenValueRedactedForExistingAndNewSiblingsUntilTheLastClose()
+    public async Task RefusesALaunchSecretGivenTwiceOrLeftNullWithNoVariable()
+    {
+        var twice = await Assert.ThrowsAsync<ConfigurationException>(() =>
+            Launch.LaunchAsync(
+                new CoreFakeEngine(),
+                Options(
+                    new LaunchOptions
+                    {
+                        Secrets = new Dictionary<string, string?> { ["CODE"] = "one-time-code-1" },
+                        SecretProviders = new Dictionary<string, SecretProvider>
+                        {
+                            ["CODE"] = _ => Task.FromResult("one-time-code-2"),
+                        },
+                    }
+                )
+            )
+        );
+        Assert.Equal("INVALID_CONFIG", twice.Code);
+        var unset = await Assert.ThrowsAsync<ConfigurationException>(() =>
+            Launch.LaunchAsync(
+                new CoreFakeEngine(),
+                Options(
+                    new LaunchOptions
+                    {
+                        Env = new Dictionary<string, string?>(),
+                        Secrets = new Dictionary<string, string?> { ["PIN"] = null },
+                    }
+                )
+            )
+        );
+        Assert.Equal("INVALID_CONFIG", unset.Code);
+        Assert.Contains("E2E_SECRET_PIN", unset.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task KeepsAProviderValueRedactedForExistingAndNewContextsUntilRuntimeDispose()
     {
         const string code = "one-time-code-73819";
         var engine = new CoreFakeEngine([
@@ -363,12 +419,15 @@ public sealed class CoreLaunchLifecycleTests : IAsyncLifetime
         await observer.App.OpenAsync("/");
         var first = await Host(
             engine,
-            new LaunchOptions { Secrets = new Dictionary<string, string> { ["CODE"] = code } }
+            new LaunchOptions
+            {
+                SecretProviders = new Dictionary<string, SecretProvider> { ["CODE"] = _ => Task.FromResult(code) },
+            }
         );
         await using var second = await first.CreateAsync(new ContextOptions());
         await first.App.OpenAsync("/");
         await second.App.OpenAsync("/");
-        await first.Screen.GetByRole("textbox", "Code").FillAsync(Secret.Create("CODE", code));
+        await first.Screen.GetByRole("textbox", "Code").FillAsync(first.Secrets.Get("CODE"));
         const string masked = "Your code is <secret:CODE>";
         Assert.Contains(masked, await second.Screen.TreeAsync(), StringComparison.Ordinal);
         await first.CloseAsync();

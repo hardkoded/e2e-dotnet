@@ -2069,7 +2069,7 @@ public sealed class E2EConfig
     /// <c>E2E_SECRET_API_KEY</c>) would both take one rotated value, so the config load refuses them, whether or not the variable is set.
     /// The message names the entries and the variable, never a value. Upstream's <c>checkEnvNameCollisions</c>.
     /// </summary>
-    private static void CheckEnvNameCollisions(string prefix, string namespaceName, IReadOnlyList<string> names)
+    internal static void CheckEnvNameCollisions(string prefix, string namespaceName, IReadOnlyList<string> names)
     {
         var shared = names
             .GroupBy(name => ConfigSecrets.EnvName(prefix, name), StringComparer.Ordinal)

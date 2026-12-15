@@ -115,7 +115,7 @@ public sealed class ContextAgentCacheTests : IAsyncLifetime
                 new DocumentEngineAdapter(ContextAgentTests.Shop()),
                 new LaunchOptions
                 {
-                    Secrets = new Dictionary<string, string> { ["TOKEN"] = token },
+                    Secrets = new Dictionary<string, string?> { ["TOKEN"] = token },
                     Cache = new CacheConfig { Directory = cacheDir, Mode = CacheMode.ReadWrite },
                     Agents = new Dictionary<string, AgentOptions>
                     {

@@ -314,7 +314,7 @@ public sealed class CoreTests : IAsyncLifetime
             new LaunchOptions
             {
                 App = FakeApp,
-                Secrets = new Dictionary<string, string> { ["NOTICE_TOKEN"] = "launch-notice-token-1" },
+                Secrets = new Dictionary<string, string?> { ["NOTICE_TOKEN"] = "launch-notice-token-1" },
                 OnEvent = heardEvent =>
                 {
                     heard.Add(heardEvent);
@@ -354,7 +354,7 @@ public sealed class CoreTests : IAsyncLifetime
             new LaunchOptions
             {
                 App = FakeApp,
-                Secrets = new Dictionary<string, string> { ["API_TOKEN"] = "launch-event-token-1" },
+                Secrets = new Dictionary<string, string?> { ["API_TOKEN"] = "launch-event-token-1" },
                 OnEvent = heardEvent =>
                 {
                     heard.Add(heardEvent);
@@ -461,7 +461,7 @@ public sealed class CoreTests : IAsyncLifetime
             new CoreFakeEngine(platform: secret),
             new LaunchOptions
             {
-                Secrets = new Dictionary<string, string> { ["LABEL"] = secret },
+                Secrets = new Dictionary<string, string?> { ["LABEL"] = secret },
                 ArtifactsDir = artifactsDir,
             }
         );
@@ -525,7 +525,7 @@ public sealed class CoreTests : IAsyncLifetime
             new LaunchOptions
             {
                 App = FakeApp,
-                Secrets = new Dictionary<string, string> { ["SHOP_PASSWORD"] = "hunter2-secret" },
+                Secrets = new Dictionary<string, string?> { ["SHOP_PASSWORD"] = "hunter2-secret" },
             }
         );
         var session = opened;
@@ -735,7 +735,7 @@ public sealed class CoreTests : IAsyncLifetime
             new LaunchOptions
             {
                 App = FakeApp,
-                Secrets = new Dictionary<string, string> { ["CAPTURE"] = "capture-secret-123" },
+                Secrets = new Dictionary<string, string?> { ["CAPTURE"] = "capture-secret-123" },
             }
         );
 
@@ -760,7 +760,7 @@ public sealed class CoreTests : IAsyncLifetime
             new LaunchOptions
             {
                 App = FakeApp,
-                Secrets = new Dictionary<string, string> { ["BROWSER"] = browserSecret },
+                Secrets = new Dictionary<string, string?> { ["BROWSER"] = browserSecret },
                 Timeout = TimeSpan.FromMilliseconds(200),
             }
         );
@@ -773,7 +773,7 @@ public sealed class CoreTests : IAsyncLifetime
             new LaunchOptions
             {
                 App = FakeApp,
-                Secrets = new Dictionary<string, string> { ["PHONE"] = phoneSecret },
+                Secrets = new Dictionary<string, string?> { ["PHONE"] = phoneSecret },
             }
         );
         Assert.Contains("the phone sent <secret:PHONE>", await browser.Screen.TreeAsync(), StringComparison.Ordinal);
@@ -806,7 +806,7 @@ public sealed class CoreTests : IAsyncLifetime
             new LaunchOptions
             {
                 App = FakeApp,
-                Secrets = new Dictionary<string, string> { ["SHOP_PASSWORD"] = "hunter2-secret" },
+                Secrets = new Dictionary<string, string?> { ["SHOP_PASSWORD"] = "hunter2-secret" },
             }
         );
         await saving.App.OpenAsync("/");
@@ -829,7 +829,7 @@ public sealed class CoreTests : IAsyncLifetime
         await restoring.CloseAsync();
     }
 
-    // Partial: the port has no deferred secrets.get handle to refuse by name (upstream's `fill(secrets.get('NOPE'))` is SECRET_UNAVAILABLE), so the fill takes a Secret.Create value.
+    // Upstream's `secrets.get('NOPE')` is a deferred handle that fails when filled; the port's Secrets.Get fails at the lookup, with the same code.
     [Fact]
     public async Task Partial_Hands_secrets_out_by_name_and_redacts_their_values_from_what_the_screen_reads()
     {
@@ -839,14 +839,14 @@ public sealed class CoreTests : IAsyncLifetime
             new LaunchOptions
             {
                 App = FakeApp,
-                Secrets = new Dictionary<string, string> { ["SHOP_PASSWORD"] = "hunter2-secret" },
+                Secrets = new Dictionary<string, string?> { ["SHOP_PASSWORD"] = "hunter2-secret" },
             }
         );
         await context.App.OpenAsync("/");
 
-        await context
-            .Screen.GetByRole("textbox", "Password")
-            .FillAsync(Secret.Create("SHOP_PASSWORD", "hunter2-secret"));
+        var nope = Assert.Throws<TestException>(() => context.Secrets.Get("NOPE"));
+        Assert.Equal("SECRET_UNAVAILABLE", nope.Code);
+        await context.Screen.GetByRole("textbox", "Password").FillAsync(context.Secrets.Get("SHOP_PASSWORD"));
 
         var fill = Assert.IsType<LocatorAction.Fill>(Assert.Single(fake.Performed).Action);
         Assert.Equal(("hunter2-secret", true), (fill.Value, fill.Sensitive));

@@ -55,8 +55,17 @@ public sealed record LaunchOptions
     /// <summary>
     /// Secret values by name, at least 6 characters each. An agent receives one by name only. The values
     /// are redacted from what <c>Screen.Tree()</c> and the agent read, and from the errors a context throws.
+    /// A <see langword="null"/> value takes its value from the <c>E2E_SECRET_&lt;NAME&gt;</c> variable of the same name
+    /// (<see cref="Env"/>). Read one with <see cref="Context.Secrets"/>. A value computed at fill time goes in <see cref="SecretProviders"/>.
     /// </summary>
-    public IReadOnlyDictionary<string, string>? Secrets { get; init; }
+    public IReadOnlyDictionary<string, string?>? Secrets { get; init; }
+
+    /// <summary>
+    /// Secrets whose value a function computes, asked on every fill, by name. .NET-only: upstream's <c>secrets</c> entry is a string or a
+    /// function, and a C# dictionary holds one type, so the functions sit beside <see cref="Secrets"/> as <see cref="Runner"/>'s
+    /// <c>SecretProviders</c> do. A value given in <see cref="Secrets"/> under the same name is refused.
+    /// </summary>
+    public IReadOnlyDictionary<string, SecretProvider>? SecretProviders { get; init; }
 
     /// <summary>Storage <c>context.storage.get()</c> read on a context of the same engine and app, restored into the first context.</summary>
     public Blob? Storage { get; init; }
@@ -210,7 +219,7 @@ public static class Launch
             ));
         }
 
-        var secrets = CheckSecrets(options.Secrets);
+        var secrets = ResolveSecrets(options);
         var projectRoot = Path.GetFullPath(options.Cwd ?? Directory.GetCurrentDirectory());
         var cacheConfig = LaunchFamily.ResolveCacheConfig(options.Cache, projectRoot, options);
         var given = options.ArtifactsDir is null ? null : Path.GetFullPath(options.ArtifactsDir, projectRoot);
@@ -286,7 +295,7 @@ public static class Launch
         EngineHandle? handle,
         LaunchOptions options,
         string projectRoot,
-        IReadOnlyDictionary<string, string> secrets,
+        IReadOnlyDictionary<string, Secret> secrets,
         CancellationToken cancellation,
         Action<Action> shared,
         bool concurrent = false
@@ -351,7 +360,7 @@ public static class Launch
             StorageBlob.RestorableStorage("launch()", storage, storageIdentity, target);
         }
         // Values any context learns stay shared until the last context closes and the worker ends.
-        IReadOnlyList<Secret> launchSecrets = [.. secrets.Select(pair => E2E.Secret.Create(pair.Key, pair.Value))];
+        IReadOnlyList<Secret> launchSecrets = [.. secrets.Values];
         var withdrawSecrets = Secrecy.ShareLaunchSecrets(launchSecrets, out var launchSharing);
         shared(withdrawSecrets);
         // Hosts name their targets alike, so the engine gets a token per host to keep what it holds apart: a device session.
@@ -389,14 +398,66 @@ public static class Launch
         );
     }
 
-    private static Dictionary<string, string> CheckSecrets(IReadOnlyDictionary<string, string>? secrets)
+    /// <summary>
+    /// The secrets a launch holds: a value given in code, a provider's function, or, for an entry left <see langword="null"/>, the
+    /// <c>E2E_SECRET_&lt;NAME&gt;</c> variable. A given value or provider wins over the variable. Upstream's <c>resolveLaunchConfig</c> mapping of
+    /// <c>options.secrets</c> and its <c>resolveSecrets</c> (<c>core/launch.ts</c>, <c>config/resolve.ts</c>).
+    /// </summary>
+    private static Dictionary<string, Secret> ResolveSecrets(LaunchOptions options)
     {
-        var checkedSecrets = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var (name, value) in secrets ?? new Dictionary<string, string>())
+        var resolved = new Dictionary<string, Secret>(StringComparer.Ordinal);
+        var names = new List<string>();
+        foreach (var name in (options.Secrets?.Keys ?? []).Concat(options.SecretProviders?.Keys ?? []))
         {
             if (string.IsNullOrWhiteSpace(name))
             {
                 throw new ConfigurationException("INVALID_CONFIG", "launch secrets are named by a non-empty string");
+            }
+
+            if (names.Contains(name, StringComparer.Ordinal))
+            {
+                throw new ConfigurationException(
+                    "INVALID_CONFIG",
+                    $"launch secret \"{name}\" is given as a value and as a provider; give one"
+                );
+            }
+
+            if (options.SecretProviders?.GetValueOrDefault(name) is null && options.Secrets?.ContainsKey(name) != true)
+            {
+                throw new ConfigurationException(
+                    "INVALID_CONFIG",
+                    $"launch secret \"{name}\" has no provider function"
+                );
+            }
+
+            names.Add(name);
+        }
+
+        E2EConfig.CheckEnvNameCollisions("E2E_SECRET", "secrets", names);
+        foreach (var name in names)
+        {
+            if (options.SecretProviders is { } providers && providers.TryGetValue(name, out var provider))
+            {
+                resolved[name] = Secret.Create(name, provider, "generic-secret");
+                continue;
+            }
+
+            var variable = E2E.Secrets.EnvironmentVariable(name);
+            var value = options.Secrets![name];
+            if (value is null)
+            {
+                value = options.Env is { } env
+                    ? env.TryGetValue(variable, out var fromEnv)
+                        ? fromEnv
+                        : null
+                    : Environment.GetEnvironmentVariable(variable);
+                if (value is null)
+                {
+                    throw new ConfigurationException(
+                        "INVALID_CONFIG",
+                        $"secret \"{name}\" has no value; set {variable}"
+                    );
+                }
             }
 
             if (!ConfigSecrets.IsSecretValue(value))
@@ -407,10 +468,10 @@ public static class Launch
                 );
             }
 
-            checkedSecrets[name] = value;
+            resolved[name] = Secret.Create(name, value, "generic-secret");
         }
 
-        return checkedSecrets;
+        return resolved;
     }
 }
 
@@ -427,7 +488,7 @@ internal sealed class LaunchFamily
     private readonly string _target;
     private readonly string _projectRoot;
     private readonly HostOutput _output;
-    private readonly IReadOnlyDictionary<string, string> _secrets;
+    private readonly IReadOnlyDictionary<string, Secret> _secrets;
     private readonly string _appIdentity;
     private readonly string _engineName;
     private readonly CacheConfig _cacheConfig;
@@ -459,7 +520,7 @@ internal sealed class LaunchFamily
         string target,
         string projectRoot,
         HostOutput output,
-        IReadOnlyDictionary<string, string> secrets,
+        IReadOnlyDictionary<string, Secret> secrets,
         string appIdentity,
         string storageIdentity,
         LaunchOptions options,
@@ -723,7 +784,7 @@ internal sealed class LaunchFamily
             }
 
             // What a program configured is known to the session from the start: the agent fills it by name, and every output redacts it.
-            attempt.Session.Remember(_secrets.Select(pair => E2E.Secret.Create(pair.Key, pair.Value)));
+            attempt.Session.Remember(_secrets.Values);
             if (!ContextOwner.IsLaunchedContext(attempt.Session.Context.Context))
             {
                 throw new InfrastructureException(
@@ -734,6 +795,7 @@ internal sealed class LaunchFamily
 
             var built = attempt.Session.Context.Context!;
             built.SetStorage(new ContextStorage(attempt.Session, _storageIdentity, _target, _engineName));
+            built.SetSecrets(_secrets);
             if (_fixtures is not null)
             {
                 // A factory's failure can quote a configured secret, as an engine open's can: sanitize it the same way.
