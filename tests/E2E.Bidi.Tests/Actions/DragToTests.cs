@@ -104,7 +104,9 @@ public sealed class DragToTests
             {
                 "checkEnabled" => """{"ok":true}""",
                 "stableBox" => """{"box":{"x":0,"y":0,"width":200,"height":420},"moving":false}""",
-                "metrics" => context == "iframe-1" ? """{"width":200,"height":100}""" : """{"width":800,"height":600}""",
+                "metrics" => context == "iframe-1"
+                    ? """{"width":200,"height":100}"""
+                    : """{"width":800,"height":600}""",
                 "hitTest" => Record(opArgs),
                 "frameBox" => """{"x":10,"y":20,"hit":true}""",
                 _ => "null",
