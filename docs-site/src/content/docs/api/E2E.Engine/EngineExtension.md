@@ -75,7 +75,7 @@ public object? Context { get; init; }
 
 
 What the engine adds to the test's `context`. A member may not shadow a core one (`INVALID_CONFIG`). An expectation surface
-attached with `Expectable&lt;T&gt;` comes along, so `expect(context)` reaches it.
+attached with `Expectable<T>` comes along, so `expect(context)` reaches it.
 
 **Value:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 

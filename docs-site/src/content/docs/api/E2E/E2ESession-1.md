@@ -27,7 +27,7 @@ C# has no intersection, so the engine's fixtures are one member and `Session` is
 
 | Name | Description |
 | --- | --- |
-| `TFixtures` | What the engine contributes, as `IEngine&lt;T&gt;` declares. |
+| `TFixtures` | What the engine contributes, as `IEngine<T>` declares. |
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 

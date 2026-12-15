@@ -74,6 +74,23 @@ The engine's name, for error messages. .NET-only: upstream reads it from the `En
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
+<a id="E2E_Engine_EngineSessionOptions_Pending_"></a>
+<a id="E2E_Engine_EngineSessionOptions_Pending"></a>
+
+### Pending
+
+
+```csharp
+public PendingErrors? Pending { get; init; }
+```
+
+
+The failures the engine reported as `error` events, which the session's steps and settle throw. .NET-only: upstream builds it inside
+`createHandleSession`, where `route` reports to it; the port opens the handle before it builds the session, so the route and the
+session share this one.
+
+**Value:** [PendingErrors](/api/E2E.Engine/PendingErrors/)
+
 <a id="E2E_Engine_EngineSessionOptions_Redact_"></a>
 <a id="E2E_Engine_EngineSessionOptions_Redact"></a>
 

@@ -346,7 +346,8 @@ function renderExtra(item, pageId) {
 
 function linkToUid(fromId, uid, text) {
     const id = String(uid ?? "").replace(/^([A-Z!]):/, "");
-    const label = escapeLinkText(text || labelFor(id));
+    const rawLabel = text || labelFor(id);
+    const label = escapeLinkText(rawLabel);
     const located = locate(id);
     if (located) {
         const href = hrefBetween(fromId, located.id, located.hash);
@@ -354,7 +355,8 @@ function linkToUid(fromId, uid, text) {
     }
     const ref = refs.get(id);
     if (ref?.href && /^https?:\/\//.test(ref.href)) return `[${label}](${ref.href})`;
-    return `\`${label.replace(/`/g, "")}\``;
+    // A code span shows its text as written, so the angle brackets of a generic name stay as they are.
+    return `\`${String(rawLabel).replace(/`/g, "")}\``;
 }
 
 function locate(uid) {

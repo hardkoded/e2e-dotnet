@@ -88,7 +88,7 @@ public class Context : IAsyncDisposable
 
     /// <summary>
     /// The context's persisted storage: cookies and local storage on a browser, app data on a device. Only a context
-    /// <c>launch()</c> opened has one; a test's own context has none, as upstream's <c>TestContext</c> declares no <c>storage</c>
+    /// <c>launch()</c> opened, or one of its siblings made with <c>CreateAsync</c>, has one; a test's own context has none, as upstream's <c>TestContext</c> declares no <c>storage</c>
     /// member, and reading it here refuses with <c>UNSUPPORTED_CAPABILITY</c>. Upstream's <c>context.storage</c>
     /// (<c>types/context.ts</c>), which only the launched <c>Context</c> carries; one C# class serves both here.
     /// </summary>
@@ -175,7 +175,8 @@ public sealed record ContextOptions
     /// <summary>
     /// What scopes the context's replay recordings, and what a context a test makes is called in the test's report: 1 through 64 ASCII letters, numbers,
     /// <c>_</c>, <c>-</c>, or <c>.</c>; never <c>default</c> or <c>video</c>, in any letter case. On a <c>launch()</c> context, left out, the context shares
-    /// the first context's recordings. In a test it is required and unique among the test's open contexts by more than case.
+    /// the first context's recordings. In a test, left out, the context is called <c>context-1</c>, <c>context-2</c>, and so on, skipping names the test already used;
+    /// a name is unique among the test's open contexts by more than case.
     /// </summary>
     public string? Name { get; init; }
 

@@ -19,7 +19,7 @@ public sealed class PollOptions
 ```
 
 
-How `Poll&lt;T&gt;` re-reads a value.
+How `Poll<T>` re-reads a value.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 

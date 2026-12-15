@@ -15,7 +15,7 @@ Namespace: [E2E.Desktop](/api/E2E.Desktop/)
 
 
 ```csharp
-public sealed class DesktopContext : WindowContext
+public sealed class DesktopContext : WindowContext, IAsyncDisposable
 ```
 
 
@@ -25,6 +25,8 @@ The context of a desktop target: the app, with every window it has open as a scr
 (`desktop/fixtures.ts`).
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object) → [Context](/api/E2E/Context/) → [WindowContext](/api/E2E/WindowContext/)
+
+**Implements:** [IAsyncDisposable](https://learn.microsoft.com/dotnet/api/system.iasyncdisposable)
 
 [View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E.Desktop/DesktopContext.cs)
 

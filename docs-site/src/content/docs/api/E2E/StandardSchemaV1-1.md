@@ -33,8 +33,8 @@ synchronous.
 
 | Name | Type | Description |
 | --- | --- | --- |
-| `value` | [object](https://learn.microsoft.com/dotnet/api/system.object) | The value under test, as `ValueExpectation&lt;T&gt;` holds it. |
+| `value` | [object](https://learn.microsoft.com/dotnet/api/system.object) | The value under test, as `ValueExpectation<T>` holds it. |
 
-**Returns:** `StandardSchemaV1Result&lt;TOutput&gt;`
+**Returns:** `StandardSchemaV1Result<TOutput>`
 
 [View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E/Expect/Values.cs)

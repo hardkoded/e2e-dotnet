@@ -145,40 +145,50 @@ internal static class Capture
         HashSet<string> unmasked = new(StringComparer.Ordinal);
         Shot shot;
         List<string>? frames;
-        List<MaskState?> after = [];
+        MaskState?[] after = [];
+        Task<MaskState[]>? placing = null;
         try
         {
-            foreach (var context in documents)
-            {
-                var state = await QuietlyAsync(
-                        () =>
-                            PageLib.PageCallAsync<MaskState>(
-                                tab.Driver,
-                                context,
-                                "placeMasks",
-                                [ReadNode.SecureFieldSelector],
-                                cancellationToken
-                            ),
-                        cancellationToken
-                    )
-                    .ConfigureAwait(false);
-                if (state is null)
+            placing = Task.WhenAll(
+                documents.Select(async context =>
                 {
-                    unmasked.Add(context);
-                    state = new MaskState
+                    var state = await QuietlyAsync(
+                            () =>
+                                PageLib.PageCallAsync<MaskState>(
+                                    tab.Driver,
+                                    context,
+                                    "placeMasks",
+                                    [ReadNode.SecureFieldSelector],
+                                    cancellationToken
+                                ),
+                            cancellationToken
+                        )
+                        .ConfigureAwait(false);
+                    if (state is null)
                     {
-                        Count = 0,
-                        Boxes = "",
-                        Placed = context != tab.Context,
-                    };
-                }
+                        lock (unmasked)
+                        {
+                            unmasked.Add(context);
+                        }
 
-                placed.Add(state);
-            }
+                        state = new MaskState
+                        {
+                            Count = 0,
+                            Boxes = "",
+                            Placed = context != tab.Context,
+                        };
+                    }
 
+                    return state;
+                })
+            );
+            var metricsTask = tab.CallAsync<PageMetrics>("metrics", [], cancellationToken);
+            await Task.WhenAll(placing, metricsTask).ConfigureAwait(false);
+            placed = [.. placing.Result];
+            var metrics = metricsTask.Result!;
             shot = region is not ({ FullPage: true } or { Clip: not null })
-                ? await CaptureViewportAsync(tab, cancellationToken).ConfigureAwait(false)
-                : await CapturePageAsync(tab, region, cancellationToken).ConfigureAwait(false);
+                ? await CaptureViewportAsync(tab, metrics, cancellationToken).ConfigureAwait(false)
+                : await CapturePageAsync(tab, region, metrics, cancellationToken).ConfigureAwait(false);
             frames = await QuietlyAsync(
                     async () => await DocumentsOfAsync(tab, cancellationToken).ConfigureAwait(false),
                     cancellationToken
@@ -187,17 +197,19 @@ internal static class Capture
         }
         finally
         {
+            // Wait for every in-flight placeMasks call to settle so a failed metrics read cannot remove masks before a late frame places one.
+            await SettleAsync(placing).ConfigureAwait(false);
+
             // The masks never outlive the capture, whatever became of it, and a caller that stopped waiting does not keep them on the page.
-            foreach (var context in documents)
-            {
-                after.Add(
-                    await QuietlyAsync(
+            after = await Task.WhenAll(
+                    documents.Select(context =>
+                        QuietlyAsync(
                             () => RemoveMasksAsync(tab, context, CancellationToken.None),
                             CancellationToken.None
                         )
-                        .ConfigureAwait(false)
-                );
-            }
+                    )
+                )
+                .ConfigureAwait(false);
         }
 
         var masked = placed.Sum(state => state.Count);
@@ -222,12 +234,17 @@ internal static class Capture
             );
         }
 
-        foreach (var context in frames.Where(frame => !documents.Contains(frame)))
+        var appeared = frames.Where(frame => !documents.Contains(frame)).ToList();
+        if (appeared.Count > 0)
         {
             // A frame that appeared during the capture had no masks: its pixels are safe only when it has no password field.
-            var fields = await QuietlyAsync(() => RemoveMasksAsync(tab, context, cancellationToken), cancellationToken)
+            var checkedFrames = await Task.WhenAll(
+                    appeared.Select(context =>
+                        QuietlyAsync(() => RemoveMasksAsync(tab, context, cancellationToken), cancellationToken)
+                    )
+                )
                 .ConfigureAwait(false);
-            if (fields is null || fields.Count > 0)
+            if (checkedFrames.Any(fields => fields is null || fields.Count > 0))
             {
                 return Withheld(
                     masked,
@@ -291,6 +308,18 @@ internal static class Capture
         return new MaskedCapture(masked, shot, null);
     }
 
+    /// <summary>Waits for <paramref name="work"/> to end, however it ends: the failure is the caller's to see elsewhere. .NET-only.</summary>
+    private static async Task SettleAsync(Task? work)
+    {
+        if (work is null)
+        {
+            return;
+        }
+
+        // WhenAny ends when the work does, however it ends, and never throws its failure.
+        await Task.WhenAny(work).ConfigureAwait(false);
+    }
+
     private static MaskedCapture Withheld(int masked, string reason) => new(masked, null, reason);
 
     private static Task<MaskState?> RemoveMasksAsync(Tab tab, string context, CancellationToken cancellationToken) =>
@@ -322,9 +351,12 @@ internal static class Capture
         }
     }
 
-    private static async Task<Shot> CaptureViewportAsync(Tab tab, CancellationToken cancellationToken)
+    private static async Task<Shot> CaptureViewportAsync(
+        Tab tab,
+        PageMetrics metrics,
+        CancellationToken cancellationToken
+    )
     {
-        var metrics = await tab.CallAsync<PageMetrics>("metrics", [], cancellationToken).ConfigureAwait(false);
         var answer = await tab
             .Driver.BrowsingContext.CaptureScreenshotAsync(
                 new CaptureScreenshotCommandParameters(tab.Context)
@@ -336,17 +368,17 @@ internal static class Capture
                 cancellationToken
             )
             .ConfigureAwait(false);
-        return new Shot(Convert.FromBase64String(answer.Data), metrics!.Width, null);
+        return new Shot(Convert.FromBase64String(answer.Data), metrics.Width, null);
     }
 
     /// <summary>The whole page, cut to the region's clip. Upstream's <c>capturePage</c>.</summary>
     private static async Task<Shot> CapturePageAsync(
         Tab tab,
         EngineScreenshotOptions region,
+        PageMetrics metrics,
         CancellationToken cancellationToken
     )
     {
-        var metrics = (await tab.CallAsync<PageMetrics>("metrics", [], cancellationToken).ConfigureAwait(false))!;
         var whole = new BoundingBox(0, 0, Math.Ceiling(metrics.PageWidth), Math.Ceiling(metrics.PageHeight));
         var kept = whole;
         if (region.Clip is { } clip)

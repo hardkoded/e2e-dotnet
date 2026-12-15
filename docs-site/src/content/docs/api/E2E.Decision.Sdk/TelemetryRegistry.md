@@ -60,4 +60,4 @@ Registers one or more telemetry integrations globally (`registerTelemetry`).
 
 | Name | Type | Description |
 | --- | --- | --- |
-| `integrations` | `ITelemetry\[\]` |  |
+| `integrations` | `ITelemetry[]` |  |

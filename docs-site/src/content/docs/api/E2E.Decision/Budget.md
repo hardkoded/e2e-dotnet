@@ -68,7 +68,7 @@ public static Task<T> RecordedAsync<T>(StepExecutorContext ctx, string provider,
 ```
 
 
-`RecordedAsync&lt;T&gt;` under `signal`: the
+`RecordedAsync<T>` under `signal`: the
 attempt's token linked with the caller's (.NET-only: the runtime hands an executor both).
 
 **Type parameters**

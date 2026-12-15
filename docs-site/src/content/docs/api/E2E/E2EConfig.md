@@ -347,7 +347,7 @@ public IReadOnlyDictionary<string, Service> Services { get; }
 
 
 The services the run starts, in key order (upstream's `E2EConfig.services`, `run-types.ts`), each defined with
-`DefineService&lt;T&gt;`. They start before the app commands and stop in reverse after them, one instance shared by
+`DefineService<T>`. They start before the app commands and stop in reverse after them, one instance shared by
 every test.
 
 **Value:** [IReadOnlyDictionary&lt;string, Service&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlydictionary-2)

@@ -65,12 +65,26 @@ internal sealed class ContextNames
     /// agent's recordings, the unnamed screenshots, and the video are all named after the key, so a name taken again after its context closed starts apart
     /// from the first in each. <c>~</c> is in no name, so no key is another's.
     /// </summary>
-    public NamedContext Take(string name)
+    public NamedContext Take(string? name = null)
     {
         lock (_gate)
         {
-            return HoldLocked(name);
+            return HoldLocked(name ?? NextNameLocked());
         }
+    }
+
+    // Skips explicit names and contexts previously opened in this test. Upstream's nextName. Caller holds _gate.
+    private string NextNameLocked()
+    {
+        var count = 1;
+        while (
+            _made.TryGetValue(string.Create(CultureInfo.InvariantCulture, $"context-{count}"), out var made) && made > 0
+        )
+        {
+            count++;
+        }
+
+        return string.Create(CultureInfo.InvariantCulture, $"context-{count}");
     }
 
     // Caller holds _gate.
@@ -197,17 +211,14 @@ internal sealed class MadeContexts : IContextMaker
         }
     }
 
-    private string CheckOptions(ContextOptions? options)
+    private string? CheckOptions(ContextOptions? options)
     {
         if (options is null)
         {
-            throw new TestException(
-                "INVALID_ARGUMENT",
-                "context.create() takes { name }, and { session } to start from a saved session"
-            );
+            throw new TestException("INVALID_ARGUMENT", "context.create() takes an options object");
         }
 
-        var name = ContextOptionChecks.CheckContextName(options.Name);
+        var name = options.Name is null ? null : ContextOptionChecks.CheckContextName(options.Name);
 
         // Upstream's contextState: a storage that is not a Blob cannot be held by this typed record, and its signal check is
         // ContextOptionChecks.CheckSignal; an already-cancelled signal is refused before a name is taken, a session is read,
@@ -241,7 +252,7 @@ internal sealed class MadeContexts : IContextMaker
                 throw new ConfigurationException(
                     "INVALID_CONFIG",
                     TextRules.WithHint(
-                        $"context.create({{ name: \"{name}\", session: \"{session}\" }}) starts from a session the test does not list, so the setup test that saves it may not have run",
+                        $"context.create({{ {(name is null ? "" : $"name: \"{name}\", ")}session: \"{session}\" }}) starts from a session the test does not list, so the setup test that saves it may not have run",
                         $"add [E2ESessions(\"{session}\")] to the test"
                     )
                 );

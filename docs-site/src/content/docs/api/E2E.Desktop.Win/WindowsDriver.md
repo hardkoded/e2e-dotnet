@@ -22,7 +22,7 @@ public sealed class WindowsDriver : IDesktopDriver
 The Windows driver of the desktop engine: UI Automation, input, launch, and capture, called in process through P/Invoke and
 COM. Port of the Windows half of the `e2e-desktop-napi` crate (`lib.rs` and `win`), which upstream loads into
 Node through NAPI-RS. Every call that talks to another process runs on a thread of its own, in COM's multithreaded apartment,
-and answers an `Envelope&lt;T&gt;` (`{ ok, data }` or `{ ok, error }`), never an exception, so the engine maps
+and answers an `Envelope<T>` (`{ ok, data }` or `{ ok, error }`), never an exception, so the engine maps
 each failure onto its error contract. Constructing it on any other operating system throws
 [PlatformNotSupportedException](https://learn.microsoft.com/dotnet/api/system.platformnotsupportedexception).
 

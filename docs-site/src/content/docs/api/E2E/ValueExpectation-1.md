@@ -19,7 +19,7 @@ public sealed class ValueExpectation<T>
 ```
 
 
-Synchronous matchers over a plain value, from `That&lt;T&gt;`. A failure is an `ASSERTION_FAILED`
+Synchronous matchers over a plain value, from `That<T>`. A failure is an `ASSERTION_FAILED`
 [TestException](/api/E2E/TestException/). The optional message of the call opens every failure, and survives `Not`.
 
 **Type parameters**
@@ -31,8 +31,8 @@ Synchronous matchers over a plain value, from `That&lt;T&gt;`. A failure is an `
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 
 .NET has no `undefined`: [Undefined](/api/E2E/Expect/#E2E_Expect_Undefined) stands for it, and `null` is only `null`. Values compare by structure whatever
-their class: see `ToEqual`. There is no Standard Schema in .NET: `ToMatchSchema&lt;T&gt;` takes a
-`StandardSchemaV1&lt;T&gt;` instead, a delegate that any schema library can be adapted to.
+their class: see `ToEqual`. There is no Standard Schema in .NET: `ToMatchSchema<T>` takes a
+`StandardSchemaV1<T>` instead, a delegate that any schema library can be adapted to.
 
 [View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E/Expect/Values.cs)
 
@@ -559,7 +559,7 @@ failure lists every issue, one line each, by its path. A negated check returns `
 
 | Name | Type | Description |
 | --- | --- | --- |
-| `schema` | `StandardSchemaV1&lt;TOutput&gt;` |  |
+| `schema` | `StandardSchemaV1<TOutput>` |  |
 
 **Returns:** `TOutput`
 

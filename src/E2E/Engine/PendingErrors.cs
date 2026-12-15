@@ -5,9 +5,10 @@
 namespace E2E.Engine;
 
 /// <summary>
-/// The failures a handle reported as <c>error</c> events, on their way to the step they fail. One reported while an engine step that verifies
-/// runs (an assertion, <c>waitForURL</c>) aborts that step's call, so its wait ends at once and it fails with the reported error, even when its
-/// read matched. Any other waits for the next step that enters the handle, or for the settle: an action that opened a dialog
+/// The failures a handle reported as <c>error</c> events, on their way to the step they fail. One reported while a step run through
+/// <see cref="StepAsync"/> that verifies (an assertion, <c>waitForURL</c>) is running aborts that step's call, so its wait ends at once and it fails
+/// with the reported error, even when its read matched, provided <c>run</c> observes the token it is handed. Core's own assertions and
+/// <c>waitForURL</c> check around the call instead (<c>PendingFirstAsync</c>): a report during a blocked read does not end that read at once. Any other waits for the next step that enters the handle, or for the settle: an action that opened a dialog
 /// (<c>evaluate('confirm()')</c>) still answers what the dialog's dismissal gave it. Upstream's <c>PendingErrors</c>
 /// (<c>engine/pending-errors.ts</c>). Safe for concurrent use: an engine reports from its own threads. <see cref="StepAsync"/> serves the steps an
 /// engine's <c>Extend</c> builds, which core does not run yet (#3352, #3655); the session's own calls use <see cref="ThrowFirst"/> and
@@ -43,7 +44,8 @@ public sealed class PendingErrors
     }
 
     /// <summary>
-    /// Takes one failure the handle reported. The oldest running step that verifies, and was not given up on, is handed it and its call aborted;
+    /// Takes one failure the handle reported. The oldest running step that verifies, and was not given up on, is handed it and its call's token
+    /// cancelled (the wait ends at once only if the step's <c>run</c> observes that token);
     /// with no such step it waits for the next step or the settle.
     /// </summary>
     public void Report(Exception error)
@@ -142,7 +144,7 @@ public sealed class PendingErrors
     /// <summary>
     /// Runs one engine step. A pending failure is thrown before <paramref name="run"/> starts, and in place of its own failure
     /// (<see cref="ThrowOver"/>). In a step that <paramref name="verifies"/>, one reported while it runs aborts the call <paramref name="run"/>
-    /// was handed and is thrown in place of whatever <paramref name="run"/> ends with, success included, so a wait ends at once and a read that
+    /// was handed and is thrown in place of whatever <paramref name="run"/> ends with, success included, so a wait ends once <paramref name="run"/> observes that token (a <paramref name="run"/> that ignores it keeps being awaited) and a read that
     /// matched while the app failed does not pass. Over <c>ACTION_MAY_HAVE_COMMITTED</c> it stays queued instead. Upstream's <c>step</c>.
     /// </summary>
     public async Task<TResult> StepAsync<TResult>(

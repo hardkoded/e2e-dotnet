@@ -51,7 +51,7 @@ Re-reads the value until `constraint` holds, such as
 
 | Name | Type | Description |
 | --- | --- | --- |
-| `poll` | `PollExpectation&lt;T&gt;` |  |
+| `poll` | `PollExpectation<T>` |  |
 | `constraint` | `IResolveConstraint` |  |
 | `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
 
