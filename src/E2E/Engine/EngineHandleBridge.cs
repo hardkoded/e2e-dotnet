@@ -106,6 +106,9 @@ public static class EngineHandleBridge
             Name = name,
             Version = version,
             Platform = platform,
+            Secrets = handle?.Secrets ?? engine?.Secrets,
+            Validate = handle?.Validate,
+            Doctor = handle?.Doctor,
             Start = async options =>
             {
                 if (handle?.Init is { } init)
