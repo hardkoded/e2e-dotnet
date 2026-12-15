@@ -440,17 +440,8 @@ internal sealed class BidiWorker
         await run.ConfigureAwait(false);
     }
 
-    private static async Task QuietlyAsync(Task task)
-    {
-        try
-        {
-            await task.ConfigureAwait(false);
-        }
-        catch
-        {
-            // The queue only orders the resizes; each caller sees its own failure.
-        }
-    }
+    /// <summary>Waits for <paramref name="task"/> to end, whatever way: the queue only orders the resizes, and each caller sees its own failure.</summary>
+    private static Task QuietlyAsync(Task task) => Task.WhenAny(task);
 
     /// <summary>Forgets a handle that closed. Upstream's <c>release</c>.</summary>
     public void Release(BidiSurface handle)
