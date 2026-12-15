@@ -3,12 +3,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using E2E.Engine;
-using E2E.Tests.BrowserProvider;
 
-namespace E2E.Tests.ProviderRecording;
+namespace E2E.Mobile.Tests.StopProviderRecording;
 
 /// <summary>
-/// <c>describe('stopProviderRecording')</c> of upstream <c>provider-recording.test.ts</c>. Not ported: "knows a recording by a
+/// <c>describe('stopProviderRecording')</c> of upstream mobile <c>stop-provider-recording.test.ts</c>. Not ported: "knows a recording by a
 /// parseable start time and a stop", because <c>isProviderRecording</c> is not: a <see cref="ProviderRecording"/> has both by type.
 /// </summary>
 public sealed class StopProviderRecordingTests : IDisposable
@@ -66,7 +65,7 @@ public sealed class StopProviderRecordingTests : IDisposable
             },
             segment
         );
-        var loose = new ToyRecording("2026-09-28T10:00:00Z", _ =>
+        var loose = new StubRecording("2026-09-28T10:00:00Z", _ =>
             Task.FromResult(
                 new ProviderRecordingResult { Url = " HTTPS://Cloud.example/r/\u001b]8;;x", MediaType = " video/mp4 " }
             )
@@ -105,7 +104,7 @@ public sealed class StopProviderRecordingTests : IDisposable
             );
             Assert.Equal("ENGINE_FAILURE", error.Code);
             Assert.Contains(
-                "browser provider \"cloud\" recording lease lease-7 finished without naming a file",
+                "device provider \"cloud\" recording lease lease-7 finished without naming a file",
                 error.Message,
                 StringComparison.Ordinal
             );
@@ -140,7 +139,7 @@ public sealed class StopProviderRecordingTests : IDisposable
         );
         Assert.Equal("ENGINE_FAILURE", error.Code);
         Assert.Contains(
-            "browser provider \"cloud\" recording lease lease-7 has no video directory to write into",
+            "device provider \"cloud\" recording lease lease-7 has no video directory to write into",
             error.Message,
             StringComparison.Ordinal
         );
@@ -158,12 +157,12 @@ public sealed class StopProviderRecordingTests : IDisposable
         );
         Assert.Equal("ENGINE_FAILURE", error.Code);
         Assert.Equal(
-            "browser provider \"cloud\" recording lease lease-7 could not finish: 502 from the recorder",
+            "device provider \"cloud\" recording lease lease-7 could not finish: 502 from the recorder",
             error.Message
         );
     }
 
-    private static ToyRecording Recording(Func<string, Task<ProviderRecordingResult>> stop) =>
+    private static StubRecording Recording(Func<string, Task<ProviderRecordingResult>> stop) =>
         new("2026-09-28T10:00:00.000Z", stop);
 
     private ProviderRecordingTarget Target()
@@ -173,8 +172,20 @@ public sealed class StopProviderRecordingTests : IDisposable
         return new ProviderRecordingTarget
         {
             Dir = Path.Combine(artifactsDir, "video"),
-            Provider = "browser provider \"cloud\"",
+            Provider = "device provider \"cloud\"",
             LeaseId = "lease-7",
         };
+    }
+
+    private sealed class StubRecording(string startedAt, Func<string, Task<ProviderRecordingResult>> stop)
+        : ProviderRecording
+    {
+        public override DateTimeOffset StartedAt { get; } =
+            DateTimeOffset.Parse(startedAt, System.Globalization.CultureInfo.InvariantCulture);
+
+        public override Task<ProviderRecordingResult> StopAsync(
+            ProviderRecordingStopContext context,
+            CancellationToken cancellationToken
+        ) => stop(context.Dir);
     }
 }

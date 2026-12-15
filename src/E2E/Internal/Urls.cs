@@ -576,4 +576,23 @@ public static partial class Urls
 
     [GeneratedRegex(@"^\d{1,3}(\.\d{1,3}){3}\z", RegexOptions.CultureInvariant)]
     private static partial Regex Ipv4Literal();
+
+    /// <summary>The longest URL the report admits for a hosted video, as for a failure's <c>url</c>. Upstream's <c>MAX_VIDEO_URL_CHARS</c>.</summary>
+    private const int MaxVideoUrlChars = 2048;
+
+    /// <summary>
+    /// The parsed form of an <c>http(s)</c> URL with a host, at most 2048 characters, the one shape the report admits for a video a hosted
+    /// service keeps; null for anything else. Upstream's <c>hostedVideoUrl</c>.
+    /// </summary>
+    internal static string? HostedVideoUrl(string? url)
+    {
+        if (url is null || !Uri.TryCreate(url, UriKind.Absolute, out var parsed))
+        {
+            return null;
+        }
+
+        var hosted =
+            (parsed.Scheme == Uri.UriSchemeHttps || parsed.Scheme == Uri.UriSchemeHttp) && parsed.Host.Length > 0;
+        return hosted && parsed.AbsoluteUri.Length <= MaxVideoUrlChars ? parsed.AbsoluteUri : null;
+    }
 }

@@ -233,7 +233,7 @@ internal sealed partial class SessionRecordings
             var segment = segments[position];
             if (segment is SessionVideoSegmentLink link)
             {
-                var url = ProviderRecordings.HostedVideoUrl(link.Url)
+                var url = Urls.HostedVideoUrl(link.Url)
                     ?? throw new EngineException(
                         EngineErrorCodes.EngineFailure,
                         "the engine returned a video link that is not an http(s) URL: "

@@ -723,7 +723,7 @@ internal sealed class AttemptGuestSessions
                 return Task.CompletedTask;
             }
 
-            var url = ProviderRecordings.HostedVideoUrl(link.Url);
+            var url = Urls.HostedVideoUrl(link.Url);
             if (url is null)
             {
                 _failures.Add(
