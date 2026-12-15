@@ -12,7 +12,7 @@
 - Sign-in
 - Start near the screen under test
 - Popups and windows
-- The browser fixture
+- The web context
 - Scope a test to targets
 - Habits
 
