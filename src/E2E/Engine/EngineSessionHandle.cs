@@ -166,6 +166,12 @@ public sealed record EngineSessionHandle
     /// <summary>Opens a URL as the test or the agent wrote it. A path with nothing to resolve against is <c>APP_URL_REQUIRED</c>, a refused scheme <c>POLICY_DENIED</c>.</summary>
     public Func<EngineNavigateOptions, EngineCall, Task>? Navigate { get; init; }
 
+    /// <summary>
+    /// Launches or foregrounds the app the handle drives, a pinned app (a device or desktop app) that no URL opens. Upstream's <c>openApp</c>, with no
+    /// engine-specific options: the in-tree engines launch one app.
+    /// </summary>
+    public Func<EngineCall, Task>? OpenApp { get; init; }
+
     /// <summary>Navigates back once in the surface's history.</summary>
     public Func<EngineCall, Task>? Back { get; init; }
 

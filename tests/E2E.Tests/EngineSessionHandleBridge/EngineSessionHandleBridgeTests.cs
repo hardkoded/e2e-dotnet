@@ -162,4 +162,46 @@ public sealed class EngineSessionHandleBridgeTests
 
         Assert.True(ended);
     }
+
+    [Fact]
+    public async Task DeclaresOpenAppForAPinnedAppAndNavigateOnlyWhereItOpensLinks()
+    {
+        var launched = 0;
+        Task Restart(OperationContext _)
+        {
+            launched++;
+            return Task.CompletedTask;
+        }
+
+        var web = EngineHandleBridge.ToSessionHandle(
+            Define(
+                new EngineSpec
+                {
+                    Session = new EngineSessionSpec { Open = (_, _) => Task.CompletedTask, Restart = Restart },
+                }
+            )
+        );
+        var kiosk = EngineHandleBridge.ToSessionHandle(
+            Define(new EngineSpec { Session = new EngineSessionSpec { Restart = Restart } })
+        );
+        var device = EngineHandleBridge.ToSessionHandle(
+            Define(
+                new EngineSpec
+                {
+                    Session = new EngineSessionSpec { Restart = Restart, OpenLink = (_, _) => Task.CompletedTask },
+                }
+            )
+        );
+
+        Assert.Null(web.OpenApp);
+        Assert.NotNull(web.Navigate);
+        Assert.NotNull(kiosk.OpenApp);
+        Assert.Null(kiosk.Navigate);
+        Assert.NotNull(device.OpenApp);
+        Assert.NotNull(device.Navigate);
+
+        await kiosk.OpenApp!(Call);
+
+        Assert.Equal(1, launched);
+    }
 }
