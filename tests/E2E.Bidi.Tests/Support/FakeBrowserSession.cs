@@ -54,6 +54,7 @@ internal sealed class FakeBrowserSession
             name,
             "1",
             Driver,
+            CdpEvents.Attach(Driver),
             Process.GetCurrentProcess(),
             () => "",
             () => null,
@@ -112,6 +113,41 @@ internal sealed class FakeBrowserSession
 
     /// <summary>Sends an event. Upstream's <c>emit</c>.</summary>
     public void Emit(string method, string paramsJson) => _connection.Emit(method, paramsJson);
+
+    /// <summary>Chromium's DevTools telling the mapper an execution context of <paramref name="frame"/> was created in <paramref name="session"/>. Upstream's <c>createdIn</c>.</summary>
+    public void CreatedIn(string session, int id, string frame) =>
+        Emit(
+            "goog:cdp.Runtime.executionContextCreated",
+            $$$$"""{"event":"Runtime.executionContextCreated","session":"{{{{session}}}}","params":{"context":{"id":{{{{id}}}},"origin":"http://app","name":"","uniqueId":"{{{{session}}}}.{{{{id}}}}","auxData":{"isDefault":true,"type":"default","frameId":"{{{{frame}}}}"""
+                + "\"}}}}"
+        );
+
+    /// <summary>A console call with one string argument in execution context <paramref name="id"/> of <paramref name="session"/>, as the mapper forwards it from Chromium's DevTools. Upstream's <c>logIn</c>.</summary>
+    public void LogIn(string session, int id, string type, string text) =>
+        Emit(
+            "goog:cdp.Runtime.consoleAPICalled",
+            $$$"""{"event":"Runtime.consoleAPICalled","session":"{{{session}}}","params":{"type":"{{{type}}}","args":[{"type":"string","value":"{{{text}}}"}],"executionContextId":{{{id}}},"timestamp":0}}"""
+        );
+
+    /// <summary>A worker of <paramref name="type"/> attached under <paramref name="parent"/> with the DevTools session <paramref name="session"/>, started by <paramref name="frame"/> when it is a dedicated worker. Upstream's <c>attachedIn</c>.</summary>
+    public void AttachedIn(string parent, string session, string type, string? frame = null) =>
+        Emit(
+            "goog:cdp.Target.attachedToTarget",
+            $$$$"""{"event":"Target.attachedToTarget","session":"{{{{parent}}}}","params":{"sessionId":"{{{{session}}}}","waitingForDebugger":false,"targetInfo":{"targetId":"{{{{session}}}}-target","type":"{{{{type}}}}","title":"","url":"http://app/worker.js","attached":true,"canAccessOpener":false{{{{(frame is null ? "" : $",\"parentFrameId\":\"{frame}\"")}}}}}}}"""
+        );
+
+    /// <summary>An error nothing caught in execution context <paramref name="id"/> of <paramref name="session"/>, with <paramref name="stack"/> as its description. Upstream's <c>throwIn</c>.</summary>
+    public void ThrowIn(string session, int id, string stack) =>
+        Emit(
+            "goog:cdp.Runtime.exceptionThrown",
+            "{\"event\":\"Runtime.exceptionThrown\",\"session\":"
+                + JsonSerializer.Serialize(session)
+                + ",\"params\":{\"timestamp\":0,\"exceptionDetails\":{\"exceptionId\":1,\"text\":\"Uncaught\",\"lineNumber\":0,\"columnNumber\":0,\"executionContextId\":"
+                + id.ToString(CultureInfo.InvariantCulture)
+                + ",\"exception\":{\"type\":\"object\",\"subtype\":\"error\",\"className\":\"Error\",\"description\":"
+                + JsonSerializer.Serialize(stack)
+                + "}}}}"
+        );
 
     /// <summary>The browser putting a tab in front itself (a popup). Upstream's <c>bringToFront</c>.</summary>
     public void BringToFront(string context) => _front = context;

@@ -106,6 +106,31 @@ internal sealed class BrowserWithDocuments : IAsyncDisposable
         }
     }
 
+    /// <summary>The browser starts a navigation in a context, which puts a new document in place; returns once the driver has told its observers.</summary>
+    public async Task StartNavigationAsync(string context)
+    {
+        Navigate(context);
+        var told = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _ = Driver.BrowsingContext.OnNavigationStarted.AddObserver(_ => told.TrySetResult());
+        _browser.Emit(
+            "browsingContext.navigationStarted",
+            $$"""{"context":"{{context}}","navigation":"nav-1","timestamp":0,"url":"http://app/"}"""
+        );
+        await told.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+    }
+
+    /// <summary>The browser finishes loading a context's document; returns once the driver has told its observers.</summary>
+    public async Task LoadAsync(string context)
+    {
+        var told = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _ = Driver.BrowsingContext.OnLoad.AddObserver(_ => told.TrySetResult());
+        _browser.Emit(
+            "browsingContext.load",
+            $$"""{"context":"{{context}}","navigation":"nav-1","timestamp":0,"url":"http://app/"}"""
+        );
+        await told.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+    }
+
     /// <summary>The browser destroys a context; returns once the driver has told its observers.</summary>
     public async Task DestroyAsync(string context)
     {
