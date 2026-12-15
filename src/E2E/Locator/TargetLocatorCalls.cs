@@ -73,8 +73,9 @@ internal static class TargetLocatorCalls
         LocatorExpression expression,
         TimeSpan timeout,
         CancellationToken token,
-        string? screen = null
-    ) => target.LocateNodesAsync(expression, Operation(token, timeout, screen));
+        string? screen = null,
+        bool diagnostic = false
+    ) => target.LocateNodesAsync(expression, Operation(token, timeout, screen, diagnostic));
 
     /// <summary>Upstream's <c>session.viewportIntersection</c>.</summary>
     internal static Task<ViewportIntersection> ViewportIntersectionAsync(

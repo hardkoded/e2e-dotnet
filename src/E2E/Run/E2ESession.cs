@@ -808,6 +808,12 @@ public sealed class E2ESession : IAsyncDisposable
                                 .LocateAsync(target, expression, timeout, token, screenId)
                                 .ConfigureAwait(false)
                         ).ToArray(),
+                    LocateDiagnostic = async (expression, timeout, token) =>
+                        (
+                            await TargetLocatorCalls
+                                .LocateAsync(target, expression, timeout, token, screenId, diagnostic: true)
+                                .ConfigureAwait(false)
+                        ).ToArray(),
                     ViewportIntersection = target.MeasuresViewport
                         ? (node, operation, token) =>
                             TargetLocatorCalls.ViewportIntersectionAsync(target, node, operation, token)
