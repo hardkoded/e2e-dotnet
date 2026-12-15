@@ -5173,147 +5173,49 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
 
                 // The masks are resolved in the document showing when the capture starts. A capture that fails while the page replaces that
                 // document is taken of the replacing one, masked by the same rule, within the step's own deadline.
-                byte[] png;
-                for (; ; )
+                try
                 {
-                    var page = Page;
-                    using var documents = new DocumentWatch(page);
-                    try
-                    {
-                        // As upstream's artifact capture, the locators go straight to the screenshot call: no count to spend the budget on.
-                        var masks = await budget
-                            .WithinAsync(WebObserve.SecureFieldMasksAsync(page))
-                            .ConfigureAwait(false);
-                        png = await budget
-                            .WithinAsync(
-                                _seams.CapturePage(
-                                    page,
-                                    WebScreenshotRegion.Apply(
-                                        new PageScreenshotOptions
-                                        {
-                                            Type = ScreenshotType.Png,
-                                            Mask = masks,
-                                            MaskColor = "#000000",
-                                            Timeout = budget.PlaywrightTimeout,
-                                        },
-                                        screenshotOptions
+                    return await NavigationReads
+                        .ReadThroughNavigationAsync(Page, budget, cancellationToken, "screenshot", async read =>
+                        {
+                            var page = Page;
+                            try
+                            {
+                                // As upstream's artifact capture, the locators go straight to the screenshot call: no count to spend the budget on.
+                                var masks = await read.WithinAsync(WebObserve.SecureFieldMasksAsync(page))
+                                    .ConfigureAwait(false);
+                                return await read.WithinAsync(
+                                        _seams.CapturePage(
+                                            page,
+                                            WebScreenshotRegion.Apply(
+                                                new PageScreenshotOptions
+                                                {
+                                                    Type = ScreenshotType.Png,
+                                                    Mask = masks,
+                                                    MaskColor = "#000000",
+                                                    Timeout = read.PlaywrightTimeout,
+                                                },
+                                                screenshotOptions
+                                            )
+                                        )
                                     )
+                                    .ConfigureAwait(false);
+                            }
+                            catch (Exception ex)
+                                when (ex is not (System.TimeoutException or OperationCanceledException)
+                                    && WebScreenshotRegion.ClipOutsidePage(ex, screenshotOptions) is not null
                                 )
-                            )
-                            .ConfigureAwait(false);
-                        break;
-                    }
-                    catch (Exception ex)
-                        when (ex is not (System.TimeoutException or OperationCanceledException)
-                            && !cancellationToken.IsCancellationRequested
-                        )
-                    {
-                        if (WebScreenshotRegion.ClipOutsidePage(ex, screenshotOptions) is { } outside)
-                        {
-                            throw outside;
-                        }
-
-                        // The destroyed context is reported before the frame's new document is announced: one round trip to the page lets
-                        // the announcement land (upstream's caret cleanup is that round trip).
-                        await SettleDocumentEventsAsync(page, documents, budget).ConfigureAwait(false);
-
-                        // The capture can reject before FrameNavigated is delivered. The event is already in flight when the context was
-                        // destroyed, so a short wait tells a real navigation from an error that only looks like one.
-                        if (!documents.Replaced && WebErrors.IsNavigationRace(ex) && ex is not System.TimeoutException)
-                        {
-                            var grace = TimeSpan.FromMilliseconds(
-                                Math.Min(NavigationEventGraceMs, Math.Max(0, budget.Remaining().TotalMilliseconds))
-                            );
-                            await documents.WhenReplacedAsync(grace, cancellationToken).ConfigureAwait(false);
-                        }
-
-                        if (!documents.Replaced)
-                        {
-                            throw WebErrors.IsPlaywright(ex) ? WebErrors.Translate(ex, "screenshot") : ex;
-                        }
-
-                        if (budget.Expired)
-                        {
-                            throw new EngineException(
-                                EngineErrorCodes.OperationTimeout,
-                                $"screenshot timed out: the page replaced its document during every capture for {budget.TimeoutMs}ms",
-                                retryable: false,
-                                ex
-                            );
-                        }
-                    }
-                    catch (Exception ex) when (WebErrors.IsPlaywright(ex))
-                    {
-                        throw WebErrors.Translate(ex, "screenshot");
-                    }
+                            {
+                                throw WebScreenshotRegion.ClipOutsidePage(ex, screenshotOptions)!;
+                            }
+                        })
+                        .ConfigureAwait(false);
                 }
-
-                return png;
+                catch (Exception ex) when (WebErrors.IsPlaywright(ex))
+                {
+                    throw WebErrors.Translate(ex, "screenshot");
+                }
             });
-
-        /// <summary>How long a screenshot waits for the navigation event after Playwright has already reported the document's context destroyed (upstream's <c>NAVIGATION_EVENT_GRACE_MS</c>).</summary>
-        private const int NavigationEventGraceMs = 250;
-
-        // Round trips to the page until one is answered or the watch heard of a new document: a page mid-navigation fails them too, until its new document is announced.
-        private static async Task SettleDocumentEventsAsync(IPage page, DocumentWatch documents, OperationBudget budget)
-        {
-            for (var attempt = 0; attempt < 5 && !documents.Replaced; attempt++)
-            {
-                try
-                {
-                    await budget.WithinAsync(page.EvaluateAsync("0")).ConfigureAwait(false);
-                    return;
-                }
-                catch (Exception ex) when (WebErrors.IsPlaywright(ex) || ex is EngineException)
-                {
-                    await Task.Delay(10).ConfigureAwait(false);
-                }
-            }
-        }
-
-        /// <summary>Watches a page until disposed for a frame that commits a new document or detaches, either of which replaces a document a capture is reading (upstream's <c>watchDocuments</c>).</summary>
-        private sealed class DocumentWatch : IDisposable
-        {
-            private readonly IPage _page;
-            private volatile bool _replaced;
-            private readonly TaskCompletionSource _signal = new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-            public DocumentWatch(IPage page)
-            {
-                _page = page;
-                page.FrameNavigated += Mark;
-                page.FrameDetached += Mark;
-            }
-
-            public bool Replaced => _replaced;
-
-            /// <summary>Completes when a document has been replaced, or after <paramref name="timeout"/> if none was.</summary>
-            public async Task WhenReplacedAsync(TimeSpan timeout, CancellationToken cancellationToken)
-            {
-                if (_replaced || timeout <= TimeSpan.Zero)
-                {
-                    return;
-                }
-
-                try
-                {
-                    await _signal.Task.WaitAsync(timeout, cancellationToken).ConfigureAwait(false);
-                }
-                catch (System.TimeoutException) { }
-            }
-
-            public void Dispose()
-            {
-                _page.FrameNavigated -= Mark;
-                _page.FrameDetached -= Mark;
-            }
-
-            private void Mark(object? sender, IFrame frame)
-            {
-                _replaced = true;
-                _signal.TrySetResult();
-            }
-        }
 
         /// <summary>Waits for the route and dialog handlers still running, whose failures go out as <c>error</c> events; never throws. Upstream's <c>flush</c>.</summary>
         public Task SettleAttemptAsync(TimeSpan timeout, CancellationToken cancellationToken) =>
