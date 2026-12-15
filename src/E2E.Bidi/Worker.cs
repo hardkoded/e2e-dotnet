@@ -728,7 +728,17 @@ internal sealed class BidiWorker
 
         await PageLib.InstallPreloadScriptsAsync(driver).ConfigureAwait(false);
         var stops = new List<Action>(
-            Options.Browser == BrowserName.Chromium ? FollowCdpLogs(driver, browser.Cdp) : [FollowLogEntries(driver)]
+            Options.Browser == BrowserName.Chromium
+                ? FollowCdpLogs(driver, browser.Cdp)
+                :
+                [
+                    driver
+                        .Log.OnEntryAdded.AddObserver(entry =>
+                            Owner(entry.Source.BrowsingContextId)
+                                ?.Logged(entry.Type, entry.Level.ToString().ToLowerInvariant(), entry.Text ?? "")
+                        )
+                        .Unobserve,
+                ]
         )
         {
             driver
@@ -832,14 +842,6 @@ internal sealed class BidiWorker
             _stopListening.AddRange(stops);
         }
     }
-
-    private Action FollowLogEntries(BiDiDriver driver) =>
-        driver
-            .Log.OnEntryAdded.AddObserver(entry =>
-                Owner(entry.Source.BrowsingContextId)
-                    ?.Logged(entry.Type, entry.Level.ToString().ToLowerInvariant(), entry.Text ?? "")
-            )
-            .Unobserve;
 
     /// <summary>
     /// FIXME (as upstream): follows what Chromium's pages log through the DevTools events the mapper forwards, never <c>log.entryAdded</c>: the
