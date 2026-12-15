@@ -33,6 +33,9 @@ public class WindowScreen : Screen
         _id = OperationContext.FirstScreen;
     }
 
+    /// <summary>The engine's id for this screen, or <see cref="OperationContext.FirstScreen"/> for the pinned one.</summary>
+    internal string Id => _id;
+
     /// <summary>What the engine adds to this screen, set by the context that made it.</summary>
     internal EngineMembers? EngineMembers { get; set; }
 

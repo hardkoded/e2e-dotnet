@@ -472,10 +472,11 @@ public class WindowContext : Context
     }
 
     /// <summary>
-    /// Opens a blank screen, which becomes neither the active one nor the first. Throws <c>UNSUPPORTED_CAPABILITY</c> where only the app opens screens
-    /// (<see cref="CanOpenScreens"/> says where that is). Upstream's <c>newScreen</c> exists only where the engine opens screens; C# has no optional member.
+    /// Opens a screen, blank or at <paramref name="url"/> (as <c>screen.navigate</c> resolves it), which becomes neither the active one nor the first. A screen
+    /// that fails to open at <paramref name="url"/> is closed before the error is thrown. Throws <c>UNSUPPORTED_CAPABILITY</c> where only the app opens screens
+    /// (<see cref="CanOpenScreens"/> says where that is). Upstream's <c>newScreen(url?)</c> exists only where the engine opens screens; C# has no optional member.
     /// </summary>
-    public Task<WindowScreen> NewScreenAsync(CancellationToken cancellationToken = default)
+    public async Task<WindowScreen> NewScreenAsync(string? url = null, CancellationToken cancellationToken = default)
     {
         if (!Windows.Opens)
         {
@@ -485,9 +486,35 @@ public class WindowContext : Context
             );
         }
 
-        return _first.RunStepAsync(StepKind.Screen, "context.newScreen", "", async () =>
-            ScreenOf(await Windows.OpenAsync(Operation(cancellationToken)).ConfigureAwait(false))
-        );
+        var opened = await _first.RunStepAsync(StepKind.Screen, "context.newScreen", "", async () =>
+                ScreenOf(await Windows.OpenAsync(Operation(cancellationToken)).ConfigureAwait(false))
+            )
+            .ConfigureAwait(false);
+        if (url is null)
+        {
+            return opened;
+        }
+
+        try
+        {
+            await App.NavigateOnScreenAsync(opened.Id, url, cancellationToken).ConfigureAwait(false);
+        }
+        catch
+        {
+            // A screen the caller never got back is closed here, or it stays open with nothing to close it.
+            try
+            {
+                await opened.CloseAsync(CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (Exception)
+            {
+                // The navigation's own failure is the one to report.
+            }
+
+            throw;
+        }
+
+        return opened;
     }
 
     /// <summary>Whether the engine opens a blank screen on request, which <see cref="NewScreenAsync"/> needs. .NET-only: see <see cref="NewScreenAsync"/>.</summary>

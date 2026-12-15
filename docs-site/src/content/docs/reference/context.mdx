@@ -115,7 +115,7 @@ The hint costs one listing, on the failure path, and adds nothing when the listi
 | `ScreensAsync(match?)` | The open screens: `Screen` first while it is open, then the others in the order they opened. With a `ScreenMatcher`, only the ones it picks. One object per screen for the whole attempt. |
 | `WaitForScreenAsync(trigger, options?)` | Runs `trigger` and returns the screen it opened: a popup, a new window. The new screen does not become the active one, and `Screen` stays the first. `ACTION_FAILED` when none opens in time. `Timeout` runs from the call and never cuts `trigger` short. |
 | `WaitForScreenAsync(match, options?)` | Returns the first open screen `match` picks, waiting for one to open, for a screen the app opens on its own. It does not become the active one. `INVALID_ARGUMENT` for a matcher that names no title or url. |
-| `NewScreenAsync()` | Opens a blank screen, which becomes neither the active one nor the first. `UNSUPPORTED_CAPABILITY` where only the app opens screens; `CanOpenScreens` says where that is. |
+| `NewScreenAsync(url?)` | Opens a screen, blank or at `url` (a path joins the app's URL; a screen that fails to open there is closed), which becomes neither the active one nor the first. `UNSUPPORTED_CAPABILITY` where only the app opens screens; `CanOpenScreens` says where that is. |
 
 `ScreenMatcher` has a `Title` and a `Url`, each a string that matches the whole text or a `Regex` that tests it. A screen with no URL, as a desktop window, matches none. Both set is both required.
 

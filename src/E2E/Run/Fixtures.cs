@@ -168,6 +168,14 @@ public class App
         });
     }
 
+    /// <summary>
+    /// Opens <paramref name="url"/> as written on the screen <paramref name="screen"/> names, as the engine's navigate resolves it: the <c>screen.navigate</c> step
+    /// a window screen runs. .NET-only owner: upstream's <c>navigate</c> is a member of each screen over its lifecycle (<c>screen-lifecycle.ts</c>), which the port's
+    /// <c>WindowScreen</c> does not carry; <c>context.NewScreenAsync(url)</c> is the one caller.
+    /// </summary>
+    internal Task NavigateOnScreenAsync(string screen, string url, CancellationToken cancellationToken) =>
+        RunStepAsync("screen.navigate", url, () => OpenAtAsync(url, Token(cancellationToken), screen));
+
     /// <summary>Goes back one entry in the history. With no earlier entry it does nothing.</summary>
     public Task BackAsync(CancellationToken cancellationToken = default)
     {
@@ -416,12 +424,17 @@ public class App
     /// Opens <paramref name="url"/> as written through the engine's navigate, which resolves it and enforces its scheme policy; a refused
     /// connection is reported as the app being down, at the URL resolved against the app's for display (upstream's <c>openAt</c>).
     /// </summary>
-    private async Task OpenAtAsync(string url, CancellationToken cancellationToken)
+    private async Task OpenAtAsync(string url, CancellationToken cancellationToken, string? screen = null)
     {
         try
         {
             await _session
-                .App.OpenAsync(url, Lifecycle(OperationContext.Test).WithSignal(cancellationToken))
+                .App.OpenAsync(
+                    url,
+                    (screen is null ? Lifecycle(OperationContext.Test) : Lifecycle(OperationContext.Test) with { Screen = screen }).WithSignal(
+                        cancellationToken
+                    )
+                )
                 .ConfigureAwait(false);
         }
         catch (Exception cause)
