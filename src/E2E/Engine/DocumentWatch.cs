@@ -53,12 +53,11 @@ internal sealed class DocumentWatch : IDisposable
             return;
         }
 
-        try
-        {
-            await _signal.Task.WaitAsync(timeout, cancellationToken).ConfigureAwait(false);
-        }
-        catch (System.TimeoutException) { }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
+        // A timeout or an aborted caller only ends the wait: the caller reads Replaced, and sees its own cancellation.
+        await _signal
+            .Task.WaitAsync(timeout, cancellationToken)
+            .ContinueWith(static _ => { }, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default)
+            .ConfigureAwait(false);
     }
 
     public void Dispose()
