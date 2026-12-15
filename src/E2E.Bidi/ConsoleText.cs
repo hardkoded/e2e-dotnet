@@ -150,8 +150,9 @@ internal static class ConsoleTexts
     {
         if (value.ObjectId is null)
         {
-            return value.UnserializableValue is { } unserializable
-                ? Unserializable(unserializable) ?? "undefined"
+            // System.Text.Json reads a JSON `null` into a null `JsonElement?`, so the null subtype says it.
+            return value.UnserializableValue is { } unserializable ? Unserializable(unserializable) ?? "undefined"
+                : value is { Subtype: "null" } ? "null"
                 : JsString(value.Value);
         }
 

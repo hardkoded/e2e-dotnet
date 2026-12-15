@@ -55,6 +55,15 @@ public sealed class TheTextAConsoleCallLogsOnChromiumTests
     }
 
     [Fact]
+    public void Writes_null_as_the_event_JSON_carries_it()
+    {
+        // .NET-only: a JSON null reads into a null JsonElement?, which the hand-built value of the test above does not exercise.
+        var json = """{"type":"log","executionContextId":2,"args":[{"type":"object","subtype":"null","value":null}]}""";
+        var call = JsonSerializer.Deserialize<ConsoleApiCalledEvent>(json)!;
+        Assert.Equal("null", ConsoleTexts.ConsoleText(call));
+    }
+
+    [Fact]
     public void Writes_unserializable_numbers_as_numbers_and_a_bigint_as_undefined()
     {
         RemoteObject[] values =
