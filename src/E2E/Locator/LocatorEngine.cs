@@ -452,11 +452,7 @@ internal sealed class LocatorEngine
         var locate = diagnostic ? _options.LocateDiagnostic ?? _options.Locate : _options.Locate;
         return await AppNotOpen
             .GuardAsync(() =>
-                locate(
-                    expression,
-                    timeout,
-                    cancellationToken == default ? _options.Cancellation() : cancellationToken
-                )
+                locate(expression, timeout, cancellationToken == default ? _options.Cancellation() : cancellationToken)
             )
             .ConfigureAwait(false);
     }
