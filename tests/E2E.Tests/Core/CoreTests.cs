@@ -790,8 +790,10 @@ public sealed class CoreTests : IAsyncLifetime
             StringComparison.Ordinal
         );
 
-        // A program's launch shares its values while it is open, and no longer.
+        var sibling = await phone.CreateAsync(new ContextOptions());
         await phone.CloseAsync();
+        Assert.Contains("the phone sent <secret:PHONE>", await browser.Screen.TreeAsync(), StringComparison.Ordinal);
+        await sibling.CloseAsync();
         Assert.Contains(phoneSecret, await browser.Screen.TreeAsync(), StringComparison.Ordinal);
     }
 
