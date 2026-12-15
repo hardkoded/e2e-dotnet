@@ -41,7 +41,7 @@ internal sealed partial class RunEventEmitter
     }
 
     /// <summary>Whether a viewer that has not been quarantined is listening (upstream's <c>showsRun</c>).</summary>
-    public bool HasViewers
+    public bool ShowsRun
     {
         get
         {
@@ -142,7 +142,7 @@ internal static class RunEvents
     public static bool HasSubscribers => Bus.HasSubscribers;
 
     /// <summary>Whether a sink that shows the run is listening.</summary>
-    public static bool HasViewers => Bus.HasViewers;
+    public static bool ShowsRun => Bus.ShowsRun;
 
     /// <summary>Writes a fact to the process's events. A fact nobody listens to costs nothing; a sink that throws is quarantined.</summary>
     public static void Emit(RunEventFact fact) => Bus.Emit(fact);

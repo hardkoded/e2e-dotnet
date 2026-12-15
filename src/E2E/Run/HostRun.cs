@@ -42,7 +42,7 @@ internal sealed class HostRun : IDisposable
         {
             _subscriptions.Add(
                 RunEvents.Subscribe(
-                    new RunEventSubscriber(NameOf(reporter), reporter.OnEvent) { Viewer = reporter.Interactive }
+                    new RunEventSubscriber(NameOf(reporter), reporter.OnEvent) { Viewer = ShowsRunOf(reporter) }
                 )
             );
         }
@@ -267,7 +267,7 @@ internal sealed class HostRun : IDisposable
     /// </summary>
     internal static void PrintRunErrors(FinishedRun finished)
     {
-        if (RunEvents.HasViewers)
+        if (RunEvents.ShowsRun)
         {
             return;
         }
@@ -349,6 +349,20 @@ internal sealed class HostRun : IDisposable
     private static string ModelLabel(AgentConfig agent, string model) => agent.Provider + "/" + model;
 
     // A Name that throws is the reporter's fault; it must not cost the other reporters their events.
+    // Upstream's `showing`: a reporter that is interactive and has an `onEvent`. A getter that throws is no viewer, as `NameOf` keeps a throwing `Name`.
+    private static bool ShowsRunOf(Reporter reporter)
+    {
+        try
+        {
+            return reporter.Interactive
+                && reporter.GetType().GetMethod(nameof(Reporter.OnEvent))?.DeclaringType != typeof(Reporter);
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
     private static string NameOf(Reporter reporter)
     {
         try
