@@ -1,6 +1,6 @@
 ---
 title: "DesktopFixtures"
-description: "What a session on a DesktopEngineAdapter holds beside Screen and App: nothing of its own, since the app's members are flat on DesktopContext. Read it from Fi..."
+description: "What a context on a DesktopEngineAdapter holds beside Screen and App: nothing of its own, since the app's members are flat on DesktopContext. Read it from co..."
 editUrl: false
 prev: false
 next: false
@@ -19,8 +19,8 @@ public sealed class DesktopFixtures
 ```
 
 
-What a session on a [DesktopEngineAdapter](/api/E2E.Desktop/DesktopEngineAdapter/) holds beside `Screen` and `App`: nothing of its own, since the app's members are flat on [DesktopContext](/api/E2E.Desktop/DesktopContext/). Read it from
-`Fixtures` on a host launched through `LaunchHostAsync&lt;T&gt;`. Upstream's
+What a context on a [DesktopEngineAdapter](/api/E2E.Desktop/DesktopEngineAdapter/) holds beside `Screen` and `App`: nothing of its own, since the app's members are flat on [DesktopContext](/api/E2E.Desktop/DesktopContext/). Read it from
+`context.Members<DesktopFixtures>()` after a typed `LaunchAsync&lt;T&gt;`. Upstream's
 `DesktopFixtures` (`fixtures.ts`).
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)

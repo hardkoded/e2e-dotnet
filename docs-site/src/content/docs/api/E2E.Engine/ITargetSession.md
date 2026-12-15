@@ -406,7 +406,8 @@ Task SettleAsync(OperationContext operation)
 ```
 
 
-Rethrows a failure the engine collected on a path no step awaited; a no-op without the hook.
+Waits for the engine's background handlers ([Flush](/api/E2E.Engine/EngineSessionHandle/#E2E_Engine_EngineSessionHandle_Flush)), then rethrows the first failure the engine reported as an
+`error` event that no step or settle threw yet. Upstream's `settle`.
 
 **Parameters**
 
@@ -462,6 +463,20 @@ Task SwipeAsync(ScrollDirection direction, Momentum? momentum, OperationContext 
 | `continuation` | [bool](https://learn.microsoft.com/dotnet/api/system.boolean) |  |
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
+<a id="E2E_Engine_ITargetSession_ThrowPending_"></a>
+<a id="E2E_Engine_ITargetSession_ThrowPending"></a>
+
+### ThrowPending()
+
+
+```csharp
+void ThrowPending()
+```
+
+
+Throws the first failure the engine reported as an `error` event that no step threw yet, as a step does before it starts:
+`screen.StopRecording()` does once its recording is saved. Upstream's `throwPending`.
 
 <a id="E2E_Engine_ITargetSession_ViewportIntersectionAsync_"></a>
 <a id="E2E_Engine_ITargetSession_ViewportIntersectionAsync_E2E_Engine_NodeRef_E2E_Engine_OperationContext_"></a>

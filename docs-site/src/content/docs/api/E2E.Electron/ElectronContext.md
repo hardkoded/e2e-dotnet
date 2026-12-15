@@ -15,7 +15,7 @@ Namespace: [E2E.Electron](/api/E2E.Electron/)
 
 
 ```csharp
-public sealed class ElectronContext : WindowContext
+public sealed class ElectronContext : WindowContext, IAsyncDisposable
 ```
 
 
@@ -25,6 +25,8 @@ The context of an Electron target: the app, each of its windows as a screen, and
 `context.<method>` step. Upstream's `ElectronContext` (`electron/fixtures.ts`).
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object) → [Context](/api/E2E/Context/) → [WindowContext](/api/E2E/WindowContext/)
+
+**Implements:** [IAsyncDisposable](https://learn.microsoft.com/dotnet/api/system.iasyncdisposable)
 
 [View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E.Electron/ElectronContext.cs)
 

@@ -15,7 +15,7 @@ Namespace: [E2E.Bidi](/api/E2E.Bidi/)
 
 
 ```csharp
-public sealed class BidiContext : WindowContext
+public sealed class BidiContext : WindowContext, IAsyncDisposable
 ```
 
 
@@ -25,6 +25,8 @@ public sealed class BidiContext : WindowContext
 queries one tab. Each call is a `context.<method>` step. Upstream's `BidiContext` (`fixtures.ts`).
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object) → [Context](/api/E2E/Context/) → [WindowContext](/api/E2E/WindowContext/)
+
+**Implements:** [IAsyncDisposable](https://learn.microsoft.com/dotnet/api/system.iasyncdisposable)
 
 [View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E.Bidi/Fixtures.cs)
 

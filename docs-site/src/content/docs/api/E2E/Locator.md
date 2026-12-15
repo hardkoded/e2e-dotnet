@@ -518,7 +518,7 @@ public Task<string?> GetAttributeAsync(string name, CancellationToken cancellati
 ```
 
 
-Waits up to the action timeout for one match, then reads one platform attribute once, or null when the node does not have it. Fails with `POLICY_DENIED` on a secure field.
+Waits up to the action timeout for one match, then reads one platform attribute once, or null when the node does not have it. The name matches in any letter case, as an HTML attribute name does in a page: `GetAttributeAsync("tabIndex")` reads `tabindex`. A name the document keeps in mixed case, such as an SVG `viewBox`, has to be written that way. Fails with `POLICY_DENIED` on a secure field.
 
 **Parameters**
 

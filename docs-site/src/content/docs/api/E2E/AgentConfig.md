@@ -375,3 +375,49 @@ public AgentOptions CreateOptions()
 The [AgentOptions](/api/E2E/AgentOptions/) this entry describes, with its models created.
 
 **Returns:** [AgentOptions](/api/E2E/AgentOptions/)
+
+<a id="E2E_AgentConfig_WithExecutor_"></a>
+<a id="E2E_AgentConfig_WithExecutor_E2E_IStepExecutor_"></a>
+
+### WithExecutor(IStepExecutor)
+
+
+```csharp
+public AgentConfig WithExecutor(IStepExecutor executor)
+```
+
+
+This entry with its executor given: a program's executor is code, so `launch()` takes it here, as
+`WithExecutor` sets it on a config. .NET-only, for the same reason.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `executor` | [IStepExecutor](/api/E2E/IStepExecutor/) |  |
+
+**Returns:** [AgentConfig](./)
+
+<a id="E2E_AgentConfig_WithModel_"></a>
+<a id="E2E_AgentConfig_WithModel_E2E_IAgentModel_E2E_IAgentModel_"></a>
+
+### WithModel(IAgentModel, IAgentModel?)
+
+
+```csharp
+public AgentConfig WithModel(IAgentModel model, IAgentModel? judge = null)
+```
+
+
+This entry with its model and judge given as instances instead of provider and id: a program's model is code, so
+`launch()` takes it here, as `WithModel` sets it on a config. .NET-only: upstream's
+`agents` entry takes a model instance or an id alike.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `model` | [IAgentModel](/api/E2E/IAgentModel/) |  |
+| `judge` | [IAgentModel](/api/E2E/IAgentModel/) |  |
+
+**Returns:** [AgentConfig](./)

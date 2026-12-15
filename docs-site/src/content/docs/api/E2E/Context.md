@@ -15,7 +15,7 @@ Namespace: [E2E](/api/E2E/)
 
 
 ```csharp
-public class Context
+public class Context : IAsyncDisposable
 ```
 
 
@@ -24,6 +24,8 @@ built-in ones, which a test's own `App`, `Screen`, and `Agent` are too. Upstream
 (`run/context.ts`).
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
+
+**Implements:** [IAsyncDisposable](https://learn.microsoft.com/dotnet/api/system.iasyncdisposable)
 
 **Derived:** [WindowContext](/api/E2E/WindowContext/)
 
@@ -145,6 +147,24 @@ The first screen of this context, for the whole test.
 
 **Value:** [Screen](/api/E2E/Screen/)
 
+<a id="E2E_Context_Storage_"></a>
+<a id="E2E_Context_Storage"></a>
+
+### Storage
+
+
+```csharp
+public ContextStorage Storage { get; }
+```
+
+
+The context's persisted storage: cookies and local storage on a browser, app data on a device. Only a context
+`launch()` opened has one; a test's own context has none, as upstream's `TestContext` declares no `storage`
+member, and reading it here refuses with `UNSUPPORTED_CAPABILITY`. Upstream's `context.storage`
+(`types/context.ts`), which only the launched `Context` carries; one C# class serves both here.
+
+**Value:** [ContextStorage](/api/E2E/ContextStorage/)
+
 <a id="E2E_Context_Target_"></a>
 <a id="E2E_Context_Target"></a>
 
@@ -204,6 +224,21 @@ every operation on it. Rejects with
 | `options` | [ContextOptions](/api/E2E/ContextOptions/) | The context's [Name](/api/E2E/ContextOptions/#E2E_ContextOptions_Name), and the saved [Session](/api/E2E/ContextOptions/#E2E_ContextOptions_Session) or [Storage](/api/E2E/ContextOptions/#E2E_ContextOptions_Storage) it starts from, and the [Signal](/api/E2E/ContextOptions/#E2E_ContextOptions_Signal) that cancels it. |
 
 **Returns:** [Task&lt;Context&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+
+<a id="E2E_Context_DisposeAsync_"></a>
+<a id="E2E_Context_DisposeAsync"></a>
+
+### DisposeAsync()
+
+
+```csharp
+public virtual ValueTask DisposeAsync()
+```
+
+
+Closes the context, as [CloseAsync()](#E2E_Context_CloseAsync) does; on a test's own context it does nothing, as it closes with the test. Upstream's `[Symbol.asyncDispose]`.
+
+**Returns:** [ValueTask](https://learn.microsoft.com/dotnet/api/system.threading.tasks.valuetask)
 
 <a id="E2E_Context_Members_"></a>
 <a id="E2E_Context_Members__1"></a>

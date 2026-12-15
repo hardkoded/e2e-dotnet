@@ -1,6 +1,6 @@
 ---
 title: "IEngine<TFixtures>"
-description: "An engine that contributes fixtures to the sessions opened on it, which LaunchHostAsync<T> types a host and its sessions by. Upstream's EngineHandle<Fixtures..."
+description: "An engine that contributes fixtures to the contexts opened on it, which LaunchAsync<T> types a launched context by. Upstream's EngineHandle<Fixtures> (define..."
 editUrl: false
 prev: false
 next: false
@@ -19,7 +19,7 @@ public interface IEngine<out TFixtures> : IEngine where TFixtures : class
 ```
 
 
-An engine that contributes fixtures to the sessions opened on it, which `LaunchHostAsync&lt;T&gt;` types a host and its sessions by.
+An engine that contributes fixtures to the contexts opened on it, which `LaunchAsync&lt;T&gt;` types a launched context by.
 Upstream's `EngineHandle<Fixtures>` (`defineEngine<Fixtures>`).
 
 **Type parameters**
