@@ -767,8 +767,7 @@ public sealed class DeviceProviderTests
                     throw new InvalidOperationException("late failure");
                 }
             }), abort.Token);
-        var failure = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => preparing);
-        Assert.NotNull(failure);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => preparing);
         Assert.Equal(["sessions.close"], h.Fake.Methods());
         Assert.Equal(["lease-0", "lease-1"], cloud.Released.Select(lease => lease.Id));
     }

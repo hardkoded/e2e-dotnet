@@ -106,9 +106,10 @@ internal sealed class WarmedSessions
         _ = Task.Run(async () =>
         {
             // The close at once is not tracked: its outcome is the boot's close, below.
+            using var bound = new CancellationTokenSource(RollbackTimeout);
             try
             {
-                await client.CallAsync(DeviceMethods.SessionsClose, null, CancellationToken.None).ConfigureAwait(false);
+                await client.CallAsync(DeviceMethods.SessionsClose, null, bound.Token).ConfigureAwait(false);
             }
             catch (Exception)
             {
