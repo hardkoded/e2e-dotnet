@@ -95,8 +95,8 @@ Starts one worker of `engine`: its `Start`, or the empty worker when it declares
 
 | Name | Type | Description |
 | --- | --- | --- |
-| `engine` | `Engine&lt;TWorkerData&gt;` |  |
-| `options` | `EngineStartOptions&lt;TWorkerData&gt;` |  |
+| `engine` | `Engine<TWorkerData>` |  |
+| `options` | `EngineStartOptions<TWorkerData>` |  |
 
 **Returns:** [Task&lt;EngineWorker&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
 

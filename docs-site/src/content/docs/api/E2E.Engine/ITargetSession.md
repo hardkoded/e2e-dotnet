@@ -406,8 +406,8 @@ Task SettleAsync(OperationContext operation)
 ```
 
 
-Waits for the engine's background handlers ([Flush](/api/E2E.Engine/EngineSessionHandle/#E2E_Engine_EngineSessionHandle_Flush)), then rethrows the first failure the engine reported as an
-`error` event that no step or settle threw yet. Upstream's `settle`.
+Waits for the engine's background handlers ([Flush](/api/E2E.Engine/EngineSessionHandle/#E2E_Engine_EngineSessionHandle_Flush)), unless a reported failure is already pending (the flush is
+skipped, so a hung handler cannot delay it), then rethrows the first failure the engine reported as an `error` event that no step or settle threw yet. Upstream's `settle`.
 
 **Parameters**
 

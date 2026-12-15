@@ -1,6 +1,6 @@
 ---
 title: "PendingErrors"
-description: "The failures a handle reported as error events, on their way to the step they fail. One reported while an engine step that verifies runs (an assertion, waitF..."
+description: "The failures a handle reported as error events, on their way to the step they fail. One reported while a step run through StepAsync<T> that verifies (an asse..."
 editUrl: false
 prev: false
 next: false
@@ -19,11 +19,12 @@ public sealed class PendingErrors
 ```
 
 
-The failures a handle reported as `error` events, on their way to the step they fail. One reported while an engine step that verifies
-runs (an assertion, `waitForURL`) aborts that step's call, so its wait ends at once and it fails with the reported error, even when its
-read matched. Any other waits for the next step that enters the handle, or for the settle: an action that opened a dialog
+The failures a handle reported as `error` events, on their way to the step they fail. One reported while a step run through
+`StepAsync<T>` that verifies (an assertion, `waitForURL`) is running aborts that step's call, so its wait ends at once and it fails
+with the reported error, even when its read matched, provided `run` observes the token it is handed. Core's own assertions and
+`waitForURL` check around the call instead (`PendingFirstAsync`): a report during a blocked read does not end that read at once. Any other waits for the next step that enters the handle, or for the settle: an action that opened a dialog
 (`evaluate('confirm()')`) still answers what the dialog's dismissal gave it. Upstream's `PendingErrors`
-(`engine/pending-errors.ts`). Safe for concurrent use: an engine reports from its own threads. `StepAsync&lt;T&gt;` serves the steps an
+(`engine/pending-errors.ts`). Safe for concurrent use: an engine reports from its own threads. `StepAsync<T>` serves the steps an
 engine's `Extend` builds, which core does not run yet (#3352, #3655); the session's own calls use [ThrowFirst()](#E2E_Engine_PendingErrors_ThrowFirst) and
 `ThrowOver`.
 
@@ -94,7 +95,8 @@ public void Report(Exception error)
 ```
 
 
-Takes one failure the handle reported. The oldest running step that verifies, and was not given up on, is handed it and its call aborted;
+Takes one failure the handle reported. The oldest running step that verifies, and was not given up on, is handed it and its call's token
+cancelled (the wait ends at once only if the step's `run` observes that token);
 with no such step it waits for the next step or the settle.
 
 **Parameters**

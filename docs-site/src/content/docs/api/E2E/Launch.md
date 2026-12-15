@@ -88,8 +88,8 @@ public static Task<Context> LaunchAsync<TFixtures>(IEngine<TFixtures> engine, La
 ```
 
 
-Launches an engine that contributes fixtures (`IEngine&lt;T&gt;`), so each context it opens holds them as
-`Members&lt;T&gt;`: upstream's `launch<Engine>`, whose context carries the engine's fixtures.
+Launches an engine that contributes fixtures (`IEngine<T>`), so each context it opens holds them as
+`Members<T>`: upstream's `launch<Engine>`, whose context carries the engine's fixtures.
 
 **Type parameters**
 
@@ -101,7 +101,7 @@ Launches an engine that contributes fixtures (`IEngine&lt;T&gt;`), so each conte
 
 | Name | Type | Description |
 | --- | --- | --- |
-| `engine` | `IEngine&lt;TFixtures&gt;` |  |
+| `engine` | `IEngine<TFixtures>` |  |
 | `options` | [LaunchOptions](/api/E2E/LaunchOptions/) |  |
 | `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
 

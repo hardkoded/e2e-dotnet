@@ -88,8 +88,8 @@ public interface ITargetSession
     Func<EngineStorageData, OperationContext, Task>? RestoreState { get; }
 
     /// <summary>
-    /// Waits for the engine's background handlers (<see cref="EngineSessionHandle.Flush"/>), then rethrows the first failure the engine reported as an
-    /// <c>error</c> event that no step or settle threw yet. Upstream's <c>settle</c>.
+    /// Waits for the engine's background handlers (<see cref="EngineSessionHandle.Flush"/>), unless a reported failure is already pending (the flush is
+    /// skipped, so a hung handler cannot delay it), then rethrows the first failure the engine reported as an <c>error</c> event that no step or settle threw yet. Upstream's <c>settle</c>.
     /// </summary>
     Task SettleAsync(OperationContext operation);
 

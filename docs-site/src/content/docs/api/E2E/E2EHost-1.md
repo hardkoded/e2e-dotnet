@@ -19,14 +19,14 @@ public sealed class E2EHost<TFixtures> : IAsyncDisposable where TFixtures : clas
 ```
 
 
-A host on an engine that contributes fixtures: its sessions are `E2ESession&lt;T&gt;`. Upstream's `E2EHost<Fixtures>`
+A host on an engine that contributes fixtures: its sessions are `E2ESession<T>`. Upstream's `E2EHost<Fixtures>`
 (`run/open-session.ts`), which `openHost` returns for an engine handle that declares fixtures.
 
 **Type parameters**
 
 | Name | Description |
 | --- | --- |
-| `TFixtures` | What the engine contributes, as `IEngine&lt;T&gt;` declares. |
+| `TFixtures` | What the engine contributes, as `IEngine<T>` declares. |
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 
@@ -118,7 +118,7 @@ Opens a host that runs `engine` on the selected target, as `OpenAsync`. Its
 
 | Name | Type | Description |
 | --- | --- | --- |
-| `engine` | `IEngine&lt;TFixtures&gt;` |  |
+| `engine` | `IEngine<TFixtures>` |  |
 | `options` | [OpenHostOptions](/api/E2E/OpenHostOptions/) |  |
 | `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
 

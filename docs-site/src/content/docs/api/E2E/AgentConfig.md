@@ -387,7 +387,7 @@ public AgentConfig WithExecutor(IStepExecutor executor)
 ```
 
 
-This entry with its executor given: a program's executor is code, so `launch()` takes it here, as
+This entry with its executor given (`LaunchOptions.Agents` takes [AgentOptions](/api/E2E/AgentOptions/), so call `CreateOptions()` on the result): a program's executor is code, so `launch()` takes it here, as
 `WithExecutor` sets it on a config. .NET-only, for the same reason.
 
 **Parameters**
@@ -410,7 +410,8 @@ public AgentConfig WithModel(IAgentModel model, IAgentModel? judge = null)
 
 
 This entry with its model and judge given as instances instead of provider and id: a program's model is code, so
-`launch()` takes it here, as `WithModel` sets it on a config. .NET-only: upstream's
+`launch()` takes it here, as `WithModel` sets it on a config. `LaunchOptions.Agents` holds [AgentOptions](/api/E2E/AgentOptions/),
+not [AgentConfig](./): call `CreateOptions()` on the result, or build the [AgentOptions](/api/E2E/AgentOptions/) directly. .NET-only: upstream's
 `agents` entry takes a model instance or an id alike.
 
 **Parameters**
