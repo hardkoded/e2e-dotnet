@@ -200,7 +200,7 @@ public abstract class E2EFixture
     protected virtual IStepCache? CacheStore => HostedConfig.Cache.Store;
 
     /// <summary><c>cache.mode</c>. Unset, it is read-write locally and read-only in CI.</summary>
-    protected virtual CacheMode CacheMode => HostedConfig.Cache.Mode;
+    protected virtual CacheMode CacheMode => HostedConfig.Cache.Mode ?? CacheMode.ReadWrite;
 
     /// <summary><c>cache.strict</c>.</summary>
     protected virtual bool CacheStrict => HostedConfig.Cache.Strict;

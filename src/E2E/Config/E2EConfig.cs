@@ -1844,9 +1844,33 @@ public sealed class E2EConfig
             };
         }
 
+        if (raw.Value.ValueKind == JsonValueKind.String)
+        {
+            // The bare mode form (upstream's `cache: 'read-write'`): an explicit mode and nothing else.
+            var bareMode = raw.Value.GetString() switch
+            {
+                "off" => CacheMode.Off,
+                "read-only" => CacheMode.ReadOnly,
+                "read-write" => CacheMode.ReadWrite,
+                var given => throw Invalid(
+                    $"cache mode must be 'off', 'read-only', or 'read-write', got {JsonSerializer.Serialize(given)}"
+                ),
+            };
+            RejectStrictWithoutCache(noCache ? CacheMode.Off : bareMode, false, cli, noCache);
+            return new CacheConfig
+            {
+                Mode = noCache ? CacheMode.Off : bareMode,
+                Directory = defaultDirectory,
+                Strict = cli.CacheStrict,
+                StrictSource = cli.CacheStrict ? new CacheStrictSource(false, true) : null,
+                Store = store,
+                DirectorySource = sharedDirectory is null ? "cache.dir" : sharedSource,
+            };
+        }
+
         if (raw.Value.ValueKind != JsonValueKind.Object)
         {
-            throw Invalid("cache must be an object");
+            throw Invalid("cache must be 'off', 'read-only', or 'read-write', or an options object");
         }
 
         var value = raw.Value;
@@ -1922,7 +1946,7 @@ public sealed class E2EConfig
     }
 
     /// <summary>The value with a leading <c>~</c> or <c>~/</c> read as the home directory, which no shell expands in an env file.</summary>
-    private static string ExpandHome(string value)
+    internal static string ExpandHome(string value)
     {
         var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         if (value == "~")
@@ -3067,8 +3091,15 @@ internal sealed record CliOverrides
 
 public sealed class CacheConfig
 {
-    /// <summary>Unset, it is <see cref="CacheMode.ReadWrite"/>, or <see cref="CacheMode.ReadOnly"/> in CI.</summary>
-    public CacheMode Mode { get; init; } = CacheMode.ReadWrite;
+    /// <summary>
+    /// The cache mode as configured, or null when unset (upstream's <c>mode?</c>). Resolution defaults an unset mode to
+    /// <see cref="CacheMode.ReadWrite"/>, or <see cref="CacheMode.ReadOnly"/> in CI unless a <see cref="Store"/> is set; an explicit mode is
+    /// honored as written. A resolved config (from the config file) always carries the resolved mode.
+    /// </summary>
+    public CacheMode? Mode { get; init; }
+
+    /// <summary>The bare mode form of <c>launch</c>'s <c>cache</c>: a <see cref="CacheMode"/> where a <see cref="CacheConfig"/> is expected, with every other setting at its default (upstream's <c>cache: CacheConfig | CacheMode</c>).</summary>
+    public static implicit operator CacheConfig(CacheMode mode) => new() { Mode = mode };
 
     /// <summary>Absolute cache directory. <c>cache.dir</c> resolves against the config directory; the default is <c>.e2e/cache</c>. <c>--cache-dir</c> (the environment variable <c>E2E_CACHE_DIR_OVERRIDE</c>), else a non-blank <c>E2E_CACHE_DIR</c>, replaces both.</summary>
     public string Directory { get; init; } = Path.Combine(".e2e", "cache");

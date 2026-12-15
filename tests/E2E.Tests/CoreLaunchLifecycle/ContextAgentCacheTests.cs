@@ -131,14 +131,13 @@ public sealed class ContextAgentCacheTests : IAsyncLifetime
         Assert.Single(Recordings(cacheDir));
     }
 
-    // Upstream's launch cache also takes 'read-write' and { mode? } with the mode unset, which CI turns read-only: the port's CacheConfig has no unset mode.
     [Fact]
-    public async Task Partial_HonorsExplicitModesAndE2E_CACHE_DIR()
+    public async Task HonorsCiDefaultsExplicitModesAndE2E_CACHE_DIR()
     {
         var cacheDir = Path.Combine(_dir, "from-env");
-        var env = new Dictionary<string, string?> { ["E2E_CACHE_DIR"] = cacheDir };
+        var env = new Dictionary<string, string?> { ["CI"] = "true", ["E2E_CACHE_DIR"] = cacheDir };
 
-        async Task<string?> Round(CacheMode mode)
+        async Task<string?> Round(CacheConfig? cache)
         {
             var (executor, _) = ContextAgentTests.Scripted();
             await using var root = await Host(
@@ -146,7 +145,7 @@ public sealed class ContextAgentCacheTests : IAsyncLifetime
                 new LaunchOptions
                 {
                     Env = env,
-                    Cache = new CacheConfig { Mode = mode },
+                    Cache = cache,
                     Agents = new Dictionary<string, AgentOptions>
                     {
                         ["default"] = new AgentOptions { Executor = executor },
@@ -157,11 +156,11 @@ public sealed class ContextAgentCacheTests : IAsyncLifetime
             return await Checkout(session);
         }
 
-        Assert.Equal("missed", await Round(CacheMode.ReadOnly));
+        Assert.Equal("missed", await Round(new CacheConfig()));
         Assert.Empty(Recordings(cacheDir));
         Assert.Equal("missed", await Round(CacheMode.ReadWrite));
         Assert.Single(Recordings(cacheDir));
-        Assert.Equal("self-finalized", await Round(CacheMode.ReadOnly));
+        Assert.Equal("self-finalized", await Round(new CacheConfig()));
         Assert.Null(await Round(CacheMode.Off));
     }
 }

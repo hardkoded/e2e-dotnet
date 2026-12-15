@@ -150,12 +150,12 @@ Closes the context. Its running calls and later operations fail with `CANCELLED`
 
 ### Cache
 
-Set `LaunchOptions.Cache` to a `CacheConfig`. Leave it unset to disable replay. Every context uses the launch settings.
+Set `LaunchOptions.Cache` to a `CacheConfig`, or to a bare `CacheMode`. Leave it unset to disable replay. Every context uses the launch settings.
 
 | Field | Type | Default |
 | --- | --- | --- |
 | `Directory` | `string` | `.e2e/cache` |
-| `Mode` | `CacheMode` | `ReadWrite` |
+| `Mode` | `CacheMode?` | unset (read-write, read-only in CI) |
 | `Strict` | `bool` | `false` |
 | `Store` | `IStepCache` | the file store |
 
