@@ -9,6 +9,8 @@ import { layout } from './layout.mjs';
 import { renderCrossOriginFrame, renderInnerFrame, renderNestedFrame } from './pages/frames.mjs';
 import { pages } from './pages/index.mjs';
 import { renderPasswordFrame } from './pages/visual.mjs';
+import { renderDndFrame, renderShadowInIframe } from './pages/components.mjs';
+import { renderDialogFrame, renderOnloadDialogPage, renderPopupDialogPage } from './pages/spa-and-session.mjs';
 
 const PORT = Number(process.env.PORT ?? 4281);
 const CROSS_PORT = Number(process.env.CROSS_PORT ?? 4282);
@@ -118,11 +120,6 @@ const mainServer = createServer(async (request, response) => {
     return;
   }
 
-  // A page made of the HTML a test passes, as upstream's testbed serves for `content(html)`.
-  if (url.pathname === '/content') {
-    html(Buffer.from(url.searchParams.get('html') ?? '', 'base64url').toString('utf8'));
-    return;
-  }
   if (url.pathname === '/frames/inner') {
     html(renderInnerFrame());
     return;
@@ -133,6 +130,26 @@ const mainServer = createServer(async (request, response) => {
   }
   if (url.pathname === '/visual/password-frame') {
     html(renderPasswordFrame());
+    return;
+  }
+  if (url.pathname === '/frames/dnd') {
+    html(renderDndFrame('Same-origin'));
+    return;
+  }
+  if (url.pathname === '/frames/shadow-inner') {
+    html(renderShadowInIframe());
+    return;
+  }
+  if (url.pathname === '/frames/dialog') {
+    html(renderDialogFrame('Same-origin'));
+    return;
+  }
+  if (url.pathname === '/dialogs/onload') {
+    html(renderOnloadDialogPage());
+    return;
+  }
+  if (url.pathname === '/tabs/popup-dialog') {
+    html(renderPopupDialogPage());
     return;
   }
 
@@ -180,7 +197,11 @@ const mainServer = createServer(async (request, response) => {
   }
 
   // Handle SPA pushState subroutes under /navigation/*
-  const routePath = url.pathname.startsWith('/navigation/') ? '/navigation' : url.pathname;
+  const routePath = url.pathname.startsWith('/navigation/')
+    ? '/navigation'
+    : url.pathname.startsWith('/spa-and-session/')
+      ? '/spa-and-session'
+      : url.pathname;
   const renderer = pages[routePath];
   if (renderer) {
     const page = renderer({ url, cookies, crossOrigin: CROSS_ORIGIN });
@@ -201,6 +222,16 @@ const crossServer = createServer((request, response) => {
   if (url.pathname === '/frames/cross') {
     response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
     response.end(renderCrossOriginFrame());
+    return;
+  }
+  if (url.pathname === '/frames/cross-dnd') {
+    response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+    response.end(renderDndFrame('Cross-origin'));
+    return;
+  }
+  if (url.pathname === '/frames/cross-dialog') {
+    response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+    response.end(renderDialogFrame('Cross-origin'));
     return;
   }
   response.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
