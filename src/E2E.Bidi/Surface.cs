@@ -1095,7 +1095,7 @@ internal sealed class BidiSurface
                     _tabs.Show(tab);
                     return tab;
                 });
-                pending = ClearWhenDone(work);
+                pending = Settled(work);
                 self = pending;
                 _pendingTab = pending;
             }
@@ -1104,9 +1104,11 @@ internal sealed class BidiSurface
         return await pending.ConfigureAwait(false);
 
         // The pending tab is cleared before any awaiter of it resumes, as upstream's `pending.then(settled, settled)` runs ahead of
-        // theirs: a call that follows a failed opening opens its own tab instead of re-observing the failure.
-        async Task<Tab> ClearWhenDone(Task<Tab> work)
+        // theirs: a call that follows a failed opening opens its own tab instead of re-observing the failure. The yield keeps a
+        // synchronously faulting opening from running this cleanup before the caller has published the pending tab.
+        async Task<Tab> Settled(Task<Tab> work)
         {
+            await Task.Yield();
             try
             {
                 return await work.ConfigureAwait(false);
