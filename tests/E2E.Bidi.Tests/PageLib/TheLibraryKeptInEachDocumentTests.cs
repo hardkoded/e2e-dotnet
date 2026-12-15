@@ -108,6 +108,20 @@ public sealed class TheLibraryKeptInEachDocumentTests
         Assert.Equal(2, browser.Commands.Count(command => command.Args.Count == 0));
     }
 
+    [Fact]
+    public async Task Drops_the_cached_handle_on_browsingContext_navigationStarted_and_keeps_a_handle_installed_before_load()
+    {
+        await using var browser = BrowserWithDocuments.Start();
+        Assert.Equal("top#0", await ReadyState<string>(browser, "top"));
+        await browser.StartNavigationAsync("top");
+
+        // Installed between DOMContentLoaded and load: must survive the load event for the same document.
+        Assert.Equal("top#1", await ReadyState<string>(browser, "top"));
+        await browser.LoadAsync("top");
+        Assert.Equal("top#1", await ReadyState<string>(browser, "top"));
+        Assert.Equal(["install", "library@top#0", "install", "library@top#1", "library@top#1"], Shape(browser));
+    }
+
     // The dispatcher is a function the call runs directly: nothing a page can replace takes it, and nothing set on it changes what it runs.
     [Fact]
     public async Task Installs_a_function_the_calls_after_it_run_directly()

@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -72,6 +73,131 @@ internal sealed class ReadAnswer
 
     /// <summary>Each listed iframe's browsing context, by <see cref="RawObservedNode.FrameIndex"/>; null for a frame with no window.</summary>
     public List<string?> Frames { get; set; } = [];
+}
+
+/// <summary>
+/// Compact wire encoding of one <see cref="RawObservedNode"/> sent from the page (<c>packNode</c> in <see cref="InPageLibrary"/>). Upstream's
+/// <c>PackedObservedNode</c>; the port reader's own flags ride in <see cref="B"/> beside upstream's bits, and its extra text fields have
+/// keys of their own.
+/// </summary>
+internal sealed class PackedObservedNode
+{
+    /// <summary>The parent's index, or -1.</summary>
+    [JsonPropertyName("p")]
+    public int P { get; set; } = -1;
+
+    /// <summary>The states, bit-packed.</summary>
+    [JsonPropertyName("b")]
+    public int? B { get; set; }
+
+    /// <summary>The role.</summary>
+    [JsonPropertyName("r")]
+    public string? R { get; set; }
+
+    /// <summary>The name.</summary>
+    [JsonPropertyName("n")]
+    public string? N { get; set; }
+
+    /// <summary>The labels, or 1 for one label equal to the name.</summary>
+    [JsonPropertyName("la")]
+    public JsonElement? La { get; set; }
+
+    /// <summary>The text, 1 for the parent's text, or 2 for the node's name.</summary>
+    [JsonPropertyName("t")]
+    public JsonElement? T { get; set; }
+
+    /// <summary>The DOM text.</summary>
+    [JsonPropertyName("dt")]
+    public string? Dt { get; set; }
+
+    /// <summary>The value.</summary>
+    [JsonPropertyName("v")]
+    public string? V { get; set; }
+
+    /// <summary>The selection.</summary>
+    [JsonPropertyName("se")]
+    public string? Se { get; set; }
+
+    /// <summary>The placeholder.</summary>
+    [JsonPropertyName("ph")]
+    public string? Ph { get; set; }
+
+    /// <summary>The input purpose.</summary>
+    [JsonPropertyName("ip")]
+    public string? Ip { get; set; }
+
+    /// <summary>The level.</summary>
+    [JsonPropertyName("lv")]
+    public int? Lv { get; set; }
+
+    /// <summary>The test id.</summary>
+    [JsonPropertyName("ti")]
+    public string? Ti { get; set; }
+
+    /// <summary>The whole href.</summary>
+    [JsonPropertyName("wh")]
+    public string? Wh { get; set; }
+
+    /// <summary>The attributes.</summary>
+    [JsonPropertyName("a")]
+    public Dictionary<string, string>? A { get; set; }
+
+    /// <summary>The box, as x, y, width, height.</summary>
+    [JsonPropertyName("rc")]
+    public double[]? Rc { get; set; }
+
+    /// <summary>The origin, as x, y.</summary>
+    [JsonPropertyName("or")]
+    public double[]? Or { get; set; }
+
+    /// <summary>The iframe's registry index.</summary>
+    [JsonPropertyName("f")]
+    public int? F { get; set; }
+
+    /// <summary>The iframe's selector.</summary>
+    [JsonPropertyName("fs")]
+    public string? Fs { get; set; }
+
+    /// <summary>The iframe's content box inset, as x, y, width, height.</summary>
+    [JsonPropertyName("fi")]
+    public double[]? Fi { get; set; }
+}
+
+/// <summary>What a read's page call answers as JSON, before <see cref="PageLib.PageReadAsync"/> decodes it into a <see cref="ReadAnswer"/>.</summary>
+internal sealed class ReadWire
+{
+    /// <summary>Compact nodes; see <see cref="PackedObservedNode"/>.</summary>
+    public List<PackedObservedNode>? Packed { get; set; }
+
+    /// <summary>Unpacked nodes, as a fake page may answer.</summary>
+    public List<RawObservedNode>? Nodes { get; set; }
+
+    /// <summary>The ids, when they are not contiguous.</summary>
+    public List<string>? Ids { get; set; }
+
+    /// <summary>The number the first id is made from, when the ids run on from it.</summary>
+    public long? IdBase { get; set; }
+
+    /// <summary>Whether the read stopped at its node cap.</summary>
+    public bool Truncated { get; set; }
+
+    /// <summary>The document's address.</summary>
+    public string Href { get; set; } = "";
+
+    /// <summary>The document's title.</summary>
+    public string Title { get; set; } = "";
+
+    /// <summary>The document's base address.</summary>
+    public string BaseUri { get; set; } = "";
+
+    /// <summary>The window's inner size.</summary>
+    public PageViewport Viewport { get; set; } = new();
+
+    /// <summary>The ids each selector matched.</summary>
+    public Dictionary<string, List<string>> Selected { get; set; } = [];
+
+    /// <summary>Selectors the page could not parse.</summary>
+    public Dictionary<string, string> Invalid { get; set; } = [];
 }
 
 /// <summary>The window's inner size, in CSS pixels.</summary>
@@ -179,189 +305,20 @@ internal static class PageLib
         }
         """;
 
-    /// <summary>The library as one expression. Upstream's <c>LIBRARY</c>.</summary>
+    /// <summary>The library as one expression, built from the self-contained functions under <c>InPage/</c>. Upstream's <c>LIBRARY</c>.</summary>
     private static string Library =>
         $$"""
-            (() => {
-              const readSemantics = {{ReadSemantics.Function}};
-              const encodeJsonTransfer = {{Transfer.EncodeJsonTransfer}};
-              const nodeOp = {{NodeOps.NodeOp}};
-              const activeUnder = {{NodeOps.ActiveUnder}};
-              const placeMasks = {{Masks.PlaceMasks}};
-              const removeMasks = {{Masks.RemoveMasks}};
-              const nextFrame = {{NodeOps.NextFrame}};
-              const closedRoots = globalThis[Symbol.for({{JsonSerializer.Serialize(
-                DocumentScripts.ClosedShadowRootsKey
-            )}})];
-              const element = (id) => {
-                const registry = globalThis[Symbol.for({{JsonSerializer.Serialize(ReadNode.RegistryKey)}})];
-                const found = registry === undefined ? undefined : registry.get(id)?.deref();
-                if (found === undefined || !found.isConnected) throw new Error('Node is detached: it is no longer in the document');
-                return found;
-              };
-              const shadowOf = (el) => el.shadowRoot ?? closedRoots?.get(el) ?? null;
-              const queryAll = (selector) => {
-                const xpath = selector.startsWith('xpath=') ? selector.slice(6) : selector.startsWith('/') || selector.startsWith('(') ? selector : undefined;
-                if (xpath !== undefined) {
-                  const result = document.evaluate(xpath, document, null, XPathResult.ORDERED_NODE_SNAPSHOT_TYPE, null);
-                  const found = [];
-                  for (let index = 0; index < result.snapshotLength; index += 1) {
-                    const node = result.snapshotItem(index);
-                    if (node instanceof Element) found.push(node);
-                  }
-                  return found;
-                }
-                const css = selector.startsWith('css=') ? selector.slice(4) : selector;
-                const found = [];
-                const visit = (root) => {
-                  found.push(...root.querySelectorAll(css));
-                  for (const el of root.querySelectorAll('*')) {
-                    const shadow = shadowOf(el);
-                    if (shadow !== null) visit(shadow);
-                  }
-                };
-                visit(document);
-                if (found.length < 2) return found;
-                const ordered = new Set(found);
-                return [...ordered].sort((a, b) => (a === b ? 0 : a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
-              };
-              // An iframe the reader listed, by its selector: the path in the document, then the positions inside each shadow root
-              // on the way, joined by ' >>> '. A separator inside an attribute value has a quote after it; the positions have none.
-              const frameAt = (selector) => {
-                const [outer, ...inner] = selector.split(/ >>> (?=[^"]*$)/);
-                let found = document.querySelector(outer);
-                for (const segment of inner) {
-                  let at = found === null ? null : shadowOf(found);
-                  for (const step of segment.split(' > ')) {
-                    const match = /^(.+):nth-child\((\d+)\)$/.exec(step);
-                    const child = at === null || match === null ? undefined : at.children[Number(match[2]) - 1];
-                    at = child !== undefined && child.tagName.toLowerCase() === match[1] ? child : null;
-                  }
-                  found = at;
-                }
-                return found;
-              };
-              const REF_KEY = Symbol.for('e2e.observation.ref');
-              return {
-                read(options, selectors, base64) {
-                  // No prototype: __proto__ is a selector too, and an entry like any other.
-                  const matched = Object.create(null);
-                  const invalid = Object.create(null);
-                  const keep = new Set();
-                  for (const selector of selectors) {
-                    try {
-                      matched[selector] = queryAll(selector);
-                      for (const el of matched[selector]) keep.add(el);
-                    } catch (error) {
-                      invalid[selector] = error instanceof Error ? error.message : String(error);
-                    }
-                  }
-                  const read = readSemantics(document.documentElement, { ...options, registry: {{JsonSerializer.Serialize(
-                ReadNode.RegistryKey
-            )}}, keep });
-                  const listed = new Set(read.ids);
-                  const selected = Object.create(null);
-                  for (const selector in matched) selected[selector] = matched[selector].map((el) => el[REF_KEY]).filter((id) => listed.has(id));
-                  const meta = {
-                    nodes: read.nodes,
-                    ids: read.ids,
-                    truncated: read.truncated,
-                    href: location.href,
-                    title: document.title,
-                    baseURI: document.baseURI,
-                    viewport: { width: innerWidth, height: innerHeight },
-                    selected,
-                    invalid,
-                  };
-                  const sent = encodeJsonTransfer(meta, base64);
-                  // The engine takes no structured read here: a page that replaced the serializer answers through its own.
-                  return [typeof sent === 'string' ? sent : JSON.stringify(meta), ...read.frames];
-                },
-                op(id, name, args) {
-                  return nodeOp(element(id), name, args);
-                },
-                focused(name, args) {
-                  const active = activeUnder(document, closedRoots);
-                  return active === null ? null : nodeOp(active, name, args);
-                },
-                focusedFrame() {
-                  const active = activeUnder(document, closedRoots);
-                  return active !== null && (active.localName === 'iframe' || active.localName === 'frame') ? active.contentWindow : null;
-                },
-                frameBox(selector, x, y) {
-                  const frame = frameAt(selector);
-                  if (frame === null) return null;
-                  const box = frame.getBoundingClientRect();
-                  const style = getComputedStyle(frame);
-                  const left = box.left + frame.clientLeft + (parseFloat(style.paddingLeft) || 0);
-                  const top = box.top + frame.clientTop + (parseFloat(style.paddingTop) || 0);
-                  if (typeof x !== 'number' || typeof y !== 'number') return { x: left, y: top, hit: true };
-                  if (!frame.checkVisibility({ visibilityProperty: true })) return { x: left, y: top, hit: false };
-                  let at = document.elementFromPoint(left + x, top + y);
-                  // Into open and closed shadow roots, where an iframe can sit inside a component.
-                  const closed = globalThis[Symbol.for({{JsonSerializer.Serialize(
-                DocumentScripts.ClosedShadowRootsKey
-            )}})];
-                  for (let depth = 0; at !== null && depth < 32; depth += 1) {
-                    const shadow = at.shadowRoot ?? closed?.get(at);
-                    const inner = shadow?.elementFromPoint(left + x, top + y) ?? null;
-                    if (inner === null || inner === at) break;
-                    at = inner;
-                  }
-                  return { x: left, y: top, hit: at === frame };
-                },
-                placeMasks,
-                removeMasks,
-                metrics() {
-                  const root = document.scrollingElement ?? document.documentElement;
-                  return { width: innerWidth, height: innerHeight, scrollX, scrollY, pageWidth: Math.max(root.scrollWidth, innerWidth), pageHeight: Math.max(root.scrollHeight, innerHeight), devicePixelRatio };
-                },
-                nextFrame,
-                readyState() {
-                  return document.readyState;
-                },
-                htmlDrag(fromX, fromY, toX, toY) {
-                  const closed = globalThis[Symbol.for({{JsonSerializer.Serialize(
-                DocumentScripts.ClosedShadowRootsKey
-            )}})];
-                  const deepAt = (x, y) => {
-                    let at = document.elementFromPoint(x, y);
-                    for (let depth = 0; at !== null && depth < 32; depth += 1) {
-                      const shadow = at.shadowRoot ?? closed?.get(at);
-                      const inner = shadow?.elementFromPoint(x, y) ?? null;
-                      if (inner === null || inner === at) break;
-                      at = inner;
-                    }
-                    return at;
-                  };
-                  let source = deepAt(fromX, fromY);
-                  // An iframe's document gets its own drag; the pointer drags into it.
-                  if (source?.localName === 'iframe') return 'none';
-                  while (source !== null && source.draggable !== true) {
-                    const root = source.getRootNode();
-                    source = source.parentElement ?? (root instanceof ShadowRoot ? root.host : null);
-                  }
-                  if (source === null) return 'none';
-                  const data = new DataTransfer();
-                  const fire = (target, type, x, y) =>
-                    target.dispatchEvent(new DragEvent(type, { bubbles: true, composed: true, cancelable: type !== 'dragleave' && type !== 'dragend', clientX: x, clientY: y, screenX: x, screenY: y, dataTransfer: data }));
-                  if (!fire(source, 'dragstart', fromX, fromY)) return 'cancelled';
-                  fire(source, 'drag', toX, toY);
-                  const target = deepAt(toX, toY);
-                  let result = 'refused';
-                  if (target !== null) {
-                    fire(target, 'dragenter', toX, toY);
-                    // A drop target accepts by cancelling dragover.
-                    if (!fire(target, 'dragover', toX, toY)) {
-                      fire(target, 'drop', toX, toY);
-                      result = 'dropped';
-                    } else fire(target, 'dragleave', toX, toY);
-                  }
-                  fire(source, 'dragend', toX, toY);
-                  return result;
-                },
-              };
-            })()
+            ({{InPageLibrary.CreatePageLibrary}})({
+              readSemantics: {{ReadSemantics.Function}},
+              encodeJsonTransfer: {{Transfer.EncodeJsonTransfer}},
+              nodeOp: {{NodeOps.NodeOp}},
+              activeUnder: {{NodeOps.ActiveUnder}},
+              placeMasks: {{Masks.PlaceMasks}},
+              removeMasks: {{Masks.RemoveMasks}},
+              nextFrame: {{NodeOps.NextFrame}},
+              closedShadowRootsKey: {{JsonSerializer.Serialize(DocumentScripts.ClosedShadowRootsKey)}},
+              registryKey: {{JsonSerializer.Serialize(ReadNode.RegistryKey)}},
+            })
             """;
 
     /// <summary>
@@ -449,13 +406,136 @@ internal static class PageLib
         }
 
         // The reader's own answer; the ids and nodes alignment is checked by the caller.
-        var answer = Transfer.DecodeJsonTransfer<ReadAnswer>(text, WireOptions) ?? new ReadAnswer();
-        answer.Frames = items
-            .Skip(1)
-            .Select(item => item is WindowProxyRemoteValue window ? window.Value.BrowsingContextId : null)
-            .ToList();
-        return answer;
+        var meta = Transfer.DecodeJsonTransfer<ReadWire>(text, WireOptions) ?? new ReadWire();
+        var nodes = DecodeReadNodes(meta);
+        var ids = meta.IdBase is { } idBase
+            ? Enumerable
+                .Range(0, nodes.Count)
+                .Select(index => string.Create(CultureInfo.InvariantCulture, $"e{idBase + index}"))
+                .ToList()
+            : meta.Ids ?? [];
+        return new ReadAnswer
+        {
+            Nodes = nodes,
+            Ids = ids,
+            Truncated = meta.Truncated,
+            Href = meta.Href,
+            Title = meta.Title,
+            BaseUri = meta.BaseUri,
+            Viewport = meta.Viewport,
+            Selected = meta.Selected,
+            Invalid = meta.Invalid,
+            Frames = items
+                .Skip(1)
+                .Select(item => item is WindowProxyRemoteValue window ? window.Value.BrowsingContextId : null)
+                .ToList(),
+        };
     }
+
+    /// <summary>Decodes the nodes of a <c>read</c> payload, unpacking compact wire nodes when present. Upstream's <c>decodeReadNodes</c>.</summary>
+    internal static List<RawObservedNode> DecodeReadNodes(ReadWire meta)
+    {
+        ArgumentNullException.ThrowIfNull(meta);
+        if (meta.Packed is null)
+        {
+            return meta.Nodes ?? [];
+        }
+
+        var decoded = new List<RawObservedNode>(meta.Packed.Count);
+        foreach (var packed in meta.Packed)
+        {
+            decoded.Add(UnpackNode(packed, decoded));
+        }
+
+        return decoded;
+    }
+
+    private static RawObservedNode UnpackNode(PackedObservedNode packed, List<RawObservedNode> decoded)
+    {
+        var bits = packed.B ?? 0;
+        var name = packed.N;
+        string? text;
+        if (packed.T is { ValueKind: JsonValueKind.Number } marker)
+        {
+            text =
+                marker.GetInt32() == 2 ? name
+                : packed.P >= 0 && packed.P < decoded.Count ? decoded[packed.P].Text
+                : null;
+        }
+        else
+        {
+            text = packed.T is { ValueKind: JsonValueKind.String } own ? own.GetString() : null;
+        }
+
+        List<string>? labels = packed.La switch
+        {
+            { ValueKind: JsonValueKind.Number } => name is null ? null : [name],
+            { ValueKind: JsonValueKind.Array } list => list.Deserialize<List<string>>(WireOptions),
+            _ => null,
+        };
+        var node = new RawObservedNode
+        {
+            Parent = packed.P,
+            Role = packed.R,
+            Name = name,
+            Labels = labels,
+            Text = text,
+            DomText = packed.Dt,
+            Value = packed.V,
+            Selection = packed.Se,
+            Placeholder = packed.Ph,
+            InputPurpose = packed.Ip,
+            Level = packed.Lv,
+            TestId = packed.Ti,
+            WholeHref = packed.Wh,
+            Attributes = packed.A,
+            Disabled = (bits & 1) != 0,
+            Focused = (bits & 2) != 0,
+            Hidden = (bits & 4) != 0,
+            Secure = (bits & 8) != 0,
+            AriaHidden = (bits & 16) != 0,
+            Checked = (bits & 32) != 0,
+            CheckedReported = (bits & 64) != 0,
+            Mixed = (bits & 128) != 0,
+            ExpandedAbsent = (bits & 256) != 0,
+            Expanded = (bits & 512) != 0,
+            Selected = (bits & 1024) != 0,
+            Pressed = (bits & 2048) != 0,
+            IsFrame = (bits & 4096) != 0,
+            Readonly = Tristate(bits, 13),
+            Empty = Tristate(bits, 15),
+            Rect = packed.Rc is { Length: 4 } rc
+                ? new RawRect
+                {
+                    X = rc[0],
+                    Y = rc[1],
+                    Width = rc[2],
+                    Height = rc[3],
+                }
+                : null,
+            Origin = packed.Or is { Length: 2 } origin ? new RawPoint { X = origin[0], Y = origin[1] } : null,
+            FrameIndex = packed.F,
+            FrameSelector = packed.Fs,
+            FrameInset = packed.Fi is { Length: 4 } fi
+                ? new RawRect
+                {
+                    X = fi[0],
+                    Y = fi[1],
+                    Width = fi[2],
+                    Height = fi[3],
+                }
+                : null,
+        };
+        return node;
+    }
+
+    private static bool? Tristate(int bits, int shift) =>
+        ((bits >> shift) & 3) switch
+        {
+            0 => null,
+            2 => true,
+            _ => false,
+        };
 
     /// <summary>
     /// Runs one entry in the context's current document through the library's handle there, installing the library first when the engine
@@ -550,7 +630,7 @@ internal static class PageLib
             .ConfigureAwait(false);
     }
 
-    /// <summary>The handles kept for <paramref name="driver"/>'s contexts; a context the browser destroyed drops its own. Upstream's <c>librariesOf</c>.</summary>
+    /// <summary>The handles kept for <paramref name="driver"/>'s contexts; a context the browser destroyed or started navigating drops its own. Upstream's <c>librariesOf</c>.</summary>
     private static Dictionary<string, Task<string?>> LibrariesOf(BiDiDriver driver)
     {
         lock (s_libraries)
@@ -578,6 +658,15 @@ internal static class PageLib
             _ = driver.BrowsingContext.OnContextDestroyed.AddObserver(info =>
                 ForgetContext(info.BrowsingContextId, info.Children)
             );
+
+            // Evict on navigationStarted rather than load so a handle installed between DOMContentLoaded and load stays cached.
+            _ = driver.BrowsingContext.OnNavigationStarted.AddObserver(info =>
+            {
+                lock (map)
+                {
+                    map.Remove(info.BrowsingContextId);
+                }
+            });
             s_libraries.Add(driver, map);
             return map;
         }
