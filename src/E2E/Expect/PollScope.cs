@@ -198,6 +198,14 @@ internal static class PollScopes
     }
 
     /// <summary>
+    /// Names <paramref name="scope"/> as the scope of this flow until it is named again (.NET-only: a framework that calls
+    /// before/after hooks separately, as xUnit does, has no call to wrap the body in, so the adapter names the body's scope
+    /// before it and clears it after it; work the body left running keeps the scope its flow captured, whichever phase runs now).
+    /// </summary>
+    internal static void SetCurrentPollScope(PollScope? scope) =>
+        Owner.Value = scope is null ? null : new PollOwner { Scope = scope };
+
+    /// <summary>
     /// A lineage for work that spans two phases, a fixture: its setup runs in the body's phase, and the rest of its function after <c>use</c> is its
     /// teardown's. <paramref name="outlivesTest"/> marks a worker fixture's, which no test owns (upstream's <c>pollLineage</c>).
     /// </summary>
