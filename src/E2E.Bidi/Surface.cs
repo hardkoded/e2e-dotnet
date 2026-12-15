@@ -1078,6 +1078,7 @@ internal sealed class BidiSurface
         }
 
         Task<Tab> pending;
+        Task<Tab>? self = null;
         lock (_gate)
         {
             if (_pendingTab is { } existing)
@@ -1086,7 +1087,7 @@ internal sealed class BidiSurface
             }
             else
             {
-                pending = Task.Run(async () =>
+                var work = Task.Run(async () =>
                 {
                     var tab = await budget
                         .SendAsync(() => NewTabAsync(_generation, false, budget, call.Signal))
@@ -1094,26 +1095,33 @@ internal sealed class BidiSurface
                     _tabs.Show(tab);
                     return tab;
                 });
+                pending = ClearWhenDone(work);
+                self = pending;
                 _pendingTab = pending;
-                _ = pending.ContinueWith(
-                    _ =>
-                    {
-                        lock (_gate)
-                        {
-                            if (_pendingTab == pending)
-                            {
-                                _pendingTab = null;
-                            }
-                        }
-                    },
-                    CancellationToken.None,
-                    TaskContinuationOptions.None,
-                    TaskScheduler.Default
-                );
             }
         }
 
         return await pending.ConfigureAwait(false);
+
+        // The pending tab is cleared before any awaiter of it resumes, as upstream's `pending.then(settled, settled)` runs ahead of
+        // theirs: a call that follows a failed opening opens its own tab instead of re-observing the failure.
+        async Task<Tab> ClearWhenDone(Task<Tab> work)
+        {
+            try
+            {
+                return await work.ConfigureAwait(false);
+            }
+            finally
+            {
+                lock (_gate)
+                {
+                    if (_pendingTab == self)
+                    {
+                        _pendingTab = null;
+                    }
+                }
+            }
+        }
     }
 
     /// <summary>
