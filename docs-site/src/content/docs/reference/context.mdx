@@ -59,12 +59,12 @@ public async Task Two_users()
 
 | `ContextOptions` | Type | Default |
 | --- | --- | --- |
-| `Name` | `string` | required |
+| `Name` | `string` | `context-<n>` |
 | `Session` | `string` | none |
 | `Storage` | `Blob` | none |
 | `Signal` | `CancellationToken` | none |
 
-- `Name` is what the report calls the context. It is 1 to 64 ASCII letters, digits, `_`, `.`, or `-`, never only dots, and unique among the test's open contexts. Names are compared without case: `Reviewer` and `reviewer` are one name, and `default` and `video` are refused.
+- `Name` is what the report calls the context. Left out, the context is `context-1`, `context-2`, and so on, skipping names the test already used. A name is 1 to 64 ASCII letters, digits, `_`, `.`, or `-`, never only dots, and unique among the test's open contexts. Names are compared without case: `Reviewer` and `reviewer` are one name, and `default` and `video` are refused.
 - `Session` is a session a setup test saved. The test must list it with `[E2ESession]` or `[E2ESessions]` (see [signing in](/features/signing-in)), so the setup test runs first. Without `Session` or `Storage`, web, BiDi, and Electron contexts start signed out; a mobile context takes another free device from the pool with whatever app data that device holds (mobile and Electron save no sessions, so `Session` does not apply there). Web, BiDi, Electron, and mobile targets support `CreateAsync`. Desktop targets do not.
 - `Storage` restores a [storage Blob](/docs/core/#keep-a-signed-in-state) from the same engine and app into the context when it opens (`Blob.FromBytes(...)` for bytes). The bytes hold credentials in plaintext: keep them out of logs and version control. Passing both `Storage` and `Session` throws `INVALID_ARGUMENT`. `Signal` cancels opening the context and every operation on it; an already-cancelled signal refuses the create with `CANCELLED` before anything opens.
 - The context opens its own handle on the engine worker of the test, beside the test's. It uses the target's app as configured and starts no app command.

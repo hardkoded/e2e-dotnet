@@ -121,7 +121,7 @@ Cypress, Detox, Maestro, or TesterArmy suite to e2e one slice at a time.
 - **Closing launched contexts:** `Launch.LaunchAsync` returns the first context and `CreateAsync` opens siblings on the same worker.
   Close each context you own (`await using` or `CloseAsync()`): closing one never closes the others, and the worker, the
   engine and the temp artifacts end with the last context to close.
-- **A second user:** `await Context.Context!.CreateAsync(new ContextOptions { Name = "reviewer", Session = "reviewer" })`
+- **A second user:** `await Context.Context!.CreateAsync(new ContextOptions { Name = "reviewer", Session = "reviewer" })` (`Name` is optional: an unnamed context is `context-1`, `context-2`, ...)
   makes another context of the test: its own cookies, `App`, `Screen`, and
   `Agent`. List a saved `Session` with `[E2ESessions("reviewer")]`, else
   `INVALID_CONFIG`; `Storage` (a `Blob`) in place of `Session` restores those
