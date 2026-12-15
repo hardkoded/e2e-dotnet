@@ -63,7 +63,7 @@ internal sealed class BidiWorker
     private LaunchedBrowser? _browser;
 
     /// <summary>Largest Firefox client-window size confirmed so far; reset on relaunch. Upstream's <c>windowSize</c>.</summary>
-    private (long Width, long Height)? _windowSize;
+    private WindowSize? _windowSize;
 
     /// <summary>Serializes Firefox client-window queries and resizes so concurrent handles never undo a larger enlargement. Upstream's <c>windowResize</c>.</summary>
     private Task _windowResize = Task.CompletedTask;
@@ -71,6 +71,8 @@ internal sealed class BidiWorker
     private Task? _relaunching;
     private List<Action> _stopListening = [];
     private bool _disposed;
+
+    private sealed record WindowSize(long Width, long Height);
 
     private BidiWorker(
         ResolvedBidiOptions options,
@@ -372,8 +374,9 @@ internal sealed class BidiWorker
                         .ConfigureAwait(false)
                 ).ClientWindows;
             }
-            catch (Exception cause) when (cause is WebDriverBiDi.WebDriverBiDiException)
+            catch (Exception cause) when (cause is not OperationCanceledException)
             {
+                // Window growth is best effort, as upstream's `.catch(() => undefined)` has it.
                 return;
             }
 
@@ -406,7 +409,7 @@ internal sealed class BidiWorker
                         )
                         .ConfigureAwait(false);
                 }
-                catch (Exception cause) when (cause is WebDriverBiDi.WebDriverBiDiException)
+                catch (Exception cause) when (cause is not OperationCanceledException)
                 {
                     return;
                 }
@@ -416,11 +419,11 @@ internal sealed class BidiWorker
                     return;
                 }
 
-                _windowSize = ((long)state.Width, (long)state.Height);
+                _windowSize = new WindowSize((long)state.Width, (long)state.Height);
                 return;
             }
 
-            _windowSize = ((long)win.Width, (long)win.Height);
+            _windowSize = new WindowSize((long)win.Width, (long)win.Height);
         }
 
         Task run;
@@ -685,7 +688,7 @@ internal sealed class BidiWorker
         var driver = browser.Connection;
 
         // Start Firefox client window growth alongside session setup without blocking the worker launch budget;
-        // the first handle's open awaits this queued resize within its own budget through the window resize queue.
+        // the first handle's open awaits this queued resize through the window resize queue (upstream's open passes it no budget either).
         _ = QuietlyAsync(EnsureWindowFitsAsync(Options.Viewport));
         await driver.Session.SubscribeAsync(new SubscribeCommandParameters([.. s_events])).ConfigureAwait(false);
         foreach (var events in s_optionalEvents)
