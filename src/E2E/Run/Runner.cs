@@ -444,6 +444,7 @@ internal static partial class Runner
         var suiteRunErrors = new List<ReportError>();
         // A model failure that stops the run (upstream's `abortRun`): recorded once, however many attempts meet it, and no later test starts.
         var runAborted = 0;
+        var runErrorGate = new object();
         prepared.Models = new WorkerModels(failure =>
         {
             if (Interlocked.Exchange(ref runAborted, 1) != 0)
@@ -453,7 +454,7 @@ internal static partial class Runner
 
             var redact = Redactor.For(config.AllSecrets).Redact;
             Console.Error.WriteLine($"e2e: {redact(failure.Message)}");
-            lock (suiteRunErrors)
+            lock (runErrorGate)
             {
                 suiteRunErrors.Add(ReportError.Of(ErrorSerializer.Serialize(failure, config.ProjectRoot, redact)));
                 exitCodes.Add(ErrorSerializer.ExitCodeForCategory(ErrorSerializer.Classify(failure).Category));
@@ -492,13 +493,20 @@ internal static partial class Runner
                         ? $"e2e: worker fixture teardown failed: {Redactor.For(config.AllSecrets).Redact(failure.Message)}"
                         : $"e2e: {phase} failed: {Redactor.For(config.AllSecrets).Redact(failure.Message)}"
                 );
-                suiteRunErrors.Add(
-                    ReportError.Of(
-                        ErrorSerializer.Serialize(failure, config.ProjectRoot, Redactor.For(config.AllSecrets).Redact),
-                        phase
-                    )
-                );
-                exitCodes.Add(ErrorSerializer.ExitCodeForCategory(ErrorSerializer.Classify(failure).Category));
+                lock (runErrorGate)
+                {
+                    suiteRunErrors.Add(
+                        ReportError.Of(
+                            ErrorSerializer.Serialize(
+                                failure,
+                                config.ProjectRoot,
+                                Redactor.For(config.AllSecrets).Redact
+                            ),
+                            phase
+                        )
+                    );
+                    exitCodes.Add(ErrorSerializer.ExitCodeForCategory(ErrorSerializer.Classify(failure).Category));
+                }
             }) { InterruptSignal = interrupt.Token, Open = ct => new InMemoryFixture(config, options, options.Tests.File, prepared, SuiteHooks).OpenSuiteAttemptAsync(workerTarget, ct) },
             config.CleanupTimeout,
             config.AssertionTimeout,
@@ -737,6 +745,13 @@ internal static partial class Runner
                 {
                     // The run was interrupted before the test started: it ends interrupted, with no attempt.
                     interrupted = true;
+                    AddInterrupted(test, index);
+                    continue;
+                }
+
+                if (Volatile.Read(ref runAborted) != 0)
+                {
+                    // A model failure aborted the run: the test ends interrupted, and the run's exit code is the failure's, not 130 (upstream's `abortRun`).
                     AddInterrupted(test, index);
                     continue;
                 }
