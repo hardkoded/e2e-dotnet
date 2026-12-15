@@ -45,4 +45,87 @@ public sealed class KeyboardTests
         await keys.TypeAsync("ab");
         Assert.False(keys.Holds("a"));
     }
+
+    /// <summary>A keyboard over a connection that answers every command with success and keeps each command's parameters.</summary>
+    private static async Task<(
+        FakeBrowser Browser,
+        Keyboard Keys,
+        List<System.Text.Json.JsonElement> Sent
+    )> RecordingAsync()
+    {
+        List<System.Text.Json.JsonElement> sent = [];
+        var browser = await FakeBrowser.StartAsync(command =>
+        {
+            lock (sent)
+            {
+                sent.Add(command.Params.Clone());
+            }
+
+            return FakeAnswer.Success("{}");
+        });
+        return (browser, new Keyboard(browser.Driver, () => "context"), sent);
+    }
+
+    private static void AssertSame(string expected, System.Text.Json.JsonElement actual) =>
+        Assert.True(
+            System.Text.Json.Nodes.JsonNode.DeepEquals(
+                System.Text.Json.Nodes.JsonNode.Parse(expected),
+                System.Text.Json.Nodes.JsonNode.Parse(actual.GetRawText())
+            ),
+            actual.GetRawText()
+        );
+
+    [Fact]
+    public async Task Batches_modifier_chords_into_one_input_performActions_call_and_skips_modifiers_already_held()
+    {
+        var (browser, keys, sent) = await RecordingAsync();
+        await using var _ = browser;
+        await keys.PressChordAsync("a", ["Control", "Shift"]);
+        Assert.Single(sent);
+        AssertSame(
+            """
+            {"context":"context","actions":[{"type":"key","id":"e2e-keyboard","actions":[
+              {"type":"keyDown","value":"\uE009"},
+              {"type":"keyDown","value":"\uE008"},
+              {"type":"keyDown","value":"a"},
+              {"type":"keyUp","value":"a"},
+              {"type":"keyUp","value":"\uE008"},
+              {"type":"keyUp","value":"\uE009"}]}]}
+            """,
+            sent[0]
+        );
+        await keys.DownAsync("Shift");
+        await keys.PressChordAsync("a", ["Control", "Shift"]);
+        Assert.Equal(3, sent.Count);
+        AssertSame(
+            """
+            {"context":"context","actions":[{"type":"key","id":"e2e-keyboard","actions":[
+              {"type":"keyDown","value":"\uE009"},
+              {"type":"keyDown","value":"a"},
+              {"type":"keyUp","value":"a"},
+              {"type":"keyUp","value":"\uE009"}]}]}
+            """,
+            sent[2]
+        );
+        Assert.True(keys.Holds("Shift"));
+    }
+
+    [Fact]
+    public async Task Deduplicates_resolved_modifier_key_codes_in_pressChord()
+    {
+        var (browser, keys, sent) = await RecordingAsync();
+        await using var _ = browser;
+        await keys.PressChordAsync("Enter", ["Meta", "MetaLeft"]);
+        var only = Assert.Single(sent);
+        AssertSame(
+            """
+            {"context":"context","actions":[{"type":"key","id":"e2e-keyboard","actions":[
+              {"type":"keyDown","value":"\uE03D"},
+              {"type":"keyDown","value":"\uE006"},
+              {"type":"keyUp","value":"\uE006"},
+              {"type":"keyUp","value":"\uE03D"}]}]}
+            """,
+            only
+        );
+    }
 }

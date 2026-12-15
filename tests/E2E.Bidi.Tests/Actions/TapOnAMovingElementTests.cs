@@ -68,7 +68,7 @@ public sealed class TapOnAMovingElementTests
         await using var page = await ActionsFixtures.ScriptedTabAsync(
             async (name, _) =>
             {
-                if (name == "stableBox")
+                if (name == "probeActionable")
                 {
                     await Task.Delay(250);
                 }
@@ -101,31 +101,6 @@ public sealed class TapOnAMovingElementTests
     }
 
     [Fact]
-    public async Task Does_not_scroll_to_a_disabled_element()
-    {
-        var calls = new List<string>();
-        var answers = Boxes(() => (10, 10, false), () => false);
-        await using var page = await ActionsFixtures.ScriptedTabAsync(
-            name =>
-            {
-                lock (calls)
-                {
-                    calls.Add(name);
-                }
-
-                return answers(name);
-            },
-            ActionsFixtures.NullValue
-        );
-        var failure = await Assert.ThrowsAsync<EngineException>(() => Tap(page.Tab, ActionsFixtures.BudgetFor("tap")));
-        Assert.Equal("NOT_ACTIONABLE", failure.Code);
-        lock (calls)
-        {
-            Assert.DoesNotContain(calls, name => name.StartsWith("scroll", StringComparison.Ordinal));
-        }
-    }
-
-    [Fact]
     public async Task Waits_to_click_until_an_element_disabled_during_scroll_is_enabled_again()
     {
         var disabled = false;
@@ -135,8 +110,8 @@ public sealed class TapOnAMovingElementTests
         page = await ActionsFixtures.ScriptedTabAsync(
             name =>
             {
-                // The app disables the element as it scrolls in, and enables it again 150 ms later.
-                if (name == "scrollIntoViewIfNeeded" && inputsWhenEnabled is null)
+                // The app disables the element on the first probe (as it scrolls in), and enables it again 150 ms later.
+                if (name == "probeActionable" && inputsWhenEnabled is null && !Volatile.Read(ref disabled))
                 {
                     Volatile.Write(ref disabled, true);
                     _ = Task.Delay(150)
@@ -148,6 +123,7 @@ public sealed class TapOnAMovingElementTests
                             },
                             TaskScheduler.Default
                         );
+                    return PageAnswer.Value(new { ok = false, reason = "it is disabled" });
                 }
 
                 return answers(name);

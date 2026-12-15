@@ -284,6 +284,28 @@ internal sealed class Keyboard(BiDiDriver driver, Func<string> context)
         }
     }
 
+    /// <summary>Unique key codes for the modifiers in <paramref name="names"/> that are not currently held. Upstream's <c>unheldValues</c>.</summary>
+    public IReadOnlyList<string> UnheldValues(IEnumerable<string> names)
+    {
+        ArgumentNullException.ThrowIfNull(names);
+        List<string> values = [];
+        foreach (var name in names)
+        {
+            if (Holds(name))
+            {
+                continue;
+            }
+
+            var value = Input.KeyValue(name);
+            if (!values.Contains(value, StringComparer.Ordinal))
+            {
+                values.Add(value);
+            }
+        }
+
+        return values;
+    }
+
     /// <summary>Presses a key down and holds it. Upstream's <c>down</c>.</summary>
     public async Task DownAsync(string name, CancellationToken cancellationToken = default)
     {
@@ -317,6 +339,58 @@ internal sealed class Keyboard(BiDiDriver driver, Func<string> context)
         await SendAsync([new KeyDownAction(value), new KeyUpAction(value)], cancellationToken).ConfigureAwait(false);
 
         // The keyUp released it in the protocol even when the test held it down before.
+        lock (_gate)
+        {
+            _held.Remove(value);
+        }
+    }
+
+    /// <summary>Presses and releases <paramref name="name"/> while holding any unheld <paramref name="modifiers"/>, in one protocol call. Upstream's <c>pressChord</c>.</summary>
+    public async Task PressChordAsync(
+        string name,
+        IEnumerable<string> modifiers,
+        CancellationToken cancellationToken = default
+    )
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        var value = Input.KeyValue(name);
+        var mods = UnheldValues(modifiers);
+        List<IKeySourceAction> actions = [];
+        foreach (var mod in mods)
+        {
+            actions.Add(new KeyDownAction(mod));
+        }
+
+        actions.Add(new KeyDownAction(value));
+        actions.Add(new KeyUpAction(value));
+        for (var index = mods.Count - 1; index >= 0; index -= 1)
+        {
+            actions.Add(new KeyUpAction(mods[index]));
+        }
+
+        try
+        {
+            await SendAsync(actions, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception cause) when (mods.Count > 0)
+        {
+            // WebDriver BiDi aborts on a failing tick before the trailing keyUp ticks run, leaving the modifiers held.
+            try
+            {
+                await SendAsync([.. mods.Reverse().Select(mod => new KeyUpAction(mod))], CancellationToken.None)
+                    .ConfigureAwait(false);
+            }
+#pragma warning disable CA1031 // Upstream's release is best effort: the failure that brought us here is the one to report.
+            catch (Exception release)
+#pragma warning restore CA1031
+            {
+                // The failure to report is the first one; the release's rides along on it.
+                cause.Data["modifierRelease"] = release.Message;
+            }
+
+            throw;
+        }
+
         lock (_gate)
         {
             _held.Remove(value);
@@ -484,9 +558,11 @@ internal sealed class Mouse(BiDiDriver driver, Func<string> context, Action<bool
         double y,
         MouseButton button = MouseButton.Left,
         int count = 1,
+        IReadOnlyList<string>? modifierValues = null,
         CancellationToken cancellationToken = default
     )
     {
+        modifierValues ??= [];
         var code = (ulong)button;
         var (toX, toY) = (Input.Round(x), Input.Round(y));
         if (toX != 0 || toY != 0)
@@ -494,22 +570,156 @@ internal sealed class Mouse(BiDiDriver driver, Func<string> context, Action<bool
             onPointerMove?.Invoke(false);
         }
 
-        List<IPointerSourceAction> steps =
-        [
+        List<IPointerSourceAction> steps = [];
+        for (var index = 0; index < modifierValues.Count; index += 1)
+        {
+            steps.Add(new PauseAction { Duration = TimeSpan.Zero });
+        }
+
+        steps.Add(
             new PointerMoveAction
             {
                 X = (long)toX,
                 Y = (long)toY,
                 Origin = Origin.Viewport,
-            },
-        ];
+            }
+        );
         for (var index = 0; index < count; index += 1)
         {
             steps.Add(new PointerDownAction(code) { Pressure = Pressed });
             steps.Add(new PointerUpAction(code));
         }
 
-        await PointerAsync(steps, cancellationToken).ConfigureAwait(false);
+        if (modifierValues.Count == 0)
+        {
+            await PointerAsync(steps, cancellationToken).ConfigureAwait(false);
+        }
+        else
+        {
+            List<IKeySourceAction> keys = [];
+            foreach (var value in modifierValues)
+            {
+                keys.Add(new KeyDownAction(value));
+            }
+
+            for (var index = 0; index < 1 + (count * 2); index += 1)
+            {
+                keys.Add(new PauseAction { Duration = TimeSpan.Zero });
+            }
+
+            for (var index = modifierValues.Count - 1; index >= 0; index -= 1)
+            {
+                keys.Add(new KeyUpAction(modifierValues[index]));
+            }
+
+            for (var index = 0; index < modifierValues.Count; index += 1)
+            {
+                steps.Add(new PauseAction { Duration = TimeSpan.Zero });
+            }
+
+            try
+            {
+                var keyboard = new KeySourceActions("e2e-keyboard");
+                foreach (var action in keys)
+                {
+                    keyboard.Actions.Add(action);
+                }
+
+                var pointer = PointerSource(steps);
+                var parameters = new PerformActionsCommandParameters(context());
+                parameters.Actions.Add(keyboard);
+                parameters.Actions.Add(pointer);
+                await driver.Input.PerformActionsAsync(parameters, null, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception cause)
+            {
+                // WebDriver BiDi aborts on a failing pointer tick before trailing keyUp ticks run, leaving modifiers held.
+                try
+                {
+                    var release = new KeySourceActions("e2e-keyboard");
+                    foreach (var value in modifierValues.Reverse())
+                    {
+                        release.Actions.Add(new KeyUpAction(value));
+                    }
+
+                    var parameters = new PerformActionsCommandParameters(context());
+                    parameters.Actions.Add(release);
+                    await driver
+                        .Input.PerformActionsAsync(parameters, null, CancellationToken.None)
+                        .ConfigureAwait(false);
+                }
+#pragma warning disable CA1031 // Upstream's release is best effort: the failure that brought us here is the one to report.
+                catch (Exception release)
+#pragma warning restore CA1031
+                {
+                    // The failure to report is the first one; the release's rides along on it.
+                    cause.Data["modifierRelease"] = release.Message;
+                }
+
+                throw;
+            }
+        }
+
+        lock (_gate)
+        {
+            _x = toX;
+            _y = toY;
+        }
+
+        if (toX == 0 && toY == 0)
+        {
+            onPointerMove?.Invoke(true);
+        }
+    }
+
+    /// <summary>Moves the pointer to <c>(x, y)</c> and scrolls the wheel by <c>(deltaX, deltaY)</c> in one protocol call. Upstream's <c>wheelAt</c>.</summary>
+    public async Task WheelAtAsync(
+        double x,
+        double y,
+        double deltaX,
+        double deltaY,
+        CancellationToken cancellationToken = default
+    )
+    {
+        var (toX, toY) = (Input.Round(x), Input.Round(y));
+        if (toX != 0 || toY != 0)
+        {
+            onPointerMove?.Invoke(false);
+        }
+
+        bool held;
+        lock (_gate)
+        {
+            held = _pressed.Count > 0;
+        }
+
+        var move = new PointerMoveAction
+        {
+            X = (long)toX,
+            Y = (long)toY,
+            Origin = Origin.Viewport,
+        };
+        if (held)
+        {
+            move.Pressure = Pressed;
+        }
+
+        var wheel = new WheelSourceActions("e2e-wheel");
+        wheel.Actions.Add(new PauseAction { Duration = TimeSpan.Zero });
+        wheel.Actions.Add(
+            new WheelScrollAction
+            {
+                X = (long)toX,
+                Y = (long)toY,
+                DeltaX = (long)Input.Round(deltaX),
+                DeltaY = (long)Input.Round(deltaY),
+                Origin = Origin.Viewport,
+            }
+        );
+        var parameters = new PerformActionsCommandParameters(context());
+        parameters.Actions.Add(PointerSource([move]));
+        parameters.Actions.Add(wheel);
+        await driver.Input.PerformActionsAsync(parameters, null, cancellationToken).ConfigureAwait(false);
         lock (_gate)
         {
             _x = toX;
@@ -551,7 +761,7 @@ internal sealed class Mouse(BiDiDriver driver, Func<string> context, Action<bool
         }
     }
 
-    private async Task PointerAsync(IEnumerable<IPointerSourceAction> actions, CancellationToken cancellationToken)
+    private static PointerSourceActions PointerSource(IEnumerable<IPointerSourceAction> actions)
     {
         var source = new PointerSourceActions("e2e-mouse")
         {
@@ -562,8 +772,13 @@ internal sealed class Mouse(BiDiDriver driver, Func<string> context, Action<bool
             source.Actions.Add(action);
         }
 
+        return source;
+    }
+
+    private async Task PointerAsync(IEnumerable<IPointerSourceAction> actions, CancellationToken cancellationToken)
+    {
         var parameters = new PerformActionsCommandParameters(context());
-        parameters.Actions.Add(source);
+        parameters.Actions.Add(PointerSource(actions));
         await driver.Input.PerformActionsAsync(parameters, null, cancellationToken).ConfigureAwait(false);
     }
 }

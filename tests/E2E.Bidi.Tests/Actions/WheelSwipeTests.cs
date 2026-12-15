@@ -7,11 +7,7 @@ using E2E.Engine;
 
 namespace E2E.Bidi.Tests.Actions;
 
-/// <summary>
-/// Ported from <c>describe('wheel swipe')</c> in upstream's <c>packages/bidi/tests/unit/actions.test.ts</c>. The port's swipe moves the
-/// pointer and wheels in two <c>input.performActions</c> calls where upstream's <c>wheelAt</c> sends one, so the order the first test
-/// expects reads <c>input:pointer</c>, <c>input:wheel</c> where upstream's reads <c>input:pointer,wheel</c>.
-/// </summary>
+/// <summary>Ported from <c>describe('wheel swipe')</c> in upstream's <c>packages/bidi/tests/unit/actions.test.ts</c>.</summary>
 public sealed class WheelSwipeTests
 {
     private const string MetricsAnswer =
@@ -67,7 +63,7 @@ public sealed class WheelSwipeTests
         );
 
     [Fact]
-    public async Task Partial_Skips_pre_wheel_frame_sync_on_Chromium_and_runs_sandboxed_frame_sync_before_wheel_on_Firefox()
+    public async Task Skips_pre_wheel_frame_sync_on_Chromium_and_runs_sandboxed_frame_sync_before_wheel_on_Firefox()
     {
         var chromium = new List<string>();
         await using (var page = await StartAsync(false, chromium))
@@ -83,8 +79,8 @@ public sealed class WheelSwipeTests
             await SwipeDownAsync(page.Tab, budget);
         }
 
-        Assert.Equal(["page:metrics", "input:pointer", "input:wheel", "page:nextFrame"], chromium);
-        Assert.Equal(["page:metrics", "sandbox:e2e-frame", "input:pointer", "input:wheel", "page:nextFrame"], firefox);
+        Assert.Equal(["page:metrics", "input:pointer,wheel", "page:nextFrame"], chromium);
+        Assert.Equal(["page:metrics", "sandbox:e2e-frame", "input:pointer,wheel", "page:nextFrame"], firefox);
     }
 
     // .NET-only figure: upstream uses a 120 ms budget, which a loaded runner spends on installing the page library alone. At 600 ms the cap
