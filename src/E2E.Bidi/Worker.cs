@@ -32,7 +32,23 @@ internal sealed class BidiWorker
         "browsingContext.userPromptOpened",
         "browsingContext.navigationStarted",
         "browsingContext.load",
-        "log.entryAdded",
+    ];
+
+    /// <summary>
+    /// The events that tell the worker what a page logged: <c>log.entryAdded</c> on Firefox, and on Chromium the DevTools events the mapper
+    /// forwards (<see cref="FollowCdpLogs"/>). Upstream's <c>LOG_EVENTS</c>.
+    /// </summary>
+    private static readonly string[] s_firefoxLogEvents = ["log.entryAdded"];
+
+    private static readonly string[] s_chromiumLogEvents =
+    [
+        "goog:cdp.Runtime.consoleAPICalled",
+        "goog:cdp.Runtime.exceptionThrown",
+        "goog:cdp.Runtime.executionContextCreated",
+        "goog:cdp.Runtime.executionContextDestroyed",
+        "goog:cdp.Runtime.executionContextsCleared",
+        "goog:cdp.Target.attachedToTarget",
+        "goog:cdp.Target.detachedFromTarget",
     ];
 
     /// <summary>What a browser may lack; each is subscribed on its own, and one it refuses leaves its feature out. Upstream's <c>OPTIONAL_EVENTS</c>.</summary>
@@ -705,12 +721,29 @@ internal sealed class BidiWorker
         // the first handle's open awaits this queued resize through the window resize queue (upstream's open passes it no budget either).
         _ = QuietlyAsync(EnsureWindowFitsAsync(Options.Viewport));
         await Task.WhenAll(
-                driver.Session.SubscribeAsync(new SubscribeCommandParameters([.. s_events])),
+                driver.Session.SubscribeAsync(
+                    new SubscribeCommandParameters([
+                        .. s_events,
+                        .. Options.Browser == BrowserName.Chromium ? s_chromiumLogEvents : s_firefoxLogEvents,
+                    ])
+                ),
                 Task.WhenAll(s_optionalEvents.Select(events => SubscribeOptionalAsync(driver, events))),
                 PageLib.InstallPreloadScriptsAsync(driver)
             )
             .ConfigureAwait(false);
-        var stops = new List<Action>
+        var stops = new List<Action>(
+            Options.Browser == BrowserName.Chromium
+                ? FollowCdpLogs(driver, browser.Cdp)
+                :
+                [
+                    driver
+                        .Log.OnEntryAdded.AddObserver(entry =>
+                            Owner(entry.Source.BrowsingContextId)
+                                ?.Logged(entry.Type, entry.Level.ToString().ToLowerInvariant(), entry.Text ?? "")
+                        )
+                        .Unobserve,
+                ]
+        )
         {
             driver
                 .BrowsingContext.OnContextCreated.AddObserver(info =>
@@ -773,12 +806,6 @@ internal sealed class BidiWorker
                 )
                 .Unobserve,
             driver
-                .Log.OnEntryAdded.AddObserver(entry =>
-                    Owner(entry.Source.BrowsingContextId)
-                        ?.Logged(entry.Type, entry.Level.ToString().ToLowerInvariant(), entry.Text ?? "")
-                )
-                .Unobserve,
-            driver
                 .Network.OnFetchError.AddObserver(@event =>
                     Owner(@event.BrowsingContextId)
                         ?.Emit(
@@ -818,6 +845,253 @@ internal sealed class BidiWorker
         {
             _stopListening.AddRange(stops);
         }
+    }
+
+    /// <summary>
+    /// FIXME (as upstream): follows what Chromium's pages log through the DevTools events the mapper forwards, never <c>log.entryAdded</c>: the
+    /// mapper builds that event's text only once a client subscribes to it, and its formatter throws on valid console calls, which ends the mapper
+    /// and the browser with it. It keeps the last 100 calls of each context unbuilt, so a subscription to <c>log</c> or <c>log.entryAdded</c> made
+    /// later builds those and fails the same way: nothing may subscribe to either on Chromium. An event names its DevTools session and execution
+    /// context. A frame's context, in its tab's session or an out-of-process frame's own, names the frame as it is created. A dedicated worker's
+    /// session logs for the frame that started it, and a service worker's, attached under each page it serves, for a frame of the first such page,
+    /// as on <c>log.entryAdded</c>. The mapper follows a service worker under that first page only, so its lines stop once that page closes. A
+    /// service worker's uncaught errors are dropped, since <c>web()</c> reports none. A worker another worker started logs nothing, here or on
+    /// <c>log.entryAdded</c>, and a shared worker belongs to no frame, so its lines are dropped. Each entry goes with the context, session, or
+    /// frame it names, and with the tab or frame that holds that frame, since the frames of a closed tab are destroyed with no event of their own.
+    /// Upstream's <c>followCdpLogs</c>.
+    /// </summary>
+    private List<Action> FollowCdpLogs(BiDiDriver driver, CdpEvents cdp)
+    {
+        var gate = new object();
+        var frames = new Dictionary<string, OrderedDictionary<int, string>>(StringComparer.Ordinal);
+        var workers = new Dictionary<string, (string Frame, string Type)>(StringComparer.Ordinal);
+        var parents = new Dictionary<string, string>(StringComparer.Ordinal);
+
+        bool Within(string? frame, string context)
+        {
+            while (frame is not null)
+            {
+                if (frame == context)
+                {
+                    return true;
+                }
+
+                frame = parents.GetValueOrDefault(frame);
+            }
+
+            return false;
+        }
+
+        string? FrameOf(string? session, int? executionContextId)
+        {
+            if (session is null)
+            {
+                return null;
+            }
+
+            if (
+                executionContextId is { } id
+                && frames.TryGetValue(session, out var contexts)
+                && contexts.TryGetValue(id, out var frame)
+            )
+            {
+                return frame;
+            }
+
+            return workers.TryGetValue(session, out var worker) ? worker.Frame : null;
+        }
+
+        var stops = new List<Action>();
+        stops.Add(
+            driver
+                .BrowsingContext.OnContextCreated.AddObserver(info =>
+                {
+                    if (info.Parent is { } parent)
+                    {
+                        lock (gate)
+                        {
+                            parents[info.BrowsingContextId] = parent;
+                        }
+                    }
+                })
+                .Unobserve
+        );
+        stops.Add(
+            driver
+                .BrowsingContext.OnContextDestroyed.AddObserver(info =>
+                {
+                    lock (gate)
+                    {
+                        foreach (var (session, contexts) in frames.ToArray())
+                        {
+                            foreach (
+                                var id in contexts
+                                    .Where(each => Within(each.Value, info.BrowsingContextId))
+                                    .Select(each => each.Key)
+                                    .ToArray()
+                            )
+                            {
+                                _ = contexts.Remove(id);
+                            }
+
+                            if (contexts.Count == 0)
+                            {
+                                _ = frames.Remove(session);
+                            }
+                        }
+
+                        foreach (
+                            var frame in parents.Keys.Where(frame => Within(frame, info.BrowsingContextId)).ToArray()
+                        )
+                        {
+                            _ = parents.Remove(frame);
+                        }
+                    }
+                })
+                .Unobserve
+        );
+
+        void ExecutionContextCreated(CdpEvent<ExecutionContextCreatedEvent> e)
+        {
+            if (e.Session is not { } session || e.Params?.Context.FrameId is not { } frame)
+            {
+                return;
+            }
+
+            lock (gate)
+            {
+                if (!frames.TryGetValue(session, out var contexts))
+                {
+                    frames[session] = contexts = [];
+                }
+
+                contexts[e.Params.Context.Id] = frame;
+            }
+        }
+
+        void ExecutionContextDestroyed(CdpEvent<ExecutionContextDestroyedEvent> e)
+        {
+            if (e.Session is { } session && e.Params is { } destroyed)
+            {
+                lock (gate)
+                {
+                    if (frames.TryGetValue(session, out var contexts))
+                    {
+                        _ = contexts.Remove(destroyed.ExecutionContextId);
+                    }
+                }
+            }
+        }
+
+        void ExecutionContextsCleared(CdpEvent<ExecutionContextsClearedEvent> e)
+        {
+            if (e.Session is { } session)
+            {
+                lock (gate)
+                {
+                    _ = frames.Remove(session);
+                }
+            }
+        }
+
+        void AttachedToTarget(CdpEvent<AttachedToTargetEvent> e)
+        {
+            if (e.Params is not { } attached)
+            {
+                return;
+            }
+
+            var (type, parentFrameId) = (attached.TargetInfo.Type, attached.TargetInfo.ParentFrameId);
+            lock (gate)
+            {
+                // A service worker is also attached under a session of no page, which has no frames here.
+                var frame = type switch
+                {
+                    "worker" => parentFrameId,
+                    "service_worker"
+                        when e.Session is { } session
+                            && frames.TryGetValue(session, out var contexts)
+                            && contexts.Count > 0 => contexts.GetAt(0).Value,
+                    _ => null,
+                };
+                if (frame is not null)
+                {
+                    workers[attached.SessionId] = (frame, type);
+                }
+            }
+        }
+
+        void DetachedFromTarget(CdpEvent<DetachedFromTargetEvent> e)
+        {
+            if (e.Params is { } detached)
+            {
+                lock (gate)
+                {
+                    _ = frames.Remove(detached.SessionId);
+                    _ = workers.Remove(detached.SessionId);
+                }
+            }
+        }
+
+        void ConsoleApiCalled(CdpEvent<ConsoleApiCalledEvent> e)
+        {
+            if (e.Params is not { } call)
+            {
+                return;
+            }
+
+            string? frame;
+            lock (gate)
+            {
+                frame = FrameOf(e.Session, call.ExecutionContextId);
+            }
+
+            Owner(frame)?.Logged("console", ConsoleTexts.ConsoleLevel(call.Type), ConsoleTexts.ConsoleText(call));
+        }
+
+        void ExceptionThrown(CdpEvent<ExceptionThrownEvent> e)
+        {
+            if (e.Params is not { } thrown)
+            {
+                return;
+            }
+
+            string? frame;
+            lock (gate)
+            {
+                if (
+                    e.Session is { } session
+                    && workers.TryGetValue(session, out var worker)
+                    && worker.Type == "service_worker"
+                )
+                {
+                    return;
+                }
+
+                frame = FrameOf(e.Session, thrown.ExceptionDetails.ExecutionContextId);
+            }
+
+            Owner(frame)?.Logged("javascript", "error", ConsoleTexts.ExceptionText(thrown.ExceptionDetails));
+        }
+
+        cdp.ExecutionContextCreated += ExecutionContextCreated;
+        cdp.ExecutionContextDestroyed += ExecutionContextDestroyed;
+        cdp.ExecutionContextsCleared += ExecutionContextsCleared;
+        cdp.AttachedToTarget += AttachedToTarget;
+        cdp.DetachedFromTarget += DetachedFromTarget;
+        cdp.ConsoleApiCalled += ConsoleApiCalled;
+        cdp.ExceptionThrown += ExceptionThrown;
+        stops.Add(() =>
+        {
+            cdp.ExecutionContextCreated -= ExecutionContextCreated;
+            cdp.ExecutionContextDestroyed -= ExecutionContextDestroyed;
+            cdp.ExecutionContextsCleared -= ExecutionContextsCleared;
+            cdp.AttachedToTarget -= AttachedToTarget;
+            cdp.DetachedFromTarget -= DetachedFromTarget;
+            cdp.ConsoleApiCalled -= ConsoleApiCalled;
+            cdp.ExceptionThrown -= ExceptionThrown;
+        });
+        return stops;
     }
 
     private static DialogType DialogKind(UserPromptType type) =>

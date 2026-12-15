@@ -107,6 +107,10 @@ A test written for the web engine runs here unchanged when it uses only the memb
 
 Sessions work too: a setup test's saved session keeps the user context's cookies and each open origin's `localStorage`, and a restore replaces them.
 
+### App log
+
+On Chromium, the lines the report's app log holds match the web engine's, except that BiDi writes `…` for a string over 100 characters inside an object or array, instead of keeping its first 50 and last 49 characters. It also logs console methods the web engine drops, such as `debug`, `count`, `table`, `dir`, and `trace`. A page's console calls and uncaught errors reach the engine through the mapper's DevTools events, never `log.entryAdded`: the mapper's formatter for that event throws on valid calls such as `console.log('%cstack', 'color: red', 'extra')` and takes the browser down with it. Firefox reports `log.entryAdded`.
+
 ### Not supported yet
 
 - Network interception (`route`), the clock, video, and downloads.
