@@ -297,7 +297,7 @@ Full reference: docs/reference/web.mdx.
 
 `reporters` in `e2e.config.json` lists `E2E.Reports.Reporter` types; they run
 after the last test with the run fixture (`E2ERunFixture`). `ctrf` is built in;
-`E2E.GitHub.GitHubReporter` posts a pull request comment. Details:
+`E2E.GitHub.GitHubReporter` posts a pull request comment. A reporter that shows the run in the terminal overrides `Interactive`; without one the run prints its run errors to stderr. Details:
 docs/reference/runner.mdx, "Reporters".
 
 Full reference: docs/docs/index.mdx, docs/integrations/github.mdx.

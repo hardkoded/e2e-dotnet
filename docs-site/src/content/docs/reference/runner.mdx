@@ -350,3 +350,9 @@ last test. `ctrf` is the built-in `CtrfReporter` (`ctrf.json` beside
 step needs `GITHUB_TOKEN` in its `env` and the job needs `permissions:
 pull-requests: write`. `E2E_GITHUB_KEY` (.NET-only) or `"options": { "key":
 "chromium" }` tells matrix jobs apart.
+
+A reporter that shows the run to a person in the terminal overrides
+`Reporter.Interactive` to return `true`, and handles the run's events with
+`OnEvent`. The run then prints no run error itself. Without one, the run prints
+each run error to stderr as `CODE: message`, so a run that stopped before its
+tests, such as on `NO_TESTS`, still says why.

@@ -50,4 +50,26 @@ public sealed class RunErrorsOnStderrTests
 
     [Fact]
     public void Leaves_the_run_error_to_a_viewer_that_shows_the_run() => Assert.Equal("", Print(viewing: true));
+
+    [Fact]
+    public void Prints_the_run_error_once_the_viewer_that_would_show_it_broke()
+    {
+        var stderr = new StringWriter();
+        var original = Console.Error;
+        Console.SetError(stderr);
+        try
+        {
+            using var listening = E2E.RunEvents.Subscribe(
+                new RunEventSubscriber("viewer", _ => throw new InvalidOperationException("boom")) { Viewer = true }
+            );
+            E2E.RunEvents.Emit(new RunErrorEvent(new E2E.Reports.ReportError { Code = "X", Message = "m" }));
+            HostRun.PrintRunErrors(RunWithError());
+        }
+        finally
+        {
+            Console.SetError(original);
+        }
+
+        Assert.Contains("INVALID_CONFIG: the filter is wrong\n", stderr.ToString(), StringComparison.Ordinal);
+    }
 }
