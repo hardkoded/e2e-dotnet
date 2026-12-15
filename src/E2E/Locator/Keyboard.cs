@@ -12,7 +12,7 @@ namespace E2E;
 /// and <see cref="Locator.FillAsync(string, ActionOptions?, CancellationToken)"/> send keys to that element). Upstream's <c>Keyboard</c>
 /// (<c>screen.keyboard</c>).
 /// </summary>
-public sealed class Keyboard
+public class Keyboard
 {
     private readonly Screen _screen;
 
@@ -22,10 +22,24 @@ public sealed class Keyboard
     }
 
     /// <summary>
+    /// A keyboard over the same screen as <paramref name="core"/>: what an engine's <see cref="EngineExtension.Keyboard"/> derives to change or add a
+    /// key (upstream spreads the core keyboard, <c>{ ...core, press }</c>).
+    /// </summary>
+    protected Keyboard(Keyboard core)
+    {
+        ArgumentNullException.ThrowIfNull(core);
+        _screen = core._screen;
+    }
+
+    /// <summary>
     /// Types plain text into whatever holds focus, as keystrokes. A secret goes through <see cref="Locator.FillAsync(Secret, ActionOptions?, CancellationToken)"/>,
     /// which never types it. Throws <c>UNSUPPORTED_CAPABILITY</c> on an engine that declares no keyboard.
     /// </summary>
-    public Task TypeAsync(string text, ActionOptions? options = null, CancellationToken cancellationToken = default)
+    public virtual Task TypeAsync(
+        string text,
+        ActionOptions? options = null,
+        CancellationToken cancellationToken = default
+    )
     {
         ArgumentNullException.ThrowIfNull(text);
         CheckOptions("keyboard.type", options);
@@ -38,7 +52,11 @@ public sealed class Keyboard
     /// Sends one key or chord: <c>Enter</c>, <c>Escape</c>, <c>Shift+Tab</c>, a character. Throws <c>UNSUPPORTED_CAPABILITY</c> on an engine that
     /// declares no keyboard.
     /// </summary>
-    public Task PressAsync(string key, ActionOptions? options = null, CancellationToken cancellationToken = default)
+    public virtual Task PressAsync(
+        string key,
+        ActionOptions? options = null,
+        CancellationToken cancellationToken = default
+    )
     {
         ArgumentNullException.ThrowIfNull(key);
         CheckOptions("keyboard.press", options);
@@ -51,7 +69,7 @@ public sealed class Keyboard
     /// Hides the on-screen keyboard. Upstream's <c>dismiss</c> exists only where the engine declares it; C# has no optional member, so
     /// <see cref="CanDismiss"/> says whether it does, and a call without it throws <c>UNSUPPORTED_CAPABILITY</c>.
     /// </summary>
-    public Task DismissAsync(ActionOptions? options = null, CancellationToken cancellationToken = default)
+    public virtual Task DismissAsync(ActionOptions? options = null, CancellationToken cancellationToken = default)
     {
         CheckOptions("keyboard.dismiss", options);
         return _screen.RunStepAsync(StepKind.Screen, "keyboard.dismiss", "", () =>
@@ -60,7 +78,7 @@ public sealed class Keyboard
     }
 
     /// <summary>Whether the engine has an on-screen keyboard <see cref="DismissAsync"/> hides. .NET-only: see <see cref="DismissAsync"/>.</summary>
-    public bool CanDismiss => _screen.Engine.CanDismissKeyboard;
+    public virtual bool CanDismiss => _screen.Engine.CanDismissKeyboard;
 
     private static void CheckOptions(string api, ActionOptions? options)
     {

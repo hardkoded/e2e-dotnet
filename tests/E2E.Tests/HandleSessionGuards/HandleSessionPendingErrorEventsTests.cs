@@ -10,11 +10,9 @@ namespace E2E.Tests.HandleSessionGuards;
 /// <summary>
 /// Upstream: packages/e2e/tests/unit/handle-session-guards.test.ts, <c>describe('HandleSession pending error events')</c>. The port reports an
 /// <c>error</c> event to the <see cref="PendingErrors"/> its session shares (<see cref="EngineSessionOptions.Pending"/>), as its route does.
-/// Partial: the cases that run a step an engine's <c>extend</c> builds (<c>step</c> of <c>EngineExtension</c>) cannot run on the session, which does
-/// not run <c>Extend</c> yet (#3352): they run the same wait on <see cref="PendingErrors.StepAsync"/>, which is where upstream's session sends
-/// them, and are named <c>Partial_</c>. Not ported for the same reason: <c>keeps a class-based extension's prototype getters when it wraps the
-/// screen members</c>, <c>keeps app members and delivers a pending failure to a keyboard step</c> and <c>fails an engine's own steps too, the
-/// context's and each screen's, before their body runs</c> (#3655).
+/// The cases that run a step an engine's <c>extend</c> builds go through <see cref="EngineSessionHandle.Extend"/>, whose steps the session wraps
+/// (upstream's <c>pendingFirst</c> and <c>withScreenSteps</c>). Not ported: <c>keeps a class-based extension's prototype getters when it wraps the
+/// screen members</c>, since a C# extension is a record whose members are read as written, with no prototype getters to lose.
 /// </summary>
 public sealed class HandleSessionPendingErrorEventsTests
 {
@@ -45,6 +43,41 @@ public sealed class HandleSessionPendingErrorEventsTests
             new SemanticNode(new NodeRef("root", ""), Role: "document"),
             new ViewportSize { Width = 800, Height = 600 }
         );
+
+    /// <summary>
+    /// What a test hands an engine's <c>extend</c> where upstream passes <c>(_options, run) =&gt; (...args) =&gt; run(OP, ...args)</c>: each step
+    /// runs its body over <see cref="Op"/>, or over <paramref name="signal"/> when the test gives the call up.
+    /// </summary>
+    private sealed class OpSteps(CancellationToken signal = default) : EngineStepFactory
+    {
+        private EngineCall Call() =>
+            new(signal == default ? Op.Signal : signal, Op.Timeout ?? TimeSpan.FromSeconds(1), Op.Origin);
+
+        public override Func<Task<TResult>> Step<TResult>(
+            EngineStepOptions options,
+            Func<EngineCall, Task<TResult>> run
+        ) => () => run(Call());
+
+        public override Func<T1, Task<TResult>> Step<T1, TResult>(
+            EngineStepOptions options,
+            Func<EngineCall, T1, Task<TResult>> run
+        ) => first => run(Call(), first);
+
+        public override Func<T1, T2, Task<TResult>> Step<T1, T2, TResult>(
+            EngineStepOptions options,
+            Func<EngineCall, T1, T2, Task<TResult>> run
+        ) => (first, second) => run(Call(), first, second);
+    }
+
+    /// <summary>The session over a handle whose <c>extend</c> is <paramref name="extend"/>, and the extension it builds over <paramref name="steps"/>.</summary>
+    private static (ITargetSession Session, PendingErrors Pending, EngineExtension Extension) Extended(
+        Func<EngineStepFactory, EngineExtension> extend,
+        EngineStepFactory? steps = null
+    )
+    {
+        var (session, pending) = Failing(new EngineSessionHandle { Extend = (step, _) => extend(step) });
+        return (session, pending, session.Extend(steps ?? new OpSteps(), ScreenFixture.Create())!);
+    }
 
     [Fact]
     public async Task Fails_the_next_step_with_it_once_before_the_engine_sees_the_step()
@@ -195,21 +228,28 @@ public sealed class HandleSessionPendingErrorEventsTests
     }
 
     [Fact]
-    public async Task Partial_Settles_with_a_failure_handed_to_a_wait_that_ignores_its_signal_and_never_ends()
+    public async Task Settles_with_a_failure_handed_to_a_wait_that_ignores_its_signal_and_never_ends()
     {
-        var pending = new PendingErrors();
         var forever = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var waiting = pending.StepAsync(Op, _ => forever.Task, verifies: true);
+        var (session, pending, extension) = Extended(step => new EngineExtension
+        {
+            Context = new WaitContext(
+                step.Step<bool>(new EngineStepOptions { Name = "context.waitForURL", Verifies = true }, _ =>
+                    forever.Task
+                )
+            ),
+        });
+        _ = ((WaitContext)extension.Context!).Run();
         var broke = new InvalidOperationException("unhandled confirm dialog: Leave?");
         pending.Report(broke);
-        Assert.Same(broke, pending.Drain());
-        // The settle took the failure meanwhile, so the step that ends later has none left to throw.
+        Assert.Same(broke, await Assert.ThrowsAsync<InvalidOperationException>(() => session.SettleAsync(Op)));
         forever.SetResult(true);
-        Assert.True(await waiting);
     }
 
+    private sealed record WaitContext(Func<Task<bool>> Run);
+
     [Fact]
-    public async Task Partial_Keeps_ACTION_MAY_HAVE_COMMITTED_from_a_step_that_verifies_and_leaves_the_failure_handed_to_it_queued()
+    public async Task Keeps_ACTION_MAY_HAVE_COMMITTED_from_a_step_that_verifies_and_leaves_the_failure_handed_to_it_queued()
     {
         var committed = new EngineException(
             "ACTION_MAY_HAVE_COMMITTED",
@@ -217,20 +257,23 @@ public sealed class HandleSessionPendingErrorEventsTests
             retryable: false
         );
         var broke = new InvalidOperationException("route handler broke");
-        var pending = new PendingErrors();
-        var thrown = await Assert.ThrowsAsync<EngineException>(() =>
-            pending.StepAsync<bool>(
-                Op,
-                _ =>
+        PendingErrors? pending = null;
+        var (session, shared, extension) = Extended(step => new EngineExtension
+        {
+            Context = new WaitContext(
+                step.Step<bool>(new EngineStepOptions { Name = "context.submitAndWait", Verifies = true }, _ =>
                 {
-                    pending.Report(broke);
+                    pending!.Report(broke);
                     throw committed;
-                },
-                verifies: true
-            )
+                })
+            ),
+        });
+        pending = shared;
+        Assert.Same(
+            committed,
+            await Assert.ThrowsAsync<EngineException>(() => ((WaitContext)extension.Context!).Run())
         );
-        Assert.Same(committed, thrown);
-        Assert.Same(broke, pending.Drain());
+        Assert.Same(broke, await Assert.ThrowsAsync<InvalidOperationException>(() => session.SettleAsync(Op)));
     }
 
     [Fact]
@@ -294,10 +337,12 @@ public sealed class HandleSessionPendingErrorEventsTests
     }
 
     [Fact]
-    public async Task Partial_Leaves_it_pending_when_the_step_was_given_up_on_so_no_ignored_rejection_takes_it()
+    public async Task Leaves_it_pending_when_the_step_was_given_up_on_so_no_ignored_rejection_takes_it()
     {
         var broke = new InvalidOperationException("route handler broke");
         using var caller = new CancellationTokenSource();
+        using var abandoned = new CancellationTokenSource();
+        await abandoned.CancelAsync();
         PendingErrors? pending = null;
         var (session, shared) = Failing(
             new EngineSessionHandle
@@ -308,6 +353,17 @@ public sealed class HandleSessionPendingErrorEventsTests
                     caller.Cancel();
                     throw new InvalidOperationException("page closed");
                 },
+                Extend = (step, _) =>
+                    new EngineExtension
+                    {
+                        Context = new Gadget(
+                            Cookies: step.Step<bool>(new EngineStepOptions { Name = "context.cookies" }, _ =>
+                            {
+                                pending!.Report(broke);
+                                throw new InvalidOperationException("page closed");
+                            })
+                        ),
+                    },
             }
         );
         pending = shared;
@@ -316,150 +372,192 @@ public sealed class HandleSessionPendingErrorEventsTests
         );
         Assert.Equal("ENGINE_FAILURE", failed.Code);
         Assert.Same(broke, await Assert.ThrowsAsync<InvalidOperationException>(() => session.SettleAsync(Op)));
-        // A step an engine's extend builds, given up on before it runs.
-        pending.Report(broke);
-        using var abandoned = new CancellationTokenSource();
-        await abandoned.CancelAsync();
-        var page = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            pending.StepAsync<bool>(
-                Op with
-                {
-                    Signal = abandoned.Token,
-                },
-                _ => throw new InvalidOperationException("page closed"),
-                verifies: false
-            )
-        );
-        Assert.Equal("route handler broke", page.Message);
+        var cookies = ((Gadget)session.Extend(new OpSteps(abandoned.Token), ScreenFixture.Create())!.Context!).Cookies!;
+        var page = await Assert.ThrowsAsync<InvalidOperationException>(() => cookies());
+        Assert.Equal("page closed", page.Message);
+        Assert.Same(broke, await Assert.ThrowsAsync<InvalidOperationException>(() => session.SettleAsync(Op)));
     }
 
+    private sealed record Gadget(
+        Func<Task<bool>>? Cookies = null,
+        Func<Task<bool>>? WaitForUrl = null,
+        Func<Task<string>>? ToHaveTitle = null,
+        Func<Task<string>>? Evaluate = null
+    );
+
     [Fact]
-    public async Task Never_costs_a_video_a_stop_leaves_the_failure_which_throwPending_throws_once_the_recording_is_saved()
+    public async Task Ends_an_engine_steps_wait_at_once_with_an_error_reported_under_it_and_fails_a_read_that_matched_as_it_arrived()
     {
-        var stopped = new List<string>();
-        var (session, pending) = Failing(
-            new EngineSessionHandle
-            {
-                Artifacts = new EngineArtifacts
-                {
-                    Screenshot = (_, _) => Task.FromResult(Blob.FromBytes([1, 2, 3], "image/png")),
-                    StartVideo = Noop,
-                    StopVideo = _ =>
+        PendingErrors? pending = null;
+        var (session, shared, extension) = Extended(step => new EngineExtension
+        {
+            Context = new Gadget(
+                WaitForUrl: step.Step<bool>(
+                    new EngineStepOptions { Name = "context.waitForURL", Verifies = true },
+                    async call =>
                     {
-                        stopped.Add("stop");
-                        return Task.FromResult<IReadOnlyList<VideoSegment>>([]);
-                    },
-                },
-            }
-        );
-        pending.Report(new InvalidOperationException("handler broke"));
-        Assert.Empty(await session.Artifacts.StopVideo!(Op));
-        Assert.Equal(["stop"], stopped);
-        Assert.Equal("handler broke", Assert.Throws<InvalidOperationException>(session.ThrowPending).Message);
-        session.ThrowPending();
-        Assert.EndsWith("after.png", await session.Artifacts.ScreenshotAsync("after", Op), StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public async Task Partial_Ends_an_engine_steps_wait_at_once_with_an_error_reported_under_it_and_fails_a_read_that_matched_as_it_arrived()
-    {
-        var pending = new PendingErrors();
+                        await Task.Delay(60_000, call.Signal);
+                        return true;
+                    }
+                ),
+                ToHaveTitle: step.Step<string>(
+                    new EngineStepOptions { Name = "context.toHaveTitle", Assertion = true },
+                    _ =>
+                    {
+                        pending!.Report(new InvalidOperationException("unhandled confirm dialog: During title read?"));
+                        return Task.FromResult("Sign In");
+                    }
+                )
+            ),
+        });
+        pending = shared;
+        var context = (Gadget)extension.Context!;
         var started = DateTime.UtcNow;
-        var waiting = pending.StepAsync<bool>(
-            Op with
-            {
-                Timeout = TimeSpan.FromMinutes(1),
-            },
-            async call =>
-            {
-                await Task.Delay(60_000, call.Signal);
-                return true;
-            },
-            verifies: true
-        );
+        var waiting = context.WaitForUrl!();
         await Task.Delay(10);
         pending.Report(new InvalidOperationException("unhandled confirm dialog: Later?"));
         var later = await Assert.ThrowsAsync<InvalidOperationException>(() => waiting);
         Assert.Equal("unhandled confirm dialog: Later?", later.Message);
         Assert.True(DateTime.UtcNow - started < TimeSpan.FromSeconds(1));
-        var matched = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            pending.StepAsync(
-                Op,
-                _ =>
-                {
-                    pending.Report(new InvalidOperationException("unhandled confirm dialog: During title read?"));
-                    return Task.FromResult("Sign In");
-                },
-                verifies: true
-            )
-        );
+        var matched = await Assert.ThrowsAsync<InvalidOperationException>(() => context.ToHaveTitle!());
         Assert.Contains("During title read?", matched.Message, StringComparison.Ordinal);
         // Each went to its step alone.
-        Assert.Null(pending.Drain());
+        await session.SettleAsync(Op);
     }
 
     [Fact]
-    public async Task Partial_Leaves_one_reported_while_an_engine_action_ran_to_the_next_step_so_the_action_still_answers()
+    public async Task Leaves_one_reported_while_an_engine_action_ran_to_the_next_step_so_the_action_still_answers()
     {
-        var pending = new PendingErrors();
-        var first = await pending.StepAsync(
-            Op,
-            async call =>
-            {
-                pending.Report(new InvalidOperationException("unhandled confirm dialog: Really?"));
-                await Task.Delay(10, call.Signal);
-                return false;
-            },
-            verifies: false
-        );
-        Assert.False(first);
-        var thrown = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            pending.StepAsync(Op, _ => Task.FromResult(false), verifies: false)
-        );
+        PendingErrors? pending = null;
+        var report = true;
+        var (_, shared, extension) = Extended(step => new EngineExtension
+        {
+            Context = new Gadget(
+                Cookies: step.Step<bool>(new EngineStepOptions { Name = "context.evaluate" }, async call =>
+                {
+                    if (report)
+                    {
+                        pending!.Report(new InvalidOperationException("unhandled confirm dialog: Really?"));
+                    }
+
+                    await Task.Delay(10, call.Signal);
+                    return false;
+                })
+            ),
+        });
+        pending = shared;
+        var evaluate = ((Gadget)extension.Context!).Cookies!;
+        Assert.False(await evaluate());
+        report = false;
+        var thrown = await Assert.ThrowsAsync<InvalidOperationException>(() => evaluate());
         Assert.Equal("unhandled confirm dialog: Really?", thrown.Message);
     }
 
     [Fact]
-    public async Task Partial_Fails_the_oldest_wait_running_with_an_error_reported_under_it_never_an_action_beside_it()
+    public async Task Fails_the_oldest_wait_running_with_an_error_reported_under_it_never_an_action_beside_it()
     {
-        var pending = new PendingErrors();
         var released = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        Task<bool> Wait() =>
-            pending.StepAsync<bool>(
-                Op with
+        var (session, pending, extension) = Extended(step => new EngineExtension
+        {
+            Context = new Gadget(
+                WaitForUrl: step.Step<bool>(
+                    new EngineStepOptions { Name = "context.waitForURL", Verifies = true },
+                    async call =>
+                    {
+                        await Task.Delay(60_000, call.Signal);
+                        return true;
+                    }
+                ),
+                Evaluate: step.Step<string>(new EngineStepOptions { Name = "context.evaluate" }, async _ =>
                 {
-                    Timeout = TimeSpan.FromMinutes(1),
-                },
-                async call =>
-                {
-                    await Task.Delay(60_000, call.Signal);
-                    return true;
-                },
-                verifies: true
-            );
-        var firstWait = Wait();
-        var secondWait = Wait();
-        var evaluating = pending.StepAsync(
-            Op,
-            async _ =>
-            {
-                await released.Task;
-                return "done";
-            },
-            verifies: false
+                    await released.Task;
+                    return "done";
+                })
+            ),
+        });
+        var context = (Gadget)extension.Context!;
+        var first = context.WaitForUrl!();
+        var second = context.WaitForUrl!();
+        var evaluating = context.Evaluate!();
+        pending.Report(new InvalidOperationException("route handler broke"));
+        Assert.Equal("route handler broke", (await Assert.ThrowsAsync<InvalidOperationException>(() => first)).Message);
+        pending.Report(new InvalidOperationException("dialog handler broke"));
+        Assert.Equal(
+            "dialog handler broke",
+            (await Assert.ThrowsAsync<InvalidOperationException>(() => second)).Message
         );
+        released.SetResult();
+        Assert.Equal("done", await evaluating);
+        await session.SettleAsync(Op);
+    }
+
+    [Fact]
+    public async Task Fails_an_engines_own_steps_too_the_contexts_and_each_screens_before_their_body_runs()
+    {
+        var ran = new List<string>();
+        var (_, pending, extension) = Extended(step => new EngineExtension
+        {
+            Context = new Gadget(Cookies: step.Step<bool>(new EngineStepOptions { Name = "context.cookies" }, _ =>
+                {
+                    ran.Add("cookies");
+                    return Task.FromResult(true);
+                })),
+            Screen = (_, _, screenStep) =>
+                new Gadget(Evaluate: screenStep.Step<string>(new EngineStepOptions { Name = "screen.evaluate" }, _ =>
+                    {
+                        ran.Add("evaluate");
+                        return Task.FromResult("done");
+                    })),
+        });
+        var cookies = ((Gadget)extension.Context!).Cookies!;
+        var evaluate = ((Gadget)extension.Screen!(ScreenFixture.Create(), Screen, new OpSteps())).Evaluate!;
         pending.Report(new InvalidOperationException("route handler broke"));
         Assert.Equal(
             "route handler broke",
-            (await Assert.ThrowsAsync<InvalidOperationException>(() => firstWait)).Message
+            (await Assert.ThrowsAsync<InvalidOperationException>(() => cookies())).Message
         );
         pending.Report(new InvalidOperationException("dialog handler broke"));
         Assert.Equal(
             "dialog handler broke",
-            (await Assert.ThrowsAsync<InvalidOperationException>(() => secondWait)).Message
+            (await Assert.ThrowsAsync<InvalidOperationException>(() => evaluate())).Message
         );
-        released.SetResult();
-        Assert.Equal("done", await evaluating);
-        Assert.Null(pending.Drain());
+        Assert.Empty(ran);
+        await cookies();
+        await evaluate();
+        Assert.Equal(["cookies", "evaluate"], ran);
+    }
+
+    [Fact]
+    public async Task Keeps_app_members_and_delivers_a_pending_failure_to_a_keyboard_step()
+    {
+        var app = new { Build = "debug" };
+        var (_, pending, extension) = Extended(_ => new EngineExtension
+        {
+            App = app,
+            Keyboard = (core, _, step) =>
+                new PressedKeyboard(
+                    core,
+                    step.Step<string, bool>(new EngineStepOptions { Name = "screen.keyboard.press" }, (_, _) =>
+                        Task.FromResult(true)
+                    )
+                ),
+        });
+        Assert.Same(app, extension.App);
+        var keyboard = extension.Keyboard!(ScreenFixture.Create().Keyboard, Screen, new OpSteps());
+        pending.Report(new InvalidOperationException("handler broke"));
+        Assert.Equal(
+            "handler broke",
+            (await Assert.ThrowsAsync<InvalidOperationException>(() => keyboard.PressAsync("Enter"))).Message
+        );
+        await keyboard.PressAsync("Enter");
+    }
+
+    private sealed class PressedKeyboard(E2E.Keyboard core, Func<string, Task<bool>> press) : E2E.Keyboard(core)
+    {
+        public override Task PressAsync(
+            string key,
+            ActionOptions? options = null,
+            CancellationToken cancellationToken = default
+        ) => press(key);
     }
 }

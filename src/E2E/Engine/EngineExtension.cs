@@ -109,6 +109,20 @@ public sealed record EngineExtension
     public object? Metadata { get; init; }
 
     /// <summary>
+    /// What the engine adds to the test's <c>app</c> (upstream's <c>app</c>, copied onto <c>app</c> by <c>createApp(..., extension()?.app)</c>). .NET-only
+    /// shape: <c>app.Members&lt;T&gt;()</c> reads it, as <see cref="Context"/> is read by <c>context.Members&lt;T&gt;()</c>.
+    /// </summary>
+    public object? App { get; init; }
+
+    /// <summary>
+    /// Builds each screen's <c>screen.Keyboard</c> from core's (upstream's <c>keyboard</c>, applied by <c>engineScreenExtender</c>): the function
+    /// receives the core <see cref="E2E.Keyboard"/>, the screen it belongs to, and that screen's <see cref="EngineStepFactory"/>, and returns the
+    /// keyboard the screen exposes. Subclass <see cref="E2E.Keyboard"/> over the core one to change or add a key. Requires
+    /// <see cref="EngineSessionHandle.Screens"/> where the engine addresses screens.
+    /// </summary>
+    public Func<Keyboard, EngineScreen, EngineStepFactory, Keyboard>? Keyboard { get; init; }
+
+    /// <summary>
     /// Members of each screen of the handle, built once per screen. The <see cref="EngineStepFactory"/> there is bound to that screen's id.
     /// Requires <see cref="EngineSessionHandle.Screens"/>. The context's own screen gets <see cref="EngineScreen.Id"/>
     /// <see cref="OperationContext.FirstScreen"/>, with <see cref="EngineScreen.First"/> set.

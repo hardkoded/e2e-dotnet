@@ -973,8 +973,59 @@ public static class EngineSessionFactory
             await Call(operation, "point actions", () => performAt(point, action, Of(operation))).ConfigureAwait(false);
         }
 
-        public EngineExtension? Extend(EngineStepFactory step, Screen screen) =>
-            Live?.Extend is { } extend ? EngineResults.CheckExtension(extend(step, screen), _engineName) : null;
+        public EngineExtension? Extend(EngineStepFactory step, Screen screen)
+        {
+            if (Live?.Extend is not { } extend)
+            {
+                return null;
+            }
+
+            var extension = EngineResults.CheckExtension(extend(PendingFirst(step), screen), _engineName);
+            return EngineResults.WithScreenSteps(extension, PendingFirst);
+        }
+
+        /// <summary>
+        /// Builds steps that throw a pending <c>error</c> event first (<see cref="PendingErrors.StepAsync{TResult}(EngineCall, Func{EngineCall, Task{TResult}}, bool)"/>).
+        /// A step that verifies (an assertion, by default) also fails with one reported while it runs, its wait ended at once. Upstream's
+        /// <c>pendingFirst</c> (<c>engine/session.ts</c>).
+        /// </summary>
+        private EngineStepFactory PendingFirst(EngineStepFactory step) => new PendingFirstFactory(step, _pending);
+
+        private sealed class PendingFirstFactory(EngineStepFactory inner, PendingErrors pending) : EngineStepFactory
+        {
+            public override Func<Task<TResult>> Step<TResult>(
+                EngineStepOptions options,
+                Func<EngineCall, Task<TResult>> run
+            )
+            {
+                var verifies = Verifies(options);
+                return inner.Step(options, call => pending.StepAsync(call, each => run(each), verifies));
+            }
+
+            public override Func<T1, Task<TResult>> Step<T1, TResult>(
+                EngineStepOptions options,
+                Func<EngineCall, T1, Task<TResult>> run
+            )
+            {
+                var verifies = Verifies(options);
+                return inner.Step<T1, TResult>(options, (call, first) =>
+                    pending.StepAsync(call, each => run(each, first), verifies)
+                );
+            }
+
+            public override Func<T1, T2, Task<TResult>> Step<T1, T2, TResult>(
+                EngineStepOptions options,
+                Func<EngineCall, T1, T2, Task<TResult>> run
+            )
+            {
+                var verifies = Verifies(options);
+                return inner.Step<T1, T2, TResult>(options, (call, first, second) =>
+                    pending.StepAsync(call, each => run(each, first, second), verifies)
+                );
+            }
+
+            private static bool Verifies(EngineStepOptions options) => options.Verifies ?? options.Assertion;
+        }
 
         /// <summary>
         /// Merges what the handle's <c>Info</c> reports into <see cref="Environment"/>, best effort. Raced, not trusted to the engine: an

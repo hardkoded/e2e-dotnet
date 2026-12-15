@@ -6,11 +6,11 @@ namespace E2E.Engine;
 
 /// <summary>
 /// The failures a handle reported as <c>error</c> events, on their way to the step they fail. One reported while a step run through
-/// <see cref="StepAsync"/> that verifies (an assertion, <c>waitForURL</c>) is running aborts that step's call, so its wait ends at once and it fails
+/// <see cref="StepAsync{TResult}(OperationContext, Func{OperationContext, Task{TResult}}, bool)"/> that verifies (an assertion, <c>waitForURL</c>) is running aborts that step's call, so its wait ends at once and it fails
 /// with the reported error, even when its read matched, provided <c>run</c> observes the token it is handed. Core's own assertions and
 /// <c>waitForURL</c> check around the call instead (<c>PendingFirstAsync</c>): a report during a blocked read does not end that read at once. Any other waits for the next step that enters the handle, or for the settle: an action that opened a dialog
 /// (<c>evaluate('confirm()')</c>) still answers what the dialog's dismissal gave it. Upstream's <c>PendingErrors</c>
-/// (<c>engine/pending-errors.ts</c>). Safe for concurrent use: an engine reports from its own threads. <see cref="StepAsync"/> serves the steps an
+/// (<c>engine/pending-errors.ts</c>). Safe for concurrent use: an engine reports from its own threads. <see cref="StepAsync{TResult}(OperationContext, Func{OperationContext, Task{TResult}}, bool)"/> serves the steps an
 /// engine's <c>Extend</c> builds, which core does not run yet (#3352, #3655); the session's own calls use <see cref="ThrowFirst"/> and
 /// <see cref="ThrowOver"/>.
 /// </summary>
@@ -147,13 +147,31 @@ public sealed class PendingErrors
     /// was handed and is thrown in place of whatever <paramref name="run"/> ends with, success included, so a wait ends once <paramref name="run"/> observes that token (a <paramref name="run"/> that ignores it keeps being awaited) and a read that
     /// matched while the app failed does not pass. Over <c>ACTION_MAY_HAVE_COMMITTED</c> it stays queued instead. Upstream's <c>step</c>.
     /// </summary>
-    public async Task<TResult> StepAsync<TResult>(
+    public Task<TResult> StepAsync<TResult>(
         OperationContext call,
         Func<OperationContext, Task<TResult>> run,
         bool verifies
     )
     {
         ArgumentNullException.ThrowIfNull(call);
+        return StepAsync(call, call.Signal, (each, signal) => each with { Signal = signal }, run, verifies);
+    }
+
+    /// <summary>The form of <see cref="StepAsync{TResult}(OperationContext, Func{OperationContext, Task{TResult}}, bool)"/> an engine's own steps take: over the <see cref="EngineCall"/> each hears (upstream's <c>step</c> of <c>PendingErrors</c> over <c>call</c>).</summary>
+    public Task<TResult> StepAsync<TResult>(EngineCall call, Func<EngineCall, Task<TResult>> run, bool verifies)
+    {
+        ArgumentNullException.ThrowIfNull(call);
+        return StepAsync(call, call.Signal, (each, signal) => each with { Signal = signal }, run, verifies);
+    }
+
+    private async Task<TResult> StepAsync<TCall, TResult>(
+        TCall call,
+        CancellationToken given,
+        Func<TCall, CancellationToken, TCall> withSignal,
+        Func<TCall, Task<TResult>> run,
+        bool verifies
+    )
+    {
         ArgumentNullException.ThrowIfNull(run);
         ThrowFirst();
         if (!verifies)
@@ -164,25 +182,25 @@ public sealed class PendingErrors
             }
             catch (Exception cause)
             {
-                ThrowOver(cause, call.Signal);
+                ThrowOver(cause, given);
                 throw;
             }
         }
 
         using var reported = new CancellationTokenSource();
-        var step = new RunningStep(call.Signal, reported);
+        var step = new RunningStep(given, reported);
         lock (_gate)
         {
             _running.Add(step);
         }
 
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(call.Signal, reported.Token);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(given, reported.Token);
         // Given up on: the failure it was handed is released, for the next step or the settle.
-        using var abandoned = call.Signal.Register(() => Abandon(step));
+        using var abandoned = given.Register(() => Abandon(step));
         TResult result;
         try
         {
-            result = await run(call with { Signal = linked.Token }).ConfigureAwait(false);
+            result = await run(withSignal(call, linked.Token)).ConfigureAwait(false);
         }
         catch (Exception cause)
         {
@@ -191,7 +209,7 @@ public sealed class PendingErrors
                 HandOn(step);
             }
 
-            ThrowOver(cause, call.Signal);
+            ThrowOver(cause, given);
             throw;
         }
         finally
@@ -200,7 +218,7 @@ public sealed class PendingErrors
         }
 
         HandOn(step);
-        if (!call.Signal.IsCancellationRequested)
+        if (!given.IsCancellationRequested)
         {
             ThrowFirst();
         }

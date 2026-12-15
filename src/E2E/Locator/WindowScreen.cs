@@ -34,7 +34,15 @@ public class WindowScreen : Screen
     }
 
     /// <summary>What the engine adds to this screen, set by the context that made it.</summary>
-    internal EngineMembers? EngineMembers { get; set; }
+    internal EngineMembers? EngineMembers
+    {
+        get;
+        set
+        {
+            field = value;
+            KeyboardHook = value?.KeyboardHook;
+        }
+    }
 
     /// <summary>
     /// What the engine adds to this screen (<see cref="EngineMembersSpec.Screen"/>), as <typeparamref name="T"/>, the type it declares: the web and Electron

@@ -16,6 +16,9 @@ namespace E2E;
 /// </summary>
 internal sealed class EngineMembers(string what, Delegate? factory, Func<EngineFixtureContext> context)
 {
+    /// <summary>What the engine does to the screen's keyboard (<see cref="EngineExtension.Keyboard"/>); null for a screen it leaves alone.</summary>
+    internal Func<Keyboard, Keyboard>? KeyboardHook { get; init; }
+
     private readonly object _gate = new();
     private Func<object?>? _extended;
     private object? _built;
@@ -25,8 +28,16 @@ internal sealed class EngineMembers(string what, Delegate? factory, Func<EngineF
     /// builds for one screen), read from <paramref name="extended"/> on first read and kept: null is a target whose engine adds none, which
     /// <see cref="Get{T}"/> refuses as <see cref="None"/> does. Upstream's <c>addMembers</c> reads the extension on first access too.
     /// </summary>
-    public static EngineMembers Extended(string what, Func<object?> extended) =>
-        new(what, null, () => throw new InvalidOperationException()) { _extended = extended };
+    public static EngineMembers Extended(
+        string what,
+        Func<object?> extended,
+        Func<Keyboard, Keyboard>? keyboardHook = null
+    ) =>
+        new(what, null, () => throw new InvalidOperationException())
+        {
+            _extended = extended,
+            KeyboardHook = keyboardHook,
+        };
 
     /// <summary>What a core object has where the engine adds no members: every read is <c>UNSUPPORTED_CAPABILITY</c>.</summary>
     public static EngineMembers None(string what) => new(what, null, () => throw new InvalidOperationException());
