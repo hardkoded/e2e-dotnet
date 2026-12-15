@@ -649,6 +649,7 @@ public sealed class E2ESession : IAsyncDisposable
             var scope = new AttemptScope
             {
                 SharesSecrets = true,
+                LaunchSharing = options.LaunchSharing,
                 AttemptId = attemptId,
                 ArtifactsDir = attemptDir,
                 RerunDir = options.RerunDir,
@@ -3404,6 +3405,9 @@ public sealed record E2ESessionOptions
 
     /// <summary>The <c>launch()</c> host this session belongs to, handed to the engine; the target is held by one host.</summary>
     internal string? HostId { get; init; }
+
+    /// <summary>The share of a launch the session's learned values go to, kept until its worker closes (upstream's <c>launchSharing</c>); none for a test's session.</summary>
+    internal Secrecy.Sharing? LaunchSharing { get; init; }
 
     /// <summary>
     /// The folders, under <see cref="ResultsDirectory"/>, the attempt's artifacts go in, given the attempt's id. Null names them after the test, as a

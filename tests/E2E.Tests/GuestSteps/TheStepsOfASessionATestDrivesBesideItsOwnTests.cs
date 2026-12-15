@@ -200,6 +200,17 @@ public sealed class TheStepsOfASessionATestDrivesBesideItsOwnTests
     }
 
     [Fact]
+    public async Task Hands_the_test_a_long_label_whole_so_the_test_redacts_a_value_it_alone_knows_past_the_reports_cut()
+    {
+        const string value = "known-to-the-test-only-7719";
+        var (test, session, _, _) = Pair(redact: text => text.Replace(value, "<secret:otp>", StringComparison.Ordinal));
+        var longLabel = new string('x', 8185) + value;
+        await session.RunAsync(StepKind.Resource, "request.get", longLabel, () => Task.CompletedTask);
+
+        Assert.Equal(new string('x', 8185) + "<secret:otp>", test.All()[0].Label);
+    }
+
+    [Fact]
     public void Reads_the_sessions_test_lines_against_the_tests_project_when_the_sessions_root_is_another_directory()
     {
         var (test, _, mirror, _) = Pair(sessionRoot: Path.Combine(Root, "packages", "bot"));

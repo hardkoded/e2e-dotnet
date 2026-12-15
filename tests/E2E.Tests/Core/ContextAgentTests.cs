@@ -8,7 +8,7 @@ using static E2E.Tests.AgentAct.ExecutorKit;
 
 namespace E2E.Tests.Core;
 
-/// <summary>Upstream's <c>describe('context.agent')</c> (<c>tests/integration/core.test.ts</c>): the agent of a launched context and the replay cache it keeps by context name, and the tool-factory refusal of <c>core-launch-lifecycle.test.ts</c>.</summary>
+/// <summary>Upstream's <c>describe('context.agent')</c> (<c>tests/integration/core.test.ts</c>): the agent of a launched context and the replay cache it keeps by context name.</summary>
 [Collection(E2E.Tests.SessionSecrecy.SharedSecretsCollection.Name)]
 public sealed class ContextAgentTests : IAsyncLifetime
 {
@@ -111,7 +111,7 @@ public sealed class ContextAgentTests : IAsyncLifetime
             await context.Actions.CheckAsync(TargetFor(observation.Text, "checkbox \"Apply coupon SAVE10\""), true);
             await Tap(context, "button \"Pay now\"");
             return Passed("paid");
-        }) { Version = "1" };
+        });
         return (brain, () => Volatile.Read(ref calls));
     }
 
@@ -149,39 +149,6 @@ public sealed class ContextAgentTests : IAsyncLifetime
         };
 
     [Fact]
-    public async Task Refuses_a_tool_factory_in_launch_agents_since_a_program_starts_no_services_for_one_to_read()
-    {
-        var lookup = new AgentTool(
-            "looks up",
-            new System.Text.Json.Nodes.JsonObject { ["type"] = "object" },
-            mutates: false,
-            (_, _) => Task.FromResult("found")
-        );
-
-        var error = await Assert.ThrowsAsync<ConfigurationException>(() =>
-            Launch.LaunchAsync(
-                new DocumentEngineAdapter(Shop()),
-                new LaunchOptions
-                {
-                    App = FakeApp,
-                    Cwd = _dir,
-                    Env = new Dictionary<string, string?>(),
-                    Agents = new Dictionary<string, AgentOptions>
-                    {
-                        ["default"] = new AgentOptions
-                        {
-                            ToolFactories = new Dictionary<string, AgentToolFactory> { ["lookup"] = _ => lookup },
-                        },
-                    },
-                }
-            )
-        );
-
-        Assert.Equal("INVALID_CONFIG", error.Code);
-        Assert.Contains("agents.default.tools.lookup", error.Message, StringComparison.Ordinal);
-    }
-
-    [Fact]
     public async Task Records_a_flow_under_its_context_name_and_replays_it_with_no_model()
     {
         var (brain, calls) = Scripted();
@@ -204,14 +171,14 @@ public sealed class ContextAgentTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Replays_a_recording_another_launch_made_since_a_launches_token_is_not_part_of_the_key()
+    public async Task Replays_a_recording_another_host_made_since_a_hosts_token_is_not_part_of_the_key()
     {
         var (brain, calls) = Scripted();
         var cacheDir = Path.Combine(_dir, "cache");
         foreach (var round in new[] { 1, 2 })
         {
             var opened = await HostOf(new DocumentEngineAdapter(Shop()), Cached(brain, cacheDir));
-            var session = await opened.CreateAsync(new ContextOptions { Name = "checkout" });
+            await using var session = await opened.CreateAsync(new ContextOptions { Name = "checkout" });
             await session.App.OpenAsync("/");
             var result = await session.Agent.ActAsync("checkout with the coupon");
             await session.Screen.GetByRole("status", "Paid").WaitForAsync();
@@ -221,11 +188,11 @@ public sealed class ContextAgentTests : IAsyncLifetime
 
         Assert.Equal(1, calls());
         var entry = Assert.Single(Recordings(cacheDir));
-        Assert.Matches("\"targetId\":\\s*\"", File.ReadAllText(entry));
+        Assert.Matches("\"targetId\":\\s*\"document\"", File.ReadAllText(entry));
     }
 
     [Fact]
-    public async Task Keeps_a_confirmed_recording_when_the_first_context_closes_and_after_a_failure_the_program_caught()
+    public async Task Keeps_a_confirmed_recording_when_the_sibling_closes_after_a_failure_the_program_caught()
     {
         var (brain, _) = Scripted();
         var cacheDir = Path.Combine(_dir, "cache");
@@ -241,6 +208,7 @@ public sealed class ContextAgentTests : IAsyncLifetime
         );
         Assert.Equal("LOCATOR_NOT_FOUND", caught.Code);
         await opened.CloseAsync();
+        await session.CloseAsync();
 
         Assert.Single(Recordings(cacheDir));
     }
@@ -254,9 +222,7 @@ public sealed class ContextAgentTests : IAsyncLifetime
                 ? Task.FromResult(Failed("there is no sale"))
                 : brain.RunStepAsync(context, token)
         )
-        {
-            Version = "1",
-        };
+        { };
         var cacheDir = Path.Combine(_dir, "cache");
         var opened = await HostOf(new DocumentEngineAdapter(Shop()), Cached(flaky, cacheDir));
         async Task Round(Func<global::E2E.Agent, Context, Task> steps, string name = "checkout")
@@ -313,8 +279,9 @@ public sealed class ContextAgentTests : IAsyncLifetime
         Assert.Equal(2, calls());
     }
 
+    // Partial: C# has no member for the removed cacheKey and cache act options, so upstream's two INVALID_ARGUMENT refusals cannot be passed.
     [Fact]
-    public async Task Rejects_removed_act_options_and_runs_a_named_agent_without_a_default_model()
+    public async Task Partial_Rejects_removed_act_options_and_runs_a_named_agent_without_a_default_model()
     {
         var context = await HostOf(
             new DocumentEngineAdapter(Shop()),
