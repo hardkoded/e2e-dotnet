@@ -1,0 +1,169 @@
+---
+title: Launch and contexts
+description: "API reference for Launch.LaunchAsync and the Context it returns: options, storage, secrets, agents, replay cache, CreateAsync, and CloseAsync, for a program with no test runner."
+---
+
+`Launch.LaunchAsync` is the API of a program that drives a browser, a device, or a Mac app with no test runner around it. It returns a `Context`, `context.CreateAsync` opens more, and `context.Agent` acts on one. The [guide](/docs/core/) shows each of them in use. This page ports upstream's `docs/reference/core.mdx` (`@e2e-dev/core`; tester-army/e2e#2969, #2989).
+
+```csharp
+await using var context = await Launch.LaunchAsync(
+    new WebEngine(),
+    new LaunchOptions { App = new LaunchApp { Url = "https://shop.example.com" } }
+);
+await context.App.OpenAsync("/products/A-1001");
+Console.WriteLine(await context.Screen.GetByTestId("sale-price").TextContentAsync());
+```
+
+## LaunchAsync
+
+Prepares an engine, starts a worker on it, and returns the first context. The first launch of `WebEngine` downloads a browser. It takes an `IEngine`, an `IEngine<TFixtures>` (the context then holds the fixtures as `context.Members<TFixtures>()`), or an `EngineHandle`.
+
+`LaunchAsync` runs independently of the test runner, even inside a test: the test does not close the context or include its steps, screenshots, or videos in the report. Close each context with `await using` or `CloseAsync()`. For automatic cleanup and reporting, call [`CreateAsync`](/reference/context/#createasync) on the test's own context.
+
+| `LaunchOptions` | Type | Default |
+| --- | --- | --- |
+| `App` | `LaunchApp` | none |
+| `Secrets` | `IReadOnlyDictionary<string, string>` | none |
+| `Storage` | `Blob` | none |
+| `Agents` | `IReadOnlyDictionary<string, AgentOptions>` | none |
+| `Cache` | `CacheConfig` | off |
+| `Headed` | `bool` | `false` |
+| `Timeout` | `TimeSpan?` | per operation |
+| `Signal` | `CancellationToken` | none |
+| `ArtifactsDir` | `string` | a temp directory |
+| `Cwd` | `string` | the current directory |
+| `Env` | `IReadOnlyDictionary<string, string?>` | none |
+| `OnEvent` | `Action<SessionEvent>` | none |
+
+- `Secrets` are values by name, 6 characters or more each. Fill one with `Secret.Create(name, value)`. A value given here is redacted from every context of the launch.
+- `Storage` is what `context.Storage.GetAsync()` read on a context of the same engine and app, restored into the first context. The same `Blob` object, in the same process, is checked as [`Storage.SetAsync`](#storage) checks it.
+- `Agents` are the agents `context.Agent` runs. Tools are `AgentTool` values: a tool factory is `INVALID_CONFIG`, since a program starts no services. The AI SDK decision provider loads on the first agent call.
+- `Cache` is the replay cache of `Agent.ActAsync`. See [Replay recorded steps](/docs/core/#replay-recorded-steps).
+- `Headed` shows the browser window, or brings a desktop app to the front when it opens. A device ignores it.
+- `Signal` (and the token `LaunchAsync` takes) cancels opening and operations on every context. You still need to close each open context.
+- `ArtifactsDir` is where screenshots, downloads, and recordings go, from `Cwd`. The default directory is deleted when the first context closes. A directory you specify is kept.
+- `OnEvent` hears what happened outside operations, on any context of the launch: `SessionEvent.Notice`, `Console`, `PageError`, `Network`, `System`, and `Navigation`. Every event arrives with secrets redacted, and what the listener throws is ignored.
+
+`LaunchAsync` installs no signal handlers. For Ctrl-C, cancel your own token from your `Console.CancelKeyPress` handler and close each context with `await using` or in `finally`.
+
+| Throws | When |
+| --- | --- |
+| `INVALID_ARGUMENT` | The engine is null, `Timeout` is zero or infinite, or `App` has a field the engine does not take. |
+| `SESSION_MISMATCH` | `Storage` is a `Blob` this process read on another engine, engine version, or app. |
+| `SESSION_EXPIRED` | `Storage` is a `Blob` this process read whose storage has expired. |
+| `SESSION_INVALID` | `Storage` holds no storage the engine wrote. |
+| `INVALID_CONFIG` | The engine refuses the app: `WebEngine` without `Url`, a device or desktop engine without `BundleId` or `AppPath`, or a `LinkBase` the engine cannot use. |
+
+### App
+
+| `LaunchApp` field | For | Meaning |
+| --- | --- | --- |
+| `Url` | web | The app's URL. `App.OpenAsync(path)` resolves against it. |
+| `BasicAuth` | web | HTTP Basic credentials for the origin of `Url`. |
+| `BundleId` | mobile, desktop | The installed app to launch. |
+| `AppPath` | mobile, desktop, Electron | A mobile build, a macOS `.app` or Windows `.exe`, or an Electron app directory or entry file. |
+| `LinkBase` | mobile | What `App.OpenAsync(path)` joins the path to and opens as a link. |
+| `Identity` | all | The app's name for recordings and for checking a storage `Blob`. |
+| `LaunchArguments`, `LaunchArgumentValues` | mobile, desktop, Electron | Arguments the app launches with. |
+| `Permissions`, `AllPermissions` | web, mobile | Permissions to grant or deny, or every one the engine can. |
+
+### Timeout
+
+`LaunchOptions.Timeout` is the default timeout of one operation. Without it:
+
+| Operation | Default |
+| --- | --- |
+| An action, a wait, or a read | 30 seconds |
+| `App.OpenAsync()`, `App.RestartAsync()`, `Storage.*` | 120 seconds |
+| Engine start in `LaunchAsync` | 60 seconds |
+| An agent step | 120 seconds, or the call's own `Timeout` |
+
+There is no context deadline.
+
+## Context
+
+`LaunchAsync` and `CreateAsync` return a `Context`.
+
+| Member | Returns |
+| --- | --- |
+| `Screen` | [`Screen`](/reference/context/) |
+| `App` | `App` |
+| `Agent` | [`Agent`](/reference/agent/) |
+| `Platform` | `string` |
+| `Storage` | `ContextStorage` |
+| `Members<T>()` | what the engine adds, such as `WebFixtures` or `MobileFixtures` |
+| [`CreateAsync`](#createasync) | `Task<Context>` |
+| [`CloseAsync`](#closeasync) | `Task` |
+
+Await every call. A call nothing awaits fails when its context is closed.
+
+### Agent
+
+Configure agents by name in `LaunchOptions.Agents`. The same [agent methods](/reference/agent/) work in a program and a test. Calls use `default` unless a call names another agent. A built-in agent without a model fails with `MODEL_UNAVAILABLE`.
+
+### Storage
+
+The context's persisted storage as one `Blob`: cookies and local storage on a browser.
+
+| Method | Returns |
+| --- | --- |
+| `GetAsync()` | `Task<Blob>` |
+| `SetAsync(storage)` | `Task` |
+| `ClearAsync()` | `Task` |
+
+`SetAsync` replaces the whole storage with what `GetAsync()` returned, and `ClearAsync` empties it. Open the app again with `App.OpenAsync()` afterward. The blob holds credentials in the clear: keep it out of logs and version control. Restored in the same process, the same `Blob` object `GetAsync()` returned has the secret values of the context that read it redacted, is refused with `SESSION_MISMATCH` by a context of another engine, engine version, or app, and with `SESSION_EXPIRED` once the storage it holds has expired. A copy (`Blob.FromBytes(...)`) or bytes loaded from disk carry none of these, so configure the secrets on the restoring context. A blob that holds no storage the engine wrote is refused with `SESSION_INVALID`. An engine with no storage to read, such as the mobile engine, fails `GetAsync` and `SetAsync` with `UNSUPPORTED_CAPABILITY`.
+
+```csharp
+var storage = await context.Storage.GetAsync();
+await using var next = await Launch.LaunchAsync(new WebEngine(), new LaunchOptions { App = app, Storage = storage });
+```
+
+### CreateAsync
+
+Opens another context on the same worker, with storage of its own: a second user. Any number may be open at once, on an engine that can open more than one.
+
+```csharp
+await using var second = await context.CreateAsync(new ContextOptions { Storage = storage, Signal = token });
+```
+
+| `ContextOptions` | Type | Default |
+| --- | --- | --- |
+| `Name` | `string` | `context-<n>` |
+| `Storage` | `Blob` | none |
+| `Signal` | `CancellationToken` | none |
+
+`Name` separates recordings by flow. Use 1 to 64 ASCII letters, digits, underscores, dots, or hyphens, and never only dots. `default` and `video` are reserved, ignoring case, and a taken `context-<n>` or `launch-<n>` name is skipped when a name is generated. The context `LaunchAsync` returns and unnamed contexts share the default replay scope.
+
+| Throws | When |
+| --- | --- |
+| `INVALID_ARGUMENT` | A `Name` `CreateAsync` does not take. |
+| `SESSION_MISMATCH` | `Storage` is a `Blob` this process read on another engine, engine version, or app. |
+| `SESSION_EXPIRED` | `Storage` is a `Blob` this process read whose storage has expired. |
+| `SESSION_INVALID` | `Storage` holds no storage the engine wrote. |
+| `CANCELLED` | The context you called `CreateAsync` on is closed or a `Signal` cancelled. |
+| `UNSUPPORTED_CAPABILITY` | The engine can't open another context beside the open ones. |
+| `WORKER_PROTOCOL` | A context failed to clean up and the worker can't open more contexts. Close the remaining contexts and call `LaunchAsync` again. |
+
+### CloseAsync
+
+Closes the context. Its running calls and later operations fail with `CANCELLED`. Closing the context `LaunchAsync` returned closes every context the launch made, then the engine, and removes the temporary artifacts directory. Repeated calls return the same task. If cleanup fails, `CloseAsync` throws an `AggregateException`. `await using` calls it at the end of the block.
+
+### Cache
+
+Set `LaunchOptions.Cache` to a `CacheConfig`. Leave it unset to disable replay. Every context uses the launch settings.
+
+| Field | Type | Default |
+| --- | --- | --- |
+| `Directory` | `string` | `.e2e/cache` |
+| `Mode` | `CacheMode` | `ReadWrite` |
+| `Strict` | `bool` | `false` |
+| `Store` | `IStepCache` | the file store |
+
+[Replay recorded steps](/docs/core/#replay-recorded-steps) says how a recording is keyed and when it is saved.
+
+## Related
+
+- [Drive an app without a test runner](/docs/core/)
+- [Context and screens](/reference/context/)
+- [Agent behavior details](/reference/agent/)
+- [Errors](/reference/errors/)

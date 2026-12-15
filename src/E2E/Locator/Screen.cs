@@ -1405,12 +1405,12 @@ public sealed class Locator
             );
     }
 
-    /// <summary>Waits up to the action timeout for one match, then reads one platform attribute once, or null when the node does not have it. Fails with <c>POLICY_DENIED</c> on a secure field.</summary>
+    /// <summary>Waits up to the action timeout for one match, then reads one platform attribute once, or null when the node does not have it. The name matches in any letter case, as an HTML attribute name does in a page: <c>GetAttributeAsync("tabIndex")</c> reads <c>tabindex</c>. A name the document keeps in mixed case, such as an SVG <c>viewBox</c>, has to be written that way. Fails with <c>POLICY_DENIED</c> on a secure field.</summary>
     public async Task<string?> GetAttributeAsync(string name, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         var node = await ResolveReadableAsync(cancellationToken).ConfigureAwait(false);
-        return node.Attributes?.GetValueOrDefault(name);
+        return LocatorEngine.AttributeOf(node, name);
     }
 
     /// <summary>Reads current visibility: true when exactly one visible node matches. More than one match fails.</summary>

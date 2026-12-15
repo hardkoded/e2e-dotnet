@@ -51,7 +51,7 @@ The codes an agent step may end with, from upstream's `AGENT_CODE_TABLE`. `block
 | --- | --- | --- | ---: |
 | `AUTH_CREDENTIAL_UNAVAILABLE` | A `Secret` or `Credentials.User(name)` names a credential the config does not declare, or `E2E_USER_<NAME>_USERNAME` or `_PASSWORD` is not set, or the password's provider returned no string of at least 6 characters (code points) | configuration | 2 |
 | `AUTH_CREDENTIAL_INVALID` | The application rejected a configured credential (blocked: credentials) | configuration | 2 |
-| `SECRET_UNAVAILABLE` | A `Secret` or `Secrets.Get` names a secret the config does not declare, the secret's provider returned no string of at least 6 characters (code points) | configuration | 2 |
+| `SECRET_UNAVAILABLE` | A `Secret` or `Secrets.Get` names a secret the config does not declare, the secret's provider returned no string of at least 6 characters (code points), or a `Secret` handle used in a context `Launch.LaunchAsync` opened names a secret not passed to `LaunchOptions.Secrets` | configuration | 2 |
 | `ENVIRONMENT_UNAVAILABLE` | The environment under test is down or unreachable beyond the app itself (blocked: environment) | infrastructure | 3 |
 | `SEED_DATA_MISSING` | Data the step depends on does not exist in the environment (blocked: seed_data) | configuration | 2 |
 | `TEST_SETUP_FAILED` | Test prerequisites outside the product failed to arrange (blocked: test_setup). On a device target, also `App.OpenAsync()`, `App.RestartAsync()`, `App.ClearStateAsync()`, `MobileContext.OpenAppAsync()`, `MobileContext.OpenLinkAsync()`, or `MobileContext.SetPermissionAsync()` into a named or pinned app that agent-device reports as not installed. A launch of a missing dotted iOS bundle id on a simulator with no permission to set or on a physical iPhone without `Relaunch`, and an Android `OpenLinkAsync` bound to a missing package, are still `ENGINE_FAILURE`: agent-device starts them without an install check | configuration | 2 |
@@ -62,7 +62,9 @@ The codes an agent step may end with, from upstream's `AGENT_CODE_TABLE`. `block
 | `SERVICE_START_FAILED` | A [service's](/docs/services/) iterator threw before it yielded, finished without yielding, or did not yield within its `startupTimeout`. Any services already started are stopped | infrastructure | 3 |
 | `SERVICE_STOP_FAILED` | A [service's](/docs/services/) code after the yield threw, yielded a second time, or did not finish within the service's `shutdownTimeout`. Recorded as a cleanup error | infrastructure | 3 |
 | `INVALID_SERVICE_VALUE` | A [service](/docs/services/) yielded `null` | configuration | 2 |
+| `STEP_NOT_AWAITED` | The test body settled while a step it started was still running: a step call without `await`. A `context.CreateAsync()` still opening when the body returned fails the attempt the same way, and the opening is cancelled; one that failed and whose error the test caught does not. A launch (`Launch.LaunchAsync`) is not part of the test: its context is the caller's to close | test | 1 |
 | `CLEANUP_TIMEOUT` | Attempt end exceeded `CleanupTimeout`, or a context the test made with `CreateAsync` did not close in that time | infrastructure | 3 |
+| `WORKER_PROTOCOL` | A worker reported the wrong unit or an attempt overlapped a live attempt. In a launch, `context.CreateAsync()` after a context's cleanup failed and retired its worker | infrastructure | 3 |
 | `APP_ALREADY_RUNNING` | The ready URL answered before the target's app command was spawned | infrastructure | 3 |
 | `BROWSER_INSTALL_FAILED` | Browser provisioning failed: the first-launch Playwright install exited non-zero. The message names the exit code | infrastructure | 3 |
 | `MODEL_PROVIDER_FAILED` | Provider transport failure (network error, 5xx, rate limit, or no response within 120 s) after the adapter's transport retries | infrastructure | 3 |
@@ -90,9 +92,9 @@ These come from the saved sessions of `SaveSessionAsync` and `[E2ESession]` (see
 
 | Code | When it happens | Class | Exit |
 | --- | --- | --- | ---: |
-| `SESSION_MISMATCH` | A stored session, or a storage `Blob` restored into another engine, engine version, or app, does not match the current run, target, engine, platform, or app identity | configuration | 2 |
-| `SESSION_EXPIRED` | A stored session, or a restored storage `Blob`, is past its expiry at restore time (configuration, exit 2), or a setup test saved state whose expiry is not after its creation (test, exit 1) | configuration or test | 2 or 1 |
-| `SESSION_INVALID` | A stored session failed authentication, or its file is corrupt; or a storage `Blob` is malformed for the engine that restores it | configuration | 2 |
+| `SESSION_MISMATCH` | A stored session does not match the current run, target, engine, platform, or app identity, or a storage `Blob` this process read on another engine, engine version, or app is restored with `Storage.SetAsync`, `CreateAsync(new ContextOptions { Storage = ... })`, or `LaunchOptions.Storage` | configuration | 2 |
+| `SESSION_EXPIRED` | A stored session, or a storage `Blob` this process read, is past its expiry at restore time (configuration, exit 2), or a setup test saved state whose expiry is not after its creation (test, exit 1) | configuration or test | 2 or 1 |
+| `SESSION_INVALID` | A stored session failed authentication, or its file is corrupt; or a storage `Blob` that holds no storage the engine wrote is given to `Storage.SetAsync`, `LaunchOptions.Storage`, or `CreateAsync` | configuration | 2 |
 | `SESSION_UNAVAILABLE` | A test requires a session no selected setup test produced | configuration | 2 |
 | `SESSION_CONTRACT` | A setup test saved a session twice, saved an undeclared name, or finished without saving a declared one | test | 1 |
 
@@ -150,7 +152,7 @@ The usual cause and the fix of the codes a failing run most often shows. [Debugg
 | `BROWSER_INSTALL_FAILED`, `ENVIRONMENT_UNAVAILABLE` ("is not installed for Playwright") | The first-run browser download failed (exit 3), or the launch found no executable | Allow network for the first run, or `e2e install <names>` (`--with-deps` on bare Linux); unset `E2E_SKIP_BROWSER_INSTALL` |
 | `INVALID_APP_URL`, `APP_UNREACHABLE` | `app.url` has userinfo, a query, a fragment, a non-http(s) scheme, or plain HTTP on a non-loopback host; or nothing answered at the URL | Use `https://` or a loopback host; start the app, point `targets[].app.url` at it, or give the target an `app.command` |
 | `POLICY_DENIED` | A non-http(s) URL (`file:`, `view-source:`, `data:`), a read of a secure field's text, value, or attributes, or `ToHaveScreenshotAsync` when the engine cannot prove every secure field was masked | http(s) or `about:blank` only; assert the outcome, not the value; for a screenshot use an engine that reports its masked regions |
-| `UNSUPPORTED_CAPABILITY` | A `Browser` member on the document engine, or an action the engine lacks; a `video` mode set on a target whose engine cannot record | Use `WebEngine` or drop the call; set `video` at the config root or in `E2E_VIDEO`, which skip such an engine |
+| `UNSUPPORTED_CAPABILITY` | A `Browser` member on the document engine, or an action the engine lacks (including `Storage.GetAsync` and `SetAsync` on an engine with no storage, such as the mobile engine); a `video` mode set on a target whose engine cannot record | Use `WebEngine` or drop the call; set `video` at the config root or in `E2E_VIDEO`, which skip such an engine |
 
 A failed fill of a `Secret` never shows the value: the message reads
 `[redacted]` and the Playwright error is dropped.
