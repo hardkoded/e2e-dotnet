@@ -124,10 +124,11 @@ public sealed class AProviderThatEchoesTheKeyInAnHttpErrorTests
         }
     }
 
+    // Partial: the error code and message are read from the run outcome, not from the written `.e2e/report.json` upstream reads; the next test checks the report files hold no piece of the key.
     [Theory]
     [InlineData(400)]
     [InlineData(401)]
-    public async Task Sent_the_key_to_the_provider_and_failed_the_step_on_its_answer(int status) =>
+    public async Task Partial_Sent_the_key_to_the_provider_and_failed_the_step_on_its_answer(int status) =>
         await WithRunAsync(status, written =>
         {
             Assert.Contains(written.Key, written.Provider.Seen);

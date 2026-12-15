@@ -173,8 +173,9 @@ public Task CloseAsync()
 ```
 
 
-Closes a context [CreateAsync(ContextOptions)](#E2E_Context_CreateAsync_E2E_ContextOptions_) made, and cancels the calls still running on it. Idempotent. The test's own context closes with the test,
-and throws here. Upstream's `context.close()`.
+Closes a context [CreateAsync(ContextOptions)](#E2E_Context_CreateAsync_E2E_ContextOptions_) made, and cancels the calls still running on it. Idempotent. On a context
+`launch()` opened it closes only that context; the worker ends with the last one open. The test's own context closes
+with the test, and throws here. Upstream's `context.close()`.
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 

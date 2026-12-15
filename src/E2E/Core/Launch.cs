@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Globalization;
+using System.Runtime.ExceptionServices;
 using System.Security.Cryptography;
 using E2E.Engine;
 using E2E.Internal;
@@ -592,12 +593,20 @@ internal sealed class LaunchFamily
             }
             catch (Exception cleanup)
             {
-                throw new AggregateException(
-                    $"launch failed, and so did closing what it opened: {cause.Message}",
-                    [cause, .. Flatten(cleanup)]
-                );
+                // What closing the opening context already joined to the failure is reported once.
+                var known = Flatten(cause);
+                var more = Flatten(cleanup).FindAll(error => !known.Contains(error));
+                if (more.Count > 0)
+                {
+                    throw new AggregateException(
+                        $"launch failed, and so did closing what it opened: {cause.Message}",
+                        [cause, .. more]
+                    );
+                }
             }
 
+            // Nothing new was found closing: the caller meets the opening's failure as it was.
+            ExceptionDispatchInfo.Capture(cause).Throw();
             throw;
         }
     }
@@ -644,18 +653,25 @@ internal sealed class LaunchFamily
     /// <summary>Opens one context of the family. Upstream's <c>openContext</c>.</summary>
     private async Task<Context> OpenContextAsync(ContextRequest request, bool first)
     {
-        if (Closing)
-        {
-            throw DisposedOf();
-        }
-
         var abandoned = new CancellationTokenSource();
         var linked = CancellationTokenSource.CreateLinkedTokenSource(request.Signal, abandoned.Token, _signal);
         var own = new ContextLifetime(this, abandoned, linked, first);
+        bool refused;
         lock (_gate)
         {
-            // Counted among the family's contexts while it opens: the first context's close ends it too.
-            _open.Add(own);
+            // Reserved in the same hold that checks the worker is not ending, so a last close cannot slip between: it then keeps the worker for this opening.
+            refused = Closing;
+            if (!refused)
+            {
+                _open.Add(own);
+            }
+        }
+
+        if (refused)
+        {
+            linked.Dispose();
+            abandoned.Dispose();
+            throw DisposedOf();
         }
 
         try

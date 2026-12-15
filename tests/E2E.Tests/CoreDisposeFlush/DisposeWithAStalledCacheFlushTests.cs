@@ -38,15 +38,16 @@ public sealed class DisposeWithAStalledCacheFlushTests : IDisposable
                 },
             }
         );
-        await context.App.OpenAsync("/");
-        await context.Agent.ActAsync("checkout with the coupon");
-        await context.Screen.GetByRole("status", "Paid").WaitForAsync();
-        var running = Failed(context.App.OpenAsync("/slow"));
-        var settled = 0;
-        var closing = context.CloseAsync();
-        _ = closing.ContinueWith(_ => Volatile.Write(ref settled, 1), TaskScheduler.Default);
+        Task? closing = null;
         try
         {
+            await context.App.OpenAsync("/");
+            await context.Agent.ActAsync("checkout with the coupon");
+            await context.Screen.GetByRole("status", "Paid").WaitForAsync();
+            var running = Failed(context.App.OpenAsync("/slow"));
+            var settled = 0;
+            closing = context.CloseAsync();
+            _ = closing.ContinueWith(_ => Volatile.Write(ref settled, 1), TaskScheduler.Default);
             // A flush that ran first would leave the navigation running until the store answered.
             var first = await Task.WhenAny(running, Task.Delay(TimeSpan.FromSeconds(5)));
             Assert.Same(running, first);
@@ -65,9 +66,8 @@ public sealed class DisposeWithAStalledCacheFlushTests : IDisposable
         finally
         {
             release.Set();
+            await (closing ?? context.CloseAsync());
         }
-
-        await closing;
     }
 
     private static async Task<Exception?> Failed(Task call)
