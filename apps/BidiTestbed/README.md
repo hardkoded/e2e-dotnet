@@ -19,14 +19,18 @@ The agent suite needs a model login (`dotnet run --project src/E2E.Cli -- login 
 
 | Directory | Upstream |
 | --- | --- |
+| `AppPatterns` | `tests/app-patterns.e2e.ts` (the modal-inertness `it` waits for #3719) |
 | `AuthSetup` | `tests/auth.setup.e2e.ts` |
+| `Components` | `tests/components.e2e.ts` (the srcdoc/dynamic iframe and pointer-drag `it`s wait for #3721 and #3720) |
 | `Controls` | `tests/controls.e2e.ts` |
 | `CookiesAndSessions` | `tests/cookies-and-sessions.e2e.ts` (`context.create()` is skipped until the harness starts a handle of its own for a second context) |
 | `Dialogs` | `tests/dialogs.e2e.ts` |
+| `Forms` | `tests/forms.e2e.ts` |
 | `FramesAndShadow` | `tests/frames-and-shadow.e2e.ts` |
 | `Interactions` | `tests/interactions.e2e.ts` |
 | `Keyboard` | `tests/keyboard.e2e.ts` |
 | `Navigation` | `tests/navigation.e2e.ts` |
+| `SpaAndSession` | `tests/spa-and-session.e2e.ts` (the shadow password mask `it` waits for #3722; `context.storage.clear()` is `app.clearState()`, because a test's own context has no storage member) |
 | `Tabs` | `tests/tabs.e2e.ts` |
 | `Visual` | `tests/visual.e2e.ts` (the screen tree spells a secure field differently, so that test is partial) |
 | `TestsAgent/Bidi` | `tests-agent/bidi.e2e.ts` |
