@@ -663,11 +663,14 @@ public sealed class DeviceProviderTests
     [Fact]
     public async Task Names_both_unclosed_sessions_and_every_rejected_release_when_a_warm_up_fails()
     {
+        var releases = 0;
         var cloud = new ToyCloud
         {
-            OnRelease = lease =>
+            OnRelease = _ =>
                 Task.FromException(
-                    new InvalidOperationException(lease.Id == "lease-0" ? "access denied" : "service unavailable")
+                    new InvalidOperationException(
+                        Interlocked.Increment(ref releases) == 1 ? "access denied" : "service unavailable"
+                    )
                 ),
         };
         var h = Over(cloud);
@@ -681,7 +684,7 @@ public sealed class DeviceProviderTests
         var failure = await Assert.ThrowsAsync<EngineException>(() =>
             h.Engine.PrepareAsync(h.PrepareInfo(2), CancellationToken.None)
         );
-        Assert.True(failure.Message.Contains($"boot refused\n{detail}", StringComparison.Ordinal), failure.Message);
+        Assert.Contains($"boot refused\n{detail}", failure.Message, StringComparison.Ordinal);
     }
 
     [Fact]

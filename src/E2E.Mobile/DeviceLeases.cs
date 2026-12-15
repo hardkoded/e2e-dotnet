@@ -90,12 +90,10 @@ internal sealed class DeviceLeases(IDeviceProvider provider, MobilePlatform plat
                     }
                     catch (Exception cause)
                     {
-                        // A rejection reaches upstream's catch on a later microtask, after every slot began and held its session; a boot that fails
-                        // synchronously here must not cancel the slots that have not started yet.
-                        await begun.Task.ConfigureAwait(false);
+                        // The first failure is the one kept, as upstream's is.
                         lock (gate)
                         {
-                            if (siblings.IsCancellationRequested)
+                            if (failure is not null || siblings.IsCancellationRequested)
                             {
                                 return;
                             }
@@ -103,6 +101,9 @@ internal sealed class DeviceLeases(IDeviceProvider provider, MobilePlatform plat
                             failure = ExceptionDispatchInfo.Capture(cause);
                         }
 
+                        // A rejection reaches upstream's catch on a later microtask, after every slot began and held its session; a boot that fails
+                        // synchronously here must not cancel the slots that have not started yet.
+                        await begun.Task.ConfigureAwait(false);
                         await siblings.CancelAsync().ConfigureAwait(false);
                     }
                 }
@@ -327,7 +328,7 @@ internal sealed class DeviceLeases(IDeviceProvider provider, MobilePlatform plat
         }
 
         // Kept as each release settles, so one that stalls past the token never hides a sibling's failure.
-        var rejected = new List<(int Index, DeviceLease Lease, Exception Cause)>();
+        var rejected = new List<(DeviceLease Lease, Exception Cause)>();
         var releases = Task.WhenAll(
             leases.Select(
                 async (lease, index) =>
@@ -340,7 +341,7 @@ internal sealed class DeviceLeases(IDeviceProvider provider, MobilePlatform plat
                     {
                         lock (gate)
                         {
-                            rejected.Add((index, lease, cause));
+                            rejected.Add((lease, cause));
                         }
                     }
                     finally
@@ -369,8 +370,7 @@ internal sealed class DeviceLeases(IDeviceProvider provider, MobilePlatform plat
         List<DeviceLease> stalled;
         lock (gate)
         {
-            // In lease order: upstream's releases settle on one thread, so its failures read in the order the leases started.
-            failed = [.. rejected.OrderBy(item => item.Index).Select(item => (item.Lease, item.Cause))];
+            failed = [.. rejected];
             stalled = [.. pending.Values];
         }
 

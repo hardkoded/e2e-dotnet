@@ -16,11 +16,11 @@ public sealed class FirefoxClientWindowSizingTests
 {
     private static readonly BidiOptions s_firefox = new() { Browser = BrowserName.Firefox };
 
-    private static FakeAnswer Window(long width, long height, bool full = false) =>
+    private static FakeAnswer Window(long width, long height, bool full = false, string state = "normal") =>
         FakeAnswer.Success(
             full
                 ? $"{{\"clientWindow\":\"win-1\",\"state\":\"normal\",\"x\":0,\"y\":0,\"width\":{width},\"height\":{height},\"active\":true}}"
-                : $"{{\"clientWindows\":[{{\"active\":true,\"clientWindow\":\"win-1\",\"state\":\"normal\",\"x\":0,\"y\":0,\"width\":{width},\"height\":{height}}}]}}"
+                : $"{{\"clientWindows\":[{{\"active\":true,\"clientWindow\":\"win-1\",\"state\":\"{state}\",\"x\":0,\"y\":0,\"width\":{width},\"height\":{height}}}]}}"
         );
 
     private static FakeAnswer Resized(JsonElement parameters) =>
@@ -38,7 +38,7 @@ public sealed class FirefoxClientWindowSizingTests
     public async Task Grows_the_Firefox_client_window_when_a_viewport_plus_browser_chrome_exceeds_the_window_bounds()
     {
         var fake = await Fake.StartAsync(BrowserName.Firefox);
-        fake.Answer("browser.getClientWindows", Window(1366, 768));
+        fake.Answer("browser.getClientWindows", Window(1366, 768, state: "maximized"));
         fake.Answer("browser.setClientWindowState", Resized);
         var surface = await fake.StartedAsync(s_firefox);
         Assert.Equal(["win-1 normal 1366x880"], Sizes(fake));
