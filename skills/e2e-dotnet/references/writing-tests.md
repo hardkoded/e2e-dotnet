@@ -12,7 +12,7 @@
 - Sign-in
 - Start near the screen under test
 - Popups and windows
-- The browser fixture
+- The web context
 - Scope a test to targets
 - Habits
 
@@ -330,9 +330,9 @@ Members of `E2ETest` in every framework:
 - `Agent`: `ActAsync`, `AssertAsync`, `WaitForAsync`, `ExtractAsync<T>`
   (topic `agent`).
 - `Screen`: the locators below.
-- `Expect`: `Expect.That(locator, message?)`, `Expect.That(Browser)`, `Expect.Soft(locator)`, `Expect.Soft(screen)`, `Expect.Poll(read)`, `Expect.That(block).ToPassAsync()`.
-- `Browser`: URL, title, cookies, viewport, raw keyboard and mouse, and
-  responses (below).
+- `Expect`: `Expect.That(locator, message?)`, `Expect.That(WebContext)`, `Expect.Soft(locator)`, `Expect.Soft(screen)`, `Expect.Poll(read)`, `Expect.That(block).ToPassAsync()`.
+- `WebContext`: URL, title, cookies, viewport, raw keyboard and mouse, and
+  responses (below). On `E2ETest` it is the `WebContext` property.
 - `Secrets.Get(name)`: a `Secret` from the config. `Credentials.User(name)`:
   an account from `E2E_USER_<NAME>_USERNAME` and `_PASSWORD`. Service code
   (`Define.DefineService`) reads both while it starts and while it stops:
@@ -580,23 +580,22 @@ await Expect.That(Screen.GetByRole("status")).ToHaveTextAsync("Paid"); // still 
 - `Screen.Keyboard.TypeAsync(text)` and `Screen.Keyboard.PressAsync(key)` send
   keys to whatever has focus on that screen, on every engine. `DismissAsync()`
   hides the on-screen keyboard where the engine has one (`CanDismiss`).
-- The agent and the engine fixtures (`Browser`, `Device`) act on the active
-  screen, which a popup does not become. Call `ActivateAsync()` on the popup
-  before an `Agent.ActAsync` that works in it.
+- The agent acts on the active screen, which a popup does not become. Call
+  `ActivateAsync()` on the popup before an `Agent.ActAsync` that works in it.
 - A device target has one screen: a plain `Context`, and none of the screen
   members.
 
 Full reference: docs/reference/context.mdx.
 
-## The browser fixture
+## The web context
 
-`Browser` works with `WebEngine` only; the document engine answers
-`UNSUPPORTED_CAPABILITY`. Prefer `App` and `Screen`; use `Browser` for what only
-a browser has.
+`WebContext` is the test's context on a web target (`E2ETest.WebContext`). The
+document engine has none. Prefer `App` and `Screen`; use `WebContext` for what
+only a browser has: URL, cookies, viewport, raw keyboard and mouse.
 
-More: docs/reference/test-behavior.mdx, "The browser fixture details".
+More: docs/reference/test-behavior.mdx, "Web context details".
 
-Full reference: docs/api/E2E/Browser.md, docs/reference/web.mdx.
+Full reference: docs/reference/web.mdx.
 
 ## Scope a test to targets
 
@@ -622,7 +621,7 @@ it on the serial class, or one around it).
 ## Habits
 
 - Do not rely on the test timeout to stop a body. A timed-out body may keep
-  running: its `App`, `Browser`, and `Screen` calls are cancelled, including
+  running: its `App`, `WebContext`, and `Screen` calls are cancelled, including
   while teardown runs, and its other code still runs.
 
 - Prefer `Agent.ActAsync` for user flows when a model is configured; one

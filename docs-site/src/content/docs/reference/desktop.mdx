@@ -144,7 +144,7 @@ The engine reports these doctor checks. `e2e doctor` runs them for a `macos` tar
 
 ### The desktop context
 
-A desktop target's `Context` is a `DesktopContext` (`E2E.Desktop`, upstream's `DesktopContext`): `context.CloseAppAsync()` and `context.Keyboard` are flat on it, each a `context.<method>` step, and the window calls are `ScreensAsync` and `WaitForScreenAsync` of the context. `context.Metadata` is `DesktopMetadata(DriverVersion)`, the version of the package the native driver came from, and `context.Platform` is the platform that `DesktopContext.Platform` reports. `Desktop` is the deprecated alias of the same members.
+A desktop target's `Context` is a `DesktopContext` (`E2E.Desktop`, upstream's `DesktopContext`): `context.CloseAppAsync()` and `context.Keyboard` are flat on it, each a `context.<method>` step, and the window calls are `ScreensAsync` and `WaitForScreenAsync` of the context. `context.Metadata` is `DesktopMetadata(DriverVersion)`, the version of the package the native driver came from, and `context.Platform` is the platform that `DesktopContext.Platform` reports.
 
 
 `DesktopContext` is what a test asks of the desktop itself, not of a control on screen.

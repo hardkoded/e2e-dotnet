@@ -2,7 +2,7 @@
 
 The `E2E.TUnit` package holds `E2E.TUnit.E2ETest`, a TUnit base class. Topic
 `writing-tests` covers what every framework shares: locators, reads,
-expectations, agent steps, and the `Browser` member.
+expectations, agent steps, and the `WebContext` member.
 
 ## Contents
 
@@ -35,7 +35,7 @@ Put `e2e.config.json` in the project folder. Topic `setup` covers the config
 and the browser install.
 
 The session stops on the test's cancellation token, so calls on `App`,
-`Screen`, `Agent`, `Browser`, and `Expect.That` do not need a token.
+`Screen`, `Agent`, `WebContext`, and `Expect.That` do not need a token.
 `Expect.Poll` matchers do not see the session: pass the test's token to
 `ToSatisfyAsync` or `ToBeAsync` so a cancelled run stops them. Write
 `TUnit.Core.TestContext` in full, because `using E2E;` brings in
@@ -116,7 +116,7 @@ public sealed class Dashboard : E2ETest
         await Screen.GetByLabel("Username").FillAsync(admin.Username);
         await Screen.GetByLabel("Password").FillAsync(admin.Password);
         await Screen.GetByRole("button", "Sign in").TapAsync();
-        await Expect.That(Browser).ToHaveURLAsync("/dashboard");
+        await Expect.That(WebContext).ToHaveURLAsync("/dashboard");
         await SaveSessionAsync("admin");
     }
 
