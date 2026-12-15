@@ -64,6 +64,22 @@ public sealed class LocatorFailureCandidateCountsTests
     }
 
     [Fact]
+    public async Task Counts_on_diagnostic_reads_so_a_failure_the_engine_reported_stays_for_the_step_or_the_settle()
+    {
+        var counting = Counting(Answers((_chain, Nodes(2)), (_base, Nodes(2)), (_texted, Nodes(2))));
+
+        var failure = await Assert.ThrowsAsync<TestException>(() =>
+            counting.Engine.ReadAsync(_chain, CancellationToken.None)
+        );
+
+        Assert.Equal("LOCATOR_AMBIGUOUS", failure.Code);
+        Assert.Contains("counted after the failure", failure.Message, StringComparison.Ordinal);
+
+        // The locator's own resolve is a step; the walk's three are diagnostic.
+        Assert.Equal([false, true, true, true], counting.Diagnostics);
+    }
+
+    [Fact]
     public async Task Keeps_a_locator_with_no_filter_step_unlisted()
     {
         var counting = Counting(Answers((_base, Nodes(0))));
@@ -224,13 +240,15 @@ public sealed class LocatorFailureCandidateCountsTests
     private static E2E.LocatorEngine Engine(
         Func<LocatorExpression, TimeSpan, CancellationToken, Task<IReadOnlyList<SemanticNode>>> locate,
         Func<CancellationToken> cancellation,
-        TimeProvider clock
+        TimeProvider clock,
+        Func<LocatorExpression, TimeSpan, CancellationToken, Task<IReadOnlyList<SemanticNode>>>? locateDiagnostic = null
     ) =>
         new(
             new LocatorEngineOptions
             {
                 Observe = _ => Task.FromResult(new Observation { Route = "/", Roots = [] }),
                 Locate = locate,
+                LocateDiagnostic = locateDiagnostic,
                 Perform = (_, _, _, _) => throw new InvalidOperationException("unexpected perform"),
                 Cancellation = cancellation,
                 ActionTimeout = TimeSpan.FromMilliseconds(20),
@@ -244,23 +262,33 @@ public sealed class LocatorFailureCandidateCountsTests
     {
         List<string> resolved = [];
         List<TimeSpan> timeouts = [];
+        List<bool> diagnostics = [];
+        Task<IReadOnlyList<SemanticNode>> Answer(LocatorExpression expression, TimeSpan budget, bool diagnostic)
+        {
+            var key = expression.Describe();
+            resolved.Add(key);
+            timeouts.Add(budget);
+            diagnostics.Add(diagnostic);
+            return answers.TryGetValue(key, out var answer)
+                ? answer is Exception failure
+                    ? Task.FromException<IReadOnlyList<SemanticNode>>(failure)
+                    : Task.FromResult((IReadOnlyList<SemanticNode>)answer)
+                : throw new InvalidOperationException("unexpected locate: " + key);
+        }
+
         var engine = Engine(
-            (expression, budget, _) =>
-            {
-                var key = expression.Describe();
-                resolved.Add(key);
-                timeouts.Add(budget);
-                return answers.TryGetValue(key, out var answer)
-                    ? answer is Exception failure
-                        ? Task.FromException<IReadOnlyList<SemanticNode>>(failure)
-                        : Task.FromResult((IReadOnlyList<SemanticNode>)answer)
-                    : throw new InvalidOperationException("unexpected locate: " + key);
-            },
+            (expression, budget, _) => Answer(expression, budget, false),
             () => CancellationToken.None,
-            TimeProvider.System
+            TimeProvider.System,
+            (expression, budget, _) => Answer(expression, budget, true)
         );
-        return new CountingEngine(engine, resolved, timeouts);
+        return new CountingEngine(engine, resolved, timeouts, diagnostics);
     }
 
-    private sealed record CountingEngine(E2E.LocatorEngine Engine, List<string> Resolved, List<TimeSpan> Timeouts);
+    private sealed record CountingEngine(
+        E2E.LocatorEngine Engine,
+        List<string> Resolved,
+        List<TimeSpan> Timeouts,
+        List<bool> Diagnostics
+    );
 }
