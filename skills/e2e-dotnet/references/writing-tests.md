@@ -447,6 +447,10 @@ More: docs/reference/test-behavior.mdx, "Actions details".
 `TextContentAsync`, `InputValueAsync`, `GetAttributeAsync`, `IsEnabledAsync`,
 `IsDisabledAsync`, `IsCheckedAsync`, and `BoundingBoxAsync` wait for one match
 until the action timeout, then read once with no retry for a value.
+An attribute name matches in any letter case, as in a page:
+`GetAttributeAsync("tabIndex")` reads `tabindex`. A name the document keeps in
+mixed case, such as an SVG `viewBox`, has to be written that way.
+`ToHaveAttributeAsync` matches the name the same way.
 `IsVisibleAsync`, `IsHiddenAsync`, `CountAsync`, `AllAsync`, and
 `AllTextContentsAsync` answer from the current screen at once.
 `ScreenshotAsync(label)` waits for one visible match, scrolls it into view, and

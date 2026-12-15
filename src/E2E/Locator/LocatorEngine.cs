@@ -265,6 +265,40 @@ internal sealed class LocatorEngine
     /// Denies reading a value, text, or attribute when any node is a secure field: the engine withholds them there, so what reads as
     /// missing is redacted, not empty or absent (upstream's <c>denySecureRead</c>).
     /// </summary>
+    /// <summary>
+    /// Reads one attribute of a node by name. Only the node's own entries count. The name is tried as written, then with its ASCII letters in lower case: a platform that reads attribute names in any case reports them in lower case, so <c>tabIndex</c> finds <c>tabindex</c>, while a name it reports in mixed case answers to that spelling only. Maps to <c>attributeOf</c>.
+    /// </summary>
+    internal static string? AttributeOf(SemanticNode node, string name)
+    {
+        var attributes = node.Attributes;
+        if (attributes is null)
+        {
+            return null;
+        }
+
+        if (attributes.TryGetValue(name, out var exact))
+        {
+            return exact;
+        }
+
+        var key = LowerAscii(name);
+        return attributes.TryGetValue(key, out var lower) ? lower : null;
+    }
+
+    private static string LowerAscii(string name)
+    {
+        var chars = name.ToCharArray();
+        for (var i = 0; i < chars.Length; i++)
+        {
+            if (chars[i] is >= 'A' and <= 'Z')
+            {
+                chars[i] = (char)(chars[i] + 32);
+            }
+        }
+
+        return new string(chars);
+    }
+
     internal static void DenySecureRead(IReadOnlyList<SemanticNode> nodes, string label)
     {
         if (nodes.Any(node => node.States?.Secure is true))

@@ -828,7 +828,7 @@ public sealed class LocatorExpect
             node =>
             {
                 _locator.DenySecureRead([node]);
-                if (node.Attributes?.TryGetValue(name, out var attribute) is not true || attribute is null)
+                if (LocatorEngine.AttributeOf(node, name) is not { } attribute)
                 {
                     return new Verdict(false, "attribute \"" + name + "\" absent");
                 }
