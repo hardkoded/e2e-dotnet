@@ -531,6 +531,10 @@ public abstract class E2ETest : E2EFixture, IAsyncLifetime
         }
     }
 
+    /// <summary>The poll scope of the session of <paramref name="test"/>, whose body is about to run (.NET-only: the look attribute's <c>Before</c> names it in the test's flow).</summary>
+    internal static PollScope? PollsOf(IXunitTest test) =>
+        Running.TryGetValue(test.UniqueID, out var fixture) ? fixture.CurrentSession?.BodyPolls : null;
+
     // The test body has ended and the class is not disposed yet: a failed body is looked at now, ahead of the teardown.
     // The entry goes with the look, or with the dispose when the test method never ran.
     internal static void LookAtFailure(IXunitTest test)

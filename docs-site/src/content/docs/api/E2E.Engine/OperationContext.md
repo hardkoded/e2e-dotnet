@@ -103,6 +103,22 @@ The attempt id: the one [AttemptId](/api/E2E.Engine/EngineStartOptions/#E2E_Engi
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
+<a id="E2E_Engine_OperationContext_Diagnostic_"></a>
+<a id="E2E_Engine_OperationContext_Diagnostic"></a>
+
+### Diagnostic
+
+
+```csharp
+public bool Diagnostic { get; init; }
+```
+
+
+A best-effort read of the harness's own (failure evidence, a held screen, a hint, the attempt's video), which leaves a pending `error`
+event for the step or the settle it fails. The engine never sees it. Upstream's `SessionCall.diagnostic`.
+
+**Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
+
 <a id="E2E_Engine_OperationContext_Origin_"></a>
 <a id="E2E_Engine_OperationContext_Origin"></a>
 
@@ -217,3 +233,26 @@ links [Signal](#E2E_Engine_OperationContext_Signal) to it, so [Signal](#E2E_Engi
 `OPERATION_TIMEOUT` when this one is cancelled too, and as `CANCELLED` otherwise. Default: never cancelled.
 
 **Value:** [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken)
+
+## Methods
+
+<a id="E2E_Engine_OperationContext_DiagnosticCall_"></a>
+<a id="E2E_Engine_OperationContext_DiagnosticCall_E2E_Engine_OperationContext_"></a>
+
+### DiagnosticCall(OperationContext)
+
+
+```csharp
+public static OperationContext DiagnosticCall(OperationContext operation)
+```
+
+
+`operation` as a diagnostic read. Upstream's `diagnosticCall` (`engine/surface.ts`).
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `operation` | [OperationContext](./) |  |
+
+**Returns:** [OperationContext](./)

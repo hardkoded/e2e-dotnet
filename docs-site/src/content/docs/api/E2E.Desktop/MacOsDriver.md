@@ -22,7 +22,7 @@ public sealed class MacOsDriver : IDesktopDriver
 The macOS accessibility driver of the desktop engine: accessibility, input, launch, and capture, called in process through
 P/Invoke into the system frameworks. Port of the `e2e-desktop-napi` crate (`lib.rs`), which upstream loads into Node
 through NAPI-RS. Every call that talks to another process runs on a pool thread, in an autorelease pool, and answers an
-`Envelope&lt;T&gt;` (`{ ok, data }` or `{ ok, error }`), never an exception, so the engine maps each failure onto
+`Envelope<T>` (`{ ok, data }` or `{ ok, error }`), never an exception, so the engine maps each failure onto
 its error contract. Constructing it on any other operating system throws [PlatformNotSupportedException](https://learn.microsoft.com/dotnet/api/system.platformnotsupportedexception).
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)

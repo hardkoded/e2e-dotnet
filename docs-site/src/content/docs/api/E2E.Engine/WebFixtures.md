@@ -1,6 +1,6 @@
 ---
 title: "WebFixtures"
-description: "What a session on a WebEngine holds beside Screen: App with its BaseUrl always set. Read it from Fixtures. Upstream's WebFixtures (web/fixtures.ts)."
+description: "What a context on a WebEngine holds beside Screen: App with its BaseUrl always set. Read it from context.Members<WebFixtures>() after a typed Launch.LaunchAs..."
 editUrl: false
 prev: false
 next: false
@@ -19,8 +19,9 @@ public sealed class WebFixtures
 ```
 
 
-What a session on a [WebEngine](/api/E2E.Engine/WebEngine/) holds beside `Screen`: [App](#E2E_Engine_WebFixtures_App) with its
-[BaseUrl](/api/E2E.Engine/WebApp/#E2E_Engine_WebApp_BaseUrl) always set. Read it from `Fixtures`. Upstream's `WebFixtures` (`web/fixtures.ts`).
+What a context on a [WebEngine](/api/E2E.Engine/WebEngine/) holds beside `Screen`: [App](#E2E_Engine_WebFixtures_App) with its
+[BaseUrl](/api/E2E.Engine/WebApp/#E2E_Engine_WebApp_BaseUrl) always set. Read it from `context.Members<WebFixtures>()` after a typed
+`Launch.LaunchAsync<WebFixtures>`. Upstream's `WebFixtures` (`web/fixtures.ts`).
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 

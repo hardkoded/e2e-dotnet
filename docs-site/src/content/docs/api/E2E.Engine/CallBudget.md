@@ -298,7 +298,7 @@ public Action Withdraw()
 ```
 
 
-Takes back what `SendAsync&lt;T&gt;` marked, for an input that reached nothing after all (a refusal, or a call still
+Takes back what `SendAsync<T>` marked, for an input that reached nothing after all (a refusal, or a call still
 held before it goes out), and returns what marks it sent again. It clears the mark whatever was sent before, so only the caller knows the
 input is the call's first: it must not withdraw a later one, or an earlier input that went out reads as unsent. Upstream's `withdraw`.
 

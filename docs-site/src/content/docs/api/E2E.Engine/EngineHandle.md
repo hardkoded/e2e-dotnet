@@ -121,6 +121,8 @@ public Func<EngineStepFactory, Screen, EngineExtension>? Extend { get; }
 ```
 
 
+What this engine adds over an attempt ([Extend](/api/E2E.Engine/EngineSpec/#E2E_Engine_EngineSpec_Extend)); null when it adds none.
+
 **Value:** [Func&lt;EngineStepFactory, Screen, EngineExtension&gt;](https://learn.microsoft.com/dotnet/api/system.func-3)
 
 <a id="E2E_Engine_EngineHandle_Finish_"></a>

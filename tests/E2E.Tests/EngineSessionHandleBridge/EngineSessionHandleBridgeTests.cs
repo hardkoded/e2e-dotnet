@@ -23,6 +23,37 @@ public sealed class EngineSessionHandleBridgeTests
     );
 
     [Fact]
+    public void ForwardsTheHandlesValidateDoctorAndSecretsToTheEngine()
+    {
+        var secret = Secret.Create("token", "token-value");
+        Func<EngineDoctorInfo, Task<IReadOnlyList<EngineDoctorCheck>>> doctor = _ =>
+            Task.FromResult<IReadOnlyList<EngineDoctorCheck>>([]);
+        Func<EngineAppDeclaration, EngineValidateOptions, EngineValidateResult?> validate = (_, _) => null;
+        var define = Define(
+            new EngineSpec
+            {
+                Doctor = doctor,
+                Validate = validate,
+                Secrets = [secret],
+            }
+        );
+
+        var engine = EngineHandleBridge.ToEngine(
+            "bridged",
+            "1",
+            "web",
+            define,
+            null,
+            new BridgeStart("run", "target"),
+            _ => throw new InvalidOperationException()
+        );
+
+        Assert.Same(doctor, engine.Doctor);
+        Assert.Same(validate, engine.Validate);
+        Assert.Equal([secret], engine.Secrets);
+    }
+
+    [Fact]
     public void DeclaresNothingBeyondDisposeForAnEngineWithoutMembers()
     {
         var handle = EngineHandleBridge.ToSessionHandle(Define(new EngineSpec()));
@@ -161,5 +192,47 @@ public sealed class EngineSessionHandleBridgeTests
         await handle.Dispose!(new EngineDisposeOptions());
 
         Assert.True(ended);
+    }
+
+    [Fact]
+    public async Task DeclaresOpenAppForAPinnedAppAndNavigateOnlyWhereItOpensLinks()
+    {
+        var launched = 0;
+        Task Restart(OperationContext _)
+        {
+            launched++;
+            return Task.CompletedTask;
+        }
+
+        var web = EngineHandleBridge.ToSessionHandle(
+            Define(
+                new EngineSpec
+                {
+                    Session = new EngineSessionSpec { Open = (_, _) => Task.CompletedTask, Restart = Restart },
+                }
+            )
+        );
+        var kiosk = EngineHandleBridge.ToSessionHandle(
+            Define(new EngineSpec { Session = new EngineSessionSpec { Restart = Restart } })
+        );
+        var device = EngineHandleBridge.ToSessionHandle(
+            Define(
+                new EngineSpec
+                {
+                    Session = new EngineSessionSpec { Restart = Restart, OpenLink = (_, _) => Task.CompletedTask },
+                }
+            )
+        );
+
+        Assert.Null(web.OpenApp);
+        Assert.NotNull(web.Navigate);
+        Assert.NotNull(kiosk.OpenApp);
+        Assert.Null(kiosk.Navigate);
+        Assert.NotNull(device.OpenApp);
+        Assert.NotNull(device.Navigate);
+
+        await kiosk.OpenApp!(Call);
+
+        Assert.Equal(1, launched);
     }
 }

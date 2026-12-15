@@ -53,6 +53,9 @@ internal sealed class WarmedSessions
     /// <summary>The closes of the sessions a slot gave up or finish started, whose outcome the rollback and finish still report: a close that was refused or is still running names its session there.</summary>
     private readonly ConcurrentDictionary<string, string?> _closes = new(StringComparer.Ordinal);
 
+    /// <summary>The closes an abandoned slot started, which <see cref="CloseAsync"/> waits for with its own: upstream's <c>close</c> waits for every tracked close, not only the ones it starts.</summary>
+    private readonly List<Task> _abandoned = [];
+
     /// <summary>Holds a session before its first command: a boot that fails still opened it. Upstream's <c>hold</c>.</summary>
     public void Hold(string session, IDeviceClient client)
     {
@@ -85,9 +88,9 @@ internal sealed class WarmedSessions
         }
 
         // As upstream's `untilAborted(closing, signal)`: wait for the closes, or for the caller to cancel.
-        await Task.WhenAll(gone.Select(warmed => CloseTrackedAsync(warmed, closes, cancellationToken)))
-            .WaitAsync(cancellationToken)
-            .ConfigureAwait(false);
+        var closing = Task.WhenAll(gone.Select(warmed => CloseTrackedAsync(warmed, closes, cancellationToken)));
+        Track(closing);
+        await closing.WaitAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -112,13 +115,23 @@ internal sealed class WarmedSessions
                 .ContinueWith(static _ => { }, TaskScheduler.Default)
                 .ConfigureAwait(false);
         });
-        return Task.Run(async () =>
+        var closing = Task.Run(async () =>
         {
             // A boot that failed still opened the session: close it all the same.
             await boot.ContinueWith(static _ => { }, TaskScheduler.Default).ConfigureAwait(false);
 
             await CloseTrackedAsync(warmed, _closes, CancellationToken.None).ConfigureAwait(false);
         });
+        Track(closing);
+        return closing;
+    }
+
+    private void Track(Task closing)
+    {
+        lock (_abandoned)
+        {
+            _abandoned.Add(closing);
+        }
     }
 
     /// <summary>
@@ -153,9 +166,25 @@ internal sealed class WarmedSessions
             budget -= TimeSpan.FromTicks(Math.Min(TimeSpan.FromMilliseconds(250).Ticks, (budget.Ticks + 3) / 4));
         }
 
+        Task[] abandoned;
+        lock (_abandoned)
+        {
+            abandoned = [.. _abandoned];
+            _abandoned.Clear();
+        }
+
         await CleanupBudget
             .WithinAsync(
-                token => Task.WhenAll(sessions.Select(warmed => CloseTrackedAsync(warmed, closes, token))),
+                token =>
+                    Task.WhenAll(
+                        sessions
+                            .Select(warmed => CloseTrackedAsync(warmed, closes, token))
+                            .Concat(
+                                abandoned.Select(closing =>
+                                    closing.ContinueWith(static _ => { }, TaskScheduler.Default)
+                                )
+                            )
+                    ),
                 budget,
                 cancellationToken,
                 clock

@@ -20,7 +20,7 @@ public enum VisionMode
 
 
 What evidence a judgment (`AssertAsync`, `WaitForAsync`,
-`ExtractAsync&lt;T&gt;`) is given: the semantic tree, a masked screenshot of the current screen, or both.
+`ExtractAsync<T>`) is given: the semantic tree, a masked screenshot of the current screen, or both.
 
 &lt;p&gt;
 [Only](#E2E_VisionMode_Only) exists because a tree sent beside pixels is a cheaper path to an answer, and a model takes it:

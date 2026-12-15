@@ -65,7 +65,7 @@ public Task<T> SendUnlessRefusedAsync<T>(Func<Task<T>> input, Func<T, bool> refu
 ```
 
 
-Sends one input as `SendAsync&lt;T&gt;` does, but when `refused` says its answer is a
+Sends one input as `SendAsync<T>` does, but when `refused` says its answer is a
 refusal that reached nothing, leaves the budget as it was before, so a later timeout in a retry is not reported as one that
 may have committed. Upstream's `sendUnlessRefused`.
 

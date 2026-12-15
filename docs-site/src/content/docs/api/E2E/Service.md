@@ -21,7 +21,7 @@ public sealed class Service
 
 A dependency of the app under test (like an email API, an OAuth provider, or a database) started before the app commands and stopped at the
 end of the run (upstream's `Service`, `types/services.ts`). One instance is shared across the run. Build one with
-`DefineService&lt;T&gt;`.
+`DefineService<T>`.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 

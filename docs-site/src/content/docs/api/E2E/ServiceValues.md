@@ -215,7 +215,7 @@ Gets the value that is associated with the specified key.
 | `key` | [string](https://learn.microsoft.com/dotnet/api/system.string) | The key to locate. |
 | `value` | [object](https://learn.microsoft.com/dotnet/api/system.object) | When this method returns, the value associated with the specified key, if the key is found; otherwise, the default value for the type of the `value` parameter. This parameter is passed uninitialized. |
 
-**Returns:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean) — true if the object that implements the `IReadOnlyDictionary&lt;T&gt;` interface contains an element that has the specified key; otherwise, false.
+**Returns:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean) — true if the object that implements the `IReadOnlyDictionary<T>` interface contains an element that has the specified key; otherwise, false.
 
 **Exceptions**
 

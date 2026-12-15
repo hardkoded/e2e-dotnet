@@ -30,6 +30,9 @@ internal sealed record FakeDocument
 
     /// <summary>A protocol error the read of this document answers instead of its nodes.</summary>
     public (string Error, string Message)? Fails { get; init; }
+
+    /// <summary>The selectors the page cannot query, with the message it answers each with, when a read asks for it.</summary>
+    public IReadOnlyDictionary<string, string>? Invalid { get; init; }
 }
 
 /// <summary>The helpers at the top of upstream's <c>read.test.ts</c>.</summary>
@@ -44,6 +47,21 @@ internal static class FakePage
         {
             X = 0,
             Y = 0,
+            Width = 300,
+            Height = 150,
+        };
+        return node;
+    }
+
+    /// <summary>An iframe node at <paramref name="selector"/>, the <paramref name="frame"/>th the read lists, <paramref name="top"/> units down. Upstream's inline <c>frameSelector</c>, <c>frame</c> and <c>frameInset</c> of a <c>node</c>.</summary>
+    public static RawObservedNode IframeAt(RawObservedNode node, string selector, int frame, double top = 0)
+    {
+        node.FrameSelector = selector;
+        node.FrameIndex = frame;
+        node.FrameInset = new RawRect
+        {
+            X = 0,
+            Y = top,
             Width = 300,
             Height = 150,
         };
@@ -105,11 +123,13 @@ internal static class FakePage
         IReadOnlyDictionary<string, FakeDocument> documents,
         IReadOnlyDictionary<string, string>? urls = null,
         Action? onCommand = null,
-        Func<string, FakeAnswer?>? tree = null
+        Func<string, FakeAnswer?>? tree = null,
+        Action<FakeCommand>? onCommandSeen = null
     ) =>
         FakeBrowser.StartAsync(command =>
         {
             onCommand?.Invoke();
+            onCommandSeen?.Invoke(command);
             if (command.Method == "script.callFunction")
             {
                 // The library's own install, which this fake gives no handle: each read then sends the whole library.
@@ -139,7 +159,9 @@ internal static class FakePage
                     selected = (document.Selected ?? new Dictionary<string, string[]>())
                         .Where(entry => requested.Contains(entry.Key))
                         .ToDictionary(entry => entry.Key, entry => entry.Value),
-                    invalid = new Dictionary<string, string>(),
+                    invalid = (document.Invalid ?? new Dictionary<string, string>())
+                        .Where(entry => requested.Contains(entry.Key))
+                        .ToDictionary(entry => entry.Key, entry => entry.Value),
                 };
                 var items = new List<object>
                 {

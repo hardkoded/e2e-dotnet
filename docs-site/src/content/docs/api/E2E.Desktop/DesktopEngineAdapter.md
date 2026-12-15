@@ -26,7 +26,7 @@ Port of upstream's `desktop()` in `@e2e-dev/desktop` (`engine.ts`); the session 
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 
-**Implements:** `IEngine&lt;DesktopFixtures&gt;`, [IDoctorEngine](/api/E2E.Engine/IDoctorEngine/), [IPreparableEngine](/api/E2E.Engine/IPreparableEngine/), [IEngine](/api/E2E.Engine/IEngine/)
+**Implements:** `IEngine<DesktopFixtures>`, [IDoctorEngine](/api/E2E.Engine/IDoctorEngine/), [IPreparableEngine](/api/E2E.Engine/IPreparableEngine/), [IEngine](/api/E2E.Engine/IEngine/)
 
 [View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E.Desktop/DesktopEngineAdapter.cs)
 

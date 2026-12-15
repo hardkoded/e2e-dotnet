@@ -352,8 +352,7 @@ Task GuardAsync(string label, CancellationToken cancellationToken, Func<Task> wo
 ```
 
 
-Runs `work` as one guarded operation (upstream's `surface.guard`): an error latched on an unawaited path
-is raised first, and every call inside shares the operation's budget. A session with no guard runs the work as it is.
+Runs `work` as one guarded operation (upstream's `surface.guard`): every call inside shares the operation's budget. A session with no guard runs the work as it is.
 
 **Parameters**
 

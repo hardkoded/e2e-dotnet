@@ -101,7 +101,7 @@ await MobileContext.OpenAppAsync(AppId, new OpenAppOptions { Relaunch = true });
 
 To grant every permission the platform can set before a launch, declare `"permissions": "all"` on the target's `app`, or pass `AllPermissions = true` for one launch: `new OpenAppOptions { Relaunch = true, AllPermissions = true }`. It is one agent-device `all` grant and replaces the permission map. On Android it grants each runtime permission the app's manifest declares; on an iOS simulator it grants each privacy service the runtime can set, and the simulator refuses notifications, so accept that prompt with `MobileContext.AlertAsync(AlertAction.Accept)`.
 
-On a mobile target the test's context is a `MobileContext` (`E2E.Mobile`): the app on one device, with its one screen and every `Device` member flat on it, such as `context.SetLocaleAsync("fr-FR")`, `context.CloseAppAsync()`, and `context.Locator("id=About")`. Each call but `context.Locator` is a `context.<method>` step in the report (`context.setLocale`, `context.closeApp`); `Locator` mints a locator and records no step. `context.Metadata` is a `MobileMetadata(DeviceId, DeviceName, Session)` naming the device. `Device` is the deprecated alias of those members: the same object, so a test written before the members moved still works.
+On a mobile target the test's context is a `MobileContext` (`E2E.Mobile`): the app on one device, with its one screen and the device calls flat on it, such as `MobileContext.SetLocaleAsync("fr-FR")`, `MobileContext.CloseAppAsync()`, and `MobileContext.Locator("id=About")`. Each call but `Locator` is a `context.<method>` step in the report (`context.setLocale`, `context.closeApp`); `Locator` mints a locator and records no step. `MobileContext.Metadata` is a `MobileMetadata(DeviceId, DeviceName, Session)` naming the device.
 
 `MobileContext.Locator` takes an agent-device selector, for controls the `Screen` queries cannot name. It polls and is strict like any locator:
 
@@ -110,13 +110,13 @@ await Expect.That(MobileContext.Locator("role=navigation-bar id=About")).ToBeVis
 await MobileContext.Locator("id=SW_VERSION_SPECIFIER role=button").TapAsync();
 ```
 
-Every action on a node pins its ref to the capture that issued it, so a ref a newer capture replaced is never sent to a different element. If the control changed during the `TransitionMilliseconds` wait (500 ms by default), the action fails with a retryable `NODE_STALE` and a locator resolves it again within its timeout. When the action's own timeout runs out before the transition does, the action fails with a non-retryable `OPERATION_TIMEOUT` and sends nothing. A direct `Device` call such as `DragToAsync` does not retry, so it surfaces the `NODE_STALE`. Unmoved controls are acted on immediately only when keyboard visibility is unchanged: opening or closing the keyboard also uses the remaining `TransitionMilliseconds` budget. A `target_still_moving` refusal from agent-device that reports `dispatched: no` is a retryable `NODE_STALE` as well.
+Every action on a node pins its ref to the capture that issued it, so a ref a newer capture replaced is never sent to a different element. If the control changed during the `TransitionMilliseconds` wait (500 ms by default), the action fails with a retryable `NODE_STALE` and a locator resolves it again within its timeout. When the action's own timeout runs out before the transition does, the action fails with a non-retryable `OPERATION_TIMEOUT` and sends nothing. Unmoved controls are acted on immediately only when keyboard visibility is unchanged: opening or closing the keyboard also uses the remaining `TransitionMilliseconds` budget. A `target_still_moving` refusal from agent-device that reports `dispatched: no` is a retryable `NODE_STALE` as well.
 
 A step of your test does not wait for the screen to settle after it acts: it checks its outcome with `Expect`, and it only waits out `TransitionMilliseconds` for a control that came with the last action. A screen swipe in a test waits out the remaining `TransitionMilliseconds` budget. Within one `Screen.ScrollUntilVisibleAsync` call, the first swipe uses that budget and repeat swipes cap it at 500 ms (checking for the target counts toward the wait); later taps still use `TransitionMilliseconds`. The agent's actions settle first, because it reads the screen right after acting. `MobileContext.BackAsync` settles too, as `MobileOptions.Settle` says. The engine tells the two apart by the `OperationContext` of the call (`OperationContext.Test` or `OperationContext.Agent`). `DeviceSession.Origin` and `ActionOrigin` are obsolete and go in the next release: pass an `OperationContext` to the `PerformAsync`, `PerformAtAsync`, `SwipeAsync`, or `BackAsync` overload instead.
 
 `FillAsync` and `ClearAsync` read the field again before typing. A field the fresh capture no longer lists, a changed input purpose or secure, disabled, or hidden state, or an incomplete capture fails with a retryable `NODE_STALE` before anything is typed, and the locator resolves it again. A node that cannot take text fails with `UNSUPPORTED_CAPABILITY`.
 
-For anything `Device` does not cover, `MobileContext.UnstableRaw` has a raw driver client (the [agent-device](https://github.com/callstack/agent-device) client by default) bound to the test's session, plus the session name, the device's id and name, and a `Selection` to pass into a client call. It is unstable and may change or go away in any release:
+For anything `MobileContext` does not cover, `MobileContext.UnstableRaw` has a raw driver client (the [agent-device](https://github.com/callstack/agent-device) client by default) bound to the test's session, plus the session name, the device's id and name, and a `Selection` to pass into a client call. It is unstable and may change or go away in any release:
 
 ```csharp
 var raw = MobileContext.UnstableRaw;
@@ -157,7 +157,7 @@ On an Android build with no shell command for the clipboard service (the Android
 
 This section is about the agent-device client, the default. `Client.CallAsync(method, options, ct)` takes the calls the engine itself makes, named as agent-device's client names them (the `DeviceMethods` constants: `apps.list`, `apps.install`, `command.home`, `settings.update`, and so on). Any other method throws `NotSupportedException`. For `settings.update` the `setting` is one of `permission`, `clear-app-state`, `reset-keychain`, `location`, `wifi`, `airplane`, `appearance`, `text-size`, `animations`, `faceid`, `touchid`, or `fingerprint`; another one throws `NotSupportedException` too. The Appium client in `E2E.TestMu.Mobile`, which `TestMuDevices` does not use, differs: it refuses every setting, `apps.install`, `apps.reinstall`, `interactions.hover`, `command.fold`, `command.appState`, `apps.uninstall`, and `command.hardwareButton`, with an `UNSUPPORTED_OPERATION` error, not `NotSupportedException`.
 
-Three operations with no `Device` method go through `UnstableRaw` (two settings and the hardware buttons). A raw call is not a step, so nothing waits for the screen after it.
+Three operations `MobileContext` does not wrap go through `UnstableRaw` (two settings and the hardware buttons). A raw call is not a step, so nothing waits for the screen after it.
 
 **Text size and animations.** Set the text size before `App.OpenAsync()`. A running app can keep the old size until it launches again, so call `App.RestartAsync()` after a change mid-test:
 
@@ -170,7 +170,7 @@ await App.OpenAsync();
 await Expect.That(Screen.GetByRole("button", "Checkout")).ToBeVisibleAsync();
 ```
 
-`ToArgs` takes extra `(name, JsonValue)` pairs after the device selection. `text-size` works on iOS simulators and Android; `large` is the default on both. `setting: "animations"` with `state: "off"` or `"on"` is Android only and fails on iOS. On Android it sets the window, transition, and animator scales to 0 or 1. Both settings outlast the test, so put them back in a teardown. The next test's `App.OpenAsync()` relaunches the app, so restoring the setting is enough. In NUnit, a `[TearDown]` runs before the base class's, so the session is still open. Restore a changed `animations` setting the same way, with `state: "on"`, on Android. This example is NUnit. Read `Device` in the teardown only when the test opened the app, since the session exists only after that:
+`ToArgs` takes extra `(name, JsonValue)` pairs after the device selection. `text-size` works on iOS simulators and Android; `large` is the default on both. `setting: "animations"` with `state: "off"` or `"on"` is Android only and fails on iOS. On Android it sets the window, transition, and animator scales to 0 or 1. Both settings outlast the test, so put them back in a teardown. The next test's `App.OpenAsync()` relaunches the app, so restoring the setting is enough. In NUnit, a `[TearDown]` runs before the base class's, so the session is still open. Restore a changed `animations` setting the same way, with `state: "on"`, on Android. This example is NUnit. Read `MobileContext` in the teardown only when the test opened the app, since the session exists only after that:
 
 ```csharp
 [TearDown]
@@ -207,7 +207,7 @@ These calls are tester-army/e2e#1622 and #1618 (`63e207a`, `1f57583`); the "Not 
 
 ### Photos for a picker test
 
-`Device` cannot add photos to the library, so add them from the host before `App.OpenAsync()`. On an iOS simulator, `xcrun simctl addmedia` does it, and `DeviceId` is the simulator's UDID. `addmedia` adds a copy on every call, and an agent step cannot tell identical photos apart, so the sample leaves a marker file in the simulator's own data directory and adds the photo once. The marker goes with the library when the simulator is erased:
+`MobileContext` cannot add photos to the library, so add them from the host before `App.OpenAsync()`. On an iOS simulator, `xcrun simctl addmedia` does it, and `DeviceId` is the simulator's UDID. `addmedia` adds a copy on every call, and an agent step cannot tell identical photos apart, so the sample leaves a marker file in the simulator's own data directory and adds the photo once. The marker goes with the library when the simulator is erased:
 
 ```csharp
 using System.Diagnostics;

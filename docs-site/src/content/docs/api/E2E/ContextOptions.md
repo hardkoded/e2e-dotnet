@@ -42,7 +42,8 @@ public string? Name { get; init; }
 
 What scopes the context's replay recordings, and what a context a test makes is called in the test's report: 1 through 64 ASCII letters, numbers,
 `_`, `-`, or `.`; never `default` or `video`, in any letter case. On a `launch()` context, left out, the context shares
-the first context's recordings. In a test it is required and unique among the test's open contexts by more than case.
+the first context's recordings. In a test, left out, the context is called `context-1`, `context-2`, and so on, skipping names the test already used;
+a name is unique among the test's open contexts by more than case.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 

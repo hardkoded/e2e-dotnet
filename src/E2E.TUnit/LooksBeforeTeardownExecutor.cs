@@ -26,13 +26,20 @@ public sealed class LooksBeforeTeardownExecutor : ITestExecutor
     internal static TestOutcome? OutcomeOf(TUnitContext context) =>
         Outcomes.TryGetValue(context, out var outcome) ? outcome : null;
 
+    [SlopwatchSuppress("SW003", "A settle the run cancelled is secondary: the body's own failure stays the verdict")]
     public async ValueTask ExecuteTest(TUnitContext context, Func<ValueTask> action)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(action);
+        // The body runs in its poll scope, as the in-memory runner runs it (upstream's `runInPollScope(bodyPolls, mainWork)`):
+        // starting it here keeps that scope in its flow, so a body a timeout abandons reads an ended budget wherever it
+        // resumes, while this executor — and the hooks that follow it — stay out of the body's scope.
+        var polls = (context.Metadata.TestDetails.ClassInstance as E2ETest)?.CurrentSession?.BodyPolls;
         try
         {
-            await action().ConfigureAwait(false);
+            await (
+                polls is null ? action().AsTask() : PollScopes.RunInPollScope(polls, () => action().AsTask())
+            ).ConfigureAwait(false);
         }
         catch (Exception ex)
         {

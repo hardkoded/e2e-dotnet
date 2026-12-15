@@ -430,7 +430,7 @@ makes the engine for a host):
 
 | `BidiOptions` | Type | Default |
 | --- | --- | --- |
-| `Browser` | `BrowserName?` (`Chromium`, `Firefox`) | `Chromium` |
+| `Browser` | `E2E.Bidi.Install.BrowserName?` (`Chromium`, `Firefox`). Alias it: `using BrowserName = E2E.Bidi.Install.BrowserName;`, or it clashes with `E2E.Engine.BrowserName` | `Chromium` |
 | `ExecutablePath` | `string?`, absolute or from the project root | the pinned build |
 | `Args` | `IReadOnlyList<string>?`, extra browser arguments | none |
 | `Viewport` | `ViewportSize?`, CSS pixels | 1280 by 720 |

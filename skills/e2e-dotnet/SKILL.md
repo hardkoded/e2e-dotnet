@@ -24,7 +24,7 @@ trip. The installed tool prints the same text with `e2e guide <topic>`
 | --- | --- | --- |
 | Adding e2e, writing `e2e.config.json`, signing in to a model, picking a provider, `e2e init`, `e2e doctor` | `setup` | [references/setup.md](references/setup.md) |
 | Driving the running app live, checking a UI change, taking screenshots, trying locators, writing lines over `e2e mcp` | `mcp` | [references/mcp.md](references/mcp.md) |
-| Writing or fixing a test (fixture members, locators, actions, matchers, `Browser`, popups and windows, downloads, uploads) | `writing-tests` | [references/writing-tests.md](references/writing-tests.md) |
+| Writing or fixing a test (fixture members, locators, actions, matchers, `WebContext`, popups and windows, downloads, uploads) | `writing-tests` | [references/writing-tests.md](references/writing-tests.md) |
 | Writing a test with NUnit | `writing-tests-nunit` | [references/writing-tests-nunit.md](references/writing-tests-nunit.md) |
 | Writing a test with TUnit | `writing-tests-tunit` | [references/writing-tests-tunit.md](references/writing-tests-tunit.md) |
 | Writing a test with xUnit v3 | `writing-tests-xunit` | [references/writing-tests-xunit.md](references/writing-tests-xunit.md) |
@@ -121,7 +121,7 @@ Cypress, Detox, Maestro, or TesterArmy suite to e2e one slice at a time.
 - **Closing launched contexts:** `Launch.LaunchAsync` returns the first context and `CreateAsync` opens siblings on the same worker.
   Close each context you own (`await using` or `CloseAsync()`): closing one never closes the others, and the worker, the
   engine and the temp artifacts end with the last context to close.
-- **A second user:** `await Context.Context!.CreateAsync(new ContextOptions { Name = "reviewer", Session = "reviewer" })`
+- **A second user:** `await Context.Context!.CreateAsync(new ContextOptions { Name = "reviewer", Session = "reviewer" })` (`Name` is optional: an unnamed context is `context-1`, `context-2`, ...)
   makes another context of the test: its own cookies, `App`, `Screen`, and
   `Agent`. List a saved `Session` with `[E2ESessions("reviewer")]`, else
   `INVALID_CONFIG`; `Storage` (a `Blob`) in place of `Session` restores those

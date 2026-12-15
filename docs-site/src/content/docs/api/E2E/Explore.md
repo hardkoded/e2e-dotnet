@@ -86,7 +86,7 @@ public static ExploreBounds<int> StepBounds { get; }
 
 Exploration steps per run, at most: the planner finishes earlier once nothing new is reachable.
 
-**Value:** `ExploreBounds&lt;int&gt;`
+**Value:** `ExploreBounds<int>`
 
 <a id="E2E_Explore_TimeoutBounds_"></a>
 <a id="E2E_Explore_TimeoutBounds"></a>
@@ -101,7 +101,7 @@ public static ExploreBounds<TimeSpan> TimeoutBounds { get; }
 
 The run's wall clock: three minutes to two hours.
 
-**Value:** `ExploreBounds&lt;TimeSpan&gt;`
+**Value:** `ExploreBounds<TimeSpan>`
 
 ## Methods
 

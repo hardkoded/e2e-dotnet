@@ -116,11 +116,10 @@ Text downloads are redacted only when they are UTF-8 without NUL bytes; other fi
   observation with the tree alone.
 
 - A test body that its timeout gave up on may keep running. An `App`,
-  `Browser`, or `Screen` call it makes after the cut and before teardown starts
-  gets an already cancelled signal, is not recorded as a step, and fails with the
-  reason of the cut or as cancelled. Under a test adapter, a call it makes while a
-  teardown hook runs can still reach the app. Its other code, such as an
-  `HttpClient` call, still runs.
+  `Browser`, or `Screen` call it makes after the cut — while a teardown hook
+  runs, or in a later test — gets an already cancelled signal, is not recorded
+  as a step, and fails with the reason of the cut or as cancelled. Its other
+  code, such as an `HttpClient` call, still runs.
 
 ## URL patterns, screenshots, and recordings
 
@@ -436,10 +435,10 @@ belongs to the test's file and title path and the goal's instruction and
 params. A setup's run-unique value in a goal's `Params` goes in as
 `Values.Unique(...)` (topic `agent`), or every run misses.
 
-## The browser fixture details
+## Web context details
 
-- **Device targets:** in a suite with device targets, add `[Platforms("web")]` to a test that uses `Browser`, so the runner skips it on devices
-  (see [Targets and platforms](/testing-frameworks/#targets-and-platforms)).
+- **Device targets:** in a suite with device targets, add `[Platforms("web")]` to a test that uses `WebContext`, so the runner skips it on devices
+  (see [Targets and platforms](/testing-frameworks/#targets-and-platforms)). A BiDi target is also `web`, and `WebContext` throws there because the context is a `BidiContext`. When the suite includes BiDi, name the web targets with `[Targets]` instead, so those tests run only on them.
 - **Navigation:** `GotoAsync(url, new GotoOptions { WaitUntil, Timeout })`,
   `ReloadAsync`, `BackAsync`, `ForwardAsync`, `UrlAsync`, `TitleAsync`,
   `WaitForURLAsync`, `SetViewportAsync`. `EvaluateAsync<T>` returns plain JSON

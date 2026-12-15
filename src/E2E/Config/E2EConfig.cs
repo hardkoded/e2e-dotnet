@@ -2848,7 +2848,8 @@ public sealed class AgentConfig
 
     /// <summary>
     /// This entry with its model and judge given as instances instead of provider and id: a program's model is code, so
-    /// <c>launch()</c> takes it here, as <see cref="E2EConfig.WithModel"/> sets it on a config. .NET-only: upstream's
+    /// <c>launch()</c> takes it here, as <see cref="E2EConfig.WithModel"/> sets it on a config. <c>LaunchOptions.Agents</c> holds <see cref="AgentOptions"/>,
+    /// not <see cref="AgentConfig"/>: call <c>CreateOptions()</c> on the result, or build the <see cref="AgentOptions"/> directly. .NET-only: upstream's
     /// <c>agents</c> entry takes a model instance or an id alike.
     /// </summary>
     public AgentConfig WithModel(IAgentModel model, IAgentModel? judge = null)
@@ -2858,7 +2859,7 @@ public sealed class AgentConfig
     }
 
     /// <summary>
-    /// This entry with its executor given: a program's executor is code, so <c>launch()</c> takes it here, as
+    /// This entry with its executor given (<c>LaunchOptions.Agents</c> takes <see cref="AgentOptions"/>, so call <c>CreateOptions()</c> on the result): a program's executor is code, so <c>launch()</c> takes it here, as
     /// <see cref="E2EConfig.WithExecutor"/> sets it on a config. .NET-only, for the same reason.
     /// </summary>
     public AgentConfig WithExecutor(IStepExecutor executor)

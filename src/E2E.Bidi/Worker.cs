@@ -698,6 +698,20 @@ internal sealed class BidiWorker
         }
     }
 
+    /// <summary>Subscribes to one optional event group; a browser without the event leaves its feature out. Part of upstream's <c>follow</c>.</summary>
+    private static async Task SubscribeOptionalAsync(WebDriverBiDi.BiDiDriver driver, IReadOnlyList<string> events)
+    {
+        try
+        {
+            await driver.Session.SubscribeAsync(new SubscribeCommandParameters([.. events])).ConfigureAwait(false);
+        }
+        catch (Exception cause) when (cause is WebDriverBiDi.WebDriverBiDiException)
+        {
+            // A browser without the event leaves its feature out.
+            return;
+        }
+    }
+
     /// <summary>Subscribes to the events the worker follows and routes each to the handle it concerns. Upstream's <c>follow</c>.</summary>
     private async Task FollowAsync(LaunchedBrowser browser)
     {
@@ -706,27 +720,17 @@ internal sealed class BidiWorker
         // Start Firefox client window growth alongside session setup without blocking the worker launch budget;
         // the first handle's open awaits this queued resize through the window resize queue (upstream's open passes it no budget either).
         _ = QuietlyAsync(EnsureWindowFitsAsync(Options.Viewport));
-        await driver
-            .Session.SubscribeAsync(
-                new SubscribeCommandParameters([
-                    .. s_events,
-                    .. Options.Browser == BrowserName.Chromium ? s_chromiumLogEvents : s_firefoxLogEvents,
-                ])
+        await Task.WhenAll(
+                driver.Session.SubscribeAsync(
+                    new SubscribeCommandParameters([
+                        .. s_events,
+                        .. Options.Browser == BrowserName.Chromium ? s_chromiumLogEvents : s_firefoxLogEvents,
+                    ])
+                ),
+                Task.WhenAll(s_optionalEvents.Select(events => SubscribeOptionalAsync(driver, events))),
+                PageLib.InstallPreloadScriptsAsync(driver)
             )
             .ConfigureAwait(false);
-        foreach (var events in s_optionalEvents)
-        {
-            try
-            {
-                await driver.Session.SubscribeAsync(new SubscribeCommandParameters([.. events])).ConfigureAwait(false);
-            }
-            catch (Exception cause) when (cause is WebDriverBiDi.WebDriverBiDiException)
-            {
-                // A browser without the event leaves its feature out.
-            }
-        }
-
-        await PageLib.InstallPreloadScriptsAsync(driver).ConfigureAwait(false);
         var stops = new List<Action>(
             Options.Browser == BrowserName.Chromium
                 ? FollowCdpLogs(driver, browser.Cdp)

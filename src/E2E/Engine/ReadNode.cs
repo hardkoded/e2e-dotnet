@@ -34,6 +34,15 @@ internal static class ReadNode
 }
 
 /// <summary>
+/// Optional candidate filter for an <c>all</c> read: restricts <c>describe</c> and wire output to elements that could match a locator
+/// query, skipping style and layout reads on non-candidates. Upstream's <c>AllCandidateFilter</c>. <c>role</c> carries <see cref="Role"/>;
+/// the other kinds are <c>label</c>, <c>testId</c>, <c>placeholder</c> and <c>keep</c>.
+/// </summary>
+/// <param name="Kind"><c>role</c>, <c>label</c>, <c>testId</c>, <c>placeholder</c> or <c>keep</c>.</param>
+/// <param name="Role">The role a <c>role</c> filter admits.</param>
+internal sealed record AllCandidateFilter(string Kind, string? Role = null);
+
+/// <summary>
 /// One observed node as the shared reader (<see cref="ReadSemantics.Function"/>) answers it: what one element reports on its own
 /// (upstream's <c>RawNodeData</c>, flattened as the port's reader reports it: states as fields, not a nested record), plus its
 /// position in the flat list. <see cref="ProjectTree.AssembleTree"/> builds the contract tree from a list of these.

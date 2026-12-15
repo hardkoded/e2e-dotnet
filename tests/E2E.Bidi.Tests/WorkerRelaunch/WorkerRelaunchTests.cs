@@ -39,7 +39,7 @@ public sealed class WorkerRelaunchTests
         current = second;
 
         var a = worker.OpenSurfaceAsync(FakeBrowserSession.Listening());
-        await FakeBrowserSession.WaitForAsync(() => second.Calls("session.subscribe").Count == 1);
+        await FakeBrowserSession.WaitForAsync(() => second.Calls("session.subscribe").Count > 0);
 
         // The relaunched browser runs, but its events are not followed yet: a second open must wait too.
         var b = worker.OpenSurfaceAsync(FakeBrowserSession.Listening());
