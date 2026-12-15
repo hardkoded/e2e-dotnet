@@ -158,4 +158,30 @@ public sealed class PointerGesturesDragAndDropAndScrollingTests : TestbedTest
         await Screen.ScrollToAsync(ScrollEdge.Bottom);
         await Expect.That(footnote).ToBeInViewportAsync(ratio: 1);
     }
+
+    [Fact]
+    public async Task Dispatches_mouse_wheel_even_when_the_page_pauses_requestAnimationFrame_and_setTimeout()
+    {
+        var pane = Screen.GetByRole("list", "Scrollable list");
+        await pane.ScrollIntoViewAsync();
+        var paneBox = await EvaluateAsync<Point2>(
+            """
+            () => {
+              const rect = document.getElementById('scroll-pane').getBoundingClientRect();
+              Object.assign(window, { requestAnimationFrame: () => 0, setTimeout: () => 0 });
+              return { x: Math.round(rect.left + rect.width / 2), y: Math.round(rect.top + rect.height / 2) };
+            }
+            """
+        );
+        await BidiContext.Mouse.MoveAsync(paneBox.X, paneBox.Y);
+        await BidiContext.Mouse.WheelAsync(0, 240);
+        await Expect
+            .Poll(async () =>
+                double.Parse(
+                    await Screen.GetByRole("status", "Scroll position").TextContentAsync() ?? "NaN",
+                    System.Globalization.CultureInfo.InvariantCulture
+                )
+            )
+            .ToBeGreaterThanAsync(0);
+    }
 }

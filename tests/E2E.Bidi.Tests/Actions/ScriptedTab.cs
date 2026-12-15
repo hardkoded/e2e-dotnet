@@ -108,10 +108,10 @@ internal sealed class ScriptedTab : IAsyncDisposable
     private readonly FakeBrowser _browser;
     private readonly List<JsonElement> _inputs = [];
 
-    private ScriptedTab(FakeBrowser browser)
+    private ScriptedTab(FakeBrowser browser, bool syncFrameBeforeWheel)
     {
         _browser = browser;
-        Tab = new E2E.Bidi.Tab(browser.Driver, "top");
+        Tab = new E2E.Bidi.Tab(browser.Driver, "top", null, syncFrameBeforeWheel);
     }
 
     /// <summary>The tab.</summary>
@@ -129,10 +129,13 @@ internal sealed class ScriptedTab : IAsyncDisposable
         }
     }
 
-    internal static async Task<ScriptedTab> StartRawAsync(Func<FakeCommand, Task<FakeAnswer>> handler)
+    internal static async Task<ScriptedTab> StartRawAsync(
+        Func<FakeCommand, Task<FakeAnswer>> handler,
+        bool syncFrameBeforeWheel = false
+    )
     {
         var browser = await FakeBrowser.StartAsync(command => handler(command));
-        return new ScriptedTab(browser);
+        return new ScriptedTab(browser, syncFrameBeforeWheel);
     }
 
     internal static Task<ScriptedTab> StartRawAsync(Func<FakeCommand, FakeAnswer> handler) =>

@@ -63,6 +63,12 @@ const mainServer = createServer(async (request, response) => {
   }
   const html = (body, status = 200) => send(status, { 'content-type': 'text/html; charset=utf-8' }, body);
 
+  // The page the testbed's `content(html)` helper names: the base64url HTML of its `html` query, served as it is.
+  if (url.pathname === '/content') {
+    html(Buffer.from(url.searchParams.get('html') ?? '', 'base64url').toString('utf8'));
+    return;
+  }
+
   if (url.pathname === '/api/health') {
     send(200, { 'content-type': 'application/json' }, JSON.stringify({ ok: true, port: PORT, crossOrigin: CROSS_ORIGIN }));
     return;
