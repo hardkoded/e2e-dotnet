@@ -1865,7 +1865,7 @@ internal sealed class AttemptScope : ISecretFillRuntime
     /// What a launched context's scope shares through instead of its own share: the one of its launch, which keeps what any context learned shared until the
     /// last context closes and the worker ends. Upstream's <c>launchSharing</c> (<c>run/secrecy.ts</c>).
     /// </summary>
-    internal Secrecy.Sharing? LaunchSharing { get; set; }
+    internal Secrecy.Sharing? LaunchSharing { get; init; }
 
     private Secrecy.Sharing Sharing => LaunchSharing ?? _sharing;
     private Built? _redactor;

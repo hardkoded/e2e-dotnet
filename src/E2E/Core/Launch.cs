@@ -352,8 +352,7 @@ public static class Launch
         }
         // Values any context learns stay shared until the last context closes and the worker ends.
         IReadOnlyList<Secret> launchSecrets = [.. secrets.Select(pair => E2E.Secret.Create(pair.Key, pair.Value))];
-        var withdrawSecrets = Secrecy.ShareLaunchSecrets(launchSecrets);
-        var launchSharing = Secrecy.LaunchSharingOf(launchSecrets)!;
+        var withdrawSecrets = Secrecy.ShareLaunchSecrets(launchSecrets, out var launchSharing);
         shared(withdrawSecrets);
         // Hosts name their targets alike, so the engine gets a token per host to keep what it holds apart: a device session.
         // Random, so hosts in other processes or copies of this library differ too.

@@ -58,6 +58,13 @@ public sealed class SecretsSharedBySessionsInOneProcessTests : IDisposable
     /// </summary>
     internal static Action OpenHost() => Secrecy.ShareLaunchSecrets([]);
 
+    private AttemptScope NewSessionOf(Secrecy.Sharing launch)
+    {
+        var scope = Scope(launch, []);
+        _opened.Add(scope);
+        return scope;
+    }
+
     private AttemptScope NewSession(params (string Name, string Value)[] known)
     {
         var scope = Scope(known);
@@ -66,11 +73,14 @@ public sealed class SecretsSharedBySessionsInOneProcessTests : IDisposable
     }
 
     /// <summary>A session that knows <paramref name="known"/> from the start, as upstream's <c>sessionLedger(newSession(), secrets)</c>.</summary>
-    internal static AttemptScope Scope(params (string Name, string Value)[] known)
+    internal static AttemptScope Scope(params (string Name, string Value)[] known) => Scope(null, known);
+
+    private static AttemptScope Scope(Secrecy.Sharing? launch, (string Name, string Value)[] known)
     {
         var scope = new AttemptScope
         {
             SharesSecrets = true,
+            LaunchSharing = launch,
             Target = null!,
             Agents = new Dictionary<string, ResolvedAgent>(),
             Cache = null,
@@ -122,9 +132,8 @@ public sealed class SecretsSharedBySessionsInOneProcessTests : IDisposable
             return value;
         });
         IReadOnlyList<Secret> config = [token];
-        var withdraw = Secrecy.ShareLaunchSecrets(config);
-        var session = NewSession();
-        var own = Secrecy.SessionLedger(session, config);
+        var withdraw = Secrecy.ShareLaunchSecrets(config, out var sharing);
+        var own = NewSessionOf(sharing);
         var other = Secrecy.SessionLedger(NewSession(), new List<Secret>());
         var pending = ((ISecretFillRuntime)own).ResolveAsync(token, CancellationToken.None);
         own.ReleaseSessionLedger();
@@ -202,7 +211,9 @@ public sealed class SecretsSharedBySessionsInOneProcessTests : IDisposable
             var secret = copySecret
                 .GetMethod("Create", [typeof(string), typeof(string), typeof(string)])!
                 .Invoke(null, ["other", fromCopy, null]);
-            var shareStatic = copySecrecy.GetMethod("ShareLaunchSecrets", BindingFlags.Static | BindingFlags.Public)!;
+            var shareStatic = copySecrecy
+                .GetMethods(BindingFlags.Static | BindingFlags.Public)
+                .Single(method => method.Name == "ShareLaunchSecrets" && method.GetParameters().Length == 1);
             var secrets = Array.CreateInstance(copySecret, 1);
             secrets.SetValue(secret, 0);
             var withdraw = (Action)shareStatic.Invoke(null, [secrets])!;
