@@ -27,6 +27,9 @@ internal sealed record PrepareScope
 
     /// <summary>Whether the run would show the surface. Upstream's <c>headed</c> of <c>ProvisionScope</c>.</summary>
     public bool Headed { get; init; }
+
+    /// <summary>.NET-only: hears the late dispose failure of a worker start that outlived its launch budget. See <see cref="EngineSessionsOptions.OnLateCleanupFailure"/>.</summary>
+    public Action<Exception>? OnCleanupFailure { get; init; }
 }
 
 /// <summary>What <see cref="PreparedEngines.DisposeAsync"/> is given. Upstream's <c>PreparedDisposeScope</c> (<c>run/provision.ts</c>).</summary>
@@ -515,6 +518,7 @@ internal sealed class PreparedEngines
                         App = app,
                         ProjectRoot = scope.ProjectRoot,
                         InterruptSignal = _runEnd.Token,
+                        OnLateCleanupFailure = scope.OnCleanupFailure,
                         OnNotice = line => scope.Notice(targetName, line),
                         Start = new EngineStartOptions { TargetName = targetName, RunId = scope.RunId },
                     }

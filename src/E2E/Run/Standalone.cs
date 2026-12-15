@@ -357,6 +357,7 @@ internal sealed class StandaloneHost
             Env = _env,
             Notice = Notice,
             Headed = _options.Headed,
+            OnCleanupFailure = failure => Add([failure]),
         };
         var prepared = _options.EngineHandle is { } handle
             ? await _engines

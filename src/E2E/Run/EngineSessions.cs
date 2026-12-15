@@ -37,6 +37,12 @@ internal sealed record EngineSessionsOptions
     public TimeSpan CleanupTimeout { get; init; } = Timeout.InfiniteTimeSpan;
 
     /// <summary>
+    /// .NET-only: hears the failure of disposing a worker whose start outlived its launch budget, which happens after the start's own error was
+    /// thrown. Upstream drops that failure, and has no channel for it. The failure is also kept in <see cref="EngineSessions.CollectedRunErrors"/>.
+    /// </summary>
+    public Action<Exception>? OnLateCleanupFailure { get; init; }
+
+    /// <summary>
     /// .NET-only (#2341): the target's app, the project root, the worker's environment and whether it shows its surface, as
     /// <see cref="IEngine.StartAsync"/> takes them. Upstream's engines read them from <c>engineAppInfo(target.app)</c> and <c>init</c>.
     /// </summary>
@@ -267,41 +273,93 @@ internal sealed class EngineSessions
 
     private async Task<EngineWorker> StartAsync(Engine<object> engine)
     {
-        var worker = await _debug
-            .Time("engine.start", () =>
-                Lifecycle(
-                    "starting engine " + engine.Name,
-                    _options.LaunchTimeout,
-                    "launch",
-                    _options.InterruptSignal,
-                    async signal =>
-                    {
-                        var started = await engine
-                            .Start!(
-                                new EngineStartOptions<object>
-                                {
-                                    App = _options.App,
-                                    ProjectRoot = _options.ProjectRoot,
-                                    Headed = _options.Headed,
-                                    Signal = signal,
-                                    OnNotice = line => _options.OnNotice?.Invoke(line),
-                                }
-                            )
-                            .ConfigureAwait(false);
-
-                        // A start that outlived its budget or an interrupt: the lifecycle already failed, and no one else disposes it.
-                        if (signal.IsCancellationRequested)
+        // Who owns the started worker is decided once: the lifecycle's caller takes it (Transferred), or whoever finds it abandoned disposes it.
+        var ownership = new StartOwnership();
+        try
+        {
+            var worker = await _debug
+                .Time("engine.start", () =>
+                    Lifecycle(
+                        "starting engine " + engine.Name,
+                        _options.LaunchTimeout,
+                        "launch",
+                        _options.InterruptSignal,
+                        async signal =>
                         {
-                            await DisposeStartedAsync(started).ConfigureAwait(false);
-                            signal.ThrowIfCancellationRequested();
-                        }
+                            var started = await engine
+                                .Start!(
+                                    new EngineStartOptions<object>
+                                    {
+                                        App = _options.App,
+                                        ProjectRoot = _options.ProjectRoot,
+                                        Headed = _options.Headed,
+                                        Signal = signal,
+                                        OnNotice = line => _options.OnNotice?.Invoke(line),
+                                    }
+                                )
+                                .ConfigureAwait(false);
+                            ownership.Retain(started);
 
-                        return started;
-                    }
+                            // A start that outlived its budget or an interrupt: the lifecycle already failed, and no one else disposes it.
+                            if (signal.IsCancellationRequested || ownership.Abandoned)
+                            {
+                                await DisposeAbandonedAsync(ownership).ConfigureAwait(false);
+                                signal.ThrowIfCancellationRequested();
+                            }
+
+                            return started;
+                        }
+                    )
                 )
-            )
-            .ConfigureAwait(false);
-        return worker;
+                .ConfigureAwait(false);
+            // Only the catch below abandons a start, so the transfer of a start that returned cannot lose.
+            ownership.TryTransfer();
+            return worker;
+        }
+        catch
+        {
+            // The lifecycle failed (its budget ran out, or a caller cancelled) while the start may have completed: a retained worker nobody took is
+            // disposed here, once. One that is still starting is disposed by its own continuation, which sees the abandonment.
+            ownership.Abandon();
+            await DisposeAbandonedAsync(ownership).ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    private async Task DisposeAbandonedAsync(StartOwnership ownership)
+    {
+        if (ownership.TakeForDispose() is { } worker)
+        {
+            await DisposeStartedAsync(worker).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>.NET-only: the exactly-once decision of who owns a started worker, the caller that takes it or the one that disposes it.</summary>
+    private sealed class StartOwnership
+    {
+        // 0: undecided, 1: transferred to the caller, 2: abandoned.
+        private int _state;
+        private int _disposed;
+        private EngineWorker? _worker;
+
+        public bool Abandoned => Volatile.Read(ref _state) == 2;
+
+        public void Retain(EngineWorker worker) => Volatile.Write(ref _worker, worker);
+
+        public bool TryTransfer() => Interlocked.CompareExchange(ref _state, 1, 0) == 0;
+
+        public void Abandon() => Interlocked.CompareExchange(ref _state, 2, 0);
+
+        /// <summary>The retained worker, once and only when the caller did not take it.</summary>
+        public EngineWorker? TakeForDispose()
+        {
+            if (Volatile.Read(ref _state) == 1 || Volatile.Read(ref _worker) is not { } worker)
+            {
+                return null;
+            }
+
+            return Interlocked.Exchange(ref _disposed, 1) == 0 ? worker : null;
+        }
     }
 
     private async Task DisposeStartedAsync(EngineWorker worker)
@@ -328,6 +386,16 @@ internal sealed class EngineSessions
                     ReportError.Of(ErrorSerializer.Serialize(cause, _options.ProjectRoot, _options.Redact), "cleanup")
                 );
             }
+
+            // The host hears this failure because the start's own error, if any, was thrown already; a host's callback never changes the outcome.
+            try
+            {
+                _options.OnLateCleanupFailure?.Invoke(cause);
+            }
+#pragma warning disable CA1031 // A host callback that throws must not replace the start's outcome.
+            catch (Exception)
+#pragma warning restore CA1031
+            { }
         }
     }
 
