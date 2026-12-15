@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Globalization;
+using System.Runtime.ExceptionServices;
 using System.Security.Cryptography;
 using E2E.Engine;
 using E2E.Internal;
@@ -72,7 +73,7 @@ public sealed record LaunchOptions
 
     /// <summary>
     /// Where screenshots, downloads, and recordings are written, from <see cref="Cwd"/>. Default: a fresh directory under the system temp directory,
-    /// deleted when the first context is disposed of.
+    /// deleted when the last context is disposed of.
     /// </summary>
     public string? ArtifactsDir { get; init; }
 
@@ -108,7 +109,7 @@ public sealed record LaunchOptions
 /// <summary>
 /// <c>launch</c> from <c>@e2e-dev/core</c>: drive a browser or a device from plain code, with no test runner, config file, or report. It prepares
 /// the engine, starts one worker, and opens the first context on it; <see cref="Context.CreateAsync"/> opens siblings beside it, any number
-/// at once, on the same worker. Closing the first context closes every sibling and the engine. Upstream's <c>core/launch.ts</c>.
+/// at once, on the same worker. Each context closes alone; the engine ends with the last context to close. Upstream's <c>core/launch.ts</c>.
 /// </summary>
 public static class Launch
 {
@@ -119,7 +120,7 @@ public static class Launch
     /// Launches <paramref name="engine"/>: prepares it (a first-run browser download, a device lease), starts one worker scope, and opens the first
     /// <see cref="Context"/> on it. <see cref="Context.CreateAsync"/> opens more beside it, any number at once, on the same worker. Contexts may share one
     /// engine instance across calls: each call starts its own scope. Close the context with <see cref="Context.CloseAsync"/>, even inside a test:
-    /// closing the first context closes every context the launch made, then the engine. Its steps and videos stay out of the report. Upstream's <c>launch</c>.
+    /// each context closes alone, and the last one to close ends the engine. Its steps and videos stay out of the report. Upstream's <c>launch</c>.
     /// </summary>
     public static Task<Context> LaunchAsync(
         IEngine engine,
@@ -250,6 +251,7 @@ public static class Launch
                             worker.HostId,
                             worker.OnEvent,
                             worker.WithdrawSecrets,
+                            worker.LaunchSharing,
                             linkedSignal,
                             fixtures,
                             cacheConfig
@@ -274,7 +276,8 @@ public static class Launch
         string StorageIdentity,
         string Target,
         string HostId,
-        Action WithdrawSecrets
+        Action WithdrawSecrets,
+        Secrecy.Sharing LaunchSharing
     );
 
     /// <summary>Prepares the engine and starts one worker scope for <see cref="LaunchFamilyAsync"/>. Upstream's <c>openCoreHost</c> call and what leads to it.</summary>
@@ -347,9 +350,16 @@ public static class Launch
         {
             StorageBlob.RestorableStorage("launch()", storage, storageIdentity, target);
         }
-        var withdrawSecrets = Secrecy.ShareStaticSecrets(
+        var withdrawStatic = Secrecy.ShareStaticSecrets(
             secrets.Select(pair => E2E.Secret.Create(pair.Key, pair.Value))
         );
+        // Values any context learns stay shared until the last context closes and the worker ends.
+        var launchSharing = new Secrecy.Sharing();
+        var withdrawSecrets = () =>
+        {
+            withdrawStatic();
+            launchSharing.Withdraw();
+        };
         shared(withdrawSecrets);
         // Hosts name their targets alike, so the engine gets a token per host to keep what it holds apart: a device session.
         // Random, so hosts in other processes or copies of this library differ too.
@@ -381,7 +391,8 @@ public static class Launch
             storageIdentity,
             target,
             hostId,
-            withdrawSecrets
+            withdrawSecrets,
+            launchSharing
         );
     }
 
@@ -412,9 +423,8 @@ public static class Launch
 
 /// <summary>
 /// The worker <see cref="Launch.LaunchAsync(IEngine, LaunchOptions, CancellationToken)"/> opened and what every context on it shares: it opens the first
-/// context, and each <see cref="Context.CreateAsync"/> opens a sibling beside it, on the same worker. Closing the first context closes every context
-/// the launch made, then the engine. Upstream's <c>Family</c> and its <c>openContext</c>, <c>closeContext</c>, <c>createSibling</c> and
-/// <c>disposeAll</c> (<c>core/launch.ts</c>).
+/// context, and each <see cref="Context.CreateAsync"/> opens a sibling beside it, on the same worker. Each context closes alone, and the worker ends when the
+/// last one has closed. Upstream's <c>Family</c> and its <c>openContext</c>, <c>closeContext</c> and <c>createSibling</c> (<c>core/launch.ts</c>).
 /// </summary>
 internal sealed class LaunchFamily
 {
@@ -436,6 +446,7 @@ internal sealed class LaunchFamily
     private readonly string _hostId;
     private readonly Action<SessionEvent>? _onEvent;
     private readonly Action _withdrawSecrets;
+    private readonly Secrecy.Sharing _launchSharing;
     private readonly Lock _gate = new();
     private readonly HashSet<ContextLifetime> _open = [];
 
@@ -443,6 +454,9 @@ internal sealed class LaunchFamily
     private readonly List<Exception> _lostCleanups = [];
 
     private readonly Lazy<Task> _disposing;
+
+    /// <summary>Ends the worker, once, when the last open context closed; what that found. Upstream's <c>closeHost</c> call in <c>closeContext</c>.</summary>
+    private Task<List<Exception>>? _hostClose;
     private readonly IDisposable _ownedSignal;
 
     public LaunchFamily(
@@ -461,6 +475,7 @@ internal sealed class LaunchFamily
         string hostId,
         Action<SessionEvent>? onEvent,
         Action withdrawSecrets,
+        Secrecy.Sharing launchSharing,
         IDisposable ownedSignal,
         Func<IEngineSession, Context, object?>? fixtures,
         CacheConfig cacheConfig
@@ -485,11 +500,23 @@ internal sealed class LaunchFamily
         _hostId = hostId;
         _onEvent = onEvent;
         _withdrawSecrets = withdrawSecrets;
+        _launchSharing = launchSharing;
         _disposing = new Lazy<Task>(DisposeAllCoreAsync);
     }
 
-    /// <summary>Set once the first context's close started: no context opens after it.</summary>
-    private bool Closing => _disposing.IsValueCreated;
+    /// <summary>Set once the family is being closed as a whole (a test's end) or its worker is ending with the last context: no context opens after it.</summary>
+    private bool Closing => _disposing.IsValueCreated || HostClosing;
+
+    private bool HostClosing
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _hostClose is not null;
+            }
+        }
+    }
 
     /// <summary>
     /// The replay cache <c>launch()</c> was given, with its directory resolved against the project root and the
@@ -566,12 +593,20 @@ internal sealed class LaunchFamily
             }
             catch (Exception cleanup)
             {
-                throw new AggregateException(
-                    $"launch failed, and so did closing what it opened: {cause.Message}",
-                    [cause, .. Flatten(cleanup)]
-                );
+                // What closing the opening context already joined to the failure is reported once.
+                var known = Flatten(cause);
+                var more = Flatten(cleanup).FindAll(error => !known.Contains(error));
+                if (more.Count > 0)
+                {
+                    throw new AggregateException(
+                        $"launch failed, and so did closing what it opened: {cause.Message}",
+                        [cause, .. more]
+                    );
+                }
             }
 
+            // Nothing new was found closing: the caller meets the opening's failure as it was.
+            ExceptionDispatchInfo.Capture(cause).Throw();
             throw;
         }
     }
@@ -618,18 +653,25 @@ internal sealed class LaunchFamily
     /// <summary>Opens one context of the family. Upstream's <c>openContext</c>.</summary>
     private async Task<Context> OpenContextAsync(ContextRequest request, bool first)
     {
-        if (Closing)
-        {
-            throw DisposedOf();
-        }
-
         var abandoned = new CancellationTokenSource();
         var linked = CancellationTokenSource.CreateLinkedTokenSource(request.Signal, abandoned.Token, _signal);
         var own = new ContextLifetime(this, abandoned, linked, first);
+        bool refused;
         lock (_gate)
         {
-            // Counted among the family's contexts while it opens: the first context's close ends it too.
-            _open.Add(own);
+            // Reserved in the same hold that checks the worker is not ending, so a last close cannot slip between: it then keeps the worker for this opening.
+            refused = Closing;
+            if (!refused)
+            {
+                _open.Add(own);
+            }
+        }
+
+        if (refused)
+        {
+            linked.Dispose();
+            abandoned.Dispose();
+            throw DisposedOf();
         }
 
         try
@@ -656,15 +698,10 @@ internal sealed class LaunchFamily
             );
             own.Attempt = await own.Opening.ConfigureAwait(false);
         }
-        catch
+        catch (Exception cause)
         {
             own.FailedToOpen = true;
-            lock (_gate)
-            {
-                _open.Remove(own);
-            }
-
-            await CloseLostAsync(own).ConfigureAwait(false);
+            await CloseLostAsync(own, cause).ConfigureAwait(false);
             throw;
         }
 
@@ -712,10 +749,10 @@ internal sealed class LaunchFamily
                     .ConfigureAwait(false);
             }
         }
-        catch
+        catch (Exception cause)
         {
             own.FailedToOpen = true;
-            await CloseLostAsync(own).ConfigureAwait(false);
+            await CloseLostAsync(own, cause).ConfigureAwait(false);
             throw;
         }
 
@@ -723,35 +760,45 @@ internal sealed class LaunchFamily
         if (own.Closing.IsValueCreated || Closing || linked.IsCancellationRequested)
         {
             own.FailedToOpen = true;
-            await CloseLostAsync(own).ConfigureAwait(false);
-            throw new InfrastructureException(
+            var cancelled = new InfrastructureException(
                 "CANCELLED",
                 "the context was disposed of or cancelled while it was opening"
             );
+            await CloseLostAsync(own, cancelled).ConfigureAwait(false);
+            throw cancelled;
         }
 
         return attempt.Session.Context.Context!;
     }
 
-    /// <summary>Closes the context that failed to open; what that finds the first context's close reports, since the caller meets the opening's failure.</summary>
-    private async Task CloseLostAsync(ContextLifetime own)
+    /// <summary>
+    /// Closes the context that failed to open. Its caller meets the opening's failure, so what the close finds goes to the last context's close, unless this
+    /// is the last: then it is joined to the failure, as upstream's <c>openContext</c> does.
+    /// </summary>
+    private async Task CloseLostAsync(ContextLifetime own, Exception opening)
     {
         try
         {
             await own.Closing.Value.ConfigureAwait(false);
         }
-        catch (Exception cause)
+        catch (Exception cleanup)
         {
-            // Recorded by the close itself: the opener met the opening's failure.
-            _ = cause;
+            throw new AggregateException(
+                $"context.create() failed, and so did closing what it opened: {opening.Message}",
+                [opening, .. Flatten(cleanup)]
+            );
         }
     }
 
-    /// <summary>Ends one context alone: its calls, recordings and engine handle. Upstream's <c>closeOwn</c>.</summary>
+    /// <summary>
+    /// Ends one context alone: its calls, recordings and engine handle. The worker ends with the last open context, which also reports what the contexts
+    /// that failed to open could not clean up. Upstream's <c>closeContext</c> and <c>closeOwn</c>.
+    /// </summary>
     private async Task CloseOwnAsync(ContextLifetime own)
     {
         // Yields first: a cancellation it signals can call close() again synchronously, from a cancel callback, and that call joins this close.
         await Task.Yield();
+        var errors = new List<Exception>();
         try
         {
             // Only an opening is cut here: an open context's calls are cancelled by its close, each by name.
@@ -776,77 +823,88 @@ internal sealed class LaunchFamily
                 }
             }
 
-            if (opened is null)
+            if (opened is not null)
             {
-                return;
-            }
-
-            // Cancellation cuts running calls at the attempt's close. Only steps verified before close can confirm recordings.
-            var settlement = opened.Session.BudgetCancelled ? null : own.Failures.Settlement(opened.Session.Recorder);
-            List<Func<Task>>? closers = own.Cache is null
-                ? null
-                :
-                [
-                    () =>
-                        Time.WaitAtMost(
-                            Task.Run(() => CacheContexts.SettleStagedTraces(own.Cache, settlement)),
-                            E2EDefaults.CleanupTimeout
-                        ),
-                ];
-            HostLifecycle.ThrowClosingErrors(
-                await HostLifecycle.CloseSessionAsync(opened, closers ?? []).ConfigureAwait(false),
-                "disposing of the context"
-            );
-        }
-        catch (Exception cause) when (own.FailedToOpen)
-        {
-            lock (_gate)
-            {
-                _lostCleanups.Add(cause);
+                // Cancellation cuts running calls at the attempt's close. Only steps verified before close can confirm recordings.
+                var settlement = opened.Session.BudgetCancelled
+                    ? null
+                    : own.Failures.Settlement(opened.Session.Recorder);
+                List<Func<Task>>? closers = own.Cache is null
+                    ? null
+                    :
+                    [
+                        () =>
+                            Time.WaitAtMost(
+                                Task.Run(() => CacheContexts.SettleStagedTraces(own.Cache, settlement)),
+                                E2EDefaults.CleanupTimeout
+                            ),
+                    ];
+                errors.AddRange(await HostLifecycle.CloseSessionAsync(opened, closers ?? []).ConfigureAwait(false));
             }
         }
-        finally
+        catch (Exception cause)
         {
-            lock (_gate)
-            {
-                _open.Remove(own);
-            }
+            errors.Add(cause);
+        }
 
-            own.Linked.Dispose();
-            own.Abandoned.Dispose();
+        bool last;
+        lock (_gate)
+        {
+            _open.Remove(own);
+            last = _open.Count == 0;
+            if (last)
+            {
+                // The worker is ending from here on: a create() racing this close is refused, not opened on it.
+                _ = CloseHostOnceLocked();
+            }
+            else if (own.FailedToOpen)
+            {
+                // Published with the removal, so the last close cannot drain the list before it: the caller meets the opening's failure.
+                _lostCleanups.AddRange(errors);
+            }
+        }
+
+        own.Linked.Dispose();
+        own.Abandoned.Dispose();
+        if (last)
+        {
+            errors.AddRange(await CloseHostOnceAsync().ConfigureAwait(false));
+        }
+        else if (own.FailedToOpen)
+        {
+            // The caller receives the opening error. The last close reports any cleanup failures.
+            return;
+        }
+
+        HostLifecycle.ThrowClosingErrors(errors, "disposing of the context");
+    }
+
+    /// <summary>Ends the worker, then the output directory, once, whichever close of the family gets there first; every caller gets what it found.</summary>
+    private Task<List<Exception>> CloseHostOnceAsync()
+    {
+        lock (_gate)
+        {
+            return CloseHostOnceLocked();
         }
     }
 
-    private async Task DisposeAllCoreAsync()
+    private Task<List<Exception>> CloseHostOnceLocked() => _hostClose ??= CloseHostCoreAsync();
+
+    private async Task<List<Exception>> CloseHostCoreAsync()
     {
         await Task.Yield();
-        List<Exception> errors;
         try
         {
-            errors = await HostLifecycle
+            return await HostLifecycle
                 .CloseHostAsync(
-                    async () =>
+                    () =>
                     {
-                        ContextLifetime[] open;
                         lock (_gate)
                         {
-                            open = [.. _open];
-                        }
-
-                        // Each context's close throws what it found, as a program meets it.
-                        var found = new List<Exception>();
-                        foreach (var result in await Task.WhenAll(open.Select(CloseSettledAsync)).ConfigureAwait(false))
-                        {
-                            found.AddRange(result);
-                        }
-
-                        lock (_gate)
-                        {
-                            found.AddRange(_lostCleanups);
+                            IReadOnlyList<Exception> lost = [.. _lostCleanups];
                             _lostCleanups.Clear();
+                            return Task.FromResult(lost);
                         }
-
-                        return found;
                     },
                     _host,
                     _output
@@ -858,6 +916,29 @@ internal sealed class LaunchFamily
             _withdrawSecrets();
 
             _ownedSignal.Dispose();
+        }
+    }
+
+    private async Task DisposeAllCoreAsync()
+    {
+        await Task.Yield();
+        ContextLifetime[] open;
+        lock (_gate)
+        {
+            open = [.. _open];
+        }
+
+        // Each context's close throws what it found, as a program meets it; the last of them ends the worker.
+        var errors = new List<Exception>();
+        foreach (var result in await Task.WhenAll(open.Select(CloseSettledAsync)).ConfigureAwait(false))
+        {
+            errors.AddRange(result);
+        }
+
+        if (open.Length == 0)
+        {
+            // Every context closed before, and the last of them ended the worker: its errors are reported again, as a joined close does.
+            errors.AddRange(await CloseHostOnceAsync().ConfigureAwait(false));
         }
 
         HostLifecycle.ThrowClosingErrors(errors, "disposing of the context");
@@ -883,7 +964,7 @@ internal sealed class LaunchFamily
     {
         var agents = _options.Agents;
         var maker = new SiblingMaker(this, own);
-        var close = own.First ? (Func<Task>)DisposeAllAsync : () => own.Closing.Value;
+        Func<Task> close = () => own.Closing.Value;
         return new E2ESessionOptions
         {
             Engine = _engine,
@@ -932,6 +1013,7 @@ internal sealed class LaunchFamily
             LaunchTimeout = _options.Timeout ?? E2EDefaults.LaunchTimeout,
             Headed = _options.Headed,
             HostId = _hostId,
+            LaunchSharing = _launchSharing,
             OnEvent = _onEvent,
             // Named after the token, never the target, whose name is the platform an engine reports, and a platform can be a secret's value.
             ArtifactSegments = attemptId =>
@@ -971,7 +1053,7 @@ internal sealed class LaunchFamily
             Closing = new Lazy<Task>(() => family.CloseOwnAsync(this));
         }
 
-        /// <summary>Whether this is the first context, whose close ends the family.</summary>
+        /// <summary>Whether this is the first context, whose opener closes the family when it fails to open.</summary>
         public bool First { get; }
 
         /// <summary>The replay cache of this context's agent steps, settled when it closes.</summary>

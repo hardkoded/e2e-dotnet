@@ -435,10 +435,13 @@ internal static class Actions
                 return (null, settledState.Reason);
             }
 
-            var metrics = (await tab.CallAsync<PageMetrics>("metrics", [], signal).ConfigureAwait(false))!;
-
-            // The box is in its own document's viewport, which the read of that document measures; a frame's is the frame's.
-            var shown = target.Home.Context == tab.Context ? Clip(box, metrics.Width, metrics.Height) : box;
+            // Measure the element's own document viewport so oversized or partially scrolled elements inside an iframe clip to the frame's visible area.
+            var metrics = (
+                await PageLib
+                    .PageCallAsync<PageMetrics>(tab.Driver, target.Home.Context, "metrics", [], signal)
+                    .ConfigureAwait(false)
+            )!;
+            var shown = Clip(box, metrics.Width, metrics.Height);
             if (shown is null)
             {
                 return (null, "it is outside the viewport");

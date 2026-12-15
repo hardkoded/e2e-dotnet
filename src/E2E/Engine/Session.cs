@@ -213,6 +213,24 @@ public static class EngineSessionFactory
         }
     }
 
+    /// <summary>How long one read of the handle's facts (<c>EngineSessionHandle.Info</c>) may take; the facts are optional, so a slow engine gives none. Upstream's <c>INFO_BUDGET_MS</c>.</summary>
+    internal static readonly TimeSpan InfoBudget = TimeSpan.FromSeconds(5);
+
+    /// <summary>
+    /// Opens a session over <paramref name="options"/>' handle and reads the handle's facts into its environment, as upstream's <c>open</c> does
+    /// once the handle is in. .NET-only: the port opens the handle before it builds the session, so the facts read is a step of this helper.
+    /// </summary>
+    internal static async Task<ITargetSession> OpenEngineSessionAsync(
+        EngineSessionOptions options,
+        TimeProvider clock,
+        CancellationToken cancellationToken
+    )
+    {
+        var session = (EngineSession)CreateEngineSession(options, clock);
+        await session.ReadFactsAsync(cancellationToken).ConfigureAwait(false);
+        return session;
+    }
+
     /// <summary>How long a handle that opened after its session closed gets to dispose. Upstream's <c>LATE_HANDLE_DISPOSE_MS</c>.</summary>
     public static readonly TimeSpan LateHandleDisposeTimeout = TimeSpan.FromSeconds(10);
 
@@ -958,8 +976,42 @@ public static class EngineSessionFactory
         public EngineExtension? Extend(EngineStepFactory step, Screen screen) =>
             Live?.Extend is { } extend ? EngineResults.CheckExtension(extend(step, screen), _engineName) : null;
 
+        /// <summary>
+        /// Merges what the handle's <c>Info</c> reports into <see cref="Environment"/>, best effort. Raced, not trusted to the engine: an
+        /// <c>Info</c> that ignores its budget holds nothing. Upstream's <c>readFacts</c>.
+        /// </summary>
+        internal async Task ReadFactsAsync(CancellationToken cancellationToken)
+        {
+            if (_engine?.Info is not { } info || _ended)
+            {
+                return;
+            }
+
+            using var budget = new CancellationTokenSource(InfoBudget, _clock);
+            using var bounded = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, budget.Token);
+            var operation = new OperationContext(OperationOrigin.Test) { Signal = bounded.Token, Timeout = InfoBudget };
+            try
+            {
+                var facts = await Call<IReadOnlyDictionary<string, string>>(
+                        operation,
+                        "handle facts",
+                        () => Timing.RaceAbortAsync(() => info(Of(operation)), bounded.Token, "reading handle facts"),
+                        steps: false
+                    )
+                    .ConfigureAwait(false);
+                Environment.Push(facts);
+            }
+            catch (Exception cause) when (!cancellationToken.IsCancellationRequested)
+            {
+                // The facts are optional: an engine that fails or hangs gives none. A caller's cancel is not one of those and surfaces.
+                System.Diagnostics.Debug.WriteLine($"reading handle facts failed: {cause.Message}");
+            }
+        }
+
         public async Task SettleAsync(OperationContext operation)
         {
+            // Again here, not only at open: some facts exist once the attempt ran, such as a page's user agent or a launched app's versions.
+            await ReadFactsAsync(operation.Signal).ConfigureAwait(false);
             Exception? flushed = null;
             // With a failure already waiting the verdict is that failure, and a handler that hangs would only delay it, so the flush is skipped.
             if (Live?.Flush is { } flush && !_pending.Waiting)
@@ -1146,6 +1198,22 @@ public static class EngineSessionFactory
         // two closes at once never both see a second tab and leave none open. An explicit screen close takes its turn too, and may close the last screen.
         private readonly SemaphoreSlim _closes = new(1, 1);
 
+        /// <summary>Waits for the close ahead; a close whose own budget runs out in the queue times out, and one whose signal aborts is cancelled.</summary>
+        private async Task TakeTurnAsync(OperationContext operation)
+        {
+            var wait = operation.Timeout is { } budget
+                ? TimeSpan.FromTicks(Math.Max(0, budget.Ticks))
+                : Timeout.InfiniteTimeSpan;
+            if (!await _closes.WaitAsync(wait, operation.Signal).ConfigureAwait(false))
+            {
+                throw new EngineException(
+                    EngineErrorCodes.OperationTimeout,
+                    "closing a tab timed out waiting for the close ahead of it",
+                    retryable: false
+                );
+            }
+        }
+
         private sealed class SessionWindows(EngineSession session) : ISessionWindows
         {
             public bool Addressable => session._engine?.Screens is not null;
@@ -1183,7 +1251,7 @@ public static class EngineSessionFactory
 
             public async Task CloseAsync(string id, OperationContext operation)
             {
-                await session._closes.WaitAsync(operation.Signal).ConfigureAwait(false);
+                await session.TakeTurnAsync(operation).ConfigureAwait(false);
                 try
                 {
                     await CloseUnqueuedAsync(id, operation).ConfigureAwait(false);
@@ -1315,7 +1383,7 @@ public static class EngineSessionFactory
             {
                 var startedAt = session._clock.GetTimestamp();
                 // Past its budget the queued close times out, as the engine call it never made would have.
-                await session._closes.WaitAsync(operation.Signal).ConfigureAwait(false);
+                await session.TakeTurnAsync(operation).ConfigureAwait(false);
                 try
                 {
                     var listed = await ((SessionWindows)session.Windows)

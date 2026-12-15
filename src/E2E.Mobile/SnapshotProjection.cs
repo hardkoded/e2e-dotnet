@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Collections.Concurrent;
 using System.Text.RegularExpressions;
 using E2E.Engine;
 
@@ -217,12 +218,32 @@ public static partial class SnapshotProjection
     /// <summary>An element type without the <c>XCUIElementType</c> prefix a WebDriver-backed iOS snapshot may carry.</summary>
     private static string ElementType(string type) => XcuiElementTypePrefix().Replace(type, "");
 
+    /// <summary>The most raw types <see cref="NormalizeKind"/> keeps; one past that is normalized on every use.</summary>
+    private const int KindCacheLimit = 1024;
+
+    /// <summary>
+    /// Each raw type's kind, kept for the process. A capture of a thousand nodes holds a few dozen types, and the
+    /// projection reads each node's kind several times; the limit keeps a producer's arbitrary strings from growing it.
+    /// </summary>
+    private static readonly ConcurrentDictionary<string, string> NormalizedKinds = new();
+
     /// <summary>One element-type spelling for <c>NavigationBar</c>, <c>XCUIElementTypeNavigationBar</c>, <c>navigation-bar</c>, and <c>android.widget.NavigationBar</c> alike.</summary>
     private static string NormalizeKind(string type)
     {
+        if (NormalizedKinds.TryGetValue(type, out var kept))
+        {
+            return kept;
+        }
+
         var simple = ElementType(type[(type.LastIndexOf('.') + 1)..]);
         simple = WordBoundary().Replace(simple, "$1-$2");
-        return Separators().Replace(simple, "-").ToLowerInvariant();
+        var kind = Separators().Replace(simple, "-").ToLowerInvariant();
+        if (NormalizedKinds.Count < KindCacheLimit)
+        {
+            NormalizedKinds.TryAdd(type, kind);
+        }
+
+        return kind;
     }
 
     /// <summary>
@@ -534,10 +555,18 @@ public static partial class SnapshotProjection
             return null;
         }
 
-        var left = boards.Min(rect => rect.X);
-        var right = boards.Max(rect => rect.X + rect.Width);
-        var top = boards.Min(rect => rect.Y);
-        var bottom = Math.Max((viewport ?? ViewportOf(nodes))?.Height ?? 0, boards.Max(rect => rect.Y + rect.Height));
+        var left = double.PositiveInfinity;
+        var right = double.NegativeInfinity;
+        var top = double.PositiveInfinity;
+        var bottom = (viewport ?? ViewportOf(nodes))?.Height ?? 0;
+        foreach (var rect in boards)
+        {
+            left = Math.Min(left, rect.X);
+            right = Math.Max(right, rect.X + rect.Width);
+            top = Math.Min(top, rect.Y);
+            bottom = Math.Max(bottom, rect.Y + rect.Height);
+        }
+
         return new Rect(left, top, right - left, bottom - top);
     }
 

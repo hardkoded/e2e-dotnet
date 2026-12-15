@@ -998,10 +998,10 @@ public interface IEngineSession : IAsyncDisposable
         RestoreStateAsync(state, cancellationToken);
 
     /// <summary>
-    /// After the body has settled, and again after teardown, before the verdict, within the cleanup budget: report a failure that landed
-    /// on a path no step awaited (a callback the session ran for the test: a request interceptor, a native dialog handler). Wait for one
-    /// still running, then throw its error; the attempt fails with it the way a step would, an error already classified keeping its code.
-    /// MUST report each failure once. Upstream's <c>settleAttempt</c>, whose <c>EngineCleanupContext</c> is the timeout and the token.
+    /// After the body has settled, and again after teardown, before the verdict, within the cleanup budget: wait for the callbacks the
+    /// session ran for the test (a request interceptor, a native dialog handler) that are still running. Report what one fails with as an
+    /// <see cref="EngineEvent.Failure"/> through <see cref="EngineStartOptions.OnEvent"/> as it happens, which core holds for the next step
+    /// or the settle; a failure thrown from here still fails the attempt, after a reported one. MUST report each failure once. Upstream's <c>settleAttempt</c>, whose <c>EngineCleanupContext</c> is the timeout and the token.
     /// </summary>
     Task SettleAttemptAsync(TimeSpan timeout, CancellationToken cancellationToken) => Task.CompletedTask;
 

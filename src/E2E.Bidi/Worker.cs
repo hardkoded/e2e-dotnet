@@ -44,6 +44,12 @@ internal sealed class BidiWorker
         ["network.fetchError", "network.responseCompleted"],
     ];
 
+    /// <summary>Extra width reserved for Firefox's window chrome so a viewport fits inside the client window. Upstream's <c>FIREFOX_CHROME_WIDTH</c>.</summary>
+    private const int FirefoxChromeWidth = 40;
+
+    /// <summary>Extra height reserved for Firefox's window chrome so a viewport fits inside the client window. Upstream's <c>FIREFOX_CHROME_HEIGHT</c>.</summary>
+    private const int FirefoxChromeHeight = 160;
+
     private readonly Func<CancellationToken, Task<LaunchedBrowser>> _launch;
     private readonly Lock _gate = new();
     private readonly HashSet<BidiSurface> _handles = [];
@@ -55,9 +61,18 @@ internal sealed class BidiWorker
     private readonly CancellationTokenSource _closing = new();
 
     private LaunchedBrowser? _browser;
+
+    /// <summary>Largest Firefox client-window size confirmed so far; reset on relaunch. Upstream's <c>windowSize</c>.</summary>
+    private WindowSize? _windowSize;
+
+    /// <summary>Serializes Firefox client-window queries and resizes so concurrent handles never undo a larger enlargement. Upstream's <c>windowResize</c>.</summary>
+    private Task _windowResize = Task.CompletedTask;
+
     private Task? _relaunching;
     private List<Action> _stopListening = [];
     private bool _disposed;
+
+    private sealed record WindowSize(long Width, long Height);
 
     private BidiWorker(
         ResolvedBidiOptions options,
@@ -315,6 +330,122 @@ internal sealed class BidiWorker
         return false;
     }
 
+    /// <summary>
+    /// Ensures Firefox's client window is large enough to hold <paramref name="viewport"/> plus its browser chrome. Firefox headless opens a
+    /// 1366x768 window whose chrome leaves ~683px of content height; <c>browsingContext.setViewport</c> does not grow the window, so Fission
+    /// drops pointer events in cross-origin iframes below the window's bottom edge. Only grows, so concurrent handles never lose room.
+    /// Upstream's <c>ensureWindowFits</c>.
+    /// </summary>
+    public async Task EnsureWindowFitsAsync(ViewportSize viewport, Budget? budget = null)
+    {
+        if (Options.Browser != BrowserName.Firefox || (budget is not null && !budget.Live()))
+        {
+            return;
+        }
+
+        long needWidth = viewport.Width + FirefoxChromeWidth;
+        long needHeight = viewport.Height + FirefoxChromeHeight;
+        bool Fits() => _windowSize is { } size && size.Width >= needWidth && size.Height >= needHeight;
+        if (Fits())
+        {
+            return;
+        }
+
+        async Task Resize()
+        {
+            if ((budget is not null && !budget.Live()) || Fits())
+            {
+                return;
+            }
+
+            var browser = _browser;
+            if (browser is null || !browser.Running)
+            {
+                return;
+            }
+
+            var driver = browser.Connection;
+            IList<WebDriverBiDi.Browser.ClientWindowInfo> clientWindows;
+            try
+            {
+                clientWindows = (
+                    await driver
+                        .Browser.GetClientWindowsAsync(new WebDriverBiDi.Browser.GetClientWindowsCommandParameters())
+                        .ConfigureAwait(false)
+                ).ClientWindows;
+            }
+            catch (Exception cause) when (cause is not OperationCanceledException)
+            {
+                // Window growth is best effort, as upstream's `.catch(() => undefined)` has it.
+                return;
+            }
+
+            if (_browser != browser || (budget is not null && !budget.Live()))
+            {
+                return;
+            }
+
+            var win = clientWindows.FirstOrDefault(each => each.IsActive) ?? clientWindows.FirstOrDefault();
+            if (win is null)
+            {
+                return;
+            }
+
+            var width = Math.Max(Math.Max((long)win.Width, _windowSize?.Width ?? 0), needWidth);
+            var height = Math.Max(Math.Max((long)win.Height, _windowSize?.Height ?? 0), needHeight);
+            if (width > (long)win.Width || height > (long)win.Height)
+            {
+                WebDriverBiDi.Browser.SetClientWindowStateCommandResult state;
+                try
+                {
+                    state = await driver
+                        .Browser.SetClientWindowStateAsync(
+                            new WebDriverBiDi.Browser.SetClientWindowStateCommandParameters(win.ClientWindowId)
+                            {
+                                State = WebDriverBiDi.Browser.ClientWindowState.Normal,
+                                Width = (ulong)width,
+                                Height = (ulong)height,
+                            }
+                        )
+                        .ConfigureAwait(false);
+                }
+                catch (Exception cause) when (cause is not OperationCanceledException)
+                {
+                    return;
+                }
+
+                if (_browser != browser)
+                {
+                    return;
+                }
+
+                _windowSize = new WindowSize((long)state.Width, (long)state.Height);
+                return;
+            }
+
+            _windowSize = new WindowSize((long)win.Width, (long)win.Height);
+        }
+
+        Task run;
+        lock (_gate)
+        {
+            run = _windowResize
+                .ContinueWith(
+                    _ => Resize(),
+                    CancellationToken.None,
+                    TaskContinuationOptions.None,
+                    TaskScheduler.Default
+                )
+                .Unwrap();
+            _windowResize = QuietlyAsync(run);
+        }
+
+        await run.ConfigureAwait(false);
+    }
+
+    /// <summary>Waits for <paramref name="task"/> to end, whatever way: the queue only orders the resizes, and each caller sees its own failure.</summary>
+    private static Task QuietlyAsync(Task task) => Task.WhenAny(task);
+
     /// <summary>Forgets a handle that closed. Upstream's <c>release</c>.</summary>
     public void Release(BidiSurface handle)
     {
@@ -423,6 +554,7 @@ internal sealed class BidiWorker
 
         _browser = browser;
         Foreground.ResetPointer();
+        _windowSize = null;
         try
         {
             await Timing
@@ -554,6 +686,10 @@ internal sealed class BidiWorker
     private async Task FollowAsync(LaunchedBrowser browser)
     {
         var driver = browser.Connection;
+
+        // Start Firefox client window growth alongside session setup without blocking the worker launch budget;
+        // the first handle's open awaits this queued resize through the window resize queue (upstream's open passes it no budget either).
+        _ = QuietlyAsync(EnsureWindowFitsAsync(Options.Viewport));
         await driver.Session.SubscribeAsync(new SubscribeCommandParameters([.. s_events])).ConfigureAwait(false);
         foreach (var events in s_optionalEvents)
         {

@@ -399,7 +399,7 @@ public sealed class BidiSurfaceHandlesTests
     }
 
     [Fact]
-    public async Task Reports_an_unhandled_dialog_as_an_error_event_not_the_next_step_and_flushes_a_running_handler_without_throwing()
+    public async Task Reports_an_unhandled_dialog_as_an_error_event_at_once_leaves_the_next_step_to_core_and_flushes_a_running_handler_without_throwing()
     {
         var fake = await Fake.StartAsync();
         var heard = new Heard();
@@ -437,71 +437,6 @@ public sealed class BidiSurfaceHandlesTests
         await flushing;
         Assert.Equal(2, heard.Errors.Count);
         Assert.Matches("the handler broke on again", heard.Errors.Last().ToString());
-    }
-
-    [Fact]
-    public async Task Fails_the_viewport_change_the_screen_list_the_cookie_calls_and_a_new_tab_that_follow_a_dialog_nothing_answered()
-    {
-        var fake = await Fake.StartAsync();
-        var surface = await fake.StartedAsync();
-        var browser = new BidiBrowser(surface, new BidiSteps(() => null, TimeSpan.FromSeconds(30)), url =>
-            new Uri(new Uri("http://app/"), url).ToString()
-        );
-
-        // Waits for the decline, not a flush: a flush would report the failure instead of leaving it to the next step.
-        async Task Unanswered(string message)
-        {
-            var declined = fake.Calls("browsingContext.handleUserPrompt").Count;
-            fake.Emit("browsingContext.userPromptOpened", Prompt(message, "alert"));
-            await Fake.WaitForAsync(() => fake.Calls("browsingContext.handleUserPrompt").Count == declined + 1);
-        }
-
-        await Unanswered("before the resize");
-        var sized = fake.Calls("browsingContext.setViewport").Count;
-        var resized = await Rejects(() => browser.SetViewportAsync(800, 600, CancellationToken.None), "INVALID_STATE");
-        Assert.Equal("unhandled alert dialog: before the resize", resized.Message);
-        Assert.Equal(sized, fake.Calls("browsingContext.setViewport").Count);
-
-        await Unanswered("before the list");
-        var listed = await Rejects(() => surface.ListScreensAsync(Fake.Operation()), "INVALID_STATE");
-        Assert.Equal("unhandled alert dialog: before the list", listed.Message);
-
-        // The cookie calls and a new tab, each once: the step after the one it failed goes on.
-        foreach (
-            var (message, run, method) in new (string, Func<Task>, string)[]
-            {
-                ("before the cookies", () => browser.CookiesAsync(null, CancellationToken.None), "storage.getCookies"),
-                (
-                    "before setting cookies",
-                    () =>
-                        browser.SetCookiesAsync(
-                            [
-                                new E2E.Engine.BrowserCookie
-                                {
-                                    Name = "a",
-                                    Value = "b",
-                                    Url = "http://app/",
-                                },
-                            ],
-                            CancellationToken.None
-                        ),
-                    "storage.setCookie"
-                ),
-                (
-                    "before clearing cookies",
-                    () => browser.ClearCookiesAsync(null, CancellationToken.None),
-                    "storage.deleteCookies"
-                ),
-                ("before the new tab", () => surface.OpenTabAsync(Fake.Operation()), "browsingContext.create"),
-            }
-        )
-        {
-            await Unanswered(message);
-            var sent = fake.Calls(method).Count;
-            var failure = await Rejects(run, "INVALID_STATE");
-            Assert.Equal($"unhandled alert dialog: {message}", failure.Message);
-            Assert.Equal(sent, fake.Calls(method).Count);
-        }
     }
 
     [Fact]

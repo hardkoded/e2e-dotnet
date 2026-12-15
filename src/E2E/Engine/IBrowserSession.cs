@@ -77,7 +77,7 @@ public interface IBrowserSession : IEngineSession
     /// <summary>
     /// Adds a network route for the rest of the attempt, every context it opens
     /// included. The route registered last runs first. When <paramref name="handler"/>
-    /// throws, the session keeps the error, fails its next operation with it, and
+    /// throws, the session reports the error as an <c>error</c> event (<see cref="EngineEvent.Failure"/>), which core throws from the next step, and
     /// aborts the request if the handler took no decision. A session that does not
     /// override it fails with <c>UNSUPPORTED_CAPABILITY</c>.
     /// </summary>
@@ -226,8 +226,7 @@ public interface IBrowserSession : IEngineSession
         );
 
     /// <summary>
-    /// Runs <paramref name="work"/> as one guarded operation (upstream's <c>surface.guard</c>): an error latched on an unawaited path
-    /// is raised first, and every call inside shares the operation's budget. A session with no guard runs the work as it is.
+    /// Runs <paramref name="work"/> as one guarded operation (upstream's <c>surface.guard</c>): every call inside shares the operation's budget. A session with no guard runs the work as it is.
     /// </summary>
     Task GuardAsync(string label, CancellationToken cancellationToken, Func<Task> work) => work();
 

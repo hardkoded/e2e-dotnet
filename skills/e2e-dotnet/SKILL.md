@@ -118,6 +118,9 @@ Cypress, Detox, Maestro, or TesterArmy suite to e2e one slice at a time.
   `WebContext.WaitForResponseAsync`, `WaitForRequestAsync`, and
   `WaitForDownloadAsync` hear every tab (topic `writing-tests`, "Popups and
   windows").
+- **Closing launched contexts:** `Launch.LaunchAsync` returns the first context and `CreateAsync` opens siblings on the same worker.
+  Close each context you own (`await using` or `CloseAsync()`): closing one never closes the others, and the worker, the
+  engine and the temp artifacts end with the last context to close.
 - **A second user:** `await Context.Context!.CreateAsync(new ContextOptions { Name = "reviewer", Session = "reviewer" })`
   makes another context of the test: its own cookies, `App`, `Screen`, and
   `Agent`. List a saved `Session` with `[E2ESessions("reviewer")]`, else

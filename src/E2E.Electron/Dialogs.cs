@@ -84,17 +84,24 @@ internal sealed class OpenDialog
 
 /// <summary>
 /// The <c>alert</c> and <c>confirm</c> dialogs of one attempt: each goes to the handler <c>context.onDialog</c> registered last. One nothing
-/// answers is dismissed, so the app goes on, and is held as the failure of the test's next step. Upstream's <c>DialogRouter</c>.
+/// answers is dismissed, so the app goes on, and its failure goes to the attempt's <c>OnEvent</c> as an <c>error</c> event at once, which core throws from the
+/// test's next step. Upstream's <c>DialogRouter</c>.
 /// </summary>
 internal sealed class DialogRouter
 {
     private readonly Lock _gate = new();
     private List<Registration> _registrations = [];
-    private Exception? _pending;
+    private readonly Action<Exception> _onError;
     private HashSet<Task> _running = [];
 
     // Bumped by Reset: a handler of an earlier attempt that is still running reports into none of the next one's state.
     private int _generation;
+
+    /// <summary><paramref name="onError"/> takes what a dialog left failed: one nothing answered, or a handler that failed. Default: nothing.</summary>
+    public DialogRouter(Action<Exception>? onError = null)
+    {
+        _onError = onError ?? (static _ => { });
+    }
 
     /// <summary>Registers a handler, the newest winning, and returns what removes it. Upstream's <c>add</c>.</summary>
     public Action Add(DialogHandler handler)
@@ -115,26 +122,14 @@ internal sealed class DialogRouter
         };
     }
 
-    /// <summary>Forgets the attempt's handlers and whatever it left unreported. Upstream's <c>reset</c>.</summary>
+    /// <summary>Forgets the attempt's handlers. Upstream's <c>reset</c>.</summary>
     public void Reset()
     {
         lock (_gate)
         {
             _registrations = [];
-            _pending = null;
             _running = [];
             _generation++;
-        }
-    }
-
-    /// <summary>The failure a dialog left for the next step, once. Upstream's <c>take</c>.</summary>
-    public Exception? Take()
-    {
-        lock (_gate)
-        {
-            var pending = _pending;
-            _pending = null;
-            return pending;
         }
     }
 
@@ -208,15 +203,24 @@ internal sealed class DialogRouter
             generation = _generation;
         }
 
-        // The first failure is the one to report: the app's later dialogs follow from it.
         void Fail(Exception error)
         {
+            // The check and the delivery are one decision under the lock Reset takes, so a failure of an earlier attempt never reaches the next.
             lock (_gate)
             {
-                if (_generation == generation)
+                if (_generation != generation)
                 {
-                    _pending ??= error;
+                    return;
                 }
+
+                try
+                {
+                    _onError(error);
+                }
+#pragma warning disable CA1031 // A listener that throws never fails the engine.
+                catch (Exception)
+#pragma warning restore CA1031
+                { }
             }
         }
 

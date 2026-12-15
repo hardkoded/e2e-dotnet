@@ -55,54 +55,62 @@ internal sealed class DeviceLeases(IDeviceProvider provider, MobilePlatform plat
         ExceptionDispatchInfo? failure = null;
         var gate = new object();
 
+        // Set once every slot began, so a failure cancels siblings only after each held its session.
+        var begun = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
         // Join even cancelled slots before rollback snapshots the closes for abandoned boots.
-        await Task.WhenAll(
-                bindings.Select(
-                    async (binding, slot) =>
+        var warming = bindings
+            .Select(
+                async (binding, slot) =>
+                {
+                    if (siblings.IsCancellationRequested)
                     {
-                        if (siblings.IsCancellationRequested)
-                        {
-                            return;
-                        }
+                        return;
+                    }
 
-                        try
-                        {
-                            var session = sessionFor(slot);
-                            await WarmedSessions
-                                .WarmSessionAsync(
-                                    sessions,
-                                    createClient(session, binding),
-                                    new WarmSlot
-                                    {
-                                        Platform = platform,
-                                        Binding = binding,
-                                        Session = session,
-                                        Slot = slot,
-                                        Slots = bindings.Count,
-                                    },
-                                    info,
-                                    siblings.Token
-                                )
-                                .ConfigureAwait(false);
-                        }
-                        catch (Exception cause)
-                        {
-                            lock (gate)
-                            {
-                                if (siblings.IsCancellationRequested)
+                    try
+                    {
+                        var session = sessionFor(slot);
+                        await WarmedSessions
+                            .WarmSessionAsync(
+                                sessions,
+                                createClient(session, binding),
+                                new WarmSlot
                                 {
-                                    return;
-                                }
-
-                                failure = ExceptionDispatchInfo.Capture(cause);
+                                    Platform = platform,
+                                    Binding = binding,
+                                    Session = session,
+                                    Slot = slot,
+                                    Slots = bindings.Count,
+                                },
+                                info,
+                                siblings.Token
+                            )
+                            .ConfigureAwait(false);
+                    }
+                    catch (Exception cause)
+                    {
+                        // The first failure is the one kept, as upstream's is.
+                        lock (gate)
+                        {
+                            if (failure is not null || siblings.IsCancellationRequested)
+                            {
+                                return;
                             }
 
-                            await siblings.CancelAsync().ConfigureAwait(false);
+                            failure = ExceptionDispatchInfo.Capture(cause);
                         }
+
+                        // A rejection reaches upstream's catch on a later microtask, after every slot began and held its session; a boot that fails
+                        // synchronously here must not cancel the slots that have not started yet.
+                        await begun.Task.ConfigureAwait(false);
+                        await siblings.CancelAsync().ConfigureAwait(false);
                     }
-                )
+                }
             )
-            .ConfigureAwait(false);
+            .ToList();
+        begun.SetResult();
+        await Task.WhenAll(warming).ConfigureAwait(false);
         failure?.Throw();
 
         cancellationToken.ThrowIfCancellationRequested();

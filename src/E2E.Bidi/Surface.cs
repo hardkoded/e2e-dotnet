@@ -122,7 +122,7 @@ internal sealed class BidiSurface
         await _worker.RemoveUserContextsAsync(userContext, options.Signal).ConfigureAwait(false);
     }
 
-    /// <summary>Waits for the dialog handlers still running, within the call's budget, then reports what a dialog left failed that no step took as an <c>error</c> event. Upstream's <c>flush</c>.</summary>
+    /// <summary>Waits for the dialog handlers still running, within the call's budget: what they fail with goes out as <c>error</c> events. Upstream's <c>flush</c>.</summary>
     public async Task FlushAsync(OperationContext call)
     {
         ArgumentNullException.ThrowIfNull(call);
@@ -136,16 +136,6 @@ internal sealed class BidiSurface
                 call.Timeout ?? Time.Unbounded
             )
             .ConfigureAwait(false);
-        _dialogs.Report();
-    }
-
-    /// <summary>Fails the step that follows a dialog nothing answered, or whose handler failed. Upstream's <c>failOnDialog</c>.</summary>
-    public void FailOnDialog()
-    {
-        if (_dialogs.Take() is { } unhandled)
-        {
-            throw unhandled;
-        }
     }
 
     /// <summary>Facts about the browser, for the trace page. Upstream's <c>info</c>.</summary>
@@ -559,15 +549,25 @@ internal sealed class BidiSurface
     private async Task SizeUserContextAsync(
         string userContext,
         ViewportSize viewport,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        Budget? budget = null
     )
     {
+        await _worker.EnsureWindowFitsAsync(viewport, budget).ConfigureAwait(false);
         var parameters = new SetViewportCommandParameters
         {
             Viewport = new Viewport { Width = (ulong)viewport.Width, Height = (ulong)viewport.Height },
         };
         parameters.UserContexts.Add(userContext);
-        await Connection().BrowsingContext.SetViewportAsync(parameters, null, cancellationToken).ConfigureAwait(false);
+        async Task<bool> Send()
+        {
+            await Connection()
+                .BrowsingContext.SetViewportAsync(parameters, null, cancellationToken)
+                .ConfigureAwait(false);
+            return true;
+        }
+
+        await (budget is not null ? budget.SendAsync(Send) : Send()).ConfigureAwait(false);
     }
 
     /// <summary>Closes a tab, which stays one of the handle's when the browser refused: a close that did not happen is not reported as one. Upstream's <c>closeContext</c>.</summary>
@@ -670,7 +670,6 @@ internal sealed class BidiSurface
     /// <summary><c>restart</c>: closes every tab of the handle and opens a blank one, keeping cookies and storage. Upstream's <c>restart</c>.</summary>
     public async Task RestartAsync(OperationContext call)
     {
-        FailOnDialog();
         await Budgets
             .WithBudgetAsync(call, "app.restart", async budget =>
             {
@@ -714,7 +713,6 @@ internal sealed class BidiSurface
     /// <summary><c>reset</c>: a fresh user context, with nothing of the handle's cookies, storage, or tabs. Upstream's <c>reset</c>.</summary>
     public async Task ResetAsync(OperationContext call)
     {
-        FailOnDialog();
         await Budgets
             .WithBudgetAsync(call, "app.clearState", async _ =>
             {
@@ -754,9 +752,8 @@ internal sealed class BidiSurface
                 }
 
                 var userContext = RequireUserContext();
-                await budget
-                    .SendAsync(() => SizeUserContextAsync(userContext, size, call.Signal))
-                    .ConfigureAwait(false);
+                await SizeUserContextAsync(userContext, size, call.Signal, budget).ConfigureAwait(false);
+                budget.Check();
                 _viewport = size;
                 return true;
             })
@@ -766,7 +763,6 @@ internal sealed class BidiSurface
     /// <summary><c>goto()</c> and <c>navigate</c>: the call's tab navigates to <paramref name="url"/> and the step named <paramref name="label"/> ends once the page loaded (<c>complete</c>) or its DOM is parsed (<c>interactive</c>). Upstream's <c>navigate</c>.</summary>
     public async Task NavigateAsync(string url, ReadinessState wait, OperationContext call, string label)
     {
-        FailOnDialog();
         await Budgets
             .WithBudgetAsync(call, label, async budget =>
             {
@@ -806,7 +802,6 @@ internal sealed class BidiSurface
     public async Task ReloadAsync(Tab tab, OperationContext call)
     {
         ArgumentNullException.ThrowIfNull(tab);
-        FailOnDialog();
         await Budgets
             .WithBudgetAsync(call, "context.reload", budget => tab.ExclusiveAsync(() =>
                     tab.NavigatingAsync(async () =>
@@ -831,7 +826,6 @@ internal sealed class BidiSurface
     public async Task TraverseAsync(Tab tab, int delta, OperationContext call)
     {
         ArgumentNullException.ThrowIfNull(tab);
-        FailOnDialog();
         await Budgets
             .WithBudgetAsync(call, delta < 0 ? "context.back" : "context.forward", budget => tab.ExclusiveAsync(() =>
                     tab.NavigatingAsync(async () =>
@@ -983,7 +977,6 @@ internal sealed class BidiSurface
     /// <summary>Finds the nodes a locator matches in the call's tab, handing the trace the screen it read. Upstream's <c>locate</c>.</summary>
     public async Task<IReadOnlyList<SemanticNode>> LocateAsync(LocatorExpression expression, OperationContext call)
     {
-        FailOnDialog();
         return await Budgets
             .WithBudgetAsync(call, "locate", async budget =>
             {
@@ -1052,7 +1045,6 @@ internal sealed class BidiSurface
     public Tab TabFor(OperationContext call)
     {
         ArgumentNullException.ThrowIfNull(call);
-        FailOnDialog();
         if (call.Screen is not null)
         {
             return _tabs.Named(call.Screen);
@@ -1158,7 +1150,6 @@ internal sealed class BidiSurface
     {
         ArgumentNullException.ThrowIfNull(reference);
         ArgumentNullException.ThrowIfNull(action);
-        FailOnDialog();
         if (reference.Id == Tab.RootId)
         {
             var tab = TabFor(call);
@@ -1261,7 +1252,6 @@ internal sealed class BidiSurface
     public async Task ShowTabAsync(Tab tab, OperationContext call, string name = "the tab")
     {
         ArgumentNullException.ThrowIfNull(tab);
-        FailOnDialog();
         if (tab.Closed)
         {
             throw new TestException("ACTION_FAILED", $"{name} has closed");
@@ -1310,7 +1300,6 @@ internal sealed class BidiSurface
     /// <summary>Opens a blank tab and shows it. Upstream's <c>openTab</c>.</summary>
     public async Task<Tab> OpenTabAsync(OperationContext call)
     {
-        FailOnDialog();
         return await Budgets
             .WithBudgetAsync(call, "new tab", async budget =>
             {
@@ -1333,7 +1322,6 @@ internal sealed class BidiSurface
     public async Task CloseOneAsync(Tab tab, OperationContext call)
     {
         ArgumentNullException.ThrowIfNull(tab);
-        FailOnDialog();
         if (tab.Closed)
         {
             return;
@@ -1384,7 +1372,6 @@ internal sealed class BidiSurface
     /// <summary><c>screens.list</c>: the open tabs as screens, in the order they opened. A tab that closes while it is read is left out. Upstream's <c>listScreens</c>.</summary>
     public async Task<IReadOnlyList<EngineScreen>> ListScreensAsync(OperationContext call)
     {
-        FailOnDialog();
         return await Budgets
             .WithBudgetAsync(call, "screens", async _ =>
             {
@@ -1459,7 +1446,6 @@ internal sealed class BidiSurface
     /// <summary><c>screens.open</c>: a blank tab behind the others, which no call goes to until one names it. With no tab shown a first, shown tab opens before it, so the new one is never the tab <c>screen</c> stays on. Upstream's <c>openScreen</c>.</summary>
     public async Task<EngineScreen> OpenScreenAsync(OperationContext call)
     {
-        FailOnDialog();
         return await Budgets
             .WithBudgetAsync(call, "new screen", async budget =>
             {
@@ -1499,7 +1485,6 @@ internal sealed class BidiSurface
     /// <summary>The title of the tab's document. Upstream's <c>titleOf</c>.</summary>
     public async Task<string> TitleOfAsync(Tab tab, OperationContext call)
     {
-        FailOnDialog();
         return await Budgets
             .WithBudgetAsync(call, "title", budget => budget.SendAsync(() => ReadTitleAsync(tab, call.Signal)))
             .ConfigureAwait(false);
@@ -1523,7 +1508,6 @@ internal sealed class BidiSurface
     /// <summary>The URL the tab shows, within the call's budget. Upstream's <c>currentUrl</c>.</summary>
     public async Task<string> CurrentUrlAsync(Tab tab, OperationContext call)
     {
-        FailOnDialog();
         return await Budgets.WithBudgetAsync(call, "url", _ => UrlOfAsync(tab, call.Signal)).ConfigureAwait(false);
     }
 
@@ -1539,7 +1523,6 @@ internal sealed class BidiSurface
         string api
     )
     {
-        FailOnDialog();
         return await Budgets
             .WithBudgetAsync(call, api, async budget =>
             {
@@ -1567,7 +1550,6 @@ internal sealed class BidiSurface
     /// <summary>The handle's cookies, as the browser stores them for its user context. Upstream's <c>cookies</c>.</summary>
     public async Task<IReadOnlyList<Cookie>> CookiesAsync(OperationContext call)
     {
-        FailOnDialog();
         var userContext = RequireUserContext();
         return await Budgets
             .WithBudgetAsync(call, "context.cookies", _ =>
@@ -1579,7 +1561,6 @@ internal sealed class BidiSurface
     /// <summary>Sets cookies in the handle's user context. Upstream's <c>setCookies</c>.</summary>
     public async Task SetCookiesAsync(IReadOnlyList<Cookie> cookies, OperationContext call)
     {
-        FailOnDialog();
         var userContext = RequireUserContext();
         await Budgets
             .WithBudgetAsync(call, "context.setCookies", async budget =>
@@ -1593,7 +1574,6 @@ internal sealed class BidiSurface
     /// <summary>Deletes cookies of the handle's user context: every one, or those listed. Upstream's <c>clearCookies</c>.</summary>
     public async Task ClearCookiesAsync(IReadOnlyList<Cookie>? only, OperationContext call)
     {
-        FailOnDialog();
         var userContext = RequireUserContext();
         await Budgets
             .WithBudgetAsync(call, "context.clearCookies", async budget =>
