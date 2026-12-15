@@ -114,20 +114,28 @@ public sealed class CoreTests : IAsyncLifetime
         Assert.Equal(3, fake.Starts);
         await second.CloseAsync();
         await second.CloseAsync();
-        Assert.NotNull(await context.CreateAsync(new ContextOptions()));
         await context.CloseAsync();
 
-        Assert.Equal(4, fake.Starts);
-        Assert.Equal(4, fake.Disposes);
-        Assert.Equal(1, fake.WorkerDisposes);
+        Assert.Equal(3, fake.Starts);
+        Assert.Equal(2, fake.Disposes);
+        Assert.Equal(0, fake.WorkerDisposes);
         Assert.Equal(
             "CANCELLED",
             (await Assert.ThrowsAnyAsync<E2EException>(() => context.CreateAsync(new ContextOptions()))).Code
         );
+        await third.App.OpenAsync("/");
+        Assert.Equal("39,000", await third.Screen.GetByTestId("sale-price").TextContentAsync());
+        var fourth = await third.CreateAsync(new ContextOptions());
+        await third.CloseAsync();
         Assert.Equal(
             "CANCELLED",
             (await Assert.ThrowsAnyAsync<E2EException>(() => third.Screen.GetByTestId("sale-price").CountAsync())).Code
         );
+        await fourth.App.OpenAsync("/");
+        await fourth.CloseAsync();
+        Assert.Equal(4, fake.Starts);
+        Assert.Equal(4, fake.Disposes);
+        Assert.Equal(1, fake.WorkerDisposes);
     }
 
     [Fact]
@@ -443,8 +451,9 @@ public sealed class CoreTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Cuts_the_calls_still_running_when_a_context_or_the_one_launch_returned_is_disposed_of_each_by_name_at_its_own_line()
+    public async Task Cancels_only_the_closing_contexts_running_calls_each_by_name_at_its_own_line()
     {
+        var slow = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var fake = new CoreFakeEngine(
             scene:
             [
@@ -458,12 +467,12 @@ public sealed class CoreTests : IAsyncLifetime
             ]
         )
         {
-            OnNavigateTask = url =>
-                url.EndsWith("/slow", StringComparison.Ordinal) ? new TaskCompletionSource().Task : null,
+            OnNavigateTask = url => url.EndsWith("/slow", StringComparison.Ordinal) ? slow.Task : null,
         };
-        var context = await HostOf(fake, new LaunchOptions { App = FakeApp });
-        await context.App.OpenAsync("/");
-        var missing = context.Screen.GetByRole("button", "Missing");
+        var root = await HostOf(fake, new LaunchOptions { App = FakeApp });
+        var sibling = await root.CreateAsync(new ContextOptions());
+        await sibling.App.OpenAsync("/");
+        var missing = sibling.Screen.GetByRole("button", "Missing");
         static async Task<Exception?> Failed(Task call)
         {
             try
@@ -482,10 +491,7 @@ public sealed class CoreTests : IAsyncLifetime
         var wait = Failed(missing.WaitForAsync());
 
         // Closing is how a program cancels: what it cut is the caller's to handle, never a failure of the close.
-        var sibling = await context.CreateAsync(new ContextOptions());
-        var open = Failed(sibling.App.OpenAsync("/slow"));
-        await context.CloseAsync();
-
+        await sibling.CloseAsync();
         foreach (var (failure, api) in new[] { (await tap, "locator.tap"), (await wait, "locator.waitFor") })
         {
             var cut = Assert.IsAssignableFrom<E2EException>(failure);
@@ -499,12 +505,19 @@ public sealed class CoreTests : IAsyncLifetime
             Assert.Contains(nameof(CoreTests), cut.StackTrace, StringComparison.Ordinal);
         }
 
-        var opening = Assert.IsAssignableFrom<E2EException>(await open);
+        var next = await root.CreateAsync(new ContextOptions());
+        var open = Failed(next.App.OpenAsync("/slow"));
+        var own = Failed(root.App.OpenAsync("/slow"));
+        await root.CloseAsync();
+        slow.SetResult();
+        var opening = Assert.IsAssignableFrom<E2EException>(await own);
         Assert.Equal("CANCELLED", opening.Code);
         Assert.Equal("the context was disposed of while app.open \"/slow\" was running", opening.Message);
+        Assert.Null(await open);
+        await next.CloseAsync();
 
         // A call made after the dispose has nothing to name.
-        var after = await Assert.ThrowsAnyAsync<E2EException>(() => sibling.App.OpenAsync("/"));
+        var after = await Assert.ThrowsAnyAsync<E2EException>(() => next.App.OpenAsync("/"));
         Assert.Equal("CANCELLED", after.Code);
         Assert.Equal("the context is disposed of", after.Message);
     }
