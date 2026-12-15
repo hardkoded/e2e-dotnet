@@ -73,4 +73,69 @@ public sealed class DragToTests
         );
         Assert.Empty(Buttons(page.Inputs));
     }
+
+    [Fact]
+    public async Task Clips_an_oversized_iframe_element_box_to_the_iframe_viewport_before_hit_testing()
+    {
+        var hitPoints = new List<string>();
+        await using var page = await ScriptedTab.StartRawAsync(command =>
+        {
+            if (command.Method == "input.performActions")
+            {
+                return FakeAnswer.Success("{}");
+            }
+
+            var arguments = command.Params.TryGetProperty("arguments", out var found) ? found : default;
+            if (
+                command.Params.GetProperty("functionDeclaration").GetString() != E2E.Bidi.PageLib.LibraryCall
+                || arguments.ValueKind != System.Text.Json.JsonValueKind.Array
+                || arguments.GetArrayLength() != 2
+            )
+            {
+                return FakeAnswer.Success("""{"type":"success","realm":"r","result":{"type":"null"}}""");
+            }
+
+            var context = command.Params.GetProperty("target").GetProperty("context").GetString();
+            var name = arguments[0].GetProperty("value").GetString()!;
+            var args = System.Text.Json.JsonDocument.Parse(arguments[1].GetProperty("value").GetString()!).RootElement;
+            var op = name == "op" ? args[1].GetString()! : name;
+            var opArgs = name == "op" && args.GetArrayLength() > 2 ? args[2].GetRawText() : args.GetRawText();
+            var value = op switch
+            {
+                "checkEnabled" => """{"ok":true}""",
+                "stableBox" => """{"box":{"x":0,"y":0,"width":200,"height":420},"moving":false}""",
+                "metrics" => context == "iframe-1"
+                    ? """{"width":200,"height":100}"""
+                    : """{"width":800,"height":600}""",
+                "hitTest" => Record(opArgs),
+                "frameBox" => """{"x":10,"y":20,"hit":true}""",
+                _ => "null",
+            };
+            return FakeAnswer.Success(
+                """{"type":"success","realm":"r","result":{"type":"string","value":"""
+                    + System.Text.Json.JsonSerializer.Serialize(value)
+                    + "}}"
+            );
+
+            string Record(string hit)
+            {
+                lock (hitPoints)
+                {
+                    hitPoints.Add(hit);
+                }
+
+                return """{"ok":true}""";
+            }
+        });
+        var tab = new E2E.Bidi.Tab(page.Tab.Driver, "top");
+        tab.LinkFrame("iframe-1", "top", "#tall");
+        var home = new NodeHome(tab, "iframe-1", "n1");
+        await E2E.Bidi.Actions.PerformOnNodeAsync(
+            new ActionContext(".", _ => home),
+            home,
+            new LocatorAction.Tap(),
+            ActionsFixtures.BudgetFor("tap")
+        );
+        Assert.Equal(["[100,50]"], hitPoints);
+    }
 }
