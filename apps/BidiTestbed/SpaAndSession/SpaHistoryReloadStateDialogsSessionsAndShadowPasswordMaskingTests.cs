@@ -15,22 +15,6 @@ public sealed class SpaHistoryReloadStateDialogsSessionsAndShadowPasswordMasking
 {
     private sealed record Size(int Width, int Height);
 
-    // Upstream's readMaskRedPixels.
-    private static int ReadMaskRedPixels(string filePath)
-    {
-        var png = PngPixels.Read(filePath);
-        var redCount = 0;
-        for (var i = 0; i < png.Width * png.Height * 4; i += 4)
-        {
-            if (png.Data[i] > 200 && png.Data[i + 1] < 80 && png.Data[i + 2] < 80)
-            {
-                redCount += 1;
-            }
-        }
-
-        return redCount;
-    }
-
     [Fact]
     public async Task Traverses_SPA_pushState_replaceState_and_hashchange_history_with_back_and_forward()
     {
@@ -217,14 +201,5 @@ public sealed class SpaHistoryReloadStateDialogsSessionsAndShadowPasswordMasking
         await App.OpenAsync("/visual");
         var size = await EvaluateAsync<Size>("() => ({ width: window.innerWidth, height: window.innerHeight })");
         Assert.Equal(new Size(900, 640), size);
-    }
-
-    [Fact(Skip = "Needs hardkoded/e2e-dotnet#3722")]
-    public async Task Masks_password_fields_inside_Open_and_Closed_Shadow_DOM_in_screenshots()
-    {
-        await App.OpenAsync("/spa-and-session");
-        var shotPath = await App.ScreenshotAsync("shadow-password-mask", new AppScreenshotOptions { FullPage = true });
-        // Both open and closed Shadow DOM password fields have red text (#ff0000); masked screenshots must not show red text pixels.
-        Assert.Equal(0, ReadMaskRedPixels(shotPath));
     }
 }

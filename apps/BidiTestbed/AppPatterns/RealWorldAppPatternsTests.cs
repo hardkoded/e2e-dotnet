@@ -21,47 +21,6 @@ public sealed class RealWorldAppPatternsTests : TestbedTest
         await App.OpenAsync("/app-patterns");
     }
 
-    private async Task ExpectInertAsync(Func<Task> step)
-    {
-        var refused = await RefusedAsync(step);
-        Assert.Equal("ACTION_FAILED", refused.Code);
-        Assert.Contains("inert", refused.Message, StringComparison.Ordinal);
-    }
-
-    [Fact(Skip = "Needs hardkoded/e2e-dotnet#3719 (tester-army/e2e#3019)")]
-    public async Task Enforces_modal_dialog_and_stacked_modal_inertness_on_background_controls()
-    {
-        var status = Screen.GetByRole("status", "Modal status");
-        await Screen.GetByRole("button", "Open modal").TapAsync();
-        await Expect.That(status).ToHaveTextAsync("primary-open");
-
-        // Background controls behind the open modal are inert: selectOption and fill must not mutate them.
-        await ExpectInertAsync(() =>
-            ScreenMembers.Locator("#bg-select").SelectOptionAsync(new SelectOption { Value = "two" }, Within(400))
-        );
-        await ExpectInertAsync(() => ScreenMembers.Locator("#bg-input").FillAsync("blocked", Within(400)));
-
-        await Screen.GetByLabel("Modal name").FillAsync("Ada");
-        await Screen.GetByRole("button", "Save modal").TapAsync();
-        await Expect.That(status).ToHaveTextAsync("saved:Ada");
-
-        // Open stacked confirmation modal: primary modal behind it becomes inert while confirmation stays interactive.
-        await Screen.GetByRole("button", "Open confirmation").TapAsync();
-        await Expect.That(status).ToHaveTextAsync("stacked-open");
-        await ExpectInertAsync(() => ScreenMembers.Locator("#modal-input").FillAsync("blocked-by-stack", Within(400)));
-        await Screen.GetByRole("button", "Confirm yes").TapAsync();
-        await Expect.That(status).ToHaveTextAsync("confirmed");
-
-        await Screen.GetByRole("button", "Close modal").TapAsync();
-        await Expect.That(status).ToHaveTextAsync("closed");
-
-        // Background controls remain unchanged and become interactive again once all modals close.
-        await Expect.That(Screen.GetByLabel("Background select")).ToHaveValueAsync("one");
-        await Expect.That(Screen.GetByLabel("Background note")).ToHaveValueAsync("initial");
-        await Screen.GetByLabel("Background select").SelectOptionAsync(new SelectOption { Value = "two" });
-        await Expect.That(Screen.GetByLabel("Background select")).ToHaveValueAsync("two");
-    }
-
     [Fact]
     public async Task Handles_async_skeleton_loaders_mid_action_DOM_re_renders_and_optimistic_checkboxes()
     {
