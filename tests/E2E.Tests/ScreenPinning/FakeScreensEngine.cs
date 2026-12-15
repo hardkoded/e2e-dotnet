@@ -681,19 +681,28 @@ internal sealed class FakeScreensEngine
 
         if (_behavior.Members)
         {
+            // Upstream's `members` of context-fixture.test.ts: the engine's `extend` adds `ping` to the context and `whoami` to each screen.
             spec = spec with
             {
-                Members = new EngineMembersSpec
-                {
-                    Context = new Func<EngineFixtureContext, FakeContextMembers>(context => new FakeContextMembers(
-                        context,
-                        ExtensionCalls
-                    )),
-                    Screen = new Func<EngineFixtureContext, FakeScreenMembers>(context => new FakeScreenMembers(
-                        context,
-                        ExtensionCalls
-                    )),
-                },
+                Extend = (step, _) =>
+                    new EngineExtension
+                    {
+                        Context = new FakeContextMembers(
+                            step.Step<string>(new EngineStepOptions { Name = "context.ping" }, _ =>
+                            {
+                                ExtensionCalls.Add("ping");
+                                return Task.FromResult("pong");
+                            })
+                        ),
+                        Screen = (_, _, screenStep) =>
+                            new FakeScreenMembers(
+                                screenStep.Step<string?>(new EngineStepOptions { Name = "screen.whoami" }, call =>
+                                {
+                                    ExtensionCalls.Add($"whoami:{call.ScreenId}");
+                                    return Task.FromResult(call.ScreenId);
+                                })
+                            ),
+                    },
             };
         }
 
@@ -724,22 +733,13 @@ internal sealed class FakeGadget(EngineFixtureContext context)
 }
 
 /// <summary>The members of the fake engine's context: <c>context.ping</c>, a recorded step.</summary>
-internal sealed class FakeContextMembers(EngineFixtureContext context, List<string> calls)
+internal sealed class FakeContextMembers(Func<Task<string>> ping)
 {
-    public Task<string> PingAsync() => context.RunOperationAsync(StepKind.Resource, "context.ping", "", () =>
-        {
-            calls.Add("ping");
-            return Task.FromResult("pong");
-        });
+    public Task<string> PingAsync() => ping();
 }
 
 /// <summary>The members of each screen of the fake engine: <c>screen.whoami</c> says which screen its call names.</summary>
-internal sealed class FakeScreenMembers(EngineFixtureContext context, List<string> calls)
+internal sealed class FakeScreenMembers(Func<Task<string?>> whoAmI)
 {
-    public Task<string?> WhoAmIAsync() => context.RunOperationAsync(StepKind.Resource, "screen.whoami", "", () =>
-        {
-            var screen = context.Operation().Screen;
-            calls.Add($"whoami:{screen}");
-            return Task.FromResult(screen);
-        });
+    public Task<string?> WhoAmIAsync() => whoAmI();
 }
