@@ -56,7 +56,7 @@ public sealed class SecretsSharedBySessionsInOneProcessTests : IDisposable
     /// A host open beside the sessions, as in every upstream test of the describe: learned values are visible beside a session only while
     /// one is (see <c>Secrecy.Beside</c>).
     /// </summary>
-    internal static Action OpenHost() => Secrecy.ShareStaticSecrets([]);
+    internal static Action OpenHost() => Secrecy.ShareLaunchSecrets([]);
 
     private AttemptScope NewSession(params (string Name, string Value)[] known)
     {
@@ -91,7 +91,7 @@ public sealed class SecretsSharedBySessionsInOneProcessTests : IDisposable
     {
         const string value = "declared-by-a-host-4410";
         var before = NewSession();
-        var withdraw = Secrecy.ShareStaticSecrets([Secret.Create("invite", value)]);
+        var withdraw = Secrecy.ShareLaunchSecrets([Secret.Create("invite", value)]);
         var after = NewSession();
         foreach (var ledger in new[] { before, after })
         {
@@ -109,6 +109,32 @@ public sealed class SecretsSharedBySessionsInOneProcessTests : IDisposable
         Assert.Equal($"saw {value}", after.Redactor.Redact($"saw {value}"));
         // Text the process emits stays covered: the process ledger keeps every value it met.
         Assert.Equal("log <secret:invite>", global::E2E.OpenSession.Redact($"log {value}"));
+    }
+
+    [Fact]
+    public async Task Keeps_a_provider_value_resolved_after_the_last_close_out_of_other_sessions()
+    {
+        const string value = "late-provider-token-7954";
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var token = Secret.Create("token", async _ =>
+        {
+            await release.Task;
+            return value;
+        });
+        IReadOnlyList<Secret> config = [token];
+        var withdraw = Secrecy.ShareLaunchSecrets(config);
+        var session = NewSession();
+        var own = Secrecy.SessionLedger(session, config);
+        var other = Secrecy.SessionLedger(NewSession(), new List<Secret>());
+        var pending = ((ISecretFillRuntime)own).ResolveAsync(token, CancellationToken.None);
+        own.ReleaseSessionLedger();
+        withdraw();
+        release.SetResult();
+        Assert.Equal(value, (await pending).Value);
+        Assert.Equal("<secret:token>", own.Redactor.Redact(value));
+        Assert.Equal("<secret:token>", global::E2E.OpenSession.Redact(value));
+        Assert.Equal(value, other.Redactor.Redact(value));
+        Assert.Equal(value, Secrecy.SessionLedger(NewSession(), new List<Secret>()).Redactor.Redact(value));
     }
 
     [Fact]
@@ -152,7 +178,7 @@ public sealed class SecretsSharedBySessionsInOneProcessTests : IDisposable
         session.ReleaseSessionLedger();
         _ = watching.Redactor.Redact("again");
         Assert.Same(built, watching.Redactor);
-        var withdraw = Secrecy.ShareStaticSecrets([Secret.Create("fresh", "a-value-nobody-shared-9920")]);
+        var withdraw = Secrecy.ShareLaunchSecrets([Secret.Create("fresh", "a-value-nobody-shared-9920")]);
         Assert.Equal("<secret:fresh>", watching.Redactor.Redact("a-value-nobody-shared-9920"));
         Assert.NotSame(built, watching.Redactor);
         withdraw();
@@ -176,7 +202,7 @@ public sealed class SecretsSharedBySessionsInOneProcessTests : IDisposable
             var secret = copySecret
                 .GetMethod("Create", [typeof(string), typeof(string), typeof(string)])!
                 .Invoke(null, ["other", fromCopy, null]);
-            var shareStatic = copySecrecy.GetMethod("ShareStaticSecrets", BindingFlags.Static | BindingFlags.Public)!;
+            var shareStatic = copySecrecy.GetMethod("ShareLaunchSecrets", BindingFlags.Static | BindingFlags.Public)!;
             var secrets = Array.CreateInstance(copySecret, 1);
             secrets.SetValue(secret, 0);
             var withdraw = (Action)shareStatic.Invoke(null, [secrets])!;
