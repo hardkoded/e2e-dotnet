@@ -442,10 +442,11 @@ internal static partial class Runner
         var workers = new WorkerFixturePool(workerTarget);
         // Failures that belong to no test, in the order they happened: a launch failure or a failed teardown (upstream's runErrors, recorded by its runError).
         var suiteRunErrors = new List<ReportError>();
-        // A model failure that stops the run (upstream's `abortRun`): recorded once, however many attempts meet it, and no later test starts.
+        // A model failure that stops the run (upstream's `abortRun`): recorded once, however many attempts meet it, and no later test starts. It is
+        // queued for the runner, which merges it with the run's other errors after teardown, so a test body abandoned by a timeout cannot touch the lists.
+        // A task nobody observed that faults between two tests is a run error naming the last test that finished (upstream's `strayRejection` between attempts).
+        System.Collections.Concurrent.ConcurrentQueue<(ReportError Error, int ExitCode)> strayBetweenErrors = [];
         var runAborted = 0;
-        var runErrorGate = new object();
-        var runFinalized = false;
         prepared.Models = new WorkerModels(failure =>
         {
             if (Interlocked.Exchange(ref runAborted, 1) != 0)
@@ -455,21 +456,21 @@ internal static partial class Runner
 
             var redact = Redactor.For(config.AllSecrets).Redact;
             Console.Error.WriteLine($"e2e: {redact(failure.Message)}");
-            lock (runErrorGate)
+            strayBetweenErrors.Enqueue(
+                (
+                    ReportError.Of(ErrorSerializer.Serialize(failure, config.ProjectRoot, redact)),
+                    ErrorSerializer.ExitCodeForCategory(ErrorSerializer.Classify(failure).Category)
+                )
+            );
+            try
             {
-                if (runFinalized)
-                {
-                    return;
-                }
-
-                suiteRunErrors.Add(ReportError.Of(ErrorSerializer.Serialize(failure, config.ProjectRoot, redact)));
-                exitCodes.Add(ErrorSerializer.ExitCodeForCategory(ErrorSerializer.Classify(failure).Category));
+                interrupt.Cancel();
             }
-
-            interrupt.Cancel();
+            catch (ObjectDisposedException)
+            {
+                // The run is over: there is nothing left to stop.
+            }
         });
-        // A task nobody observed that faults between two tests is a run error naming the last test that finished (upstream's `strayRejection` between attempts).
-        System.Collections.Concurrent.ConcurrentQueue<(ReportError Error, int ExitCode)> strayBetweenErrors = [];
         using var strayBetween = StrayRejections.OnBetween(
             (last, cause) =>
             {
@@ -499,7 +500,6 @@ internal static partial class Runner
                         ? $"e2e: worker fixture teardown failed: {Redactor.For(config.AllSecrets).Redact(failure.Message)}"
                         : $"e2e: {phase} failed: {Redactor.For(config.AllSecrets).Redact(failure.Message)}"
                 );
-                lock (runErrorGate)
                 {
                     suiteRunErrors.Add(
                         ReportError.Of(
@@ -1053,12 +1053,6 @@ internal static partial class Runner
         }
 
         // A task the last hook left faulted reports once it is collected: looked for before the run's errors are read, and a run error fails the run.
-        lock (runErrorGate)
-        {
-            // A model failure met after this point (an abandoned test body) is no longer the run's: its lists are read from here on.
-            runFinalized = true;
-        }
-
         StrayRejections.Collect();
         var strayRunErrors = strayBetweenErrors.ToArray();
         exitCodes.AddRange(strayRunErrors.Select(each => each.ExitCode));
