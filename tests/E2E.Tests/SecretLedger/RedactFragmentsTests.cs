@@ -128,6 +128,22 @@ public sealed class RedactFragmentsTests
         {
             Assert.Equal("t=<secret:pin>", ledger.RedactFragments("t=" + Base64(prefix + "u:pw1234")));
         }
+
+        // Eight characters decode to six bytes: a run just long enough to hold the value.
+        Assert.Equal("t=<secret:pin>", ledger.RedactFragments("t=" + Base64("pw1234")));
+        Assert.Equal("t=<secret:pin>", ledger.RedactFragments("t=x" + Base64("pw1234")));
+    }
+
+    [Fact]
+    public void Rewrites_every_repeat_of_a_base64_run_and_leaves_every_repeat_of_a_clean_one()
+    {
+        var ledger = Ledger.Of(("basic", "S3cretPassw0rd"));
+        var encoded = Base64("ada:S3cretPassw0rd");
+        var clean = Base64("ada:other-password");
+        Assert.Equal(
+            $"<secret:basic> {clean} <secret:basic>\n{clean}",
+            ledger.RedactFragments($"{encoded} {clean} {encoded}\n{clean}")
+        );
     }
 
     [Fact]

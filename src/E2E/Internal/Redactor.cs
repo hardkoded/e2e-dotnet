@@ -54,11 +54,14 @@ internal sealed class Redactor
         MatchTimeout
     );
 
+    private static readonly Regex AnyWhitespace = new(@"\s", RegexOptions.CultureInvariant, MatchTimeout);
+
     private readonly Regex? _pattern;
     private readonly Lazy<Regex>? _fragmentPattern;
     private readonly Regex? _known;
     private readonly string[] _markers = [];
-    private readonly Dictionary<string, int> _fragments = new(StringComparer.Ordinal);
+    private readonly Fragments _fragments = new([], _ => false);
+    private readonly int _shortest;
     private readonly string[][] _leadingForms = [];
     private readonly int _maxMarkerLength;
     private readonly bool _spansLines;
@@ -105,20 +108,24 @@ internal sealed class Redactor
         );
         _leadingForms = new string[entries.Count][];
         _wholeOnly = [.. entries.Select(entry => wholeOnly?.Contains(entry) == true)];
+        var valueKeys = entries.Select(entry => new string(ReadingKey(entry.Value).Span)).ToArray();
+
+        // A provider key shares its prefix with every key of its kind (sk-proj-), so only the whole of one is a match.
+        _fragments = new Fragments(valueKeys, index => _wholeOnly[index]);
         for (var index = 0; index < entries.Count; index++)
         {
-            var key = new string(ReadingKey(entries[index].Value).Span);
-
-            // A provider key shares its prefix with every key of its kind (sk-proj-), so only the whole of one is a match.
-            for (var start = 0; !_wholeOnly[index] && start + FragmentLength <= key.Length; start++)
-            {
-                _fragments.TryAdd(key.Substring(start, FragmentLength), index);
-            }
+            var key = valueKeys[index];
 
             // A reader trims a value's leading whitespace as it trims any text's, so a cut part may begin past it.
             var trimmable = new StringInfo(entries[index].Value.Trim()).LengthInTextElements >= Secret.MinLength;
             _leadingForms[index] = trimmable && key.TrimStart() != key ? [key, key.TrimStart()] : [key];
         }
+
+        // Every character of a value but whitespace matches at least one unit, so text shorter than this holds no occurrence and no fragment.
+        _shortest = Math.Min(
+            FragmentLength,
+            entries.Min(entry => AnyWhitespace.Replace(entry.Value, "").EnumerateRunes().Count())
+        );
     }
 
     /// <summary>Whether no value is registered (upstream's <c>SecretLedger.isEmpty</c>): every text passes through as it is.</summary>
@@ -460,7 +467,7 @@ internal sealed class Redactor
         var redacted = text.Contains("\\u", StringComparison.OrdinalIgnoreCase)
             ? MapPieces(text, piece => Rewrite(piece, _fragmentPattern!.Value))
             : Redact(text);
-        return _fragments.Count == 0 ? redacted : MapPieces(redacted, RewriteFragments);
+        return _fragments.Empty ? redacted : MapPieces(redacted, RewriteFragments);
     }
 
     private static Pattern ValuePattern(string value, bool unicodeEscapes = false)
@@ -780,22 +787,21 @@ internal sealed class Redactor
 
     private string RewriteFragments(string text)
     {
+        // The key is never longer than the text, so a text shorter than a window holds none.
+        if (_fragments.Empty || text.Length < FragmentLength)
+        {
+            return text;
+        }
+
         var reading = ReadingKey(text);
         var key = reading.Span;
-        var owners = _fragments.GetAlternateLookup<ReadOnlySpan<char>>();
         StringBuilder? builder = null;
         var kept = 0;
-        var start = 0;
-        while (start + FragmentLength <= key.Length)
+        for (var start = _fragments.Next(key, 0); start != -1; )
         {
-            if (!owners.TryGetValue(key.Slice(start, FragmentLength), out var owner))
-            {
-                start++;
-                continue;
-            }
-
+            var owner = _fragments.OwnerAt(key, start);
             var end = start + FragmentLength;
-            while (end < key.Length && owners.ContainsKey(key.Slice(end + 1 - FragmentLength, FragmentLength)))
+            while (end < key.Length && _fragments.OwnerAt(key, end + 1 - FragmentLength) >= 0)
             {
                 end++;
             }
@@ -806,7 +812,7 @@ internal sealed class Redactor
             builder ??= new StringBuilder(text.Length);
             builder.Append(text, kept, reading.At(from) - kept).Append(_markers[owner]);
             kept = reading.At(to);
-            start = to;
+            start = _fragments.Next(key, to);
         }
 
         return builder?.Append(text, kept, text.Length - kept).ToString() ?? text;
@@ -819,7 +825,18 @@ internal sealed class Redactor
     /// </summary>
     private string RewriteEncoded(string text)
     {
-        return EncodedRun.Replace(text, match => EncodedMarker(match.Value) ?? match.Value);
+        // Words and ids repeat across a text, and a run's marker depends on the run alone, so each distinct run is decoded once.
+        var decoded = new Dictionary<string, string>(StringComparer.Ordinal);
+        return EncodedRun.Replace(text, match =>
+        {
+            if (!decoded.TryGetValue(match.Value, out var rewritten))
+            {
+                rewritten = EncodedMarker(match.Value) ?? match.Value;
+                decoded[match.Value] = rewritten;
+            }
+
+            return rewritten;
+        });
     }
 
     /// <summary>
@@ -827,13 +844,21 @@ internal sealed class Redactor
     /// start with text the encoding does not (a URL path, a cookie prefix), so
     /// it is decoded from each of the four offsets a base64 group can start at.
     /// A marker the decoded text already holds is page text, not a value, so
-    /// only the text between such markers is read.
+    /// only the text between such markers is read. An offset that leaves too
+    /// little of the run to decode to <c>_shortest</c> units, the fewest any
+    /// occurrence or fragment spans, is not decoded.
     /// </summary>
     private string? EncodedMarker(string run)
     {
         var base64 = run.Replace('-', '+').Replace('_', '/').TrimEnd('=');
         for (var offset = 0; offset < 4 && offset < base64.Length; offset++)
         {
+            // Four base64 characters decode to at most three bytes, and UTF-8 decodes a byte to at most one UTF-16 unit.
+            if ((base64.Length - offset) * 3 / 4.0 < _shortest)
+            {
+                break;
+            }
+
             var pieces = _known!.Split(DecodeBase64(base64[offset..]));
             for (var index = 0; index < pieces.Length; index += 2)
             {
@@ -857,6 +882,117 @@ internal sealed class Redactor
         return Convert.TryFromBase64String(padded, bytes, out var written)
             ? Encoding.UTF8.GetString(bytes, 0, written)
             : "";
+    }
+
+    /// <summary>The multiplier of the polynomial hash <see cref="Fragments"/> keeps of each window.</summary>
+    private const int WindowHashBase = 31;
+
+    /// <summary>Bits of a window hash the filter keeps: 2^16 bits, 8 KB per ledger.</summary>
+    private const int WindowFilterBits = 16;
+
+    /// <summary><see cref="WindowHashBase"/> to the power <c>FragmentLength - 1</c>, mod 2^32: what the unit leaving a rolled window weighs.</summary>
+    private static readonly int WindowHashLead = Enumerable
+        .Range(0, FragmentLength - 1)
+        .Aggregate(1, (power, _) => unchecked(power * WindowHashBase));
+
+    /// <summary>The hash of the window of <paramref name="key"/> at <paramref name="start"/>, as <see cref="Fragments"/> rolls it.</summary>
+    private static int WindowHash(ReadOnlySpan<char> key, int start)
+    {
+        var hash = 0;
+        for (var index = start; index < start + FragmentLength; index++)
+        {
+            hash = unchecked(hash * WindowHashBase + key[index]);
+        }
+
+        return hash;
+    }
+
+    /// <summary>A window hash's bit in the <see cref="Fragments"/> filter. Mixed first: the last units of a window move only the low bits of its hash, and the slot takes the high ones.</summary>
+    private static int FilterSlot(int hash)
+    {
+        return (int)(unchecked((uint)hash * 0x9e3779b1u) >> (32 - WindowFilterBits));
+    }
+
+    /// <summary>
+    /// Every run of <see cref="FragmentLength"/> characters of every value, mapped to the index of the first value
+    /// holding it; values come longest first, so a run shared by two belongs to the longer. A value
+    /// <c>wholeOnly</c> names owns no run. Each owned run also sets a bit in a filter keyed by its rolling hash, so
+    /// only a window whose bit is set is sliced and looked up. A hash collision costs one lookup and never decides a match.
+    /// </summary>
+    private sealed class Fragments
+    {
+        private readonly Dictionary<string, int> _owners = new(StringComparer.Ordinal);
+        private readonly uint[] _filter = new uint[1 << (WindowFilterBits - 5)];
+
+        public Fragments(IReadOnlyList<string> values, Func<int, bool> wholeOnly)
+        {
+            for (var index = 0; index < values.Count; index++)
+            {
+                if (wholeOnly(index))
+                {
+                    continue;
+                }
+
+                var value = values[index];
+                for (var start = 0; start + FragmentLength <= value.Length; start++)
+                {
+                    if (_owners.TryAdd(value.Substring(start, FragmentLength), index))
+                    {
+                        var slot = FilterSlot(WindowHash(value, start));
+                        _filter[slot >> 5] |= 1u << (slot & 31);
+                    }
+                }
+            }
+        }
+
+        /// <summary>Whether no value owns a run.</summary>
+        public bool Empty => _owners.Count == 0;
+
+        /// <summary>The index of the value owning the window of <paramref name="key"/> at <paramref name="start"/>, or -1.</summary>
+        public int OwnerAt(ReadOnlySpan<char> key, int start)
+        {
+            return
+                Passes(WindowHash(key, start))
+                && _owners
+                    .GetAlternateLookup<ReadOnlySpan<char>>()
+                    .TryGetValue(key.Slice(start, FragmentLength), out var owner)
+                ? owner
+                : -1;
+        }
+
+        /// <summary>The first index from <paramref name="from"/> on whose window of <paramref name="key"/> a value owns, or -1 when none does.</summary>
+        public int Next(ReadOnlySpan<char> key, int from)
+        {
+            var last = key.Length - FragmentLength;
+            if (from > last)
+            {
+                return -1;
+            }
+
+            var owners = _owners.GetAlternateLookup<ReadOnlySpan<char>>();
+            var hash = WindowHash(key, from);
+            for (var start = from; ; start++)
+            {
+                if (Passes(hash) && owners.ContainsKey(key.Slice(start, FragmentLength)))
+                {
+                    return start;
+                }
+
+                if (start == last)
+                {
+                    return -1;
+                }
+
+                hash = unchecked((hash - (key[start] * WindowHashLead)) * WindowHashBase + key[start + FragmentLength]);
+            }
+        }
+
+        /// <summary>Whether a window of this hash may be owned.</summary>
+        private bool Passes(int hash)
+        {
+            var slot = FilterSlot(hash);
+            return (_filter[slot >> 5] & (1u << (slot & 31))) != 0;
+        }
     }
 
     /// <summary>A text as <see cref="ReadingKey"/> reads it, and where each of its units starts in the text.</summary>
