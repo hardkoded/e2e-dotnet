@@ -681,7 +681,7 @@ public sealed class DeviceProviderTests
         var failure = await Assert.ThrowsAsync<EngineException>(() =>
             h.Engine.PrepareAsync(h.PrepareInfo(2), CancellationToken.None)
         );
-        Assert.Contains($"boot refused\n{detail}", failure.Message, StringComparison.Ordinal);
+        Assert.True(failure.Message.Contains($"boot refused\n{detail}", StringComparison.Ordinal), failure.Message);
     }
 
     [Fact]

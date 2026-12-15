@@ -87,6 +87,9 @@ internal sealed class DeviceLeases(IDeviceProvider provider, MobilePlatform plat
                         }
                         catch (Exception cause)
                         {
+                            // A rejection reaches upstream's catch on a later microtask, after every slot began and held its session; a boot that fails
+                            // synchronously here must not cancel the slots that have not started yet.
+                            await Task.Yield();
                             lock (gate)
                             {
                                 if (siblings.IsCancellationRequested)
