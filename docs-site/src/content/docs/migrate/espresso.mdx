@@ -41,7 +41,7 @@ Set up an Android target with the [mobile guide](/get-started/mobile/) and a mod
 | `GrantPermissionRule.grant(...)` | `app.permissions` on the target, such as `{ "camera": "grant" }`, or `"all"` for every runtime permission the manifest declares |
 | `clearPackageData: true` (Test Orchestrator) | `App.ClearStateAsync()` before `App.OpenAsync()` at the start of the test |
 | `ANDROID_SERIAL` or a connected device | `MobileOptions.Device`, or `E2E_MOBILE_DEVICE`, such as `emulator-5554` |
-| Gradle Managed Devices, parallel devices | The framework's parallelism; the engine drives every booted device that no other session holds. Split across CI jobs with the framework's own filters |
+| Gradle Managed Devices, parallel devices | A `MobileAppTest` run prepares one device slot, so device selection is limited to the available slots. For explicit coverage of several devices, run separate CI jobs, each with its own `E2E_MOBILE_DEVICE` |
 | `ActivityScenarioRule(MainActivity::class.java)` | `App.OpenAsync()` in the test or `[SetUp]`; `MobileAppTest` already launches the app fresh before each test |
 
 ```json title="e2e.config.json"
@@ -164,7 +164,7 @@ await Agent.ActAsync("sign in as {username}", new ActOptions
 | `check(matches(withText("t")))` | `await Expect.That(locator).ToHaveTextAsync("t")` |
 | `check(matches(withText(containsString("t"))))` | `await Expect.That(locator).ToContainTextAsync("t")` |
 | `check(matches(isEnabled()))`, `not(isEnabled())` | `await Expect.That(locator).ToBeEnabledAsync()`, `ToBeDisabledAsync()` |
-| `check(matches(isChecked()))`, `isNotChecked()` | `await Expect.That(locator).ToBeCheckedAsync()`, `ToBeCheckedAsync(checked: false)` |
+| `check(matches(isChecked()))`, `isNotChecked()` | `await Expect.That(locator).ToBeCheckedAsync()`, `ToBeCheckedAsync(isChecked: false)` |
 | `check(matches(isSelected()))` | `await Expect.That(locator).ToBeSelectedAsync()` |
 | `check(matches(withContentDescription("l")))` | `await Expect.That(locator).ToHaveAccessibleNameAsync("l")` |
 | `check(matches(withEffectiveVisibility(Visibility.VISIBLE)))` | `await Expect.That(locator).ToBeVisibleAsync()` |
