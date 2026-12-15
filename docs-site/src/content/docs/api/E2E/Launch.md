@@ -65,8 +65,8 @@ public static Task<Context> LaunchAsync(IEngine engine, LaunchOptions? options =
 
 Launches `engine`: prepares it (a first-run browser download, a device lease), starts one worker scope, and opens the first
 [Context](/api/E2E/Context/) on it. [CreateAsync(ContextOptions)](/api/E2E/Context/#E2E_Context_CreateAsync_E2E_ContextOptions_) opens more beside it, any number at once, on the same worker. Contexts may share one
-engine instance across calls: each call starts its own scope. Close the context with [CloseAsync()](/api/E2E/Context/#E2E_Context_CloseAsync), even inside a test:
-closing the first context closes every context the launch made, then the engine. Its steps and videos stay out of the report. Upstream's `launch`.
+engine instance across calls: each call starts its own scope. Close each context with [CloseAsync()](/api/E2E/Context/#E2E_Context_CloseAsync), even inside a test:
+each context closes alone, and the last close releases the engine. Its steps and videos stay out of the report. Upstream's `launch`.
 
 **Parameters**
 

@@ -72,7 +72,7 @@ public sealed record LaunchOptions
 
     /// <summary>
     /// Where screenshots, downloads, and recordings are written, from <see cref="Cwd"/>. Default: a fresh directory under the system temp directory,
-    /// deleted when the first context is disposed of.
+    /// deleted when the last context closes.
     /// </summary>
     public string? ArtifactsDir { get; init; }
 
@@ -442,7 +442,7 @@ internal sealed class LaunchFamily
     private readonly Lock _gate = new();
     private readonly HashSet<ContextLifetime> _open = [];
 
-    /// <summary>What closing a context that failed to open found: its opener met the opening's failure, so the first context's close reports these. Upstream's <c>lostCleanups</c>.</summary>
+    /// <summary>What closing a context that failed to open found: its opener met the opening's failure, so the last close reports these. Upstream's <c>lostCleanups</c>.</summary>
     private readonly List<Exception> _lostCleanups = [];
 
     private readonly IDisposable _ownedSignal;

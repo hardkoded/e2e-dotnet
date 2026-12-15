@@ -72,7 +72,7 @@ public string? ArtifactsDir { get; init; }
 
 
 Where screenshots, downloads, and recordings are written, from [Cwd](#E2E_LaunchOptions_Cwd). Default: a fresh directory under the system temp directory,
-deleted when the host closes.
+deleted when the last context closes.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 

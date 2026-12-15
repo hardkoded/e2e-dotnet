@@ -16,11 +16,11 @@ import { Aside } from '@astrojs/starlight/components';
 | Drive an app from your own program: a script, a scraper, a bot, test data setup | `Launch.LaunchAsync`. |
 | Include a second user's steps and video in an `E2ETest` report | [`context.CreateAsync`](/reference/context/#create). The test closes the context automatically. |
 
-`Launch.LaunchAsync` runs independently even inside an `E2ETest` test. Its steps and videos stay out of the test report. Close the context with `await using` or `CloseAsync()`.
+`Launch.LaunchAsync` runs independently even inside an `E2ETest` test. Its steps and videos stay out of the test report. Close each context with `await using` or `CloseAsync()`.
 
 ## Launch straight into a context
 
-`Launch.LaunchAsync` prepares an engine, starts one worker, and returns the first `Context` on it: `Screen`, `App`, `Agent`, and `Platform`, with no host or session between. `context.CreateAsync()` opens a sibling beside it on the same worker, any number at once; give one a `Name` (1 through 64 ASCII letters, numbers, `_`, `-`, or `.`), or it is called `context-<n>`, and it may restore a `Storage` blob and take its own `Signal`. Closing the first context closes every context the launch made, then the engine, and throws an `AggregateException` of what closing found. A sibling closes alone with its own `CloseAsync`. Contexts may share one engine instance: each `LaunchAsync` call starts a worker of its own.
+`Launch.LaunchAsync` prepares an engine, starts one worker, and returns the first `Context` on it: `Screen`, `App`, `Agent`, and `Platform`, with no host or session between. `context.CreateAsync()` opens a sibling beside it on the same worker, any number at once; give one a `Name` (1 through 64 ASCII letters, numbers, `_`, `-`, or `.`), or it is called `context-<n>`, and it may restore a `Storage` blob and take its own `Signal`. Each context closes alone with its own `CloseAsync`, and the other contexts stay open and can still call `CreateAsync`, even after you close the context `LaunchAsync` returned; a `CreateAsync` already in progress can finish too. The last context to close releases the worker and removes the temporary artifacts directory, and throws an `AggregateException` of what closing found, the worker's cleanup failures included. Repeated calls return the same task. Contexts may share one engine instance: each `LaunchAsync` call starts a worker of its own.
 
 ```csharp
 using E2E;
@@ -33,14 +33,15 @@ var shop = await Launch.LaunchAsync(
 var admin = await shop.CreateAsync(new ContextOptions { Name = "admin" });
 await shop.App.OpenAsync("/");
 await admin.App.OpenAsync("/admin");
-await shop.CloseAsync(); // closes admin too, then the engine
+await admin.CloseAsync();
+await shop.CloseAsync(); // the last close releases the engine
 ```
 
 `LaunchOptions` takes `Agents` (`default` is the agent `context.Agent` runs), `Cache` (the replay cache of `Agent.ActAsync`; default off), `Signal` (cancels opening and every operation on every context), `Timeout`, `Headed`, `ArtifactsDir`, `Cwd`, `OnEvent`, `Secrets`, and `App`. A tool factory in `Agents` is `INVALID_CONFIG`: a program starts no services for one to read.
 
 ## Drive a browser
 
-`Launch.LaunchAsync` prepares an engine and returns the first `Context` on one worker. It also takes an `EngineHandle` (`EngineManifest.DefineEngine(...)`) as its first argument, as upstream's `launch` takes a handle: the handle's `StartAttempt` and `EndAttempt` own each attempt, so an attempt whose start fails still ends. A `Context` is one isolated browser context, or the app on a device, and it holds `Screen`, `App`, `Agent`, `Storage`, and `Platform`. `context.CreateAsync(...)` opens another context on the same worker, with storage of its own: a second user. Any number may be open at once; closing a sibling closes only it, and closing the first context closes every sibling and the engine. An engine that contributes fixtures (`IEngine<TFixtures>`, such as `MobileEngineAdapter` with `MobileFixtures`) makes `LaunchAsync` return a `Context` holding them as `context.Members<MobileFixtures>()`. `WebEngine` is one too (`WebFixtures`): `context.Members<WebFixtures>().App` is a `WebApp`, the `App` with `BaseUrl` always set, since a web target always declares `app.url`. `MobileFixtures` holds the context's `Context` (a `MobileContext`, with the device's members flat on it) and `Screen`. The Electron and desktop fixtures hold nothing of their own: their members are flat on the context of a test (see [Context](/reference/context/)).
+`Launch.LaunchAsync` prepares an engine and returns the first `Context` on one worker. It also takes an `EngineHandle` (`EngineManifest.DefineEngine(...)`) as its first argument, as upstream's `launch` takes a handle: the handle's `StartAttempt` and `EndAttempt` own each attempt, so an attempt whose start fails still ends. A `Context` is one isolated browser context, or the app on a device, and it holds `Screen`, `App`, `Agent`, `Storage`, and `Platform`. `context.CreateAsync(...)` opens another context on the same worker, with storage of its own: a second user. Any number may be open at once; each context closes alone, and the last close releases the worker. For parallel `CreateAsync` calls, wait for all of them and close every context that opened, even if another call failed: a context you hold no handle to keeps the worker and the temporary files alive. An engine that contributes fixtures (`IEngine<TFixtures>`, such as `MobileEngineAdapter` with `MobileFixtures`) makes `LaunchAsync` return a `Context` holding them as `context.Members<MobileFixtures>()`. `WebEngine` is one too (`WebFixtures`): `context.Members<WebFixtures>().App` is a `WebApp`, the `App` with `BaseUrl` always set, since a web target always declares `app.url`. `MobileFixtures` holds the context's `Context` (a `MobileContext`, with the device's members flat on it) and `Screen`. The Electron and desktop fixtures hold nothing of their own: their members are flat on the context of a test (see [Context](/reference/context/)).
 
 ```csharp
 using E2E;
@@ -60,23 +61,23 @@ foreach (var sku in new[] { "A-1001", "B-2040" })
 }
 ```
 
-`Screen` and `App` are the same API as in a test. `await using` closes each context at the end of its block, and the first context, with its browser, at the end of the scope.
+`Screen` and `App` are the same API as in a test. `await using` closes each context at the end of its block. The shared worker stays open until the last context closes.
 
 | Rule | Behavior |
 | --- | --- |
 | Ownership | Launches may share one engine instance: each `LaunchAsync` call starts a worker of its own, and the last launch to close shuts it down. |
-| Contexts | `context.CreateAsync(...)` opens another context on the same worker, any number at once. Closing the first context closes every sibling and the engine. |
+| Contexts | `context.CreateAsync(...)` opens another context on the same worker, any number at once. Each context closes alone; the last close releases the worker. |
 | Devices | Each `MobileEngine` launch claims its own device session. See [Several launches on devices](#several-launches-on-devices). |
 | Timeouts | Actions, waits, and reads default to 30 seconds; `App.OpenAsync()` and `App.RestartAsync()` default to 120 seconds, and the engine's start to 60 seconds. Override with `LaunchOptions.Timeout`. |
 | Cancellation | Pass a `CancellationToken` to `LaunchAsync` (`LaunchOptions.Signal` or its token) or to `context.CreateAsync(...)` to stop what is running. |
 | App links | On a device, `LaunchApp.LinkBase` (an absolute URL or a scheme such as `shopapp://`, with no query or fragment) makes `context.App.OpenAsync("/orders/42")` open `shopapp://orders/42` in the pinned app. An absolute link opens as given; a `file:`, `data:`, `javascript:`, `view-source:`, `blob:`, or `filesystem:` link is `POLICY_DENIED`. An engine with no link hook, such as `WebEngine`, refuses a link base with `INVALID_CONFIG`. |
 | Events | `LaunchOptions.OnEvent` hears progress as `SessionEvent.Notice`, and what the app does on its own as `Console`, `PageError`, `Network`, `System`, and `Navigation`, each with the launch's secrets redacted. A listener that throws is ignored. Launches may share one engine instance, each on a worker of its own. |
 | Window | `LaunchOptions.Headed` shows the browser window; the default is hidden. A device ignores it. |
-| Files | Screenshots and downloads go to a temp folder that's deleted when the first context closes. Set `ArtifactsDir` to keep them; a relative path resolves from `Cwd`. A launch's folders under it are named `core/host-<token>-<attempt id>`, so an engine platform that is a secret's value never reaches a path on disk. |
+| Files | Screenshots and downloads go to a temp folder that's deleted when the last context closes. Set `ArtifactsDir` to keep them; a relative path resolves from `Cwd`. A launch's folders under it are named `core/host-<token>-<attempt id>`, so an engine platform that is a secret's value never reaches a path on disk. |
 | Closing | `CloseAsync` is idempotent and throws an `AggregateException` of the failures closing found. It cancels the calls still running: each fails with `CANCELLED`, and an action, a wait, or an `App` or agent call names itself in the message, such as `the context was disposed of while app.open "/" was running`. A cut call is not a failure of the close. |
 
 <Aside type="note">
-`LaunchAsync` installs no signal handlers. Abort its `LaunchOptions.Signal` from your own `SIGINT`/`SIGTERM` handler so browsers and devices don't linger: the aborted calls throw `CANCELLED`, and disposal still closes what was opened.
+`LaunchAsync` installs no signal handlers. Abort its `LaunchOptions.Signal` from your own `SIGINT`/`SIGTERM` handler to cancel work: the aborted calls throw `CANCELLED`, and `await using` closes each context as the scope ends. Close each open context even after aborting.
 </Aside>
 
 ## Let the agent act
@@ -193,7 +194,7 @@ A Blob records, in this process, the secrets its context knew, the engine and ap
 
 ## Pass secrets
 
-Give secret values to `LaunchAsync`, then fill them by name. A launch shares its secret values with every context open beside it while it is open, so a context redacts a value only another launch was given, and a launch redacts the `secrets` the run's config declares, and what a context learned (a provider's value, a one-time code) is redacted in the contexts beside it while a launch is open. A context a test made with `CreateAsync` keeps what it learned shared until the test ends, even if the test closes it earlier, so the test's own screen still redacts it. What a context holds stays its own: its storage Blob carries the values the context knows, the launch's configured values included, and none it only borrows through shared redaction.
+Give secret values to `LaunchAsync`, then fill them by name. A launch shares its secret values with every context open beside it until its last context closes, so a context redacts a value only another launch was given, and a launch redacts the `secrets` the run's config declares, and what a context learned (a provider's value, a one-time code) is redacted in the contexts beside it while a launch is open. A context a test made with `CreateAsync` keeps what it learned shared until the test ends, even if the test closes it earlier, so the test's own screen still redacts it. What a context holds stays its own: its storage Blob carries the values the context knows, the launch's configured values included, and none it only borrows through shared redaction.
 
 ```csharp
 await using var shop = await Launch.LaunchAsync(new WebEngine(), new LaunchOptions
@@ -217,7 +218,7 @@ Every failure is an `E2EException` with a `Code`. A step that fails in a context
 | --- | --- |
 | `LOCATOR_NOT_FOUND` | Nothing matched before the timeout. |
 | `CANCELLED` | A token aborted the operation, or the context is disposed of (a call still running when it closes fails with `the context was disposed of while <call> was running`): an action, a read, or an app call on a disposed context fails with the message `the context is disposed of`. |
-| `WORKER_PROTOCOL` | A context opened on a closed host, or the context fixture of a launch that is not a launched context. |
+| `WORKER_PROTOCOL` | A context opened on a closed host, a context failed to clean up and the worker cannot open more contexts (close the remaining contexts and launch again), or the context fixture of a launch that is not a launched context. |
 | `SESSION_MISMATCH` | Storage restored on another engine, engine version, or app. |
 | `SESSION_EXPIRED` | Storage past its expiry. |
 | `SECRET_UNAVAILABLE` | A secret name the config does not declare. |
