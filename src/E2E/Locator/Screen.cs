@@ -309,7 +309,12 @@ public class Screen
         ReadTreeAsync("screen.tree", options, cancellationToken);
 
     /// <summary>Keys sent to this screen, to whatever holds focus on it. Upstream's <c>screen.keyboard</c>.</summary>
-    public Keyboard Keyboard => new(this);
+    public Keyboard Keyboard => _keyboard ??= KeyboardHook?.Invoke(new Keyboard(this)) ?? new Keyboard(this);
+
+    private Keyboard? _keyboard;
+
+    /// <summary>What the engine does to this screen's keyboard (<see cref="EngineExtension.Keyboard"/>), set by the context that made the screen.</summary>
+    internal Func<Keyboard, Keyboard>? KeyboardHook { get; set; }
 
     /// <summary>
     /// Prints <see cref="TreeAsync"/> to <see cref="Console.Out"/>, which NUnit and xUnit v2 capture into the test's output.
