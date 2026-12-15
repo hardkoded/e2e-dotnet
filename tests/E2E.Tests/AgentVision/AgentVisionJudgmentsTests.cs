@@ -192,6 +192,7 @@ internal sealed class VisionRun
                 EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(
                     new WebEngine(new WebEngineOptions { Headless = true })
                 ),
+                Model = Judge,
                 Judge = Judge,
                 BaseUrl = _site.Url,
                 CacheEnabled = false,

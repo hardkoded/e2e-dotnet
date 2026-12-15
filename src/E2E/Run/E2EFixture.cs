@@ -609,6 +609,7 @@ public abstract class E2EFixture
                     MaxSteps = MaxSteps,
                     Attempt = attempt,
                     OnSoftFailure = onSoftFailure,
+                    Models = Prepared.Models,
                     TestFailed = testFailed,
                 },
                 workerEnv,

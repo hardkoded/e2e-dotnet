@@ -157,6 +157,7 @@ public sealed partial class JudgmentParamsOnTheBuiltInJudgeTests
             new E2ESessionOptions
             {
                 EngineHandle = E2E.Engine.DocumentEngine.Create(CounterPage.World()),
+                Model = judge,
                 Judge = judge,
                 BaseUrl = "https://app.test",
                 TestTitle = "judgment params",

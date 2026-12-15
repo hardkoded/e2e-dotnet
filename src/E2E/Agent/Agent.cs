@@ -2488,6 +2488,7 @@ internal sealed class AttemptScope : ISecretFillRuntime
         name ??= AgentName;
         if (Agents.TryGetValue(name, out var agent))
         {
+            Models.Preflight(agent, name);
             return EngineAgentTools is { } engineTools ? agent.WithEngineTools(engineTools(), EngineName) : agent;
         }
 

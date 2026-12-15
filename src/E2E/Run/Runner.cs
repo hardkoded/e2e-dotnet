@@ -442,6 +442,25 @@ internal static partial class Runner
         var workers = new WorkerFixturePool(workerTarget);
         // Failures that belong to no test, in the order they happened: a launch failure or a failed teardown (upstream's runErrors, recorded by its runError).
         var suiteRunErrors = new List<ReportError>();
+        // A model failure that stops the run (upstream's `abortRun`): recorded once, however many attempts meet it, and no later test starts.
+        var runAborted = 0;
+        prepared.Models = new WorkerModels(failure =>
+        {
+            if (Interlocked.Exchange(ref runAborted, 1) != 0)
+            {
+                return;
+            }
+
+            var redact = Redactor.For(config.AllSecrets).Redact;
+            Console.Error.WriteLine($"e2e: {redact(failure.Message)}");
+            lock (suiteRunErrors)
+            {
+                suiteRunErrors.Add(ReportError.Of(ErrorSerializer.Serialize(failure, config.ProjectRoot, redact)));
+                exitCodes.Add(ErrorSerializer.ExitCodeForCategory(ErrorSerializer.Classify(failure).Category));
+            }
+
+            interrupt.Cancel();
+        });
         // A task nobody observed that faults between two tests is a run error naming the last test that finished (upstream's `strayRejection` between attempts).
         System.Collections.Concurrent.ConcurrentQueue<(ReportError Error, int ExitCode)> strayBetweenErrors = [];
         using var strayBetween = StrayRejections.OnBetween(

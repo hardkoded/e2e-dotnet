@@ -175,6 +175,7 @@ public sealed class VisionOnWaitForAndExtractTests
             new E2ESessionOptions
             {
                 EngineHandle = engine,
+                Model = judge,
                 Judge = judge,
                 BaseUrl = "https://app.test",
                 TestTitle = "vision on waitFor and extract",

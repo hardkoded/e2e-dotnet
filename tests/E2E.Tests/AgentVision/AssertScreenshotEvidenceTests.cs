@@ -120,6 +120,7 @@ public sealed class AssertScreenshotEvidenceTests
             new E2ESessionOptions
             {
                 EngineHandle = engine?.Handle ?? new ScreenshotEngine(World(), _ => ScreenshotEngine.Png()).Handle,
+                Model = judge,
                 Judge = judge,
                 BaseUrl = "https://app.test",
                 ProjectRoot = root,
