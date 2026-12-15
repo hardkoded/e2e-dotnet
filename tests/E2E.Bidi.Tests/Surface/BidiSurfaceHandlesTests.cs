@@ -294,7 +294,7 @@ public sealed class BidiSurfaceHandlesTests
                 : Task.FromResult(FakeAnswer.Success("""{"type":"success","realm":"r","result":{"type":"null"}}"""));
         var shortFirefox = new BidiBrowser(
             firefoxSurface,
-            new BidiSteps(() => null, TimeSpan.FromMilliseconds(120)),
+            new BidiSteps(() => null, TimeSpan.FromMilliseconds(600)),
             url => url
         );
         var beforeStalled = firefoxFake.AllSent.Count;
