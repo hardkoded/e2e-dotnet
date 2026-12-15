@@ -998,9 +998,9 @@ internal sealed class BidiSurface
 
                 var located = await Read.LocateInTabAsync(tab, ReadContext(), expression, EndOf(budget), call.Signal)
                     .ConfigureAwait(false);
-                if (_listeners.Traced)
+                if (_listeners.Traced && located.Screen is { } screen)
                 {
-                    Emit(new EngineEvent.Snapshot(located.Screen));
+                    Emit(new EngineEvent.Snapshot(screen));
                 }
 
                 return located.Nodes;

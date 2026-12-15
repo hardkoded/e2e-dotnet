@@ -355,14 +355,154 @@ public sealed class LocateInTabTests
             {
                 ["top"] = new()
                 {
-                    Nodes = [Node(-1, "document"), Node(0, "button", "Go")],
+                    Nodes = [Node(-1, "document"), Node(0, "button", "Go", text: "Go")],
                     Ids = ["1", "2"],
                     Truncated = true,
                 },
             }
         );
-        var located = await LocateAsync(browser, Button);
+
+        // An unfiltered query (text) still returns the full screen snapshot with its truncated flag.
+        var textQuery = new LocatorExpression
+        {
+            Kind = "text",
+            Value = "Go",
+            Exact = true,
+        };
+        var located = await LocateAsync(browser, textQuery);
         Assert.Equal(["Go"], located.Nodes.Select(found => found.Name));
-        Assert.True(located.Screen.Truncated);
+        Assert.True(located.Screen?.Truncated);
+    }
+
+    [Fact]
+    public async Task Passes_candidate_filters_for_direct_queries_and_pure_frame_chains_and_omits_sparse_trace_screens()
+    {
+        List<(string Context, string Filter, string[] Selectors)> seen = [];
+        await using var browser = await StartAsync(
+            new Dictionary<string, FakeDocument>
+            {
+                ["top"] = new()
+                {
+                    Nodes = [Node(-1, "document"), IframeAt(Node(0, "iframe"), "#wanted", 0)],
+                    Ids = ["1", "2"],
+                    Frames = ["frame-wanted"],
+                    Selected = new Dictionary<string, string[]> { ["#wanted"] = ["2"] },
+                },
+                ["frame-wanted"] = new()
+                {
+                    Nodes = [Node(-1, "document"), Node(0, "button", "Target")],
+                    Ids = ["4", "5"],
+                },
+            },
+            onCommandSeen: command => Track(command, seen)
+        );
+        var located = await LocateAsync(browser, Frame("#wanted", Button));
+        Assert.Equal(["Target"], located.Nodes.Select(found => found.Name));
+        Assert.Null(located.Screen);
+        Assert.Equal(2, seen.Count);
+        Assert.Equal("top", seen[0].Context);
+        Assert.Equal("""{"kind":"keep"}""", seen[0].Filter);
+        Assert.Equal(["#wanted"], seen[0].Selectors);
+        Assert.Equal("frame-wanted", seen[1].Context);
+        Assert.Equal("""{"kind":"role","role":"button"}""", seen[1].Filter);
+        Assert.Empty(seen[1].Selectors);
+    }
+
+    [Fact]
+    public async Task Skips_reading_unrelated_iframes_that_do_not_match_any_frame_selector_in_the_expression()
+    {
+        List<(string Context, string Filter, string[] Selectors)> seen = [];
+        await using var browser = await StartAsync(
+            new Dictionary<string, FakeDocument>
+            {
+                ["top"] = new()
+                {
+                    Nodes =
+                    [
+                        Node(-1, "document"),
+                        IframeAt(Node(0, "iframe"), "#wanted", 0),
+                        IframeAt(Node(0, "iframe"), "#other", 1),
+                    ],
+                    Ids = ["1", "2", "3"],
+                    Frames = ["frame-wanted", "frame-other"],
+                    Selected = new Dictionary<string, string[]> { ["#wanted"] = ["2"] },
+                },
+                ["frame-wanted"] = new()
+                {
+                    Nodes = [Node(-1, "document"), Node(0, "button", "Target")],
+                    Ids = ["4", "5"],
+                },
+                ["frame-other"] = new()
+                {
+                    Nodes = [],
+                    Ids = [],
+                    Fails = ("unknown error", "unrelated frame must not be read"),
+                },
+            },
+            onCommandSeen: command => Track(command, seen)
+        );
+        var located = await LocateAsync(browser, Frame("#wanted", Button));
+        Assert.Equal(["Target"], located.Nodes.Select(found => found.Name));
+        Assert.Equal(["top", "frame-wanted"], seen.Select(read => read.Context));
+    }
+
+    [Fact]
+    public async Task Validates_inner_selector_syntax_with_INVALID_STATE_even_when_an_outer_frame_is_missing()
+    {
+        List<(string Context, string Filter, string[] Selectors)> seen = [];
+        await using var browser = await StartAsync(
+            new Dictionary<string, FakeDocument>
+            {
+                ["top"] = new()
+                {
+                    Nodes = [Node(-1, "document")],
+                    Ids = ["1"],
+                    Invalid = new Dictionary<string, string>
+                    {
+                        ["["] = "Failed to execute 'querySelectorAll': '[' is not a valid selector.",
+                    },
+                },
+            },
+            onCommandSeen: command => Track(command, seen)
+        );
+        var invalidInner = Frame("#missing", Selector("["));
+        var invalid = await Assert.ThrowsAsync<EngineException>(() => LocateAsync(browser, invalidInner));
+        Assert.Equal("INVALID_STATE", invalid.Code);
+        Assert.False(invalid.Retryable);
+        Assert.Equal(
+            [
+                ["#missing"],
+                ["["],
+            ],
+            seen.Select(read => read.Selectors)
+        );
+
+        var validInner = Frame("#missing", Selector("button"));
+        var missing = await Assert.ThrowsAsync<EngineException>(() => LocateAsync(browser, validInner));
+        Assert.Equal("FRAME_NOT_FOUND", missing.Code);
+        Assert.True(missing.Retryable);
+    }
+
+    /// <summary>Records what a <c>read</c> call asked for: the context, the candidate filter, and the selectors. Upstream's inline <c>tracking</c> transports.</summary>
+    private static void Track(FakeCommand command, List<(string Context, string Filter, string[] Selectors)> seen)
+    {
+        if (
+            command.Method != "script.callFunction"
+            || !command.Params.TryGetProperty("arguments", out var arguments)
+            || arguments.GetArrayLength() < 2
+            || arguments[0].GetProperty("value").GetString() != "read"
+        )
+        {
+            return;
+        }
+
+        using var read = System.Text.Json.JsonDocument.Parse(arguments[1].GetProperty("value").GetString()!);
+        var mode = read.RootElement[0].GetProperty("mode");
+        var filter = mode.TryGetProperty("filter", out var found) ? found.GetRawText() : "";
+        var selectors = read.RootElement[1].EnumerateArray().Select(each => each.GetString()!).ToArray();
+        lock (seen)
+        {
+            seen.Add((command.Params.GetProperty("target").GetProperty("context").GetString()!, filter, selectors));
+        }
     }
 }

@@ -334,7 +334,7 @@ internal static class ReadSemantics
             const explicit = (el.getAttribute("role") ?? "").trim();
             if (explicit !== "") return false;
             if (directTextOf(el) !== "") return false;
-            const rect = el.getBoundingClientRect();
+            const rect = boundingRectOf(el);
             if (rect.width < MIN_BOX_SIDE || rect.height < MIN_BOX_SIDE) return false;
             return hasPaint(style);
           });
@@ -496,6 +496,9 @@ internal static class ReadSemantics
             if (!style) styles.set(el, style = getComputedStyle(el));
             return style;
           };
+          // Upstream's rectOf: the bounding client rect of any element, read once for the life of the reader. (The port's rectOf
+          // below answers the node's rect, built on this.)
+          const boundingRectOf = memoized((el) => el.getBoundingClientRect());
           // Text owned directly by an element, excluding descendant elements. An element that skips its contents (skipsContents) renders none
           // of it, as its innerText reads empty, so it owns none.
           const directTextOf = memoized((el) => {
@@ -539,7 +542,7 @@ internal static class ReadSemantics
           // Upstream's hidden includes a box with no size, which a target under display: none has.
           const isReferenceHidden = (el) => {
             if (hidden(el) || el.closest("[aria-hidden=\"true\" i]") !== null) return true;
-            const box = el.getBoundingClientRect();
+            const box = boundingRectOf(el);
             return !(box.width > 0 && box.height > 0);
           };
           // An IDREF resolves in the tree scope it is written in.
@@ -903,8 +906,8 @@ internal static class ReadSemantics
           // boundingBox() answers null; a box with no size, or one
           // visibility: hidden keeps, is still a rect.
           const rectOf = (el) => {
-            if (el.getClientRects().length === 0) return null;
-            const box = el.getBoundingClientRect();
+            const box = boundingRectOf(el);
+            if (!(box.width > 0 || box.height > 0) && el.getClientRects().length === 0) return null;
             return { x: box.x, y: box.y, width: box.width, height: box.height };
           };
           // The element's padding-box corner, when a border puts it past the
@@ -915,7 +918,7 @@ internal static class ReadSemantics
             const borderLeft = Number.parseFloat(style.borderLeftWidth) || 0;
             const borderTop = Number.parseFloat(style.borderTopWidth) || 0;
             if (borderLeft === 0 && borderTop === 0) return null;
-            const box = el.getBoundingClientRect();
+            const box = boundingRectOf(el);
             return { x: box.x + borderLeft, y: box.y + borderTop };
           };
           // The nodes an element renders in its place: a shadow host's shadow
@@ -1252,6 +1255,120 @@ internal static class ReadSemantics
               }
               return fields;
             };
+            // Candidate-filtered locator read (upstream's `filter` branch of the all mode): it skips the style reads, the name and text
+            // reads and the serialization for elements that cannot match the query, and lists only the candidates, each under its
+            // nearest listed ancestor. A role query never lists a hidden or aria-hidden element, as the resolver drops them anyway.
+            const filter = mode.filter;
+            if (filter != null) {
+              const wantedRole = filter.kind === "role" ? String(filter.role ?? "").toLowerCase() : null;
+              const parentOrHostOf = (el) => {
+                if (el.parentElement !== null) return el.parentElement;
+                const root = el.getRootNode();
+                return root instanceof ShadowRoot ? root.host : null;
+              };
+              const isCheckable = (el) => el instanceof HTMLInputElement && (el.type === "checkbox" || el.type === "radio");
+              // What walkAll carries down as `dropped`: this element or one above it drops its whole subtree.
+              const isDropped = memoized((el) => {
+                if (hidesSubtree(el, styleOf(el)) || ariaHidden(el) || el.hasAttribute("inert") || styleOf(el).getPropertyValue("interactivity") === "inert") return true;
+                if (slotPathOf(el).dropped) return true;
+                const parent = parentOrHostOf(el);
+                return parent !== null && isDropped(parent);
+              });
+              const matchesCandidate = (el, listed) => {
+                switch (filter.kind) {
+                  case "role": {
+                    if (!listed) return false;
+                    const role = roleOf(el);
+                    return role !== null && role.toLowerCase() === wantedRole;
+                  }
+                  case "label":
+                    return listed && (el.hasAttribute("aria-label") || el.hasAttribute("aria-labelledby") || (el.labels?.length ?? 0) > 0);
+                  case "testId":
+                    return el.hasAttribute(testIdAttribute);
+                  case "placeholder":
+                    return listed && el.hasAttribute("placeholder");
+                  case "keep":
+                    return keep?.has(el) === true;
+                }
+                return false;
+              };
+              const includeCandidate = (el, parent, tag, ariaHiddenNow) => {
+                const style = styleOf(el);
+                if (filter.kind === "role") {
+                  let isHiddenNow = hiddenOf(el);
+                  if (!isHiddenNow && style.display !== "contents" && isCheckable(el)) {
+                    const box = boundingRectOf(el);
+                    if (!(box.width > 0 && box.height > 0)) isHiddenNow = true;
+                  }
+                  if (isHiddenNow && !(isCheckable(el) && !isDropped(el) && isDrawnByLabel(el, style))) return undefined;
+                }
+                if (nodes.length >= maxNodes) {
+                  truncated = true;
+                  return undefined;
+                }
+                const index = include(el, parent, fieldsFor(el));
+                const node = nodes[index];
+                if (ariaHiddenNow) node.ariaHidden = true;
+                if (!node.hidden && style.display !== "contents" && isCheckable(el)) {
+                  const box = boundingRectOf(el);
+                  if (!(box.width > 0 && box.height > 0)) node.hidden = true;
+                }
+                if (node.hidden && !isDropped(el) && isDrawnByLabel(el, style)) node.hidden = false;
+                if (tag === "iframe") markFrame(node, el, style);
+                return index;
+              };
+              const rootTag = element.tagName.toLowerCase();
+              const rootAriaHidden = ariaHidden(element);
+              let rootIncluded = false;
+              if (!(filter.kind === "role" && rootAriaHidden) && matchesCandidate(element, true)) {
+                rootIncluded = includeCandidate(element, -1, rootTag, rootAriaHidden) !== undefined;
+              }
+              if (!rootIncluded) {
+                // A placeholder root saves reading the document element's innerText on every filtered locate.
+                const placeholderRoot = {
+                  role: null, name: null, text: null, domText: null, labels: null, value: null, selection: null, testId: null,
+                  placeholder: null, inputPurpose: null, level: null, disabled: false, checked: false, checkedReported: false,
+                  mixed: false, empty: null, expandedAbsent: true, expanded: false, selected: false, pressed: false, focused: false,
+                  hidden: true, secure: false, readonly: null, frame: false, attributes: {}, wholeHref: null, rect: null, origin: null,
+                };
+                const rootIndex = include(element, -1, placeholderRoot);
+                if (rootAriaHidden) nodes[rootIndex].ariaHidden = true;
+              }
+              if (filter.kind === "role" && rootAriaHidden) return observation();
+              let remaining = -1;
+              if (filter.kind === "keep") {
+                if (keep === undefined || keep.size === 0) return observation();
+                remaining = keep.size - (keep.has(element) ? 1 : 0);
+              }
+              if (remaining === 0) return observation();
+              const walkFiltered = (el, parent, aboveUnread, aboveAriaHidden) => {
+                if (truncated || remaining === 0) return;
+                const tag = el.tagName.toLowerCase();
+                const unread = aboveUnread || unreadTags.has(el.tagName.toUpperCase());
+                const ariaHiddenNow = aboveAriaHidden || slotPathOf(el).ariaHidden || ariaHidden(el);
+                if (filter.kind === "role" && ariaHiddenNow) return;
+                const listed = !unread || keep?.has(el) === true || el.hasAttribute(testIdAttribute);
+                let index = parent;
+                if (matchesCandidate(el, listed)) {
+                  const added = includeCandidate(el, parent, tag, ariaHiddenNow);
+                  if (added !== undefined) {
+                    index = added;
+                    if (remaining > 0) remaining -= 1;
+                  }
+                }
+                if (tag === "iframe" && listed) return;
+                if (truncated || remaining === 0) return;
+                const innerUnread = unread || (OPAQUE_TAGS.indexOf(tag) !== -1 && tag !== "svg" && tag !== "math");
+                for (const child of childrenOf(el)) walkFiltered(child, index, innerUnread, ariaHiddenNow);
+                const shadow = shadowOf(el);
+                if (shadow !== null) {
+                  for (const child of childrenOf(shadow)) walkFiltered(child, index, innerUnread, ariaHiddenNow);
+                }
+              };
+              const rootAbove = rootAriaHidden;
+              for (const child of childrenOf(element)) walkFiltered(child, 0, false, rootAbove);
+              return observation();
+            }
             // Every element, hidden ones too: a locator finds a hidden element (and `toBeHidden` asks about it); a role query
             // leaves hidden ones out by their state, and off-tree ones by `ariaHidden`, as the harness's resolver does.
             const walkAll = (el, parent, above) => {
@@ -1274,7 +1391,7 @@ internal static class ReadSemantics
                 if (ariaHiddenNow) node.ariaHidden = true;
                 // A checkbox or radio with no size is no box on screen, as upstream's isHidden reads it: hidden, unless a label draws it (below).
                 if (!node.hidden && style.display !== "contents" && el instanceof HTMLInputElement && (el.type === "checkbox" || el.type === "radio")) {
-                  const box = el.getBoundingClientRect();
+                  const box = boundingRectOf(el);
                   if (!(box.width > 0 && box.height > 0)) node.hidden = true;
                 }
                 // The observation lists such an input as shown, and a role query has to find what the model was shown. It lists
