@@ -559,15 +559,25 @@ internal sealed class BidiSurface
     private async Task SizeUserContextAsync(
         string userContext,
         ViewportSize viewport,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        Budget? budget = null
     )
     {
+        await _worker.EnsureWindowFitsAsync(viewport, budget).ConfigureAwait(false);
         var parameters = new SetViewportCommandParameters
         {
             Viewport = new Viewport { Width = (ulong)viewport.Width, Height = (ulong)viewport.Height },
         };
         parameters.UserContexts.Add(userContext);
-        await Connection().BrowsingContext.SetViewportAsync(parameters, null, cancellationToken).ConfigureAwait(false);
+        async Task<bool> Send()
+        {
+            await Connection()
+                .BrowsingContext.SetViewportAsync(parameters, null, cancellationToken)
+                .ConfigureAwait(false);
+            return true;
+        }
+
+        await (budget is not null ? budget.SendAsync(Send) : Send()).ConfigureAwait(false);
     }
 
     /// <summary>Closes a tab, which stays one of the handle's when the browser refused: a close that did not happen is not reported as one. Upstream's <c>closeContext</c>.</summary>
@@ -754,9 +764,8 @@ internal sealed class BidiSurface
                 }
 
                 var userContext = RequireUserContext();
-                await budget
-                    .SendAsync(() => SizeUserContextAsync(userContext, size, call.Signal))
-                    .ConfigureAwait(false);
+                await SizeUserContextAsync(userContext, size, call.Signal, budget).ConfigureAwait(false);
+                budget.Check();
                 _viewport = size;
                 return true;
             })
