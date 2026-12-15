@@ -316,16 +316,8 @@ internal static class Capture
             return;
         }
 
-        try
-        {
-            await work.ConfigureAwait(false);
-        }
-#pragma warning disable CA1031 // Only the wait matters here; the same failure surfaces from the capture itself.
-        catch (Exception)
-#pragma warning restore CA1031
-        {
-            // Settled.
-        }
+        // WhenAny ends when the work does, however it ends, and never throws its failure.
+        await Task.WhenAny(work).ConfigureAwait(false);
     }
 
     private static MaskedCapture Withheld(int masked, string reason) => new(masked, null, reason);

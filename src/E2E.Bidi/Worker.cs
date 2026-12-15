@@ -692,6 +692,7 @@ internal sealed class BidiWorker
         catch (Exception cause) when (cause is WebDriverBiDi.WebDriverBiDiException)
         {
             // A browser without the event leaves its feature out.
+            return;
         }
     }
 
