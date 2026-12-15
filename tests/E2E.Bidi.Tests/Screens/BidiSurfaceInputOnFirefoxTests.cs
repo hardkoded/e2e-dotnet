@@ -4,6 +4,7 @@
 
 using E2E.Engine;
 using Microsoft.Extensions.Time.Testing;
+using WebDriverBiDi.Script;
 using BrowserName = E2E.Bidi.Install.BrowserName;
 using Fake = E2E.Bidi.Tests.FakeBrowserSession;
 
@@ -30,7 +31,6 @@ public sealed class BidiSurfaceInputOnFirefoxTests
         var foreground = new Foreground(frontTakesInput: true);
         var tab = new global::E2E.Bidi.Tab(fake.Driver, "tab2");
         var asked = new TaskCompletionSource<FakeAnswer>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var answered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         fake.Answers["script.evaluate"] = async parameters =>
         {
             if (
@@ -38,9 +38,7 @@ public sealed class BidiSurfaceInputOnFirefoxTests
                 && parameters.GetProperty("expression").GetString() == "document.visibilityState"
             )
             {
-                var answer = await asked.Task.ConfigureAwait(false);
-                answered.TrySetResult();
-                return answer;
+                return await asked.Task.ConfigureAwait(false);
             }
 
             return FakeAnswer.Success(
@@ -73,20 +71,37 @@ public sealed class BidiSurfaceInputOnFirefoxTests
         // that now stands between the answer and the front.
         Assert.True(budget.Live());
 
+        // Synchronize with the released path itself, not with elapsed time. First wait until the fake has written the visibility
+        // response, then take one title read: responses are delivered in the order written, so that read is answered only after the
+        // driver dispatched the visibility answer — which queues the released path's continuation. Two thread-pool markers queued
+        // after that dispatch run only after that continuation (and, in the failing direction, after the activation it sends is
+        // recorded by the fake). Without the hold's `late` flag the activation is recorded by then and the asserts below fail.
+        var responsesBefore = fake.AllResponses.Count;
         asked.SetResult(
             FakeAnswer.Success("""{"type":"success","result":{"type":"string","value":"hidden"},"realm":"r"}""")
         );
+        await Fake.WaitForAsync(() => fake.AllResponses.Count > responsesBefore);
+        await tab.Driver.Script.EvaluateAsync(
+            new EvaluateCommandParameters("document.title", new ContextTarget(tab.Context), false)
+            {
+                ResultOwnership = ResultOwnership.None,
+            }
+        );
+        foreach (var _ in new[] { 1, 2 })
+        {
+            var reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            ThreadPool.QueueUserWorkItem(_ => reached.TrySetResult());
+            await reached.Task;
+        }
 
-        // The answer reached the engine and the turn the hold left is settled. The released path's only observable effect would be
-        // moving the front, so wait a bounded window for any activation to appear, then assert none did: without the hold's `late`
-        // flag the activation arrives inside this window and the assert below fails.
-        await answered.Task;
-        await foreground.InTurnAsync(() => Task.FromResult(true));
+        // The released continuation has no completion handle (upstream's test settles with a 20 ms macrotask because JS drains
+        // microtasks before it; .NET has no such drain), so finally wait a bounded window for the activation itself: without the
+        // hold's `late` flag it is recorded well inside this window (mutation-checked), with it nothing ever arrives.
         try
         {
             await Fake.WaitForAsync(
                 () => fake.AllSent.Skip(from).Any(each => each.Method == "browsingContext.activate"),
-                500
+                2_000
             );
         }
         catch (TimeoutException)

@@ -87,6 +87,9 @@ internal sealed class FakeBrowserSession
     /// <summary>Every command received, in order. Upstream's <c>sent</c>.</summary>
     public IReadOnlyList<Sent> AllSent => [.. _sent];
 
+    /// <summary>.NET-only: the method of each response written, in the order written.</summary>
+    public IReadOnlyList<string> AllResponses => [.. _connection.Responses];
+
     /// <summary>Starts a fake browser. Upstream's <c>fakeBrowser(name)</c>.</summary>
     public static async Task<FakeBrowserSession> StartAsync(BrowserName name = BrowserName.Chromium)
     {
