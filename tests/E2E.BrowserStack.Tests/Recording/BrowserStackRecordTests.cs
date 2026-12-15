@@ -4,7 +4,6 @@
 
 using System.Net;
 using System.Text.Json.Nodes;
-using E2E.Engine;
 using E2E.Mobile;
 
 namespace E2E.BrowserStack.Tests.Recording;

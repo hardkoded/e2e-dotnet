@@ -559,7 +559,6 @@ Upstream exports helpers that keep behavior consistent across engines. The port 
 | `isSecret` | `Secret.IsSecret(object?)`. |
 | `validateJsonValue` | `JsonValueValidation.ValidateJsonValue(value, label, JsonValueRules?)`. It refuses a non-finite number, a cycle, a container that is not a plain dictionary or list, and a `Secret`, with `POLICY_DENIED` unless `JsonValueRules.OnSecret` throws. |
 | `rejectUnknownKeys`, `rejectUnknownOptions` | Not in the port: typed options need no key check. |
-| `isProviderRecording`, `stopProviderRecording` | `ProviderRecordings.StopProviderRecordingAsync`, public. See [Provider recordings](#provider-recordings). |
 
 An engine resolves queries in `LocateAsync` and returns `SemanticNode`s, as upstream's `locate` returns its `SemanticNode`s. Over a semantic tree, `ExpressionResolution.ResolveExpression` applies the same rules the first-party engines use.
 
@@ -659,28 +658,6 @@ public sealed record VideoLink : VideoSegment { public required string Url { get
 ```
 
 A `VideoFile` is a path relative to the attempt artifact directory; a path that is absolute or leads out of it fails the stop with `ENGINE_FAILURE`, as does a `StopVideo` or `Screenshot` answer from an engine server that is not the shape the protocol names. A `VideoLink` is a recording a hosted service keeps: an `http(s)` URL with a media type (`video/mp4`, or `text/html` for a player page). `StartedAt` is an ISO timestamp; the first frame is at or just after it. A link must be an `http(s)` URL of at most 2048 characters, or the cleanup fails once every other recording is kept.
-
-#### Provider recordings
-
-An engine that leases its browser or device from a hosted service can let the service record the attempt in place of its own capture, as `IBrowserProvider.RecordAsync` and `IDeviceProvider.RecordAsync` do. `ProviderRecordings.StopProviderRecordingAsync(recording, target, ct)` turns a provider's recording into a `VideoSegment` the same way for every engine.
-
-```csharp
-public async Task<IReadOnlyList<VideoSegment>> StopVideoAsync(CancellationToken cancellationToken) =>
-    _recording is null
-        ? []
-        : [await ProviderRecordings.StopProviderRecordingAsync(_recording, new ProviderRecordingTarget { ArtifactsDir = _artifactsDir, Provider = "browser provider \"kernel\"", LeaseId = _leaseId }, cancellationToken)];
-```
-
-- `ProviderRecording` is an abstract class with `StartedAt` and `StopAsync(ProviderRecordingStopContext, ct)`. The stop context carries `Dir`, the directory already created; a `ProviderRecordingResult` names a `File` written into it, or a `Url` and `MediaType`.
-- `StopProviderRecordingAsync` creates the attempt's `video` directory. A file must be a plain name that exists in that directory; a link must be an `http(s)` URL with a media type. It returns a `VideoFile` with `video/<file>`, or a `VideoLink`.
-- Upstream's `isProviderRecording` guard is not needed: the type system holds the shape. A recording that is not a `ProviderRecording` is a compile error.
-- The target argument is `ProviderRecordingTarget` (`ArtifactsDir`, `Provider`, `LeaseId`). Upstream's target also carries a `signal`, which is the call's token here.
-
-| Throws | When |
-| --- | --- |
-| `ENGINE_FAILURE` | `StopAsync` throws, or returns anything else. The message names the provider and the lease. |
-
-`ProviderRecordContext` (`RunId`, `TargetName`, `AttemptId`, `Env`) is what a provider's `RecordAsync` receives once per attempt that records video. Upstream's `signal` is the call's token.
 
 #### Redaction
 

@@ -7,6 +7,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using E2E.Engine;
+using E2E.Internal;
 
 namespace E2E.Cli.SessionTools;
 
@@ -209,7 +210,7 @@ internal sealed partial class SessionRecorder(
     {
         if (segment is SessionVideoSegmentLink link)
         {
-            return ProviderRecordings.HostedVideoUrl(link.Url)
+            return Urls.HostedVideoUrl(link.Url)
                 ?? throw new EngineException(
                     EngineErrorCodes.EngineFailure,
                     "the engine returned a video link that is not an http(s) URL: "
