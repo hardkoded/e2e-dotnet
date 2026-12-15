@@ -1257,7 +1257,7 @@ public sealed class E2EConfig
                 namedAs: "target \"" + name + "\" app"
             );
             var where = "target \"" + name + "\" app";
-            var launchArguments = LaunchArgumentRules.CheckLaunchArguments(
+            var (launchList, launchValues) = LaunchArgumentsJson.Read(
                 where + ".launchArguments",
                 Property(rawApp, "launchArguments")
             );
@@ -1276,14 +1276,8 @@ public sealed class E2EConfig
                 ReadyUrl = OptionalString(rawApp, "readyUrl", at + ".app.readyUrl"),
                 Identity = OptionalString(rawApp, "identity", at + ".app.identity"),
                 Environment = ReadEnvironment(Property(rawApp, "environment"), where + ".environment"),
-                LaunchArguments = launchArguments?.List,
-                LaunchArgumentValues = launchArguments?.Values is { } launchValues
-                    ? launchValues.ToDictionary(
-                        pair => pair.Key,
-                        pair => (LaunchArgumentValue?)pair.Value,
-                        StringComparer.Ordinal
-                    )
-                    : null,
+                LaunchArguments = launchList,
+                LaunchArgumentValues = launchValues,
                 Permissions = ReadPermissions(Property(rawApp, "permissions"), where + ".permissions"),
                 AllPermissions =
                     Property(rawApp, "permissions") is { ValueKind: JsonValueKind.String } all

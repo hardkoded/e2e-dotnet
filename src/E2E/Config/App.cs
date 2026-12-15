@@ -36,7 +36,8 @@ internal sealed record PortRequest(string Host, int? Port);
 /// <param name="BundleId"><c>app.bundleId</c>.</param>
 /// <param name="AppPath"><c>app.appPath</c>.</param>
 /// <param name="LinkBase">The link base <c>App.OpenAsync(path)</c> joins on a device target; see <see cref="AppConfig.LinkBase"/>.</param>
-/// <param name="LaunchArguments"><c>app.launchArguments</c>, checked: a list of strings or an object of argument name to value.</param>
+/// <param name="LaunchArguments"><c>app.launchArguments</c> as a list of strings; the engine checks it.</param>
+/// <param name="LaunchArgumentValues"><c>app.launchArguments</c> as an object of argument name to value, with a null value left out; the engine checks it.</param>
 /// <param name="Permissions"><c>app.permissions</c> as a map of permission name to state.</param>
 /// <param name="AllPermissions"><c>app.permissions: 'all'</c>.</param>
 /// <param name="Command"><c>app.command</c> with <c>{port}</c> expanded to the port the app is served on.</param>
@@ -51,7 +52,8 @@ internal sealed record ResolvedApp(
     string? BundleId,
     string? AppPath,
     string? LinkBase,
-    ResolvedLaunchArguments? LaunchArguments,
+    IReadOnlyList<string>? LaunchArguments,
+    IReadOnlyDictionary<string, LaunchArgumentValue>? LaunchArgumentValues,
     IReadOnlyDictionary<string, AppPermissionState>? Permissions,
     bool AllPermissions,
     CommandConfig? Command,
@@ -339,12 +341,7 @@ internal static partial class TargetApps
             return;
         }
 
-        var launchArguments = LaunchArgumentRules.CheckLaunchArguments(
-            where + ".launchArguments",
-            app.LaunchArguments,
-            app.LaunchArgumentValues
-        );
-        if (launchArguments?.Values is not null && !takesObject)
+        if (app.LaunchArgumentValues is not null && !takesObject)
         {
             throw new ConfigurationException(
                 "INVALID_CONFIG",
@@ -542,11 +539,8 @@ internal static partial class TargetApps
             app.BundleId,
             app.AppPath,
             app.LinkBase,
-            LaunchArgumentRules.CheckLaunchArguments(
-                where + " app.launchArguments",
-                app.LaunchArguments,
-                app.LaunchArgumentValues
-            ),
+            app.LaunchArguments,
+            LaunchArgumentsJson.WithoutNulls(app.LaunchArgumentValues),
             app.Permissions,
             app.AllPermissions,
             command,
@@ -559,7 +553,7 @@ internal static partial class TargetApps
     /// <summary>
     /// The target's app as the engine reads it at config load (upstream's <c>EngineAppDeclaration</c>): the declaration, and the site its URL
     /// names. The site is a URL's registrable domain, as <see cref="Urls.SiteOf"/> reads it, and null for an app without a URL.
-    /// The launch arguments are checked here, so a target built in code is held to what <c>e2e.config.json</c> is.
+    /// The launch arguments go as declared: the engine's own check reads them (<c>E2E.Desktop</c>, <c>E2E.Mobile</c>).
     /// </summary>
     public static EngineAppDeclaration EngineAppDeclarationOf(string targetName, AppConfig app)
     {
@@ -569,13 +563,6 @@ internal static partial class TargetApps
             app.Url is { } url && !Urls.NamesFile(url) && Uri.TryCreate(url, UriKind.Absolute, out var uri)
                 ? Urls.SiteOf(uri.Host)
                 : null;
-        var (launchArguments, launchArgumentValues) = LaunchArgumentRules.EngineLaunchArguments(
-            LaunchArgumentRules.CheckLaunchArguments(
-                "target \"" + targetName + "\" app.launchArguments",
-                app.LaunchArguments,
-                app.LaunchArgumentValues
-            )
-        );
         return new EngineAppDeclaration
         {
             Url = app.Url,
@@ -584,8 +571,8 @@ internal static partial class TargetApps
             Site = site,
             BundleId = app.BundleId,
             AppPath = app.AppPath,
-            LaunchArguments = launchArguments,
-            LaunchArgumentValues = launchArgumentValues,
+            LaunchArguments = app.LaunchArguments,
+            LaunchArgumentValues = LaunchArgumentsJson.WithoutNulls(app.LaunchArgumentValues),
             Permissions = app.Permissions,
             AllPermissions = app.AllPermissions,
         };
@@ -601,7 +588,6 @@ internal static partial class TargetApps
         ArgumentNullException.ThrowIfNull(app);
         var unassigned = app.PortRequest is { Port: null };
         var resolvable = unassigned ? null : app.Base;
-        var (launchArguments, launchArgumentValues) = LaunchArgumentRules.EngineLaunchArguments(app.LaunchArguments);
         return new EngineAppInfo
         {
             Base = resolvable,
@@ -610,8 +596,8 @@ internal static partial class TargetApps
             Site = app.Site,
             BundleId = app.BundleId,
             AppPath = app.AppPath,
-            LaunchArguments = launchArguments,
-            LaunchArgumentValues = launchArgumentValues,
+            LaunchArguments = app.LaunchArguments,
+            LaunchArgumentValues = app.LaunchArgumentValues,
             Permissions = app.Permissions,
             AllPermissions = app.AllPermissions,
         };

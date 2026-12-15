@@ -572,7 +572,7 @@ public abstract class E2EFixture
                     BundleId = DeclaredTarget.App.BundleId,
                     AppPath = DeclaredTarget.App.AppPath,
                     LaunchArguments = DeclaredTarget.App.LaunchArguments,
-                    LaunchArgumentValues = LaunchArgumentRules.WithoutNulls(DeclaredTarget.App.LaunchArgumentValues),
+                    LaunchArgumentValues = LaunchArgumentsJson.WithoutNulls(DeclaredTarget.App.LaunchArgumentValues),
                     ProjectRoot = ProjectRoot,
                     TargetName = TargetName,
                     UpdateSnapshots = UpdateSnapshots,

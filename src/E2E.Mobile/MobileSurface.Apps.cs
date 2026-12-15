@@ -108,7 +108,7 @@ internal sealed partial class MobileSurface
         )
             ?? (
                 configured
-                    ? LaunchArgumentRules.CheckLaunchArguments(
+                    ? DeviceLaunchArguments.CheckLaunchArguments(
                         "app.launchArguments",
                         _app.LaunchArguments,
                         _app.LaunchArgumentValues

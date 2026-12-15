@@ -347,7 +347,7 @@ public sealed partial class MobileEngineAdapter
         DeviceLaunchArguments.AssertLaunchArgumentsFor(
             platform,
             "app.launchArguments",
-            LaunchArgumentRules.CheckLaunchArguments(
+            DeviceLaunchArguments.CheckLaunchArguments(
                 "app.launchArguments",
                 app.LaunchArguments,
                 app.LaunchArgumentValues

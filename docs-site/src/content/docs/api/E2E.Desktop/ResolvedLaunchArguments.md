@@ -9,9 +9,9 @@ sidebar:
   hidden: true
 ---
 
-<a id="E2E_Internal_ResolvedLaunchArguments"></a>
+<a id="E2E_Desktop_ResolvedLaunchArguments"></a>
 
-Namespace: [E2E.Internal](/api/E2E.Internal/)
+Namespace: [E2E.Desktop](/api/E2E.Desktop/)
 
 
 ```csharp
@@ -20,16 +20,16 @@ public sealed class ResolvedLaunchArguments
 
 
 Launch arguments after the checks: a list of strings, or an object of argument name to value (upstream's `ResolvedLaunchArguments`,
-`readonly string[] | LaunchArgumentValues`). Exactly one of [List](#E2E_Internal_ResolvedLaunchArguments_List) and [Values](#E2E_Internal_ResolvedLaunchArguments_Values) is set. .NET-only holder: C# has no union type.
+`readonly string[] | LaunchArgumentValues`). Exactly one of [List](#E2E_Desktop_ResolvedLaunchArguments_List) and [Values](#E2E_Desktop_ResolvedLaunchArguments_Values) is set. .NET-only holder: C# has no union type.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 
-[View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E/Internal/LaunchArgumentRules.cs)
+[View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E.Desktop/DesktopLaunchArguments.cs)
 
 ## Properties
 
-<a id="E2E_Internal_ResolvedLaunchArguments_List_"></a>
-<a id="E2E_Internal_ResolvedLaunchArguments_List"></a>
+<a id="E2E_Desktop_ResolvedLaunchArguments_List_"></a>
+<a id="E2E_Desktop_ResolvedLaunchArguments_List"></a>
 
 ### List
 
@@ -43,8 +43,8 @@ The arguments as a list of strings, or null for the object form.
 
 **Value:** [IReadOnlyList&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1)
 
-<a id="E2E_Internal_ResolvedLaunchArguments_Values_"></a>
-<a id="E2E_Internal_ResolvedLaunchArguments_Values"></a>
+<a id="E2E_Desktop_ResolvedLaunchArguments_Values_"></a>
+<a id="E2E_Desktop_ResolvedLaunchArguments_Values"></a>
 
 ### Values
 
@@ -60,8 +60,8 @@ The arguments as an object of argument name to value, in declaration order, or n
 
 ## Methods
 
-<a id="E2E_Internal_ResolvedLaunchArguments_Of_"></a>
-<a id="E2E_Internal_ResolvedLaunchArguments_Of_System_Collections_Generic_IReadOnlyDictionary_System_String_E2E_LaunchArgumentValue__"></a>
+<a id="E2E_Desktop_ResolvedLaunchArguments_Of_"></a>
+<a id="E2E_Desktop_ResolvedLaunchArguments_Of_System_Collections_Generic_IReadOnlyDictionary_System_String_E2E_LaunchArgumentValue__"></a>
 
 ### `Of(IReadOnlyDictionary<string, LaunchArgumentValue>)`
 
@@ -81,7 +81,7 @@ The object form of `values`.
 
 **Returns:** [ResolvedLaunchArguments](./)
 
-<a id="E2E_Internal_ResolvedLaunchArguments_Of_System_Collections_Generic_IReadOnlyList_System_String__"></a>
+<a id="E2E_Desktop_ResolvedLaunchArguments_Of_System_Collections_Generic_IReadOnlyList_System_String__"></a>
 
 ### `Of(IReadOnlyList<string>)`
 
