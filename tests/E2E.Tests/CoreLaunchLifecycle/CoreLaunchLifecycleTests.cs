@@ -329,8 +329,9 @@ public sealed class CoreLaunchLifecycleTests : IAsyncLifetime
         Assert.Contains("agents.default", error.Message, StringComparison.Ordinal);
     }
 
+    // Upstream's `secrets.get('MISSING')` is a deferred handle whose fill rejects; `Context.Secrets.Get` throws at the lookup, with the same code and message.
     [Fact]
-    public async Task TakesASecretProviderPrefersAValueItWasGivenOverE2ESecretNameAndNamesLaunchSecretsForOneItLacks()
+    public async Task Partial_TakesASecretProviderPrefersAValueItWasGivenOverE2ESecretNameAndNamesLaunchSecretsForOneItLacks()
     {
         var fields = new[] { "Token", "Key", "Pin" }.Select(name => new SemanticNode(
             new NodeRef(name.ToLowerInvariant(), ""),
