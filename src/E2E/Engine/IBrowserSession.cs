@@ -77,7 +77,7 @@ public interface IBrowserSession : IEngineSession
     /// <summary>
     /// Adds a network route for the rest of the attempt, every context it opens
     /// included. The route registered last runs first. When <paramref name="handler"/>
-    /// throws, the session keeps the error, fails its next operation with it, and
+    /// throws, the session reports the error as an <c>error</c> event (<see cref="EngineEvent.Failure"/>), which core throws from the next step, and
     /// aborts the request if the handler took no decision. A session that does not
     /// override it fails with <c>UNSUPPORTED_CAPABILITY</c>.
     /// </summary>

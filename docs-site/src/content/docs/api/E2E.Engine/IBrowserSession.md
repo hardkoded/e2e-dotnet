@@ -629,7 +629,7 @@ Task RouteAsync(Func<string, bool> matches, Func<IBrowserRoute, Task> handler, C
 
 Adds a network route for the rest of the attempt, every context it opens
 included. The route registered last runs first. When `handler`
-throws, the session keeps the error, fails its next operation with it, and
+throws, the session reports the error as an `error` event ([EngineEvent.Failure](/api/E2E.Engine/EngineEvent.Failure/)), which core throws from the next step, and
 aborts the request if the handler took no decision. A session that does not
 override it fails with `UNSUPPORTED_CAPABILITY`.
 
