@@ -13,7 +13,9 @@ namespace E2E.Tests.ProviderKeyEcho;
 /// Upstream: packages/e2e/tests/integration/provider-key-echo.test.ts, describe('a key only the environment handed to a run or a host holds'). The
 /// <c>launch()</c> and <c>is redacted by the process that starts the run, before the config loads</c> its are ported; <c>is redacted in the error of
 /// list() when the config loads the key itself and then fails</c> is not ported (the port has no public <c>list()</c> and its config is data, so no
-/// config loads a key and then fails).
+/// config loads a key and then fails). From describe('a key a program hands e2e itself'), <c>in list()'s env, is redacted from the failure of a config that
+/// quotes it</c> and <c>given as a model id, is redacted from e2e doctor --json</c> are not ported (the port has no <c>.env</c> file loading and no
+/// built CLI to run the list()/doctor commands).
 /// </summary>
 [Collection(SharedSecretsCollection.Name)]
 public sealed class AKeyOnlyTheEnvironmentHandedToARunOrAHostHoldsTests
