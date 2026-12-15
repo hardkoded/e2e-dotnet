@@ -60,7 +60,7 @@ internal sealed class Redactor
     private readonly Lazy<Regex>? _fragmentPattern;
     private readonly Regex? _known;
     private readonly string[] _markers = [];
-    private readonly Fragments _fragments = new();
+    private readonly Fragments _fragments = new([], _ => false);
     private readonly int _shortest;
     private readonly string[][] _leadingForms = [];
     private readonly int _maxMarkerLength;
@@ -108,15 +108,13 @@ internal sealed class Redactor
         );
         _leadingForms = new string[entries.Count][];
         _wholeOnly = [.. entries.Select(entry => wholeOnly?.Contains(entry) == true)];
+        var valueKeys = entries.Select(entry => new string(ReadingKey(entry.Value).Span)).ToArray();
+
+        // A provider key shares its prefix with every key of its kind (sk-proj-), so only the whole of one is a match.
+        _fragments = new Fragments(valueKeys, index => _wholeOnly[index]);
         for (var index = 0; index < entries.Count; index++)
         {
-            var key = new string(ReadingKey(entries[index].Value).Span);
-
-            // A provider key shares its prefix with every key of its kind (sk-proj-), so only the whole of one is a match.
-            if (!_wholeOnly[index])
-            {
-                _fragments.Add(key, index);
-            }
+            var key = valueKeys[index];
 
             // A reader trims a value's leading whitespace as it trims any text's, so a cut part may begin past it.
             var trimmable = new StringInfo(entries[index].Value.Trim()).LengthInTextElements >= Secret.MinLength;
@@ -886,40 +884,69 @@ internal sealed class Redactor
             : "";
     }
 
+    /// <summary>The multiplier of the polynomial hash <see cref="Fragments"/> keeps of each window.</summary>
+    private const int WindowHashBase = 31;
+
+    /// <summary>Bits of a window hash the filter keeps: 2^16 bits, 8 KB per ledger.</summary>
+    private const int WindowFilterBits = 16;
+
+    /// <summary><see cref="WindowHashBase"/> to the power <c>FragmentLength - 1</c>, mod 2^32: what the unit leaving a rolled window weighs.</summary>
+    private static readonly int WindowHashLead = Enumerable
+        .Range(0, FragmentLength - 1)
+        .Aggregate(1, (power, _) => unchecked(power * WindowHashBase));
+
+    /// <summary>The hash of the window of <paramref name="key"/> at <paramref name="start"/>, as <see cref="Fragments"/> rolls it.</summary>
+    private static int WindowHash(ReadOnlySpan<char> key, int start)
+    {
+        var hash = 0;
+        for (var index = start; index < start + FragmentLength; index++)
+        {
+            hash = unchecked(hash * WindowHashBase + key[index]);
+        }
+
+        return hash;
+    }
+
+    /// <summary>A window hash's bit in the <see cref="Fragments"/> filter. Mixed first: the last units of a window move only the low bits of its hash, and the slot takes the high ones.</summary>
+    private static int FilterSlot(int hash)
+    {
+        return (int)(unchecked((uint)hash * 0x9e3779b1u) >> (32 - WindowFilterBits));
+    }
+
     /// <summary>
     /// Every run of <see cref="FragmentLength"/> characters of every value, mapped to the index of the first value
-    /// holding it; values come longest first, so a run shared by two belongs to the longer. Each owned run also sets a
-    /// bit in a filter keyed by its rolling hash, so only a window whose bit is set is sliced and looked up. A hash
-    /// collision costs one lookup and never decides a match.
+    /// holding it; values come longest first, so a run shared by two belongs to the longer. A value
+    /// <c>wholeOnly</c> names owns no run. Each owned run also sets a bit in a filter keyed by its rolling hash, so
+    /// only a window whose bit is set is sliced and looked up. A hash collision costs one lookup and never decides a match.
     /// </summary>
     private sealed class Fragments
     {
-        /// <summary>The multiplier of the polynomial hash kept of each window.</summary>
-        private const int HashBase = 31;
-
-        /// <summary>Bits of a window hash the filter keeps: 2^16 bits, 8 KB per ledger.</summary>
-        private const int FilterBits = 16;
-
-        /// <summary><see cref="HashBase"/> to the power <c>FragmentLength - 1</c>, mod 2^32: what the unit leaving a rolled window weighs.</summary>
-        private static readonly int HashLead = Lead();
-
         private readonly Dictionary<string, int> _owners = new(StringComparer.Ordinal);
-        private readonly uint[] _filter = new uint[1 << (FilterBits - 5)];
+        private readonly uint[] _filter = new uint[1 << (WindowFilterBits - 5)];
 
-        /// <summary>Whether no value owns a run.</summary>
-        public bool Empty => _owners.Count == 0;
-
-        public void Add(string key, int index)
+        public Fragments(IReadOnlyList<string> values, Func<int, bool> wholeOnly)
         {
-            for (var start = 0; start + FragmentLength <= key.Length; start++)
+            for (var index = 0; index < values.Count; index++)
             {
-                if (_owners.TryAdd(key.Substring(start, FragmentLength), index))
+                if (wholeOnly(index))
                 {
-                    var slot = FilterSlot(WindowHash(key, start));
-                    _filter[slot >> 5] |= 1u << (slot & 31);
+                    continue;
+                }
+
+                var value = values[index];
+                for (var start = 0; start + FragmentLength <= value.Length; start++)
+                {
+                    if (_owners.TryAdd(value.Substring(start, FragmentLength), index))
+                    {
+                        var slot = FilterSlot(WindowHash(value, start));
+                        _filter[slot >> 5] |= 1u << (slot & 31);
+                    }
                 }
             }
         }
+
+        /// <summary>Whether no value owns a run.</summary>
+        public bool Empty => _owners.Count == 0;
 
         /// <summary>The index of the value owning the window of <paramref name="key"/> at <paramref name="start"/>, or -1.</summary>
         public int OwnerAt(ReadOnlySpan<char> key, int start)
@@ -956,39 +983,11 @@ internal sealed class Redactor
                     return -1;
                 }
 
-                hash = unchecked((hash - (key[start] * HashLead)) * HashBase + key[start + FragmentLength]);
+                hash = unchecked((hash - (key[start] * WindowHashLead)) * WindowHashBase + key[start + FragmentLength]);
             }
         }
 
-        private static int Lead()
-        {
-            var power = 1;
-            for (var index = 0; index < FragmentLength - 1; index++)
-            {
-                power = unchecked(power * HashBase);
-            }
-
-            return power;
-        }
-
-        /// <summary>The hash of the window of <paramref name="key"/> at <paramref name="start"/>, as <see cref="Next"/> rolls it.</summary>
-        private static int WindowHash(ReadOnlySpan<char> key, int start)
-        {
-            var hash = 0;
-            for (var index = start; index < start + FragmentLength; index++)
-            {
-                hash = unchecked(hash * HashBase + key[index]);
-            }
-
-            return hash;
-        }
-
-        /// <summary>A window hash's bit in the filter. Mixed first: the last units of a window move only the low bits of its hash, and the slot takes the high ones.</summary>
-        private static int FilterSlot(int hash)
-        {
-            return (int)(unchecked((uint)hash * 0x9e3779b1u) >> (32 - FilterBits));
-        }
-
+        /// <summary>Whether a window of this hash may be owned.</summary>
         private bool Passes(int hash)
         {
             var slot = FilterSlot(hash);
