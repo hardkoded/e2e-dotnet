@@ -11,7 +11,8 @@ namespace E2E.Tests.HandleSessionGuards;
 /// Upstream: packages/e2e/tests/unit/handle-session-guards.test.ts, <c>describe('HandleSession pending error events')</c>. The port reports an
 /// <c>error</c> event to the <see cref="PendingErrors"/> its session shares (<see cref="EngineSessionOptions.Pending"/>), as its route does.
 /// The cases that run a step an engine's <c>extend</c> builds go through <see cref="EngineSessionHandle.Extend"/>, whose steps the session wraps
-/// (upstream's <c>pendingFirst</c> and <c>withScreenSteps</c>). Not ported: <c>keeps a class-based extension's prototype getters when it wraps the
+/// (upstream's <c>pendingFirst</c> and <c>withScreenSteps</c>). <c>Partial_</c>: the keyboard test runs the extension's keyboard hook, not
+/// <c>screen.Keyboard</c> of a launched attempt, and reads <c>EngineExtension.App</c>, not <c>app.Members&lt;T&gt;()</c>. Not ported: <c>keeps a class-based extension's prototype getters when it wraps the
 /// screen members</c>, since a C# extension is a record whose members are read as written, with no prototype getters to lose.
 /// </summary>
 public sealed class HandleSessionPendingErrorEventsTests
@@ -386,6 +387,33 @@ public sealed class HandleSessionPendingErrorEventsTests
     );
 
     [Fact]
+    public async Task Never_costs_a_video_a_stop_leaves_the_failure_which_throwPending_throws_once_the_recording_is_saved()
+    {
+        var stopped = new List<string>();
+        var (session, pending) = Failing(
+            new EngineSessionHandle
+            {
+                Artifacts = new EngineArtifacts
+                {
+                    Screenshot = (_, _) => Task.FromResult(Blob.FromBytes([1, 2, 3], "image/png")),
+                    StartVideo = Noop,
+                    StopVideo = _ =>
+                    {
+                        stopped.Add("stop");
+                        return Task.FromResult<IReadOnlyList<VideoSegment>>([]);
+                    },
+                },
+            }
+        );
+        pending.Report(new InvalidOperationException("handler broke"));
+        Assert.Empty(await session.Artifacts.StopVideo!(Op));
+        Assert.Equal(["stop"], stopped);
+        Assert.Equal("handler broke", Assert.Throws<InvalidOperationException>(session.ThrowPending).Message);
+        session.ThrowPending();
+        Assert.EndsWith("after.png", await session.Artifacts.ScreenshotAsync("after", Op), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Ends_an_engine_steps_wait_at_once_with_an_error_reported_under_it_and_fails_a_read_that_matched_as_it_arrived()
     {
         PendingErrors? pending = null;
@@ -528,7 +556,7 @@ public sealed class HandleSessionPendingErrorEventsTests
     }
 
     [Fact]
-    public async Task Keeps_app_members_and_delivers_a_pending_failure_to_a_keyboard_step()
+    public async Task Partial_Keeps_app_members_and_delivers_a_pending_failure_to_a_keyboard_step()
     {
         var app = new { Build = "debug" };
         var (_, pending, extension) = Extended(_ => new EngineExtension

@@ -920,6 +920,9 @@ public sealed class E2ESession : IAsyncDisposable
             EngineMembers? ScreenMembersOf(WindowScreen windowScreen, EngineScreen info) =>
                 memberSpec?.Screen is { } declared
                     ? new EngineMembers("each screen", declared, () => MembersContext(windowScreen, info.Id))
+                    {
+                        KeyboardHook = KeyboardHookOf(windowScreen.Engine, info),
+                    }
                     : EngineMembers.Extended(
                         "each screen",
                         () =>

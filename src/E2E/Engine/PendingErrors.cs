@@ -11,7 +11,7 @@ namespace E2E.Engine;
 /// <c>waitForURL</c> check around the call instead (<c>PendingFirstAsync</c>): a report during a blocked read does not end that read at once. Any other waits for the next step that enters the handle, or for the settle: an action that opened a dialog
 /// (<c>evaluate('confirm()')</c>) still answers what the dialog's dismissal gave it. Upstream's <c>PendingErrors</c>
 /// (<c>engine/pending-errors.ts</c>). Safe for concurrent use: an engine reports from its own threads. <see cref="StepAsync{TResult}(OperationContext, Func{OperationContext, Task{TResult}}, bool)"/> serves the steps an
-/// engine's <c>Extend</c> builds, which core does not run yet (#3352, #3655); the session's own calls use <see cref="ThrowFirst"/> and
+/// engine's <c>Extend</c> builds, which the session wraps through <c>PendingFirst</c> and <c>EngineResults.WithScreenSteps</c>; the session's own calls use <see cref="ThrowFirst"/> and
 /// <see cref="ThrowOver"/>.
 /// </summary>
 public sealed class PendingErrors
