@@ -40,7 +40,7 @@ internal sealed class HostRun : IDisposable
         _reporters = reporters;
         foreach (var reporter in reporters)
         {
-            _subscriptions.Add(RunEvents.Subscribe(new RunEventSubscriber(NameOf(reporter), reporter.OnEvent)));
+            _subscriptions.Add(RunEvents.Subscribe(new RunEventSubscriber(NameOf(reporter), reporter.OnEvent) { Viewer = reporter.Interactive }));
         }
     }
 
@@ -231,6 +231,7 @@ internal sealed class HostRun : IDisposable
                         Traces = finished.Traces.Count == 0 ? null : finished.Traces,
                     }
                 );
+                PrintRunErrors(finished);
                 if (_reporters.Count == 0)
                 {
                     continue;
@@ -253,6 +254,23 @@ internal sealed class HostRun : IDisposable
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             Console.Error.WriteLine($"e2e: reporters failed: {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// An interactive reporter prints run errors, and a run that stopped before its tests writes no file to read them in, so otherwise they go to stderr
+    /// (upstream's <c>runner.ts</c>, after <c>run-finished</c>). Not ported: <c>quiet</c>, since the port's run has no such option.
+    /// </summary>
+    internal static void PrintRunErrors(FinishedRun finished)
+    {
+        if (RunEvents.HasViewers)
+        {
+            return;
+        }
+
+        foreach (var error in finished.Report.Run.Errors)
+        {
+            Console.Error.Write(TerminalFormat.FailureLine(error.Code, error.Message));
         }
     }
 

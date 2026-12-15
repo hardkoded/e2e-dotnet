@@ -1,0 +1,53 @@
+// Copyright 2026 TesterArmy.
+// Modified by Dario Kondratiuk.
+// SPDX-License-Identifier: Apache-2.0
+
+using E2E.Reports;
+using E2E.Tests.ScreenTree;
+
+namespace E2E.Tests.Reporters;
+
+/// <summary>.NET-only (no upstream <c>it</c> covers it; upstream prints in <c>runner.ts</c>): the run prints its errors to stderr when no reporter shows the run.</summary>
+[Collection(nameof(ConsoleCollection))]
+public sealed class RunErrorsOnStderrTests
+{
+    private static FinishedRun RunWithError() =>
+        new(
+            new Report
+            {
+                Run = new E2E.Reports.ReportRun { Errors = [new E2E.Reports.ReportError { Code = "INVALID_CONFIG", Message = "the filter is wrong" }] },
+            },
+            ReportRunStatus.Error,
+            1,
+            "/p",
+            "/p/report.json",
+            "/p/results"
+        );
+
+    private static string Print(bool viewing)
+    {
+        var stderr = new StringWriter();
+        var original = Console.Error;
+        Console.SetError(stderr);
+        try
+        {
+            using var listening = viewing
+                ? E2E.RunEvents.Subscribe(new RunEventSubscriber("viewer", _ => { }) { Viewer = true })
+                : null;
+            HostRun.PrintRunErrors(RunWithError());
+        }
+        finally
+        {
+            Console.SetError(original);
+        }
+
+        return stderr.ToString();
+    }
+
+    [Fact]
+    public void Prints_a_run_error_as_code_and_message_when_no_reporter_shows_the_run() =>
+        Assert.Equal("INVALID_CONFIG: the filter is wrong\n", Print(viewing: false));
+
+    [Fact]
+    public void Leaves_the_run_error_to_a_viewer_that_shows_the_run() => Assert.Equal("", Print(viewing: true));
+}
