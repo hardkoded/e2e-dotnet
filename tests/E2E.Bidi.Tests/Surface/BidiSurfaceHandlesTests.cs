@@ -249,6 +249,63 @@ public sealed class BidiSurfaceHandlesTests
     }
 
     [Fact]
+    public async Task Syncs_a_painted_frame_in_an_isolated_sandbox_before_context_mouse_wheel_on_Firefox_only_and_caps_stalled_waits_below_the_budget()
+    {
+        static bool IsWheel(Sent call) =>
+            call.Method == "input.performActions"
+            && call.Params.GetProperty("actions")
+                .EnumerateArray()
+                .Any(action => action.GetProperty("type").GetString() == "wheel");
+
+        static bool IsFrameSync(Sent call) =>
+            call.Method == "script.callFunction"
+            && call.Params.GetProperty("target").TryGetProperty("sandbox", out var sandbox)
+            && sandbox.GetString() == "e2e-frame";
+
+        var chromiumFake = await Fake.StartAsync(BrowserName.Chromium);
+        var chromiumSurface = await chromiumFake.StartedAsync(new BidiOptions { Browser = BrowserName.Chromium });
+        var chromium = new BidiBrowser(chromiumSurface, new BidiSteps(() => null, TimeSpan.FromSeconds(30)), url =>
+            url
+        );
+        var beforeChromium = chromiumFake.AllSent.Count;
+        await chromium.Mouse.WheelAsync(0, 240);
+        var chromiumSent = chromiumFake.AllSent.Skip(beforeChromium).ToList();
+        Assert.DoesNotContain(chromiumSent, call => call.Method == "script.callFunction");
+        Assert.Contains(chromiumSent, IsWheel);
+        await chromiumSurface.DisposeAsync(Fake.Cleanup);
+
+        var firefoxFake = await Fake.StartAsync(BrowserName.Firefox);
+        var firefoxSurface = await firefoxFake.StartedAsync(new BidiOptions { Browser = BrowserName.Firefox });
+        var firefox = new BidiBrowser(firefoxSurface, new BidiSteps(() => null, TimeSpan.FromSeconds(30)), url => url);
+        var beforeFirefox = firefoxFake.AllSent.Count;
+        await firefox.Mouse.WheelAsync(0, 240);
+        var firefoxSent = firefoxFake.AllSent.Skip(beforeFirefox).ToList();
+        var frameIndex = firefoxSent.FindIndex(call => IsFrameSync(call));
+        var wheelIndex = firefoxSent.FindIndex(call => IsWheel(call));
+        Assert.True(frameIndex >= 0);
+        Assert.True(wheelIndex > frameIndex);
+
+        // A stalled frame sync (e.g. paused/frozen timers) must cap below the step budget so wheel still dispatches.
+        var stalled = new TaskCompletionSource<FakeAnswer>(TaskCreationOptions.RunContinuationsAsynchronously);
+        firefoxFake.Answers["script.callFunction"] = command =>
+            command.GetProperty("target").TryGetProperty("sandbox", out var sandbox)
+            && sandbox.GetString() == "e2e-frame"
+                ? stalled.Task
+                : Task.FromResult(FakeAnswer.Success("""{"type":"success","realm":"r","result":{"type":"null"}}"""));
+        var shortFirefox = new BidiBrowser(
+            firefoxSurface,
+            new BidiSteps(() => null, TimeSpan.FromMilliseconds(120)),
+            url => url
+        );
+        var beforeStalled = firefoxFake.AllSent.Count;
+        await shortFirefox.Mouse.WheelAsync(0, 120);
+        Assert.Contains(firefoxFake.AllSent.Skip(beforeStalled), IsWheel);
+        stalled.SetResult(FakeAnswer.Success("""{"type":"success","realm":"r","result":{"type":"undefined"}}"""));
+        firefoxFake.Unanswer("script.callFunction");
+        await firefoxSurface.DisposeAsync(Fake.Cleanup);
+    }
+
+    [Fact]
     public async Task Forgets_the_tabs_it_opened_once_they_closed_or_the_handle_closed()
     {
         var fake = await Fake.StartAsync();

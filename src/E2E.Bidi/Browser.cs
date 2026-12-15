@@ -653,10 +653,13 @@ public sealed class BidiMouse
 
     /// <summary>Scrolls the pointer wheel. Upstream's <c>wheel</c>.</summary>
     public Task WheelAsync(double deltaX, double deltaY, CancellationToken cancellationToken = default) =>
-        _browser.InputAsync("mouse.wheel", "", cancellationToken, (tab, budget) =>
+        _browser.InputAsync("mouse.wheel", "", cancellationToken, async (tab, budget) =>
         {
             BidiBrowser.Numbers("wheel(deltaX, deltaY)", deltaX, deltaY);
-            return budget.SendAsync(() => tab.Mouse.WheelAsync(deltaX, deltaY, budget.Call.Signal));
+            await tab.SyncWheelFrameAsync(budget).ConfigureAwait(false);
+            await budget
+                .SendAsync(() => tab.Mouse.WheelAsync(deltaX, deltaY, budget.Call.Signal))
+                .ConfigureAwait(false);
         });
 
     /// <summary>Presses the primary pointer button. Upstream's <c>down</c>.</summary>
