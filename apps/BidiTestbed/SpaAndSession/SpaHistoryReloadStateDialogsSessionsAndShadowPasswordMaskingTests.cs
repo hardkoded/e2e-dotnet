@@ -119,7 +119,7 @@ public sealed class SpaHistoryReloadStateDialogsSessionsAndShadowPasswordMasking
     }
 
     [Fact]
-    public async Task Covers_full_auth_failure_logout_restart_storage_clearing_and_cookie_attributes()
+    public async Task Partial_covers_full_auth_failure_logout_restart_storage_clearing_and_cookie_attributes()
     {
         // Unauthenticated /dashboard redirects to /login.
         await App.OpenAsync("/dashboard");
