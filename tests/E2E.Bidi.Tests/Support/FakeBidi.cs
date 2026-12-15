@@ -101,8 +101,8 @@ internal sealed class FakeConnection(Func<FakeCommand, Task<FakeAnswer>> handler
                         $$"""{"type":"error","id":{{command.Id}},"error":{{JsonSerializer.Serialize(failed.Code)}},"message":{{JsonSerializer.Serialize(failed.Message)}}}""",
                     _ => throw new InvalidOperationException("An answer is a success or an error."),
                 };
-                Responses.Enqueue(command.Method);
                 _incoming.Writer.TryWrite(Encoding.UTF8.GetBytes(text));
+                Responses.Enqueue(command.Method);
             },
             CancellationToken.None
         );
