@@ -3,7 +3,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Buffers;
-using System.Collections.Concurrent;
 using System.Text;
 using System.Text.Json;
 using System.Threading.Channels;
@@ -47,9 +46,6 @@ internal sealed class FakeConnection(Func<FakeCommand, Task<FakeAnswer>> handler
 
     /// <inheritdoc />
     protected override bool IsConnectionOpen => _open;
-
-    /// <summary>.NET-only: the method of each response written, in the order written, so a test can wait until a given answer is on its way.</summary>
-    public ConcurrentQueue<string> Responses { get; } = new();
 
     /// <summary>Sends an event to the driver, as the browser would.</summary>
     public void Emit(string method, string paramsJson) =>
@@ -102,7 +98,6 @@ internal sealed class FakeConnection(Func<FakeCommand, Task<FakeAnswer>> handler
                     _ => throw new InvalidOperationException("An answer is a success or an error."),
                 };
                 _incoming.Writer.TryWrite(Encoding.UTF8.GetBytes(text));
-                Responses.Enqueue(command.Method);
             },
             CancellationToken.None
         );

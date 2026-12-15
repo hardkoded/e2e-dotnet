@@ -4,7 +4,6 @@
 
 using E2E.Engine;
 using Microsoft.Extensions.Time.Testing;
-using WebDriverBiDi.Script;
 using BrowserName = E2E.Bidi.Install.BrowserName;
 using Fake = E2E.Bidi.Tests.FakeBrowserSession;
 
@@ -29,6 +28,8 @@ public sealed class BidiSurfaceInputOnFirefoxTests
         var fake = await Fake.StartAsync(BrowserName.Firefox);
         FakePages.WithPages(fake);
         var foreground = new Foreground(frontTakesInput: true);
+        var forwardStarted = new TaskCompletionSource<Task>(TaskCreationOptions.RunContinuationsAsynchronously);
+        foreground.ForwardStartedForTest = forward => forwardStarted.TrySetResult(forward);
         var tab = new global::E2E.Bidi.Tab(fake.Driver, "tab2");
         var asked = new TaskCompletionSource<FakeAnswer>(TaskCreationOptions.RunContinuationsAsynchronously);
         fake.Answers["script.evaluate"] = async parameters =>
@@ -71,42 +72,14 @@ public sealed class BidiSurfaceInputOnFirefoxTests
         // that now stands between the answer and the front.
         Assert.True(budget.Live());
 
-        // Synchronize with the released path itself, not with elapsed time. First wait until the fake has written the visibility
-        // response, then take one title read: responses are delivered in the order written, so that read is answered only after the
-        // driver dispatched the visibility answer — which queues the released path's continuation. Two thread-pool markers queued
-        // after that dispatch run only after that continuation (and, in the failing direction, after the activation it sends is
-        // recorded by the fake). Without the hold's `late` flag the activation is recorded by then and the asserts below fail.
-        var responsesBefore = fake.AllResponses.Count;
+        // The hold abandoned its forward task when the timer fired, and upstream's test settles that path with a macrotask because
+        // JS drains microtasks before it; .NET has no such drain, so await the task itself through the seam: it completes only once
+        // the released path has run its sendable check (and, without the `late` flag, sent the activation the asserts below catch).
+        var forward = await forwardStarted.Task;
         asked.SetResult(
             FakeAnswer.Success("""{"type":"success","result":{"type":"string","value":"hidden"},"realm":"r"}""")
         );
-        await Fake.WaitForAsync(() => fake.AllResponses.Count > responsesBefore);
-        await tab.Driver.Script.EvaluateAsync(
-            new EvaluateCommandParameters("document.title", new ContextTarget(tab.Context), false)
-            {
-                ResultOwnership = ResultOwnership.None,
-            }
-        );
-        foreach (var _ in new[] { 1, 2 })
-        {
-            var reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            ThreadPool.QueueUserWorkItem(_ => reached.TrySetResult());
-            await reached.Task;
-        }
-
-        // The released continuation has no completion handle (upstream's test settles with a 20 ms macrotask because JS drains
-        // microtasks before it; .NET has no such drain), so finally wait a bounded window for the activation itself: without the
-        // hold's `late` flag it is recorded well inside this window (mutation-checked), with it nothing ever arrives.
-        var window = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        using var timer = new Timer(_ => window.TrySetResult(), null, 2_000, Timeout.Infinite);
-        var waiting = Fake.WaitForAsync(
-            () => fake.AllSent.Skip(from).Any(each => each.Method == "browsingContext.activate"),
-            2_000
-        );
-        if (await Task.WhenAny(waiting, window.Task) == waiting)
-        {
-            await waiting;
-        }
+        await forward;
         Assert.False(gestured);
         Assert.Empty(
             fake.AllSent.Skip(from)
