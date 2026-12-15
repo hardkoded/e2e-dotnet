@@ -129,7 +129,7 @@ An `Agents` entry is an `AgentOptions`: a model instance (from `AgentConfig.Crea
 
 ### Replay recorded steps
 
-Pass `Cache` to record passing `ActAsync` steps and replay them on future runs with zero model calls. Entries are keyed by the context name, instruction, params, app, agent, and how many times the context made that call.
+Pass `Cache` to record passing `ActAsync` steps and replay them on future runs with zero model calls. Entries are keyed by the context name, instruction, params, app, agent, and how many times the context made that call. `Cache` also takes a bare `CacheMode` (for example `CacheMode.ReadWrite`): an unset `Mode` defaults to `ReadWrite`, or `ReadOnly` in CI, while an explicit mode is honored as written.
 
 Pass a value that changes between runs as a param: a value the agent reads off the screen is decided by the model again on each run.
 
@@ -138,7 +138,7 @@ Recordings are saved when the context closes, as long as a check passed after th
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `Directory` | `.e2e/cache` | Cache directory (relative to the `Cwd` the launch was given). |
-| `Mode` | `ReadWrite` | Set `ReadOnly` to replay without writing. Leave `Cache` unset for off. |
+| `Mode` | unset: `ReadWrite`, `ReadOnly` in CI | Set `ReadOnly` to replay without writing. Leave `Cache` unset for off. |
 | `Strict` | `false` | `ActAsync` never calls the model. A stale recording fails with `REPLAY_STALE`, a step with no replayable recording with `REPLAY_MISSING`, and nothing is written. |
 | `Store` | - | Custom `IStepCache` instead of local files. |
 

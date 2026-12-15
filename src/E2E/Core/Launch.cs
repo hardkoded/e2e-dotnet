@@ -86,7 +86,10 @@ public sealed record LaunchOptions
     /// </summary>
     public IReadOnlyDictionary<string, AgentOptions>? Agents { get; init; }
 
-    /// <summary>The replay cache of <c>Agent.ActAsync</c>; default off. Upstream's <c>cache</c>, which also takes a mode: <see cref="CacheConfig.Mode"/>.</summary>
+    /// <summary>
+    /// The replay cache of <c>Agent.ActAsync</c>; default off. Upstream's <c>cache</c>, which also takes a bare mode
+    /// (<see cref="CacheMode.ReadWrite"/> converts): an unset <see cref="CacheConfig.Mode"/> is read-write, or read-only in CI.
+    /// </summary>
     public CacheConfig? Cache { get; init; }
 
     /// <summary>Cancels opening and operations on every context. Close each open context even after cancelling. Upstream's <c>signal</c>, whose <c>AbortSignal</c> a <see cref="CancellationToken"/> stands for.</summary>
@@ -512,8 +515,10 @@ internal sealed class LaunchFamily
     }
 
     /// <summary>
-    /// The replay cache <c>launch()</c> was given, with its directory resolved against the project root and the
-    /// <c>E2E_CACHE_DIR</c> variable replacing it beside no custom store, as a config's does; off when none was given.
+    /// The replay cache <c>launch()</c> was given, resolved as <c>resolveCacheConfig</c> resolves a config's: an unset mode is
+    /// <see cref="CacheMode.ReadWrite"/>, demoted to <see cref="CacheMode.ReadOnly"/> in CI unless a store is set, and an explicit mode is
+    /// honored as written. The directory resolves against the project root, and a non-blank <c>E2E_CACHE_DIR</c> replaces it beside no
+    /// custom store, as a config's does; off when none was given (<c>launch</c>'s <c>cache ?? 'off'</c>).
     /// </summary>
     internal static CacheConfig ResolveCacheConfig(CacheConfig? cache, string projectRoot, LaunchOptions options)
     {
@@ -522,34 +527,37 @@ internal sealed class LaunchFamily
             return new CacheConfig { Mode = CacheMode.Off };
         }
 
-        if (cache.Strict && cache.Mode == CacheMode.Off)
+        string? Variable(string name) =>
+            options.Env is { } env ? env.GetValueOrDefault(name) : Environment.GetEnvironmentVariable(name);
+
+        if (string.IsNullOrWhiteSpace(cache.Directory))
+        {
+            throw new ConfigurationException("INVALID_CONFIG", "cache.dir must be a non-empty path");
+        }
+
+        var mode = cache.Mode
+            ?? (E2EConfig.IsCi(Variable) && cache.Store is null ? CacheMode.ReadOnly : CacheMode.ReadWrite);
+        if (cache.Strict && mode == CacheMode.Off)
         {
             throw new ConfigurationException(
                 "INVALID_CONFIG",
-                "cache.strict needs the replay cache: cache must be on for a strict replay to fail a step it does not replay whole"
+                "cache.strict replays recordings, so it needs the replay cache: cache mode is 'off'"
             );
         }
 
         var directory = cache.Directory;
         if (
             cache.Store is null
-            && (
-                options.Env is { } env
-                    ? env.TryGetValue("E2E_CACHE_DIR", out var variable)
-                        ? variable
-                        : null
-                    : Environment.GetEnvironmentVariable("E2E_CACHE_DIR")
-            )
-                is { Length: > 0 } shared
+            && Variable("E2E_CACHE_DIR") is { Length: > 0 } shared
             && !string.IsNullOrWhiteSpace(shared)
         )
         {
-            directory = shared;
+            directory = E2EConfig.ExpandHome(shared);
         }
 
         return new CacheConfig
         {
-            Mode = cache.Mode,
+            Mode = mode,
             Directory = Path.IsPathFullyQualified(directory) ? directory : Path.GetFullPath(directory, projectRoot),
             Strict = cache.Strict,
             Store = cache.Store,

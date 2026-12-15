@@ -10,7 +10,6 @@ public sealed class CacheConfigResolutionTests
     private static readonly string Root = Path.GetFullPath(Path.Combine(Path.GetTempPath(), "e2e-cache-config-tests"));
     private static readonly string Home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
 
-    // Partial: the port's cache is an object, never a mode string.
     [Fact]
     public void Is_opt_out_unset_defaults_to_read_write_under_dot_e2e_cache_or_the_configured_dir()
     {
@@ -26,10 +25,7 @@ public sealed class CacheConfigResolutionTests
     [Fact]
     public void Lets_the_no_cache_override_win_over_the_config_even_in_CI()
     {
-        Assert.Equal(
-            CacheMode.Off,
-            Parse("""{ "cache": { "mode": "read-write" } }""", Env(("E2E_NO_CACHE", "1"))).Cache.Mode
-        );
+        Assert.Equal(CacheMode.Off, Parse("""{ "cache": "read-write" }""", Env(("E2E_NO_CACHE", "1"))).Cache.Mode);
         Assert.Equal(CacheMode.Off, Parse("{}", Env(("CI", "1"), ("E2E_NO_CACHE", "true"))).Cache.Mode);
         Assert.Equal(
             CacheMode.ReadWrite,
@@ -62,7 +58,7 @@ public sealed class CacheConfigResolutionTests
     public void Leaves_the_mode_to_the_config_and_no_cache_when_the_directory_is_overridden()
     {
         var env = Env(("E2E_CACHE_DIR", "/abs/shared"));
-        var readOnly = Parse("""{ "cache": { "mode": "read-only" } }""", env).Cache;
+        var readOnly = Parse("""{ "cache": "read-only" }""", env).Cache;
         Assert.Equal((CacheMode.ReadOnly, Path.GetFullPath("/abs/shared")), (readOnly.Mode, readOnly.Directory));
         Assert.Equal(
             (CacheMode.Off, Path.Combine(Root, "flag")),
@@ -139,16 +135,16 @@ public sealed class CacheConfigResolutionTests
         );
     }
 
-    // Partial: the port has no string cache mode.
     [Fact]
     public void Demotes_only_an_unset_mode_in_CI_an_explicit_read_write_or_off_is_honored()
     {
         var ci = Env(("CI", "1"));
         Assert.Equal(CacheMode.ReadOnly, Parse("{}", ci).Cache.Mode);
-        Assert.Equal(CacheMode.Off, Parse("""{ "cache": { "mode": "off" } }""", ci).Cache.Mode);
+        Assert.Equal(CacheMode.Off, Parse("""{ "cache": "off" }""", ci).Cache.Mode);
         Assert.Equal(CacheMode.ReadOnly, Parse("""{ "cache": { "dir": "shared" } }""", ci).Cache.Mode);
+        Assert.Equal(CacheMode.ReadWrite, Parse("""{ "cache": "read-write" }""", ci).Cache.Mode);
         Assert.Equal(CacheMode.ReadWrite, Parse("""{ "cache": { "mode": "read-write" } }""", ci).Cache.Mode);
-        Assert.Equal(CacheMode.ReadOnly, Parse("""{ "cache": { "mode": "read-only" } }""", ci).Cache.Mode);
+        Assert.Equal(CacheMode.ReadOnly, Parse("""{ "cache": "read-only" }""", ci).Cache.Mode);
     }
 
     [Fact]
@@ -179,6 +175,9 @@ public sealed class CacheConfigResolutionTests
         var strict = Parse("""{ "cache": { "strict": true } }""").Cache;
         Assert.Equal(CacheMode.ReadWrite, strict.Mode);
         Assert.True(strict.Strict);
+        var flagged = Parse("""{ "cache": "read-only" }""", cli: new CliOverrides { CacheStrict = true }).Cache;
+        Assert.Equal(CacheMode.ReadOnly, flagged.Mode);
+        Assert.True(flagged.Strict);
         Assert.Contains(
             "cache.strict must be a boolean",
             Assert.Throws<ConfigurationException>(() => Parse("""{ "cache": { "strict": "yes" } }""")).Message,
@@ -200,7 +199,7 @@ public sealed class CacheConfigResolutionTests
             "--strict-cache replays recordings, so it needs the replay cache: cache mode is 'off'",
             Assert
                 .Throws<ConfigurationException>(() =>
-                    Parse("""{ "cache": { "mode": "off" } }""", cli: new CliOverrides { CacheStrict = true })
+                    Parse("""{ "cache": "off" }""", cli: new CliOverrides { CacheStrict = true })
                 )
                 .Message,
             StringComparison.Ordinal
@@ -237,6 +236,11 @@ public sealed class CacheConfigResolutionTests
             StringComparison.Ordinal
         );
         Assert.Contains(
+            "cache mode must be 'off', 'read-only', or 'read-write', got \"aggressive\"",
+            Assert.Throws<ConfigurationException>(() => Parse("""{ "cache": "aggressive" }""")).Message,
+            StringComparison.Ordinal
+        );
+        Assert.Contains(
             "ttl",
             Assert.Throws<ConfigurationException>(() => Parse("""{ "cache": { "mode": "off", "ttl": 5 } }""")).Message,
             StringComparison.Ordinal
@@ -255,7 +259,7 @@ public sealed class CacheConfigResolutionTests
         public void Delete(string key) { }
     }
 
-    private static (CacheMode Mode, string Directory) CacheOf(E2EConfig config) =>
+    private static (CacheMode? Mode, string Directory) CacheOf(E2EConfig config) =>
         (config.Cache.Mode, config.Cache.Directory);
 
     private static E2EConfig Parse(string json, Func<string, string?>? environment = null, CliOverrides? cli = null) =>

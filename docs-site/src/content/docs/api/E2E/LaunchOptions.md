@@ -87,7 +87,8 @@ public CacheConfig? Cache { get; init; }
 ```
 
 
-The replay cache of `Agent.ActAsync`; default off. Upstream's `cache`, which also takes a mode: [Mode](/api/E2E/CacheConfig/#E2E_CacheConfig_Mode).
+The replay cache of `Agent.ActAsync`; default off. Upstream's `cache`, which also takes a bare mode
+([ReadWrite](/api/E2E/CacheMode/#E2E_CacheMode_ReadWrite) converts): an unset [Mode](/api/E2E/CacheConfig/#E2E_CacheConfig_Mode) is read-write, or read-only in CI.
 
 **Value:** [CacheConfig](/api/E2E/CacheConfig/)
 
