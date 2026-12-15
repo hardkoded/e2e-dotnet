@@ -79,7 +79,8 @@ public sealed class AbandonedSuiteHookTests
             var late = engine
                 .Operations.Where(operation => operation.Url?.EndsWith("/late-hook", StringComparison.Ordinal) == true)
                 .ToList();
-            Assert.Equal([true], late.Select(operation => operation.AbortedAtCall).ToList());
+            // The suite's session is closed once the next file starts, so the late call is refused before reaching the engine.
+            Assert.Empty(late);
         }
         finally
         {

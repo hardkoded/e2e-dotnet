@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage
+  xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+  xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+  x:Class="MobileBenchmark.ConfirmDeleteSheet"
+  Title="Delete this draft?"
+>
+  <VerticalStackLayout VerticalOptions="Center" Padding="24" Spacing="8">
+    <Label Text="Delete this draft?" FontSize="18" FontAttributes="Bold" />
+    <Label Text="This action cannot be undone." FontSize="14" />
+    <HorizontalStackLayout HorizontalOptions="End" Spacing="8">
+      <Button AutomationId="confirm-cancel" Text="Cancel" SemanticProperties.Description="Cancel" Clicked="OnCancel" />
+      <Button
+        AutomationId="confirm-delete"
+        Text="Delete"
+        SemanticProperties.Description="Delete"
+        BackgroundColor="#b00020"
+        Clicked="OnDelete"
+      />
+    </HorizontalStackLayout>
+  </VerticalStackLayout>
+</ContentPage>

@@ -26,7 +26,7 @@ internal sealed record FailureEvidenceOptions
     public required Redactor Redactor { get; init; }
 
     /// <summary>
-    /// Whether the step that failed ran on the session. False for a step of a session the test drives beside it (<see cref="Launch"/>): the screen is
+    /// Whether the step that failed ran on the session. False for a step of a context the test made beside it: the screen is
     /// still the test's own to show, but the failed locator was never asked of it. Upstream's <c>ownStep</c>.
     /// </summary>
     public bool OwnStep { get; init; } = true;

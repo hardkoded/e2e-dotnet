@@ -278,8 +278,8 @@ internal sealed class StepRecord
     public required string Label { get; init; }
 
     /// <summary>
-    /// The session the step ran on, when it is not the test's own: one the test drives beside it through <see cref="Launch"/>,
-    /// named in the order they joined it (<c>launch-1</c>), which is when the test opened one, or first used one opened outside it. Null for a step of the test's own session.
+    /// The context the step ran on, when it is not the test's own: one the test made beside it with <see cref="Context.CreateAsync"/>, by its name.
+    /// Null for a step of the test's own session.
     /// </summary>
     public string? Actor { get; init; }
 

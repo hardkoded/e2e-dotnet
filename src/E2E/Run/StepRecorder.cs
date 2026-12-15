@@ -1669,7 +1669,7 @@ internal sealed class ActiveGroup(StepRecord record, ActiveGroup? group)
     /// <summary>What the steps that failed inside it threw. Each is that step's error, which this one does not record again.</summary>
     public HashSet<object> Rethrown { get; } = new(ReferenceEqualityComparer.Instance);
 
-    /// <summary>The calls still running directly inside it, a <c>Launch</c> session's included.</summary>
+    /// <summary>The calls still running directly inside it, a made context's included.</summary>
     public HashSet<Task> Inside { get; } = [];
 }
 

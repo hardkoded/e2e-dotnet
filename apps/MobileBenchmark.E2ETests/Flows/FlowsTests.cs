@@ -52,7 +52,7 @@ public sealed class FlowsTests : BenchmarkTest
         await Expect.That(Screen.GetByTestId("success-message")).ToHaveTextAsync("Flow completed");
     }
 
-    // The tab bar buttons carry the scenario's test ids. The active tab shows in the content it reveals: its selected state only reaches the tree through the simulator's accessibility bridge, which a CI Mac does not always provide.
+    // The Shell tab bar items carry the scenario's test ids. The active tab shows in the content it reveals: its selected state only reaches the tree through the simulator's accessibility bridge, which a CI Mac does not always provide.
     [Test]
     [Category("RealModel")]
     public async Task Bottom_tabs_act_inside_the_last_tab()

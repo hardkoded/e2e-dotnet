@@ -16,7 +16,6 @@ public partial class AppShell : Shell
         Routing.RegisterRoute(nameof(AsyncStates), typeof(AsyncStates));
         Routing.RegisterRoute(nameof(WebViewAccessibility), typeof(WebViewAccessibility));
         Routing.RegisterRoute(nameof(ModalFlow), typeof(ModalFlow));
-        Routing.RegisterRoute(nameof(BottomTabs), typeof(BottomTabs));
         Routing.RegisterRoute(nameof(TextInputs), typeof(TextInputs));
         Routing.RegisterRoute(nameof(DebouncedSearch), typeof(DebouncedSearch));
         Routing.RegisterRoute(nameof(ErrorRecovery), typeof(ErrorRecovery));
