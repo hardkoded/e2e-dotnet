@@ -20,8 +20,24 @@ internal sealed record NodeHome(Tab Tab, string Context, string PageId);
 /// <param name="driver">The protocol session the tab is in. Upstream's <c>connection</c>.</param>
 /// <param name="context">The tab's own browsing context.</param>
 /// <param name="onPointerMove">Told after each move of the tab's mouse whether the pointer sits at the origin.</param>
-internal sealed class Tab(BiDiDriver driver, string context, Action<bool>? onPointerMove = null)
+/// <param name="syncFrameBeforeWheel">Whether wheel input waits for a painted frame first (Firefox). Upstream's <c>syncFrameBeforeWheel</c>.</param>
+internal sealed class Tab(
+    BiDiDriver driver,
+    string context,
+    Action<bool>? onPointerMove = null,
+    bool syncFrameBeforeWheel = false
+)
 {
+    /// <summary>Isolated sandbox for pre-wheel frame sync so fake timers or overridden globals in the page realm cannot stall it. Upstream's <c>FRAME_SANDBOX</c>.</summary>
+    private const string FrameSandbox = "e2e-frame";
+
+    /// <summary>Resolves after one painted frame in the sandbox, or immediately when hidden. Upstream's <c>NEXT_FRAME</c>.</summary>
+    private const string NextFrame =
+        "() => (document.visibilityState === 'hidden' ? undefined : new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0))))";
+
+    /// <summary>Upper bound on pre-wheel frame sync so a stalled paint never starves the wheel input itself. Upstream's <c>WHEEL_FRAME_CAP_MS</c>.</summary>
+    private const int WheelFrameCapMs = 200;
+
     /// <summary>Nested frame depth a read enters, and focus is followed to; deeper frames stay boundary nodes. Upstream's <c>MAX_FRAME_DEPTH</c>.</summary>
     public const int MaxFrameDepth = 4;
 
@@ -60,6 +76,47 @@ internal sealed class Tab(BiDiDriver driver, string context, Action<bool>? onPoi
 
     /// <summary>The page id of the document element the root id stands for, from the newest read. Upstream's <c>rootPageId</c>.</summary>
     public string? RootPageId { get; set; }
+
+    /// <summary>
+    /// On Firefox, waits briefly for a painted frame in an isolated BiDi sandbox before wheel input so APZ hit-tests against the latest scroll
+    /// tree. No-op on Chromium, and capped below the full call budget so a stalled paint never prevents the wheel event from dispatching.
+    /// Upstream's <c>syncWheelFrame</c>.
+    /// </summary>
+    public async Task SyncWheelFrameAsync(Budget budget)
+    {
+        ArgumentNullException.ThrowIfNull(budget);
+        if (!syncFrameBeforeWheel || !budget.Live())
+        {
+            return;
+        }
+
+        var cap = TimeSpan.FromMilliseconds(
+            Math.Min(
+                WheelFrameCapMs,
+                Math.Max(1, Math.Floor(budget.Deadline.Remaining(budget.Clock.GetUtcNow()).TotalMilliseconds / 2))
+            )
+        );
+        var parameters = new WebDriverBiDi.Script.CallFunctionCommandParameters(
+            NextFrame,
+            new WebDriverBiDi.Script.ContextTarget(Context) { Sandbox = FrameSandbox },
+            true
+        )
+        {
+            ResultOwnership = WebDriverBiDi.Script.ResultOwnership.None,
+        };
+        using var capped = CancellationTokenSource.CreateLinkedTokenSource(budget.Call.Signal);
+        try
+        {
+            await Budgets
+                .AnswerWithinAsync(Driver.Script.CallFunctionAsync(parameters, null, capped.Token), cap)
+                .ConfigureAwait(false);
+        }
+        finally
+        {
+            // A sync that outlived its cap stops waiting for a paint that may never come.
+            await capped.CancelAsync().ConfigureAwait(false);
+        }
+    }
 
     /// <summary>Runs <paramref name="work"/> after every earlier piece of work on this tab: one gesture at a time. Upstream's <c>exclusive</c>.</summary>
     public Task<T> ExclusiveAsync<T>(Func<Task<T>> work)
