@@ -72,7 +72,7 @@ public string? ArtifactsDir { get; init; }
 
 
 Where screenshots, downloads, and recordings are written, from [Cwd](#E2E_LaunchOptions_Cwd). Default: a fresh directory under the system temp directory,
-deleted when the host closes.
+deleted when the last context is disposed of.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
@@ -147,7 +147,7 @@ public Action<SessionEvent>? OnEvent { get; init; }
 ```
 
 
-What happened outside operations, on the host or any session of it:
+What happened outside operations, on any context:
 
 &lt;ul&gt;&lt;li&gt;[SessionEvent.Notice](/api/E2E/SessionEvent.Notice/): progress such as provisioning, downloads, device leases.&lt;/li&gt;&lt;li&gt;[SessionEvent.Console](/api/E2E/SessionEvent.Console/), [SessionEvent.PageError](/api/E2E/SessionEvent.PageError/), [SessionEvent.Network](/api/E2E/SessionEvent.Network/), [SessionEvent.System](/api/E2E/SessionEvent.System/), [SessionEvent.Navigation](/api/E2E/SessionEvent.Navigation/): what the app did on its own.&lt;/li&gt;&lt;/ul&gt;
 
@@ -166,8 +166,8 @@ public IReadOnlyDictionary<string, string>? Secrets { get; init; }
 ```
 
 
-Secret values by name, at least 6 characters each. Fill one through [Secret(string)](/api/E2E/Host/#E2E_Host_Secret_System_String_); an agent receives it by name only. The values
-are redacted from what `Screen.Tree()` and the agent read, and from the errors this host throws.
+Secret values by name, at least 6 characters each. An agent receives one by name only. The values
+are redacted from what `Screen.Tree()` and the agent read, and from the errors a context throws.
 
 **Value:** [IReadOnlyDictionary&lt;string, string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlydictionary-2)
 
@@ -186,6 +186,21 @@ Cancels opening and operations on every context. Close each open context even af
 
 **Value:** [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken)
 
+<a id="E2E_LaunchOptions_Storage_"></a>
+<a id="E2E_LaunchOptions_Storage"></a>
+
+### Storage
+
+
+```csharp
+public Blob? Storage { get; init; }
+```
+
+
+Storage `context.storage.get()` read on a context of the same engine and app, restored into the first context.
+
+**Value:** [Blob](/api/E2E.Engine/Blob/)
+
 <a id="E2E_LaunchOptions_Timeout_"></a>
 <a id="E2E_LaunchOptions_Timeout"></a>
 
@@ -198,7 +213,7 @@ public TimeSpan? Timeout { get; init; }
 
 
 Default timeout of one operation: an action, a wait, a read, and `App.OpenAsync` or `App.RestartAsync`. Without it an action, a wait,
-or a read gets 30 seconds, and an app open or restart 120 seconds. A session changes it with [SetDefaultTimeout(TimeSpan)](/api/E2E/Session/#E2E_Session_SetDefaultTimeout_System_TimeSpan_). An agent
+or a read gets 30 seconds, an app open or restart 120 seconds, and the engine's start 60 seconds. An agent
 step has its own, `ActAsync`'s timeout. There is no session deadline.
 
 **Value:** [TimeSpan?](https://learn.microsoft.com/dotnet/api/system.timespan)

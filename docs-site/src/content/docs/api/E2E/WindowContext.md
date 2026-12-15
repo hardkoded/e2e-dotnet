@@ -15,13 +15,15 @@ Namespace: [E2E](/api/E2E/)
 
 
 ```csharp
-public class WindowContext : Context
+public class WindowContext : Context, IAsyncDisposable
 ```
 
 
 The context of an engine with more than one screen: the web, Electron, and the desktop. Upstream's `WindowContext`.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object) → [Context](/api/E2E/Context/)
+
+**Implements:** [IAsyncDisposable](https://learn.microsoft.com/dotnet/api/system.iasyncdisposable)
 
 **Derived:** [BidiContext](/api/E2E.Bidi/BidiContext/), [DesktopContext](/api/E2E.Desktop/DesktopContext/), [ElectronContext](/api/E2E.Electron/ElectronContext/), [WebContext](/api/E2E/WebContext/)
 

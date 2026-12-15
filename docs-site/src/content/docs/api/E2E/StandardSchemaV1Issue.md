@@ -20,7 +20,7 @@ public sealed record StandardSchemaV1Issue : IEquatable<StandardSchemaV1Issue>
 
 
 Upstream's `StandardSchemaV1.Issue`: one problem with a value, and the path to it. .NET has no Standard Schema, so a schema is any
-`StandardSchemaV1&lt;T&gt;`.
+`StandardSchemaV1<T>`.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 
@@ -42,7 +42,7 @@ public StandardSchemaV1Issue(string Message, IReadOnlyList<object>? Path = null)
 
 
 Upstream's `StandardSchemaV1.Issue`: one problem with a value, and the path to it. .NET has no Standard Schema, so a schema is any
-`StandardSchemaV1&lt;T&gt;`.
+`StandardSchemaV1<T>`.
 
 **Parameters**
 

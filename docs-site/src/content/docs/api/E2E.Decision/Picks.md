@@ -144,7 +144,7 @@ our validation, never the provider's text.
 | `what` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
 | `operation` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
 
-**Returns:** `Chosen&lt;T&gt;`
+**Returns:** `Chosen<T>`
 
 <a id="E2E_Decision_Picks_VerdictOf_"></a>
 <a id="E2E_Decision_Picks_VerdictOf_E2E_Decision_Decision_E2E_Decision_Gates_"></a>

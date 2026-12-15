@@ -24,8 +24,6 @@ defaults; no agent inherits another's values. A call picks one with its `Agent` 
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 
-**Derived:** [CreateAgentOptions](/api/E2E/CreateAgentOptions/)
-
 [View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E/Agent/AgentOptions.cs)
 
 ## Properties
@@ -238,7 +236,7 @@ public IReadOnlyDictionary<string, AgentToolFactory>? ToolFactories { get; init;
 Project tools built from the config's services, by name: upstream's `({ services }) => defineTool(...)` entries of `tools`
 (`AgentToolFactory`), kept apart from [Tools](#E2E_AgentOptions_Tools) so existing callers keep their types. A factory tool is offered like
 any other, and a read-only call of it ends a cached replay as a gap, since it reads data the replay cannot check. A name may not
-be in both [Tools](#E2E_AgentOptions_Tools) and here. [CreateAgentOptions](/api/E2E/CreateAgentOptions/) takes none: a program starts no services for a factory to read.
+be in both [Tools](#E2E_AgentOptions_Tools) and here. A program's agents take none: `launch()` starts no services for a factory to read.
 
 **Value:** [IReadOnlyDictionary&lt;string, AgentToolFactory&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlydictionary-2)
 

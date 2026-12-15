@@ -19,7 +19,7 @@ public sealed class SoftValueExpectation<T>
 ```
 
 
-The value matchers of `ValueExpectation&lt;T&gt;`, but an `ASSERTION_FAILED` is kept on the session instead of thrown, and the
+The value matchers of `ValueExpectation<T>`, but an `ASSERTION_FAILED` is kept on the session instead of thrown, and the
 test body runs on. Any other error, such as `INVALID_ARGUMENT`, still throws.
 
 **Type parameters**
@@ -92,7 +92,7 @@ public void ToBe(T expected)
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`, with a failure kept.
+The matcher of the same name on `ValueExpectation<T>`, with a failure kept.
 
 **Parameters**
 
@@ -111,7 +111,7 @@ public void ToBeCloseTo(double expected, int digits = 2)
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`, with a failure kept.
+The matcher of the same name on `ValueExpectation<T>`, with a failure kept.
 
 **Parameters**
 
@@ -131,7 +131,7 @@ public void ToBeDefined()
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`, with a failure kept.
+The matcher of the same name on `ValueExpectation<T>`, with a failure kept.
 
 <a id="E2E_SoftValueExpectation_1_ToBeFalsy_"></a>
 <a id="E2E_SoftValueExpectation_1_ToBeFalsy"></a>
@@ -144,7 +144,7 @@ public void ToBeFalsy()
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`, with a failure kept.
+The matcher of the same name on `ValueExpectation<T>`, with a failure kept.
 
 <a id="E2E_SoftValueExpectation_1_ToBeGreaterThan_"></a>
 <a id="E2E_SoftValueExpectation_1_ToBeGreaterThan_System_Double_"></a>
@@ -157,7 +157,7 @@ public void ToBeGreaterThan(double expected)
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`, with a failure kept.
+The matcher of the same name on `ValueExpectation<T>`, with a failure kept.
 
 **Parameters**
 
@@ -176,7 +176,7 @@ public void ToBeGreaterThanOrEqual(double expected)
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`, with a failure kept.
+The matcher of the same name on `ValueExpectation<T>`, with a failure kept.
 
 **Parameters**
 
@@ -195,7 +195,7 @@ public void ToBeInstanceOf(Type expected)
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`, with a failure kept.
+The matcher of the same name on `ValueExpectation<T>`, with a failure kept.
 
 **Parameters**
 
@@ -213,7 +213,7 @@ public void ToBeInstanceOf<TClass>()
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`, with a failure kept.
+The matcher of the same name on `ValueExpectation<T>`, with a failure kept.
 
 **Type parameters**
 
@@ -232,7 +232,7 @@ public void ToBeLessThan(double expected)
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`, with a failure kept.
+The matcher of the same name on `ValueExpectation<T>`, with a failure kept.
 
 **Parameters**
 
@@ -251,7 +251,7 @@ public void ToBeLessThanOrEqual(double expected)
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`, with a failure kept.
+The matcher of the same name on `ValueExpectation<T>`, with a failure kept.
 
 **Parameters**
 
@@ -270,7 +270,7 @@ public void ToBeNull()
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`, with a failure kept.
+The matcher of the same name on `ValueExpectation<T>`, with a failure kept.
 
 <a id="E2E_SoftValueExpectation_1_ToBeOK_"></a>
 <a id="E2E_SoftValueExpectation_1_ToBeOK"></a>
@@ -283,7 +283,7 @@ public void ToBeOK()
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`, with a failure kept.
+The matcher of the same name on `ValueExpectation<T>`, with a failure kept.
 
 <a id="E2E_SoftValueExpectation_1_ToBeTruthy_"></a>
 <a id="E2E_SoftValueExpectation_1_ToBeTruthy"></a>
@@ -296,7 +296,7 @@ public void ToBeTruthy()
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`, with a failure kept.
+The matcher of the same name on `ValueExpectation<T>`, with a failure kept.
 
 <a id="E2E_SoftValueExpectation_1_ToBeUndefined_"></a>
 <a id="E2E_SoftValueExpectation_1_ToBeUndefined"></a>
@@ -309,7 +309,7 @@ public void ToBeUndefined()
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`, with a failure kept.
+The matcher of the same name on `ValueExpectation<T>`, with a failure kept.
 
 <a id="E2E_SoftValueExpectation_1_ToContain_"></a>
 <a id="E2E_SoftValueExpectation_1_ToContain_System_Object_"></a>
@@ -322,7 +322,7 @@ public void ToContain(object? expected)
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`, with a failure kept.
+The matcher of the same name on `ValueExpectation<T>`, with a failure kept.
 
 **Parameters**
 
@@ -341,7 +341,7 @@ public void ToContainEqual(object? expected)
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`, with a failure kept.
+The matcher of the same name on `ValueExpectation<T>`, with a failure kept.
 
 **Parameters**
 
@@ -360,7 +360,7 @@ public void ToEqual(object? expected)
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`, with a failure kept.
+The matcher of the same name on `ValueExpectation<T>`, with a failure kept.
 
 **Parameters**
 
@@ -379,7 +379,7 @@ public void ToHaveLength(int expected)
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`, with a failure kept.
+The matcher of the same name on `ValueExpectation<T>`, with a failure kept.
 
 **Parameters**
 
@@ -398,7 +398,7 @@ public void ToHaveProperty(IReadOnlyList<object> path)
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`, with a failure kept.
+The matcher of the same name on `ValueExpectation<T>`, with a failure kept.
 
 **Parameters**
 
@@ -416,7 +416,7 @@ public void ToHaveProperty(IReadOnlyList<object> path, object? expected)
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`, with a failure kept.
+The matcher of the same name on `ValueExpectation<T>`, with a failure kept.
 
 **Parameters**
 
@@ -435,7 +435,7 @@ public void ToHaveProperty(string path)
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`, with a failure kept.
+The matcher of the same name on `ValueExpectation<T>`, with a failure kept.
 
 **Parameters**
 
@@ -453,7 +453,7 @@ public void ToHaveProperty(string path, object? expected)
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`, with a failure kept.
+The matcher of the same name on `ValueExpectation<T>`, with a failure kept.
 
 **Parameters**
 
@@ -473,7 +473,7 @@ public void ToMatch(string expected)
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`, with a failure kept.
+The matcher of the same name on `ValueExpectation<T>`, with a failure kept.
 
 **Parameters**
 
@@ -491,7 +491,7 @@ public void ToMatch(Regex expected)
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`, with a failure kept.
+The matcher of the same name on `ValueExpectation<T>`, with a failure kept.
 
 **Parameters**
 
@@ -510,7 +510,7 @@ public void ToMatchObject(object expected)
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`, with a failure kept.
+The matcher of the same name on `ValueExpectation<T>`, with a failure kept.
 
 **Parameters**
 
@@ -529,7 +529,7 @@ public TOutput? ToMatchSchema<TOutput>(StandardSchemaV1<TOutput> schema)
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`, with a failure kept. It returns the schema's output when the value
+The matcher of the same name on `ValueExpectation<T>`, with a failure kept. It returns the schema's output when the value
 matches, and `null` (the default) after a kept failure, as it does when negated.
 
 **Type parameters**
@@ -542,7 +542,7 @@ matches, and `null` (the default) after a kept failure, as it does when negated.
 
 | Name | Type | Description |
 | --- | --- | --- |
-| `schema` | `StandardSchemaV1&lt;TOutput&gt;` |  |
+| `schema` | `StandardSchemaV1<TOutput>` |  |
 
 **Returns:** `TOutput`
 
@@ -557,7 +557,7 @@ public Task ToPassAsync(PassOptions? options = null, CancellationToken cancellat
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`, with a failure kept.
+The matcher of the same name on `ValueExpectation<T>`, with a failure kept.
 
 **Parameters**
 
@@ -579,7 +579,7 @@ public void ToStrictEqual(object? expected)
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`, with a failure kept.
+The matcher of the same name on `ValueExpectation<T>`, with a failure kept.
 
 **Parameters**
 
@@ -598,7 +598,7 @@ public void ToThrow()
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`, with a failure kept.
+The matcher of the same name on `ValueExpectation<T>`, with a failure kept.
 
 <a id="E2E_SoftValueExpectation_1_ToThrow_E2E_AsymmetricMatcher_"></a>
 
@@ -610,7 +610,7 @@ public void ToThrow(AsymmetricMatcher expected)
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`, with a failure kept.
+The matcher of the same name on `ValueExpectation<T>`, with a failure kept.
 
 **Parameters**
 
@@ -628,7 +628,7 @@ public void ToThrow(Exception expected)
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`, with a failure kept.
+The matcher of the same name on `ValueExpectation<T>`, with a failure kept.
 
 **Parameters**
 
@@ -646,7 +646,7 @@ public void ToThrow(string expected)
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`, with a failure kept.
+The matcher of the same name on `ValueExpectation<T>`, with a failure kept.
 
 **Parameters**
 
@@ -664,7 +664,7 @@ public void ToThrow(Regex expected)
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`, with a failure kept.
+The matcher of the same name on `ValueExpectation<T>`, with a failure kept.
 
 **Parameters**
 
@@ -682,7 +682,7 @@ public void ToThrow(Type expected)
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`, with a failure kept.
+The matcher of the same name on `ValueExpectation<T>`, with a failure kept.
 
 **Parameters**
 
@@ -700,7 +700,7 @@ public void ToThrow<TException>() where TException : Exception
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`, with a failure kept.
+The matcher of the same name on `ValueExpectation<T>`, with a failure kept.
 
 **Type parameters**
 

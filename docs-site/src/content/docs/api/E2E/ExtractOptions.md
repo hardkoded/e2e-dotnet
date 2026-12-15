@@ -20,7 +20,7 @@ public sealed class ExtractOptions
 
 
 `agent.extract`: one extraction and one repair round. The type argument of
-`ExtractAsync&lt;T&gt;` is the schema.
+`ExtractAsync<T>` is the schema.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 

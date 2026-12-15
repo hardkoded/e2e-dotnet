@@ -15,7 +15,7 @@ Namespace: [E2E](/api/E2E/)
 
 
 ```csharp
-public sealed class WebContext : WindowContext
+public sealed class WebContext : WindowContext, IAsyncDisposable
 ```
 
 
@@ -24,6 +24,8 @@ The context of a web target: one browser context, its tabs as screens, and what 
 version. Upstream's `WebContext` (`web/fixtures.ts`).
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object) → [Context](/api/E2E/Context/) → [WindowContext](/api/E2E/WindowContext/)
+
+**Implements:** [IAsyncDisposable](https://learn.microsoft.com/dotnet/api/system.iasyncdisposable)
 
 [View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E/Run/WebContext.cs)
 

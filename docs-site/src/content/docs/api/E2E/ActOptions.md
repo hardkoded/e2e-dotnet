@@ -23,8 +23,6 @@ Values passed into one `ActAsync` goal. Put fresh data in [Unique(string)](/api/
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 
-**Derived:** [CachingActOptions](/api/E2E/CachingActOptions/)
-
 [View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E/Agent/Agent.cs)
 
 ## Properties
