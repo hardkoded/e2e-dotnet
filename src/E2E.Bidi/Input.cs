@@ -372,7 +372,7 @@ internal sealed class Keyboard(BiDiDriver driver, Func<string> context)
         {
             await SendAsync(actions, cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception) when (mods.Count > 0)
+        catch (Exception cause) when (mods.Count > 0)
         {
             // WebDriver BiDi aborts on a failing tick before the trailing keyUp ticks run, leaving the modifiers held.
             try
@@ -381,10 +381,11 @@ internal sealed class Keyboard(BiDiDriver driver, Func<string> context)
                     .ConfigureAwait(false);
             }
 #pragma warning disable CA1031 // Upstream's release is best effort: the failure that brought us here is the one to report.
-            catch (Exception)
+            catch (Exception release)
 #pragma warning restore CA1031
             {
-                // Nothing more to do for a release that failed too.
+                // The failure to report is the first one; the release's rides along on it.
+                cause.Data["modifierRelease"] = release.Message;
             }
 
             throw;
@@ -630,7 +631,7 @@ internal sealed class Mouse(BiDiDriver driver, Func<string> context, Action<bool
                 parameters.Actions.Add(pointer);
                 await driver.Input.PerformActionsAsync(parameters, null, cancellationToken).ConfigureAwait(false);
             }
-            catch (Exception)
+            catch (Exception cause)
             {
                 // WebDriver BiDi aborts on a failing pointer tick before trailing keyUp ticks run, leaving modifiers held.
                 try
@@ -648,10 +649,11 @@ internal sealed class Mouse(BiDiDriver driver, Func<string> context, Action<bool
                         .ConfigureAwait(false);
                 }
 #pragma warning disable CA1031 // Upstream's release is best effort: the failure that brought us here is the one to report.
-                catch (Exception)
+                catch (Exception release)
 #pragma warning restore CA1031
                 {
-                    // Nothing more to do for a release that failed too.
+                    // The failure to report is the first one; the release's rides along on it.
+                    cause.Data["modifierRelease"] = release.Message;
                 }
 
                 throw;
