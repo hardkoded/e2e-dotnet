@@ -26,45 +26,42 @@ internal static class PointerSteps
             )
             .ToArray();
 
-    /// <summary>The answers of a page whose node is ready for a click, with the box that <c>stableBox</c> reads each time it is asked. Upstream's <c>boxes</c>.</summary>
+    /// <summary>The answers of a page whose node is ready for a click, with the box that <c>probeActionable</c> reads each time it is asked. Upstream's <c>boxes</c>.</summary>
     public static Func<string, PageAnswer> Boxes(
         Func<(double X, double Y, bool Moving)> next,
         Func<bool>? enabled = null
     ) =>
         name =>
         {
-            if (name == "stableBox")
+            if (name != "probeActionable")
             {
-                var (x, y, moving) = next();
-                return PageAnswer.Value(
-                    new
+                return PageAnswer.Value(null);
+            }
+
+            if (enabled is not null && !enabled())
+            {
+                return PageAnswer.Value(new { ok = false, reason = "it is disabled" });
+            }
+
+            var (x, y, moving) = next();
+            if (moving)
+            {
+                return PageAnswer.Value(new { ok = false, reason = "it is still moving" });
+            }
+
+            return PageAnswer.Value(
+                new
+                {
+                    ok = true,
+                    point = new { x = x + 10, y = y + 10 },
+                    ownBox = new
                     {
-                        box = new
-                        {
-                            x,
-                            y,
-                            width = 20,
-                            height = 20,
-                        },
-                        moving,
-                    }
-                );
-            }
-
-            if (name == "checkEnabled")
-            {
-                return PageAnswer.Value(
-                    enabled is null || enabled()
-                        ? new { ok = true, reason = (string?)null }
-                        : new { ok = false, reason = (string?)"it is disabled" }
-                );
-            }
-
-            return name switch
-            {
-                "metrics" => PageAnswer.Value(new { width = 800, height = 600 }),
-                "hitTest" => PageAnswer.Value(new { ok = true }),
-                _ => PageAnswer.Value(null),
-            };
+                        x,
+                        y,
+                        width = 20,
+                        height = 20,
+                    },
+                }
+            );
         };
 }

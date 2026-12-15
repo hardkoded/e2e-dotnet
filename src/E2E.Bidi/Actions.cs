@@ -264,9 +264,8 @@ internal static class Actions
         ArgumentNullException.ThrowIfNull(tab);
         ArgumentNullException.ThrowIfNull(budget);
         var chord = KeyChordOf(key);
-        await WithModifiersAsync(budget, tab, chord.Modifiers, () =>
-                tab.Keyboard.PressAsync(chord.Key, budget.Call.Signal)
-            )
+        await budget
+            .SendAsync(() => tab.Keyboard.PressChordAsync(chord.Key, chord.Modifiers, budget.Call.Signal))
             .ConfigureAwait(false);
     }
 
@@ -360,105 +359,56 @@ internal static class Actions
     }
 
     /// <summary>
-    /// Waits until the node can take a pointer action, then returns the point to send it to, in the tab's viewport: in the document, enabled
-    /// when <paramref name="enabled"/> asks, scrolled into view, laid out with a box that holds still for a frame, still enabled then, and
-    /// the topmost thing at its centre (or a label for it). Upstream's <c>actionablePoint</c>.
+    /// Waits until the node can take a pointer action, then returns the point to send it to, in the tab's viewport, and the element's own
+    /// box (null when only a label draws it): in the document, enabled when <paramref name="enabled"/> asks, scrolled into view, laid out
+    /// with a box that holds still for a frame, still enabled then, and the topmost thing at its centre (or a label for it), all read by
+    /// one <c>probeActionable</c> page call. Upstream's <c>actionableTarget</c>.
     /// </summary>
-    private static async Task<Point> ActionablePointAsync(WaitTarget target, bool enabled)
+    private static async Task<(Point Point, NodeBox? OwnBox)> ActionableTargetAsync(WaitTarget target, bool enabled)
     {
         var reason = "it never became actionable";
-        Point? point = null;
+        (Point Point, NodeBox? OwnBox)? foundTarget = null;
         var covered = false;
         var tab = target.Home.Tab;
         var signal = target.Call.Signal;
+        var topLevel = target.Home.Context == tab.Context;
 
-        bool Over() => target.Deadline.Expired(target.Clock.GetUtcNow()) || signal.IsCancellationRequested;
-
-        async Task<(Point? Found, string? Reason)> ProbeAsync()
+        async Task<((Point Point, NodeBox? OwnBox)? Found, string? Reason)> ProbeAsync()
         {
-            var state = (await OpAsync<InPage.Readiness>(target, NodeOps.CheckEnabled, enabled).ConfigureAwait(false))!;
-            if (!state.Ok)
-            {
-                return (null, state.Reason);
-            }
-
-            // A reply that came after the wait gave up sends no scroll: the operation has ended, and nothing more may reach the app.
-            if (Over())
-            {
-                return (null, reason);
-            }
-
-            // After a read where something covered the element, it is scrolled to the centre, clear of sticky chrome at an edge. The scroll
-            // may wait for the page library's install first, and goes out only while the wait still runs.
+            // After a read where something covered the element, it is scrolled to the centre, clear of sticky chrome at an edge.
             var recenter = covered;
             covered = false;
-            var scrolled = await WhileWaitingAsync<JsonElement?>(target, () =>
-                    recenter
-                        ? OpAsync<JsonElement?>(target, NodeOps.ScrollIntoView)
-                        : OpAsync<JsonElement?>(target, NodeOps.ScrollIntoViewIfNeeded, true)
-                )
-                .ConfigureAwait(false);
-            if (scrolled.Ended || Over())
-            {
-                return (null, reason);
-            }
 
-            // The read waits up to two frames: one that would end past the wait's deadline leaves it to report what it waited for.
-            var settled = await Budgets
-                .AnswerOrAsync<StableBoxResult?>(
-                    OpAsync<StableBoxResult>(target, NodeOps.StableBox),
+            // The probe may wait for the page library's install first, and goes out only while the wait still runs so nothing scrolls after
+            // the wait ended. Its stability check waits up to two frames: one that would end past the wait's deadline leaves it to report
+            // what it waited for.
+            var (ended, probe) = await Budgets
+                .AnswerOrAsync(
+                    WhileWaitingAsync<ActionableProbe>(target, () =>
+                        OpAsync<ActionableProbe>(target, NodeOps.ProbeActionable, enabled, recenter)
+                    ),
                     target.Deadline.Remaining(target.Clock.GetUtcNow()),
-                    null
+                    (true, null)
                 )
                 .ConfigureAwait(false);
-            if (settled is null || signal.IsCancellationRequested)
+            if (ended || probe is null || signal.IsCancellationRequested)
             {
                 return (null, reason);
             }
 
-            if (settled.Box is not { } box)
+            if (!probe.Ok)
             {
-                return (null, "it has no box on screen (hidden, or empty)");
+                covered = probe.Covered == true;
+                return (null, probe.Reason);
             }
 
-            if (settled.Moving)
+            var point = new Point(probe.Point!.X, probe.Point.Y);
+            if (topLevel)
             {
-                return (null, "it is still moving");
+                return ((point, probe.OwnBox), null);
             }
 
-            // Checked again once the box holds still: an app can disable or block the element as it scrolls in or settles.
-            var settledState = (
-                await OpAsync<InPage.Readiness>(target, NodeOps.CheckEnabled, enabled).ConfigureAwait(false)
-            )!;
-            if (!settledState.Ok)
-            {
-                return (null, settledState.Reason);
-            }
-
-            // Measure the element's own document viewport so oversized or partially scrolled elements inside an iframe clip to the frame's visible area.
-            var metrics = (
-                await PageLib
-                    .PageCallAsync<PageMetrics>(tab.Driver, target.Home.Context, "metrics", [], signal)
-                    .ConfigureAwait(false)
-            )!;
-            var shown = Clip(box, metrics.Width, metrics.Height);
-            if (shown is null)
-            {
-                return (null, "it is outside the viewport");
-            }
-
-            var centre = Whole(new Point(shown.X + (shown.Width / 2), shown.Y + (shown.Height / 2)));
-            var hit = (
-                await OpAsync<InPage.Readiness>(target, NodeOps.HitTest, centre.X, centre.Y).ConfigureAwait(false)
-            )!;
-            covered = !hit.Ok;
-            if (!hit.Ok)
-            {
-                return (null, hit.Reason);
-            }
-
-            var offset = await tab.OffsetOfAsync(target.Home.Context, (centre.X, centre.Y), signal)
-                .ConfigureAwait(false);
+            var offset = await tab.OffsetOfAsync(target.Home.Context, (point.X, point.Y), signal).ConfigureAwait(false);
             if (offset is null)
             {
                 throw BidiErrors.Stale("the frame the element is in went away");
@@ -470,7 +420,7 @@ internal static class Actions
                 return (null, "the frame it is in is hidden, or something covers the frame there");
             }
 
-            return (Whole(new Point(centre.X + offset.X, centre.Y + offset.Y)), null);
+            return ((Whole(new Point(point.X + offset.X, point.Y + offset.Y)), probe.OwnBox), null);
         }
 
         await Time.PollConditionAsync(
@@ -489,36 +439,22 @@ internal static class Actions
                             return false;
                         }
 
-                        point = found;
+                        foundTarget = found;
                         return true;
                     },
                     OnTimeout = _ => BidiErrors.NotActionable($"the element cannot take the action: {reason}"),
                 }
             )
             .ConfigureAwait(false);
-        return point ?? throw BidiErrors.NotActionable($"the element cannot take the action: {reason}");
+        return foundTarget ?? throw BidiErrors.NotActionable($"the element cannot take the action: {reason}");
     }
+
+    /// <summary>Waits until the node can take a pointer action, then returns the point to send it to. Upstream's <c>actionablePoint</c>.</summary>
+    private static async Task<Point> ActionablePointAsync(WaitTarget target, bool enabled) =>
+        (await ActionableTargetAsync(target, enabled).ConfigureAwait(false)).Point;
 
     /// <summary>Rounds a point to whole CSS pixels. Upstream's <c>whole</c>.</summary>
     private static Point Whole(Point point) => new(Input.Round(point.X), Input.Round(point.Y));
-
-    /// <summary>The part of a box inside a viewport of the given size, or null when none of it is. Upstream's <c>clip</c>.</summary>
-    private static NodeBox? Clip(NodeBox box, double width, double height)
-    {
-        var left = Math.Max(0, box.X);
-        var top = Math.Max(0, box.Y);
-        var right = Math.Min(width, box.X + box.Width);
-        var bottom = Math.Min(height, box.Y + box.Height);
-        return right > left && bottom > top
-            ? new NodeBox
-            {
-                X = left,
-                Y = top,
-                Width = right - left,
-                Height = bottom - top,
-            }
-            : null;
-    }
 
     // --- node actions ---
 
@@ -582,28 +518,26 @@ internal static class Actions
         var (budget, home) = (step.Budget, step.Home);
         await WaitReadyAsync(step, NodeOps.CheckEditable).ConfigureAwait(false);
 
-        // A date, time, color, or range input takes no typed text: its value is set, as a browser's own picker does.
-        var set = await budget
-            .SendAsync(() => OpAsync<InPage.Readiness>(step, NodeOps.SetValue, value))
-            .ConfigureAwait(false);
-        if (set is not null)
+        // Date/time/color/range inputs set their value directly; text fields focus, select, and insert text in one round-trip.
+        var outcome = (
+            await budget.SendAsync(() => OpAsync<FillOutcome>(step, NodeOps.FillValue, value)).ConfigureAwait(false)
+        )!;
+        if (outcome.Kind == "set")
         {
-            if (!set.Ok)
+            if (outcome.Result is { Ok: false } refused)
             {
-                throw BidiErrors.NotActionable(set.Reason ?? "");
+                throw BidiErrors.NotActionable(refused.Reason ?? "");
             }
 
             return;
         }
 
-        // The app's focus handler can hand focus on; text goes only to the node that still holds it.
-        if (await budget.SendAsync(() => OpAsync<bool?>(step, NodeOps.SelectContents)).ConfigureAwait(false) != true)
+        if (outcome.Kind == "lostFocus")
         {
             throw BidiErrors.LostFocus();
         }
 
-        // The selection is replaced by the text inserted, with input events and no key events, as a paste does; pressSequentially types keys.
-        if (await budget.SendAsync(() => OpAsync<bool?>(step, NodeOps.InsertText, value)).ConfigureAwait(false) == true)
+        if (outcome.Kind == "inserted")
         {
             return;
         }
@@ -624,20 +558,20 @@ internal static class Actions
     private static async Task SetCheckedAsync(Step step, bool want)
     {
         var kind = want ? "check" : "uncheck";
-        var now = await OpAsync<bool?>(step, NodeOps.ReadChecked).ConfigureAwait(false);
-        if (now is null)
+        var initial = (await OpAsync<CheckStateResult>(step, NodeOps.CheckState, want).ConfigureAwait(false))!;
+        if (initial.Kind == "none")
         {
             throw BidiErrors.NotActionable(
                 $"Not a checkbox or radio button: the element has no checked state to {kind}"
             );
         }
 
-        if (now == want)
+        if (initial.Kind == "already")
         {
             return;
         }
 
-        if (!want && await OpAsync<bool?>(step, NodeOps.IsNativeRadio).ConfigureAwait(false) == true)
+        if (initial.Kind == "radio")
         {
             throw BidiErrors.NotActionable("uncheck cannot clear a radio button; select another radio in its group");
         }
@@ -741,8 +675,9 @@ internal static class Actions
         var chord = KeyChordOf(action.Key);
         await WaitReadyAsync(step, NodeOps.CheckConnected).ConfigureAwait(false);
         await step.Budget.SendAsync(() => OpAsync<string>(step, NodeOps.Focus)).ConfigureAwait(false);
-        await WithModifiersAsync(step.Budget, step.Home.Tab, chord.Modifiers, () =>
-                step.Home.Tab.Keyboard.PressAsync(chord.Key, step.Call.Signal)
+        await step
+            .Budget.SendAsync(() =>
+                step.Home.Tab.Keyboard.PressChordAsync(chord.Key, chord.Modifiers, step.Call.Signal)
             )
             .ConfigureAwait(false);
     }
@@ -797,17 +732,43 @@ internal static class Actions
             }
         }
 
-        if (await OpAsync<bool?>(step, NodeOps.IsFileInput).ConfigureAwait(false) != true)
+        var reason = "";
+        string? state = null;
+        await Time.PollConditionAsync(
+                new PollConditionOptions
+                {
+                    Deadline = step.Deadline,
+                    Clock = step.Clock,
+                    Token = step.Call.Signal,
+                    Negated = false,
+                    Evaluate = async () =>
+                    {
+                        var checkedState = (
+                            await OpAsync<FileInputStateResult>(step, NodeOps.FileInputState, files.Count)
+                                .ConfigureAwait(false)
+                        )!;
+                        if (checkedState.Kind == "notReady")
+                        {
+                            reason = checkedState.Reason ?? "";
+                            return false;
+                        }
+
+                        if (checkedState.Kind == "invalid")
+                        {
+                            throw new TestException("INVALID_ARGUMENT", $"setInputFiles: {checkedState.Reason}");
+                        }
+
+                        state = checkedState.Kind;
+                        return true;
+                    },
+                    OnTimeout = _ => BidiErrors.NotActionable($"the element cannot take the action: {reason}"),
+                }
+            )
+            .ConfigureAwait(false);
+        if (state == "chooser")
         {
             await ChooseFilesAsync(step, files).ConfigureAwait(false);
             return;
-        }
-
-        await WaitReadyAsync(step, NodeOps.CheckFileInput).ConfigureAwait(false);
-        var takes = (await OpAsync<InPage.Readiness>(step, NodeOps.TakesFiles, files.Count).ConfigureAwait(false))!;
-        if (!takes.Ok)
-        {
-            throw new TestException("INVALID_ARGUMENT", $"setInputFiles: {takes.Reason}");
         }
 
         if (files.Count == 0)
@@ -998,10 +959,17 @@ internal static class Actions
 
     private static async Task SwipeNodeAsync(Step step, LocatorAction.Swipe action)
     {
-        var point = await ActionablePointAsync(step, false).ConfigureAwait(false);
-        var box = await OpAsync<NodeBox>(step, NodeOps.Box).ConfigureAwait(false)
-            ?? throw BidiErrors.NotActionable("the element has no box on screen to swipe");
-        await SwipeAsync(step.Budget, step.Home.Tab, point, box.Width, box.Height, action.Direction, action.Momentum)
+        var target = await ActionableTargetAsync(step, false).ConfigureAwait(false);
+        var box = target.OwnBox ?? throw BidiErrors.NotActionable("the element has no box on screen to swipe");
+        await SwipeAsync(
+                step.Budget,
+                step.Home.Tab,
+                target.Point,
+                box.Width,
+                box.Height,
+                action.Direction,
+                action.Momentum
+            )
             .ConfigureAwait(false);
     }
 
@@ -1043,8 +1011,16 @@ internal static class Actions
         MouseButton button,
         IReadOnlyList<string> modifiers
     ) =>
-        await WithModifiersAsync(budget, tab, modifiers, () =>
-                tab.Mouse.ClickAsync(at.X, at.Y, button, clickCount, budget.Call.Signal)
+        await budget
+            .SendAsync(() =>
+                tab.Mouse.ClickAsync(
+                    at.X,
+                    at.Y,
+                    button,
+                    clickCount,
+                    tab.Keyboard.UnheldValues(modifiers),
+                    budget.Call.Signal
+                )
             )
             .ConfigureAwait(false);
 
@@ -1180,8 +1156,7 @@ internal static class Actions
             ScrollDirection.Right => (distance, 0d),
             _ => (-distance, 0d),
         };
-        await budget.SendAsync(() => tab.Mouse.MoveAsync(at.X, at.Y, null, signal)).ConfigureAwait(false);
-        await budget.SendAsync(() => tab.Mouse.WheelAsync(deltaX, deltaY, signal)).ConfigureAwait(false);
+        await budget.SendAsync(() => tab.Mouse.WheelAtAsync(at.X, at.Y, deltaX, deltaY, signal)).ConfigureAwait(false);
         try
         {
             await tab.CallAsync<JsonElement?>("nextFrame", [], signal).ConfigureAwait(false);
@@ -1191,57 +1166,6 @@ internal static class Actions
 #pragma warning restore CA1031
         {
             // A page that cannot say it rendered has still been scrolled.
-        }
-    }
-
-    /// <summary>
-    /// Sends <paramref name="input"/> with <paramref name="modifiers"/> held. Every modifier that went down comes up, whatever happens; one
-    /// the test already holds stays the test's. Upstream's <c>withModifiers</c>.
-    /// </summary>
-    private static async Task WithModifiersAsync(
-        Budget budget,
-        Tab tab,
-        IReadOnlyList<string> modifiers,
-        Func<Task> input
-    )
-    {
-        var keyboard = tab.Keyboard;
-        List<string> held = [];
-        try
-        {
-            foreach (var modifier in modifiers)
-            {
-                if (keyboard.Holds(modifier))
-                {
-                    continue;
-                }
-
-                await budget
-                    .SendAsync(() =>
-                    {
-                        held.Add(modifier);
-                        return keyboard.DownAsync(modifier, budget.Call.Signal);
-                    })
-                    .ConfigureAwait(false);
-            }
-
-            await budget.SendAsync(input).ConfigureAwait(false);
-        }
-        finally
-        {
-            for (var index = held.Count - 1; index >= 0; index -= 1)
-            {
-                try
-                {
-                    await keyboard.UpAsync(held[index]).ConfigureAwait(false);
-                }
-#pragma warning disable CA1031 // Upstream's catch takes any failure: every modifier that went down gets its release.
-                catch (Exception)
-#pragma warning restore CA1031
-                {
-                    // The next modifier is released all the same.
-                }
-            }
         }
     }
 

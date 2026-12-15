@@ -75,13 +75,19 @@ public sealed class DragToTests
     }
 
     [Fact]
-    public async Task Clips_an_oversized_iframe_element_box_to_the_iframe_viewport_before_hit_testing()
+    public async Task Translates_an_iframe_element_probe_point_through_its_frame_offset_before_clicking()
     {
-        var hitPoints = new List<string>();
+        var frameChecks = new List<string>();
+        var inputs = new List<System.Text.Json.JsonElement>();
         await using var page = await ScriptedTab.StartRawAsync(command =>
         {
             if (command.Method == "input.performActions")
             {
+                lock (inputs)
+                {
+                    inputs.Add(command.Params.Clone());
+                }
+
                 return FakeAnswer.Success("{}");
             }
 
@@ -99,16 +105,11 @@ public sealed class DragToTests
             var name = arguments[0].GetProperty("value").GetString()!;
             var args = System.Text.Json.JsonDocument.Parse(arguments[1].GetProperty("value").GetString()!).RootElement;
             var op = name == "op" ? args[1].GetString()! : name;
-            var opArgs = name == "op" && args.GetArrayLength() > 2 ? args[2].GetRawText() : args.GetRawText();
             var value = op switch
             {
-                "checkEnabled" => """{"ok":true}""",
-                "stableBox" => """{"box":{"x":0,"y":0,"width":200,"height":420},"moving":false}""",
-                "metrics" => context == "iframe-1"
-                    ? """{"width":200,"height":100}"""
-                    : """{"width":800,"height":600}""",
-                "hitTest" => Record(opArgs),
-                "frameBox" => """{"x":10,"y":20,"hit":true}""",
+                "probeActionable" when context == "iframe-1" =>
+                    """{"ok":true,"point":{"x":100,"y":50},"ownBox":{"x":0,"y":0,"width":200,"height":420}}""",
+                "frameBox" => Record(args.GetRawText()),
                 _ => "null",
             };
             return FakeAnswer.Success(
@@ -117,14 +118,14 @@ public sealed class DragToTests
                     + "}}"
             );
 
-            string Record(string hit)
+            string Record(string check)
             {
-                lock (hitPoints)
+                lock (frameChecks)
                 {
-                    hitPoints.Add(hit);
+                    frameChecks.Add(check);
                 }
 
-                return """{"ok":true}""";
+                return """{"x":10,"y":20,"hit":true}""";
             }
         });
         var tab = new E2E.Bidi.Tab(page.Tab.Driver, "top");
@@ -136,6 +137,38 @@ public sealed class DragToTests
             new LocatorAction.Tap(),
             ActionsFixtures.BudgetFor("tap")
         );
-        Assert.Equal(["[100,50]"], hitPoints);
+        Assert.Equal(["[\"#tall\",100,50]"], frameChecks);
+        Assert.Equal(["move 110,70", "pointerDown", "pointerUp"], Pointer(inputs));
+    }
+
+    [Fact]
+    public async Task Rejects_swipe_on_a_boxless_control_drawn_only_by_its_label()
+    {
+        await using var page = await ActionsFixtures.ScriptedTabAsync(
+            name =>
+                PageAnswer.Value(
+                    name == "probeActionable"
+                        ? new
+                        {
+                            ok = true,
+                            point = new { x = 120, y = 60 },
+                            ownBox = (object?)null,
+                        }
+                        : null
+                ),
+            ActionsFixtures.NullValue
+        );
+        var home = new NodeHome(page.Tab, "top", "n1");
+        var failure = await Assert.ThrowsAsync<EngineException>(() =>
+            E2E.Bidi.Actions.PerformOnNodeAsync(
+                new ActionContext(".", _ => home),
+                home,
+                new LocatorAction.Swipe(ScrollDirection.Down),
+                ActionsFixtures.BudgetFor("swipe")
+            )
+        );
+        Assert.Equal("NOT_ACTIONABLE", failure.Code);
+        Assert.Matches("no box on screen to swipe", failure.Message);
+        Assert.Empty(page.Inputs);
     }
 }

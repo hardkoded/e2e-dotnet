@@ -20,31 +20,28 @@ public sealed class CheckTests
                 return PageAnswer.Exception("Node is detached: it is no longer in the document");
             }
 
-            if (name == "readChecked")
+            if (name == "checkState")
             {
                 clicked = true;
-                return PageAnswer.Value(false);
+                return PageAnswer.Value(new { kind = "toggle" });
             }
 
             return name switch
             {
-                "isNativeRadio" => PageAnswer.Value(false),
-                "checkEnabled" => PageAnswer.Value(new { ok = true }),
-                "stableBox" => PageAnswer.Value(
+                "probeActionable" => PageAnswer.Value(
                     new
                     {
-                        box = new
+                        ok = true,
+                        point = new { x = 20, y = 20 },
+                        ownBox = new
                         {
                             x = 10,
                             y = 10,
                             width = 20,
                             height = 20,
                         },
-                        moving = false,
                     }
                 ),
-                "metrics" => PageAnswer.Value(new { width = 800, height = 600 }),
-                "hitTest" => PageAnswer.Value(new { ok = true }),
                 _ => PageAnswer.Value(null),
             };
         };

@@ -88,6 +88,74 @@ internal sealed record StableBoxResult
     public bool Moving { get; init; }
 }
 
+/// <summary>What <c>probeActionable</c> answers: the viewport point and the element's own box (null when drawn only by a label), or why it cannot be acted on yet. Upstream's <c>ActionableProbe</c>.</summary>
+internal sealed record ActionableProbe
+{
+    /// <summary>Whether the node can take the action.</summary>
+    [JsonPropertyName("ok")]
+    public bool Ok { get; init; }
+
+    /// <summary>The point to aim at, in the node's document viewport, when <see cref="Ok"/>.</summary>
+    [JsonPropertyName("point")]
+    public NodePoint? Point { get; init; }
+
+    /// <summary>The element's own box, null when only a label draws it.</summary>
+    [JsonPropertyName("ownBox")]
+    public NodeBox? OwnBox { get; init; }
+
+    /// <summary>Why it cannot, when not <see cref="Ok"/>.</summary>
+    [JsonPropertyName("reason")]
+    public string? Reason { get; init; }
+
+    /// <summary>Whether something covers the element.</summary>
+    [JsonPropertyName("covered")]
+    public bool? Covered { get; init; }
+}
+
+/// <summary>A point in its document's viewport.</summary>
+internal sealed record NodePoint
+{
+    /// <summary>Left.</summary>
+    [JsonPropertyName("x")]
+    public double X { get; init; }
+
+    /// <summary>Top.</summary>
+    [JsonPropertyName("y")]
+    public double Y { get; init; }
+}
+
+/// <summary>What <c>fillValue</c> answers: <c>set</c> (with <see cref="Result"/>), <c>inserted</c>, <c>type</c>, or <c>lostFocus</c>. Upstream's <c>FillOutcome</c>.</summary>
+internal sealed record FillOutcome
+{
+    /// <summary>The outcome's kind.</summary>
+    [JsonPropertyName("kind")]
+    public string Kind { get; init; } = "";
+
+    /// <summary>The readiness <c>setValue</c> answered, for <c>set</c>.</summary>
+    [JsonPropertyName("result")]
+    public Readiness? Result { get; init; }
+}
+
+/// <summary>What <c>checkState</c> answers: <c>none</c>, <c>already</c>, <c>radio</c>, or <c>toggle</c>. Upstream's <c>CheckState</c>.</summary>
+internal sealed record CheckStateResult
+{
+    /// <summary>The state's kind.</summary>
+    [JsonPropertyName("kind")]
+    public string Kind { get; init; } = "";
+}
+
+/// <summary>What <c>fileInputState</c> answers: <c>chooser</c>, <c>notReady</c>, <c>invalid</c>, or <c>ready</c>. Upstream's <c>FileInputState</c>.</summary>
+internal sealed record FileInputStateResult
+{
+    /// <summary>The state's kind.</summary>
+    [JsonPropertyName("kind")]
+    public string Kind { get; init; } = "";
+
+    /// <summary>Why, for <c>notReady</c> and <c>invalid</c>.</summary>
+    [JsonPropertyName("reason")]
+    public string? Reason { get; init; }
+}
+
 /// <summary>What <c>scrollBy</c> answers.</summary>
 internal sealed record ScrollMoved
 {
@@ -151,20 +219,11 @@ internal static class NodeOps
     /// <summary>Selects the option. Takes a <see cref="WantedOption"/>; answers <see cref="Readiness"/>.</summary>
     public const string SelectOption = "selectOption";
 
-    /// <summary>An enabled file input. Answers <see cref="Readiness"/>.</summary>
-    public const string CheckFileInput = "checkFileInput";
-
-    /// <summary>Whether the file input takes <c>count</c> files: more than one needs <c>multiple</c>. Answers <see cref="Readiness"/>.</summary>
-    public const string TakesFiles = "takesFiles";
-
     /// <summary>Empties a file input, with its input and change events.</summary>
     public const string ClearFiles = "clearFiles";
 
     /// <summary>A native radio: one a click never clears. A custom one clears if its app says so.</summary>
     public const string IsNativeRadio = "isNativeRadio";
-
-    /// <summary>Whether the node is a file input, which takes files itself.</summary>
-    public const string IsFileInput = "isFileInput";
 
     /// <summary>Whether the node, the focused element, takes typed text, typed keys as a widget's typeahead, or keys the app handles itself.</summary>
     public const string TakesText = "takesText";
@@ -189,6 +248,18 @@ internal static class NodeOps
 
     /// <summary>Scrolls the element's container to an edge, as far as it goes; whether it is there now, as a <see cref="ScrollAtEdge"/>.</summary>
     public const string ScrollToEdge = "scrollToEdge";
+
+    /// <summary>Checks enabled/visible, scrolls into view, waits for a stable box, re-checks enabled, clips to the document viewport, and hit-tests in one call. Takes <c>enabled: bool, center: bool</c>; answers an <see cref="ActionableProbe"/>.</summary>
+    public const string ProbeActionable = "probeActionable";
+
+    /// <summary>Runs <c>setValue</c>, else <c>selectContents</c> and <c>insertText</c>, in one call. Takes <c>value: string</c>; answers a <see cref="FillOutcome"/>.</summary>
+    public const string FillValue = "fillValue";
+
+    /// <summary>Reads checked state and native-radio refusal for <c>check</c> and <c>uncheck</c> in one call. Takes <c>want: bool</c>; answers a <see cref="CheckStateResult"/>.</summary>
+    public const string CheckState = "checkState";
+
+    /// <summary>Checks whether a node is a file chooser trigger, a busy file input, an invalid file input, or ready for <c>count</c> files. Takes <c>count: int</c>; answers a <see cref="FileInputStateResult"/>.</summary>
+    public const string FileInputState = "fileInputState";
 
     /// <summary>Upstream's <c>nodeOp</c>: runs one of the operations on <c>node</c>. A text node acts through its element.</summary>
     public const string NodeOp = """
@@ -593,18 +664,6 @@ internal static class NodeOps
               fire(element);
               return { ok: true };
             },
-            checkFileInput() {
-              const element = live();
-              if (!(element instanceof HTMLInputElement) || element.type !== 'file') return { ok: false, reason: 'it is not a file input' };
-              if (isDisabled(element)) return { ok: false, reason: 'it is disabled' };
-              if (isInert(element)) return { ok: false, reason: 'it is inert (a modal or the app blocks it)' };
-              return { ok: true };
-            },
-            takesFiles(count) {
-              const input = live();
-              if (count > 1 && input instanceof HTMLInputElement && !input.multiple) return { ok: false, reason: `the file input takes one file, not ${count}: it has no multiple attribute` };
-              return { ok: true };
-            },
             clearFiles() {
               const input = live();
               if (!(input instanceof HTMLInputElement) || input.files === null || input.files.length === 0) return;
@@ -614,10 +673,6 @@ internal static class NodeOps
             isNativeRadio() {
               const target = live();
               return target instanceof HTMLInputElement && target.type === 'radio';
-            },
-            isFileInput() {
-              const target = live();
-              return target instanceof HTMLInputElement && target.type === 'file';
             },
             // Measured from the boxes rather than with an IntersectionObserver, which answers at the page's next frame: a
             // window the app keeps hidden draws none.
@@ -777,6 +832,49 @@ internal static class NodeOps
               // focusable (a canvas, a widget with a tabindex and key handlers of its own) opted into keys, as on the web.
               if (active === active.ownerDocument.body || active === active.ownerDocument.documentElement) return false;
               return !(active instanceof HTMLSelectElement || active instanceof HTMLButtonElement || active instanceof HTMLAnchorElement || active instanceof SVGAElement);
+            },
+            async probeActionable(enabled, center) {
+              const ready = ops.checkEnabled(enabled);
+              if (!ready.ok) return { ok: false, reason: ready.reason };
+              if (center) ops.scrollIntoView();
+              else ops.scrollIntoViewIfNeeded(true);
+              const { box, moving } = await ops.stableBox();
+              if (box === null) return { ok: false, reason: 'it has no box on screen (hidden, or empty)' };
+              if (moving) return { ok: false, reason: 'it is still moving' };
+              // Checked again once the box holds still: an app can disable or block the element as it scrolls in or settles.
+              const settledState = ops.checkEnabled(enabled);
+              if (!settledState.ok) return { ok: false, reason: settledState.reason };
+              // Clip against the element's own document viewport so oversized or partially scrolled elements inside an iframe hit-test their visible area.
+              const left = Math.max(0, box.x);
+              const top = Math.max(0, box.y);
+              const right = Math.min(innerWidth, box.x + box.width);
+              const bottom = Math.min(innerHeight, box.y + box.height);
+              if (right <= left || bottom <= top) return { ok: false, reason: 'it is outside the viewport' };
+              const centre = { x: Math.round(left + (right - left) / 2), y: Math.round(top + (bottom - top) / 2) };
+              const hit = ops.hitTest(centre.x, centre.y);
+              if (!hit.ok) return { ok: false, reason: hit.reason, covered: true };
+              return { ok: true, point: centre, ownBox: ops.box() };
+            },
+            fillValue(value) {
+              const set = ops.setValue(value);
+              if (set !== null) return { kind: 'set', result: set };
+              if (!ops.selectContents()) return { kind: 'lostFocus' };
+              return ops.insertText(value) ? { kind: 'inserted' } : { kind: 'type' };
+            },
+            checkState(want) {
+              const now = ops.readChecked();
+              if (now === null) return { kind: 'none' };
+              if (now === want) return { kind: 'already' };
+              if (!want && ops.isNativeRadio()) return { kind: 'radio' };
+              return { kind: 'toggle' };
+            },
+            fileInputState(count) {
+              const element = live();
+              if (!(element instanceof HTMLInputElement) || element.type !== 'file') return { kind: 'chooser' };
+              if (isDisabled(element)) return { kind: 'notReady', reason: 'it is disabled' };
+              if (isInert(element)) return { kind: 'notReady', reason: 'it is inert (a modal or the app blocks it)' };
+              if (count > 1 && !element.multiple) return { kind: 'invalid', reason: `the file input takes one file, not ${count}: it has no multiple attribute` };
+              return { kind: 'ready' };
             },
           };
           // TypeScript cannot tie `args` to the method `name` picks; `NodeOps` holds the two together for callers.
