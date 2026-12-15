@@ -40,7 +40,7 @@ foreach (var sku in new[] { "A-1001", "B-2040" })
 }
 ```
 
-`LaunchOptions` takes `Agents` (`default` is the agent `context.Agent` runs), `Cache` (the replay cache of `Agent.ActAsync`; default off), `Signal` (cancels opening and every operation on every context), `Timeout`, `Headed`, `ArtifactsDir`, `Cwd`, `OnEvent`, `Secrets`, `Storage`, and `App`. A tool factory in `Agents` is `INVALID_CONFIG`: a program starts no services for one to read.
+`LaunchOptions` takes `Agents` (`default` is the agent `context.Agent` runs), `Cache` (the replay cache of `Agent.ActAsync`; default off), `Signal` (cancels opening and operations on every context; close each open context even after cancelling), `Timeout`, `Headed`, `ArtifactsDir`, `Cwd`, `OnEvent`, `Secrets`, `Storage`, and `App`. A tool factory in `Agents` is `INVALID_CONFIG`: a program starts no services for one to read.
 
 `Screen` and `App` are the same API as in a test. `await using` closes each context at the end of its block, and the last context to close, with its browser, ends the engine.
 
@@ -59,7 +59,9 @@ foreach (var sku in new[] { "A-1001", "B-2040" })
 | Files | Screenshots and downloads go to a temp folder that's deleted when the last context closes. Set `ArtifactsDir` to keep them; a relative path resolves from `Cwd`. A launch's folders under it are named `core/host-<token>-<attempt id>`, so an engine platform that is a secret's value never reaches a path on disk. |
 | Closing | `CloseAsync` is idempotent and throws an `AggregateException` of the failures closing found. It cancels the calls still running: each fails with `CANCELLED`, and an action, a wait, or an `App` or agent call names itself in the message, such as `the context was disposed of while app.open "/" was running`. A cut call is not a failure of the close. |
 
-On Ctrl-C, the interrupted call throws `CANCELLED` and `await using` closes the context as the program leaves the block.
+On Ctrl-C, the interrupted call throws `CANCELLED` and `await using` closes each context as the program leaves its block.
+
+When opening contexts in parallel (`Task.WhenAll`), keep every task and close each context that opened, even if another call failed. A context you hold no handle to keeps the worker and the temporary files alive.
 
 ```csharp
 using var stop = new CancellationTokenSource();
@@ -215,7 +217,7 @@ Every failure is an `E2EException` with a `Code`. A step that fails in a context
 | `ACTION_FAILED` | The action did not finish. It may still have reached the app, so do not repeat a payment. |
 | `APP_UNREACHABLE` | Nothing answered at the app's URL. |
 | `CANCELLED` | A token aborted the operation, or the context is disposed of (a call still running when it closes fails with `the context was disposed of while <call> was running`): an action, a read, or an app call on a disposed context fails with the message `the context is disposed of`. |
-| `WORKER_PROTOCOL` | `CreateAsync` after a context's cleanup failed, which retires its worker. |
+| `WORKER_PROTOCOL` | `CreateAsync` after a context's cleanup failed, which retires its worker: close the remaining contexts and launch again. |
 | `SESSION_MISMATCH` | Storage restored on another engine, engine version, or app. |
 | `SESSION_EXPIRED` | Storage past its expiry. |
 | `SESSION_INVALID` | A `Blob` that holds no storage the engine wrote. |

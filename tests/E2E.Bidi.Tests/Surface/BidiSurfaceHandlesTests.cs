@@ -249,6 +249,63 @@ public sealed class BidiSurfaceHandlesTests
     }
 
     [Fact]
+    public async Task Syncs_a_painted_frame_in_an_isolated_sandbox_before_context_mouse_wheel_on_Firefox_only_and_caps_stalled_waits_below_the_budget()
+    {
+        static bool IsWheel(Sent call) =>
+            call.Method == "input.performActions"
+            && call.Params.GetProperty("actions")
+                .EnumerateArray()
+                .Any(action => action.GetProperty("type").GetString() == "wheel");
+
+        static bool IsFrameSync(Sent call) =>
+            call.Method == "script.callFunction"
+            && call.Params.GetProperty("target").TryGetProperty("sandbox", out var sandbox)
+            && sandbox.GetString() == "e2e-frame";
+
+        var chromiumFake = await Fake.StartAsync(BrowserName.Chromium);
+        var chromiumSurface = await chromiumFake.StartedAsync(new BidiOptions { Browser = BrowserName.Chromium });
+        var chromium = new BidiBrowser(chromiumSurface, new BidiSteps(() => null, TimeSpan.FromSeconds(30)), url =>
+            url
+        );
+        var beforeChromium = chromiumFake.AllSent.Count;
+        await chromium.Mouse.WheelAsync(0, 240);
+        var chromiumSent = chromiumFake.AllSent.Skip(beforeChromium).ToList();
+        Assert.DoesNotContain(chromiumSent, call => call.Method == "script.callFunction");
+        Assert.Contains(chromiumSent, IsWheel);
+        await chromiumSurface.DisposeAsync(Fake.Cleanup);
+
+        var firefoxFake = await Fake.StartAsync(BrowserName.Firefox);
+        var firefoxSurface = await firefoxFake.StartedAsync(new BidiOptions { Browser = BrowserName.Firefox });
+        var firefox = new BidiBrowser(firefoxSurface, new BidiSteps(() => null, TimeSpan.FromSeconds(30)), url => url);
+        var beforeFirefox = firefoxFake.AllSent.Count;
+        await firefox.Mouse.WheelAsync(0, 240);
+        var firefoxSent = firefoxFake.AllSent.Skip(beforeFirefox).ToList();
+        var frameIndex = firefoxSent.FindIndex(call => IsFrameSync(call));
+        var wheelIndex = firefoxSent.FindIndex(call => IsWheel(call));
+        Assert.True(frameIndex >= 0);
+        Assert.True(wheelIndex > frameIndex);
+
+        // A stalled frame sync (e.g. paused/frozen timers) must cap below the step budget so wheel still dispatches.
+        var stalled = new TaskCompletionSource<FakeAnswer>(TaskCreationOptions.RunContinuationsAsynchronously);
+        firefoxFake.Answers["script.callFunction"] = command =>
+            command.GetProperty("target").TryGetProperty("sandbox", out var sandbox)
+            && sandbox.GetString() == "e2e-frame"
+                ? stalled.Task
+                : Task.FromResult(FakeAnswer.Success("""{"type":"success","realm":"r","result":{"type":"null"}}"""));
+        var shortFirefox = new BidiBrowser(
+            firefoxSurface,
+            new BidiSteps(() => null, TimeSpan.FromMilliseconds(600)),
+            url => url
+        );
+        var beforeStalled = firefoxFake.AllSent.Count;
+        await shortFirefox.Mouse.WheelAsync(0, 120);
+        Assert.Contains(firefoxFake.AllSent.Skip(beforeStalled), IsWheel);
+        stalled.SetResult(FakeAnswer.Success("""{"type":"success","realm":"r","result":{"type":"undefined"}}"""));
+        firefoxFake.Unanswer("script.callFunction");
+        await firefoxSurface.DisposeAsync(Fake.Cleanup);
+    }
+
+    [Fact]
     public async Task Forgets_the_tabs_it_opened_once_they_closed_or_the_handle_closed()
     {
         var fake = await Fake.StartAsync();
@@ -316,30 +373,172 @@ public sealed class BidiSurfaceHandlesTests
         Assert.Empty(heardFirst.Events);
 
         // Console lines and page errors go to the handle whose tab logged them.
+        fake.CreatedIn("session-tab2", 1, "tab2");
+        fake.CreatedIn("session-popup", 1, "popup");
+        fake.CreatedIn("session-tab4", 1, "tab4");
+        fake.LogIn("session-tab2", 1, "warning", "careful");
+        fake.ThrowIn("session-popup", 1, "TypeError: x is undefined\n    at http://app/help:1:1");
+        await Fake.WaitForAsync(() => !heardFirst.Events.IsEmpty && heardSecond.Events.Count >= 2);
+        Assert.Equal([new EngineEvent.Console(AppLogLevel.Warning, "careful")], heardFirst.Events);
+        Assert.Contains(
+            new EngineEvent.PageError("TypeError: x is undefined at http://app/help:1:1"),
+            heardSecond.Events
+        );
+
+        // Closing one leaves the other running.
+        await first.DisposeAsync(Fake.Cleanup);
+        Assert.Equal(["uc1"], fake.Calls("browser.removeUserContext").Select(UserContextOf));
+        Assert.Equal(["tab4", "popup"], second.OpenTabs().Select(tab => tab.Context));
+        fake.LogIn("session-tab4", 1, "log", "still here");
+        await Fake.WaitForAsync(() =>
+            heardSecond.Events.Contains(new EngineEvent.Console(AppLogLevel.Info, "still here"))
+        );
+    }
+
+    /// <summary>Waits for the line a test logs last, from a context that always reports, so what came before it has reached the handle.</summary>
+    private static async Task<List<EngineEvent>> SettledAsync(Fake fake, Heard heard, string session, int id)
+    {
+        fake.LogIn(session, id, "log", "settled");
+        var last = new EngineEvent.Console(AppLogLevel.Info, "settled");
+        await Fake.WaitForAsync(() => heard.Events.Contains(last));
+        return [.. heard.Events.Where(each => each != last)];
+    }
+
+    [Fact]
+    public async Task Reports_what_a_frame_in_another_process_and_a_worker_logged_to_the_handle_whose_tab_holds_them_on_Chromium()
+    {
+        var fake = await Fake.StartAsync();
+        var worker = await fake.StartedWorkerAsync();
+        var heard = new Heard();
+        await worker.OpenSurfaceAsync(Fake.Listening(heard));
+        fake.Emit("browsingContext.contextCreated", FrameOf("frame", "uc1", "tab2"));
+        fake.CreatedIn("session-tab2", 1, "tab2");
+        fake.CreatedIn("session-frame", 1, "frame");
+        fake.AttachedIn("session-tab2", "session-worker", "worker", "tab2");
+        // A service worker is attached under the page it serves, and again under a session of no page.
+        fake.AttachedIn("session-tab2", "session-service", "service_worker");
+        fake.AttachedIn("session-elsewhere", "session-service-again", "service_worker");
+        fake.LogIn("session-frame", 1, "error", "from the frame");
+        fake.LogIn("session-worker", 1, "log", "from the worker");
+        fake.ThrowIn("session-worker", 1, "Error: worker boom\n    at blob:1:1");
+        fake.LogIn("session-service", 1, "log", "from the service worker");
+        // web() reports no uncaught error of a service worker.
+        fake.ThrowIn("session-service", 1, "Error: service boom\n    at sw:1:1");
+        fake.LogIn("session-service-again", 1, "log", "from the same service worker");
+        // A context the worker never saw created belongs to no frame.
+        fake.LogIn("session-tab2", 7, "log", "from nowhere");
+        Assert.Equal(
+            [
+                new EngineEvent.Console(AppLogLevel.Error, "from the frame"),
+                new EngineEvent.Console(AppLogLevel.Info, "from the worker"),
+                new EngineEvent.PageError("Error: worker boom at blob:1:1"),
+                new EngineEvent.Console(AppLogLevel.Info, "from the service worker"),
+            ],
+            await SettledAsync(fake, heard, "session-tab2", 1)
+        );
+        var subscribed = fake.Calls("session.subscribe")
+            .SelectMany(each => each.Params.GetProperty("events").EnumerateArray().Select(name => name.GetString()));
+        Assert.DoesNotContain("log.entryAdded", subscribed);
+        Assert.DoesNotContain("log", subscribed);
+    }
+
+    [Fact]
+    public async Task Stops_reporting_for_a_context_a_session_or_a_frame_once_it_is_gone_on_Chromium()
+    {
+        var fake = await Fake.StartAsync();
+        var worker = await fake.StartedWorkerAsync();
+        var heard = new Heard();
+        await worker.OpenSurfaceAsync(Fake.Listening(heard));
+        fake.Emit("browsingContext.contextCreated", FrameOf("frame", "uc1", "tab2"));
+        fake.CreatedIn("session-tab2", 1, "tab2");
+        fake.CreatedIn("session-tab2", 2, "tab2");
+        fake.CreatedIn("session-tab2", 3, "frame");
+        fake.AttachedIn("session-tab2", "session-worker", "worker", "tab2");
+        fake.Emit(
+            "goog:cdp.Runtime.executionContextDestroyed",
+            """{"event":"Runtime.executionContextDestroyed","session":"session-tab2","params":{"executionContextId":2,"executionContextUniqueId":"u2"}}"""
+        );
+        fake.Emit(
+            "goog:cdp.Target.detachedFromTarget",
+            """{"event":"Target.detachedFromTarget","session":"session-tab2","params":{"sessionId":"session-worker"}}"""
+        );
+        fake.Emit("browsingContext.contextDestroyed", FrameOf("frame", "uc1", "tab2"));
+        fake.LogIn("session-tab2", 1, "log", "still here");
+        fake.LogIn("session-tab2", 2, "log", "from a destroyed context");
+        fake.LogIn("session-tab2", 3, "log", "from a removed frame");
+        fake.LogIn("session-worker", 1, "log", "from a finished worker");
+        // A reload clears every context of the tab's session.
+        fake.Emit(
+            "goog:cdp.Runtime.executionContextsCleared",
+            """{"event":"Runtime.executionContextsCleared","session":"session-tab2","params":{}}"""
+        );
+        fake.LogIn("session-tab2", 1, "log", "from before the reload");
+        // The settling line comes from a context of another session, which the clear left alone.
+        fake.CreatedIn("session-tab2-again", 1, "tab2");
+        Assert.Equal(
+            [new EngineEvent.Console(AppLogLevel.Info, "still here")],
+            await SettledAsync(fake, heard, "session-tab2-again", 1)
+        );
+    }
+
+    [Fact]
+    public async Task Stops_reporting_for_the_frames_and_workers_of_a_closed_tab_which_go_with_it_unannounced_on_Chromium()
+    {
+        var fake = await Fake.StartAsync();
+        var worker = await fake.StartedWorkerAsync();
+        var heard = new Heard();
+        await worker.OpenSurfaceAsync(Fake.Listening(heard));
+        fake.Emit("browsingContext.contextCreated", FrameOf("frame", "uc1", "tab2"));
+        fake.Emit("browsingContext.contextCreated", FrameOf("nested", "uc1", "frame"));
+        fake.CreatedIn("session-tab2", 1, "tab2");
+        fake.CreatedIn("session-tab2", 2, "frame");
+        fake.CreatedIn("session-nested", 1, "nested");
+        fake.AttachedIn("session-nested", "session-worker", "worker", "nested");
+        fake.Emit("browsingContext.contextDestroyed", Fake.TopLevel("tab2", "uc1"));
+        fake.LogIn("session-tab2", 2, "log", "from a frame of the closed tab");
+        fake.LogIn("session-nested", 1, "log", "from a frame in another process");
+        fake.LogIn("session-worker", 1, "log", "from a worker of that frame");
+        // Nothing of the closed tab reports, so the settling line comes from a tab opened after it.
+        var next = await worker.OpenSurfaceAsync(Fake.Listening(heard));
+        var tab = next.OpenTabs()[0].Context;
+        fake.CreatedIn("session-next", 1, tab);
+        Assert.Empty(await SettledAsync(fake, heard, "session-next", 1));
+    }
+
+    [Fact]
+    public async Task Reports_what_a_page_logged_from_log_entryAdded_on_Firefox()
+    {
+        var fake = await Fake.StartAsync(BrowserName.Firefox);
+        var worker = await fake.StartedWorkerAsync(new BidiOptions { Browser = BrowserName.Firefox });
+        var heard = new Heard();
+        await worker.OpenSurfaceAsync(Fake.Listening(heard));
         fake.Emit(
             "log.entryAdded",
             """{"type":"console","level":"warn","text":"careful","source":{"realm":"r","context":"tab2"},"timestamp":0,"method":"warn","args":[]}"""
         );
         fake.Emit(
             "log.entryAdded",
-            """{"type":"javascript","level":"error","text":"TypeError: x is undefined","source":{"realm":"r","context":"popup"},"timestamp":0}"""
+            """{"type":"javascript","level":"error","text":"TypeError: x is undefined","source":{"realm":"r","context":"tab2"},"timestamp":0}"""
         );
-        await Fake.WaitForAsync(() => !heardFirst.Events.IsEmpty && heardSecond.Events.Count >= 2);
-        Assert.Equal([new EngineEvent.Console(AppLogLevel.Warning, "careful")], heardFirst.Events);
-        Assert.Contains(new EngineEvent.PageError("TypeError: x is undefined"), heardSecond.Events);
-
-        // Closing one leaves the other running.
-        await first.DisposeAsync(Fake.Cleanup);
-        Assert.Equal(["uc1"], fake.Calls("browser.removeUserContext").Select(UserContextOf));
-        Assert.Equal(["tab4", "popup"], second.OpenTabs().Select(tab => tab.Context));
-        fake.Emit(
+        await Fake.WaitForAsync(() => heard.Events.Count >= 2);
+        Assert.Equal(
+            [
+                new EngineEvent.Console(AppLogLevel.Warning, "careful"),
+                new EngineEvent.PageError("TypeError: x is undefined"),
+            ],
+            heard.Events
+        );
+        Assert.Contains(
             "log.entryAdded",
-            """{"type":"console","level":"info","text":"still here","source":{"realm":"r","context":"tab4"},"timestamp":0,"method":"log","args":[]}"""
-        );
-        await Fake.WaitForAsync(() =>
-            heardSecond.Events.Contains(new EngineEvent.Console(AppLogLevel.Info, "still here"))
+            fake.Calls("session.subscribe")
+                .SelectMany(each => each.Params.GetProperty("events").EnumerateArray().Select(name => name.GetString()))
         );
     }
+
+    /// <summary>A frame context <paramref name="context"/> created under <paramref name="parent"/>. Upstream writes <c>{ ...topLevel(context, userContext), parent }</c>.</summary>
+    private static string FrameOf(string context, string userContext, string parent) =>
+        Fake.TopLevel(context, userContext)
+            .Replace("\"parent\":null", $"\"parent\":\"{parent}\"", StringComparison.Ordinal);
 
     private const string Request =
         """{"request":"r1","url":"http://app/api","method":"GET","headers":[],"cookies":[],"headersSize":0,"bodySize":0,"destination":"","initiatorType":null,"timings":{"timeOrigin":0,"requestTime":0,"redirectStart":0,"redirectEnd":0,"fetchStart":0,"dnsStart":0,"dnsEnd":0,"connectStart":0,"connectEnd":0,"tlsStart":0,"requestStart":0,"responseStart":0,"responseEnd":0}}""";

@@ -1156,6 +1156,7 @@ internal static class Actions
             ScrollDirection.Right => (distance, 0d),
             _ => (-distance, 0d),
         };
+        await tab.SyncWheelFrameAsync(budget).ConfigureAwait(false);
         await budget.SendAsync(() => tab.Mouse.WheelAtAsync(at.X, at.Y, deltaX, deltaY, signal)).ConfigureAwait(false);
         try
         {

@@ -300,7 +300,12 @@ internal sealed class BidiSurface
             return;
         }
 
-        var tab = new Tab(Connection(), info.Context, atOrigin => _worker.Foreground.NotePointer(atOrigin));
+        var tab = new Tab(
+            Connection(),
+            info.Context,
+            atOrigin => _worker.Foreground.NotePointer(atOrigin),
+            _worker.Options.Browser == E2E.Bidi.Install.BrowserName.Firefox
+        );
         _tabs.Add(tab, TabOrigin.App);
         Emit(
             new EngineEvent.Navigation(
@@ -519,7 +524,12 @@ internal sealed class BidiSurface
             throw BidiErrors.Superseded();
         }
 
-        var tab = new Tab(Connection(), context, atOrigin => _worker.Foreground.NotePointer(atOrigin));
+        var tab = new Tab(
+            Connection(),
+            context,
+            atOrigin => _worker.Foreground.NotePointer(atOrigin),
+            _worker.Options.Browser == E2E.Bidi.Install.BrowserName.Firefox
+        );
         _tabs.Add(tab, background ? TabOrigin.Blank : TabOrigin.Attempt);
         try
         {
