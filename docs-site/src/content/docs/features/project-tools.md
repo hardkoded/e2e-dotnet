@@ -119,7 +119,7 @@ same dictionary. A config file cannot declare one as code.
   session), so a factory that throws starts no app command and releases its hold on the services
   it started (they stop only when no other holder remains);
   a run with no test to run, and test discovery, call none. A tool passed to one `ActAsync` call replaces a configured one of
-  its name, a factory tool included, and `CreateAgent` takes no factories, since a program starts
+  its name, a factory tool included, and `launch()` takes no factories in its `Agents`, since a program starts
   no services. A [cached run](#cached-runs) runs a tool built by a factory again, so it reads fresh
   data from the service. Return only what the step
   needs, since service data reaches the model as plain text.

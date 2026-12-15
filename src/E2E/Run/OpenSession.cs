@@ -139,7 +139,7 @@ public sealed class E2EHost : IAsyncDisposable
             var cwd = Path.GetFullPath(options.Cwd ?? Directory.GetCurrentDirectory());
             var config = OpenSession.LoadHostConfig(cwd, options.Config, options.ConfigPath, options.Env);
             // Not shared with other sessions: upstream shares a run's config for the life of its worker, which runs one test at a time, and a
-            // .NET process runs hosts side by side. A test's own launch host shares its secrets (Launch.LaunchAsync).
+            // .NET process runs hosts side by side. A test's own launch host shares its secrets (Launch.LaunchHostAsync).
             OpenSession.SeedProcess(config.AllSecrets);
             var declared = SelectTarget.Select(config.Targets, options.Target, "pass `Target` to E2EHost.OpenAsync");
             // A target that declares an engine handle runs it as it is (upstream's target.engine is always a handle).
@@ -279,23 +279,6 @@ public sealed class E2EHost : IAsyncDisposable
                 throw;
             }
         });
-    }
-
-    /// <summary>
-    /// The <see cref="Session"/> the engine's fixtures of a typed host are built over: its <c>Screen</c>, <c>App</c>, and <c>Browser</c> are the hosted
-    /// session's own. It is never closed by itself: the hosted session closes the attempt.
-    /// </summary>
-    internal Session ControlsOf(StandaloneAttempt attempt, IEngine engine)
-    {
-        var failures = new FailureWatch();
-        failures.Watch(attempt.Session.Recorder);
-        return new(
-            attempt,
-            new StateIdentity(engine.Name, _declared.Platform, ""),
-            new SessionInternals(attempt, _config.ProjectRoot, failures),
-            () => { },
-            SessionGuests.SessionGuest()
-        );
     }
 
     /// <summary>
@@ -537,7 +520,14 @@ public sealed class E2EHost<TFixtures> : IAsyncDisposable
     ) =>
         _host.OpenAsync(options, cancellationToken, attempt => new E2ESession<TFixtures>(
             attempt.Session,
-            _engine.CreateFixtures(EngineSession.Unwrap(attempt.Session.Engine), _host.ControlsOf(attempt, _engine))
+            _engine.CreateFixtures(
+                EngineSession.Unwrap(attempt.Session.Engine),
+                attempt.Session.Context.Context
+                    ?? throw new EngineException(
+                        "WORKER_PROTOCOL",
+                        "the session has no context to build the engine's fixtures from"
+                    )
+            )
         ));
 
     /// <inheritdoc cref="E2EHost.CloseAsync"/>

@@ -325,7 +325,7 @@ public sealed class BidiSurfaceHandlesTests
             """{"type":"javascript","level":"error","text":"TypeError: x is undefined","source":{"realm":"r","context":"popup"},"timestamp":0}"""
         );
         await Fake.WaitForAsync(() => !heardFirst.Events.IsEmpty && heardSecond.Events.Count >= 2);
-        Assert.Equal([new EngineEvent.ConsoleLine("warning", "careful")], heardFirst.Events);
+        Assert.Equal([new EngineEvent.Console(AppLogLevel.Warning, "careful")], heardFirst.Events);
         Assert.Contains(new EngineEvent.PageError("TypeError: x is undefined"), heardSecond.Events);
 
         // Closing one leaves the other running.
@@ -336,7 +336,9 @@ public sealed class BidiSurfaceHandlesTests
             "log.entryAdded",
             """{"type":"console","level":"info","text":"still here","source":{"realm":"r","context":"tab4"},"timestamp":0,"method":"log","args":[]}"""
         );
-        await Fake.WaitForAsync(() => heardSecond.Events.Contains(new EngineEvent.ConsoleLine("info", "still here")));
+        await Fake.WaitForAsync(() =>
+            heardSecond.Events.Contains(new EngineEvent.Console(AppLogLevel.Info, "still here"))
+        );
     }
 
     private const string Request =
@@ -372,8 +374,8 @@ public sealed class BidiSurfaceHandlesTests
         await Task.Delay(50);
         Assert.Equal(
             [
-                new EngineEvent.NetworkFailure("GET", "http://app/api", 503),
-                new EngineEvent.NetworkFailure("GET", "http://app/api", null, "net::ERR_CONNECTION_REFUSED"),
+                new EngineEvent.Network("GET", "http://app/api", 503),
+                new EngineEvent.Network("GET", "http://app/api", Error: "net::ERR_CONNECTION_REFUSED"),
             ],
             heard.Events
         );
@@ -511,9 +513,9 @@ public sealed class BidiSurfaceHandlesTests
 
         // The reason is the library's own: a test cannot name it as upstream's `shutDown('the browser crashed')` does.
         await fake.ShutDownAsync();
-        await Fake.WaitForAsync(() => heard.Events.OfType<EngineEvent.SystemLine>().Any());
-        var lost = heard.Events.OfType<EngineEvent.SystemLine>().Single();
-        Assert.Equal("error", lost.Level);
+        await Fake.WaitForAsync(() => heard.Events.OfType<EngineEvent.System>().Any());
+        var lost = heard.Events.OfType<EngineEvent.System>().Single();
+        Assert.Equal(AppLogLevel.Error, lost.Level);
         Assert.StartsWith("the browser went away: ", lost.Text, StringComparison.Ordinal);
         var reason = lost.Text["the browser went away: ".Length..];
         var failure = await Rejects(() => surface.OpenTabAsync(Fake.Operation()), "INVALID_STATE");

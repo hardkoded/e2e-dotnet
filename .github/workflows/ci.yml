@@ -34,7 +34,9 @@ jobs:
 
   build:
     name: restore-build-test
-    runs-on: ubuntu-latest
+    # Pinned, not ubuntu-latest: the DOM conformance boxes (boxes/linux/web.json, #3456) are recorded under this
+    # image's fonts-dejavu-core, and a new image must not silently change their numbers.
+    runs-on: ubuntu-26.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -62,6 +64,13 @@ jobs:
         run: |
           dotnet format style E2E.slnx --verify-no-changes --no-restore
           dotnet format analyzers E2E.slnx --verify-no-changes --no-restore
+
+      # The one font family the DOM conformance boxes are recorded under (tests/E2E.Tests/DomConformance/fonts.conf):
+      # the goldens fixture points Chromium's fontconfig at that file, which sees no other font directory.
+      - name: Install the boxes fonts
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq fonts-dejavu-core
 
       - name: Build
         run: dotnet build E2E.slnx --no-restore -c Release

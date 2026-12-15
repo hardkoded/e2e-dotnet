@@ -74,8 +74,8 @@ public bool? ChromiumSandbox { get; init; }
 ```
 
 
-Whether a locally launched Chromium runs with its OS sandbox on; default &lt;a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool"&gt;true&lt;/a&gt; on macOS and Windows,
-&lt;a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool"&gt;false&lt;/a&gt; on Linux. A browser reached through [Connect](#E2E_Engine_WebEngineOptions_Connect) or [Browser](#E2E_Engine_WebEngineOptions_Browser) is launched by its host,
+Whether a locally launched Chromium runs with its OS sandbox on; default true on macOS and Windows,
+false on Linux. A browser reached through [Connect](#E2E_Engine_WebEngineOptions_Connect) or [Browser](#E2E_Engine_WebEngineOptions_Browser) is launched by its host,
 and Firefox and WebKit have no such option, so none of them read it.
 
 **Value:** [bool?](https://learn.microsoft.com/dotnet/api/system.boolean)
@@ -290,7 +290,7 @@ public WebViewport? Viewport { get; init; }
 ```
 
 
-Initial viewport of every attempt's page; default 1280 by 720. &lt;a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null"&gt;null&lt;/a&gt;
+Initial viewport of every attempt's page; default 1280 by 720. null
 emulates no size: the page fills the browser window, whatever size it has. A side below 1 is `INVALID_CONFIG`.
 
 **Value:** [WebViewport](/api/E2E.Engine/WebViewport/)

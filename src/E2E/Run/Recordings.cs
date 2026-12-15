@@ -77,6 +77,9 @@ internal sealed partial class SessionRecordings
         _recordsVideo = session.Artifacts.StartVideo is not null && session.Artifacts.StopVideo is not null;
     }
 
+    /// <summary>Throws the first failure the engine reported that no step threw yet. Upstream's <c>session.throwPending</c>, reached from <c>app.stopRecording</c>.</summary>
+    internal void ThrowPending() => _session.ThrowPending();
+
     /// <summary>The session's <c>artifacts.startVideo</c> under the caller's cancellation; <c>UNSUPPORTED_CAPABILITY</c> without the video hooks.</summary>
     private Task StartVideoAsync(OperationContext context, CancellationToken cancellationToken) =>
         (
@@ -114,7 +117,11 @@ internal sealed partial class SessionRecordings
     public Task StartAttemptVideoAsync(TimeSpan timeout, CancellationToken cancellationToken)
     {
         _holder = AttemptHolder;
-        return StartVideoAsync(OperationContext.Test with { Timeout = Bounded(timeout) }, cancellationToken);
+        // The harness's own call, not a step, so a failure the engine reported on open stays for the first step.
+        return StartVideoAsync(
+            OperationContext.DiagnosticCall(OperationContext.Test with { Timeout = Bounded(timeout) }),
+            cancellationToken
+        );
     }
 
     /// <summary>Stops the attempt's video and returns its segments.</summary>

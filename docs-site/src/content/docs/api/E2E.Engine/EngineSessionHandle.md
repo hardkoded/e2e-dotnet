@@ -93,6 +93,25 @@ Releases what the handle holds. Required: a handle without it can never be close
 
 **Value:** [Func&lt;EngineDisposeOptions, Task&gt;](https://learn.microsoft.com/dotnet/api/system.func-2)
 
+<a id="E2E_Engine_EngineSessionHandle_Extend_"></a>
+<a id="E2E_Engine_EngineSessionHandle_Extend"></a>
+
+### Extend
+
+
+```csharp
+public Func<EngineStepFactory, Screen, EngineExtension>? Extend { get; init; }
+```
+
+
+Platform-specific test APIs (`Context`, `Metadata`, `Screen`, `Aliases`) and agent tools (`AgentTools`), built
+over this handle for an attempt's fixtures. Core may call it more than once, within an attempt and across the attempts a reused handle
+serves, so it keeps no state of its own: state that must outlive one call lives on the handle. The [EngineStepFactory](/api/E2E.Engine/EngineStepFactory/) is bound
+to that call's step recorder and budgets. The [Screen](/api/E2E/Screen/) is the focused screen, whichever it is when a call runs, as the
+context's members act on: build a locator over it with `CustomLocator`.
+
+**Value:** [Func&lt;EngineStepFactory, Screen, EngineExtension&gt;](https://learn.microsoft.com/dotnet/api/system.func-3)
+
 <a id="E2E_Engine_EngineSessionHandle_Flush_"></a>
 <a id="E2E_Engine_EngineSessionHandle_Flush"></a>
 
@@ -245,7 +264,6 @@ public EnginePointerActions? PointerActions { get; init; }
 What [PerformAt](#E2E_Engine_EngineSessionHandle_PerformAt) honors. Required with it.
 
 **Value:** [EnginePointerActions](/api/E2E.Engine/EnginePointerActions/)
-
 
 <a id="E2E_Engine_EngineSessionHandle_Reset_"></a>
 <a id="E2E_Engine_EngineSessionHandle_Reset"></a>

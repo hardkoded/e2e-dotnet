@@ -161,6 +161,24 @@ public sealed class NodeOpTests(NodeOpsWindow fixture) : IClassFixture<NodeOpsWi
     }
 
     [Fact]
+    public async Task Refuses_a_value_a_range_input_would_sanitize_to_its_midpoint_and_keeps_the_value_it_held()
+    {
+        await Window.SetContentAsync("""<input id="range" type="range" min="0" max="200" value="25">""");
+        var range = await Element("#range");
+        foreach (var invalid in new[] { "not-a-number", "", "Infinity", "+25", "0x10", "5.", "1e500" })
+        {
+            AssertEqual(
+                $$"""{"ok":false,"reason":"the range input does not take {{System.Text.Json.JsonSerializer.Serialize(invalid).Replace("\"", "\\\"")}}"}""",
+                await Run(range, Ops.SetValue, invalid)
+            );
+        }
+
+        Assert.Equal("25", await Window.InputValueAsync("#range"));
+        AssertEqual("""{"ok":true}""", await Run(range, Ops.SetValue, " .5e2 "));
+        Assert.Equal("50", await Window.InputValueAsync("#range"));
+    }
+
+    [Fact]
     public async Task Fails_a_check_on_a_node_the_document_dropped_so_the_harness_locates_it_again()
     {
         await Window.SetContentAsync("""<button id="gone">Gone</button>""");

@@ -107,7 +107,7 @@ public sealed class ScreenScrollUntilVisibleTests
 
     /// <summary>Partial: the swipe is addressed to the engine's viewport swipe, not to an observation-root node.</summary>
     [Fact]
-    public async Task Partial_Swipes_down_slowly_at_the_viewport_until_the_target_appears_then_stops()
+    public async Task Partial_Marks_only_repeat_swipes_within_the_same_viewport_search()
     {
         var scroll = new ScrollScreen(
             new ScrollScript
@@ -117,13 +117,16 @@ public sealed class ScreenScrollUntilVisibleTests
                     [],
                     [],
                     [Target],
+                    [ScrollScreen.Feed()],
                 ],
             }
         );
         await scroll.Screen.ScrollUntilVisibleAsync(scroll.Screen.GetByText("Accept"));
+        await scroll.Screen.ScrollUntilVisibleAsync(scroll.Screen.GetByRole("list"));
         Assert.Equal(
             [
                 new Swipe("viewport", ScrollDirection.Down, Momentum.Slow),
+                new Swipe("viewport", ScrollDirection.Down, Momentum.Slow, Continuation: true),
                 new Swipe("viewport", ScrollDirection.Down, Momentum.Slow),
             ],
             scroll.Swipes

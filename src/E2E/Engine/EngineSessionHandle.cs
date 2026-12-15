@@ -111,8 +111,8 @@ public sealed record EngineStorage
 /// <summary>Upstream's <c>EngineArtifacts</c>: screenshots and videos.</summary>
 public sealed record EngineArtifacts
 {
-    /// <summary>A PNG screenshot with secure fields masked at the source. Required. The bytes stand for upstream's <c>Blob</c>.</summary>
-    public Func<EngineScreenshotOptions?, EngineCall, Task<byte[]>>? Screenshot { get; init; }
+    /// <summary>A PNG screenshot with secure fields masked at the source, as a <see cref="Blob"/>. Required.</summary>
+    public Func<EngineScreenshotOptions?, EngineCall, Task<Blob>>? Screenshot { get; init; }
 
     /// <summary>Starts recording the surface. Declared with <see cref="StopVideo"/>.</summary>
     public Func<EngineCall, Task>? StartVideo { get; init; }
@@ -217,6 +217,9 @@ public sealed record EngineOpenOptions
 
     /// <summary>The handle keeps a trace: the engine may emit <c>snapshot</c> events.</summary>
     public bool Traced { get; init; }
+
+    /// <summary>Unprompted events on this handle: what the app did, where it went, what failed. Upstream's <c>onEvent</c>.</summary>
+    public Action<EngineEvent>? OnEvent { get; init; }
 
     /// <summary>Aborts with the attempt, and when <see cref="EngineWorker.Open"/> exceeds the launch timeout. Upstream's <c>signal</c>.</summary>
     public CancellationToken Signal { get; init; }

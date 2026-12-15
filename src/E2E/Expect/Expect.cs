@@ -145,6 +145,30 @@ public static class Expect
         return new LocatorExpect(locator, negated: false, message);
     }
 
+    /// <summary>
+    /// The matchers an engine attached to <paramref name="member"/> with <see cref="EngineExtend.Expectable{T}"/>, as <typeparamref name="TSurface"/>:
+    /// upstream's <c>expect(member)</c> reads that surface where a TypeScript type brands the member. .NET-only name: <c>That&lt;T&gt;(T)</c> already
+    /// takes every object as a value, and a C# overload cannot tell an expectable one from another.
+    /// </summary>
+    /// <exception cref="TestException"><c>INVALID_ARGUMENT</c>: <paramref name="member"/> has no expectation surface, or one of another type.</exception>
+    public static TSurface Of<TSurface>(object member)
+        where TSurface : class
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        return EngineExtend.ExpectationOf(member) switch
+        {
+            null => throw new TestException(
+                "INVALID_ARGUMENT",
+                $"Expect.Of: {member.GetType().Name} has no expectation surface; an engine attaches one with EngineExtend.Expectable"
+            ),
+            TSurface surface => surface,
+            var other => throw new TestException(
+                "INVALID_ARGUMENT",
+                $"Expect.Of: the expectation surface of {member.GetType().Name} is {other.GetType().Name}, not {typeof(TSurface).Name}"
+            ),
+        };
+    }
+
     /// <summary>Waits for the browser's URL or title with <see cref="BrowserExpect"/>. A passing matcher verifies the previous act.</summary>
     internal static BrowserExpect That(Browser browser)
     {
@@ -377,8 +401,7 @@ public sealed class LocatorExpect
                     ? Verdict.Strict(matches.Count)
                     : new Verdict((matches.Count == 1) == attached, matches.Count == 1 ? "attached" : "no node"),
             cancellationToken,
-            MissingFrame.Empty,
-            readsNode: true
+            MissingFrame.Empty
         );
     }
 
@@ -682,8 +705,7 @@ public sealed class LocatorExpect
                 return new Verdict(visible ? shown : hidden, observed);
             },
             cancellationToken,
-            MissingFrame.Empty,
-            readsNode: true
+            MissingFrame.Empty
         );
     }
 
@@ -806,7 +828,7 @@ public sealed class LocatorExpect
             node =>
             {
                 _locator.DenySecureRead([node]);
-                if (node.Attributes?.TryGetValue(name, out var attribute) is not true || attribute is null)
+                if (LocatorEngine.AttributeOf(node, name) is not { } attribute)
                 {
                     return new Verdict(false, "attribute \"" + name + "\" absent");
                 }
@@ -841,8 +863,7 @@ public sealed class LocatorExpect
                     1 => check(matches[0]),
                     _ => Verdict.Strict(matches.Count),
                 },
-            cancellationToken,
-            readsNode: true
+            cancellationToken
         );
     }
 
@@ -858,8 +879,7 @@ public sealed class LocatorExpect
         Func<IReadOnlyList<SemanticNode>, Verdict> evaluate,
         CancellationToken cancellationToken,
         MissingFrame missingFrame = MissingFrame.Wait,
-        Func<ReadWindow, CancellationToken, Task<IReadOnlyList<SemanticNode>>>? sample = null,
-        bool readsNode = false
+        Func<ReadWindow, CancellationToken, Task<IReadOnlyList<SemanticNode>>>? sample = null
     ) =>
         _locator.Screen.RunStepAsync(
             StepKind.Assertion,
@@ -874,8 +894,7 @@ public sealed class LocatorExpect
                     evaluate,
                     missingFrame,
                     cancellationToken,
-                    sample,
-                    readsNode
+                    sample
                 ),
             verifies: true
         );
@@ -888,8 +907,7 @@ public sealed class LocatorExpect
         Func<IReadOnlyList<SemanticNode>, Verdict> evaluate,
         MissingFrame missingFrame,
         CancellationToken cancellationToken,
-        Func<ReadWindow, CancellationToken, Task<IReadOnlyList<SemanticNode>>>? sample = null,
-        bool readsNode = false
+        Func<ReadWindow, CancellationToken, Task<IReadOnlyList<SemanticNode>>>? sample = null
     )
     {
         var token = _locator.Screen.Token(cancellationToken);
@@ -920,18 +938,7 @@ public sealed class LocatorExpect
                                         .ResolveAsync(token, includeHidden, reads, missingFrame)
                                         .ConfigureAwait(false)
                                     : await sample(reads, token).ConfigureAwait(false);
-                                var stale = false;
-                                if (readsNode && sample is null)
-                                {
-                                    (matches, stale) = await _locator
-                                        .Screen.Engine.ReadMatchesAsync(matches, token, reads)
-                                        .ConfigureAwait(false);
-                                }
-
-                                // A read whose node a concurrent lookup superseded says nothing about it: sample again.
-                                last = stale
-                                    ? new Verdict(null, "a node that went stale before it was read")
-                                    : evaluate(matches);
+                                last = evaluate(matches);
                                 lastMatches = matches;
                                 samples.Add(
                                     last.Observed

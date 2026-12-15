@@ -67,7 +67,7 @@ public IReadOnlySet<string> Capabilities { get; }
 ```
 
 
-The capabilities the spec declares: `observation`, `computed-style`, `actions`, `location`, `viewport-intersection`, `pointer`, `keyboard`, `state`, `artifacts`, and each fixture name.
+The capabilities the spec declares: `observation`, `actions`, `location`, `viewport-intersection`, `pointer`, `keyboard`, `state`, `artifacts`, and each fixture name.
 
 **Value:** [IReadOnlySet&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlyset-1)
 
@@ -110,6 +110,19 @@ public Func<EngineCleanupContext, Task>? EndAttempt { get; }
 
 **Value:** [Func&lt;EngineCleanupContext, Task&gt;](https://learn.microsoft.com/dotnet/api/system.func-2)
 
+<a id="E2E_Engine_EngineHandle_Extend_"></a>
+<a id="E2E_Engine_EngineHandle_Extend"></a>
+
+### Extend
+
+
+```csharp
+public Func<EngineStepFactory, Screen, EngineExtension>? Extend { get; }
+```
+
+
+**Value:** [Func&lt;EngineStepFactory, Screen, EngineExtension&gt;](https://learn.microsoft.com/dotnet/api/system.func-3)
+
 <a id="E2E_Engine_EngineHandle_Finish_"></a>
 <a id="E2E_Engine_EngineHandle_Finish"></a>
 
@@ -135,21 +148,6 @@ public IReadOnlyDictionary<string, Delegate>? Fixtures { get; }
 
 
 **Value:** [IReadOnlyDictionary&lt;string, Delegate&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlydictionary-2)
-
-<a id="E2E_Engine_EngineHandle_FullPageScreenshots_"></a>
-<a id="E2E_Engine_EngineHandle_FullPageScreenshots"></a>
-
-### FullPageScreenshots
-
-
-```csharp
-public bool? FullPageScreenshots { get; }
-```
-
-
-Whether the engine captures the whole page; null when the spec does not declare it.
-
-**Value:** [bool?](https://learn.microsoft.com/dotnet/api/system.boolean)
 
 <a id="E2E_Engine_EngineHandle_GrantsAllPermissions_"></a>
 <a id="E2E_Engine_EngineHandle_GrantsAllPermissions"></a>
@@ -343,7 +341,6 @@ public Func<EnginePrepareInfo, Task<EnginePrepareResult?>>? Prepare { get; }
 
 **Value:** [Func&lt;EnginePrepareInfo, Task&lt;EnginePrepareResult&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.func-2)
 
-
 <a id="E2E_Engine_EngineHandle_Screens_"></a>
 <a id="E2E_Engine_EngineHandle_Screens"></a>
 
@@ -482,7 +479,7 @@ public Func<EngineAppDeclaration, EngineValidateOptions, EngineValidateResult?>?
 ```
 
 
-**Value:** [Func&lt;EngineAppDeclaration, EngineValidateOptions, EngineValidateResult?&gt;](https://learn.microsoft.com/dotnet/api/system.func-3)
+**Value:** [Func&lt;EngineAppDeclaration, EngineValidateOptions, EngineValidateResult&gt;](https://learn.microsoft.com/dotnet/api/system.func-3)
 
 <a id="E2E_Engine_EngineHandle_Version_"></a>
 <a id="E2E_Engine_EngineHandle_Version"></a>

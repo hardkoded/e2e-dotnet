@@ -85,7 +85,7 @@ internal sealed class HostFakeEngine : IEngine<Gadget>, IPreparableEngine, IDisp
     public EngineStartOptions? Started { get; private set; }
 
     /// <summary>What a session on this engine contributes (upstream's <c>fixtures: true</c>): the <c>gadget</c> its engine session built from the attempt's context.</summary>
-    public Gadget CreateFixtures(IEngineSession session, E2E.Session controls) =>
+    public Gadget CreateFixtures(IEngineSession session, Context context) =>
         ((Session)session).Gadget
         ?? throw new InvalidOperationException("the engine session was given no fixture context");
 

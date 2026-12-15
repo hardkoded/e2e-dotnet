@@ -334,7 +334,9 @@ public static class NodeOps
               if (type === 'number' && value.trim() !== '' && Number.isNaN(Number(value))) return refused;
               if (!SET_VALUE_TYPES.has(type)) return null;
               const set = type === 'color' ? value.trim().toLowerCase() : value.trim();
-              if (type !== 'range') {
+              if (type === 'range') {
+                if (!/^-?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(set) || !Number.isFinite(Number(set))) return refused;
+              } else {
                 const probe = element.ownerDocument.createElement('input');
                 probe.type = type;
                 probe.value = set;

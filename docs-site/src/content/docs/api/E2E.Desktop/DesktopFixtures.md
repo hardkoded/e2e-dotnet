@@ -20,7 +20,7 @@ public sealed class DesktopFixtures
 
 
 What a session on a [DesktopEngineAdapter](/api/E2E.Desktop/DesktopEngineAdapter/) holds beside `Screen` and `App`: nothing of its own, since the app's members are flat on [DesktopContext](/api/E2E.Desktop/DesktopContext/). Read it from
-`Fixtures` on a host launched through `LaunchAsync&lt;T&gt;`. Upstream's
+`Fixtures` on a host launched through `LaunchHostAsync&lt;T&gt;`. Upstream's
 `DesktopFixtures` (`fixtures.ts`).
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)

@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<local:BottomTabsPage
+  xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+  xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+  xmlns:local="clr-namespace:MobileBenchmark"
+  x:Class="MobileBenchmark.BottomTabsActions"
+  Title="Actions"
+  Shell.NavBarIsVisible="False"
+>
+  <VerticalStackLayout VerticalOptions="Center" HorizontalOptions="Center" Padding="24">
+    <Button
+      x:Name="CompleteAction"
+      AutomationId="complete-action-button"
+      Text="Complete action"
+      SemanticProperties.Description="Complete action"
+      Clicked="OnCompleteAction"
+    />
+    <Label
+      x:Name="Success"
+      AutomationId="success-message"
+      Text="Action completed"
+      IsVisible="False"
+      FontSize="20"
+      FontAttributes="Bold"
+      TextColor="#00aa00"
+    />
+  </VerticalStackLayout>
+</local:BottomTabsPage>

@@ -629,7 +629,18 @@ internal sealed partial class MobileSurface
     /// cannot cover the rest of the transition, it throws <c>OPERATION_TIMEOUT</c> rather than sending an input the
     /// transition has not finished for. Upstream's <c>waitOutTransition</c>.
     /// </summary>
-    internal async Task WaitOutTransitionAsync(InputBudget? input, CancellationToken cancellationToken)
+    internal Task WaitOutTransitionAsync(InputBudget? input, CancellationToken cancellationToken) =>
+        WaitOutTransitionAsync(input, TimeSpan.FromMilliseconds(Options.TransitionMilliseconds), cancellationToken);
+
+    /// <summary>
+    /// <see cref="WaitOutTransitionAsync(InputBudget?, CancellationToken)"/> for an <paramref name="interval"/> since the last action, which
+    /// is the transition budget unless the caller shortens it (upstream's <c>waitOutTransition(operation, budget, interval)</c>).
+    /// </summary>
+    internal async Task WaitOutTransitionAsync(
+        InputBudget? input,
+        TimeSpan interval,
+        CancellationToken cancellationToken
+    )
     {
         // The wait resolves on cancellation, and the clock can move before a cancelled wait is noticed. Nothing waits and
         // nothing goes out once the caller has already been told the operation was cancelled.
@@ -639,7 +650,7 @@ internal sealed partial class MobileSurface
         }
 
         var since = _runtime.Clock.GetUtcNow() - _lastActionAt;
-        var remaining = TimeSpan.FromMilliseconds(Options.TransitionMilliseconds) - since;
+        var remaining = interval - since;
         if (remaining <= TimeSpan.Zero)
         {
             return;
@@ -819,6 +830,31 @@ internal sealed partial class MobileSurface
         public Task<string?> ReadAsync() => read();
 
         public TimeSpan Remaining => input.Remaining;
+    }
+
+    /// <summary>
+    /// Where a node swipe runs: the region <c>scrollTo</c> drags, read from a fresh capture. A capture that lost the window origin is
+    /// refused with the swipe's own message. .NET-only helper: upstream reads this inline in the <c>swipe</c> case of <c>perform</c>, but the capture and projection members are private here.
+    /// </summary>
+    internal async Task<Rect> SwipeRegionAsync(
+        NodeBinding target,
+        InputBudget? input,
+        CancellationToken cancellationToken
+    )
+    {
+        static EngineException RefuseUnknownOrigin() =>
+            DeviceSupport.NotActionable(
+                $"perform swipe failed: the {DeviceErrors.OriginUnknownBounds} Nothing was sent. Swipe the screen with screen.swipe({{ direction }}), or between screen points with screen.swipe({{ from, to }}) not taken from those bounds."
+            );
+
+        if (target.OriginUnknown)
+        {
+            throw RefuseUnknownOrigin();
+        }
+
+        var raw = await SnapshotOrEmptyAsync(false, input, cancellationToken).ConfigureAwait(false);
+        var projected = Project(raw);
+        return projected.OriginUnknown ? throw RefuseUnknownOrigin() : ScrollRegion(target, raw, projected);
     }
 
     /// <summary>

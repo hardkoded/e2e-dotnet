@@ -105,6 +105,22 @@ Ends an attempt's isolation, within the cleanup budget.
 
 **Value:** [Func&lt;EngineCleanupContext, Task&gt;](https://learn.microsoft.com/dotnet/api/system.func-2)
 
+<a id="E2E_Engine_EngineSpec_Extend_"></a>
+<a id="E2E_Engine_EngineSpec_Extend"></a>
+
+### Extend
+
+
+```csharp
+public Func<EngineStepFactory, Screen, EngineExtension>? Extend { get; init; }
+```
+
+
+Platform-specific test APIs and agent tools built over this engine's attempt ([Extend](/api/E2E.Engine/EngineSessionHandle/#E2E_Engine_EngineSessionHandle_Extend)), temporary while
+[EngineHandle](/api/E2E.Engine/EngineHandle/) stands in for the contract-v2 handle: [EngineHandleBridge](/api/E2E.Engine/EngineHandleBridge/) forwards it. Core calls it once per attempt.
+
+**Value:** [Func&lt;EngineStepFactory, Screen, EngineExtension&gt;](https://learn.microsoft.com/dotnet/api/system.func-3)
+
 <a id="E2E_Engine_EngineSpec_Finish_"></a>
 <a id="E2E_Engine_EngineSpec_Finish"></a>
 
@@ -135,24 +151,6 @@ Fixture factories, by name. A name is lower-camel and not one a universal fixtur
 `platform`, `request`, `services`, `session`).
 
 **Value:** [IReadOnlyDictionary&lt;string, Delegate&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlydictionary-2)
-
-<a id="E2E_Engine_EngineSpec_FullPageScreenshots_"></a>
-<a id="E2E_Engine_EngineSpec_FullPageScreenshots"></a>
-
-### FullPageScreenshots
-
-
-```csharp
-public bool? FullPageScreenshots { get; init; }
-```
-
-
-The engine captures the whole scrollable page: [Screenshot](/api/E2E.Engine/EngineArtifactsSpec/#E2E_Engine_EngineArtifactsSpec_Screenshot) honors [EngineScreenshotOptions](/api/E2E.Engine/EngineScreenshotOptions/) and
-`Observe` honors [FullPage](/api/E2E.Engine/ObserveOptions/#E2E_Engine_ObserveOptions_FullPage) beside [Pixels](/api/E2E.Engine/ObserveOptions/#E2E_Engine_ObserveOptions_Pixels). Requires `Artifacts`. A full-page
-capture masks every secure field on the page, not only those in the viewport. Without it the harness fails a full-page capture with
-`UNSUPPORTED_CAPABILITY` before it reaches the engine.
-
-**Value:** [bool?](https://learn.microsoft.com/dotnet/api/system.boolean)
 
 <a id="E2E_Engine_EngineSpec_GrantsAllPermissions_"></a>
 <a id="E2E_Engine_EngineSpec_GrantsAllPermissions"></a>
@@ -366,7 +364,6 @@ Prepares the engine for a run. Returns what prepare learned that the run must ho
 
 **Value:** [Func&lt;EnginePrepareInfo, Task&lt;EnginePrepareResult&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.func-2)
 
-
 <a id="E2E_Engine_EngineSpec_Screens_"></a>
 <a id="E2E_Engine_EngineSpec_Screens"></a>
 
@@ -516,9 +513,9 @@ public Func<EngineAppDeclaration, EngineValidateOptions, EngineValidateResult?>?
 ```
 
 
-Checks the app a target declares against what the engine can drive, at config load.
+Checks the app a target declares against what the engine can drive, at config load. May return the app's identity, or null as upstream's `void`.
 
-**Value:** [Func&lt;EngineAppDeclaration, EngineValidateOptions, EngineValidateResult?&gt;](https://learn.microsoft.com/dotnet/api/system.func-3)
+**Value:** [Func&lt;EngineAppDeclaration, EngineValidateOptions, EngineValidateResult&gt;](https://learn.microsoft.com/dotnet/api/system.func-3)
 
 <a id="E2E_Engine_EngineSpec_Version_"></a>
 <a id="E2E_Engine_EngineSpec_Version"></a>

@@ -345,6 +345,10 @@ internal static class ValueEquality
             case Kind.Value:
                 return actual.GetType() == expected.GetType() && actual.Equals(expected);
             case Kind.Regex:
+                // Upstream's regexpEquality tester, ahead of subsetEquality in toMatchObject: a RegExp has no enumerable
+                // keys, so a subset check alone would accept any value. Here the Regex kind is decided before the bag
+                // walk in subset mode too, and a non-Regex actual already failed the kind check above, so a bare Regex
+                // in the expected value matches only a Regex with the same pattern and options.
                 return actual is Regex left
                     && expected is Regex right
                     && left.ToString() == right.ToString()

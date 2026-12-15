@@ -21,13 +21,22 @@ namespace E2E.Engine;
 /// </summary>
 public static class EngineHandleBridge
 {
-    /// <summary>Builds the handle <paramref name="engine"/> opens: what it declares is what the handle declares.</summary>
-    public static EngineSessionHandle ToSessionHandle(EngineHandle engine)
+    /// <summary>
+    /// Builds the handle <paramref name="engine"/> opens: what it declares is what the handle declares. <paramref name="runId"/> and
+    /// <paramref name="attemptId"/> name the attempt the handle serves in every call the engine hears (.NET-only: upstream names it once, in
+    /// <c>EngineOpenOptions.attemptId</c>, and the port's hooks read it from the call).
+    /// </summary>
+    public static EngineSessionHandle ToSessionHandle(
+        EngineHandle engine,
+        string? runId = null,
+        string? attemptId = null
+    )
     {
         ArgumentNullException.ThrowIfNull(engine);
+        OperationContext Operation(EngineCall call) => EngineHandleBridge.Operation(call, runId, attemptId);
         var session = engine.Session;
         var navigate = session?.Open is not null ? session.Open : session?.OpenLink;
-        return new EngineSessionHandle
+        var handle = new EngineSessionHandle
         {
             Observe = engine.Observe is { } observe ? (options, call) => observe(Operation(call), options) : null,
             Locate = engine.Locate is { } locate ? (expression, call) => locate(expression, Operation(call)) : null,
@@ -53,30 +62,217 @@ public static class EngineHandleBridge
             Resize = session?.Resize is { } resize ? (size, call) => resize(size, Operation(call)) : null,
             Restart = session?.Restart is { } restart ? call => restart(Operation(call)) : null,
             Reset = session?.Reset is { } reset ? call => reset(Operation(call)) : null,
-            Flush = engine.SettleAttempt is { } settle ? call => settle(Cleanup(call)) : null,
-            Keyboard = engine.Keyboard is { } keyboard ? Keyboard(keyboard) : null,
-            Screens = engine.Screens is { } screens ? Screens(screens) : null,
-            Storage = engine.State is { } state ? Storage(state) : null,
-            Artifacts = engine.Artifacts is { } artifacts ? Artifacts(artifacts) : null,
+            Flush = engine.SettleAttempt is { } settle ? call => settle(Cleanup(call, attemptId)) : null,
+            Keyboard = engine.Keyboard is { } keyboard ? Keyboard(keyboard, Operation) : null,
+            Screens = engine.Screens is { } screens ? Screens(screens, Operation) : null,
+            Storage = engine.State is { } state ? Storage(state, Operation) : null,
+            Artifacts = engine.Artifacts is { } artifacts ? Artifacts(artifacts, Operation) : null,
+            Extend = engine.Extend,
             Dispose = options =>
                 engine.EndAttempt is { } end
-                    ? end(new EngineCleanupContext(options.Signal, options.Timeout ?? Internal.Time.Unbounded))
+                    ? end(
+                        new EngineCleanupContext(options.Signal, options.Timeout ?? Internal.Time.Unbounded)
+                        {
+                            AttemptId = attemptId,
+                        }
+                    )
                     : Task.CompletedTask,
+        };
+        Sources.AddOrUpdate(handle, engine);
+        return handle;
+    }
+
+    /// <summary>
+    /// Expresses an in-tree engine as the <see cref="Engine{TWorkerData}"/> core starts (.NET-only, temporary, removed with
+    /// <see cref="IEngine"/> and <see cref="EngineHandle"/>): <c>Start</c> runs the handle's <c>Init</c> once and returns the worker whose
+    /// <c>Open</c> starts one attempt (<c>StartAttempt</c>) and returns <see cref="ToSessionHandle"/> of the handle that attempt drives, and whose
+    /// <c>Dispose</c> is the handle's. Everything the in-tree engines read on an attempt's start and the harness reads back from it travels in the
+    /// <see cref="AttemptOpening"/> <paramref name="opening"/> names by the attempt's id.
+    /// </summary>
+    internal static Engine<object> ToEngine(
+        string name,
+        string version,
+        string platform,
+        EngineHandle? handle,
+        IEngine? engine,
+        BridgeStart start,
+        Func<string, AttemptOpening> opening
+    )
+    {
+        ArgumentNullException.ThrowIfNull(start);
+        ArgumentNullException.ThrowIfNull(opening);
+        return new Engine<object>
+        {
+            Name = name,
+            Version = version,
+            Platform = platform,
+            Start = async options =>
+            {
+                if (handle?.Init is { } init)
+                {
+                    try
+                    {
+                        await init(
+                                new EngineInitInfo
+                                {
+                                    RunId = start.RunId,
+                                    TargetName = start.TargetName,
+                                    HostId = start.HostId,
+                                    WorkerSlot = start.WorkerSlot,
+                                    Env = start.Env ?? new Dictionary<string, string?>(),
+                                    Headed = options.Headed,
+                                    ProjectRoot = options.ProjectRoot,
+                                    App = options.App,
+                                    Log = options.OnNotice,
+                                    Signal = options.Signal,
+                                }
+                            )
+                            .ConfigureAwait(false);
+                    }
+                    catch
+                    {
+                        // A failed init still holds what it acquired before it threw: release it, and let the init's own error through.
+                        if (handle.Dispose is { } release)
+                        {
+                            await Task.Run(() =>
+                                    release(
+                                        new EngineDisposeContext
+                                        {
+                                            CleanupTimeout = Internal.Time.Unbounded,
+                                            Signal = CancellationToken.None,
+                                        }
+                                    )
+                                )
+                                .ContinueWith(
+                                    static done => done.Exception,
+                                    CancellationToken.None,
+                                    TaskContinuationOptions.ExecuteSynchronously,
+                                    TaskScheduler.Default
+                                )
+                                .ConfigureAwait(false);
+                        }
+
+                        throw;
+                    }
+                }
+
+                return new EngineWorker
+                {
+                    Open = open => OpenAsync(handle, engine, start.RunId, opening(open.AttemptId!), open),
+                    Dispose = dispose =>
+                        handle?.Dispose is { } disposeHandle
+                            ? disposeHandle(
+                                new EngineDisposeContext
+                                {
+                                    CleanupTimeout = dispose.Timeout ?? Internal.Time.Unbounded,
+                                    Signal = dispose.Signal,
+                                    ReuseSignal = dispose.ReuseSignal,
+                                }
+                            )
+                            : Task.CompletedTask,
+                };
+            },
         };
     }
 
+    // Starts one attempt on the handle (or on the adapter built over the in-tree engine) the way the in-tree path always did, then
+    // expresses what it started as the handle contract v2 opens.
+    private static async Task<EngineSessionHandle> OpenAsync(
+        EngineHandle? handle,
+        IEngine? engine,
+        string runId,
+        AttemptOpening opening,
+        EngineOpenOptions open
+    )
+    {
+        var attemptId = opening.AttemptId;
+        var start = opening.Start;
+
+        // A handle an adapter built over an in-tree engine gets the attempt's start as the in-tree path builds it (the target's start
+        // options, the wrapped session, and the trace's raw screen), so the two paths start the same way.
+        if (handle is not null)
+        {
+            EngineHandleAdapter.TryBindStart(
+                handle,
+                start,
+                raw => EngineSession.Create(raw, runId, attemptId, handle.Name),
+                opening.Traced ? opening.Sinks.Screen : null
+            );
+        }
+
+        // The engine booted once per worker; the adapter is per attempt, so refs never cross attempts.
+        var starter = handle
+            ?? EngineHandleAdapter.ToHandle(
+                engine!,
+                start,
+                raw => EngineSession.Create(raw, runId, attemptId, engine!.Name),
+                opening.Traced ? opening.Sinks.Screen : null
+            );
+        opening.Starter = starter;
+        if (starter.StartAttempt is { } startAttempt)
+        {
+            await startAttempt(
+                    new EngineAttemptContext
+                    {
+                        AttemptId = attemptId,
+                        ArtifactsDir = opening.ArtifactsDir,
+                        Signal = open.Signal,
+                        ResolveSecret = (secret, options) => opening.ResolveSecret(secret, options, open.Signal),
+                        AppLog = opening.Sinks.AppLog,
+                        Navigation = opening.Sinks.Navigation,
+                        Environment = opening.Sinks.Environment,
+                        OnTiming = opening.OnTiming,
+                        OnEvent = open.OnEvent,
+                        Download = opening.Sinks.Download,
+                        // A handle's screens go to the target's route, which exists once the attempt has started; an in-tree engine's go through its own sink.
+                        Screen =
+                            opening.Traced && handle is not null ? snapshot => opening.Screen?.Invoke(snapshot) : null,
+                    }
+                )
+                .ConfigureAwait(false);
+        }
+
+        // A handle starts its own attempt and is the target's engine as it is; an in-tree engine's started session is bound to its handle.
+        // A handle an adapter built over an in-tree engine keeps its started session for the launch record, as the in-tree path does.
+        var started = EngineHandleAdapter.StartedSession(starter);
+        if (handle is null && started is null)
+        {
+            throw new EngineException("ENGINE_FAILURE", "the engine declared no session for the attempt.");
+        }
+
+        var bound = handle is null ? EngineHandleAdapter.ToHandle(engine!, started!, opening.ArtifactsDir) : starter;
+        opening.Started = started;
+        opening.Bound = bound;
+        return ToSessionHandle(bound, runId, attemptId);
+    }
+
+    // The handle each session handle was built over, so the worker can tell that closing a session already ended the engine's attempt.
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<
+        EngineSessionHandle,
+        EngineHandle
+    > Sources = new();
+
+    /// <summary>The <see cref="EngineHandle"/> <paramref name="handle"/> was built over by <see cref="ToSessionHandle"/>, or null.</summary>
+    internal static EngineHandle? SourceOf(EngineSessionHandle handle) =>
+        Sources.TryGetValue(handle, out var source) ? source : null;
+
     /// <summary>The context of a call the engine's hooks read: upstream's <c>EngineCall</c> as the port's engines took it before the contract (<c>OperationContext</c>).</summary>
-    internal static OperationContext Operation(EngineCall call) =>
+    internal static OperationContext Operation(EngineCall call, string? runId = null, string? attemptId = null) =>
         new(call.Origin)
         {
+            RunId = runId ?? "",
+            AttemptId = attemptId ?? "",
             Signal = call.Signal,
-            Timeout = call.Timeout,
+            TimeoutSignal = call.TimeoutSignal,
+            // A call built from an operation with no budget carries the unbounded one; the engine's hook sees no budget, as it did before the contract.
+            Timeout = call.Timeout >= Internal.Time.Unbounded ? null : call.Timeout,
             Screen = call.ScreenId,
         };
 
-    private static EngineCleanupContext Cleanup(EngineCall call) => new(call.Signal, call.Timeout);
+    private static EngineCleanupContext Cleanup(EngineCall call, string? attemptId) =>
+        new(call.Signal, call.Timeout) { AttemptId = attemptId };
 
-    private static EngineKeyboard Keyboard(EngineKeyboardSpec keyboard) =>
+    private static EngineKeyboard Keyboard(EngineKeyboardSpec keyboard, Func<EngineCall, OperationContext> Operation) =>
         new()
         {
             Type = keyboard.Type is { } type
@@ -95,7 +291,7 @@ public static class EngineHandleBridge
             Dismiss = keyboard.Dismiss is { } dismiss ? call => dismiss(Operation(call)) : null,
         };
 
-    private static EngineScreens Screens(EngineScreensSpec screens) =>
+    private static EngineScreens Screens(EngineScreensSpec screens, Func<EngineCall, OperationContext> Operation) =>
         new()
         {
             List = screens.List is { } list ? call => list(Operation(call)) : null,
@@ -104,27 +300,66 @@ public static class EngineHandleBridge
             Open = screens.Open is { } open ? call => open(Operation(call)) : null,
         };
 
-    private static EngineStorage Storage(EngineStateSpec state) =>
+    private static EngineStorage Storage(EngineStateSpec state, Func<EngineCall, OperationContext> Operation) =>
         new()
         {
             Get = state.Capture is { } capture ? call => capture(Operation(call)) : null,
             Set = state.Restore is { } restore ? (data, call) => restore(data, Operation(call)) : null,
         };
 
-    private static EngineArtifacts Artifacts(EngineArtifactsSpec artifacts) =>
+    private static EngineArtifacts Artifacts(
+        EngineArtifactsSpec artifacts,
+        Func<EngineCall, OperationContext> Operation
+    ) =>
         new()
         {
             Screenshot = artifacts.Screenshot is { } screenshot
-                ? async (options, call) =>
-                {
-                    var png = await screenshot(options, Operation(call)).ConfigureAwait(false);
-                    using var source = png.OpenRead();
-                    using var copy = new MemoryStream();
-                    await source.CopyToAsync(copy, 81920, call.Signal).ConfigureAwait(false);
-                    return copy.ToArray();
-                }
+                ? (options, call) => screenshot(options, Operation(call))
                 : null,
             StartVideo = artifacts.StartVideo is { } start ? call => start(Operation(call)) : null,
             StopVideo = artifacts.StopVideo is { } stop ? call => stop(Operation(call)) : null,
         };
+}
+
+/// <summary>What <see cref="EngineHandleBridge.ToEngine"/> tells the in-tree engine about its worker. .NET-only: upstream's engines read it from <c>EngineStartOptions</c> and the environment.</summary>
+internal sealed record BridgeStart(string RunId, string TargetName)
+{
+    public string? HostId { get; init; }
+
+    public int WorkerSlot { get; init; }
+
+    public IReadOnlyDictionary<string, string?>? Env { get; init; }
+}
+
+/// <summary>
+/// .NET-only, temporary: what one attempt's <c>EngineWorker.Open</c> reads on the in-tree path beyond <see cref="EngineOpenOptions"/> (the sinks
+/// the engine reports to while it starts), and what it leaves for the harness that still drives the in-tree objects beside the handle.
+/// </summary>
+internal sealed class AttemptOpening
+{
+    public required string AttemptId { get; init; }
+
+    public required string ArtifactsDir { get; init; }
+
+    public required EngineStartOptions Start { get; init; }
+
+    public required EngineAttemptSinks Sinks { get; init; }
+
+    public bool Traced { get; init; }
+
+    public Action<string, double>? OnTiming { get; init; }
+
+    public required Func<Secret?, ResolveSecretOptions?, CancellationToken, Task<string>> ResolveSecret { get; init; }
+
+    /// <summary>Takes the screen a handle pushes while it starts, once the attempt's target exists.</summary>
+    public Action<EngineSnapshot>? Screen { get; set; }
+
+    /// <summary>The handle whose <c>StartAttempt</c>, <c>SettleAttempt</c> and <c>EndAttempt</c> own the attempt; set before the attempt starts.</summary>
+    public EngineHandle? Starter { get; set; }
+
+    /// <summary>The engine session the attempt started, for an in-tree engine.</summary>
+    public IEngineSession? Started { get; set; }
+
+    /// <summary>The handle bound to <see cref="Started"/>, which the target drives.</summary>
+    public EngineHandle? Bound { get; set; }
 }

@@ -29,6 +29,11 @@ Generated from the XML documentation of `E2E`, `E2E.NUnit`, `E2E.XUnit.V3`, and 
 
 - [E2E.TUnit](/api/E2E.TUnit/) — The TUnit runner. Subclass E2ETest to get a session per test.
 
+## E2E.Bidi
+
+- [E2E.Bidi](/api/E2E.Bidi/) — The WebDriver BiDi engine: Chromium and Firefox, driven with no automation library. Experimental.
+- [E2E.Bidi.Install](/api/E2E.Bidi.Install/) — Public types in the `E2E.Bidi.Install` namespace.
+
 ## E2E.Decision
 
 - [E2E.Decision](/api/E2E.Decision/) — Public types in the `E2E.Decision` namespace.

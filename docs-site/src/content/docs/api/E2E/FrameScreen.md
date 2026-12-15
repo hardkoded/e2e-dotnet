@@ -19,7 +19,7 @@ public sealed class FrameScreen : Screen
 ```
 
 
-The screen scope [FrameLocator(string)](/api/E2E/Browser/#E2E_Browser_FrameLocator_System_String_) returns. Every [Screen](/api/E2E/Screen/) query answers from inside the frame, and the
+The screen scope [FrameLocator(string)](https://learn.microsoft.com/dotnet/api/system.string) returns. Every [Screen](/api/E2E/Screen/) query answers from inside the frame, and the
 web-only escape hatches follow it in: [Locator(string)](#E2E_FrameScreen_Locator_System_String_) for a CSS or XPath selector on a control with no accessible
 name, and [FrameLocator(string)](#E2E_FrameScreen_FrameLocator_System_String_) for a frame nested inside this one. Upstream's `FrameScreen`.
 

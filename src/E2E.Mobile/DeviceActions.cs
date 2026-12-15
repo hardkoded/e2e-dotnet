@@ -82,8 +82,8 @@ internal sealed class DeviceActions : IDeviceActions
         // A scroll to an edge runs as long as the operation's budget says, however many drags that takes.
         var input =
             action is LocatorAction.ScrollTo && context.Timeout is { } scrollBudget
-                ? session.InputBudget(KindOf(action), scrollBudget, cancellationToken)
-                : session.InputBudget(KindOf(action), cancellationToken);
+                ? session.InputBudget(KindOf(action), scrollBudget, cancellationToken, context.TimeoutSignal)
+                : session.InputBudget(KindOf(action), cancellationToken, context.TimeoutSignal);
 
         // The observation root is the screen: a swipe on it scrolls the whole viewport, which is the one action a screen
         // takes. It sends no amount and keeps agent-device's default for every momentum: agent-device centres the
@@ -117,7 +117,14 @@ internal sealed class DeviceActions : IDeviceActions
                 );
             }
 
-            await ScrollScreenAsync(session, screenSwipe.Direction, context, input, cancellationToken)
+            await ScrollScreenAsync(
+                    session,
+                    screenSwipe.Direction,
+                    context,
+                    screenSwipe.Continuation,
+                    input,
+                    cancellationToken
+                )
                 .ConfigureAwait(false);
             return;
         }
@@ -321,6 +328,7 @@ internal sealed class DeviceActions : IDeviceActions
                 break;
             case LocatorAction.Swipe swipe:
                 await SwipeNodeAsync(
+                        session,
                         client,
                         target,
                         swipe.Direction,
@@ -414,6 +422,7 @@ internal sealed class DeviceActions : IDeviceActions
     }
 
     private static async Task SwipeNodeAsync(
+        MobileSurface session,
         IDeviceClient client,
         NodeBinding target,
         ScrollDirection direction,
@@ -423,23 +432,14 @@ internal sealed class DeviceActions : IDeviceActions
         CancellationToken cancellationToken
     )
     {
-        if (target.Node.Rect is not { } rect)
+        if (target.Node.Rect is null)
         {
             throw DeviceSupport.NotActionable($"node {target.Id} has no bounds to swipe within");
         }
 
-        if (target.OriginUnknown)
-        {
-            throw DeviceSupport.NotActionable(
-                $"perform swipe failed: the {DeviceErrors.OriginUnknownBounds} Nothing was sent. Swipe the screen with screen.swipe({{ direction }}), or between screen points with screen.swipe({{ from, to }}) not taken from those bounds."
-            );
-        }
-
-        var (from, to) = DeviceSupport.SwipeWithin(
-            new Rect(rect.X, rect.Y, rect.Width, rect.Height),
-            direction,
-            momentum
-        );
+        // The gesture runs inside the node's box cut off above the soft keyboard, as scrollTo does.
+        var region = await session.SwipeRegionAsync(target, input, cancellationToken).ConfigureAwait(false);
+        var (from, to) = DeviceSupport.SwipeWithin(region, direction, momentum);
         await MobileSurface
             .SendInputAsync(
                 input,
@@ -463,14 +463,20 @@ internal sealed class DeviceActions : IDeviceActions
         MobileSurface session,
         ScrollDirection direction,
         OperationContext context,
+        bool continuation,
         InputBudget? input,
         CancellationToken cancellationToken
     )
     {
         // A test's swipe of the screen waits out the transition the last action started, as a test's tap waits for its control.
+        // The search just checked the viewport again, so a further swipe of it caps the wait; the first swipe and a tap keep the budget.
         if (context.Origin == OperationOrigin.Test)
         {
-            await session.WaitOutTransitionAsync(input, cancellationToken).ConfigureAwait(false);
+            var transition = TimeSpan.FromMilliseconds(session.Options.TransitionMilliseconds);
+            var cap = TimeSpan.FromMilliseconds(MobileOptions.DefaultTransitionMilliseconds);
+            await session
+                .WaitOutTransitionAsync(input, continuation && cap < transition ? cap : transition, cancellationToken)
+                .ConfigureAwait(false);
         }
 
         var before = session.LatestScreen;
@@ -538,6 +544,14 @@ internal sealed class DeviceActions : IDeviceActions
         ScrollDirection direction,
         OperationContext context,
         CancellationToken cancellationToken
+    ) => SwipeAsync(session, direction, context, continuation: false, cancellationToken);
+
+    public Task SwipeAsync(
+        MobileSurface session,
+        ScrollDirection direction,
+        OperationContext context,
+        bool continuation,
+        CancellationToken cancellationToken
     )
     {
         ArgumentNullException.ThrowIfNull(session);
@@ -546,7 +560,8 @@ internal sealed class DeviceActions : IDeviceActions
             session,
             direction,
             context,
-            session.InputBudget("swipe", cancellationToken),
+            continuation,
+            session.InputBudget("swipe", cancellationToken, context.TimeoutSignal),
             cancellationToken
         );
     }
@@ -696,6 +711,7 @@ internal sealed class DeviceActions : IDeviceActions
                 session,
                 direction,
                 OperationContext.Test,
+                continuation: false,
                 session.InputBudget("swipe", cancellationToken),
                 cancellationToken
             )
@@ -706,6 +722,7 @@ internal sealed class DeviceActions : IDeviceActions
                 async (client, target, _, input, token) =>
                 {
                     await SwipeNodeAsync(
+                            session,
                             client,
                             target,
                             direction,

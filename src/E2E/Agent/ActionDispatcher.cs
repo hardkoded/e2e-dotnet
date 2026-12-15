@@ -1060,8 +1060,12 @@ internal sealed partial class ActionDispatcher : IExecutorActions
     }
 
     // The node as the target an action names it by, not yet recorded.
-    private RecordedAction Target(SemanticNode node, string kind, Placement placement = default) =>
-        TraceRecorder.ActionOf(kind, DescribePlaced(node, placement));
+    private RecordedAction Target(SemanticNode node, string kind, Placement placement = default)
+    {
+        // The action reaches the recorder already described, with its key cut, so the check of a key a secret learned later changes runs here.
+        _accounting.Recorder.Regroup(placement.Within);
+        return TraceRecorder.ActionOf(kind, DescribePlaced(node, placement));
+    }
 
     // Upstream's describePlaced: the node's descriptor with the placement it was acted on in.
     private RecordedTarget DescribePlaced(SemanticNode node) => DescribePlaced(node, PlacementOf(node));
@@ -1087,16 +1091,17 @@ internal sealed partial class ActionDispatcher : IExecutorActions
             return default;
         }
 
-        var within = AgentActions.ContainerKey(
+        var whole = AgentActions.ContainerText(
             seen.Node,
             AgentActions.ParentsOf(seen.Observation.Tree),
             _scope.Redactor
         );
+        var within = whole is null ? null : AgentActions.WithinKey(whole);
         var position = Relocate.DescribePosition(seen.Node, within, seen.Observation, _scope.Redactor);
         var twinned = Relocate.HasTwinsWithoutTestId(seen.Node, within, seen.Observation, _scope.Redactor);
         // A count taken on a look an earlier action of the step ran from is marked: that action may have changed the twins.
         var earlier = (position is not null || twinned) && _feed.IsLook(seen.Observation, _actedFrom);
-        return new Placement(within, position, twinned, earlier);
+        return new Placement(whole, position, twinned, earlier);
     }
 
     // Upstream's commitTargeted: the action is the step's own once it ran, so it is recorded and arms the next look.
@@ -1586,7 +1591,7 @@ internal sealed partial class ActionDispatcher : IExecutorActions
                 await perform(node, relocations).ConfigureAwait(false);
                 return node;
             }
-            catch (EngineException ex) when (ex.Code == EngineErrorCodes.NodeStale)
+            catch (EngineException ex) when (ex is { Code: EngineErrorCodes.NodeStale, Retryable: true })
             {
                 var relocated =
                     relocations < MaxStaleRelocations

@@ -245,7 +245,7 @@ public string? HostId { get; init; }
 ```
 
 
-The `launch()` host this worker belongs to; see [HostId](/api/E2E.Engine/IEngineHostIdentity/#E2E_Engine_IEngineHostIdentity_HostId). Upstream's `EngineInitInfo.hostId`.
+The `launch()` host this worker belongs to; hosts name their targets alike, so this keeps them apart. Upstream's `EngineInitInfo.hostId`.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
@@ -281,21 +281,20 @@ Arguments every fresh launch passes the app (upstream's `EngineAppInfo.launchArg
 
 **Value:** [IReadOnlyList&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1)
 
-<a id="E2E_Engine_EngineStartOptions_LiveSession_"></a>
-<a id="E2E_Engine_EngineStartOptions_LiveSession"></a>
+<a id="E2E_Engine_EngineStartOptions_LinkBase_"></a>
+<a id="E2E_Engine_EngineStartOptions_LinkBase"></a>
 
-### LiveSession
+### LinkBase
 
 
 ```csharp
-public bool LiveSession { get; init; }
+public string? LinkBase { get; init; }
 ```
 
 
-Whether the worker serves a live `e2e mcp` session; see [LiveSession](/api/E2E.Engine/EngineInitInfo/#E2E_Engine_EngineInitInfo_LiveSession). .NET-only place, as
-[Headed](#E2E_Engine_EngineStartOptions_Headed): upstream hands it to `init`, which the port does not call per worker.
+The link base `app.open(path)` joins a path to on a device, as the target declared it (upstream's `app.linkBase`). Unset for a target without one.
 
-**Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
+**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
 <a id="E2E_Engine_EngineStartOptions_Log_"></a>
 <a id="E2E_Engine_EngineStartOptions_Log"></a>
@@ -329,6 +328,23 @@ Upstream's `EngineAttemptContext.navigation`. A navigation the engine started it
 
 **Value:** [Action&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.action-1)
 
+<a id="E2E_Engine_EngineStartOptions_OnEvent_"></a>
+<a id="E2E_Engine_EngineStartOptions_OnEvent"></a>
+
+### OnEvent
+
+
+```csharp
+public Action<EngineEvent>? OnEvent { get; init; }
+```
+
+
+Takes what the handle reports as it runs (`notice`, `error`, and the app's events), as [OnEvent](/api/E2E.Engine/EngineOpenOptions/#E2E_Engine_EngineOpenOptions_OnEvent)
+does. .NET-only, temporary: an in-tree engine reports beside its other sinks until it moves onto [EngineSessionHandle](/api/E2E.Engine/EngineSessionHandle/), which
+opens with [OnEvent](/api/E2E.Engine/EngineOpenOptions/#E2E_Engine_EngineOpenOptions_OnEvent) alone. A sink that throws never fails the attempt.
+
+**Value:** [Action&lt;EngineEvent&gt;](https://learn.microsoft.com/dotnet/api/system.action-1)
+
 <a id="E2E_Engine_EngineStartOptions_OnTiming_"></a>
 <a id="E2E_Engine_EngineStartOptions_OnTiming"></a>
 
@@ -340,7 +356,9 @@ public Action<string, double>? OnTiming { get; init; }
 ```
 
 
-Takes one completed phase in milliseconds, named with a fixed `mobile.*`-style label, when the run is debugging (`E2E_DEBUG`, the port's `--debug`). Null otherwise. Upstream's `EngineOpenOptions.onTiming`. Keep arguments and app content out of phase names.
+Takes one completed phase in milliseconds, named with a fixed `mobile.*`-style label, when the run is debugging
+(`E2E_DEBUG`, the port's `--debug`). Null otherwise. Upstream's `EngineOpenOptions.onTiming`. Keep arguments and
+app content out of phase names.
 
 **Value:** [Action&lt;string, double&gt;](https://learn.microsoft.com/dotnet/api/system.action-2)
 

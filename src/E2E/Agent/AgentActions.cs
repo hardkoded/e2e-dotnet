@@ -29,6 +29,7 @@ internal sealed record PlacedPoint(
 /// (<see cref="RecordedTarget.TwinsWithoutTestId"/>). <paramref name="CountedOnEarlierLook"/>: the count was taken on a look an earlier action of the
 /// step ran from (<see cref="RecordedTarget.CountedOnEarlierLook"/>).
 /// </summary>
+/// <remarks><paramref name="Within"/> is the container's key whole (<see cref="AgentActions.ContainerText"/>); describing the action redacts it and only then cuts it (<see cref="AgentActions.WithinKey"/>).</remarks>
 internal readonly record struct Placement(
     string? Within,
     TracePosition? Position,
@@ -146,6 +147,31 @@ internal static class AgentActions
         Redactor redactor
     )
     {
+        var text = ContainerText(node, parents, redactor);
+        return text is null ? null : WithinKey(text);
+    }
+
+    /// <summary>Upstream's <c>withinKey</c>: a container key as the trace keeps it and replay compares it, <see cref="ContainerText"/> cut to its length.</summary>
+    public static string WithinKey(string text) => TextRules.Bound(text, MaxWithinChars);
+
+    /// <summary>
+    /// Upstream's <c>regrouped</c> check of <c>describeAction</c>: whether <paramref name="redactor"/>, as it is now, changes the container key
+    /// <paramref name="within"/> (<see cref="ContainerText"/>) once cut. A secret learned after the look was in it, so the twins counted on the
+    /// key as the look read it are told apart differently now, and replay could take one row's control for another's.
+    /// </summary>
+    public static bool Regrouped(string? within, Redactor redactor)
+    {
+        ArgumentNullException.ThrowIfNull(redactor);
+        return within is not null && WithinKey(redactor.Redact(within)) != WithinKey(within);
+    }
+
+    /// <summary>Upstream's <c>containerText</c>: <see cref="ContainerKey"/> before it is cut to length, for the trace to redact whole.</summary>
+    public static string? ContainerText(
+        SemanticNode node,
+        IReadOnlyDictionary<SemanticNode, SemanticNode> parents,
+        Redactor redactor
+    )
+    {
         ArgumentNullException.ThrowIfNull(node);
         ArgumentNullException.ThrowIfNull(parents);
         ArgumentNullException.ThrowIfNull(redactor);
@@ -157,8 +183,8 @@ internal static class AgentActions
             {
                 var key = (NamedAfterTwinOf(container, came, redactor) ? null : FirstLeafText(container, redactor))
                     ?? OwnLabel(container, redactor);
-                var clean = key is null ? "" : TextRules.Bound(TextRules.Collapse(key), MaxWithinChars);
-                return clean.Length == 0 || Squash(clean) == own ? null : clean;
+                var clean = key is null ? "" : TextRules.Collapse(key);
+                return clean.Length == 0 || Squash(WithinKey(clean)) == own ? null : clean;
             }
 
             came = container;

@@ -22,12 +22,14 @@ internal sealed class LaunchFailureEngine
     public LaunchFailureEngine(
         Func<int, Task>? onStartAttempt = null,
         Func<Task>? onEndAttempt = null,
-        Func<Task>? onDispose = null
+        Func<Task>? onDispose = null,
+        bool withInit = false
     ) =>
         Handle = EngineManifest.DefineEngine(
             Toy(spec =>
                 spec with
                 {
+                    Init = withInit ? _ => Task.CompletedTask : null,
                     StartAttempt = async _ =>
                     {
                         var index = Interlocked.Increment(ref _started) - 1;

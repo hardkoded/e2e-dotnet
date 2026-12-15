@@ -74,8 +74,14 @@ public abstract record LocatorAction
     /// <summary>Scrolls the node's nearest scrollable container until the node is in the viewport.</summary>
     public sealed record ScrollIntoView : LocatorAction;
 
-    /// <summary>Scrolls a scrollable node about three quarters of its height or width. The viewport swipe is <see cref="IEngineSession.SwipeAsync(ScrollDirection, CancellationToken)"/>.</summary>
-    public sealed record Swipe(ScrollDirection Direction, Momentum? Momentum = null) : LocatorAction;
+    /// <summary>
+    /// Scrolls a scrollable node about three quarters of its height or width. The viewport swipe is <see cref="IEngineSession.SwipeAsync(ScrollDirection, CancellationToken)"/>.
+    /// <paramref name="Continuation"/> marks a further viewport swipe in the same <c>Screen.ScrollUntilVisibleAsync</c> search, after a fresh check of the
+    /// target: an engine can use it to shorten the wait between swipes. The first swipe, standalone swipes, and agent replay leave it <see langword="false"/>
+    /// (upstream's <c>continuation?: true</c>).
+    /// </summary>
+    public sealed record Swipe(ScrollDirection Direction, Momentum? Momentum = null, bool Continuation = false)
+        : LocatorAction;
 
     /// <summary>
     /// Scrolls a container to one of its edges, as far as it goes. On a node: the node when it scrolls along the edge's axis, else its nearest

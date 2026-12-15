@@ -19,7 +19,8 @@ internal static class TargetLocatorCalls
     internal static OperationContext Operation(
         CancellationToken token,
         TimeSpan? timeout = null,
-        string? screen = null
+        string? screen = null,
+        bool diagnostic = false
     ) =>
         OperationContext.Test with
         {
@@ -27,6 +28,7 @@ internal static class TargetLocatorCalls
             TimeoutSignal = TimeoutSignals.For(token),
             Timeout = timeout,
             Screen = screen,
+            Diagnostic = diagnostic,
         };
 
     /// <summary><paramref name="operation"/> cancelled by <paramref name="token"/>.</summary>
@@ -41,8 +43,12 @@ internal static class TargetLocatorCalls
     internal static async Task<Observation> ObserveAsync(
         ITargetSession target,
         CancellationToken token,
-        string? screen = null
-    ) => (await target.ObserveAsync(Operation(token, screen: screen)).ConfigureAwait(false)).ToObservation();
+        string? screen = null,
+        bool diagnostic = false
+    ) =>
+        (
+            await target.ObserveAsync(Operation(token, screen: screen, diagnostic: diagnostic)).ConfigureAwait(false)
+        ).ToObservation();
 
     /// <summary>Upstream's <c>session.observe</c> within the operation budget <paramref name="timeout"/>.</summary>
     internal static async Task<Observation> ObserveAsync(
@@ -61,33 +67,14 @@ internal static class TargetLocatorCalls
         string? screen = null
     ) => (await target.ObserveAsync(Operation(token, budget, screen), options).ConfigureAwait(false)).ToObservation();
 
-    /// <summary>Upstream's <c>session.locate</c>, with each ref read back as the node the resolution minted it for.</summary>
-    internal static async Task<IReadOnlyList<SemanticNode>> LocateAsync(
+    /// <summary>Upstream's <c>session.locateNodes</c>: the matched nodes, under the refs the resolve minted.</summary>
+    internal static Task<IReadOnlyList<SemanticNode>> LocateAsync(
         ITargetSession target,
         LocatorExpression expression,
         TimeSpan timeout,
         CancellationToken token,
         string? screen = null
-    )
-    {
-        var operation = Operation(token, timeout, screen);
-        var refs = await target.LocateAsync(expression, operation).ConfigureAwait(false);
-        var nodes = new List<SemanticNode>(refs.Count);
-        foreach (var reference in refs)
-        {
-            nodes.Add(await target.ReadAsync(reference, operation).ConfigureAwait(false));
-        }
-
-        return nodes;
-    }
-
-    /// <summary>Upstream's <c>session.read</c>.</summary>
-    internal static Task<SemanticNode> ReadAsync(
-        ITargetSession target,
-        SemanticNode node,
-        OperationContext operation,
-        CancellationToken token
-    ) => target.ReadAsync(node.Ref, Signalled(operation, token));
+    ) => target.LocateNodesAsync(expression, Operation(token, timeout, screen));
 
     /// <summary>Upstream's <c>session.viewportIntersection</c>.</summary>
     internal static Task<ViewportIntersection> ViewportIntersectionAsync(
@@ -134,8 +121,9 @@ internal static class TargetLocatorCalls
         ScrollDirection direction,
         Momentum? momentum,
         CancellationToken token,
-        string? screen = null
-    ) => target.SwipeAsync(direction, momentum, Operation(token, screen: screen));
+        string? screen = null,
+        bool continuation = false
+    ) => target.SwipeAsync(direction, momentum, Operation(token, screen: screen), continuation);
 
     /// <summary>Upstream's <c>session.keyboard.type</c>.</summary>
     internal static Task TypeTextAsync(

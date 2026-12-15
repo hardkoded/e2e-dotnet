@@ -157,6 +157,41 @@ Matches an object that has every member of `sample`, equal by `ToEqual` rules.
 
 **Returns:** [AsymmetricMatcher](/api/E2E/AsymmetricMatcher/)
 
+<a id="E2E_Expect_Of_"></a>
+<a id="E2E_Expect_Of__1_System_Object_"></a>
+
+### `Of<TSurface>(object)`
+
+
+```csharp
+public static TSurface Of<TSurface>(object member) where TSurface : class
+```
+
+
+The matchers an engine attached to `member` with `Expectable&lt;T&gt;`, as `TSurface`:
+upstream's `expect(member)` reads that surface where a TypeScript type brands the member. .NET-only name: `That<T>(T)` already
+takes every object as a value, and a C# overload cannot tell an expectable one from another.
+
+**Type parameters**
+
+| Name | Description |
+| --- | --- |
+| `TSurface` |  |
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `member` | [object](https://learn.microsoft.com/dotnet/api/system.object) |  |
+
+**Returns:** `TSurface`
+
+**Exceptions**
+
+| Type | Condition |
+| --- | --- |
+| [TestException](/api/E2E/TestException/) | `INVALID_ARGUMENT`: `member` has no expectation surface, or one of another type. |
+
 <a id="E2E_Expect_Poll_"></a>
 <a id="E2E_Expect_Poll__1_System_Func_System_Threading_CancellationToken_System_Threading_Tasks_Task___0___E2E_PollOptions_"></a>
 
@@ -240,26 +275,6 @@ Re-reads `read` until the chosen matcher holds or the timeout passes.
 **Returns:** `PollExpectation&lt;T&gt;`
 
 <a id="E2E_Expect_Soft_"></a>
-<a id="E2E_Expect_Soft_E2E_Browser_"></a>
-
-### Soft(Browser)
-
-
-```csharp
-public static SoftBrowserExpect Soft(Browser browser)
-```
-
-
-The browser matchers, but a failure is kept as `Soft` keeps one.
-
-**Parameters**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `browser` | [Browser](/api/E2E/Browser/) |  |
-
-**Returns:** [SoftBrowserExpect](/api/E2E/SoftBrowserExpect/)
-
 <a id="E2E_Expect_Soft_E2E_Locator_System_String_"></a>
 
 ### Soft(Locator, string?)
@@ -487,26 +502,6 @@ Matches a string that matches `sample`.
 **Returns:** [AsymmetricMatcher](/api/E2E/AsymmetricMatcher/)
 
 <a id="E2E_Expect_That_"></a>
-<a id="E2E_Expect_That_E2E_Browser_"></a>
-
-### That(Browser)
-
-
-```csharp
-public static BrowserExpect That(Browser browser)
-```
-
-
-Waits for the browser's URL or title with [BrowserExpect](/api/E2E/BrowserExpect/). A passing matcher verifies the previous act.
-
-**Parameters**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `browser` | [Browser](/api/E2E/Browser/) |  |
-
-**Returns:** [BrowserExpect](/api/E2E/BrowserExpect/)
-
 <a id="E2E_Expect_That_E2E_Locator_System_String_"></a>
 
 ### That(Locator, string?)

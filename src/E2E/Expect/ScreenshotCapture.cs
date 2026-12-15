@@ -203,7 +203,7 @@ internal static partial class ScreenshotAssertion
         private async Task<Cut> MatchCutAsync(Locator match, CancellationToken cancellationToken)
         {
             var shown = Subject(match);
-            var (node, _, _) = await screen
+            var (node, _) = await screen
                 .Engine.TryReadAsync(match.Query, cancellationToken, reads)
                 .ConfigureAwait(false);
             if (node is not null && !_scrolled)
@@ -226,7 +226,7 @@ internal static partial class ScreenshotAssertion
                 }
 
                 _scrolled = true;
-                (node, _, _) = await screen
+                (node, _) = await screen
                     .Engine.TryReadAsync(match.Query, cancellationToken, reads)
                     .ConfigureAwait(false);
             }

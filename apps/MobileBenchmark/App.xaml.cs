@@ -53,7 +53,7 @@ public partial class App : Application
             "sequential-onboarding" => nameof(SequentialOnboarding),
             "control-inventory" => nameof(ControlInventory),
             "modal-flow" => nameof(ModalFlow),
-            "bottom-tabs" => nameof(BottomTabs),
+            "bottom-tabs" => "//BottomTabs",
             "text-input-variations" => nameof(TextInputs),
             "debounced-search" => nameof(DebouncedSearch),
             "error-recovery" => nameof(ErrorRecovery),

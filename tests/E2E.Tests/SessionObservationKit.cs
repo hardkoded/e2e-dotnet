@@ -18,7 +18,7 @@ internal static class SessionObservationKit
         EngineSessionFactory.CreateEngineSession(
             new EngineSessionOptions
             {
-                Engine = EngineHandleAdapter.ToHandle(engine, session),
+                Engine = EngineHandleBridge.ToSessionHandle(EngineHandleAdapter.ToHandle(engine, session)),
                 TargetName = engine.Platform,
             }
         );

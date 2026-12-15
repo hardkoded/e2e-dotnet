@@ -136,6 +136,9 @@ internal sealed class StringMatchingMatcher : AsymmetricMatcher
         _pattern = sample;
     }
 
+    // Upstream's ReusableStringMatching resets a global or sticky pattern's lastIndex to 0 before each comparison, so
+    // one matcher can be reused across fields and poll reads. A .NET Regex carries no match position: IsMatch always
+    // searches from the beginning, which is that reset, on every call.
     public override bool AsymmetricMatch(object? other) => other is string text && _pattern.IsMatch(text);
 
     public override string ToString() => "StringMatching";

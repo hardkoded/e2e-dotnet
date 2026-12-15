@@ -29,7 +29,7 @@ internal static class UploadPaths
 {
     /// <summary>
     /// Authorizes the paths of one upload against the project root, recording the final allow and each policy refusal as an <c>upload.path</c>
-    /// policy decision. Malformed input and a path that names no regular file are <c>INVALID_ARGUMENT</c>, the ordinary failure a model
+    /// policy decision. The policy reads each path as the filesystem spells it (<see cref="Paths.ProjectEntry"/>). Malformed input and a path that names no regular file are <c>INVALID_ARGUMENT</c>, the ordinary failure a model
     /// reads and corrects; a path the policy refuses is <c>POLICY_DENIED</c>. Upstream takes <c>unknown</c>; a null list, or a null entry
     /// where the model gave something that is no string, is the typed form of its malformed input.
     /// </summary>
@@ -74,11 +74,11 @@ internal static class UploadPaths
         }
 
         string absolute;
-        string? relative;
+        ProjectEntry found;
         try
         {
             absolute = Path.GetFullPath(entry, projectRoot);
-            relative = Paths.RelativeToProjectRoot(projectRoot, absolute);
+            found = Paths.ProjectEntry(projectRoot, absolute);
         }
         catch (Exception error) when (error is ArgumentException or NotSupportedException or PathTooLongException)
         {
@@ -86,32 +86,31 @@ internal static class UploadPaths
             throw new TestException("INVALID_ARGUMENT", $"no file at {Quote(entry)} under the project root");
         }
 
-        if (relative is null)
+        switch (found.Kind)
         {
-            throw Deny(
-                host,
-                $"{Quote(entry)} is outside the project root; only files inside the project can be uploaded"
-            );
+            case ProjectEntryKind.Outside:
+                throw Deny(
+                    host,
+                    $"{Quote(entry)} is outside the project root; only files inside the project can be uploaded"
+                );
+            case ProjectEntryKind.Unresolvable:
+                throw new TestException(
+                    "INVALID_ARGUMENT",
+                    $"{Quote(entry)} cannot be resolved under the project root (a symlink loop, an unreadable directory, or a malformed name)"
+                );
+            case ProjectEntryKind.Hidden:
+                throw Deny(
+                    host,
+                    $"{Quote(entry)} is a hidden file or sits under a hidden directory; those are never uploaded"
+                );
         }
 
-        if (
-            relative
-                .Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
-                .Any(segment => segment.StartsWith('.'))
-        )
-        {
-            throw Deny(
-                host,
-                $"{Quote(entry)} is a hidden file or sits under a hidden directory; those are never uploaded"
-            );
-        }
-
-        if (Directory.Exists(absolute))
+        if (Directory.Exists(found.OnDisk))
         {
             throw new TestException("INVALID_ARGUMENT", $"{Quote(entry)} is not a regular file");
         }
 
-        if (!File.Exists(absolute))
+        if (!File.Exists(found.OnDisk))
         {
             throw new TestException("INVALID_ARGUMENT", $"no file at {Quote(entry)} under the project root");
         }

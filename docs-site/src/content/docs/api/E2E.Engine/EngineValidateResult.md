@@ -19,7 +19,7 @@ public sealed record EngineValidateResult : IEquatable<EngineValidateResult>
 ```
 
 
-What [Validate](/api/E2E.Engine/IEngine/#E2E_Engine_IEngine_Validate_E2E_Engine_EngineAppDeclaration_E2E_Engine_EngineValidateOptions_) may return (upstream's `EngineValidateResult`): returning null is upstream's `void`.
+What `Validate` may return. Upstream's `EngineValidateResult`.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 
@@ -41,6 +41,6 @@ public string? AppIdentity { get; init; }
 
 
 Stable, non-secret identity of the app (a bundle id, a resolved build path) that binds saved sessions when the app has no `url`,
-and names the pinned app `app.open()` launches. The harness refuses an empty one at config load.
+and names the pinned app `app.open()` launches. Null when the validate names none, as upstream's empty result.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)

@@ -189,11 +189,10 @@ internal sealed class FakeExecutorContext
         public Task<SessionObservation> ObserveAsync(OperationContext operation, ObserveOptions? options = null) =>
             Task.FromResult(screen);
 
-        public Task<IReadOnlyList<NodeRef>> LocateAsync(LocatorExpression expression, OperationContext operation) =>
-            throw new NotSupportedException();
-
-        public Task<SemanticNode> ReadAsync(NodeRef reference, OperationContext operation) =>
-            throw new NotSupportedException();
+        public Task<IReadOnlyList<SemanticNode>> LocateNodesAsync(
+            LocatorExpression expression,
+            OperationContext operation
+        ) => throw new NotSupportedException();
 
         public Task<global::E2E.Engine.ViewportIntersection> ViewportIntersectionAsync(
             NodeRef reference,
@@ -212,6 +211,8 @@ internal sealed class FakeExecutorContext
             throw new NotSupportedException();
 
         public Task SettleAsync(OperationContext operation) => Task.CompletedTask;
+
+        public void ThrowPending() { }
 
         public Task CloseAsync(OperationContext operation) => Task.CompletedTask;
     }

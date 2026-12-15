@@ -447,6 +447,10 @@ More: docs/reference/test-behavior.mdx, "Actions details".
 `TextContentAsync`, `InputValueAsync`, `GetAttributeAsync`, `IsEnabledAsync`,
 `IsDisabledAsync`, `IsCheckedAsync`, and `BoundingBoxAsync` wait for one match
 until the action timeout, then read once with no retry for a value.
+An attribute name matches in any letter case, as in a page:
+`GetAttributeAsync("tabIndex")` reads `tabindex`. A name the document keeps in
+mixed case, such as an SVG `viewBox`, has to be written that way.
+`ToHaveAttributeAsync` matches the name the same way.
 `IsVisibleAsync`, `IsHiddenAsync`, `CountAsync`, `AllAsync`, and
 `AllTextContentsAsync` answer from the current screen at once.
 `ScreenshotAsync(label)` waits for one visible match, scrolls it into view, and
@@ -483,6 +487,11 @@ keyboard covers is hidden for `ToBeVisibleAsync` and `ToBeHiddenAsync`, except t
 own keys, suggestion bar, and dock, the focused field, and a container with a
 child still showing (topic `mobile`).
 
+In `ToMatchObject`, use `Expect.StringMatching(new Regex("^paid$"))` to test a
+string; a bare `Regex` there expects a `Regex` with the same pattern and
+options. You can reuse an `Expect.StringMatching(...)` across fields and
+`Expect.Poll` reads: each comparison starts at the beginning.
+
 More: docs/reference/test-behavior.mdx, "Expect details".
 
 ## Sign-in
@@ -518,7 +527,7 @@ public async Task A_reviewer_sees_the_comment()
   context starts signed out.
 - `Name` labels the context's steps and video in the report: 1 to 64 letters,
   numbers, `_`, `-`, or `.`, unique in the test whatever the case, never
-  `default`, `video`, or `launch-<n>`.
+  `default` or `video`.
 - It closes with the test, or earlier with `reviewer.CloseAsync()`. The test's
   own context throws on `CloseAsync()`.
 - Await `CreateAsync`: a test that returns first fails with `STEP_NOT_AWAITED`. An opening that rejects while the test still runs fails it with the opening's own error, even when nobody awaited it; awaiting it and catching that error is fine.
@@ -611,6 +620,10 @@ declare, or either attribute on a test or a class inside a `[Serial]` class (set
 it on the serial class, or one around it).
 
 ## Habits
+
+- Do not rely on the test timeout to stop a body. A timed-out body may keep
+  running: its `App`, `Browser`, and `Screen` calls are cancelled until teardown
+  starts, and its other code still runs.
 
 - Prefer `Agent.ActAsync` for user flows when a model is configured; one
   behavior and one goal per test, and end the test with a check of the

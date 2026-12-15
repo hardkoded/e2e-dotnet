@@ -7,4 +7,25 @@
   Title="Benchmark Examples"
 >
   <ShellContent Title="Benchmark Examples" ContentTemplate="{DataTemplate local:ExampleList}" Route="ExampleList" />
+  <!-- Upstream's createBottomTabNavigator: Shell's native tab bar, reached by the absolute route //BottomTabs. -->
+  <TabBar Route="BottomTabs">
+    <ShellContent
+      Title="Home"
+      AutomationId="tab-home"
+      ContentTemplate="{DataTemplate local:BottomTabsHome}"
+      Route="Home"
+    />
+    <ShellContent
+      Title="Feed (3)"
+      AutomationId="tab-feed"
+      ContentTemplate="{DataTemplate local:BottomTabsFeed}"
+      Route="Feed"
+    />
+    <ShellContent
+      Title="Actions"
+      AutomationId="tab-actions"
+      ContentTemplate="{DataTemplate local:BottomTabsActions}"
+      Route="Actions"
+    />
+  </TabBar>
 </Shell>

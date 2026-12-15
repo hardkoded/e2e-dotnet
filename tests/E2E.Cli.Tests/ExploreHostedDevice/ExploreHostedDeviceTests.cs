@@ -91,7 +91,11 @@ public sealed class ExploreHostedDeviceTests : IDisposable
         var outcome = await Explore.ExploreAsync(Options(cloud, Finishing()));
         Assert.Equal(3, outcome.ExitCode);
         var failure = Assert.IsAssignableFrom<E2EException>(outcome.Error);
-        Assert.Contains("could not release a device: stop failed", failure.Message, StringComparison.Ordinal);
+        Assert.Contains(
+            "could not release device lease-secret-id: stop failed",
+            failure.Message,
+            StringComparison.Ordinal
+        );
         Assert.Equal((1, 1), (cloud.Acquired, cloud.Released));
     }
 }

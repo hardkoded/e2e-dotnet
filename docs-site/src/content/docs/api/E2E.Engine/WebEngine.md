@@ -202,13 +202,13 @@ public string Version { get; }
 ## Methods
 
 <a id="E2E_Engine_WebEngine_CreateFixtures_"></a>
-<a id="E2E_Engine_WebEngine_CreateFixtures_E2E_Engine_IEngineSession_E2E_Session_"></a>
+<a id="E2E_Engine_WebEngine_CreateFixtures_E2E_Engine_IEngineSession_E2E_Context_"></a>
 
-### CreateFixtures(IEngineSession, Session)
+### CreateFixtures(IEngineSession, Context)
 
 
 ```csharp
-public WebFixtures CreateFixtures(IEngineSession session, Session controls)
+public WebFixtures CreateFixtures(IEngineSession session, Context context)
 ```
 
 
@@ -219,7 +219,7 @@ The fixtures of a session on this engine: its `Browser` and its `App` with the b
 | Name | Type | Description |
 | --- | --- | --- |
 | `session` | [IEngineSession](/api/E2E.Engine/IEngineSession/) |  |
-| `controls` | [Session](/api/E2E/Session/) |  |
+| `context` | [Context](/api/E2E/Context/) |  |
 
 **Returns:** [WebFixtures](/api/E2E.Engine/WebFixtures/)
 

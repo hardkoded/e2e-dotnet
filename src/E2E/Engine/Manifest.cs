@@ -193,6 +193,12 @@ public sealed record EngineSpec
     public EngineMembersSpec? Members { get; init; }
 
     /// <summary>
+    /// Platform-specific test APIs and agent tools built over this engine's attempt (<see cref="EngineSessionHandle.Extend"/>), temporary while
+    /// <see cref="EngineHandle"/> stands in for the contract-v2 handle: <see cref="EngineHandleBridge"/> forwards it. Core calls it once per attempt.
+    /// </summary>
+    public Func<EngineStepFactory, Screen, EngineExtension>? Extend { get; init; }
+
+    /// <summary>
     /// A fresh handle with the same options: a host on it is isolated from this one's, with cookies, storage, and app data of its own, and both run
     /// at once. <c>context.create()</c> hosts the context it makes on one. Without it the engine cannot host a second context beside the test's.
     /// Read in the process that holds the handle, never over the protocol. Upstream's <c>sibling</c>.
@@ -321,6 +327,9 @@ public sealed class EngineHandle
     /// <summary>What the engine adds to the core <c>context</c> and to each <c>screen</c>; null when it adds none.</summary>
     public EngineMembersSpec? Members => Spec.Members;
 
+    /// <summary>What this engine adds over an attempt (<see cref="EngineSpec.Extend"/>); null when it adds none.</summary>
+    public Func<EngineStepFactory, Screen, EngineExtension>? Extend => Spec.Extend;
+
     /// <summary>A fresh handle with the same options, for a second isolated host; null when the engine cannot host one.</summary>
     public Func<EngineHandle>? Sibling => Spec.Sibling;
 
@@ -352,98 +361,6 @@ public sealed class EngineHandle
     public Func<EngineCleanupContext, Task>? EndAttempt => Spec.EndAttempt;
 
     public Func<EngineDisposeContext, Task>? Dispose => Spec.Dispose;
-
-    /// <summary>
-    /// This handle with the run and the attempt named in the context of every call that carries none. .NET-only: upstream's engine calls are built by the session
-    /// that makes them, one handle each, so a call knows its attempt. A handle several attempts share (a test's own and the contexts it makes) reads it from the call.
-    /// </summary>
-    internal EngineHandle Stamped(string runId, string attemptId)
-    {
-        OperationContext Stamp(OperationContext context) =>
-            context with
-            {
-                RunId = context.RunId.Length == 0 ? runId : context.RunId,
-                AttemptId = context.AttemptId.Length == 0 ? attemptId : context.AttemptId,
-            };
-
-        var spec = Spec;
-        return new EngineHandle(
-            spec with
-            {
-                Observe = spec.Observe is { } observe ? (context, options) => observe(Stamp(context), options) : null,
-                ViewportIntersection = spec.ViewportIntersection is { } intersect
-                    ? (node, context) => intersect(node, Stamp(context))
-                    : null,
-                Locate = spec.Locate is { } locate ? (expression, context) => locate(expression, Stamp(context)) : null,
-                Perform = spec.Perform is { } perform
-                    ? (node, action, context) => perform(node, action, Stamp(context))
-                    : null,
-                PerformAt = spec.PerformAt is { } performAt
-                    ? (point, action, context) => performAt(point, action, Stamp(context))
-                    : null,
-                Keyboard = spec.Keyboard is { } keyboard
-                    ? keyboard with
-                    {
-                        Type = keyboard.Type is { } type
-                            ? (text, replace, context) => type(text, replace, Stamp(context))
-                            : null,
-                        Press = keyboard.Press is { } press ? (key, context) => press(key, Stamp(context)) : null,
-                        Dismiss = keyboard.Dismiss is { } dismiss ? context => dismiss(Stamp(context)) : null,
-                    }
-                    : null,
-                Screens = spec.Screens is { } screens
-                    ? screens with
-                    {
-                        List = screens.List is { } list ? context => list(Stamp(context)) : null,
-                        Activate = screens.Activate is { } activate
-                            ? (id, context) => activate(id, Stamp(context))
-                            : null,
-                        Close = screens.Close is { } close ? (id, context) => close(id, Stamp(context)) : null,
-                        Open = screens.Open is { } open ? context => open(Stamp(context)) : null,
-                    }
-                    : null,
-                Session = spec.Session is { } session
-                    ? session with
-                    {
-                        Open = session.Open is { } openUrl ? (url, context) => openUrl(url, Stamp(context)) : null,
-                        OpenLink = session.OpenLink is { } openLink
-                            ? (url, context) => openLink(url, Stamp(context))
-                            : null,
-                        Back = session.Back is { } back ? context => back(Stamp(context)) : null,
-                        Resize = session.Resize is { } resize ? (size, context) => resize(size, Stamp(context)) : null,
-                        SwitchTab = session.SwitchTab is { } switchTab
-                            ? (index, context) => switchTab(index, Stamp(context))
-                            : null,
-                        CloseTab = session.CloseTab is { } closeTab
-                            ? (index, context) => closeTab(index, Stamp(context))
-                            : null,
-                        Restart = session.Restart is { } restart ? context => restart(Stamp(context)) : null,
-                        Reset = session.Reset is { } reset ? context => reset(Stamp(context)) : null,
-                    }
-                    : null,
-                State = spec.State is { } state
-                    ? state with
-                    {
-                        Capture = state.Capture is { } capture ? context => capture(Stamp(context)) : null,
-                        Restore = state.Restore is { } restore
-                            ? (data, context) => restore(data, Stamp(context))
-                            : null,
-                    }
-                    : null,
-                Artifacts = spec.Artifacts is { } artifacts
-                    ? artifacts with
-                    {
-                        Screenshot = artifacts.Screenshot is { } screenshot
-                            ? (options, context) => screenshot(options, Stamp(context))
-                            : null,
-                        StartVideo = artifacts.StartVideo is { } start ? context => start(Stamp(context)) : null,
-                        StopVideo = artifacts.StopVideo is { } stop ? context => stop(Stamp(context)) : null,
-                    }
-                    : null,
-            },
-            Capabilities
-        );
-    }
 }
 
 /// <summary>

@@ -172,6 +172,25 @@ public static class EngineHandleAdapter
             StartAttempt = bound ? null : holder.StartAttemptAsync,
             SettleAttempt = bound ? null : holder.SettleAsync,
             EndAttempt = bound ? null : holder.EndAsync,
+            // A fresh handle over the same engine and template, with an attempt holder of its own: the adapter serves one attempt per
+            // handle, so a context made beside this one's runs on a sibling. Upstream's <c>sibling</c>.
+            Sibling = bound
+                ? null
+                : () =>
+                    ToHandle(
+                        engine,
+                        new AttemptHolder(engine, holder.HookApp, null)
+                        {
+                            Template = holder.Template,
+                            Wrap = holder.Wrap,
+                            Screen = holder.Screen,
+                            StartSession = holder.StartSession,
+                            RawIds = holder.RawIds,
+                        },
+                        false,
+                        null,
+                        shape
+                    ),
             Observe = holder.ObserveAsync,
             Locate = holder.LocateAsync,
             // An engine that lists no action kinds is observation-only: it declares neither perform nor actions.
@@ -342,6 +361,9 @@ public static class EngineHandleAdapter
 
         internal IEngineSession? Session { get; private set; } = started;
 
+        /// <summary>The app this holder's starts are given, which a sibling holder starts with too.</summary>
+        internal EngineAppInfo? HookApp => app;
+
         /// <summary>
         /// The factory of the fixture the engine contributes, called with the attempt's context. The browser surface of a web session is the
         /// fixture <c>browser</c> (upstream's <c>createBrowserFixture(surface, context)</c>); a session that builds its own fixture from the context
@@ -483,6 +505,7 @@ public static class EngineHandleAdapter
                     Navigation = context.Navigation,
                     Environment = context.Environment,
                     OnTiming = context.OnTiming,
+                    OnEvent = context.OnEvent,
                     // The raw observation the caller's trace takes: a snapshot would drop what the trace reads.
                     Screen = Screen,
                     Download = context.Download,
@@ -505,6 +528,7 @@ public static class EngineHandleAdapter
                 Navigation = context.Navigation,
                 Environment = context.Environment,
                 Download = context.Download,
+                OnEvent = context.OnEvent,
                 // A screen the engine reports for the trace is display-only: its refs are never kept, so none can be acted on.
                 Screen = context.Screen is { } screen
                     ? observation => screen(ToSnapshot(observation, Qualify(NextGeneration())))
@@ -596,6 +620,7 @@ public static class EngineHandleAdapter
                         swipe.Direction,
                         swipe.Momentum,
                         operation,
+                        swipe.Continuation,
                         operation.Signal
                     ),
                     _ => throw new EngineException("NODE_STALE", "the screen root takes only a swipe or a scrollTo."),

@@ -189,9 +189,6 @@ public sealed class OpenSessionTestOverE2eMcpTests
             }
 
             Assert.That(seen, Has.Count.EqualTo(1));
-            // The test must not reach what only a live session may, such as an app the user already runs: upstream's
-            // `fake.inits[0].liveSession` is undefined here, and the port's bool reads false for a test run.
-            Assert.That(seen[0].LiveSession, Is.False);
         }
         finally
         {

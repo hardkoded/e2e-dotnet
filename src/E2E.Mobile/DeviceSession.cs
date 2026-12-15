@@ -185,6 +185,15 @@ public sealed class DeviceSession : IEngineSession, IEngineFixtureHost
         CancellationToken cancellationToken
     ) => _surface.SwipeAsync(direction, momentum, context, cancellationToken);
 
+    /// <inheritdoc />
+    public Task SwipeAsync(
+        ScrollDirection direction,
+        Momentum? momentum,
+        OperationContext context,
+        bool continuation,
+        CancellationToken cancellationToken
+    ) => _surface.SwipeAsync(direction, momentum, context, continuation, cancellationToken);
+
     /// <inheritdoc cref="MobileSurface.ScrollToAsync" />
     public Task ScrollToAsync(ScrollEdge edge, OperationContext context, CancellationToken cancellationToken) =>
         _surface.ScrollToAsync(edge, context, cancellationToken);

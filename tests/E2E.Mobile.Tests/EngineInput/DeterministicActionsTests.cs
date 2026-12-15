@@ -584,8 +584,8 @@ public sealed class DeterministicActionsTests
         await TapsAtOnce(h, session, await Observed(session, "Save"), """{"ref":"@e11"}""");
     }
 
-    private static LocatorAction Swipe(ScrollDirection direction = ScrollDirection.Down) =>
-        new LocatorAction.Swipe(direction);
+    private static LocatorAction Swipe(ScrollDirection direction = ScrollDirection.Down, bool continuation = false) =>
+        new LocatorAction.Swipe(direction, Continuation: continuation);
 
     /// <summary>The screen root as a swipe names it, without a look: a swipe of the screen needs only its ref.</summary>
     private static SemanticNode ScreenRoot() => new SemanticNode(new NodeRef(SnapshotProjection.RootId, ""));
@@ -676,6 +676,60 @@ public sealed class DeterministicActionsTests
 
         Assert.Equal(TimeSpan.FromMilliseconds(120), h.Clock.GetUtcNow() - firstSwipeAt);
         Assert.Equal(2, Scrolls(h));
+    }
+
+    [Fact]
+    public async Task Shortens_only_repeat_swipes_counting_the_read_and_preserving_the_next_transition()
+    {
+        var h = WithTransition(1_500);
+        var session = await OpenAttempt(h);
+        var screen = await RootOf(session);
+        var startedAt = h.Clock.GetUtcNow();
+
+        await session.PerformAsync(screen, Swipe(), OperationContext.Test, CancellationToken.None);
+        Assert.Equal(TimeSpan.FromMilliseconds(1_500), h.Clock.GetUtcNow() - startedAt);
+
+        h.Clock.Advance(TimeSpan.FromMilliseconds(200));
+        await session.PerformAsync(screen, Swipe(continuation: true), OperationContext.Test, CancellationToken.None);
+        Assert.Equal(TimeSpan.FromMilliseconds(2_000), h.Clock.GetUtcNow() - startedAt);
+
+        await session.PerformAsync(screen, Swipe(), OperationContext.Test, CancellationToken.None);
+        Assert.Equal(TimeSpan.FromMilliseconds(3_500), h.Clock.GetUtcNow() - startedAt);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(120)]
+    [InlineData(500)]
+    public async Task Never_extends_a_ms_transition_for_a_repeat_swipe(int transition)
+    {
+        var h = WithTransition(transition);
+        var session = await OpenAttempt(h);
+        var screen = await RootOf(session);
+        await session.PerformAsync(screen, Swipe(), OperationContext.Test, CancellationToken.None);
+        var startedAt = h.Clock.GetUtcNow();
+
+        await session.PerformAsync(screen, Swipe(continuation: true), OperationContext.Test, CancellationToken.None);
+
+        Assert.Equal(TimeSpan.FromMilliseconds(transition), h.Clock.GetUtcNow() - startedAt);
+    }
+
+    // The action budget of a screen swipe is the session's action timeout here, not a per-call timeout, so the first swipe is an
+    // agent swipe (no wait) and the repeat swipe runs under a 200 ms budget that cannot fit its 500 ms interval.
+    [Fact]
+    public async Task Does_not_dispatch_a_repeat_swipe_when_the_remaining_deadline_cannot_fit_the_interval()
+    {
+        var h = WithTransition(1_500);
+        var session = await OpenAttempt(h, actionTimeout: TimeSpan.FromMilliseconds(200));
+        var screen = await RootOf(session);
+        await session.PerformAsync(screen, Swipe(), OperationContext.Agent, CancellationToken.None);
+
+        var timeout = await Assert.ThrowsAsync<EngineException>(() =>
+            session.PerformAsync(screen, Swipe(continuation: true), OperationContext.Test, CancellationToken.None)
+        );
+
+        Assert.Equal("OPERATION_TIMEOUT", timeout.Code);
+        Assert.Equal(1, Scrolls(h));
     }
 
     [Fact]
@@ -945,9 +999,89 @@ public sealed class DeterministicActionsTests
         await session.PerformAsync(root, Swipe(), OperationContext.Test, CancellationToken.None);
         await session.PerformAsync(scroller, Swipe(), OperationContext.Test, CancellationToken.None);
 
-        // The control moved from y 320 to 350 after the gesture, then rested.
-        Assert.Equal(2, reads);
+        // The control moved from y 320 to 350 after the gesture, then rested; the
+        // third read is the swipe's own read of the keyboard-aware region.
+        Assert.Equal(3, reads);
         Assert.True(h.Fake.LastArgs("interactions.swipe")!["from"]!["y"]!.GetValue<double>() > 320);
+    }
+
+    private static JsonObject KeyboardSnapshot(JsonNode keyboard) =>
+        FakeDeviceClient.SnapshotOf(
+            SettingsNodes,
+            ("viewport", new JsonObject { ["width"] = 390, ["height"] = 844 }),
+            ("keyboard", keyboard)
+        );
+
+    [Fact]
+    public async Task Swipes_a_node_inside_the_part_of_its_box_above_the_soft_keyboard()
+    {
+        var h = Resting();
+        var session = await OpenAttempt(h);
+        // The keyboard covers the screen from y 583, while the Scroller runs y 320..720.
+        h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ => KeyboardSnapshot(
+                new JsonObject
+                {
+                    ["kind"] = "visible",
+                    ["frame"] = new JsonObject
+                    {
+                        ["x"] = 0,
+                        ["y"] = 583,
+                        ["width"] = 390,
+                        ["height"] = 261,
+                    },
+                }
+            ));
+        var scroller = await Observed(session, "Scroller");
+
+        await session.PerformAsync(scroller, Swipe(), OperationContext.Test, CancellationToken.None);
+
+        // The swipe runs in the box cut off at the keyboard, y 320..583: both ends of the gesture stay above it.
+        var sent = h.Fake.LastArgs("interactions.swipe")!;
+        Assert.Equal(195, sent["from"]!["x"]!.GetValue<double>());
+        Assert.Equal(517.25, sent["from"]!["y"]!.GetValue<double>());
+        Assert.Equal(195, sent["to"]!["x"]!.GetValue<double>());
+        Assert.Equal(385.75, sent["to"]!["y"]!.GetValue<double>());
+        Assert.False(sent["postGestureStabilization"]!.GetValue<bool>());
+    }
+
+    public static TheoryData<string, string, string> KeyboardSwipeRefusals =>
+        new()
+        {
+            { "a keyboard that covers the whole node", "covers", "the soft keyboard covers node" },
+            { "a keyboard that is up with no bounds", "unknown", "keyboard is up and its bounds are unknown" },
+        };
+
+    [Theory]
+    [MemberData(nameof(KeyboardSwipeRefusals))]
+    public async Task Refuses_a_node_swipe_with_x_and_sends_nothing(string name, string fact, string message)
+    {
+        Assert.NotEmpty(name);
+        var h = Resting();
+        var session = await OpenAttempt(h);
+        JsonNode keyboard =
+            fact == "covers"
+                ? new JsonObject
+                {
+                    ["kind"] = "visible",
+                    ["frame"] = new JsonObject
+                    {
+                        ["x"] = 0,
+                        ["y"] = 300,
+                        ["width"] = 390,
+                        ["height"] = 544,
+                    },
+                }
+                : new JsonObject { ["kind"] = "visibility-only", ["visible"] = true };
+        h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ => KeyboardSnapshot(keyboard.DeepClone()));
+        var scroller = await Observed(session, "Scroller");
+
+        var failure = await Assert.ThrowsAsync<EngineException>(() =>
+            session.PerformAsync(scroller, Swipe(), OperationContext.Test, CancellationToken.None)
+        );
+
+        Assert.Equal(EngineErrorCodes.NotActionable, failure.Code);
+        Assert.Contains(message, failure.Message);
+        Assert.DoesNotContain("interactions.swipe", h.Fake.Methods());
     }
 
     private static JsonObject OriginUnknownSnapshot()

@@ -41,7 +41,8 @@ public bool? BackgroundEdits { get; init; }
 
 
 Whether Select All, Copy, Cut, and Paste into an app in the background are done on its focused text through accessibility, without
-physical input on macOS. The press then answers the text a Copy or Cut took as [Copied](/api/E2E.Desktop/Pressed/#E2E_Desktop_Pressed_Copied), which the caller keeps for a later [Paste](/api/E2E.Desktop/PressRequest/#E2E_Desktop_PressRequest_Paste). Off unless set: a caller that keeps no copied text gets the key. Upstream's `backgroundEdits`.
+physical input on macOS. The press then answers the text a Copy or Cut took as [Copied](/api/E2E.Desktop/Pressed/#E2E_Desktop_Pressed_Copied), which the caller keeps for a
+later [Paste](#E2E_Desktop_PressRequest_Paste). Off unless set: a caller that keeps no copied text gets the key. Upstream's `backgroundEdits`.
 
 **Value:** [bool?](https://learn.microsoft.com/dotnet/api/system.boolean)
 

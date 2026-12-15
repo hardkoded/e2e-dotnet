@@ -32,11 +32,8 @@ public interface ITargetSession
     /// <summary>Captures one atomic agent observation; the harness redacts it downstream.</summary>
     Task<SessionObservation> ObserveAsync(OperationContext operation, ObserveOptions? options = null);
 
-    /// <summary>Resolves a query immediately; the runner owns query polling and strictness.</summary>
-    Task<IReadOnlyList<NodeRef>> LocateAsync(LocatorExpression expression, OperationContext operation);
-
-    /// <summary>Reads one node from the resolution that minted its ref.</summary>
-    Task<SemanticNode> ReadAsync(NodeRef reference, OperationContext operation);
+    /// <summary>Resolves a query immediately, returning each match with a fresh ref and its own fields (only observations include children); the runner owns query polling and strictness. Upstream's <c>locateNodes</c>.</summary>
+    Task<IReadOnlyList<SemanticNode>> LocateNodesAsync(LocatorExpression expression, OperationContext operation);
 
     /// <summary>Measures how much of a located node is inside the viewport, checked against the contract's shape (upstream's <c>viewportIntersection</c>).</summary>
     Task<ViewportIntersection> ViewportIntersectionAsync(NodeRef reference, OperationContext operation);
@@ -46,6 +43,13 @@ public interface ITargetSession
 
     /// <summary>Performs a viewport swipe: <c>perform(root, swipe)</c>, observing first when no observation has named the root yet.</summary>
     Task SwipeAsync(ScrollDirection direction, Momentum? momentum, OperationContext operation);
+
+    /// <summary>
+    /// <see cref="SwipeAsync(ScrollDirection, Momentum?, OperationContext)"/> with upstream's <c>continuation</c> hint: a further swipe of the same
+    /// <c>Screen.ScrollUntilVisibleAsync</c> search, which an engine may pace more tightly (<see cref="LocatorAction.Swipe.Continuation"/>).
+    /// </summary>
+    Task SwipeAsync(ScrollDirection direction, Momentum? momentum, OperationContext operation, bool continuation) =>
+        SwipeAsync(direction, momentum, operation);
 
     /// <summary>
     /// The observation root's ref, which a screen-wide action such as <see cref="LocatorAction.ScrollTo"/> is performed on; observes first when no
@@ -83,8 +87,23 @@ public interface ITargetSession
     /// <summary>Replaces current app state with a captured state; null without the state capability.</summary>
     Func<EngineStorageData, OperationContext, Task>? RestoreState { get; }
 
-    /// <summary>Rethrows a failure the engine collected on a path no step awaited; a no-op without the hook.</summary>
+    /// <summary>
+    /// Waits for the engine's background handlers (<see cref="EngineSessionHandle.Flush"/>), then rethrows the first failure the engine reported as an
+    /// <c>error</c> event that no step or settle threw yet. Upstream's <c>settle</c>.
+    /// </summary>
     Task SettleAsync(OperationContext operation);
+
+    /// <summary>
+    /// Throws the first failure the engine reported as an <c>error</c> event that no step threw yet, as a step does before it starts:
+    /// <c>screen.StopRecording()</c> does once its recording is saved. Upstream's <c>throwPending</c>.
+    /// </summary>
+    void ThrowPending();
+
+    /// <summary>
+    /// What the engine adds over this session (<see cref="EngineSessionHandle.Extend"/>), held to its shape (<see cref="EngineResults.CheckExtension"/>);
+    /// null when the engine declares none. Upstream's <c>extend</c>. A default member: the session fakes of the tests declare none.
+    /// </summary>
+    EngineExtension? Extend(EngineStepFactory step, Screen screen) => null;
 
     /// <summary>Ends the attempt's isolation within the operation's budget. Idempotent.</summary>
     Task CloseAsync(OperationContext operation);

@@ -24,6 +24,7 @@ internal sealed class AttemptBudget : IDisposable
     private CancellationTokenSource _current;
     private bool _disposed;
     private bool _cancelledByOwner;
+    private bool _aborted;
 
     /// <summary>
     /// Starts with the test's own signal; the budget owns it and disposes it. <paramref name="closed"/> is what an operation fails with once the
@@ -54,7 +55,7 @@ internal sealed class AttemptBudget : IDisposable
             bool timedOut;
             lock (_gate)
             {
-                timedOut = fired && !_cancelledByOwner && !_body.IsCancellationRequested;
+                timedOut = fired && !_cancelledByOwner && !_aborted && !_body.IsCancellationRequested;
             }
 
             if (timedOut)
@@ -134,8 +135,28 @@ internal sealed class AttemptBudget : IDisposable
         return budget;
     }
 
+    /// <summary>True once <see cref="AbortAsync"/> cancelled the attempt: what it ended is not a timeout.</summary>
+    public bool Aborted
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _aborted;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Cancels the body's operations without ending the session or timing the test out (upstream's <c>attemptAbort.abort()</c>, which
+    /// <c>strayFailure</c> calls before it cuts the body): the steps the body had running fail on the aborted budget.
+    /// </summary>
+    public Task AbortAsync() => CancelAsync(byOwner: false);
+
     /// <summary>Cancels the running phase's operations, as upstream's close does for the operations the test left running.</summary>
-    public async Task CancelCurrentAsync()
+    public Task CancelCurrentAsync() => CancelAsync(byOwner: true);
+
+    private async Task CancelAsync(bool byOwner)
     {
         CancellationTokenSource current;
         CancellationTokenSource test;
@@ -143,7 +164,8 @@ internal sealed class AttemptBudget : IDisposable
         {
             current = _current;
             test = _sources.Count > 0 ? _sources[0] : current;
-            _cancelledByOwner = true;
+            _cancelledByOwner |= byOwner;
+            _aborted |= !byOwner;
         }
 
         try
@@ -157,7 +179,8 @@ internal sealed class AttemptBudget : IDisposable
         }
         catch (ObjectDisposedException)
         {
-            // The session was released already.
+            // The session was released already: its operations are cancelled with it.
+            return;
         }
     }
 

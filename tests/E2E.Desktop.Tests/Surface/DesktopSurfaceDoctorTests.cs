@@ -73,7 +73,7 @@ public sealed class DesktopSurfaceDoctorTests : SurfaceTestBase
 
     [MacOsFact]
     [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
-    public async Task Fails_doctor_on_a_bundle_init_would_refuse_no_bundle_id_not_the_targets_or_no_executable()
+    public async Task Fails_doctor_on_a_bundle_start_would_refuse_no_bundle_id_not_the_targets_or_no_executable()
     {
         var directory = Artifacts();
         static string Plist(string body) =>

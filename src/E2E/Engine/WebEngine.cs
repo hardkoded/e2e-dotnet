@@ -286,13 +286,13 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
     public IReadOnlyCollection<string> PointerActionKinds => EngineActionKinds.Pointer;
 
     /// <summary>The fixtures of a session on this engine: its <c>Browser</c> and its <c>App</c> with the base URL set. A web target always declares <c>app.url</c>, so a session with none is a <c>WORKER_PROTOCOL</c> failure.</summary>
-    public WebFixtures CreateFixtures(IEngineSession session, Session controls)
+    public WebFixtures CreateFixtures(IEngineSession session, Context context)
     {
-        ArgumentNullException.ThrowIfNull(controls);
+        ArgumentNullException.ThrowIfNull(context);
         return new WebFixtures(
             new WebApp(
-                controls.App,
-                controls.App.BaseUrl
+                context.App,
+                context.App.BaseUrl
                     ?? throw new EngineException("WORKER_PROTOCOL", "a web target always declares app.url")
             )
         );
@@ -381,7 +381,15 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
     internal Func<Task<IPlaywright>> CreatePlaywright { get; init; } = Playwright.CreateAsync;
 
     /// <summary>The clock operation budgets read; tests replace it to control elapsed time.</summary>
-    internal TimeProvider Clock { get; init; } = TimeProvider.System;
+    internal TimeProvider Clock
+    {
+        get;
+        init
+        {
+            field = value;
+            _leases?.Clock = value;
+        }
+    } = TimeProvider.System;
 
     /// <summary>What reads a route's upstream response; tests replace it to hand the harness a response whose body is gone.</summary>
     internal Func<IRoute, RouteFetchOptions, Task<IAPIResponse>> FetchRoute { get; init; } =
@@ -3672,12 +3680,17 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             _page = null;
             ForgetTabs();
             _context = candidate;
+            lock (_pageLock)
+            {
+                _pendingPage = null;
+            }
+
             if (previous is not null)
             {
                 await Within(budget, previous.CloseAsync()).ConfigureAwait(false);
             }
 
-            await Within(budget, NewPageAsync(_context!)).ConfigureAwait(false);
+            // No page opens until the app does, as upstream's replace leaves `page: null`.
         }
 
         /// <summary>

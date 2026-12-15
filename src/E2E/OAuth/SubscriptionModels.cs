@@ -58,7 +58,10 @@ public abstract class DelegatingModel : IAgentModel, IDisposable
         }
         catch (AgentException ex) when (Refusal(ex) is { } refusal)
         {
-            throw new AgentException("MODEL_UNAVAILABLE", refusal, blocked: true, ex);
+            throw UnservedModel.MarkUnservedModel(
+                new AgentException("MODEL_UNAVAILABLE", refusal, blocked: true, ex),
+                refusal
+            );
         }
     }
 

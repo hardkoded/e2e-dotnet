@@ -29,18 +29,19 @@ Where the attempt's recording lands and who made it, for `StopProviderRecordingA
 
 ## Properties
 
-<a id="E2E_Engine_ProviderRecordingTarget_ArtifactsDir_"></a>
-<a id="E2E_Engine_ProviderRecordingTarget_ArtifactsDir"></a>
+<a id="E2E_Engine_ProviderRecordingTarget_Dir_"></a>
+<a id="E2E_Engine_ProviderRecordingTarget_Dir"></a>
 
-### ArtifactsDir
+### Dir
 
 
 ```csharp
-public required string ArtifactsDir { get; init; }
+public required string Dir { get; init; }
 ```
 
 
-Absolute attempt artifact directory; a file recording goes into its `video` directory.
+Absolute directory, the engine's own, that the provider's recording is saved into. The session streams the file from there into
+the attempt's folder; the engine keeps it until the handle is disposed.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 

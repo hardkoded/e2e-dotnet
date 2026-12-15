@@ -62,7 +62,11 @@ public sealed class AListingTheEngineSaysToRetryTests
     {
         var fake = new FakeScreensEngine(new FakeEngineBehavior { Screens = true });
         var session = EngineSessionFactory.CreateEngineSession(
-            new EngineSessionOptions { Engine = fake.Handle, TargetName = ScreenPinningSession.Target }
+            new EngineSessionOptions
+            {
+                Engine = EngineHandleBridge.ToSessionHandle(fake.Handle),
+                TargetName = ScreenPinningSession.Target,
+            }
         );
         fake.Windows!.Relist(_ => throw Stale());
         var started = Stopwatch.StartNew();

@@ -18,7 +18,7 @@ namespace E2E;
 public class Screen
 {
     private readonly Action _verified;
-    private readonly Func<ScrollDirection, Momentum?, CancellationToken, Task>? _swipe;
+    private readonly Func<ScrollDirection, Momentum?, bool, CancellationToken, Task>? _swipe;
     private readonly Screen? _scopeOf;
     private readonly Func<LocatorExpression, LocatorExpression>? _wrap;
     private ScreenshotContext? _screenshots;
@@ -40,7 +40,7 @@ public class Screen
         SoftFailures? softFailures = null,
         TimeProvider? clock = null,
         Func<LocatorExpression, TimeSpan, CancellationToken, Task<IReadOnlyList<SemanticNode>>>? locate = null,
-        Func<ScrollDirection, Momentum?, CancellationToken, Task>? swipe = null,
+        Func<ScrollDirection, Momentum?, bool, CancellationToken, Task>? swipe = null,
         Func<TimeSpan, CancellationToken, Task<Observation>>? observeWithin = null,
         Func<Point, PointerAction, CancellationToken, Task>? performAt = null,
         Func<string, bool, OperationContext, CancellationToken, Task>? typeText = null,
@@ -83,7 +83,7 @@ public class Screen
         LocatorEngine engine,
         Action verified,
         SoftFailures? softFailures = null,
-        Func<ScrollDirection, Momentum?, CancellationToken, Task>? swipe = null
+        Func<ScrollDirection, Momentum?, bool, CancellationToken, Task>? swipe = null
     )
     {
         Engine = engine;
@@ -384,7 +384,9 @@ public class Screen
         return RunStepAsync(StepKind.Screen, "screen.swipe", DirectionName(options.Direction), async () =>
         {
             var token = Token(cancellationToken);
-            await AppNotOpen.GuardAsync(() => swipe(options.Direction, options.Momentum, token)).ConfigureAwait(false);
+            await AppNotOpen
+                .GuardAsync(() => swipe(options.Direction, options.Momentum, false, token))
+                .ConfigureAwait(false);
         });
     }
 
@@ -571,7 +573,8 @@ public class Screen
                 }
 
                 var reads = Reads(deadline);
-                var sampled = false;
+                // Whether this search has swiped yet: only a further swipe is a continuation of it.
+                var swiped = false;
                 while (true)
                 {
                     token.ThrowIfCancellationRequested();
@@ -580,12 +583,11 @@ public class Screen
                     {
                         node = await target.ResolveSingleAsync(token, reads).ConfigureAwait(false);
                     }
-                    catch (Exception ex) when (sampled && reads.CutOff(ex))
+                    catch (Exception ex) when (swiped && reads.CutOff(ex))
                     {
                         throw NotVisible(ex);
                     }
 
-                    sampled = true;
                     if (LocatorEngine.IsNodeVisible(node))
                     {
                         return;
@@ -601,7 +603,9 @@ public class Screen
                     bounded.CancelAfter(deadline.Remaining(Clock.GetUtcNow()));
                     try
                     {
-                        await SwipeStepAsync(scope, direction, momentum, deadline, bounded.Token).ConfigureAwait(false);
+                        await SwipeStepAsync(scope, direction, momentum, deadline, swiped, bounded.Token)
+                            .ConfigureAwait(false);
+                        swiped = true;
                     }
                     catch (Exception ex) when (bounded.IsCancellationRequested && !token.IsCancellationRequested)
                     {
@@ -641,12 +645,13 @@ public class Screen
         ScrollDirection direction,
         Momentum momentum,
         Deadline deadline,
+        bool continuation,
         CancellationToken token
     ) =>
         scope is null
             ? (
                 _swipe ?? throw new EngineException("UNSUPPORTED_CAPABILITY", "scroll is not supported by this engine.")
-            ).Invoke(direction, momentum, token)
+            ).Invoke(direction, momentum, continuation, token)
             : scope.PerformUntilAsync(new LocatorAction.Swipe(direction, momentum), deadline, token);
 
     /// <summary>
@@ -1400,12 +1405,12 @@ public sealed class Locator
             );
     }
 
-    /// <summary>Waits up to the action timeout for one match, then reads one platform attribute once, or null when the node does not have it. Fails with <c>POLICY_DENIED</c> on a secure field.</summary>
+    /// <summary>Waits up to the action timeout for one match, then reads one platform attribute once, or null when the node does not have it. The name matches in any letter case, as an HTML attribute name does in a page: <c>GetAttributeAsync("tabIndex")</c> reads <c>tabindex</c>. A name the document keeps in mixed case, such as an SVG <c>viewBox</c>, has to be written that way. Fails with <c>POLICY_DENIED</c> on a secure field.</summary>
     public async Task<string?> GetAttributeAsync(string name, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         var node = await ResolveReadableAsync(cancellationToken).ConfigureAwait(false);
-        return node.Attributes?.GetValueOrDefault(name);
+        return LocatorEngine.AttributeOf(node, name);
     }
 
     /// <summary>Reads current visibility: true when exactly one visible node matches. More than one match fails.</summary>
@@ -1582,16 +1587,6 @@ public sealed class Locator
                                 throw await _screen
                                     .Engine.AmbiguousAsync(Query, matches.Count, token)
                                     .ConfigureAwait(false);
-                            }
-
-                            // A read whose node a concurrent lookup superseded says nothing about it: sample again.
-                            (matches, var stale) = await _screen
-                                .Engine.ReadMatchesAsync(matches, token, reads)
-                                .ConfigureAwait(false);
-                            if (stale)
-                            {
-                                samples.Add("a node that went stale before it was read");
-                                return false;
                             }
 
                             absent = matches.Count == 0;
@@ -2444,6 +2439,11 @@ internal static class LocatorResolver
         bool includeHidden = false
     )
     {
+        if (IsSingleQuery(query))
+        {
+            return QueryTree(query, observation.Roots, includeHidden, false, null, null);
+        }
+
         var tree = new TreeIndex(observation.Roots);
         return Resolve(query, tree.Whole, tree, includeHidden);
     }
@@ -2461,8 +2461,91 @@ internal static class LocatorResolver
         Func<SemanticNode, IReadOnlyList<string>?>? labels = null
     )
     {
+        if (IsSingleQuery(query))
+        {
+            return QueryTree(query, nodes, query.IncludeHidden, textOnly, offTree, labels);
+        }
+
         var tree = new TreeIndex(nodes, custom, textOnly, offTree, labels);
         return Resolve(query, tree.Whole, tree, query.IncludeHidden);
+    }
+
+    /// <summary>A query with no scope and no combinator: one walk answers it, with no index of every subtree for later lookups.</summary>
+    private static bool IsSingleQuery(LocatorExpression query) =>
+        query.Parent is null && query.Kind is not ("union" or "filter" or "index" or "custom");
+
+    /// <summary>
+    /// Resolves a single query in one walk. Upstream's <c>queryTree</c>. A text or label query keeps only the innermost matches, as
+    /// <c>InnermostOnly</c> does: a match is dropped when a descendant in its own document also matched.
+    /// </summary>
+    private static List<SemanticNode> QueryTree(
+        LocatorExpression query,
+        IEnumerable<SemanticNode> roots,
+        bool includeHidden,
+        bool textOnly,
+        Func<SemanticNode, bool>? offTree,
+        Func<SemanticNode, IReadOnlyList<string>?>? labels
+    )
+    {
+        var matchesQuery = CompileQueryMatcher(query, includeHidden, textOnly, offTree, labels);
+        var matches = new List<SemanticNode>();
+        void Collect(SemanticNode node)
+        {
+            if (matchesQuery(node))
+            {
+                matches.Add(node);
+            }
+
+            foreach (var child in node.Children ?? [])
+            {
+                Collect(child);
+            }
+        }
+
+        foreach (var root in roots)
+        {
+            Collect(root);
+        }
+
+        var innermost = query.Kind == "text" || (query.Kind == "label" && labels is null);
+        if (!innermost)
+        {
+            return matches;
+        }
+
+        if (query.Kind == "text")
+        {
+            matches = BoxedFirst(matches);
+        }
+
+        var matched = new HashSet<SemanticNode>(matches, ReferenceEqualityComparer.Instance);
+        var contains = new Dictionary<SemanticNode, bool>(ReferenceEqualityComparer.Instance);
+
+        // Whether a match sits below the node in its own document: a frame's children are another document's.
+        bool HasMatchBelow(SemanticNode node)
+        {
+            if (contains.TryGetValue(node, out var known))
+            {
+                return known;
+            }
+
+            var found = false;
+            foreach (var child in node.Children ?? [])
+            {
+                if (!EntersFrame(node, child) && (matched.Contains(child) || HasMatchBelow(child)))
+                {
+                    found = true;
+                    break;
+                }
+            }
+
+            contains[node] = found;
+            return found;
+        }
+
+        return matches
+            .Where(node => (node.Children ?? []).Any(child => EntersFrame(node, child)) || !HasMatchBelow(node))
+            .ToList();
     }
 
     /// <summary>Every node of the trees, each before its children, in document order.</summary>
@@ -2554,13 +2637,38 @@ internal static class LocatorResolver
             case "custom" when tree.Custom is { } custom:
             {
                 // With a scope, the hook gets the descendants of the scope's matches in one call, even none, so it still reads the node.
-                var ranges = query.Parent is null
-                    ? [within]
-                    : tree.DescendantSpans(Resolve(query.Parent, within, tree, includeHidden), within);
-                return custom(query, ranges.SelectMany(tree.Candidates).ToList(), inner =>
-                        Resolve(inner, within, tree, includeHidden)
-                    )
-                    .ToList();
+                var scopeMatches = query.Parent is null ? null : Resolve(query.Parent, within, tree, includeHidden);
+                var ranges = scopeMatches is null ? [within] : tree.DescendantSpans(scopeMatches, within);
+
+                // Over each scope match's own descendants, not `within` or merged ranges, so an inner index picks per scope match even when scopes nest.
+                IReadOnlyList<SemanticNode> ResolveInner(LocatorExpression inner)
+                {
+                    if (scopeMatches is null)
+                    {
+                        return Resolve(inner, within, tree, includeHidden);
+                    }
+
+                    var perScope = scopeMatches
+                        .Select(match => tree.DescendantSpan(match, within))
+                        .Where(span => span.Start < span.End)
+                        .ToList();
+
+                    // Resolve against an empty range when no scope descendants exist so unsupported nested selectors still fail loudly.
+                    if (perScope.Count == 0)
+                    {
+                        return Resolve(inner, new Span(within.Start, within.Start, within.Limit), tree, includeHidden);
+                    }
+
+                    if (perScope.Count == 1)
+                    {
+                        return Resolve(inner, perScope[0], tree, includeHidden);
+                    }
+
+                    var found = perScope.SelectMany(span => Resolve(inner, span, tree, includeHidden)).ToList();
+                    return tree.OrderedUnique(found, within);
+                }
+
+                return custom(query, ranges.SelectMany(tree.Candidates).ToList(), ResolveInner).ToList();
             }
 
             case "custom":
@@ -2839,6 +2947,26 @@ internal static class LocatorResolver
                     yield return _all[index];
                 }
             }
+        }
+
+        /// <summary>
+        /// The nodes in document order, then any outside the tree (from a nested custom hook), each once in encounter order. Upstream's
+        /// <c>orderedUnique</c>.
+        /// </summary>
+        public List<SemanticNode> OrderedUnique(IReadOnlyList<SemanticNode> nodes, Span within)
+        {
+            var wanted = new HashSet<SemanticNode>(nodes, ReferenceEqualityComparer.Instance);
+            var ordered = Candidates(within).Where(wanted.Contains).ToList();
+            var seen = new HashSet<SemanticNode>(ordered, ReferenceEqualityComparer.Instance);
+            foreach (var node in nodes)
+            {
+                if (seen.Add(node))
+                {
+                    ordered.Add(node);
+                }
+            }
+
+            return ordered;
         }
 
         /// <summary>

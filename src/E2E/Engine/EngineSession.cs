@@ -330,7 +330,7 @@ internal sealed class EngineSession : IEngineSession, IEngineFixtureHost
     ) => expression.Visible ? nodes.Where(node => node.States?.Hidden != true).ToArray() : nodes;
 
     /// <summary>
-    /// Records the nodes one locate answered, newest last, as the resolution <see cref="ReadAsync"/> answers from (upstream's <c>located</c>
+    /// Records the nodes one locate answered, newest last, as the resolution a later locate supersedes (upstream's <c>located</c>
     /// map). A node's revision upstream is the instance here: a node of an older locate is no longer the one held under its id.
     /// </summary>
     private IReadOnlyList<SemanticNode> Mint(IReadOnlyList<SemanticNode> located)
@@ -381,29 +381,6 @@ internal sealed class EngineSession : IEngineSession, IEngineFixtureHost
     private static EngineException Stale(SemanticNode node) =>
         new(EngineErrorCodes.NodeStale, $"node {node.Ref.Id} is stale; re-resolve", retryable: true);
 
-    /// <summary>
-    /// Reads one located node from the resolution that minted it (upstream's <c>session.read</c>), failing with <c>NODE_STALE</c> when a
-    /// later locate superseded it, which the locator engine treats as retryable.
-    /// </summary>
-    internal Task<SemanticNode> ReadAsync(
-        SemanticNode node,
-        OperationContext context,
-        CancellationToken cancellationToken
-    )
-    {
-        if (cancellationToken.IsCancellationRequested)
-        {
-            return Task.FromCanceled<SemanticNode>(cancellationToken);
-        }
-
-        lock (_locatedLock)
-        {
-            return _located.TryGetValue(node.Ref.Id, out var known) && ReferenceEquals(known, node)
-                ? Task.FromResult(known)
-                : Task.FromException<SemanticNode>(Stale(node));
-        }
-    }
-
     public Task SwipeAsync(ScrollDirection direction, CancellationToken cancellationToken) =>
         Guard("actions", cancellationToken, () => _engine.SwipeAsync(direction, cancellationToken));
 
@@ -418,6 +395,17 @@ internal sealed class EngineSession : IEngineSession, IEngineFixtureHost
     ) =>
         Guard("actions", cancellationToken, () =>
             _engine.SwipeAsync(direction, momentum, Stamp(context), cancellationToken)
+        );
+
+    public Task SwipeAsync(
+        ScrollDirection direction,
+        Momentum? momentum,
+        OperationContext context,
+        bool continuation,
+        CancellationToken cancellationToken
+    ) =>
+        Guard("actions", cancellationToken, () =>
+            _engine.SwipeAsync(direction, momentum, Stamp(context), continuation, cancellationToken)
         );
 
     public Task ScrollToAsync(ScrollEdge edge, OperationContext context, CancellationToken cancellationToken) =>
