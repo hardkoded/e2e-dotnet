@@ -183,6 +183,39 @@ public sealed class ExpectPollInAPollScopeTests
         Assert.True(AbandonedWork.IsRejection((await RejectionOf(derived))!));
     }
 
+    // .NET-only: xUnit calls its before/after hooks separately, so its adapter names the body's scope in the test's flow
+    // and clears it after the body, where the in-memory runner wraps the body in the scope instead.
+    [Fact]
+    public async Task A_scope_named_in_the_flow_ends_what_it_started_when_it_closes_and_the_teardown_budget_is_live()
+    {
+        var scope = new PollScope("the test body");
+        using var budget = new AttemptBudget(new CancellationTokenSource());
+        var resume = new TaskCompletionSource();
+        Task<(bool LeftRunning, bool Cancelled)> leftover;
+        PollScopes.SetCurrentPollScope(scope);
+        try
+        {
+            leftover = Task.Run(async () =>
+            {
+                await resume.Task;
+                return (PollScopes.LeftRunning(), budget.Token.IsCancellationRequested);
+            });
+        }
+        finally
+        {
+            PollScopes.SetCurrentPollScope(null);
+        }
+
+        scope.Close();
+        // The teardown's live budget: this flow reads it, the flow the scope named does not.
+        budget.Enter(CancellationToken.None);
+        Assert.False(PollScopes.LeftRunning());
+        Assert.False(budget.Token.IsCancellationRequested);
+
+        resume.SetResult();
+        Assert.Equal((true, true), await leftover);
+    }
+
     [Fact]
     public async Task Stays_out_of_the_way_of_a_poll_outside_any_scope()
     {
