@@ -486,7 +486,8 @@ public class WindowContext : Context
             );
         }
 
-        var opened = await _first.RunStepAsync(StepKind.Screen, "context.newScreen", "", async () =>
+        var opened = await _first
+            .RunStepAsync(StepKind.Screen, "context.newScreen", "", async () =>
                 ScreenOf(await Windows.OpenAsync(Operation(cancellationToken)).ConfigureAwait(false))
             )
             .ConfigureAwait(false);

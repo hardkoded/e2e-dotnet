@@ -141,10 +141,7 @@ public sealed class StorageBlobFactsTests : IAsyncLifetime
         );
         Assert.Equal("SESSION_INVALID", invalid.Code);
         Assert.Equal(2, (await web.ScreensAsync()).Count);
-        Assert.Equal(
-            "https://shop.example.test/second",
-            await second.Members<WebScreenMembers>().UrlAsync()
-        );
+        Assert.Equal("https://shop.example.test/second", await second.Members<WebScreenMembers>().UrlAsync());
         var passwd = await Assert.ThrowsAsync<ConfigurationException>(() =>
             context.Storage.SetAsync(
                 Bytes("""{"format":"playwright-storage-state","version":1,"state":"/etc/passwd"}""")

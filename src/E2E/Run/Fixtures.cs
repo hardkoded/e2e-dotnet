@@ -431,9 +431,14 @@ public class App
             await _session
                 .App.OpenAsync(
                     url,
-                    (screen is null ? Lifecycle(OperationContext.Test) : Lifecycle(OperationContext.Test) with { Screen = screen }).WithSignal(
-                        cancellationToken
-                    )
+                    (
+                        screen is null
+                            ? Lifecycle(OperationContext.Test)
+                            : Lifecycle(OperationContext.Test) with
+                            {
+                                Screen = screen,
+                            }
+                    ).WithSignal(cancellationToken)
                 )
                 .ConfigureAwait(false);
         }
