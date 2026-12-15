@@ -30,6 +30,7 @@ internal sealed class LaunchedBrowser
         BrowserName name,
         string version,
         BiDiDriver connection,
+        CdpEvents cdp,
         Process child,
         Func<string> output,
         Func<string?> lost,
@@ -39,6 +40,7 @@ internal sealed class LaunchedBrowser
         Name = name;
         Version = version;
         _connection = connection;
+        Cdp = cdp;
         _child = child;
         _output = output;
         _lost = lost;
@@ -52,6 +54,9 @@ internal sealed class LaunchedBrowser
 
     /// <summary>The BiDi session's client. Upstream's <c>connection</c>, which is its own <c>BidiConnection</c>; here the library's.</summary>
     public BiDiDriver Connection => _connection;
+
+    /// <summary>The DevTools events the mapper forwards on Chromium. .NET-only: the library's driver registers each event before it starts.</summary>
+    public CdpEvents Cdp { get; }
 
     /// <summary>Why the browser or its connection went away, once it has: an exit code or signal, or the connection's close reason.</summary>
     public string? LostReason
@@ -211,6 +216,7 @@ internal static partial class BrowserLauncher
             }
 
             var driver = new BiDiDriver(Left(), new Transport(transport));
+            var cdp = CdpEvents.Attach(driver);
             connection = driver;
             var url = options.Browser == BrowserName.Chromium ? "mapper:stdio" : $"{endpoint.TrimEnd('/')}/session";
             // Its own signal, so a handshake the launch stopped waiting for is cut, not left to open a socket no one closes.
@@ -303,6 +309,7 @@ internal static partial class BrowserLauncher
                 options.Browser,
                 version,
                 driver,
+                cdp,
                 child,
                 launched.Output,
                 () => Volatile.Read(ref lost),
