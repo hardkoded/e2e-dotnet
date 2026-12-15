@@ -688,6 +688,92 @@ public sealed class DeviceProviderTests
     }
 
     [Fact]
+    public async Task Keeps_the_first_failure_while_cancelling_a_stalled_sibling_and_closing_its_late_boot()
+    {
+        var cloud = new ToyCloud();
+        var boot = new TaskCompletionSource<JsonNode?>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        // Slot 0 rides its own scripted client: its boot never answers, and agent-device runs its close after that boot.
+        var stalled = new FakeDeviceClient();
+        stalled.RespondAsync(DeviceMethods.DevicesBoot, (_, _) => boot.Task);
+        stalled.RespondAsync(DeviceMethods.SessionsClose, async (_, _) => await boot.Task);
+        var h = Harness.Create(
+            options => options with { Provider = cloud },
+            clientFor: session => session == Harness.SessionFor("ios", 0) ? stalled : null
+        );
+        using var abort = new CancellationTokenSource();
+        var firstRefused = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        h.Fake.RespondAsync(DeviceMethods.DevicesBoot, async (args, token) =>
+        {
+            if (args?["device"]?.GetValue<string>() == "sim-1")
+            {
+                firstRefused.SetResult();
+                throw new InvalidOperationException("slot 1 refused");
+            }
+
+            // Settles once slot 1's failure cancelled it: the first failure is the one kept.
+            await firstRefused.Task;
+            await Task.Delay(Timeout.Infinite, token).ContinueWith(_ => { }, TaskScheduler.Default);
+            throw new InvalidOperationException("slot 2 refused");
+        });
+        h.Clock.ManualTimers = true;
+        var preparing = h.Engine.PrepareAsync(h.PrepareInfo(3, log: line =>
+            {
+                // The run is cancelled while the abandoned sibling unwinds.
+                if (line.StartsWith("sim-0: boot", StringComparison.Ordinal))
+                {
+                    abort.Cancel();
+                }
+            }), abort.Token);
+        await Eventually(() => abort.IsCancellationRequested);
+        await Eventually(() => cloud.Released.Count == 3);
+        Assert.Equal(["lease-0", "lease-1", "lease-2"], cloud.Released.Select(lease => lease.Id));
+        Assert.Equal(["devices.boot", "sessions.close"], stalled.Methods());
+
+        // The two sessions that refused are closed, and the one a cancelled sibling abandoned may close once more: its boot settled after the cancel.
+        Assert.Equal(2, h.Fake.Methods().Count(method => method == "devices.boot"));
+        Assert.True(h.Fake.Methods().Count(method => method == "sessions.close") >= 2);
+
+        h.Clock.Spend(TimeSpan.FromSeconds(30));
+        var failure = await Assert.ThrowsAsync<EngineException>(() => preparing);
+
+        // Slot 2's abandoned boot closes beside the rollback, so its session may still be listed as unclosed; slot 0's stalled close always is.
+        Assert.StartsWith(
+            "boot failed: slot 1 refused\nagent-device could not close session ",
+            failure.Message,
+            StringComparison.Ordinal
+        );
+        Assert.Contains(
+            $"\"{Harness.SessionFor("ios", 0)}\" (the close did not finish in time)",
+            failure.Message,
+            StringComparison.Ordinal
+        );
+        boot.SetResult(new JsonObject());
+        await Eventually(() => stalled.Methods().Count == 3);
+        Assert.Equal(["devices.boot", "sessions.close", "sessions.close"], stalled.Methods());
+    }
+
+    [Fact]
+    public async Task Honors_run_cancellation_before_a_warm_up_throws_and_skips_unstarted_slots()
+    {
+        var cloud = new ToyCloud();
+        var h = Over(cloud);
+        using var abort = new CancellationTokenSource();
+        var preparing = h.Engine.PrepareAsync(h.PrepareInfo(2, log: line =>
+            {
+                if (line.StartsWith("booting ", StringComparison.Ordinal))
+                {
+                    abort.Cancel();
+                    throw new InvalidOperationException("late failure");
+                }
+            }), abort.Token);
+        var failure = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => preparing);
+        Assert.NotNull(failure);
+        Assert.Equal(["sessions.close"], h.Fake.Methods());
+        Assert.Equal(["lease-0", "lease-1"], cloud.Released.Select(lease => lease.Id));
+    }
+
+    [Fact]
     public async Task Drops_a_refused_close_from_a_warm_up_failure_once_the_rollback_released_the_lease()
     {
         var cloud = new ToyCloud();

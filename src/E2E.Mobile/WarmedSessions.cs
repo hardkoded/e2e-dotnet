@@ -91,6 +91,46 @@ internal sealed class WarmedSessions
     }
 
     /// <summary>
+    /// Abandons a cancelled boot at once. The boot can still claim the device, so only the close on this client after the boot settles counts.
+    /// Upstream's <c>abandonBoot</c>.
+    /// </summary>
+    public Task AbandonBoot(Task boot, IDeviceClient client, string session)
+    {
+        lock (_open)
+        {
+            _open.RemoveAll(warmed => warmed.Session == session);
+        }
+
+        _closes[session] = null;
+        var warmed = new WarmedSession(session, client);
+        _ = Task.Run(async () =>
+        {
+            // The close at once is not tracked: its outcome is the boot's close, below.
+            try
+            {
+                await client.CallAsync(DeviceMethods.SessionsClose, null, CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (Exception)
+            {
+                // The tracked close after the boot reports the outcome.
+            }
+        });
+        return Task.Run(async () =>
+        {
+            try
+            {
+                await boot.ConfigureAwait(false);
+            }
+            catch (Exception)
+            {
+                // A boot that failed still opened the session: close it all the same.
+            }
+
+            await CloseTrackedAsync(warmed, _closes, CancellationToken.None).ConfigureAwait(false);
+        });
+    }
+
+    /// <summary>
     /// Closes every session still open and returns every close that did not go through, in name order, once all settled, the token was canceled,
     /// or <paramref name="timeout"/> (less a reserve to report in) ran out. A session that is gone was closed by its worker first. Upstream's
     /// <c>close</c>.
@@ -227,12 +267,13 @@ internal sealed class WarmedSessions
         info.Log($"booting {label} ({warm.Slot + 1} of {warm.Slots})");
         var took = new List<string>();
         var booted = false;
+        Task<JsonNode?>? boot = null;
         try
         {
             await TimedAsync(took, "boot", () =>
                     DeviceErrors.RunCommandAsync(
                         "boot",
-                        token => client.CallAsync(DeviceMethods.DevicesBoot, BootRequest(where), token),
+                        token => boot = client.CallAsync(DeviceMethods.DevicesBoot, BootRequest(where), token),
                         cancellationToken,
                         at
                     )
@@ -246,6 +287,25 @@ internal sealed class WarmedSessions
                     )
                     .ConfigureAwait(false);
             }
+        }
+        catch (Exception) when (!booted && boot is not null && cancellationToken.IsCancellationRequested)
+        {
+            var closing = sessions.AbandonBoot(boot, client, session);
+
+            // A boot that already settled has only its close left: join it, so the rollback that follows reports its outcome, not a race with it.
+            if (boot.IsCompleted)
+            {
+                try
+                {
+                    await closing.WaitAsync(RollbackTimeout, CancellationToken.None).ConfigureAwait(false);
+                }
+                catch (TimeoutException)
+                {
+                    // A close that outlasts the rollback is named by the rollback as unfinished.
+                }
+            }
+
+            throw;
         }
         catch (Exception cause)
             when (warm.Movable && binding.DeviceId is { } deviceId && DeviceErrors.DeviceHolder(cause) is { } holder)
