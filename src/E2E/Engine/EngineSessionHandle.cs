@@ -307,8 +307,7 @@ public sealed record EngineStartOptions<TWorkerData>
 
 /// <summary>
 /// The body of one target under contract v2 (upstream's <c>Engine</c>, <c>engine/index.ts</c>): static facts, run setup, and an optional
-/// <see cref="Start"/>. What a target can do is graded from the handle <see cref="EngineWorker.Open"/> returns. <c>Validate</c> and <c>Doctor</c>
-/// arrive with their own ports (#3281).
+/// <see cref="Start"/>. What a target can do is graded from the handle <see cref="EngineWorker.Open"/> returns.
 /// </summary>
 /// <typeparam name="TWorkerData">Upstream's <c>WorkerData</c>.</typeparam>
 public sealed record Engine<TWorkerData>
@@ -321,6 +320,28 @@ public sealed record Engine<TWorkerData>
 
     /// <summary>Platform label this engine drives (<c>web</c>, <c>ios</c>, <c>android</c>, or a label of the engine's own).</summary>
     public required string Platform { get; init; }
+
+    /// <summary>The secrets the engine's options hold, as handles; each name is kept once (upstream's <c>secrets</c>, <c>engine/index.ts</c>).</summary>
+    public IReadOnlyList<Secret>? Secrets { get; init; }
+
+    /// <summary>
+    /// Checks the app a target declares, at config load. Throw <c>INVALID_CONFIG</c> for a field the platform needs and the target left out, or one
+    /// it cannot drive. May return a stable, non-secret <see cref="EngineValidateResult.AppIdentity"/>, or null as upstream's <c>void</c>.
+    /// </summary>
+    public Func<EngineAppDeclaration, EngineValidateOptions, EngineValidateResult?>? Validate { get; init; }
+
+    /// <summary>
+    /// Read-only checks of this machine for <c>e2e doctor</c>: never install, launch, lease, or start anything a check could instead look up. A
+    /// check that cannot tell reports nothing rather than guess. A throw is reported as one failed check of the target.
+    /// </summary>
+    public Func<EngineDoctorInfo, Task<IReadOnlyList<EngineDoctorCheck>>>? Doctor { get; init; }
+
+    /// <summary>
+    /// .NET-only: a fresh engine with the same options, so a host on it is isolated from this one's (upstream's <c>sibling</c> lives on the engine
+    /// handle <c>defineEngine</c> returns; here the engine is the handle). <c>context.create()</c> hosts the context it makes on one. Without it the
+    /// engine cannot host a second context beside the test's.
+    /// </summary>
+    public Func<Engine<TWorkerData>>? Sibling { get; init; }
 
     /// <summary>
     /// Gets ready before any worker starts: download a browser, build a device pool, lease cloud resources. Outside every budget and the run's clock.

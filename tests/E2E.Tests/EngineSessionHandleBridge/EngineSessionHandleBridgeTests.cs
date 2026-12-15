@@ -23,6 +23,37 @@ public sealed class EngineSessionHandleBridgeTests
     );
 
     [Fact]
+    public void ForwardsTheHandlesValidateDoctorAndSecretsToTheEngine()
+    {
+        var secret = Secret.Create("token", "token-value");
+        Func<EngineDoctorInfo, Task<IReadOnlyList<EngineDoctorCheck>>> doctor = _ =>
+            Task.FromResult<IReadOnlyList<EngineDoctorCheck>>([]);
+        Func<EngineAppDeclaration, EngineValidateOptions, EngineValidateResult?> validate = (_, _) => null;
+        var define = Define(
+            new EngineSpec
+            {
+                Doctor = doctor,
+                Validate = validate,
+                Secrets = [secret],
+            }
+        );
+
+        var engine = EngineHandleBridge.ToEngine(
+            "bridged",
+            "1",
+            "web",
+            define,
+            null,
+            new BridgeStart("run", "target"),
+            _ => throw new InvalidOperationException()
+        );
+
+        Assert.Same(doctor, engine.Doctor);
+        Assert.Same(validate, engine.Validate);
+        Assert.Equal([secret], engine.Secrets);
+    }
+
+    [Fact]
     public void DeclaresNothingBeyondDisposeForAnEngineWithoutMembers()
     {
         var handle = EngineHandleBridge.ToSessionHandle(Define(new EngineSpec()));
