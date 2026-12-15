@@ -500,16 +500,17 @@ public class WindowContext : Context
         {
             await App.NavigateOnScreenAsync(opened.Id, url, cancellationToken).ConfigureAwait(false);
         }
-        catch
+        catch (Exception navigation)
         {
             // A screen the caller never got back is closed here, or it stays open with nothing to close it.
             try
             {
                 await opened.CloseAsync(CancellationToken.None).ConfigureAwait(false);
             }
-            catch (Exception)
+            catch (Exception closing)
             {
-                // The navigation's own failure is the one to report.
+                // The navigation's own failure is the one to report; the close failure rides along on it.
+                navigation.Data["context.newScreen.closeFailure"] = closing.Message;
             }
 
             throw;
