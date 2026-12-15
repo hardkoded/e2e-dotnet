@@ -165,6 +165,18 @@ internal static class FakeDom
 
         class FakeTextArea extends FakeHTMLElement {}
         class FakeSVGElement extends FakeElement {}
+        class FakeLabelElement extends FakeBox {
+          control = null;
+          matches() {
+            return false;
+          }
+        }
+        class FakeSlotElement extends FakeBox {
+          assigned = [];
+          assignedElements() {
+            return this.assigned;
+          }
+        }
 
         /** A checkbox of no size that its labels draw, as a styled checkbox's hidden input is. */
         class FakeCheckbox extends FakeInput {
@@ -213,6 +225,8 @@ internal static class FakeDom
         globalThis.HTMLInputElement = FakeInput;
         globalThis.HTMLSelectElement = FakeSelect;
         globalThis.HTMLTextAreaElement = FakeTextArea;
+        globalThis.HTMLLabelElement = FakeLabelElement;
+        globalThis.HTMLSlotElement = FakeSlotElement;
         globalThis.SVGElement = FakeSVGElement;
         globalThis.document = globalThis.doc;
         globalThis.innerWidth = 800;
