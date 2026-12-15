@@ -697,7 +697,7 @@ Upstream lets an engine contribute named surfaces to the test fixtures through `
 
 - A session that implements `IEngineFixtureHost` receives its `EngineFixtureContext` through `CreateFixtures(context)` once per attempt, after it starts.
 - The context's public members are `Locator(LocatorExpression)`, which mints a public `Locator` from a raw expression (a platform selector, say), and `ExpressionOf(api, locator)`, which reads the expression behind a test's locator, to build a new one on (a platform selector scoped inside it, say). `ExpressionOf` throws `INVALID_LOCATOR` naming `api` for a locator from another target's screen or another engine session. Its other members, including the step recording `RunOperationAsync`, are `internal`.
-- The first-party fixtures (`Device`, `Window`) are built over those internals.
+- The in-tree engines build their context members over those internals.
 
 An engine outside the `E2E` assembly can build and expose its own fixture type through the test class, but it cannot record its methods as steps, attach artifacts to the step, or add `expect(fixture)` matchers. `fixture`, `operation(timeoutMs)`, `attachArtifact`, `attachViewport`, `screen(scope)`, `expectable`, `resolveUrl`, `timeouts`, `signal`, the `FixtureOperation` policy, and `requires: ['<name>']` have no port: see [Not in the port](#not-in-the-port).
 

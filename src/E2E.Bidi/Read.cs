@@ -24,8 +24,8 @@ internal sealed record ReadContext(
 
 /// <summary>What one locate answered: the nodes, and the observation it resolved on. Upstream's anonymous <c>{ nodes, screen }</c>.</summary>
 /// <param name="Nodes">The nodes the expression matched.</param>
-/// <param name="Screen">The observation the locate resolved on, for the trace.</param>
-internal sealed record TabLocated(IReadOnlyList<SemanticNode> Nodes, EngineSnapshot Screen);
+/// <param name="Screen">The observation the locate resolved on, for the trace; null when the read was filtered in the page and so saw only part of the document.</param>
+internal sealed record TabLocated(IReadOnlyList<SemanticNode> Nodes, EngineSnapshot? Screen);
 
 /// <summary>
 /// Reading a tab: one in-page read per document, the tab's and each frame's it enters, stitched into one tree whose boxes are all in the tab's
@@ -89,9 +89,18 @@ internal static class Read
             FramesAlong(expression);
         }
 
-        var selectors = SelectorsOf(expression, []).ToList();
+        var steps = framed ? FrameChainSteps(expression) : null;
+        var filter = framed ? null : DirectFilter(expression);
+        var filtered = filter is not null || steps is not null;
+        HashSet<string>? frameSelectors = framed && steps is null ? [] : null;
+        var selectors = steps is null ? SelectorsOf(expression, [], frameSelectors).ToList() : [];
         var read = await CaptureAsync(
-                new Walk(tab, context, "all", framed, selectors, deadline),
+                new Walk(tab, context, "all", framed, selectors, deadline)
+                {
+                    FrameSelectors = frameSelectors?.ToList(),
+                    Filter = filter,
+                    Steps = steps,
+                },
                 tab.Context,
                 [],
                 MaxLocateNodes,
@@ -370,7 +379,57 @@ internal static class Read
             }
         }
 
-        var resolved = framed ? Rewrite(expression, tab.Context) : expression;
+        LocatorExpression resolved;
+        try
+        {
+            resolved = framed ? Rewrite(expression, tab.Context) : expression;
+        }
+        catch (EngineException cause)
+            when (steps is not null && cause.Code is EngineErrorCodes.FrameNotFound or EngineErrorCodes.FrameAmbiguous)
+        {
+            // Frame-chain reads send only each depth's selector, so an invalid inner selector would be skipped when an outer frame is
+            // absent (FRAME_NOT_FOUND maps to 0 matches in core). Validate deeper selectors on the tab document before propagating the
+            // frame error so broken locators still fail with INVALID_STATE.
+            var unvalidated = steps
+                .Skip(1)
+                .SelectMany(step => step.Selectors)
+                .Distinct(StringComparer.Ordinal)
+                .ToList();
+            if (unvalidated.Count > 0)
+            {
+                var check = await PageLib
+                    .PageReadAsync(
+                        tab.Driver,
+                        tab.Context,
+                        new ReadOptions
+                        {
+                            TestIdAttribute = context.TestIdAttribute,
+                            SecureFieldSelector = ReadNode.SecureFieldSelector,
+                            Mode = new ReadModeOptions(
+                                "all",
+                                1,
+                                context.ReserveIds(1),
+                                Filter: new AllCandidateFilter("role", "")
+                            ),
+                        },
+                        unvalidated,
+                        context.Base64Transfer,
+                        cancellationToken
+                    )
+                    .ConfigureAwait(false);
+                if (check.Invalid.FirstOrDefault() is { Key: { } invalidSelector } invalid)
+                {
+                    throw new EngineException(
+                        EngineErrorCodes.InvalidState,
+                        $"the selector {System.Text.Json.JsonSerializer.Serialize(invalidSelector)} is not one the page can read: {invalid.Value}",
+                        retryable: false
+                    );
+                }
+            }
+
+            throw;
+        }
+
         var nodes = Resolve(resolved, [read.Tree], DocumentIn(resolved) ?? tab.Context);
 
         // A read cut at its node cap (or a frame that closed under it) can leave the one match out: no match is not proof of absence, so the
@@ -382,7 +441,86 @@ internal static class Read
             );
         }
 
-        return new TabLocated(nodes, SnapshotOf(read));
+        return filtered ? new TabLocated(nodes, null) : new TabLocated(nodes, SnapshotOf(read));
+    }
+
+    /// <summary>Unwraps outer <c>index</c> nodes (<c>first</c>, <c>last</c>, <c>nth</c>), which pick among matches in document order without changing candidates. Upstream's <c>unwrapIndex</c>.</summary>
+    private static LocatorExpression UnwrapIndex(LocatorExpression expression)
+    {
+        var current = expression;
+        while (current.Kind == "index")
+        {
+            current = current.Source!;
+        }
+
+        return current;
+    }
+
+    /// <summary>
+    /// Candidate filter for an expression that evaluates per-element in one document with no subtree checks (<c>scope</c>, <c>filter</c>,
+    /// <c>union</c>, or innermost <c>text</c>). Returns null when the full document tree is needed. Upstream's <c>directFilter</c>.
+    /// .NET-only: a role query that asks for hidden nodes (<see cref="LocatorExpression.IncludeHidden"/>) needs the full tree too.
+    /// </summary>
+    private static AllCandidateFilter? DirectFilter(LocatorExpression expression)
+    {
+        var core = UnwrapIndex(expression);
+        if (core.Parent is null && core.Kind is "role" or "label" or "testid" or "placeholder")
+        {
+            if (expression.IncludeHidden || core.IncludeHidden)
+            {
+                return null;
+            }
+
+            return core.Kind switch
+            {
+                "role" => core.Role is { } role ? new AllCandidateFilter("role", role) : null,
+                "label" => new AllCandidateFilter("label"),
+                "testid" => new AllCandidateFilter("testId"),
+                "placeholder" => new AllCandidateFilter("placeholder"),
+                _ => null,
+            };
+        }
+
+        if (core.Kind == "custom")
+        {
+            var node = BidiNodeOf(core);
+            if (node.Kind == "selector" && node.Scope is null)
+            {
+                return new AllCandidateFilter("keep");
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Builds per-depth read steps when <paramref name="expression"/> is a pure chain of <c>frame</c> wrappers around one inner expression
+    /// (optionally indexed). Each outer depth queries and describes only its frame selector matches (<c>keep</c>); the target frame depth
+    /// applies <see cref="DirectFilter"/> when its inner expression qualifies. Upstream's <c>frameChainSteps</c>.
+    /// </summary>
+    private static List<WalkStep>? FrameChainSteps(LocatorExpression expression)
+    {
+        List<WalkStep> steps = [];
+        var current = UnwrapIndex(expression);
+        while (current.Kind == "custom")
+        {
+            var node = BidiNodeOf(current);
+            if (node.Kind != "frame")
+            {
+                break;
+            }
+
+            steps.Add(new WalkStep([node.Selector], new AllCandidateFilter("keep"), true, [node.Selector]));
+            current = UnwrapIndex(node.Source!);
+        }
+
+        if (steps.Count == 0 || HasFrame(current))
+        {
+            return null;
+        }
+
+        steps.Add(new WalkStep([.. SelectorsOf(current, [])], DirectFilter(current), false, null));
+        return steps;
     }
 
     private static EngineSnapshot SnapshotOf(Captured read) =>
@@ -404,6 +542,11 @@ internal static class Read
         CancellationToken cancellationToken
     )
     {
+        var step = walk.Steps is { } walkSteps && framePath.Count < walkSteps.Count ? walkSteps[framePath.Count] : null;
+        var selectors = step is null ? walk.Selectors : step.Selectors;
+        var filter = step is null ? walk.Filter : step.Filter;
+        var enterFrames = step is null ? walk.EnterFrames : step.EnterFrames;
+        var frameSelectors = step is null ? walk.FrameSelectors : step.FrameSelectors;
         var options = new ReadOptions
         {
             TestIdAttribute = walk.Context.TestIdAttribute,
@@ -417,14 +560,14 @@ internal static class Read
                         ObservationLimits.Name,
                         ObservationLimits.Text
                     )
-                    : new ReadModeOptions("all", budget, walk.Context.ReserveIds(budget)),
+                    : new ReadModeOptions("all", budget, walk.Context.ReserveIds(budget), Filter: filter),
         };
         var answer = await PageLib
             .PageReadAsync(
                 walk.Tab.Driver,
                 browsingContext,
                 options,
-                walk.Selectors,
+                selectors,
                 walk.Context.Base64Transfer,
                 cancellationToken
             )
@@ -476,6 +619,7 @@ internal static class Read
         var nodeCount = nodes.Count;
         var truncated = answer.Truncated;
         var children = new Dictionary<int, FrameChild>();
+        List<FrameCandidate> candidates = [];
         for (var index = 0; index < nodes.Count; index += 1)
         {
             var raw = nodes[index];
@@ -491,24 +635,38 @@ internal static class Read
             }
 
             walk.Tab.LinkFrame(child, browsingContext, raw.FrameSelector);
-            if (!walk.EnterFrames)
+            if (!enterFrames)
             {
                 continue;
             }
 
-            if (walk.Mode == "tree")
+            if (
+                frameSelectors is not null
+                && !frameSelectors.Any(selector => selected.GetValueOrDefault(selector)?.Contains(ids[index]) == true)
+            )
             {
-                // Only a frame that is gone leaves the tree incomplete; a dead connection or another protocol failure fails the read.
-                string? url;
-                try
-                {
-                    url = await FrameUrlAsync(walk.Tab, child, cancellationToken).ConfigureAwait(false);
-                }
-                catch (WebDriverBiDiErrorResponseException cause) when (cause.ErrorCode == ErrorCode.NoSuchFrame)
-                {
-                    url = null;
-                }
+                continue;
+            }
 
+            candidates.Add(new FrameCandidate(index, child, raw.FrameSelector, raw.FrameInset, raw.AriaHidden));
+        }
+
+        var urls =
+            walk.Mode == "tree" && candidates.Count > 0
+                ? await FrameUrlsAsync(
+                        walk.Tab,
+                        browsingContext,
+                        candidates.Select(candidate => candidate.Child).ToList(),
+                        cancellationToken
+                    )
+                    .ConfigureAwait(false)
+                : null;
+        for (var candidateIndex = 0; candidateIndex < candidates.Count; candidateIndex += 1)
+        {
+            var (index, child, frameSelector, inset, frameAriaHidden) = candidates[candidateIndex];
+            if (urls is not null)
+            {
+                var url = urls[candidateIndex];
                 if (url is null)
                 {
                     // As below: a frame that closed under the read leaves the tree incomplete.
@@ -538,7 +696,7 @@ internal static class Read
                 read = await CaptureAsync(
                         walk,
                         child,
-                        [.. framePath, raw.FrameSelector],
+                        [.. framePath, frameSelector],
                         budget - nodeCount,
                         cancellationToken
                     )
@@ -562,7 +720,7 @@ internal static class Read
                 continue;
             }
 
-            children[index] = new FrameChild(read.Tree, raw.FrameInset.Box);
+            children[index] = new FrameChild(read.Tree, inset.Box);
             frameContexts[ids[index]] = child;
             foreach (var (id, document) in read.DocumentOf)
             {
@@ -578,7 +736,7 @@ internal static class Read
             truncated |= read.Truncated;
 
             // A frame under aria-hidden is out of the accessibility tree with everything in it.
-            foreach (var id in raw.AriaHidden ? read.DocumentOf.Keys.ToList() : read.AriaHidden.ToList())
+            foreach (var id in frameAriaHidden ? read.DocumentOf.Keys.ToList() : read.AriaHidden.ToList())
             {
                 ariaHidden.Add(id);
             }
@@ -588,12 +746,12 @@ internal static class Read
                 labels[id] = found;
             }
 
-            foreach (var (selector, matched) in read.Selected)
+            foreach (var (matchedSelector, matched) in read.Selected)
             {
-                if (!selected.TryGetValue(selector, out var into))
+                if (!selected.TryGetValue(matchedSelector, out var into))
                 {
                     into = new HashSet<string>(StringComparer.Ordinal);
-                    selected[selector] = into;
+                    selected[matchedSelector] = into;
                 }
 
                 into.UnionWith(matched);
@@ -613,17 +771,74 @@ internal static class Read
         );
     }
 
-    /// <summary>The URL a frame's browsing context shows, as the browser reports it. Upstream's <c>frameUrl</c>.</summary>
-    private static async Task<string> FrameUrlAsync(Tab tab, string context, CancellationToken cancellationToken)
+    /// <summary>The URL a frame's browsing context shows, as the browser reports it; null for a frame that is gone. Upstream's <c>frameUrl</c>.</summary>
+    private static async Task<string?> FrameUrlAsync(Tab tab, string context, CancellationToken cancellationToken)
     {
-        var tree = await tab
-            .Driver.BrowsingContext.GetTreeAsync(
-                new GetTreeCommandParameters { RootBrowsingContextId = context, MaxDepth = 0 },
-                null,
-                cancellationToken
-            )
-            .ConfigureAwait(false);
-        return tree.ContextTree.FirstOrDefault()?.Url ?? "";
+        try
+        {
+            var tree = await tab
+                .Driver.BrowsingContext.GetTreeAsync(
+                    new GetTreeCommandParameters { RootBrowsingContextId = context, MaxDepth = 0 },
+                    null,
+                    cancellationToken
+                )
+                .ConfigureAwait(false);
+            return tree.ContextTree.FirstOrDefault()?.Url ?? "";
+        }
+        catch (WebDriverBiDiErrorResponseException cause) when (cause.ErrorCode == ErrorCode.NoSuchFrame)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// The URLs of sibling child frames under <paramref name="parentContext"/>. Queries <paramref name="parentContext"/> once with
+    /// <c>maxDepth: 1</c> when there are multiple candidates, avoiding one <c>browsingContext.getTree</c> call per iframe. Upstream's <c>frameUrls</c>.
+    /// </summary>
+    private static async Task<IReadOnlyList<string?>> FrameUrlsAsync(
+        Tab tab,
+        string parentContext,
+        IReadOnlyList<string> children,
+        CancellationToken cancellationToken
+    )
+    {
+        if (children.Count == 1)
+        {
+            return [await FrameUrlAsync(tab, children[0], cancellationToken).ConfigureAwait(false)];
+        }
+
+        IList<BrowsingContextInfo> tree;
+        try
+        {
+            tree = (
+                await tab
+                    .Driver.BrowsingContext.GetTreeAsync(
+                        new GetTreeCommandParameters { RootBrowsingContextId = parentContext, MaxDepth = 1 },
+                        null,
+                        cancellationToken
+                    )
+                    .ConfigureAwait(false)
+            ).ContextTree;
+        }
+        catch (WebDriverBiDiErrorResponseException cause) when (cause.ErrorCode == ErrorCode.NoSuchFrame)
+        {
+            return [.. children.Select(_ => (string?)null)];
+        }
+
+        var direct = tree.FirstOrDefault()?.Children;
+        if (direct is null)
+        {
+            return await Task.WhenAll(children.Select(child => FrameUrlAsync(tab, child, cancellationToken)))
+                .ConfigureAwait(false);
+        }
+
+        var byContext = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var child in direct)
+        {
+            byContext[child.BrowsingContextId] = child.Url;
+        }
+
+        return [.. children.Select(child => byContext.GetValueOrDefault(child))];
     }
 
     /// <summary>
@@ -710,7 +925,11 @@ internal static class Read
     /// Every selector the expression names, a <c>frame</c> part's own and those of the parts inside it: a locate queries them all in one read
     /// of each document. Upstream's <c>selectorsOf</c>.
     /// </summary>
-    private static HashSet<string> SelectorsOf(LocatorExpression expression, HashSet<string> into)
+    private static HashSet<string> SelectorsOf(
+        LocatorExpression expression,
+        HashSet<string> into,
+        HashSet<string>? frameInto = null
+    )
     {
         switch (expression.Kind)
         {
@@ -719,42 +938,43 @@ internal static class Read
                 if (node.Kind == "frame")
                 {
                     into.Add(node.Selector);
-                    SelectorsOf(node.Source!, into);
+                    frameInto?.Add(node.Selector);
+                    SelectorsOf(node.Source!, into, frameInto);
                     break;
                 }
 
                 // The scope resolves before the selector is asked for.
                 if (node.Scope is not null)
                 {
-                    SelectorsOf(node.Scope, into);
+                    SelectorsOf(node.Scope, into, frameInto);
                 }
 
                 into.Add(node.Selector);
                 break;
             case "filter":
-                SelectorsOf(expression.Source!, into);
+                SelectorsOf(expression.Source!, into, frameInto);
                 if (expression.Has is not null)
                 {
-                    SelectorsOf(expression.Has, into);
+                    SelectorsOf(expression.Has, into, frameInto);
                 }
 
                 if (expression.HasNot is not null)
                 {
-                    SelectorsOf(expression.HasNot, into);
+                    SelectorsOf(expression.HasNot, into, frameInto);
                 }
 
                 break;
             case "index":
-                SelectorsOf(expression.Source!, into);
+                SelectorsOf(expression.Source!, into, frameInto);
                 break;
             case "union":
-                SelectorsOf(expression.Left!, into);
-                SelectorsOf(expression.Right!, into);
+                SelectorsOf(expression.Left!, into, frameInto);
+                SelectorsOf(expression.Right!, into, frameInto);
                 break;
             default:
                 if (expression.Parent is not null)
                 {
-                    SelectorsOf(expression.Parent, into);
+                    SelectorsOf(expression.Parent, into, frameInto);
                 }
 
                 break;
@@ -821,7 +1041,28 @@ internal static class Read
         bool EnterFrames,
         IReadOnlyList<string> Selectors,
         DateTimeOffset Deadline
+    )
+    {
+        /// <summary>In a locate, the <c>frame</c> selectors named by the expression: iframes matching none of them are skipped.</summary>
+        public IReadOnlyList<string>? FrameSelectors { get; init; }
+
+        /// <summary>Optional candidate filter for single-document filtered locates.</summary>
+        public AllCandidateFilter? Filter { get; init; }
+
+        /// <summary>Per-depth selectors and filters for a pure <c>frame</c> chain (<c>frameLocator(...).getBy...</c>).</summary>
+        public IReadOnlyList<WalkStep>? Steps { get; init; }
+    }
+
+    /// <summary>What one depth of a pure <c>frame</c> chain reads. Upstream's <c>WalkStep</c>.</summary>
+    private sealed record WalkStep(
+        IReadOnlyList<string> Selectors,
+        AllCandidateFilter? Filter,
+        bool EnterFrames,
+        IReadOnlyList<string>? FrameSelectors
     );
+
+    /// <summary>An iframe a read may enter. Upstream's anonymous candidate record in <c>capture</c>.</summary>
+    private sealed record FrameCandidate(int Index, string Child, string Selector, RawRect Inset, bool AriaHidden);
 
     /// <summary>A <c>custom</c> node as this engine reads it: a page selector, or a frame and the query inside it. Upstream's <c>BidiNode</c>.</summary>
     private sealed record BidiNode(string Kind, string Selector, LocatorExpression? Scope, LocatorExpression? Source);

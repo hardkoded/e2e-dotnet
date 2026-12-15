@@ -2,7 +2,7 @@
 
 The `E2E.NUnit` package holds `E2E.NUnit.E2ETest`, an NUnit base class.
 Topic `writing-tests` covers what both frameworks share: locators, reads,
-expectations, agent steps, and the `Browser` member.
+expectations, agent steps, and the `WebContext` member.
 
 ## Contents
 
@@ -46,7 +46,7 @@ public sealed class BillingTests : E2ETest
   there. Your `[TearDown]` runs before the base class's. A check there after
   a failure verifies nothing, so it never lets an act be recorded.
 - The members are protected properties of the base class: `App`, `Agent`,
-  `Screen`, `Browser`, `Secrets`, and `Context`. `Expect` and `Credentials`
+  `Screen`, `WebContext`, `Secrets`, and `Context`. `Expect` and `Credentials`
   are static classes in the `E2E` namespace.
 - Settings come from `e2e.config.json`. Override a virtual member to change
   one value for a class: `CreateEngine()`, `CreateModel()`, `CreateJudge()`,
@@ -86,7 +86,7 @@ public sealed class Dashboard : E2ETest
         await Screen.GetByLabel("Username").FillAsync(admin.Username);
         await Screen.GetByLabel("Password").FillAsync(admin.Password);
         await Screen.GetByRole("button", "Sign in").TapAsync();
-        await Expect.That(Browser).ToHaveURLAsync("/dashboard");
+        await Expect.That(WebContext).ToHaveURLAsync("/dashboard");
         await SaveSessionAsync("admin");
     }
 

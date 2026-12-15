@@ -65,7 +65,7 @@ public async Task Two_users()
 | `Signal` | `CancellationToken` | none |
 
 - `Name` is what the report calls the context. Left out, the context is `context-1`, `context-2`, and so on, skipping names the test already used. A name is 1 to 64 ASCII letters, digits, `_`, `.`, or `-`, never only dots, and unique among the test's open contexts. Names are compared without case: `Reviewer` and `reviewer` are one name, and `default` and `video` are refused.
-- `Session` is a session a setup test saved. The test must list it with `[E2ESession]` or `[E2ESessions]` (see [signing in](/features/signing-in)), so the setup test runs first. Without `Session` or `Storage`, browser and Electron contexts start signed out; a mobile context takes another free device from the pool with whatever app data that device holds (mobile and Electron save no sessions, so `Session` does not apply there). Desktop targets do not support `CreateAsync`.
+- `Session` is a session a setup test saved. The test must list it with `[E2ESession]` or `[E2ESessions]` (see [signing in](/features/signing-in)), so the setup test runs first. Without `Session` or `Storage`, web, BiDi, and Electron contexts start signed out; a mobile context takes another free device from the pool with whatever app data that device holds (mobile and Electron save no sessions, so `Session` does not apply there). Web, BiDi, Electron, and mobile targets support `CreateAsync`. Desktop targets do not.
 - `Storage` restores a [storage Blob](/docs/core/#keep-a-signed-in-state) from the same engine and app into the context when it opens (`Blob.FromBytes(...)` for bytes). The bytes hold credentials in plaintext: keep them out of logs and version control. Passing both `Storage` and `Session` throws `INVALID_ARGUMENT`. `Signal` cancels opening the context and every operation on it; an already-cancelled signal refuses the create with `CANCELLED` before anything opens.
 - The context opens its own handle on the engine worker of the test, beside the test's. It uses the target's app as configured and starts no app command.
 - It has its own `App`, `Screen`, `Agent`, and engine members. Called on a made context, `CreateAsync` makes another sibling of the test's own.
@@ -97,7 +97,7 @@ await reviewer.CloseAsync();
 
 ### The first screen
 
-A test's `Screen` and `App` stay on the first screen: the first tab on the web and on BiDi, the first window on Electron and the desktop. They do not follow the active tab when the app opens another. A popup or a second window is a screen of its own, which `WaitForScreenAsync` and `ScreensAsync` return, with every member of `Screen` and the window members below. The agent and the engine's own fixtures (`Browser`, `Device`) act on the active screen.
+A test's `Screen` and `App` stay on the first screen: the first tab on the web and on BiDi, the first window on Electron and the desktop. They do not follow the active tab when the app opens another. A popup or a second window is a screen of its own, which `WaitForScreenAsync` and `ScreensAsync` return, with every member of `Screen` and the window members below. The agent acts on the active screen.
 
 A locator or an assertion on `Screen` that finds nothing while another screen is the active one says so:
 
@@ -148,6 +148,5 @@ Both throw `UNSUPPORTED_CAPABILITY` on an engine that declares no keyboard. A `L
 
 | Upstream | Where |
 | --- | --- |
-| `CreateAsync` on the engines that host one context (bidi, Electron) | [#3237](https://github.com/hardkoded/e2e-dotnet/issues/3237) |
 | Members an engine adds to `context` and each screen (`url`, `goto`, `newPage`) copied onto them | A C# object takes none at run time: read them with `Members<T>()`. On a web target the context's is `PageMembers` (`UrlAsync`, `GotoAsync`, `EvaluateAsync<T>`, on the tab shown) and each screen's is `WebScreenMembers`, which adds `Locator(selector, { Within })` and `FrameLocator(selector)`: `context.Members<PageMembers>()`, `screen.Members<WebScreenMembers>()`. A screen's members stay on its own tab whichever tab is active. |
 | The deprecated `Browser.Tabs`, `Electron.Windows`, and `Desktop.Windows` | Removed, not deprecated: see [The typed context of a test class](#the-typed-context-of-a-test-class). |

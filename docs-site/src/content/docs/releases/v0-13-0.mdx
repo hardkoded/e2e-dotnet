@@ -1,0 +1,218 @@
+---
+title: "v0.13.0"
+description: "E2E for .NET v0.13.0: contexts and screens for tabs, popups, and windows, a second user with Context.CreateAsync, the experimental WebDriver BiDi engine, DesktopEngine on Windows, and a simpler Launch.LaunchAsync."
+sidebar:
+  label: "v0.13.0"
+---
+
+_Released December 15, 2026_
+
+v0.13.0 gives every test a **context**: one client of the app, with its own `App`, `Screen`, and `Agent`. Each tab, popup, or window is a **screen** of that context, so a test can drive a popup or a second window without switching away from the first one. `Context.CreateAsync` opens a **second user** in the same test, with its own cookies, storage, or app data. Two new engines join: the experimental **WebDriver BiDi** engine for Chromium and Firefox, and **`DesktopEngine` on Windows**. And `Launch.LaunchAsync` now returns a `Context` directly, so scripts and tests share one API.
+
+This release also changes some APIs. See [Breaking changes](#breaking-changes) before you upgrade.
+
+```bash
+dotnet add package E2E --version 0.13.0
+dotnet tool update --global E2E.Cli
+```
+
+## Contexts and screens: tabs, popups, and windows
+
+A test's `Screen` and `App` stay on the first screen for the whole test: the first tab on the web and on BiDi, the first window on Electron and the desktop. They no longer follow the active tab or window when the app opens another. A popup, a new tab, or a second window is a screen of its own. `WaitForScreenAsync` runs the step that opens it and returns it, and `ScreensAsync` lists the open ones. Each screen has every member of `Screen`, plus `TitleAsync`, `IsActiveAsync`, `IsClosedAsync`, `ActivateAsync`, `CloseAsync`, and `Keyboard`. A call on a screen reads and acts there without making it active. See [Context and screens](/reference/context/).
+
+```csharp
+using E2E;
+using E2E.NUnit;
+
+public sealed class OrderTests : E2ETest
+{
+    [Test]
+    public async Task Opens_the_receipt_in_a_popup()
+    {
+        await App.OpenAsync("/orders/42");
+
+        var receipt = await WebContext.WaitForScreenAsync(() =>
+            Screen.GetByRole("link", "Receipt").TapAsync());
+
+        await Expect.That(receipt.GetByRole("heading", "Receipt")).ToBeVisibleAsync();
+        Assert.That(await receipt.TitleAsync(), Is.EqualTo("Receipt"));
+    }
+}
+```
+
+- `WaitForScreenAsync(new ScreenMatcher { Title = ... })` waits for a screen the app opens by itself, matched by title or URL.
+- `NewScreenAsync()` opens a blank screen in the background, where the engine allows it.
+- `ActivateAsync()` makes a screen the active one, the one the agent acts on.
+- On the web, a screen's CSS selectors and frames are read with `popup.Members<WebScreenMembers>()`, which has `Locator` and `FrameLocator` and stays on that screen's tab.
+
+If a locator on `Screen` finds nothing while another screen is active, the error says so and points to `WaitForScreenAsync` or `ScreensAsync`.
+
+## A second user in one test
+
+`Context.Context!.CreateAsync(options)` opens another context of the test on the same target: a second user, with cookies, storage, and app data of its own. It has its own `App`, `Screen`, and `Agent`, and the report lists its steps under its `Name`. Its recordings, downloads, and screenshots are kept with the test's. It closes with the test, or earlier with `CloseAsync()`. Web, BiDi, Electron, and mobile targets support it; desktop targets don't.
+
+```csharp
+[Test]
+[E2ESessions("reviewer")]
+public async Task Author_submits_and_reviewer_approves()
+{
+    await App.OpenAsync("/drafts/7");
+    await Screen.GetByRole("button", "Submit for review").TapAsync();
+
+    var reviewer = await Context.Context!.CreateAsync(
+        new ContextOptions { Name = "reviewer", Session = "reviewer" }
+    );
+    await reviewer.App.OpenAsync("/review");
+    await reviewer.Screen.GetByRole("button", "Approve").TapAsync();
+    await Expect.That(reviewer.Screen.GetByText("Approved")).ToBeVisibleAsync();
+}
+```
+
+`Session` starts the new context from a session a setup test saved. List it with `[E2ESessions]`, so that setup test runs first. `Storage` restores a storage `Blob` instead. Without either, a browser or Electron context starts signed out, and a mobile context takes another free device from the pool. See [Signing in](/features/signing-in).
+
+## WebDriver BiDi engine (experimental)
+
+`BidiEngine`, in the new `E2E.Bidi` package, drives Chromium or Firefox over [WebDriver BiDi](https://w3c.github.io/webdriver-bidi/), the W3C protocol both browsers speak. Tests use the same `Screen`, `Expect`, and agent APIs as on the web engine. Derive from `BidiTest` (packages `E2E.Bidi.NUnit`, `E2E.Bidi.XUnit.V3`, and `E2E.Bidi.TUnit`). The engine downloads its pinned browser the first time it needs it. Chromium needs `node` on the `PATH`; Firefox speaks BiDi natively. See [WebDriver BiDi](/get-started/bidi/).
+
+```csharp
+using System.Text.RegularExpressions;
+using E2E.Bidi;
+using BrowserName = E2E.Bidi.Install.BrowserName;
+using E2E.Bidi.NUnit;
+
+public sealed class SignInTests : BidiTest
+{
+    protected override BidiOptions CreateBidiOptions() => new() { Browser = BrowserName.Firefox };
+
+    [Test]
+    public async Task Signs_in()
+    {
+        await App.OpenAsync("/sign-in");
+        await Screen.GetByLabel("Email").FillAsync("ada@example.test");
+        await Screen.GetByRole("button", "Sign in").TapAsync();
+        await BidiContext.Expect.ToHaveUrlAsync(new Regex(@"/dashboard$"));
+    }
+}
+```
+
+`BidiContext` has navigation, `EvaluateAsync`, keyboard and mouse, cookies, dialogs, viewport, and the screen members. Network interception, the clock, video, and downloads aren't supported yet. For production suites, use the web engine.
+
+## Windows apps with `DesktopEngine` (experimental)
+
+`DesktopEngine` now drives Windows apps as well as macOS apps, through UI Automation. Use it from code with `DesktopTest` (`E2E.Desktop.NUnit`, `E2E.Desktop.XUnit.V3`, or `E2E.Desktop.TUnit`). It runs on Windows 10 or later on x64 and asks for no permission. `WinAppEngine` stays available for Windows targets. See [Windows](/get-started/windows/#use-the-desktop-engine).
+
+```json
+{ "targets": [{ "name": "windows", "platform": "windows", "app": { "appPath": "build/MyApp.exe" } }] }
+```
+
+```csharp
+using E2E;
+using E2E.Desktop.NUnit;
+
+public sealed class SignInTests : DesktopTest
+{
+    [Test]
+    public async Task Signs_in()
+    {
+        await App.OpenAsync();
+        await Screen.GetByRole("textbox", "Username").FillAsync("ada");
+        await Screen.GetByRole("button", "Sign in").TapAsync();
+        await Expect.That(Screen.GetByTestId("status")).ToContainTextAsync("Signed in as ada");
+    }
+}
+```
+
+`app.bundleId` can name an installed app's executable, such as `mspaint`. `GetByTestId` finds the control's `AutomationId`.
+
+## `Launch.LaunchAsync` returns a `Context`
+
+`Launch.LaunchAsync` drives a browser, a device, or a desktop app from plain code. It now returns the first `Context` on one worker. `context.CreateAsync(...)` opens more contexts beside it, any number at once, and `context.Agent` runs the agents you pass in `LaunchOptions.Agents`. Each context closes alone, and the engine ends with the last one to close. See [Drive an app without a test runner](/docs/core/).
+
+```csharp
+using E2E;
+using E2E.Engine;
+
+await using var shop = await Launch.LaunchAsync(
+    new WebEngine(),
+    new LaunchOptions { App = new LaunchApp { Url = "https://shop.example.com" } }
+);
+
+foreach (var sku in new[] { "A-1001", "B-2040" })
+{
+    await using var context = await shop.CreateAsync(new ContextOptions { Name = sku });
+    await context.App.OpenAsync($"/products/{sku}");
+    var price = await context.Screen.GetByTestId("sale-price").TextContentAsync();
+    Console.WriteLine($"{sku} {price}");
+}
+```
+
+`context.Storage.GetAsync()` reads a context's cookies and local storage as a `Blob`. Pass it to `LaunchOptions.Storage`, to `ContextOptions.Storage`, or to `context.Storage.SetAsync(blob)` to reuse a signed-in state. The `Blob` holds credentials in plaintext, so keep it out of logs and version control.
+
+A launched context runs on its own even inside a test: its steps and videos stay out of the test report. To include a second context in the report, use the test's own `Context.CreateAsync`.
+
+## Electron menu bar and macOS status items
+
+- **Electron menu bar (macOS):** `ElectronContext.Menu.ClickAsync(["File", "Save"])` clicks a menu item with the menus closed, so nothing opens on screen and the app can stay in the background. `ElectronContext.Menu.ItemsAsync()` reads the items, their shortcuts, and whether each is enabled. `ElectronContext.Keyboard.PressAsync("ControlOrMeta+S", native: true)` sends a key through macOS, so menu accelerators receive it. Both need Accessibility permission. See [Electron](/get-started/electron/#use-the-menu-bar).
+- **macOS status items:** `Screen` reads the status items an app puts at the right of the menu bar as `menuitem`s under a `menubar`. Tap one to open its menu. An app with no Dock icon opens on its status items alone. See [macOS](/get-started/macos/#test-a-menu-bar-app).
+
+```csharp
+await ElectronContext.Menu.ClickAsync(["File", "Save"]);
+
+var items = await ElectronContext.Menu.ItemsAsync();
+var save = items.First(item => item.Label == "File").Submenu!.First(item => item.Label == "Save");
+Assert.That(save.Shortcut, Is.EqualTo("Meta+S"));
+```
+
+## Mobile
+
+- **Device language:** `MobileContext.SetLocaleAsync("fr-FR")` sets the device's language and region on an iOS simulator or an Android device, and the old locale is put back when the test ends. Call it before `App.OpenAsync()`. See [Mobile](/get-started/mobile/#run-the-app-in-another-language).
+- **Physical phones by id:** `MobileOptions.Device` can name a connected phone by the id `agent-device devices` lists: the hardware UDID on iOS, the `adb` serial on Android. Two phones of the same model can be told apart.
+- **`E2E_DEVICE`:** set it in the run's environment to drive one device in place of the target's `Device` or `Devices`.
+- **Busy devices:** a mobile run moves to the next free device when another session takes the one it planned, so parallel runs no longer fail on a device race.
+
+## Coding agents
+
+- **Devin and Antigravity:** `AcpExecutor.Devin()` and `AcpExecutor.Antigravity()` run agent steps on Devin CLI (`devin acp`) and Google Antigravity CLI (`agy acp`), signed in with the agent's own login. See [ACP](/features/acp).
+- **Claude Code or Codex from `e2e init`:** `e2e init --gateway claude-code` or `--gateway codex` writes `"executor": "claude-code"` (or `"codex"`) into `e2e.config.json`, so agent steps run on the coding agent's sign-in without an API key.
+- **Model picker:** `e2e init` asks which model to write for Vercel AI Gateway and OpenRouter, in a searchable list. `--model <id>` answers it without a network read.
+- **Provider list:** `e2e init` offers the model providers this release ships, then any added on the repository's `main` since, when this version can already name that provider and redact its key. Offline, or with `--gateway` or `--yes`, only the shipped list is offered.
+- **Tools for ACP agents:** tools passed to one `ActAsync` call now reach Claude Code, Codex, and other ACP agents. A project tool that returns an image sends it to the model.
+- **Attach to a running Mac app:** an `e2e mcp` session can work in a macOS app you already run, with `options: { platform: "macos", attach: true }`. Closing the session leaves the app open. See [Use a desktop app](/coding-agents/#use-a-desktop-app).
+- **`desktop-computer-use` skill:** lets a coding agent use a native macOS or Windows app for you, with no e2e project. Install it with `npx skills add hardkoded/e2e-dotnet --skill desktop-computer-use`.
+
+## Fixes and behavior changes
+
+- `GetByRole(role, new RoleOptions { Expanded = false })` matches only a collapsed node. A node that can't expand no longer counts as collapsed.
+- On macOS, Select All, Copy, Cut, and Paste work in the focused text field of an app in the background, through accessibility, and never touch your clipboard.
+- On macOS, a background shortcut whose menu item is disabled now fails with `ACTION_FAILED`, names the item, and sends nothing.
+- On Windows, a control in a window that a modal dialog disabled reads as disabled, and a key press waits and then fails with `NOT_ACTIONABLE`.
+- On Windows, a dialog owned by the main window is observed once, so its buttons are no longer ambiguous.
+- `GetAttributeAsync` and `ToHaveAttributeAsync` find an HTML attribute whatever the letter case of its name.
+- When `SelectOptionAsync` times out because the option isn't there, the error says the select has no such option.
+- A mobile app that isn't installed fails on open with `TEST_SETUP_FAILED`, naming the app and how to install it.
+- `Locator.PressAsync` on a disabled text field on mobile fails with `ACTION_FAILED` before anything is tapped.
+- A dialog nothing answered, or a throwing route handler, fails the next step instead of surfacing only when the test ends.
+- Electron windows are read the way web pages are, so roles, names, and `GetByLabel` follow the web rules.
+- Long lists on macOS read faster: rows scrolled out of view are read without their content, and very long lists no longer drop what comes after them.
+- A cached `Agent.ActAsync` runs its read-only project tools again, and goes on only when each returns the same output. A changed output, a throw, or an output that cannot be stored hands the rest of the step to the agent (`REPLAY_MISSING` under `cache.strict`).
+- A `|` inside a code span in `summary.md`, a pull request comment, and `trace.md` is shown as written. Inside a table cell it stays escaped.
+- **Sign-in:** `e2e login` stays up when its callback cannot parse a request, and answers 400. A token, refresh, or device-code request fails on a redirect instead of following it, and provider error text is redacted, stripped of terminal controls, and cut to 200 characters before it is printed. OpenCode Console sends its login only over HTTPS to `opencode.ai`. A renewed login the store cannot save is kept and written on the next refresh.
+
+## Breaking changes
+
+- **The `Browser`, `Device`, `Electron`, and `Desktop` fixtures are gone.** Their members are on the test's typed context: `WebContext` on `E2ETest`, and `ElectronContext`, `DesktopContext`, and `MobileContext` on `ElectronTest`, `DesktopTest`, and `MobileAppTest`. Rename `Browser.GotoAsync(...)` to `WebContext.GotoAsync(...)`, `Device.SetAppearanceAsync(...)` to `MobileContext.SetAppearanceAsync(...)`, `Electron.EvaluateAsync(...)` to `ElectronContext.EvaluateAsync(...)`, and so on.
+- **Tabs and windows are screens.** `Browser.Tabs()`, `Browser.NewTabAsync()`, `Browser.WaitForPopupAsync()`, and the `Windows()`, `WindowAsync()`, and `WaitForWindowAsync()` of `Electron` and `Desktop` are replaced by `ScreensAsync()`, `NewScreenAsync()`, and `WaitForScreenAsync()`. `Browser.WaitForPopupAsync(trigger)` becomes `WebContext.WaitForScreenAsync(trigger)`.
+- **`Screen` stays on the first screen.** Before, `Screen` read the active tab or window. A test that opened a popup and then used `Screen` on it must use the screen `WaitForScreenAsync` returns.
+- **`Launch.LaunchAsync` returns a `Context`.** `Host`, `Session`, `host.NewSessionAsync()`, `SessionState`, and `CoreAgents.CreateAgent` are gone. Use the returned context, `context.CreateAsync(...)` for more, and `context.Agent` for agent steps, configured with `LaunchOptions.Agents` and `LaunchOptions.Cache`. Saved state is a `Blob` from `context.Storage.GetAsync()`. `LaunchOptions.OnNotice` is replaced by `LaunchOptions.OnEvent`, which receives a `SessionEvent`. A `LaunchAsync` inside a test no longer adds its steps to the test report.
+- **HTTP Basic credentials move to the app.** `WebEngineOptions.BasicAuth` and `WebBasicAuth` are gone. Declare them on the app: `"app": { "url": ..., "basicAuth": { "username": ..., "password": ... } }` in the config, or `new AppConfig { Url = ..., BasicAuth = new EngineBasicAuth(user, password) }` in code.
+- **On macOS, content inside a scrolled-out row isn't read** until the row is on screen. Use `ScrollUntilVisibleAsync` to bring it into view.
+- **`e2e mcp --headless` is removed.** It did nothing, since sessions are headless by default, and now fails as an unknown option.
+- **Custom engines:** the out-of-process engine protocol (`E2E.Engine.Protocol`) is removed. Engines run in process, defined with `EngineManifest.DefineEngine(...)`. Computed-style reads are also removed from read-only project tools and custom executors; check CSS in a web test instead.
+
+## Links
+
+- [GitHub release](https://github.com/hardkoded/e2e-dotnet/releases/tag/v0.13.0)
+- [Full changelog: v0.12.0...v0.13.0](https://github.com/hardkoded/e2e-dotnet/compare/v0.12.0...v0.13.0)
+- [Context and screens](/reference/context/)
+- [WebDriver BiDi](/get-started/bidi/)
+- [Drive an app without a test runner](/docs/core/)
