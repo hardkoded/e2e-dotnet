@@ -1,6 +1,6 @@
 ---
 title: Electron
-description: "Reference for ElectronEngine, the experimental engine for Electron apps: its options, launch arguments and environment, and the Electron fixture and its windows."
+description: "Reference for ElectronEngine, the experimental engine for Electron apps: its options, launch arguments and environment, and ElectronContext and its windows."
 ---
 
 import { Aside } from '@astrojs/starlight/components';
@@ -186,10 +186,9 @@ Neither layer can set `ELECTRON_RUN_AS_NODE` or `NODE_OPTIONS`.
 
 ### The Electron context
 
-An Electron target's `Context` is an `ElectronContext` (`E2E.Electron`, upstream's `ElectronContext`): the app's members are flat on it (`context.LaunchAsync`, `context.EvaluateAsync`, `context.Keyboard`, `context.Mouse`, `context.WaitForDownloadAsync`, `context.OnDialogAsync`, `context.WaitForUrlAsync`, `context.Expect`, `context.UserDataDir`), each a `context.<method>` step. The window calls and `Locator` stay on the deprecated `Electron` alias only: `ScreensAsync` and `WaitForScreenAsync` replace the windows, and `screen.Members<ElectronScreenMembers>().Locator` queries one window. `context.Metadata` is `ElectronMetadata`: `Version` (the Electron version) and `Chromium`, which the app's last launch reported, else the installed binary's version (`Chromium` is `null` before the first launch). `Electron` is the deprecated alias of the same members.
+An Electron target's `Context` is an `ElectronContext` (`E2E.Electron`): the app's members are flat on it (`ElectronContext.LaunchAsync`, `ElectronContext.EvaluateAsync`, `ElectronContext.Keyboard`, `ElectronContext.Mouse`, `ElectronContext.WaitForDownloadAsync`, `ElectronContext.OnDialogAsync`, `ElectronContext.WaitForUrlAsync`, `ElectronContext.Expect`, `ElectronContext.UserDataDir`), each a `context.<method>` step. Windows are screens: `ScreensAsync` and `WaitForScreenAsync` return them, and `screen.Members<ElectronScreenMembers>().Locator` queries one window. `ElectronContext.Metadata` is `ElectronMetadata`: `Version` (the Electron version) and `Chromium`, which the app's last launch reported, else the installed binary's version (`Chromium` is `null` before the first launch).
 
-
-`Electron` is what a test asks of the app itself, not of a control in a window.
+`ElectronContext` is what a test asks of the app itself, not of a control in a window.
 
 ```csharp
 [Test]
@@ -640,4 +639,4 @@ public sealed class Dialog
 
 ## Related
 
-The [Electron](/get-started/electron/) guide covers setup, recipes for each fixture member, packaged apps, and Linux CI. The portable lifecycle methods (`OpenAsync`, `RestartAsync`, `ClearStateAsync`, `BackAsync`) are on `App`.
+The [Electron](/get-started/electron/) guide covers setup, recipes for each context member, packaged apps, and Linux CI. The portable lifecycle methods (`OpenAsync`, `RestartAsync`, `ClearStateAsync`, `BackAsync`) are on `App`.

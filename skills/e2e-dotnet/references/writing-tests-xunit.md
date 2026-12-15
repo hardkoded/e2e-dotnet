@@ -3,7 +3,7 @@
 The `E2E.XUnit.V3` package holds `E2E.XUnit.V3.E2ETest`, an xUnit v3 base
 class. xUnit v2 is not supported. Topic `writing-tests` covers what both
 frameworks share: locators, reads, expectations, agent steps, and the
-`Browser` member.
+`WebContext` member.
 
 ## Contents
 
@@ -32,7 +32,7 @@ Put `e2e.config.json` in the project folder. Topic `setup` covers the config
 and the browser install.
 
 The session stops on xUnit's cancellation token, so calls on `App`,
-`Screen`, `Agent`, `Browser`, and `Expect.That` do not need a token; the
+`Screen`, `Agent`, `WebContext`, and `Expect.That` do not need a token; the
 sample turns off the analyzer warning `xUnit1051` that asks for one.
 `Expect.Poll` matchers do not see the session: pass
 `Xunit.TestContext.Current.CancellationToken` to `ToSatisfyAsync` or
@@ -64,7 +64,7 @@ public sealed class BillingTests : E2ETest
   recorded. A constructor runs before the session exists, so do not use
   `App` or `Screen` there.
 - The members are protected properties of the base class: `App`, `Agent`,
-  `Screen`, `Browser`, `Secrets`, and `Context`. `Expect` and `Credentials`
+  `Screen`, `WebContext`, `Secrets`, and `Context`. `Expect` and `Credentials`
   are static classes in the `E2E` namespace.
 - Settings come from `e2e.config.json`. Override a virtual member to change
   one value for a class: `CreateEngine()`, `CreateModel()`, `CreateJudge()`,
@@ -108,7 +108,7 @@ public sealed class Dashboard : E2ETest
         await Screen.GetByLabel("Username").FillAsync(admin.Username);
         await Screen.GetByLabel("Password").FillAsync(admin.Password);
         await Screen.GetByRole("button", "Sign in").TapAsync();
-        await Expect.That(Browser).ToHaveURLAsync("/dashboard");
+        await Expect.That(WebContext).ToHaveURLAsync("/dashboard");
         await SaveSessionAsync("admin");
     }
 
