@@ -15,7 +15,11 @@ namespace E2E.Tests.ProviderKeyEcho;
 /// model provider that writes the caller's key back into its error text (a proxy, a self-hosted gateway, a provider that quotes the bad credential) must
 /// not put that key into anything the run writes, with the key only in the runner's environment, the way a user sets <c>OPENAI_API_KEY</c>. Partial: the
 /// port has no built CLI to run, so the run is in process, and 'prints no piece of the key to the terminal' reads the failure the run reports, which is what
-/// the terminal prints, not the terminal itself; the trace page, the report, and the summary are read from the files the run wrote.
+/// the terminal prints, not the terminal itself; the trace page, the report, and the summary are read from the files the run wrote. Not ported from
+/// the same file: <c>registers a provider key first loaded by beforeEach in a worker</c>, the <c>.env</c> + failing-config describes,
+/// <c>a key given as the model id, through e2e run --ai-trace</c>, and, from 'a key only the environment handed to a run or a host',
+/// <c>is redacted in the error of list() when the config loads the key itself and then fails</c> (named in
+/// AKeyOnlyTheEnvironmentHandedToARunOrAHostHoldsTests).
 /// </summary>
 [Collection(SharedSecretsCollection.Name)]
 public sealed class AProviderThatEchoesTheKeyInAnHttpErrorTests
