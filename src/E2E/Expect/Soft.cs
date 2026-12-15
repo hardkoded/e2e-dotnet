@@ -296,7 +296,10 @@ internal sealed class SoftFailures
         return true;
     }
 
-    /// <summary>Ends collection and returns one <c>ASSERTION_FAILED</c> for everything kept, or null.</summary>
+    /// <summary>
+    /// Ends collection and returns one <c>ASSERTION_FAILED</c> for everything kept, or null. Each message passes <see cref="Redact"/> before its
+    /// lines are indented under its number: a value that spans lines no longer matches once they are (upstream's <c>close(redact)</c>).
+    /// </summary>
     public TestException? Close()
     {
         TestException[] failures;
@@ -324,7 +327,7 @@ internal sealed class SoftFailures
             lines.Add(
                 (i + 1).ToString(CultureInfo.InvariantCulture)
                     + ". "
-                    + failures[i].Message.Replace("\n", "\n   ", StringComparison.Ordinal)
+                    + Redact(failures[i].Message).Replace("\n", "\n   ", StringComparison.Ordinal)
             );
         }
 
