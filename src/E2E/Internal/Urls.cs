@@ -23,27 +23,6 @@ internal enum FileScopeKind
 /// <summary>URL normalization and origin policy helpers.</summary>
 public static partial class Urls
 {
-    /// <summary>The schemes a device link may not take: the ones that read local content or inline a document, and the browser wrappers that carry one inside. Upstream's <c>REFUSED_LINK_SCHEMES</c>.</summary>
-    private static readonly HashSet<string> RefusedLinkSchemes =
-    [
-        "file:",
-        "data:",
-        "javascript:",
-        "view-source:",
-        "blob:",
-        "filesystem:",
-    ];
-
-    /// <summary>
-    /// Whether a link's scheme (with its colon, as <c>Uri.Scheme + ":"</c>) is one no app link may take, in any case. A device link is any app's
-    /// custom scheme, so links are checked against this list rather than the http(s) rule navigation follows. Upstream's <c>isRefusedLinkScheme</c>.
-    /// </summary>
-    public static bool IsRefusedLinkScheme(string protocol)
-    {
-        ArgumentNullException.ThrowIfNull(protocol);
-        return RefusedLinkSchemes.Contains(protocol.ToLowerInvariant());
-    }
-
     /// <summary>
     /// Resolves a navigation URL against <paramref name="baseUrl"/> and refuses every scheme but http(s), except the exact
     /// <c>about:blank</c>. Returns the absolute URL string. Any http(s) origin is admitted: a click can reach one just as well, so a gate
@@ -436,7 +415,7 @@ public static partial class Urls
     /// literal or a single-label host such as <c>localhost</c> is a site of its own. Where the approximation errs it errs narrow, except
     /// on shared hosting suffixes such as <c>vercel.app</c>, which it reads as one site.
     /// </summary>
-    public static string SiteOf(string hostname)
+    internal static string SiteOf(string hostname)
     {
         var host = hostname.ToLowerInvariant();
         if (host.StartsWith('[') || Ipv4Literal().IsMatch(host))

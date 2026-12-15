@@ -59,7 +59,7 @@ public IReadOnlyDictionary<string, object>? Aliases { get; init; }
 
 
 The deprecated top-level fixtures the engine keeps for tests written before its members moved onto `context`: `browser`,
-`device`, `electron`, or `desktop` ([DeprecatedContextAliases](/api/E2E.Engine/EngineResults/#E2E_Engine_EngineResults_DeprecatedContextAliases)). A new engine declares none.
+`device`, `electron`, or `desktop` (`DeprecatedContextAliases`). A new engine declares none.
 
 **Value:** [IReadOnlyDictionary&lt;string, object&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlydictionary-2)
 

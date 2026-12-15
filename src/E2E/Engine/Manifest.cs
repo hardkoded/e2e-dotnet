@@ -640,7 +640,7 @@ public static partial class EngineManifest
     }
 
     /// <summary>True when <paramref name="value"/> is an engine handle built by <see cref="DefineEngine"/>.</summary>
-    public static bool IsEngineHandle(object? value) => value is EngineHandle;
+    internal static bool IsEngineHandle(object? value) => value is EngineHandle;
 
     /// <summary>Validates a declared kind list (<c>actions</c>, <c>pointerActions</c>): a non-empty list of known kinds, each once.</summary>
     private static IReadOnlyList<string> DeclaredKinds(

@@ -206,7 +206,7 @@ public static class Time
     /// always a finite number of milliseconds, so only the sign is left to check). Zero means no step deadline: the step waits until the
     /// running phase's deadline (the test timeout in the body).
     /// </summary>
-    public static void CheckStepTimeout(TimeSpan? timeout, string api)
+    internal static void CheckStepTimeout(TimeSpan? timeout, string api)
     {
         if (timeout is { } given && given < TimeSpan.Zero)
         {

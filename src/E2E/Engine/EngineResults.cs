@@ -11,7 +11,7 @@ namespace E2E.Engine;
 public static class EngineResults
 {
     /// <summary>The deprecated top-level fixtures an engine may keep, each the object tests read before its members moved onto <c>context</c>. Upstream's <c>DEPRECATED_CONTEXT_ALIASES</c>.</summary>
-    public static readonly IReadOnlyList<string> DeprecatedContextAliases =
+    internal static readonly IReadOnlyList<string> DeprecatedContextAliases =
     [
         "browser",
         "device",

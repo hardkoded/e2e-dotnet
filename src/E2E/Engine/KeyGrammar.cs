@@ -19,7 +19,7 @@ public sealed record ParsedKey(IReadOnlyList<string> Modifiers, string? Name, st
 /// </summary>
 public static class KeyGrammar
 {
-    public static IReadOnlyList<string> KeyModifiers => Engine.KeyModifiers.Names;
+    internal static IReadOnlyList<string> KeyModifiers => Engine.KeyModifiers.Names;
 
     public static IReadOnlyList<string> KeyNames { get; } =
     [
