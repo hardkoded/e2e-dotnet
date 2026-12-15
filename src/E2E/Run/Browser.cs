@@ -143,6 +143,13 @@ internal sealed class Browser
     internal StepRecorder? Steps { get; set; }
 
     /// <summary>
+    /// The failures the engine reported as <c>error</c> events that no step threw yet. Null for a browser outside a session. Upstream wraps
+    /// every extend step in the session's pending tracker (<c>pendingFirst</c>, <c>withScreenSteps</c>); the port's browser steps do not run in
+    /// core yet (#3655), so each throws them here.
+    /// </summary>
+    internal PendingErrors? Pending { get; set; }
+
+    /// <summary>
     /// Runs one call that touches the app as a recorded step of the attempt. The step maps the engine error the call throws (upstream's
     /// fixture runtime); a browser outside a session runs the call as it is, like the bare surface upstream's engine tests call.
     /// </summary>
@@ -153,7 +160,7 @@ internal sealed class Browser
                 kind,
                 api,
                 label,
-                () => FixtureRecording.Translated(api, label, body),
+                () => FixtureRecording.Translated(api, label, () => PendingFirstAsync(body, verifies)),
                 new StepRunOptions { Verifies = verifies }
             );
 
@@ -171,9 +178,50 @@ internal sealed class Browser
                 kind,
                 api,
                 label,
-                () => FixtureRecording.Translated(api, label, body),
+                () => FixtureRecording.Translated(api, label, () => PendingFirstAsync(body, verifies)),
                 new StepRunOptions { Verifies = verifies }
             );
+
+    /// <summary>
+    /// Throws the failure the engine reported before the step starts, in place of the step's own failure (one reported while it ran is its
+    /// cause), and, in a step that verifies, in place of a result that matched while the app failed. Upstream's <c>pendingFirst</c>.
+    /// </summary>
+    private async Task<T> PendingFirstAsync<T>(Func<Task<T>> body, bool verifies)
+    {
+        if (Pending is not { } pending)
+        {
+            return await body().ConfigureAwait(false);
+        }
+
+        pending.ThrowFirst();
+        T result;
+        try
+        {
+            result = await body().ConfigureAwait(false);
+        }
+        catch (Exception cause)
+        {
+            pending.ThrowOver(cause, _token());
+            throw;
+        }
+
+        if (verifies && !_token().IsCancellationRequested)
+        {
+            pending.ThrowFirst();
+        }
+
+        return result;
+    }
+
+    private Task PendingFirstAsync(Func<Task> body, bool verifies) =>
+        PendingFirstAsync(
+            async () =>
+            {
+                await body().ConfigureAwait(false);
+                return true;
+            },
+            verifies
+        );
 
     /// <summary>Tells the attempt that an assertion failed on the app. Nothing outside a session listens.</summary>
     internal Action Failed { get; set; } = static () => { };

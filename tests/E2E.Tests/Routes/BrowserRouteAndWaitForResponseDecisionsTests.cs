@@ -815,8 +815,13 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
             );
         });
 
+    /// <summary>
+    /// Upstream calls the bare surface, whose <c>goto</c> fails with <c>ACTION_FAILED</c> and leaves the route error as an error event. The
+    /// port's browser steps wrap the pending tracker as core's extend steps do (#3655), so the step fails with the reported route error in place
+    /// of its own failure: the <c>ACTION_FAILED</c> assertion cannot be made.
+    /// </summary>
     [Fact]
-    public Task Fails_a_navigation_its_route_refused_and_reports_the_route_error_that_aborted_it() =>
+    public Task Partial_Fails_a_navigation_its_route_refused_and_reports_the_route_error_that_aborted_it() =>
         WithRoutesAsync(async routes =>
         {
             await routes.Browser.RouteAsync("**/refused", route =>
@@ -824,13 +829,11 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
                     new RouteFulfillResponse { Headers = new Dictionary<string, string> { ["bad name"] = "x" } }
                 )
             );
-            var navigation = await Assert.ThrowsAsync<TestException>(() =>
+            var failure = await Assert.ThrowsAsync<TestException>(() =>
                 routes.Browser.GotoAsync(routes.Site.Origin + "/refused")
             );
-            Assert.Equal("ACTION_FAILED", navigation.Code);
-            var failure = await routes.ReportedFailureAsync();
-            Assert.Equal("INVALID_ARGUMENT", failure?.Code);
-            Assert.Contains("invalid header name: \"bad name\"", failure?.Message, StringComparison.Ordinal);
+            Assert.Equal("INVALID_ARGUMENT", failure.Code);
+            Assert.Contains("invalid header name: \"bad name\"", failure.Message, StringComparison.Ordinal);
             Assert.Equal(routes.Site.Origin + "/", await routes.Browser.UrlAsync());
         });
 
