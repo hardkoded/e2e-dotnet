@@ -26,6 +26,7 @@ public sealed class LooksBeforeTeardownExecutor : ITestExecutor
     internal static TestOutcome? OutcomeOf(TUnitContext context) =>
         Outcomes.TryGetValue(context, out var outcome) ? outcome : null;
 
+    [SlopwatchSuppress("SW003", "A settle the run cancelled is secondary: the body's own failure stays the verdict")]
     public async ValueTask ExecuteTest(TUnitContext context, Func<ValueTask> action)
     {
         ArgumentNullException.ThrowIfNull(context);
