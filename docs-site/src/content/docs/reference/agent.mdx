@@ -68,6 +68,7 @@ Details moved out of the agent skill. [Caching](/features/caching/) and [Observa
   the screen an action started on (`App.ScreenshotAsync`). It does not wait
   for the screen to settle. A throw fails the step before the action runs,
   with `agent.act onBeforeAction failed: ...`.
+- The same options apply to [launched contexts](/docs/core/#replay-recorded-steps). Use `context.CreateAsync(new ContextOptions { Name = ... })` to separate their recordings by flow.
 
 ## Shaping the agent
 
