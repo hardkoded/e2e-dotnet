@@ -118,7 +118,7 @@ public Task<TResult> StepAsync<TResult>(OperationContext call, Func<OperationCon
 
 Runs one engine step. A pending failure is thrown before `run` starts, and in place of its own failure
 (`ThrowOver`). In a step that `verifies`, one reported while it runs aborts the call `run`
-was handed and is thrown in place of whatever `run` ends with, success included, so a wait ends at once and a read that
+was handed and is thrown in place of whatever `run` ends with, success included, so a wait ends once `run` observes that token (a `run` that ignores it keeps being awaited) and a read that
 matched while the app failed does not pass. Over `ACTION_MAY_HAVE_COMMITTED` it stays queued instead. Upstream's `step`.
 
 **Type parameters**

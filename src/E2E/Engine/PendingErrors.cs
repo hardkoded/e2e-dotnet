@@ -144,7 +144,7 @@ public sealed class PendingErrors
     /// <summary>
     /// Runs one engine step. A pending failure is thrown before <paramref name="run"/> starts, and in place of its own failure
     /// (<see cref="ThrowOver"/>). In a step that <paramref name="verifies"/>, one reported while it runs aborts the call <paramref name="run"/>
-    /// was handed and is thrown in place of whatever <paramref name="run"/> ends with, success included, so a wait ends at once and a read that
+    /// was handed and is thrown in place of whatever <paramref name="run"/> ends with, success included, so a wait ends once <paramref name="run"/> observes that token (a <paramref name="run"/> that ignores it keeps being awaited) and a read that
     /// matched while the app failed does not pass. Over <c>ACTION_MAY_HAVE_COMMITTED</c> it stays queued instead. Upstream's <c>step</c>.
     /// </summary>
     public async Task<TResult> StepAsync<TResult>(
