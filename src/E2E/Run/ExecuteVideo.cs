@@ -186,7 +186,7 @@ internal sealed class ExecuteVideo
     {
         var rejected = segments
             .OfType<SessionVideoSegmentLink>()
-            .Where(link => ProviderRecordings.HostedVideoUrl(link.Url) is null)
+            .Where(link => Urls.HostedVideoUrl(link.Url) is null)
             .ToList();
         Kept = [.. segments.Where(segment => segment is not SessionVideoSegmentLink link || !rejected.Contains(link))];
         foreach (var segment in Kept)
