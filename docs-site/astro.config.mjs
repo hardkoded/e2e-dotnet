@@ -129,6 +129,7 @@ export default defineConfig({
                         { label: "Selenium .NET", slug: "migrate/selenium" },
                         { label: "Appium", slug: "migrate/appium" },
                         { label: "Detox", slug: "migrate/detox" },
+                        { label: "Espresso", slug: "migrate/espresso" },
                         { label: "Maestro", slug: "migrate/maestro" },
                         { label: "TesterArmy", slug: "migrate/testerarmy" },
                     ],

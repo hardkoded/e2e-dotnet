@@ -1,0 +1,273 @@
+---
+title: From Espresso
+description: "Migrate Android Espresso tests to e2e with your existing APK and view IDs, and a map of Espresso matchers, actions, assertions, and rules to e2e."
+---
+
+This guide ports upstream's `docs/migrate/espresso.mdx` (tester-army/e2e at `2d9c831`: tester-army/e2e#2959). Espresso runs in the app's process and the port runs in .NET, so an Espresso project gets a .NET test project beside it, with a `MobileAppTest` base class.
+
+e2e tests your Android app from outside the app process on an emulator or connected phone, with your normal debug or release APK and no instrumentation APK or `IdlingResource` code. Your `R.id.*` view IDs work with `GetByTestId`, and both suites can use the same emulator while you move one test class at a time. Node 22.12 or newer must be on `PATH`, because the device engine drives the device through agent-device.
+
+The examples use Kotlin. Java Espresso tests map the same way.
+
+## Agent prompt
+
+```text
+Migrate this project's Android Espresso tests to e2e, one test class at a time. Docs: the "From Espresso" page of the e2e-dotnet docs site (docs-site/src/content/docs/migrate/espresso.mdx) and the "Mobile" page (docs-site/src/content/docs/get-started/mobile.mdx).
+
+1. Read the migration guide. It maps Gradle instrumentation options, Espresso matchers, actions, assertions, and JUnit rules to e2e, and lists what e2e doesn't have yet. The mobile guide covers Android emulators and app builds.
+2. Ask me where the .NET test project should live and whether to use NUnit or xUnit v3. Run `e2e init <directory> --yes --engine mobile` (add `--framework xunit` for xUnit v3). It creates the project with E2E.Mobile.NUnit (or E2E.Mobile.XUnit.V3) and an example test against the Settings app. Rewrite the example test for your app or delete it.
+3. Read the e2e skill (`e2e guide` prints it, `e2e guide mobile` prints the mobile topic) and follow it for every step below.
+4. If you ran init, ask me which model to use for agent steps. If it needs a sign-in, give me the `e2e login <provider>` command and wait until I confirm.
+5. Port the Android build and instrumentation setup into e2e.config.json: replace the scaffolded target with an Android target with `platform: "android"` and `app: { bundleId, appPath, launchArguments, permissions }`. Move passwords and tokens into `credentials` or `secrets`.
+6. Run `e2e doctor` and fix what it reports.
+7. List the Espresso test classes under `androidTest/` and ask me which one to move first. Suggest an end-to-end user flow that relies on `IdlingResource` or fragile matcher chains.
+8. Check each Espresso call in that class against "What e2e doesn't have yet". Use the "Use today" or "Use instead" entry, or leave white-box tests (such as `FragmentScenario`, in-process DI fakes, or `espresso-intents`) in Espresso and tell me why. Rewrite the test as a test class that derives from MobileAppTest.
+9. Keep the final assertions deterministic, with `Expect.That`. Where a run of scripted taps breaks often, propose an `Agent.ActAsync` goal for it instead.
+10. Build and install the debug APK with `./gradlew installDebug`, run the new class with `dotnet test --filter` on a booted emulator, and fix it until it passes. Keep the Espresso test until I confirm it can go.
+11. Summarize which tests moved, which stayed in Espresso, and why.
+```
+
+For a migration that spans several sessions, the `migrate-to-e2e` skill records what moved in a progress file and keeps the old suite running until you retire each test. See [Coding agents](/coding-agents/#migrate-an-existing-suite).
+
+## Port the config
+
+Set up an Android target with the [mobile guide](/get-started/mobile/) and a model with the [web guide](/get-started/web/). Only agent steps need a model. Put the .NET test project in its own folder beside your Android app.
+
+| Espresso / Gradle | e2e |
+| --- | --- |
+| `applicationId` in `build.gradle.kts` | `app.bundleId` on the target |
+| Debug or release APK (`app-debug.apk`) | `app.appPath`. No `androidTest` APK is built or installed. `MobileAppTest` installs the build once per run |
+| `testInstrumentationRunnerArguments` | Values the app reads move to `app.launchArguments` (a list of `am start` flags, or an object of extra names to values, read from the launch `Intent`). Runner controls map separately: filters to the framework's own filter (`dotnet test --filter`), sharding to the test framework's parallelism, and `clearPackageData` to `App.ClearStateAsync()` |
+| `GrantPermissionRule.grant(...)` | `app.permissions` on the target, such as `{ "camera": "grant" }`, or `"all"` for every runtime permission the manifest declares |
+| `clearPackageData: true` (Test Orchestrator) | `App.ClearStateAsync()` before `App.OpenAsync()` at the start of the test |
+| `ANDROID_SERIAL` or a connected device | `MobileOptions.Device`, or `E2E_MOBILE_DEVICE`, such as `emulator-5554` |
+| Gradle Managed Devices, parallel devices | The framework's parallelism; the engine drives every booted device that no other session holds. Split across CI jobs with the framework's own filters |
+| `ActivityScenarioRule(MainActivity::class.java)` | `App.OpenAsync()` in the test or `[SetUp]`; `MobileAppTest` already launches the app fresh before each test |
+
+```json title="e2e.config.json"
+{
+  "targets": [
+    {
+      "name": "android",
+      "platform": "android",
+      "app": {
+        "bundleId": "com.example.app",
+        "appPath": "../app/build/outputs/apk/debug/app-debug.apk",
+        "launchArguments": { "e2e": "true" },
+        "permissions": { "notifications": "grant" }
+      }
+    }
+  ]
+}
+```
+
+## Rewrite one test
+
+Start with an end-to-end flow that relies on `IdlingResource` or fragile matcher chains.
+
+```kotlin title="Espresso"
+@RunWith(AndroidJUnit4::class)
+class LoginTest {
+    @get:Rule
+    val activityRule = ActivityScenarioRule(MainActivity::class.java)
+
+    @Test
+    fun signsIn() {
+        onView(withId(R.id.email)).perform(typeText("ada@example.test"), closeSoftKeyboard())
+        onView(withId(R.id.password)).perform(typeText("hunter2"), closeSoftKeyboard())
+        onView(withId(R.id.sign_in)).perform(click())
+        onView(withText("Welcome, Ada")).check(matches(isDisplayed()))
+    }
+}
+```
+
+```csharp title="e2e (NUnit)"
+using E2E.Mobile.NUnit;
+
+public sealed class LoginTests : MobileAppTest
+{
+    [Test]
+    public async Task Signs_in()
+    {
+        await Screen.GetByTestId("email").FillAsync("ada@example.test");
+        await Screen.GetByTestId("password").FillAsync("hunter2");
+        await MobileContext.DismissKeyboardAsync();
+        await Screen.GetByTestId("sign_in").TapAsync();
+        await Expect.That(Screen.GetByText("Welcome, Ada")).ToBeVisibleAsync(timeout: TimeSpan.FromSeconds(10));
+    }
+}
+```
+
+For xUnit v3, use `E2E.Mobile.XUnit.V3` and `[Fact]`.
+
+- `MobileAppTest` installs the build and launches the app fresh before each test, so the test needs no `App.OpenAsync()`. A test that closed the app calls `App.OpenAsync()` again.
+- Actions wait for their view and assertions retry, so `IdlingResource` goes away. Keep `MobileContext.DismissKeyboardAsync()` when the soft keyboard can cover the next control.
+
+Where a run of scripted taps breaks often, one `Agent.ActAsync` goal can replace it. The [replay cache](/features/caching/) records its actions once a later check passes, and the next run replays them without a model call. A password belongs in [configured credentials](/features/signing-in/), which the model never sees:
+
+```csharp
+var ada = Credentials.User("ada");
+await Agent.ActAsync("sign in as {username}", new ActOptions
+{
+    Params = new Dictionary<string, object?> { ["username"] = ada.Username, ["password"] = ada.Password },
+});
+```
+
+## Rewrite matchers
+
+| Espresso (`ViewMatchers`) | e2e |
+| --- | --- |
+| `withId(R.id.email)` | `Screen.GetByTestId("email")`. The `<package>:id/` prefix is optional; for Android framework IDs like `android.R.id.button1`, pass `"android:id/button1"` |
+| `withText("Sign in")`, `withText(R.string.sign_in)` | `Screen.GetByText("Sign in")`. e2e matches rendered text, not resource constants |
+| `withText(containsString("Welcome"))` | `Screen.GetByText("Welcome", exact: false)`, or a `Regex` |
+| `withContentDescription("Close")` | `Screen.GetByLabel("Close")` |
+| `withHint("Email")` | `Screen.GetByPlaceholder("Email")` |
+| `isAssignableFrom(Button::class.java)` | `Screen.GetByRole("button")`, or `Screen.GetByRole("button", "Sign in")` |
+| `allOf(withId(R.id.item), hasDescendant(withText("Milk")))` | `Screen.GetByTestId("item").Filter(has: Screen.GetByText("Milk"))` for an exact match, or `.Filter(hasText: "Milk")` for a case-insensitive substring |
+| `allOf(withId(R.id.delete), isDescendantOfA(withId(R.id.row)))` | `Screen.GetByTestId("row").GetByTestId("delete")` |
+| `allOf(withText("Delete"), isDisplayed())` | `Screen.GetByText("Delete", new TextMatchOptions { Visible = true })` |
+| Custom `withIndex(matcher, 2)` helper | `.Nth(2)`; `.First()` for the first match |
+| Jetpack Compose `Modifier.testTag("name")` | `Screen.GetByTestId("name")`, with `semantics { testTagsAsResourceId = true }` on a root composable |
+
+- `GetByText`, `GetByLabel`, and `GetByTestId` match the whole string, case included. Pass a `Regex`, or `exact: false` for a case-insensitive substring of text or label.
+- Like Espresso's `AmbiguousViewMatcherException`, an e2e action requires one match and fails with `LOCATOR_AMBIGUOUS` on several. Narrow with `Filter(...)`, `First()`, or `Nth(n)`.
+- For a selector the queries can't express, use `MobileContext.Locator("role=text label=\"Total\"")` with agent-device's selector syntax.
+
+## Map each call
+
+### ViewActions and gestures
+
+| Espresso | e2e |
+| --- | --- |
+| `click()`, `doubleClick()`, `longClick()` | `.TapAsync()`, `.DoubleTapAsync()`, `.LongPressAsync()` |
+| `typeText("a")` | `.PressSequentiallyAsync("a")`, with a delay when the app relies on per-character key events |
+| `typeTextIntoFocusedView("a")` | `MobileContext.Keyboard.TypeAsync("a")` |
+| `replaceText("a")`, `clearText()` | `.FillAsync("a")`, `.ClearAsync()` |
+| `pressImeActionButton()`, `pressKey(KeyEvent.KEYCODE_ENTER)`, `pressKey(KeyEvent.KEYCODE_DEL)` | `.PressAsync("Enter")`, `.PressAsync("Backspace")`. On an Android device from BrowserStack, TestMu AI, or Revyl, Backspace is [`UNSUPPORTED_CAPABILITY`](/get-started/mobile/#type-into-the-focused-field): `FillAsync` the shorter text there |
+| `closeSoftKeyboard()` | `MobileContext.DismissKeyboardAsync()` |
+| `Espresso.pressBack()`, `pressBackUnconditionally()` | `MobileContext.BackAsync()` |
+| `scrollTo()` | `Screen.ScrollUntilVisibleAsync(locator)` |
+| `swipeUp()`, `swipeDown()`, `swipeLeft()`, `swipeRight()` | `.SwipeAsync(new SwipeOptions { Direction = ... })`. Espresso names the finger's direction, e2e the content's |
+| `RecyclerViewActions.scrollTo(hasDescendant(withText("x")))` | `list.ScrollUntilVisibleAsync(Screen.GetByText("x"))` |
+| `RecyclerViewActions.actionOnItemAtPosition(n, click())` | Scroll to a stable item ID or unique text (`var row = Screen.GetByText("Item 12"); await list.ScrollUntilVisibleAsync(row); await row.TapAsync();`). `.Nth(n)` indexes only currently attached rows and shifts as a recycled list scrolls |
+| `DrawerActions.open()`, `DrawerActions.close()` | Tap the navigation button, or `Screen.SwipeAsync(new SwipePathOptions { From = ..., To = ... })` from the left edge |
+| `Espresso.openActionBarOverflowOrOptionsMenu()` | Tap the overflow button (`Screen.GetByLabel("More options").TapAsync()`) |
+| `onData(...)` (`AdapterView`) | `list.ScrollUntilVisibleAsync(Screen.GetByText("..."))` |
+
+### ViewAssertions and matchers
+
+| Espresso | e2e |
+| --- | --- |
+| `check(matches(isDisplayed()))` | `await Expect.That(locator).ToBeVisibleAsync()` |
+| `check(matches(not(isDisplayed())))` | `await Expect.That(locator).ToBeHiddenAsync()`. Unlike Espresso, `ToBeHiddenAsync()` also passes when the node is absent (Android drops `GONE` and `INVISIBLE` views from the accessibility tree); assert a visible landmark on the same screen first, or keep the check in Espresso when attached-and-hidden itself matters |
+| `check(doesNotExist())` | `await Expect.That(locator).ToBeAttachedAsync(attached: false)` |
+| `check(matches(withText("t")))` | `await Expect.That(locator).ToHaveTextAsync("t")` |
+| `check(matches(withText(containsString("t"))))` | `await Expect.That(locator).ToContainTextAsync("t")` |
+| `check(matches(isEnabled()))`, `not(isEnabled())` | `await Expect.That(locator).ToBeEnabledAsync()`, `ToBeDisabledAsync()` |
+| `check(matches(isChecked()))`, `isNotChecked()` | `await Expect.That(locator).ToBeCheckedAsync()`, `ToBeCheckedAsync(checked: false)` |
+| `check(matches(isSelected()))` | `await Expect.That(locator).ToBeSelectedAsync()` |
+| `check(matches(withContentDescription("l")))` | `await Expect.That(locator).ToHaveAccessibleNameAsync("l")` |
+| `check(matches(withEffectiveVisibility(Visibility.VISIBLE)))` | `await Expect.That(locator).ToBeVisibleAsync()` |
+
+### Activity, rules, and device
+
+| Espresso / JUnit | e2e |
+| --- | --- |
+| `ActivityScenario.launch(MainActivity::class.java)` | `App.OpenAsync()` |
+| `ActivityScenario.launch(intent)` with a deep link URI | `MobileContext.OpenLinkAsync("myapp://orders/42")` |
+| `ActivityScenario.launch(intent)` with extras | `MobileContext.OpenAppAsync(id, new OpenAppOptions { Relaunch = true, LaunchArguments = ... })` |
+| `scenario.recreate()` | To test a configuration change, rotate with `MobileContext.SetOrientationAsync(DeviceOrientation.LandscapeLeft)` and back. Keep tests that require activity recreation and saved-state restoration in Espresso |
+| `GrantPermissionRule.grant(...)` | `app.permissions` on the target, or `MobileContext.SetPermissionAsync(...)` before `App.OpenAsync()` |
+| `UiDevice.pressHome()`, `UiDevice.pressBack()` | `MobileContext.HomeAsync()`, `MobileContext.BackAsync()` |
+| `UiDevice.takeScreenshot()` | `App.ScreenshotAsync("label")`, secure fields masked |
+| `@Before`, `@After`, `@BeforeClass` | `[SetUp]`, `[TearDown]`, `[OneTimeSetUp]` (xUnit: the constructor, `IAsyncLifetime`, a class fixture) |
+| JUnit `@Category`, custom annotations (`-e annotation ...`) | `[Category("smoke")]` and `dotnet test --filter "TestCategory=smoke"` (xUnit: `[Trait]`) |
+| Gradle XML test report | The TRX or JUnit logger of `dotnet test` |
+
+## Permissions and deep links
+
+Set a permission before `App.OpenAsync()`. Permissions every test needs go in `app.permissions`.
+
+```kotlin title="Espresso"
+@get:Rule
+val permissionRule: GrantPermissionRule =
+    GrantPermissionRule.grant(Manifest.permission.ACCESS_FINE_LOCATION)
+
+@Test
+fun opensOrderFromDeepLink() {
+    val intent = Intent(Intent.ACTION_VIEW, Uri.parse("myapp://orders/42"))
+    ActivityScenario.launch<MainActivity>(intent).use {
+        onView(withId(R.id.order_title)).check(matches(withText("Order #42")))
+    }
+}
+```
+
+```csharp title="e2e (NUnit)"
+[Test]
+public async Task Opens_an_order_from_a_deep_link()
+{
+    await MobileContext.SetPermissionAsync("location", "grant");
+    await App.OpenAsync();
+    await MobileContext.OpenLinkAsync("myapp://orders/42");
+    await Expect.That(Screen.GetByTestId("order_title")).ToHaveTextAsync("Order #42");
+}
+```
+
+## Run in CI
+
+Build and install the debug or release APK, then run the suite. Boot the emulator in a CI step first.
+
+```bash
+./gradlew installDebug
+dotnet test --filter "TestCategory=smoke"
+```
+
+## What e2e doesn't have yet
+
+Planned rows are on the roadmap, and Not yet rows have no date. Not planned rows are left out on purpose. A call through `MobileContext.UnstableRaw` is not a step, so it skips the report and secret redaction.
+
+### Planned
+
+| Espresso | Use today |
+| --- | --- |
+| `PickerActions.setDate()`, `setTime()` | Swipe the picker and read `.InputValueAsync()`, or use an `Agent.ActAsync` goal |
+| `pressKey()` for keys other than `KEYCODE_ENTER` and `KEYCODE_DEL` (such as `KEYCODE_TAB`, `KEYCODE_DPAD_*`, or `KEYCODE_SEARCH`) | `.PressAsync()` takes `Enter`, `Space`, `Backspace`, or one character |
+| Android permissions outside the permission names e2e takes | `app.permissions` set to `"all"` grants every runtime permission the manifest declares, or run `adb shell pm grant` before the run |
+| Launching a non-launcher Activity (`ActivityScenario.launch(DetailActivity::class.java)`) | `MobileContext.OpenLinkAsync(url)`, or the raw client through `MobileContext.UnstableRaw` |
+| Disabling animations (`testOptions.animationsDisabled = true`) | Run `adb shell settings put global ...` in CI, or the raw client through `MobileContext.UnstableRaw` |
+| Logcat capture on failure | Run `adb logcat` from a CI step or hook |
+
+### Not yet
+
+| Espresso | Use today |
+| --- | --- |
+| `espresso-web` (`onWebView().withElement(...)`, CSS or XPath inside a `WebView`) | Query the WebView's accessibility text and roles with `GetByText` and `GetByRole`, or use an `Agent.ActAsync` goal |
+| `isDisplayingAtLeast(90)` | `.ToBeVisibleAsync()` checks the platform's visibility flag, not percentage area. Compare `.BoundingBoxAsync()` |
+| Checking a `Toast` message | `Screen.GetByText(...)` if the accessibility tree exposes it on your API level; otherwise assert the resulting screen state |
+| `AccessibilityChecks.enable()` (Accessibility Test Framework rules) | Keep automated accessibility audits in Espresso or run them as a separate Gradle check |
+| Tests written in Kotlin or Java | e2e tests are C# tests. Write them in a .NET test project beside the app |
+
+### Not planned
+
+| Espresso | Use instead |
+| --- | --- |
+| `IdlingResource`, `CountingIdlingResource`, `IdlingRegistry` | Omit them from the e2e port (keep shared `IdlingResource` registrations in the app until you retire the remaining Espresso tests). Actions wait and assertions retry from outside the app process, with no main-thread synchronization |
+| `espresso-intents` (`Intents.intended()`, `Intents.intending()`) | Test the real navigation or stub the backend. Keep hermetic intent stubbing in Espresso |
+| `FragmentScenario`, in-process Hilt or Dagger fakes, `Room` in-memory test DBs | Keep component and white-box tests in Espresso or Robolectric. Use e2e for full-app flows on a real build |
+| `onData()` custom `Hamcrest` matchers on Java adapter objects | e2e reads the rendered accessibility tree, not Java model objects. Match by visible text, label, or resource ID |
+| `hasSibling()`, `withParent()`, `withChild()` layout-hierarchy matchers | Chain `Screen.GetByTestId("row").GetByText("Delete")` or use `Filter(has: ...)` |
+| `hasErrorText()`, `hasTextColor()`, `hasBackground()` view-property checks | Assert visible error text with `GetByText()`. The port documents `ToHaveScreenshotAsync` for the web engine only, so keep visual checks in Espresso |
+| `testInstrumentationRunner`, Android Test Orchestrator (`ANDROIDX_TEST_ORCHESTRATOR`) | Not needed. Call `App.ClearStateAsync()`, then `App.OpenAsync()`, when a test needs a clean slate |
+
+## What differs on purpose
+
+- e2e runs outside the app process on your real APK. Keep white-box tests (fragment tests, in-process DI fakes, `espresso-intents`) in Espresso, and move full-app user flows to e2e.
+- e2e doesn't wait for the main thread to go idle. Actions wait and assertions retry. For a control that is still arriving, raise `MobileOptions.TransitionMilliseconds`; for agent actions, `SettleMilliseconds`.
+- `MobileAppTest` installs the build once per run. Call `MobileContext.InstallAppAsync()` for anything else.
+- Locators are strict. An action on several matches fails with `LOCATOR_AMBIGUOUS`. Narrow with `Filter(...)`, `First()`, or `Nth(n)`.
+- A device has no saved sessions. Sign in inside the test or in `[SetUp]`. See [Mobile](/get-started/mobile/).
+
+## Next
+
+- [Mobile](/get-started/mobile/): configure your app, emulators, and hosted devices.
+- [Core concepts](/get-started/core-concepts/): goals, assertions, and locators instead of scripted selectors.
