@@ -38,6 +38,10 @@ The keys your model provider or coding agent signs in with are redacted from the
 | Keys loaded during a test | The named provider variables are read again before each step is recorded and when a session opens. |
 | A key that is also a secret | A secret of the run that holds the key names it, and its fragments are redacted in downloads. |
 
+## Storage Blobs
+
+A `Blob` from [`Context.Storage.GetAsync()`](/docs/core/#keep-a-signed-in-state) holds the storage in plaintext, an accepted trade-off: a program holds its own storage. Inside one process, the context that restores it (through `Storage.SetAsync`, `CreateAsync(new ContextOptions { Storage = ... })`, or `LaunchOptions.Storage`) redacts the secret values the reading context knew, and refuses a blob another engine, engine version, or app read (`SESSION_MISMATCH`) or one past its expiry (`SESSION_EXPIRED`). Only the same `Blob` object carries the secrets, the identity, and the expiry: the blob holds none of them in its bytes, so a copy (`Blob.FromBytes(...)`) or a blob written to disk and loaded again restores without them, unchecked. If the app shows a stored value, give the restoring context that secret too (`LaunchOptions.Secrets`).
+
 ## Browser sandbox
 
 On macOS and Windows, Chromium launches with its OS sandbox on, which helps contain a renderer exploit on a page the agent reaches. It does not prevent sandbox escapes or Chromium vulnerabilities. On Linux the sandbox is opt-in, because root, most containers, and Ubuntu 23.10+ block the user namespaces it needs: set `WebEngineOptions.ChromiumSandbox = true` on a host that allows them. `WebEngineOptions.ChromiumSandbox = false` turns it off elsewhere. A browser reached through `Connect` or a provider is launched by its host, and Firefox and WebKit have no such option, so none of them read it. A sandbox that cannot start fails the launch with `ENGINE_FAILURE`, naming the option.

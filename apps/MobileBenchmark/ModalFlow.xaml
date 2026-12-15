@@ -24,31 +24,5 @@
         TextColor="#00aa00"
       />
     </VerticalStackLayout>
-    <!-- The bottom sheet over a dimmed backdrop, upstream's slide-in Modal. -->
-    <Grid x:Name="Backdrop" BackgroundColor="#66000000" IsVisible="False">
-      <VerticalStackLayout
-        x:Name="ModalCard"
-        AutomationId="modal-card"
-        VerticalOptions="End"
-        BackgroundColor="White"
-        Padding="24"
-        Spacing="12"
-      >
-        <Label Text="Benchmark modal" FontSize="18" FontAttributes="Bold" TextColor="Black" />
-        <Label Text="Tap Continue, then accept the native alert to finish." FontSize="15" TextColor="#444444" />
-        <Button
-          AutomationId="continue-button"
-          Text="Continue"
-          SemanticProperties.Description="Continue"
-          Clicked="OnContinue"
-        />
-        <Button
-          AutomationId="close-modal-button"
-          Text="Close"
-          SemanticProperties.Description="Close"
-          Clicked="OnClose"
-        />
-      </VerticalStackLayout>
-    </Grid>
   </Grid>
 </ContentPage>

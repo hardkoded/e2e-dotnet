@@ -178,6 +178,7 @@ export default defineConfig({
                         { label: "Security rules", slug: "reference/security" },
                         { label: "Errors", slug: "reference/errors" },
                         { label: "Context and screens", slug: "reference/context" },
+                        { label: "Launch and contexts", slug: "reference/core" },
                         { label: "Browser", slug: "reference/web" },
                         { label: "Desktop", slug: "reference/desktop" },
                         { label: "Electron", slug: "reference/electron" },
