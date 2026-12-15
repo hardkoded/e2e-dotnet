@@ -393,9 +393,19 @@ internal sealed class EngineSessions
                 _options.OnLateCleanupFailure?.Invoke(cause);
             }
 #pragma warning disable CA1031 // A host callback that throws must not replace the start's outcome.
-            catch (Exception)
+            catch (Exception callbackFailure)
 #pragma warning restore CA1031
-            { }
+            {
+                lock (_runErrors)
+                {
+                    _runErrors.Add(
+                        ReportError.Of(
+                            ErrorSerializer.Serialize(callbackFailure, _options.ProjectRoot, _options.Redact),
+                            "cleanup"
+                        )
+                    );
+                }
+            }
         }
     }
 
