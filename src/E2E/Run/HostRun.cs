@@ -40,7 +40,11 @@ internal sealed class HostRun : IDisposable
         _reporters = reporters;
         foreach (var reporter in reporters)
         {
-            _subscriptions.Add(RunEvents.Subscribe(new RunEventSubscriber(NameOf(reporter), reporter.OnEvent) { Viewer = reporter.Interactive }));
+            _subscriptions.Add(
+                RunEvents.Subscribe(
+                    new RunEventSubscriber(NameOf(reporter), reporter.OnEvent) { Viewer = reporter.Interactive }
+                )
+            );
         }
     }
 

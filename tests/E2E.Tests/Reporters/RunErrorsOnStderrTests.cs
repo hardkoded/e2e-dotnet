@@ -15,7 +15,10 @@ public sealed class RunErrorsOnStderrTests
         new(
             new Report
             {
-                Run = new E2E.Reports.ReportRun { Errors = [new E2E.Reports.ReportError { Code = "INVALID_CONFIG", Message = "the filter is wrong" }] },
+                Run = new E2E.Reports.ReportRun
+                {
+                    Errors = [new E2E.Reports.ReportError { Code = "INVALID_CONFIG", Message = "the filter is wrong" }],
+                },
             },
             ReportRunStatus.Error,
             1,
