@@ -354,8 +354,9 @@ internal sealed class HostRun : IDisposable
     {
         try
         {
+            // The delegate binds the method that virtual dispatch runs, so a `new OnEvent` that hides the base one is no override.
             return reporter.Interactive
-                && reporter.GetType().GetMethod(nameof(Reporter.OnEvent))?.DeclaringType != typeof(Reporter);
+                && new Action<RunEvent>(reporter.OnEvent).Method.DeclaringType != typeof(Reporter);
         }
         catch (Exception)
         {

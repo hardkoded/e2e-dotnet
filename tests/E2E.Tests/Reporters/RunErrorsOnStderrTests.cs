@@ -75,4 +75,35 @@ public sealed class RunErrorsOnStderrTests
 
         Assert.Contains("INVALID_CONFIG: the filter is wrong\n", stderr.ToString(), StringComparison.Ordinal);
     }
+
+    private sealed class Hiding : Reporter
+    {
+        public override string Name => "hiding";
+
+        public override bool Interactive => true;
+
+        public new void OnEvent(RunEvent runEvent) { }
+    }
+
+    private sealed class Overriding : Reporter
+    {
+        public override string Name => "overriding";
+
+        public override bool Interactive => true;
+
+        public override void OnEvent(RunEvent runEvent) { }
+    }
+
+    private static bool Shows(Reporter reporter)
+    {
+        using var run = HostRun.Begin([reporter]);
+        return E2E.RunEvents.ShowsRun;
+    }
+
+    [Fact]
+    public void Counts_an_interactive_reporter_as_a_viewer_only_when_it_overrides_OnEvent()
+    {
+        Assert.True(Shows(new Overriding()));
+        Assert.False(Shows(new Hiding()));
+    }
 }
