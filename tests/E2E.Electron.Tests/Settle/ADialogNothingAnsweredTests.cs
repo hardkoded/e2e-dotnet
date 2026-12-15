@@ -14,8 +14,12 @@ public sealed class ADialogNothingAnsweredTests
         TimeSpan.FromMilliseconds(1000)
     );
 
+    /// <summary>
+    /// Partial: the router's failures land in a list the test injects, not in an attempt's <c>OnEvent</c>; the surface's own callback that emits
+    /// <c>EngineEvent.Failure</c> is not exercised.
+    /// </summary>
     [Fact]
-    public async Task Goes_to_onEvent_as_an_error_event_at_once_and_fails_no_later_call_core_throws_it_from_the_next_step()
+    public async Task Partial_Goes_to_onEvent_as_an_error_event_at_once_and_fails_no_later_call_core_throws_it_from_the_next_step()
     {
         var (surface, dialogs) = SettleSupport.NewSurface(out _, out var errors);
         SettleSupport.OpenDialog(dialogs, "Sure?");
@@ -48,8 +52,12 @@ public sealed class ADialogNothingAnsweredTests
         Assert.Empty(errors);
     }
 
+    /// <summary>
+    /// Partial: it settles through the surface, not <c>electronHandle(surface).flush</c>, so the engine's <c>SettleAttempt</c> mapping and the
+    /// handle's event delivery are not exercised.
+    /// </summary>
     [Fact]
-    public async Task Goes_to_the_handles_own_onEvent_which_core_holds_for_the_handles_next_step()
+    public async Task Partial_Goes_to_the_handles_own_onEvent_which_core_holds_for_the_handles_next_step()
     {
         var (surface, dialogs) = SettleSupport.NewSurface(out _, out var errors);
         var (_, _) = SettleSupport.NewSurface(out _, out var other);

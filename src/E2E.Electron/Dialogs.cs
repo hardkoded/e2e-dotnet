@@ -205,22 +205,23 @@ internal sealed class DialogRouter
 
         void Fail(Exception error)
         {
+            // The check and the delivery are one decision under the lock Reset takes, so a failure of an earlier attempt never reaches the next.
             lock (_gate)
             {
                 if (_generation != generation)
                 {
                     return;
                 }
-            }
 
-            try
-            {
-                _onError(error);
-            }
+                try
+                {
+                    _onError(error);
+                }
 #pragma warning disable CA1031 // A listener that throws never fails the engine.
-            catch (Exception)
+                catch (Exception)
 #pragma warning restore CA1031
-            { }
+                { }
+            }
         }
 
         var kind = dialog.Type.ToString().ToLowerInvariant();

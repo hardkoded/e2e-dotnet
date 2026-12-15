@@ -208,9 +208,9 @@ internal sealed partial class ElectronSurface
     public Task StartAttemptAsync(EngineAttemptContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
+        _dialogs.Reset();
         _attempt = context;
         _recordings = 0;
-        _dialogs.Reset();
         _launchExtra = s_noExtra;
         // The app's data lives here for the whole attempt: `app.restart()` keeps it, `app.clearState()` empties it.
         _userDataDir = Directory.CreateTempSubdirectory("e2e-electron-").FullName;

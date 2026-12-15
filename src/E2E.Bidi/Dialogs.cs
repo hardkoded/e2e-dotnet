@@ -2,7 +2,6 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
-using System.Runtime.CompilerServices;
 using DialogType = E2E.Engine.DialogType;
 
 namespace E2E.Bidi;
@@ -94,7 +93,6 @@ internal sealed class DialogRouter
     private readonly Lock _gate = new();
     private readonly List<Task> _running = [];
     private readonly Action<Exception> _onError;
-    private readonly ConditionalWeakTable<Exception, object?> _reported = new();
     private List<Registration> _handlers = [];
 
     /// <summary>Set once the handle closed: a handler still running reports nothing more.</summary>
@@ -267,7 +265,8 @@ internal sealed class DialogRouter
                             EngineErrorCodes.InvalidState,
                             $"dialog handler returned without calling accept or dismiss for {TypeName(dialog.Type)} dialog: {dialog.Message}",
                             retryable: false
-                        )
+                        ),
+                        answer
                     );
                 }
             }
@@ -284,7 +283,8 @@ internal sealed class DialogRouter
                         $"dialog handler failed: {cause.Message}",
                         retryable: false,
                         cause
-                    )
+                    ),
+                answer
             );
 
             // A handler that failed while its answer was in flight (a second call beside the first) has answered: dismiss only when the
@@ -315,7 +315,7 @@ internal sealed class DialogRouter
             $"the {TypeName(dialog.Type)} dialog was already answered",
             retryable: false
         );
-        Fail(refused);
+        Fail(refused, answer);
         var failed = Task.FromException(refused);
 
         // The router reports this refusal itself, so a handler that drops the task (_ = dialog.AcceptAsync()) must not also raise it as an
@@ -343,11 +343,11 @@ internal sealed class DialogRouter
     /// Hands <c>onError</c> a failure at once. A refused second answer reaches both the handler's call and, through a handler that awaited
     /// it, the catch in <see cref="RouteAsync"/>: it is reported once.
     /// </summary>
-    private void Fail(Exception error)
+    private void Fail(Exception error, Answer? answer = null)
     {
         lock (_gate)
         {
-            if (_closed || !_reported.TryAdd(error, null))
+            if (_closed || (answer is not null && !answer.Report(error)))
             {
                 return;
             }
@@ -371,6 +371,19 @@ internal sealed class DialogRouter
     private sealed class Answer
     {
         private readonly Lock _gate = new();
+        private readonly HashSet<Exception> _reported = new(ReferenceEqualityComparer.Instance);
+
+        /// <summary>
+        /// Whether <paramref name="error"/> is new to this dialog. A refused second answer reaches both the handler's call and, through a
+        /// handler that awaited it, the catch: it is reported once. Upstream's per-dispatch <c>reported</c> set.
+        /// </summary>
+        public bool Report(Exception error)
+        {
+            lock (_gate)
+            {
+                return _reported.Add(error);
+            }
+        }
 
         /// <summary>The answer once it was given, still in flight or settled.</summary>
         public Task? Given { get; private set; }
