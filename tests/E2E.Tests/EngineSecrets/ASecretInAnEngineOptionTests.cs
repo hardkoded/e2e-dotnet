@@ -58,6 +58,7 @@ public sealed class ASecretInAnEngineOptionTests
                     new WebEngine(new WebEngineOptions { Headless = true })
                 ),
                 BasicAuth = new EngineBasicAuth("ada", Secret.Create("stagingPassword", Password)),
+                Model = judge,
                 Judge = judge,
                 BaseUrl = site.Url,
                 CacheEnabled = false,

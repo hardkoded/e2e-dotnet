@@ -650,6 +650,7 @@ public sealed class E2ESession : IAsyncDisposable
             {
                 SharesSecrets = true,
                 LaunchSharing = options.LaunchSharing,
+                Models = options.Models ?? new WorkerModels(),
                 AttemptId = attemptId,
                 ArtifactsDir = attemptDir,
                 RerunDir = options.RerunDir,
@@ -3409,6 +3410,9 @@ public sealed record E2ESessionOptions
 
     /// <summary>The share of a launch the session's learned values go to, kept until its worker closes (upstream's <c>launchSharing</c>); none for a test's session.</summary>
     internal Secrecy.Sharing? LaunchSharing { get; init; }
+
+    /// <summary>The run's models, which preflight each agent on its first use. Null gives the session models of its own.</summary>
+    internal WorkerModels? Models { get; init; }
 
     /// <summary>
     /// The folders, under <see cref="ResultsDirectory"/>, the attempt's artifacts go in, given the attempt's id. Null names them after the test, as a

@@ -402,6 +402,7 @@ public sealed class AgentJudgmentTierTests
             new E2ESessionOptions
             {
                 EngineHandle = E2E.Engine.DocumentEngine.Create(world),
+                Model = judge,
                 Judge = judge,
                 BaseUrl = "https://app.test",
                 TestTitle = "agent judgment route",
@@ -476,6 +477,7 @@ public sealed class AgentJudgmentTierTests
             new E2ESessionOptions
             {
                 EngineHandle = engine.Handle,
+                Model = judge,
                 Judge = judge,
                 BaseUrl = "https://app.test",
                 TestTitle = "agent judgment address",
@@ -504,6 +506,7 @@ public sealed class AgentJudgmentTierTests
             new E2ESessionOptions
             {
                 EngineHandle = engine.Handle,
+                Model = judge,
                 Judge = judge,
                 BaseUrl = "https://app.test",
                 TestTitle = "agent judgment encoded address",
@@ -532,6 +535,7 @@ public sealed class AgentJudgmentTierTests
             new E2ESessionOptions
             {
                 EngineHandle = engine.Handle,
+                Model = judge,
                 Judge = judge,
                 BaseUrl = "https://app.test",
                 TestTitle = "agent judgment escaped letter",
@@ -784,7 +788,7 @@ public sealed class AgentJudgmentTierTests
             new E2ESessionOptions
             {
                 EngineHandle = engine ?? E2E.Engine.DocumentEngine.Create(World()),
-                Model = actor,
+                Model = actor ?? judge,
                 Judge = judge,
                 AgentContext = context,
                 ProviderOptions = providerOptions,

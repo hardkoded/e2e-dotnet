@@ -410,6 +410,7 @@ public sealed class RunnerEngineContractTests : IDisposable
             new E2ESessionOptions
             {
                 EngineHandle = engine,
+                Model = model,
                 Judge = model,
                 BaseUrl = "https://billing.test",
                 TestTitle = "inconclusive judgment",

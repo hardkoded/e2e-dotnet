@@ -156,6 +156,12 @@ internal static class SharedEngines
 /// </summary>
 internal sealed class PreparedEngines
 {
+    /// <summary>
+    /// The run's models, shared by every attempt (upstream's <c>WorkerModels</c> of <c>execute.ts</c>). The runner replaces it with one that aborts the
+    /// run on a model failure; the default remembers nothing, as a program's does.
+    /// </summary>
+    public WorkerModels Models { get; set; } = new();
+
     /// <summary>What <see cref="PrepareWorkersAsync{TWorkerData}"/> provisioned: the entry of each worker, and what releases it.</summary>
     /// <param name="Workers">The entry of each worker, at most the slots asked for; null when the engine hands over none (the worker count is the run's own).</param>
     /// <param name="Dispose">Called after the last worker is gone, on every exit path; null when the engine declares none.</param>

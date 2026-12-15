@@ -442,8 +442,28 @@ internal static partial class Runner
         var workers = new WorkerFixturePool(workerTarget);
         // Failures that belong to no test, in the order they happened: a launch failure or a failed teardown (upstream's runErrors, recorded by its runError).
         var suiteRunErrors = new List<ReportError>();
+        // A model failure that stops the run (upstream's `abortRun`): recorded once, however many attempts meet it, and no later test starts. It is
+        // queued for the runner, which merges it with the run's other errors after teardown, so a test body abandoned by a timeout cannot touch the lists.
         // A task nobody observed that faults between two tests is a run error naming the last test that finished (upstream's `strayRejection` between attempts).
         System.Collections.Concurrent.ConcurrentQueue<(ReportError Error, int ExitCode)> strayBetweenErrors = [];
+        var runAborted = 0;
+        prepared.Models = new WorkerModels(failure =>
+        {
+            if (Interlocked.Exchange(ref runAborted, 1) != 0)
+            {
+                return;
+            }
+
+            var redact = Redactor.For(config.AllSecrets).Redact;
+            Console.Error.WriteLine($"e2e: {redact(failure.Message)}");
+            strayBetweenErrors.Enqueue(
+                (
+                    ReportError.Of(ErrorSerializer.Serialize(failure, config.ProjectRoot, redact)),
+                    ErrorSerializer.ExitCodeForCategory(ErrorSerializer.Classify(failure).Category)
+                )
+            );
+            interrupt.Cancel();
+        });
         using var strayBetween = StrayRejections.OnBetween(
             (last, cause) =>
             {
@@ -473,13 +493,19 @@ internal static partial class Runner
                         ? $"e2e: worker fixture teardown failed: {Redactor.For(config.AllSecrets).Redact(failure.Message)}"
                         : $"e2e: {phase} failed: {Redactor.For(config.AllSecrets).Redact(failure.Message)}"
                 );
-                suiteRunErrors.Add(
-                    ReportError.Of(
-                        ErrorSerializer.Serialize(failure, config.ProjectRoot, Redactor.For(config.AllSecrets).Redact),
-                        phase
-                    )
-                );
-                exitCodes.Add(ErrorSerializer.ExitCodeForCategory(ErrorSerializer.Classify(failure).Category));
+                {
+                    suiteRunErrors.Add(
+                        ReportError.Of(
+                            ErrorSerializer.Serialize(
+                                failure,
+                                config.ProjectRoot,
+                                Redactor.For(config.AllSecrets).Redact
+                            ),
+                            phase
+                        )
+                    );
+                    exitCodes.Add(ErrorSerializer.ExitCodeForCategory(ErrorSerializer.Classify(failure).Category));
+                }
             }) { InterruptSignal = interrupt.Token, Open = ct => new InMemoryFixture(config, options, options.Tests.File, prepared, SuiteHooks).OpenSuiteAttemptAsync(workerTarget, ct) },
             config.CleanupTimeout,
             config.AssertionTimeout,
@@ -722,6 +748,13 @@ internal static partial class Runner
                     continue;
                 }
 
+                if (Volatile.Read(ref runAborted) != 0)
+                {
+                    // A model failure aborted the run: the test ends interrupted, and the run's exit code is the failure's, not 130 (upstream's `abortRun`).
+                    AddInterrupted(test, index);
+                    continue;
+                }
+
                 if (interrupt.IsCancellationRequested)
                 {
                     // The limit stopped the run: the test is left out, not run (upstream's `failure-limit` skip).
@@ -770,6 +803,12 @@ internal static partial class Runner
                 {
                     for (var attempt = 1; attempt <= (test.Retries ?? config.Retries) + 1; attempt++)
                     {
+                        if (attempt > 1 && Volatile.Read(ref runAborted) != 0)
+                        {
+                            // A model failure aborted the run: a retry opens no attempt.
+                            break;
+                        }
+
                         var fixture = new InMemoryFixture(
                             config,
                             options,

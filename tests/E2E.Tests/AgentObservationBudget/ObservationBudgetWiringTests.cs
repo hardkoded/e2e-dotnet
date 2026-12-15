@@ -74,7 +74,7 @@ public sealed class ObservationBudgetWiringTests
             new E2ESessionOptions
             {
                 EngineHandle = E2E.Engine.DocumentEngine.Create(World()),
-                Model = actor,
+                Model = actor ?? judge,
                 Judge = judge,
                 MaxObservationBytes = maxObservationBytes ?? E2EDefaults.MaxObservationBytes,
                 MaxInputTokens = maxInputTokens ?? E2EDefaults.MaxInputTokens,
