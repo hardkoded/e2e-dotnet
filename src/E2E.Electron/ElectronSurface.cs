@@ -79,7 +79,7 @@ internal sealed partial class ElectronSurface
         _options = options;
         _devtools = new DevTools();
         _windows = new Windows();
-        _dialogs = new DialogRouter();
+        _dialogs = new DialogRouter(error => _attempt?.OnEvent?.Invoke(new EngineEvent.Failure(error)));
         _app = new AppProcess(options, _windows, _dialogs);
         _windows.OnShown = window => _recorder?.Follow(window?.Page);
     }
@@ -208,9 +208,9 @@ internal sealed partial class ElectronSurface
     public Task StartAttemptAsync(EngineAttemptContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
+        _dialogs.Reset();
         _attempt = context;
         _recordings = 0;
-        _dialogs.Reset();
         _launchExtra = s_noExtra;
         // The app's data lives here for the whole attempt: `app.restart()` keeps it, `app.clearState()` empties it.
         _userDataDir = Directory.CreateTempSubdirectory("e2e-electron-").FullName;
@@ -251,7 +251,7 @@ internal sealed partial class ElectronSurface
             var userDataDir = _userDataDir;
             _userDataDir = null;
             _attempt = null;
-            // settleAttempt reported what the attempt's dialogs left; its handlers go with it.
+            // Its handlers go with the attempt.
             _dialogs.Reset();
             var scratch = _scratchDir;
             _scratchDir = null;
@@ -268,12 +268,11 @@ internal sealed partial class ElectronSurface
         }
     }
 
-    /// <summary>A dialog the test's last step opened has no next step to fail: the attempt fails with it, as a step would. Upstream's <c>settleAttempt</c>.</summary>
+    /// <summary>Waits for the dialog handlers running now, within the call's budget: what they fail with goes out as <c>error</c> events. Upstream's <c>settleAttempt</c>.</summary>
     public async Task SettleAttemptAsync(EngineCleanupContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
         await Budgets.AnswerWithinAsync(Answered(_dialogs.SettledAsync()), context.Timeout).ConfigureAwait(false);
-        FailOnDialog();
     }
 
     /// <summary>Ends the attempt that is still open, if any. Upstream's <c>dispose</c>.</summary>
@@ -288,8 +287,6 @@ internal sealed partial class ElectronSurface
     /// <summary><c>app.open()</c> and <c>app.restart()</c>: quits the app if it runs and launches it again on the attempt's app data. Upstream's <c>restart</c>.</summary>
     public async Task RestartAsync(OperationContext operation)
     {
-        // A dialog the app left unanswered is this step's failure, not one of the next app's.
-        FailOnDialog();
         // Started now: the quit, and a launch or quit ahead in the queue, spend the operation's time too.
         using var budget = new Budget(operation, "app.open");
         await _app.SerializedAsync(async () =>
@@ -307,7 +304,6 @@ internal sealed partial class ElectronSurface
     /// <summary><c>app.clearState()</c>: quits the app, empties its data, and launches it again. Upstream's <c>reset</c>.</summary>
     public async Task ResetAsync(OperationContext operation)
     {
-        FailOnDialog();
         using var budget = new Budget(operation, "app.clearState");
         await _app.SerializedAsync(async () =>
             {
@@ -343,7 +339,6 @@ internal sealed partial class ElectronSurface
     /// <summary><c>context.launch()</c>: a fresh launch as <c>app.open()</c> does, with <paramref name="extra"/> added to this and every later launch of the attempt. Upstream's <c>launchWith</c>.</summary>
     public async Task LaunchWithAsync(LaunchExtra extra, OperationContext operation)
     {
-        FailOnDialog();
         using var budget = new Budget(operation, "context.launch");
         await _app.SerializedAsync(async () =>
             {
@@ -507,7 +502,6 @@ internal sealed partial class ElectronSurface
         ArgumentNullException.ThrowIfNull(expression);
         ArgumentNullException.ThrowIfNull(operation);
         // An app that is not running has nothing to find, ever: say so rather than let the locator wait out its timeout.
-        FailOnDialog();
         if (!_app.Running)
         {
             throw _app.NotRunning();
@@ -576,8 +570,6 @@ internal sealed partial class ElectronSurface
                 .ConfigureAwait(false);
             return;
         }
-
-        FailOnDialog();
         var (window, node) = _windows.Bind(nodeRef, operation.Screen);
         await ActAsync(operation, EngineActionKinds.Of(action), window, async budget =>
             {
@@ -684,7 +676,6 @@ internal sealed partial class ElectronSurface
     /// <summary><c>context.menu.items()</c>: the app's menu bar, read through macOS accessibility with the menus closed. Upstream's <c>menuItems</c>.</summary>
     public async Task<IReadOnlyList<ElectronMenuItem>> MenuItemsAsync(OperationContext operation)
     {
-        FailOnDialog();
         var driver = NativeDriver("context.menu");
         var pid = _app.Pid();
         return await Budgets
@@ -706,7 +697,6 @@ internal sealed partial class ElectronSurface
     public async Task ClickMenuAsync(IReadOnlyList<TextMatch> path, OperationContext operation)
     {
         ArgumentNullException.ThrowIfNull(path);
-        FailOnDialog();
         var driver = NativeDriver("context.menu");
         var pid = _app.Pid();
         await Budgets
@@ -807,7 +797,6 @@ internal sealed partial class ElectronSurface
     public async Task ActivateWindowAsync(AppWindow window, OperationContext operation)
     {
         ArgumentNullException.ThrowIfNull(window);
-        FailOnDialog();
         await Budgets
             .WithBudgetAsync(operation, "activate window", async budget =>
             {
@@ -862,7 +851,6 @@ internal sealed partial class ElectronSurface
     {
         ArgumentNullException.ThrowIfNull(window);
         ArgumentNullException.ThrowIfNull(function);
-        FailOnDialog();
         if (window.Page.IsClosed())
         {
             throw new TestException("ACTION_FAILED", $"{api}: the window has closed");
@@ -884,7 +872,6 @@ internal sealed partial class ElectronSurface
     public async Task ReloadWindowAsync(AppWindow window, OperationContext operation, string api = "window.reload")
     {
         ArgumentNullException.ThrowIfNull(window);
-        FailOnDialog();
         if (window.Page.IsClosed())
         {
             throw new TestException("ACTION_FAILED", $"{api}: the window has closed");
@@ -902,8 +889,6 @@ internal sealed partial class ElectronSurface
         {
             return await hook(which, operation).ConfigureAwait(false);
         }
-
-        FailOnDialog();
         if (!_app.Running)
         {
             throw _app.NotRunning();
@@ -919,7 +904,6 @@ internal sealed partial class ElectronSurface
     public async Task<AppWindow> WaitForWindowAsync(Func<Task> trigger, OperationContext operation)
     {
         ArgumentNullException.ThrowIfNull(trigger);
-        FailOnDialog();
         if (!_app.Running)
         {
             throw _app.NotRunning();
@@ -1053,7 +1037,6 @@ internal sealed partial class ElectronSurface
     public async Task<object?> EvaluateAsync(string function, object? arg, OperationContext operation)
     {
         ArgumentNullException.ThrowIfNull(function);
-        FailOnDialog();
         // Started outside the bound, so a failure of the function's own is reported as it is.
         var run = _app.EvaluateAsync(function, arg);
         // A cancelled step never awaits it.
@@ -1166,7 +1149,6 @@ internal sealed partial class ElectronSurface
     {
         ArgumentNullException.ThrowIfNull(trigger);
         var attempt = _attempt ?? throw ElectronErrors.InvalidState("a download is waited for inside a test");
-        FailOnDialog();
         var timeout = operation.Timeout ?? Time.Unbounded;
         var deadline = In(timeout);
         TestException Unanswered() =>
@@ -1390,16 +1372,6 @@ internal sealed partial class ElectronSurface
 
     // --- shared with the fixtures ---
 
-    /// <summary>Fails the step that follows a dialog nothing answered, or whose handler failed. Upstream's <c>failOnDialog</c>.</summary>
-    public void FailOnDialog()
-    {
-        var unhandled = _dialogs.Take();
-        if (unhandled is not null)
-        {
-            throw unhandled;
-        }
-    }
-
     [GeneratedRegex("[^A-Za-z0-9._-]+")]
     private static partial Regex UnsafeFilenameRun();
 
@@ -1581,7 +1553,6 @@ internal sealed partial class ElectronSurface
     /// </summary>
     private AppWindow RequireWindow(OperationContext operation)
     {
-        FailOnDialog();
         if (!_app.Running)
         {
             throw _app.NotRunning();

@@ -8,56 +8,11 @@ namespace E2E.Tests.SurfaceGuard;
 
 /// <summary>
 /// The surface's single operation entry, exercised without a page (upstream <c>surface-guard.test.ts</c>, <c>PlaywrightSurface.guard</c>):
-/// latched errors fail the next step once, and cancellation is honoured before and during a call. The entry is the web session's
-/// <c>GuardAsync</c>, reached through <c>WebEngine.Guard</c> and <c>WebEngine.Latch</c>.
+/// cancellation is honoured before and during a call. The entry is the web session's <c>GuardAsync</c>, reached through <c>WebEngine.Guard</c>.
 /// </summary>
 [Collection(BrowserCollection.Name)]
 public sealed class PlaywrightSurfaceGuardTests
 {
-    [Fact]
-    public async Task Rethrows_a_latched_error_once_with_its_own_classification_before_running_anything()
-    {
-        await WithSurfaceAsync(async session =>
-        {
-            var violation = new TestException("ACTION_FAILED", "route handler returned without deciding");
-            WebEngine.Latch(session.Engine, violation);
-            var ran = 0;
-            Task<string> Step() => WebEngine.Guard(session.Engine, "step", CancellationToken.None, () =>
-                {
-                    ran++;
-                    return Task.FromResult("ok");
-                });
-
-            var failure = await Assert.ThrowsAsync<TestException>(Step);
-            Assert.Same(violation, failure);
-            Assert.Equal(0, ran);
-            Assert.Equal("ok", await Step());
-        });
-    }
-
-    [Fact]
-    public async Task Fails_an_operation_with_the_error_a_handler_latched_while_it_ran_which_caused_it()
-    {
-        await WithSurfaceAsync(async session =>
-        {
-            var refused = new TestException(
-                "INVALID_ARGUMENT",
-                "route.fulfill has an invalid header name: \"bad name\""
-            );
-            var step = WebEngine.Guard<int>(session.Engine, "navigation", CancellationToken.None, () =>
-            {
-                WebEngine.Latch(session.Engine, refused);
-                throw new InvalidOperationException("page.goto: net::ERR_FAILED");
-            });
-            var failure = await Assert.ThrowsAsync<TestException>(() => step);
-            Assert.Same(refused, failure);
-            Assert.Equal(
-                "ok",
-                await WebEngine.Guard(session.Engine, "step", CancellationToken.None, () => Task.FromResult("ok"))
-            );
-        });
-    }
-
     [Fact]
     public async Task Refuses_an_already_cancelled_operation_as_CANCELLED()
     {

@@ -77,7 +77,7 @@ public sealed class BudgetTests
                 return Task.CompletedTask;
             });
         });
-        Assert.Matches(new Regex("was cancelled"), cancelledError.Message);
+        Assert.Matches(new Regex("cancelled"), cancelledError.Message);
         Assert.False(sent);
     }
 

@@ -84,8 +84,8 @@ internal sealed record OpenedDialog(
 
 /// <summary>
 /// Native dialogs of one handle (alert, confirm, prompt, beforeunload), as the web engine routes them: the newest handler a test registered
-/// answers each one, and a dialog with none is dismissed and fails the next step, so a page never hangs on one a test did not expect. One no
-/// step took by the time the handle flushes goes to <c>EngineOpenOptions.onEvent</c> as an <c>error</c> event. Port of upstream's
+/// answers each one, and a dialog with none is dismissed, so a page never hangs on one a test did not expect. Its failure goes to
+/// <c>EngineOpenOptions.onEvent</c> as an <c>error</c> event at once, which core throws from the next step. Port of upstream's
 /// <c>DialogRouter</c> in <c>packages/bidi/src/dialogs.ts</c>.
 /// </summary>
 internal sealed class DialogRouter
@@ -95,37 +95,14 @@ internal sealed class DialogRouter
     private readonly Action<Exception> _onError;
     private List<Registration> _handlers = [];
 
-    /// <summary>The first failure a dialog left (one nothing answered, or whose handler failed) that no step took yet.</summary>
-    private Exception? _pending;
-
     /// <summary>Set once the handle closed: a handler still running reports nothing more.</summary>
     private bool _closed;
 
-    /// <summary><paramref name="onError"/> takes the failure a dialog left when no step took it.</summary>
+    /// <summary><paramref name="onError"/> takes the failure a dialog left: one nothing answered, or whose handler failed.</summary>
     public DialogRouter(Action<Exception> onError)
     {
         ArgumentNullException.ThrowIfNull(onError);
         _onError = onError;
-    }
-
-    /// <summary>The failure a dialog left for the next step, once.</summary>
-    public Exception? Take()
-    {
-        lock (_gate)
-        {
-            var pending = _pending;
-            _pending = null;
-            return pending;
-        }
-    }
-
-    /// <summary>Hands <c>onError</c> the failure no step took: the test's last step has no next one to fail.</summary>
-    public void Report()
-    {
-        if (Take() is { } pending)
-        {
-            _onError(pending);
-        }
     }
 
     /// <summary>Registers a handler (the newest wins) and returns its unsubscribe.</summary>
@@ -173,7 +150,6 @@ internal sealed class DialogRouter
         lock (_gate)
         {
             _handlers = [];
-            _pending = null;
             _closed = true;
         }
     }
@@ -245,7 +221,7 @@ internal sealed class DialogRouter
 
         if (handler is null)
         {
-            Latch(
+            Fail(
                 new EngineException(
                     EngineErrorCodes.InvalidState,
                     $"unhandled {TypeName(dialog.Type)} dialog: {dialog.Message}",
@@ -289,12 +265,13 @@ internal sealed class DialogRouter
                     // The router's dismissal is the dialog's one answer: a callback the handler kept and calls later is refused and never
                     // reaches the browser, where it could answer a newer prompt.
                     await AnsweredAsync(answer.Claim(() => Begin(dialog, false, null))).ConfigureAwait(false);
-                    Latch(
+                    Fail(
                         new EngineException(
                             EngineErrorCodes.InvalidState,
                             $"dialog handler returned without calling accept or dismiss for {TypeName(dialog.Type)} dialog: {dialog.Message}",
                             retryable: false
-                        )
+                        ),
+                        answer
                     );
                 }
             }
@@ -303,7 +280,7 @@ internal sealed class DialogRouter
         catch (Exception cause)
 #pragma warning restore CA1031
         {
-            Latch(
+            Fail(
                 cause is E2EException
                     ? cause
                     : new EngineException(
@@ -311,7 +288,8 @@ internal sealed class DialogRouter
                         $"dialog handler failed: {cause.Message}",
                         retryable: false,
                         cause
-                    )
+                    ),
+                answer
             );
 
             // A handler that failed while its answer was in flight (a second call beside the first) has answered: dismiss only when the
@@ -342,7 +320,7 @@ internal sealed class DialogRouter
             $"the {TypeName(dialog.Type)} dialog was already answered",
             retryable: false
         );
-        Latch(refused);
+        Fail(refused, answer);
         var failed = Task.FromException(refused);
 
         // The router reports this refusal itself, so a handler that drops the task (_ = dialog.AcceptAsync()) must not also raise it as an
@@ -366,16 +344,21 @@ internal sealed class DialogRouter
         }
     }
 
-    /// <summary>The first failure is the one to report: the page's later dialogs follow from it.</summary>
-    private void Latch(Exception error)
+    /// <summary>
+    /// Hands <c>onError</c> a failure at once. A refused second answer reaches both the handler's call and, through a handler that awaited
+    /// it, the catch in <see cref="RouteAsync"/>: it is reported once.
+    /// </summary>
+    private void Fail(Exception error, Answer? answer = null)
     {
         lock (_gate)
         {
-            if (!_closed)
+            if (_closed || (answer is not null && !answer.Report(error)))
             {
-                _pending ??= error;
+                return;
             }
         }
+
+        _onError(error);
     }
 
     private static string TypeName(DialogType type) =>
@@ -393,6 +376,19 @@ internal sealed class DialogRouter
     private sealed class Answer
     {
         private readonly Lock _gate = new();
+        private readonly HashSet<Exception> _reported = new(ReferenceEqualityComparer.Instance);
+
+        /// <summary>
+        /// Whether <paramref name="error"/> is new to this dialog. A refused second answer reaches both the handler's call and, through a
+        /// handler that awaited it, the catch: it is reported once. Upstream's per-dispatch <c>reported</c> set.
+        /// </summary>
+        public bool Report(Exception error)
+        {
+            lock (_gate)
+            {
+                return _reported.Add(error);
+            }
+        }
 
         /// <summary>The answer once it was given, still in flight or settled.</summary>
         public Task? Given { get; private set; }

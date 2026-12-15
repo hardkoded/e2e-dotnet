@@ -16,28 +16,17 @@ public sealed class DialogRouterTests
         new(DialogType.Alert, message, "", (_, _) => Task.CompletedTask);
 
     [Fact]
-    public void Holds_an_unhandled_dialog_the_first_of_several_for_the_next_step_once()
+    public void Reports_every_unhandled_dialog_through_onError_as_it_is_dismissed()
     {
         List<Exception> reported = [];
         var router = new DialogRouter(reported.Add);
         router.Dispatch(Opened("hello"));
         router.Dispatch(Opened("again"));
-        Assert.Matches("unhandled alert dialog: hello", router.Take()?.Message);
-        Assert.Null(router.Take());
-        Assert.Empty(reported);
-    }
-
-    [Fact]
-    public void Reports_through_onError_once_the_failure_no_step_took()
-    {
-        List<Exception> reported = [];
-        var router = new DialogRouter(reported.Add);
-        router.Dispatch(Opened("hello"));
-        router.Report();
-        router.Report();
-        var message = Assert.Single(reported).Message;
-        Assert.Matches("unhandled alert dialog: hello", message);
-        Assert.Null(router.Take());
+        Assert.Collection(
+            reported,
+            first => Assert.Matches("unhandled alert dialog: hello", first.Message),
+            second => Assert.Matches("unhandled alert dialog: again", second.Message)
+        );
     }
 
     [Fact]
@@ -61,7 +50,9 @@ public sealed class DialogRouterTests
         );
         await router.SettledAsync();
         Assert.Equal([true], answers);
-        Assert.Matches("already answered", router.Take()?.Message);
+
+        // The refused second call and the handler failing with it are one error, reported once.
+        Assert.Matches("already answered", Assert.Single(reported).Message);
     }
 
     [Fact]
@@ -95,7 +86,7 @@ public sealed class DialogRouterTests
         );
         await router.SettledAsync();
         Assert.Equal([true, false], answers);
-        Assert.Matches("refused", router.Take()?.Message);
+        Assert.Matches("refused", reported[0].Message);
     }
 
     [Fact]
@@ -126,7 +117,7 @@ public sealed class DialogRouterTests
         );
         await router.SettledAsync();
         Assert.Equal([true], answers);
-        Assert.Matches("already answered", router.Take()?.Message);
+        Assert.Matches("already answered", reported[0].Message);
     }
 
     [Fact]
@@ -156,7 +147,7 @@ public sealed class DialogRouterTests
             }
         );
         await router.SettledAsync();
-        Assert.Matches("returned without calling accept or dismiss", router.Take()?.Message);
+        Assert.Matches("returned without calling accept or dismiss", reported[0].Message);
         var late = await Assert.ThrowsAsync<EngineException>(() => kept!.AcceptAsync("late"));
         Assert.Matches("already answered", late.Message);
         Assert.Equal([false], answers);
@@ -189,7 +180,7 @@ public sealed class DialogRouterTests
             }
         );
         await router.SettledAsync();
-        Assert.Matches("the handler broke", router.Take()?.Message);
+        Assert.Matches("the handler broke", reported[0].Message);
         var late = await Assert.ThrowsAsync<EngineException>(() => kept!.DismissAsync());
         Assert.Matches("already answered", late.Message);
         Assert.Equal([false], answers);
@@ -216,8 +207,6 @@ public sealed class DialogRouterTests
         await router.SettledAsync();
         router.Dispatch(Opened("after"));
         await router.SettledAsync();
-        router.Report();
-        Assert.Null(router.Take());
         Assert.Empty(reported);
     }
 }

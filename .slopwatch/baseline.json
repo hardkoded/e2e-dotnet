@@ -1,7 +1,7 @@
 {
   "version": 2,
   "createdAt": "2026-11-18T15:41:48.2126131+00:00",
-  "updatedAt": "2026-12-12T16:39:24.1558911+00:00",
+  "updatedAt": "2026-12-15T01:25:25.1390854+00:00",
   "description": "Initial baseline created by 'slopwatch init' on 2026-11-18 15:41:48 UTC",
   "entries": [
     {
@@ -293,15 +293,6 @@
       "baselinedAt": "2026-11-18T15:41:48.2139955+00:00"
     },
     {
-      "hash": "985c021d50edc031",
-      "ruleId": "SW003",
-      "filePath": "src/E2E/Engine/Dialogs.cs",
-      "lineNumber": 234,
-      "codeSnippet": "catch (PlaywrightException)\n        {\n            // The dialog is already answered or its page is gone.\n        }",
-      "message": "Empty catch block swallows exceptions without handling",
-      "baselinedAt": "2026-11-18T15:41:48.2139987+00:00"
-    },
-    {
       "hash": "6cdeb369fc1ab60f",
       "ruleId": "SW003",
       "filePath": "src/E2E/Engine/Downloads.cs",
@@ -428,15 +419,6 @@
       "baselinedAt": "2026-11-18T15:41:48.2140656+00:00"
     },
     {
-      "hash": "b6550186a4107750",
-      "ruleId": "SW003",
-      "filePath": "src/E2E/Engine/WebSupport.cs",
-      "lineNumber": 203,
-      "codeSnippet": "catch (Exception ex) when (ex is TimeoutException or OperationCanceledException)\n            {\n                // The budget ended: whatever still runs is reported below.\n            }",
-      "message": "Empty catch block swallows exceptions without handling",
-      "baselinedAt": "2026-11-18T15:41:48.2140676+00:00"
-    },
-    {
       "hash": "4fb4087ef38e15b8",
       "ruleId": "SW003",
       "filePath": "src/E2E/Expect/Soft.cs",
@@ -507,15 +489,6 @@
       "codeSnippet": "catch (Exception)\n        {\n            // Dropped.\n        }",
       "message": "Empty catch block swallows exceptions without handling",
       "baselinedAt": "2026-11-18T15:41:48.2140999+00:00"
-    },
-    {
-      "hash": "5d706f45eb13ed33",
-      "ruleId": "SW003",
-      "filePath": "src/E2E/Run/Budget.cs",
-      "lineNumber": 77,
-      "codeSnippet": "catch (ObjectDisposedException)\n        {\n            // The session was released already.\n        }",
-      "message": "Empty catch block swallows exceptions without handling",
-      "baselinedAt": "2026-11-18T15:41:48.2141067+00:00"
     },
     {
       "hash": "3c2becf3e988e7d0",
@@ -939,15 +912,6 @@
       "codeSnippet": "catch (Exception)\n        {\n            // Best effort: a close that fails leaves nothing more to do.\n        }",
       "message": "Empty catch block swallows exceptions without handling",
       "baselinedAt": "2026-11-18T15:41:48.2142268+00:00"
-    },
-    {
-      "hash": "a2020be63b9077fe",
-      "ruleId": "SW003",
-      "filePath": "src/E2E.Mobile/DeviceProvider.cs",
-      "lineNumber": 412,
-      "codeSnippet": "catch (Exception)\n        {\n            // Every task has finished; the first failure in order is reported below.\n        }",
-      "message": "Empty catch block swallows exceptions without handling",
-      "baselinedAt": "2026-11-18T15:41:48.2142304+00:00"
     },
     {
       "hash": "447aba3b5bbed404",
@@ -1398,42 +1362,6 @@
       "codeSnippet": "Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken)",
       "message": "Test uses Task.Delay(Timeout.InfiniteTimeSpan) which may indicate a timing-dependent test",
       "baselinedAt": "2026-11-18T15:41:48.2144754+00:00"
-    },
-    {
-      "hash": "e4b2a0f057b307d3",
-      "ruleId": "SW004",
-      "filePath": "tests/E2E.Mobile.Tests/EngineInput/DeterministicActionsTests.cs",
-      "lineNumber": 469,
-      "codeSnippet": "Task.Delay(Timeout.Infinite, token)",
-      "message": "Test uses Task.Delay(Timeout.Infinite) which may indicate a timing-dependent test",
-      "baselinedAt": "2026-11-18T15:41:48.2144799+00:00"
-    },
-    {
-      "hash": "18e1e97ebfec087f",
-      "ruleId": "SW004",
-      "filePath": "tests/E2E.Mobile.Tests/EngineInput/DeterministicActionsTests.cs",
-      "lineNumber": 568,
-      "codeSnippet": "Task.Delay(Timeout.Infinite, token)",
-      "message": "Test uses Task.Delay(Timeout.Infinite) which may indicate a timing-dependent test",
-      "baselinedAt": "2026-11-18T15:41:48.2144828+00:00"
-    },
-    {
-      "hash": "39e2b597b7717e80",
-      "ruleId": "SW004",
-      "filePath": "tests/E2E.Mobile.Tests/EngineInput/DeterministicActionsTests.cs",
-      "lineNumber": 660,
-      "codeSnippet": "Task.Delay(Timeout.Infinite, token)",
-      "message": "Test uses Task.Delay(Timeout.Infinite) which may indicate a timing-dependent test",
-      "baselinedAt": "2026-11-18T15:41:48.2144852+00:00"
-    },
-    {
-      "hash": "918376d2da990f36",
-      "ruleId": "SW004",
-      "filePath": "tests/E2E.Mobile.Tests/EngineInput/InputFreshnessTests.cs",
-      "lineNumber": 515,
-      "codeSnippet": "Task.Delay(Timeout.Infinite, token)",
-      "message": "Test uses Task.Delay(Timeout.Infinite) which may indicate a timing-dependent test",
-      "baselinedAt": "2026-11-18T15:41:48.2144894+00:00"
     },
     {
       "hash": "f806b39ca0eb1860",
@@ -2201,24 +2129,6 @@
       "baselinedAt": "2026-11-18T15:41:48.2148744+00:00"
     },
     {
-      "hash": "ba997d9e98191076",
-      "ruleId": "SW003",
-      "filePath": "tests/E2E.Tests/Core/CreateAgentTests.cs",
-      "lineNumber": 30,
-      "codeSnippet": "catch (Exception)\n            {\n                // Closing is checked by the tests that look at it.\n            }",
-      "message": "Empty catch block swallows exceptions without handling",
-      "baselinedAt": "2026-11-18T15:41:48.2148771+00:00"
-    },
-    {
-      "hash": "e00dce2f18beb1b3",
-      "ruleId": "SW003",
-      "filePath": "tests/E2E.Tests/Core/CreateAgentTests.cs",
-      "lineNumber": 40,
-      "codeSnippet": "catch (IOException)\n        {\n            // A directory a process still holds is the system's to clean.\n        }",
-      "message": "Empty catch block swallows exceptions without handling",
-      "baselinedAt": "2026-11-18T15:41:48.2148797+00:00"
-    },
-    {
       "hash": "98b8864a787ffa2d",
       "ruleId": "SW004",
       "filePath": "tests/E2E.Tests/DeviceCode/RunDeviceFlowTests.cs",
@@ -2226,24 +2136,6 @@
       "codeSnippet": "Task.Delay(Timeout.Infinite, token)",
       "message": "Test uses Task.Delay(Timeout.Infinite) which may indicate a timing-dependent test",
       "baselinedAt": "2026-11-18T15:41:48.2148839+00:00"
-    },
-    {
-      "hash": "8b9d609d109329df",
-      "ruleId": "SW004",
-      "filePath": "tests/E2E.Tests/Dialogs/ErrorLatchTests.cs",
-      "lineNumber": 60,
-      "codeSnippet": "Task.Delay(300)",
-      "message": "Test uses Task.Delay(300) which may indicate a timing-dependent test",
-      "baselinedAt": "2026-11-18T15:41:48.214887+00:00"
-    },
-    {
-      "hash": "4fb1a9b1b652f4c5",
-      "ruleId": "SW004",
-      "filePath": "tests/E2E.Tests/Dialogs/ErrorLatchTests.cs",
-      "lineNumber": 82,
-      "codeSnippet": "Task.Delay(300)",
-      "message": "Test uses Task.Delay(300) which may indicate a timing-dependent test",
-      "baselinedAt": "2026-11-18T15:41:48.2148908+00:00"
     },
     {
       "hash": "2e2d167451a71c5e",
@@ -2757,33 +2649,6 @@
       "codeSnippet": "Task.Delay(50)",
       "message": "Test uses Task.Delay(50) which may indicate a timing-dependent test",
       "baselinedAt": "2026-11-18T15:41:48.2151078+00:00"
-    },
-    {
-      "hash": "ababd9a4e11c3c12",
-      "ruleId": "SW004",
-      "filePath": "tests/E2E.Tests/ScrollUntilVisible/ScrollScreen.cs",
-      "lineNumber": 83,
-      "codeSnippet": "Task.Delay(Timeout.InfiniteTimeSpan, token)",
-      "message": "Test uses Task.Delay(Timeout.InfiniteTimeSpan) which may indicate a timing-dependent test",
-      "baselinedAt": "2026-11-18T15:41:48.2151101+00:00"
-    },
-    {
-      "hash": "a9dad9a80c306019",
-      "ruleId": "SW004",
-      "filePath": "tests/E2E.Tests/ScrollUntilVisible/ScrollScreen.cs",
-      "lineNumber": 88,
-      "codeSnippet": "Task.Delay(hang, CancellationToken.None)",
-      "message": "Test uses Task.Delay(hang) which may indicate a timing-dependent test",
-      "baselinedAt": "2026-11-18T15:41:48.2151124+00:00"
-    },
-    {
-      "hash": "8cfb620bfe2695a8",
-      "ruleId": "SW004",
-      "filePath": "tests/E2E.Tests/ScrollUntilVisible/ScrollScreen.cs",
-      "lineNumber": 97,
-      "codeSnippet": "Task.Delay(SwipeTime, CancellationToken.None)",
-      "message": "Test uses Task.Delay(SwipeTime) which may indicate a timing-dependent test",
-      "baselinedAt": "2026-11-18T15:41:48.2151141+00:00"
     },
     {
       "hash": "75479a90d8ca2ccb",
@@ -3407,15 +3272,6 @@
       "baselinedAt": "2026-11-27T20:29:22.2493681+00:00"
     },
     {
-      "hash": "32950a7a709bf4b6",
-      "ruleId": "SW004",
-      "filePath": "tests/E2E.Desktop.Tests/Helpers/FakeDriver.cs",
-      "lineNumber": 326,
-      "codeSnippet": "Task.Delay(sleep)",
-      "message": "Test uses Task.Delay(sleep) which may indicate a timing-dependent test",
-      "baselinedAt": "2026-11-27T20:29:22.2493767+00:00"
-    },
-    {
       "hash": "a8412031355cc3cd",
       "ruleId": "SW003",
       "filePath": "tests/E2E.Desktop.Tests/Helpers/SurfaceTestBase.cs",
@@ -3432,51 +3288,6 @@
       "codeSnippet": "Task.Delay(50)",
       "message": "Test uses Task.Delay(50) which may indicate a timing-dependent test",
       "baselinedAt": "2026-11-27T20:29:22.2493855+00:00"
-    },
-    {
-      "hash": "2075d7e33c9d74fb",
-      "ruleId": "SW004",
-      "filePath": "tests/E2E.Tests.App/ProtocolServerFixture.cs",
-      "lineNumber": 85,
-      "codeSnippet": "Task.Delay(Timeout.Infinite)",
-      "message": "Test uses Task.Delay(Timeout.Infinite) which may indicate a timing-dependent test",
-      "baselinedAt": "2026-11-27T20:29:22.2494333+00:00"
-    },
-    {
-      "hash": "4df0e87ef7d7e48a",
-      "ruleId": "SW004",
-      "filePath": "tests/E2E.Tests.App/ProtocolServerFixture.cs",
-      "lineNumber": 99,
-      "codeSnippet": "Task.Delay(300)",
-      "message": "Test uses Task.Delay(300) which may indicate a timing-dependent test",
-      "baselinedAt": "2026-11-27T20:29:22.2494372+00:00"
-    },
-    {
-      "hash": "d11e8a4b04e0a9dc",
-      "ruleId": "SW004",
-      "filePath": "tests/E2E.Tests.App/ProtocolServerFixture.cs",
-      "lineNumber": 157,
-      "codeSnippet": "Task.Delay(300)",
-      "message": "Test uses Task.Delay(300) which may indicate a timing-dependent test",
-      "baselinedAt": "2026-11-27T20:29:22.2494409+00:00"
-    },
-    {
-      "hash": "febc64ba1e565415",
-      "ruleId": "SW004",
-      "filePath": "tests/E2E.Tests.App/ProtocolServerFixture.cs",
-      "lineNumber": 163,
-      "codeSnippet": "Task.Delay(Timeout.Infinite)",
-      "message": "Test uses Task.Delay(Timeout.Infinite) which may indicate a timing-dependent test",
-      "baselinedAt": "2026-11-27T20:29:22.2494473+00:00"
-    },
-    {
-      "hash": "7843cecea43a6866",
-      "ruleId": "SW004",
-      "filePath": "tests/E2E.Tests.App/ProtocolServerFixture.cs",
-      "lineNumber": 182,
-      "codeSnippet": "Task.Delay(Timeout.Infinite)",
-      "message": "Test uses Task.Delay(Timeout.Infinite) which may indicate a timing-dependent test",
-      "baselinedAt": "2026-11-27T20:29:22.2494512+00:00"
     },
     {
       "hash": "14aad6f788a96501",
@@ -3612,42 +3423,6 @@
       "codeSnippet": "Task.Delay(500)",
       "message": "Test uses Task.Delay(500) which may indicate a timing-dependent test",
       "baselinedAt": "2026-11-27T20:29:22.2506433+00:00"
-    },
-    {
-      "hash": "fb73c83df115f0c5",
-      "ruleId": "SW004",
-      "filePath": "tests/E2E.Tests/EngineProtocol/OverLoopback.cs",
-      "lineNumber": 169,
-      "codeSnippet": "Task.Delay(5)",
-      "message": "Test uses Task.Delay(5) which may indicate a timing-dependent test",
-      "baselinedAt": "2026-11-27T20:29:22.2507972+00:00"
-    },
-    {
-      "hash": "3d37bba185c150a9",
-      "ruleId": "SW004",
-      "filePath": "tests/E2E.Tests/EngineProtocol/EngineProtocolAgainstAServerWrittenFromTheMessagesAloneTests.cs",
-      "lineNumber": 95,
-      "codeSnippet": "Task.Delay(10)",
-      "message": "Test uses Task.Delay(10) which may indicate a timing-dependent test",
-      "baselinedAt": "2026-11-27T20:29:22.2508297+00:00"
-    },
-    {
-      "hash": "9e2d8fbb3daa522d",
-      "ruleId": "SW004",
-      "filePath": "tests/E2E.Tests/EngineProtocol/EngineProtocolTests.cs",
-      "lineNumber": 725,
-      "codeSnippet": "Task.Delay(100)\n                                .ContinueWith(_ =>\n                                {\n                                    stopped.Enqueue(\"stopped\");\n                                    done.SetResult([]);\n                                })",
-      "message": "Test uses Task.Delay(_ =>\n                                {\n                                    stopped.Enqueue(\"stopped\");\n                                    done.SetResult([]);\n                                }) which may indicate a timing-dependent test",
-      "baselinedAt": "2026-11-27T20:29:22.2508619+00:00"
-    },
-    {
-      "hash": "f9a746f537fcddea",
-      "ruleId": "SW004",
-      "filePath": "tests/E2E.Tests/EngineProtocol/EngineProtocolTests.cs",
-      "lineNumber": 725,
-      "codeSnippet": "Task.Delay(100)",
-      "message": "Test uses Task.Delay(100) which may indicate a timing-dependent test",
-      "baselinedAt": "2026-11-27T20:29:22.2508707+00:00"
     },
     {
       "hash": "4d880dad89c74a74",
@@ -4064,15 +3839,6 @@
       "baselinedAt": "2026-12-01T13:32:15.3961465+00:00"
     },
     {
-      "hash": "ed18790eb196ff44",
-      "ruleId": "SW004",
-      "filePath": "tests/E2E.Tests/OpenHostDeadline/OpenHostDeadlineTests.cs",
-      "lineNumber": 246,
-      "codeSnippet": "Task.Delay(1)",
-      "message": "Test uses Task.Delay(1) which may indicate a timing-dependent test",
-      "baselinedAt": "2026-12-01T13:32:15.3963141+00:00"
-    },
-    {
       "hash": "e20e6c2851ccd6ae",
       "ruleId": "SW004",
       "filePath": "tests/E2E.Tests/SharedAppProcesses/SharedAppProcessesTests.cs",
@@ -4334,15 +4100,6 @@
       "baselinedAt": "2026-12-10T12:01:31.1147747+00:00"
     },
     {
-      "hash": "67c84dae812d17a5",
-      "ruleId": "SW003",
-      "filePath": "src/E2E/Engine/WebEngine.Tabs.cs",
-      "lineNumber": 873,
-      "codeSnippet": "catch (Exception)\n                {\n                    // A page that went away while it was read joins nothing.\n                }",
-      "message": "Empty catch block swallows exceptions without handling",
-      "baselinedAt": "2026-12-10T16:13:48.1241226+00:00"
-    },
-    {
       "hash": "340c89b8d124deb2",
       "ruleId": "SW003",
       "filePath": "src/E2E/Engine/WebEngine.cs",
@@ -4469,24 +4226,6 @@
       "baselinedAt": "2026-12-11T13:34:25.6859127+00:00"
     },
     {
-      "hash": "efdf2128362878db",
-      "ruleId": "SW004",
-      "filePath": "tests/E2E.Mobile.Tests/Engine/DeviceFixtureViewportTests.cs",
-      "lineNumber": 125,
-      "codeSnippet": "Task.Delay(TimeSpan.FromMilliseconds(60), h.Clock, token)",
-      "message": "Test uses Task.Delay(TimeSpan.FromMilliseconds(60)) which may indicate a timing-dependent test",
-      "baselinedAt": "2026-12-12T03:51:21.6995575+00:00"
-    },
-    {
-      "hash": "d08cc36f3a4a95f2",
-      "ruleId": "SW004",
-      "filePath": "tests/E2E.Mobile.Tests/Engine/DeviceFixtureViewportTests.cs",
-      "lineNumber": 130,
-      "codeSnippet": "Task.Delay(TimeSpan.FromMilliseconds(60), h.Clock, token)",
-      "message": "Test uses Task.Delay(TimeSpan.FromMilliseconds(60)) which may indicate a timing-dependent test",
-      "baselinedAt": "2026-12-12T03:51:21.6995849+00:00"
-    },
-    {
       "hash": "ac3a8e05426565f7",
       "ruleId": "SW004",
       "filePath": "tests/E2E.Mobile.Tests/Helpers/Harness.cs",
@@ -4494,24 +4233,6 @@
       "codeSnippet": "Task.Delay(1, give.Token)",
       "message": "Test uses Task.Delay(1) which may indicate a timing-dependent test",
       "baselinedAt": "2026-12-12T03:51:21.6995894+00:00"
-    },
-    {
-      "hash": "ba2354356c4d9e83",
-      "ruleId": "SW004",
-      "filePath": "tests/E2E.Mobile.Tests/Engine/DeviceFixtureTests.cs",
-      "lineNumber": 1707,
-      "codeSnippet": "Task.Delay(5)",
-      "message": "Test uses Task.Delay(5) which may indicate a timing-dependent test",
-      "baselinedAt": "2026-12-12T03:51:21.6996029+00:00"
-    },
-    {
-      "hash": "e34bb75281b079bf",
-      "ruleId": "SW004",
-      "filePath": "tests/E2E.Mobile.Tests/Engine/DeviceFixtureTests.cs",
-      "lineNumber": 1713,
-      "codeSnippet": "Task.Delay(50)",
-      "message": "Test uses Task.Delay(50) which may indicate a timing-dependent test",
-      "baselinedAt": "2026-12-12T03:51:21.6996075+00:00"
     },
     {
       "hash": "8b269f4ab3b74001",
@@ -5000,15 +4721,6 @@
       "baselinedAt": "2026-12-12T03:51:21.6999452+00:00"
     },
     {
-      "hash": "dbda74daa753a576",
-      "ruleId": "SW004",
-      "filePath": "tests/E2E.Electron.Tests/IntegrationLaunch/PixelsTests.cs",
-      "lineNumber": 222,
-      "codeSnippet": "Task.Delay(0)",
-      "message": "Test uses Task.Delay(0) which may indicate a timing-dependent test",
-      "baselinedAt": "2026-12-12T03:51:21.6999523+00:00"
-    },
-    {
       "hash": "ecf87ae86f3691a9",
       "ruleId": "SW004",
       "filePath": "tests/E2E.Electron.Tests/DownloadWait/ElectronWaitForDownloadWithNoDownloadTests.cs",
@@ -5288,33 +5000,6 @@
       "baselinedAt": "2026-12-12T03:51:21.7002782+00:00"
     },
     {
-      "hash": "5409da6fca962012",
-      "ruleId": "SW004",
-      "filePath": "tests/E2E.Tests/FixtureRuntime/ProjectToolDispatchTests.cs",
-      "lineNumber": 390,
-      "codeSnippet": "Task.Delay(timeout + TimeSpan.FromMilliseconds(100), CancellationToken.None)",
-      "message": "Test uses Task.Delay(timeout + TimeSpan.FromMilliseconds(100)) which may indicate a timing-dependent test",
-      "baselinedAt": "2026-12-12T03:51:21.700309+00:00"
-    },
-    {
-      "hash": "809c73e8240a11cc",
-      "ruleId": "SW004",
-      "filePath": "tests/E2E.Tests/FixtureRuntime/ProjectToolDispatchTests.cs",
-      "lineNumber": 401,
-      "codeSnippet": "Task.Delay(timeout + TimeSpan.FromMilliseconds(100), CancellationToken.None)",
-      "message": "Test uses Task.Delay(timeout + TimeSpan.FromMilliseconds(100)) which may indicate a timing-dependent test",
-      "baselinedAt": "2026-12-12T03:51:21.7003139+00:00"
-    },
-    {
-      "hash": "51784b2c0fc2a81a",
-      "ruleId": "SW004",
-      "filePath": "tests/E2E.Tests/FixtureRuntime/ProjectToolDispatchTests.cs",
-      "lineNumber": 466,
-      "codeSnippet": "Task.Delay(wait, CancellationToken.None)",
-      "message": "Test uses Task.Delay(wait) which may indicate a timing-dependent test",
-      "baselinedAt": "2026-12-12T03:51:21.7003177+00:00"
-    },
-    {
       "hash": "8f125fc9bdd7728a",
       "ruleId": "SW004",
       "filePath": "tests/E2E.Tests/TestStep/StepRecorderGroupTests.cs",
@@ -5547,33 +5232,6 @@
       "codeSnippet": "Task.Delay(900)",
       "message": "Test uses Task.Delay(900) which may indicate a timing-dependent test",
       "baselinedAt": "2026-12-12T03:51:21.7009061+00:00"
-    },
-    {
-      "hash": "484abb80dd0f416d",
-      "ruleId": "SW004",
-      "filePath": "tests/E2E.Tests/Core/ProjectToolsOnACachedRunTests.cs",
-      "lineNumber": 1179,
-      "codeSnippet": "Task.Delay(50)",
-      "message": "Test uses Task.Delay(50) which may indicate a timing-dependent test",
-      "baselinedAt": "2026-12-12T03:51:21.7009099+00:00"
-    },
-    {
-      "hash": "dc3d0244c0e2f695",
-      "ruleId": "SW004",
-      "filePath": "tests/E2E.Tests/ExpectStaleRead/ReadSupersededByAConcurrentLookupTests.cs",
-      "lineNumber": 69,
-      "codeSnippet": "Task.WhenAny(waiting.Task, Task.Delay(100)).ConfigureAwait(false)",
-      "message": "Test uses Task.Delay(false) which may indicate a timing-dependent test",
-      "baselinedAt": "2026-12-12T03:51:21.7009389+00:00"
-    },
-    {
-      "hash": "8a0b11ae2e133925",
-      "ruleId": "SW004",
-      "filePath": "tests/E2E.Tests/ExpectStaleRead/ReadSupersededByAConcurrentLookupTests.cs",
-      "lineNumber": 69,
-      "codeSnippet": "Task.Delay(100)",
-      "message": "Test uses Task.Delay(100) which may indicate a timing-dependent test",
-      "baselinedAt": "2026-12-12T03:51:21.7009444+00:00"
     },
     {
       "hash": "7e1b8d878fab8445",
@@ -5972,24 +5630,6 @@
       "baselinedAt": "2026-12-12T03:51:21.7016627+00:00"
     },
     {
-      "hash": "c7f22379c3655bac",
-      "ruleId": "SW005",
-      "filePath": "apps/DesktopTestbed.Windows.E2ETests/DesktopTestbed.Windows.E2ETests.csproj",
-      "lineNumber": 8,
-      "codeSnippet": "<NoWarn>$(NoWarn);NU1701</NoWarn>",
-      "message": "Adding warnings to NoWarn: NU1701",
-      "baselinedAt": "2026-12-12T03:51:21.7016819+00:00"
-    },
-    {
-      "hash": "b84a38f843b9b650",
-      "ruleId": "SW004",
-      "filePath": "apps/DesktopTestbed.Windows.E2ETests/TestsWindows/SignIn/SignInFormOnWindowsTests.cs",
-      "lineNumber": 113,
-      "codeSnippet": "Task.Delay(500)",
-      "message": "Test uses Task.Delay(500) which may indicate a timing-dependent test",
-      "baselinedAt": "2026-12-12T03:51:21.7016912+00:00"
-    },
-    {
       "hash": "ff4143f63161c939",
       "ruleId": "SW004",
       "filePath": "apps/DesktopTestbed.SwiftUI.E2ETests/Taskboard/TaskBoardSwiftUITests.cs",
@@ -6042,15 +5682,6 @@
       "codeSnippet": "Task.Delay(30)",
       "message": "Test uses Task.Delay(30) which may indicate a timing-dependent test",
       "baselinedAt": "2026-12-12T13:24:21.46247+00:00"
-    },
-    {
-      "hash": "3d0dab0d8cec9774",
-      "ruleId": "SW004",
-      "filePath": "tests/E2E.Tests/ContextCreate/ContextCreateInsideATestTests.cs",
-      "lineNumber": 251,
-      "codeSnippet": "Task.Delay(OpeningDelay)",
-      "message": "Test uses Task.Delay(OpeningDelay) which may indicate a timing-dependent test",
-      "baselinedAt": "2026-12-12T13:24:21.4629831+00:00"
     },
     {
       "hash": "54da71dad75ed058",
@@ -6123,42 +5754,6 @@
       "codeSnippet": "Task.Delay(500)",
       "message": "Test uses Task.Delay(500) which may indicate a timing-dependent test",
       "baselinedAt": "2026-12-12T13:29:26.3609+00:00"
-    },
-    {
-      "hash": "3da79e72021a3a3c",
-      "ruleId": "SW004",
-      "filePath": "tests/E2E.Bidi.Tests/LaunchCancel/ALaunchWhoseSignalHasAlreadyAbortedTests.cs",
-      "lineNumber": 55,
-      "codeSnippet": "Task.Delay(25)",
-      "message": "Test uses Task.Delay(25) which may indicate a timing-dependent test",
-      "baselinedAt": "2026-12-12T13:29:26.3609119+00:00"
-    },
-    {
-      "hash": "0158bc6b7c213496",
-      "ruleId": "SW004",
-      "filePath": "tests/E2E.Bidi.Tests/LaunchCancel/ALaunchWhoseSignalHasAlreadyAbortedTests.cs",
-      "lineNumber": 61,
-      "codeSnippet": "Task.Delay(25)",
-      "message": "Test uses Task.Delay(25) which may indicate a timing-dependent test",
-      "baselinedAt": "2026-12-12T13:29:26.3609155+00:00"
-    },
-    {
-      "hash": "ce2873ed30c97453",
-      "ruleId": "SW004",
-      "filePath": "tests/E2E.Bidi.Tests/LaunchCancel/ALaunchWhoseSignalHasAlreadyAbortedTests.cs",
-      "lineNumber": 65,
-      "codeSnippet": "Task.Delay(50)",
-      "message": "Test uses Task.Delay(50) which may indicate a timing-dependent test",
-      "baselinedAt": "2026-12-12T13:29:26.3609197+00:00"
-    },
-    {
-      "hash": "509ca5494ddddd4c",
-      "ruleId": "SW004",
-      "filePath": "tests/E2E.Bidi.Tests/LaunchCancel/ALaunchWhoseSignalHasAlreadyAbortedTests.cs",
-      "lineNumber": 68,
-      "codeSnippet": "Task.Delay(50)",
-      "message": "Test uses Task.Delay(50) which may indicate a timing-dependent test",
-      "baselinedAt": "2026-12-12T13:29:26.3609231+00:00"
     },
     {
       "hash": "02a1f91230bc4d96",
@@ -6332,15 +5927,6 @@
       "baselinedAt": "2026-12-12T16:39:24.1550537+00:00"
     },
     {
-      "hash": "d49bfea3177c8e87",
-      "ruleId": "SW004",
-      "filePath": "tests/E2E.Bidi.Tests/Budget/BudgetTests.cs",
-      "lineNumber": 65,
-      "codeSnippet": "Task.Delay(1_000)",
-      "message": "Test uses Task.Delay(1_000) which may indicate a timing-dependent test",
-      "baselinedAt": "2026-12-12T16:39:24.1550591+00:00"
-    },
-    {
       "hash": "7cf2999e3cbe1934",
       "ruleId": "SW004",
       "filePath": "tests/E2E.Bidi.Tests/Support/FakeBrowserSession.cs",
@@ -6357,15 +5943,6 @@
       "codeSnippet": "Task.Delay(10)",
       "message": "Test uses Task.Delay(10) which may indicate a timing-dependent test",
       "baselinedAt": "2026-12-12T16:39:24.1550689+00:00"
-    },
-    {
-      "hash": "81790a4ad20d96a7",
-      "ruleId": "SW004",
-      "filePath": "tests/E2E.Bidi.Tests/Actions/TapOnAMovingElementTests.cs",
-      "lineNumber": 66,
-      "codeSnippet": "Task.Delay(250)",
-      "message": "Test uses Task.Delay(250) which may indicate a timing-dependent test",
-      "baselinedAt": "2026-12-12T16:39:24.1550739+00:00"
     },
     {
       "hash": "be02d19d779cc1bd",
@@ -6413,33 +5990,6 @@
       "baselinedAt": "2026-12-12T16:39:24.1551016+00:00"
     },
     {
-      "hash": "5d954cb8a20578e2",
-      "ruleId": "SW004",
-      "filePath": "tests/E2E.Bidi.Tests/Actions/AWaitWhosePageCallWaitsForTheLibraryTests.cs",
-      "lineNumber": 81,
-      "codeSnippet": "Task.Delay(20)",
-      "message": "Test uses Task.Delay(20) which may indicate a timing-dependent test",
-      "baselinedAt": "2026-12-12T16:39:24.1551064+00:00"
-    },
-    {
-      "hash": "f71234a29db06121",
-      "ruleId": "SW004",
-      "filePath": "tests/E2E.Bidi.Tests/Actions/AWaitWhosePageCallWaitsForTheLibraryTests.cs",
-      "lineNumber": 99,
-      "codeSnippet": "Task.Delay(375).ContinueWith(_ => held.SetResult(), TaskScheduler.Default)",
-      "message": "Test uses Task.Delay(_ => held.SetResult()) which may indicate a timing-dependent test",
-      "baselinedAt": "2026-12-12T16:39:24.1551172+00:00"
-    },
-    {
-      "hash": "6b4773c8ea85bacd",
-      "ruleId": "SW004",
-      "filePath": "tests/E2E.Bidi.Tests/Actions/AWaitWhosePageCallWaitsForTheLibraryTests.cs",
-      "lineNumber": 99,
-      "codeSnippet": "Task.Delay(375)",
-      "message": "Test uses Task.Delay(375) which may indicate a timing-dependent test",
-      "baselinedAt": "2026-12-12T16:39:24.1551223+00:00"
-    },
-    {
       "hash": "e858ab0f0c1610e6",
       "ruleId": "SW004",
       "filePath": "tests/E2E.Bidi.Tests/Surface/BidiSurfaceBudgetsTests.cs",
@@ -6476,15 +6026,6 @@
       "baselinedAt": "2026-12-12T16:39:24.1551431+00:00"
     },
     {
-      "hash": "0b0b916f8942b9c0",
-      "ruleId": "SW004",
-      "filePath": "tests/E2E.Bidi.Tests/Surface/BidiSurfaceHandlesTests.cs",
-      "lineNumber": 372,
-      "codeSnippet": "Task.Delay(50)",
-      "message": "Test uses Task.Delay(50) which may indicate a timing-dependent test",
-      "baselinedAt": "2026-12-12T16:39:24.1551474+00:00"
-    },
-    {
       "hash": "f76a4c22f9311ab1",
       "ruleId": "SW004",
       "filePath": "tests/E2E.Bidi.Tests/PageLib/TheLibraryKeptInEachDocumentTests.cs",
@@ -6492,33 +6033,6 @@
       "codeSnippet": "Task.Delay(50)",
       "message": "Test uses Task.Delay(50) which may indicate a timing-dependent test",
       "baselinedAt": "2026-12-12T16:39:24.1551579+00:00"
-    },
-    {
-      "hash": "823adabf081e3d68",
-      "ruleId": "SW004",
-      "filePath": "tests/E2E.Bidi.Tests/Dialogs/DialogRouterTests.cs",
-      "lineNumber": 58,
-      "codeSnippet": "Task.Delay(1)",
-      "message": "Test uses Task.Delay(1) which may indicate a timing-dependent test",
-      "baselinedAt": "2026-12-12T16:39:24.1551631+00:00"
-    },
-    {
-      "hash": "7da3791efa855dc2",
-      "ruleId": "SW004",
-      "filePath": "tests/E2E.Bidi.Tests/Dialogs/DialogRouterTests.cs",
-      "lineNumber": 88,
-      "codeSnippet": "Task.Delay(1)",
-      "message": "Test uses Task.Delay(1) which may indicate a timing-dependent test",
-      "baselinedAt": "2026-12-12T16:39:24.1551688+00:00"
-    },
-    {
-      "hash": "9f042c9180e98689",
-      "ruleId": "SW004",
-      "filePath": "tests/E2E.Bidi.Tests/Dialogs/DialogRouterTests.cs",
-      "lineNumber": 123,
-      "codeSnippet": "Task.Delay(1)",
-      "message": "Test uses Task.Delay(1) which may indicate a timing-dependent test",
-      "baselinedAt": "2026-12-12T16:39:24.1551736+00:00"
     },
     {
       "hash": "e809c067b5dbf56e",
@@ -6530,13 +6044,688 @@
       "baselinedAt": "2026-12-12T16:39:24.1557208+00:00"
     },
     {
-      "hash": "2d9e52eeb462f81f",
-      "ruleId": "SW001",
-      "filePath": "apps/BidiTestbed/CookiesAndSessions/CookiesSavedSessionsAndMultiContextIsolationTests.cs",
-      "lineNumber": 88,
-      "codeSnippet": "Fact(Skip = \"context.create() needs a handle of its own for the second context (EngineSpec.Sibling, #3284)\")",
-      "message": "Test method 'Isolates_cookies_and_storage_between_user_contexts_via_context_create' is disabled: context.create() needs a handle of its own for the second context (EngineSpec.Sibling, #3284)",
-      "baselinedAt": "2026-12-12T16:39:24.1557319+00:00"
+      "hash": "990289da6fa613cb",
+      "ruleId": "SW003",
+      "filePath": "src/E2E/Engine/WebEngine.Tabs.cs",
+      "lineNumber": 870,
+      "codeSnippet": "catch (Exception)\n                {\n                    // A page that went away while it was read joins nothing.\n                }",
+      "message": "Empty catch block swallows exceptions without handling",
+      "baselinedAt": "2026-12-14T23:50:15.2272913+00:00"
+    },
+    {
+      "hash": "af119caba116f9bd",
+      "ruleId": "SW003",
+      "filePath": "src/E2E/Engine/Dialogs.cs",
+      "lineNumber": 231,
+      "codeSnippet": "catch (PlaywrightException)\n        {\n            // The dialog is already answered or its page is gone.\n        }",
+      "message": "Empty catch block swallows exceptions without handling",
+      "baselinedAt": "2026-12-14T23:50:15.2273431+00:00"
+    },
+    {
+      "hash": "14d8933030f80d10",
+      "ruleId": "SW003",
+      "filePath": "src/E2E/Engine/WebSupport.cs",
+      "lineNumber": 232,
+      "codeSnippet": "catch (Exception ex) when (ex is TimeoutException or OperationCanceledException)\n        {\n            // The budget ended: whatever still runs is reported below.\n        }",
+      "message": "Empty catch block swallows exceptions without handling",
+      "baselinedAt": "2026-12-14T23:50:15.2274245+00:00"
+    },
+    {
+      "hash": "84977bca8e466b04",
+      "ruleId": "SW003",
+      "filePath": "src/E2E/Engine/WebSupport.cs",
+      "lineNumber": 272,
+      "codeSnippet": "catch (Exception)\n#pragma warning restore CA1031\n        { }",
+      "message": "Empty catch block swallows exceptions without handling",
+      "baselinedAt": "2026-12-14T23:50:15.2274296+00:00"
+    },
+    {
+      "hash": "93c88270a1705b2b",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Mobile.Tests/OperationTimeoutSignal/RunCommandTimeoutSignalTests.cs",
+      "lineNumber": 18,
+      "codeSnippet": "Task.Delay(Timeout.InfiniteTimeSpan, token).ContinueWith(_ => 0, TaskScheduler.Default)",
+      "message": "Test uses Task.Delay(_ => 0) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-14T23:50:15.2275912+00:00"
+    },
+    {
+      "hash": "4dea0a507cf0c679",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Mobile.Tests/OperationTimeoutSignal/RunCommandTimeoutSignalTests.cs",
+      "lineNumber": 18,
+      "codeSnippet": "Task.Delay(Timeout.InfiniteTimeSpan, token)",
+      "message": "Test uses Task.Delay(Timeout.InfiniteTimeSpan) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-14T23:50:15.227594+00:00"
+    },
+    {
+      "hash": "8c02874e74823bd8",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Mobile.Tests/EngineDevice/ContextDeviceMembersViewportTests.cs",
+      "lineNumber": 125,
+      "codeSnippet": "Task.Delay(TimeSpan.FromMilliseconds(60), h.Clock, token)",
+      "message": "Test uses Task.Delay(TimeSpan.FromMilliseconds(60)) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-14T23:50:15.2275991+00:00"
+    },
+    {
+      "hash": "0fba7df1d779c0e2",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Mobile.Tests/EngineDevice/ContextDeviceMembersViewportTests.cs",
+      "lineNumber": 130,
+      "codeSnippet": "Task.Delay(TimeSpan.FromMilliseconds(60), h.Clock, token)",
+      "message": "Test uses Task.Delay(TimeSpan.FromMilliseconds(60)) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-14T23:50:15.227602+00:00"
+    },
+    {
+      "hash": "8a86f106bfc75354",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Mobile.Tests/EngineDevice/ContextDeviceMembersTests.cs",
+      "lineNumber": 401,
+      "codeSnippet": "Task.Delay(5)",
+      "message": "Test uses Task.Delay(5) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-14T23:50:15.2276051+00:00"
+    },
+    {
+      "hash": "2da1da25049e745f",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Mobile.Tests/EngineDevice/ContextDeviceMembersTests.cs",
+      "lineNumber": 407,
+      "codeSnippet": "Task.Delay(50)",
+      "message": "Test uses Task.Delay(50) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-14T23:50:15.2276088+00:00"
+    },
+    {
+      "hash": "2bcec85a4d4a6a05",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Mobile.Tests/EngineInput/DeterministicActionsTests.cs",
+      "lineNumber": 539,
+      "codeSnippet": "Task.Delay(Timeout.Infinite, token)",
+      "message": "Test uses Task.Delay(Timeout.Infinite) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-14T23:50:15.2276172+00:00"
+    },
+    {
+      "hash": "fe382713daec6a1e",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Mobile.Tests/EngineInput/DeterministicActionsTests.cs",
+      "lineNumber": 739,
+      "codeSnippet": "Task.Delay(Timeout.Infinite, token)",
+      "message": "Test uses Task.Delay(Timeout.Infinite) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-14T23:50:15.2276197+00:00"
+    },
+    {
+      "hash": "6b0e1cb57ef04da5",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Mobile.Tests/EngineInput/DeterministicActionsTests.cs",
+      "lineNumber": 831,
+      "codeSnippet": "Task.Delay(Timeout.Infinite, token)",
+      "message": "Test uses Task.Delay(Timeout.Infinite) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-14T23:50:15.2276222+00:00"
+    },
+    {
+      "hash": "bd8e0af818c5a7b2",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Mobile.Tests/EngineInput/InputFreshnessTests.cs",
+      "lineNumber": 526,
+      "codeSnippet": "Task.Delay(Timeout.Infinite, token)",
+      "message": "Test uses Task.Delay(Timeout.Infinite) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-14T23:50:15.2276268+00:00"
+    },
+    {
+      "hash": "9875c196bb33d07e",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Mobile.Tests/Provider/DeviceProviderTests.cs",
+      "lineNumber": 718,
+      "codeSnippet": "Task.Delay(100)",
+      "message": "Test uses Task.Delay(100) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-14T23:50:15.2276529+00:00"
+    },
+    {
+      "hash": "52a839ac7dd51844",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Mobile.Tests/Provider/DeviceProviderTests.cs",
+      "lineNumber": 781,
+      "codeSnippet": "Task.Delay(10)",
+      "message": "Test uses Task.Delay(10) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-14T23:50:15.2276561+00:00"
+    },
+    {
+      "hash": "6e258cce17d7f58a",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Mobile.Tests/Provider/DeviceProviderTests.cs",
+      "lineNumber": 804,
+      "codeSnippet": "Task.Delay(5)",
+      "message": "Test uses Task.Delay(5) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-14T23:50:15.2276601+00:00"
+    },
+    {
+      "hash": "14a64dcc764a157f",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Mobile.Tests/EnginePool/PrepareTests.cs",
+      "lineNumber": 58,
+      "codeSnippet": "Task.Delay(5)",
+      "message": "Test uses Task.Delay(5) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-14T23:50:15.2276888+00:00"
+    },
+    {
+      "hash": "2da31b67181752a8",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Mobile.Tests/EnginePool/PrepareTests.cs",
+      "lineNumber": 109,
+      "codeSnippet": "Task.Delay(100)",
+      "message": "Test uses Task.Delay(100) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-14T23:50:15.2276923+00:00"
+    },
+    {
+      "hash": "83aea5d467a1c87a",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Mobile.Tests/EnginePool/PrepareTests.cs",
+      "lineNumber": 134,
+      "codeSnippet": "Task.Delay(100)",
+      "message": "Test uses Task.Delay(100) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-14T23:50:15.2276953+00:00"
+    },
+    {
+      "hash": "78986c1a92d56ec9",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Desktop.Tests/WindowsDriver/HangTests.cs",
+      "lineNumber": 32,
+      "codeSnippet": "Thread.Sleep(10)",
+      "message": "Test uses Thread.Sleep(10) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-14T23:50:15.2277659+00:00"
+    },
+    {
+      "hash": "46fdbf31775562b4",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Desktop.Tests/Surface/DesktopSurfaceKeysTests.cs",
+      "lineNumber": 144,
+      "codeSnippet": "Task.Delay(10)",
+      "message": "Test uses Task.Delay(10) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-14T23:50:15.2277783+00:00"
+    },
+    {
+      "hash": "513f28a93ec05641",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Desktop.Tests/Helpers/FakeDriver.cs",
+      "lineNumber": 388,
+      "codeSnippet": "Task.Delay(sleep)",
+      "message": "Test uses Task.Delay(sleep) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-14T23:50:15.2278014+00:00"
+    },
+    {
+      "hash": "80cc4294d9f52583",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Electron.Tests/IntegrationLaunch/PixelsTests.cs",
+      "lineNumber": 211,
+      "codeSnippet": "Task.Delay(0)",
+      "message": "Test uses Task.Delay(0) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-14T23:50:15.2279694+00:00"
+    },
+    {
+      "hash": "15784a09b955fac0",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Tests/OperationTimeoutSignal/OperationTimeoutSignalTests.cs",
+      "lineNumber": 28,
+      "codeSnippet": "Task.Delay(Timeout.InfiniteTimeSpan, operation.Signal)",
+      "message": "Test uses Task.Delay(Timeout.InfiniteTimeSpan) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-14T23:50:15.2281117+00:00"
+    },
+    {
+      "hash": "effdbf403e5178bc",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Tests/OperationTimeoutSignal/OperationTimeoutSignalTests.cs",
+      "lineNumber": 102,
+      "codeSnippet": "Task.Delay(TimeSpan.FromMilliseconds(500))",
+      "message": "Test uses Task.Delay(TimeSpan.FromMilliseconds(500)) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-14T23:50:15.2281146+00:00"
+    },
+    {
+      "hash": "ec7c66ad3bf25807",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Tests/ObservationTests/DocumentReads.cs",
+      "lineNumber": 75,
+      "codeSnippet": "Task.Delay(20)",
+      "message": "Test uses Task.Delay(20) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-14T23:50:15.2281186+00:00"
+    },
+    {
+      "hash": "fd71d826e588c686",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Tests/EngineGuards/CallBudgetTests.cs",
+      "lineNumber": 154,
+      "codeSnippet": "Task.Delay(20)",
+      "message": "Test uses Task.Delay(20) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-14T23:50:15.2282089+00:00"
+    },
+    {
+      "hash": "93baae6daea8ea17",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Tests/HandleSessionGuards/HandleSessionPendingErrorEventsTests.cs",
+      "lineNumber": 375,
+      "codeSnippet": "Task.Delay(60_000, call.Signal)",
+      "message": "Test uses Task.Delay(60_000) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-14T23:50:15.2283464+00:00"
+    },
+    {
+      "hash": "da05bb2987956da1",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Tests/HandleSessionGuards/HandleSessionPendingErrorEventsTests.cs",
+      "lineNumber": 380,
+      "codeSnippet": "Task.Delay(10)",
+      "message": "Test uses Task.Delay(10) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-14T23:50:15.22835+00:00"
+    },
+    {
+      "hash": "fa7b7ea92461317a",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Tests/HandleSessionGuards/HandleSessionPendingErrorEventsTests.cs",
+      "lineNumber": 410,
+      "codeSnippet": "Task.Delay(10, call.Signal)",
+      "message": "Test uses Task.Delay(10) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-14T23:50:15.2283531+00:00"
+    },
+    {
+      "hash": "f8ee59ff7246e601",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Tests/HandleSessionGuards/HandleSessionPendingErrorEventsTests.cs",
+      "lineNumber": 435,
+      "codeSnippet": "Task.Delay(60_000, call.Signal)",
+      "message": "Test uses Task.Delay(60_000) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-14T23:50:15.2283874+00:00"
+    },
+    {
+      "hash": "ef1f519c821eb8e8",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Tests/BrowserProvider/WorkerScopeTests.cs",
+      "lineNumber": 238,
+      "codeSnippet": "Task.Delay(10)",
+      "message": "Test uses Task.Delay(10) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-14T23:50:15.2284797+00:00"
+    },
+    {
+      "hash": "fd2e80649aae47f1",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Tests/BrowserProvider/WorkerScopeTests.cs",
+      "lineNumber": 277,
+      "codeSnippet": "Task.Delay(10)",
+      "message": "Test uses Task.Delay(10) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-14T23:50:15.2284823+00:00"
+    },
+    {
+      "hash": "858d424c903c47db",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Tests/BrowserProvider/WorkerScopeTests.cs",
+      "lineNumber": 299,
+      "codeSnippet": "Task.Delay(5)",
+      "message": "Test uses Task.Delay(5) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-14T23:50:15.228487+00:00"
+    },
+    {
+      "hash": "065fdd194036b31a",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Tests/ScrollUntilVisible/ScrollScreen.cs",
+      "lineNumber": 81,
+      "codeSnippet": "Task.Delay(Timeout.InfiniteTimeSpan, token)",
+      "message": "Test uses Task.Delay(Timeout.InfiniteTimeSpan) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-14T23:50:15.2286525+00:00"
+    },
+    {
+      "hash": "2f9ee5b4c8553303",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Tests/ScrollUntilVisible/ScrollScreen.cs",
+      "lineNumber": 86,
+      "codeSnippet": "Task.Delay(hang, CancellationToken.None)",
+      "message": "Test uses Task.Delay(hang) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-14T23:50:15.2286564+00:00"
+    },
+    {
+      "hash": "c70a7d0f9f636b4c",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Tests/ScrollUntilVisible/ScrollScreen.cs",
+      "lineNumber": 95,
+      "codeSnippet": "Task.Delay(SwipeTime, CancellationToken.None)",
+      "message": "Test uses Task.Delay(SwipeTime) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-14T23:50:15.228659+00:00"
+    },
+    {
+      "hash": "ee74b75d826576df",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Tests/ContextCreate/ContextCreateInsideATestTests.cs",
+      "lineNumber": 462,
+      "codeSnippet": "Task.Delay(OpeningDelay)",
+      "message": "Test uses Task.Delay(OpeningDelay) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-14T23:50:15.2286823+00:00"
+    },
+    {
+      "hash": "bd94705a8ea25296",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Tests/ContextCreate/ACreateTheTestLeftInFlightTests.cs",
+      "lineNumber": 26,
+      "codeSnippet": "Task.Delay(400)",
+      "message": "Test uses Task.Delay(400) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-14T23:50:15.2286858+00:00"
+    },
+    {
+      "hash": "79d486dc3e9759f5",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Tests/ContextCreate/ACreateTheTestLeftInFlightTests.cs",
+      "lineNumber": 43,
+      "codeSnippet": "Task.Delay(100)",
+      "message": "Test uses Task.Delay(100) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-14T23:50:15.2286903+00:00"
+    },
+    {
+      "hash": "dae4ec4bfbaf7189",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Tests/ContextCreate/AnOpeningTheTestNeverAwaitedWhichRejectsWhileTheTestRunsTests.cs",
+      "lineNumber": 38,
+      "codeSnippet": "Task.Delay(300)",
+      "message": "Test uses Task.Delay(300) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-14T23:50:15.2286944+00:00"
+    },
+    {
+      "hash": "0068c136c0d7f576",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Tests/PreparedWorkers/PreparedEnginesDisposeTests.cs",
+      "lineNumber": 91,
+      "codeSnippet": "Task.Delay(Timeout.Infinite, signal)",
+      "message": "Test uses Task.Delay(Timeout.Infinite) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-14T23:50:15.2287327+00:00"
+    },
+    {
+      "hash": "bafcfe2fa61c97fd",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Tests/Dialogs/BackgroundHandlersTests.cs",
+      "lineNumber": 53,
+      "codeSnippet": "Task.Delay(300)",
+      "message": "Test uses Task.Delay(300) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-14T23:50:15.2287892+00:00"
+    },
+    {
+      "hash": "f278c9ea8acf2c9f",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Tests/Dialogs/BackgroundHandlersTests.cs",
+      "lineNumber": 75,
+      "codeSnippet": "Task.Delay(300)",
+      "message": "Test uses Task.Delay(300) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-14T23:50:15.228792+00:00"
+    },
+    {
+      "hash": "206819abb68c4fce",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Tests/Dialogs/BackgroundHandlersTests.cs",
+      "lineNumber": 114,
+      "codeSnippet": "Task.Delay(10)",
+      "message": "Test uses Task.Delay(10) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-14T23:50:15.2287956+00:00"
+    },
+    {
+      "hash": "22fe54049a2c308d",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Tests/Core/ProjectToolsOnACachedRunTests.cs",
+      "lineNumber": 1199,
+      "codeSnippet": "Task.Delay(TimeSpan.FromSeconds(30))",
+      "message": "Test uses Task.Delay(TimeSpan.FromSeconds(30)) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-14T23:50:15.228846+00:00"
+    },
+    {
+      "hash": "2036fb169401dad8",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Tests/Core/ProjectToolsOnACachedRunTests.cs",
+      "lineNumber": 1203,
+      "codeSnippet": "Task.Delay(50)",
+      "message": "Test uses Task.Delay(50) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-14T23:50:15.2288491+00:00"
+    },
+    {
+      "hash": "00d9c1e0fb88f088",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Tests/Core/ProjectToolsOnACachedRunTests.cs",
+      "lineNumber": 1251,
+      "codeSnippet": "Task.Delay(TimeSpan.FromSeconds(30))",
+      "message": "Test uses Task.Delay(TimeSpan.FromSeconds(30)) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-14T23:50:15.2288535+00:00"
+    },
+    {
+      "hash": "37524d30e925c87a",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Tests/ExpectStaleRead/ReadSupersededByAConcurrentLookupTests.cs",
+      "lineNumber": 64,
+      "codeSnippet": "Task.WhenAny(waiting.Task, Task.Delay(100)).ConfigureAwait(false)",
+      "message": "Test uses Task.Delay(false) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-14T23:50:15.2288941+00:00"
+    },
+    {
+      "hash": "97b1238f28f732e6",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Tests/ExpectStaleRead/ReadSupersededByAConcurrentLookupTests.cs",
+      "lineNumber": 64,
+      "codeSnippet": "Task.Delay(100)",
+      "message": "Test uses Task.Delay(100) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-14T23:50:15.2288977+00:00"
+    },
+    {
+      "hash": "c0aa416f822e0be0",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Tests/OpenHostDeadline/OpenHostDeadlineTests.cs",
+      "lineNumber": 252,
+      "codeSnippet": "Task.Delay(1)",
+      "message": "Test uses Task.Delay(1) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-14T23:50:15.2289513+00:00"
+    },
+    {
+      "hash": "ead8d00db911c63f",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Tests/LaunchInTestReport/ALaunchSessionOpenedInsideATestInTheTestsReportTests.cs",
+      "lineNumber": 196,
+      "codeSnippet": "Task.Delay(300)",
+      "message": "Test uses Task.Delay(300) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-14T23:50:15.2290491+00:00"
+    },
+    {
+      "hash": "d52a83a1be1fef4e",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Tests/InProcessStrays/AnInProcessRunTests.cs",
+      "lineNumber": 37,
+      "codeSnippet": "Task.Delay(100)",
+      "message": "Test uses Task.Delay(100) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-14T23:50:15.2291175+00:00"
+    },
+    {
+      "hash": "5012334dc7cc70c1",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Tests/InProcessStrays/AnInProcessRunTests.cs",
+      "lineNumber": 71,
+      "codeSnippet": "Task.Delay(100)",
+      "message": "Test uses Task.Delay(100) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-14T23:50:15.2291216+00:00"
+    },
+    {
+      "hash": "d62a485ae83b0f8a",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Tests/InProcessStrays/AnInProcessRunTests.cs",
+      "lineNumber": 126,
+      "codeSnippet": "Task.Delay(100)",
+      "message": "Test uses Task.Delay(100) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-14T23:50:15.2291253+00:00"
+    },
+    {
+      "hash": "e360354f15aa66b2",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Tests/InProcessStrays/AnInProcessRunTests.cs",
+      "lineNumber": 153,
+      "codeSnippet": "Task.Delay(5)",
+      "message": "Test uses Task.Delay(5) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-14T23:50:15.2291277+00:00"
+    },
+    {
+      "hash": "7dee19c9edf6b7b3",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Tests/InProcessStrays/AnInProcessRunTests.cs",
+      "lineNumber": 159,
+      "codeSnippet": "Task.Delay(10)",
+      "message": "Test uses Task.Delay(10) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-14T23:50:15.2291312+00:00"
+    },
+    {
+      "hash": "2adb5366f0591a17",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Bidi.Tests/Budget/BudgetTests.cs",
+      "lineNumber": 68,
+      "codeSnippet": "Task.Delay(1_000)",
+      "message": "Test uses Task.Delay(1_000) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-14T23:50:15.2291378+00:00"
+    },
+    {
+      "hash": "b1319f167b592acf",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Bidi.Tests/Budget/BudgetTests.cs",
+      "lineNumber": 74,
+      "codeSnippet": "Task.Delay(1_000)",
+      "message": "Test uses Task.Delay(1_000) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-14T23:50:15.2291438+00:00"
+    },
+    {
+      "hash": "f711a2fa0fe6a21a",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Bidi.Tests/Budget/BudgetTests.cs",
+      "lineNumber": 89,
+      "codeSnippet": "Task.Delay(1_000)",
+      "message": "Test uses Task.Delay(1_000) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-14T23:50:15.2291466+00:00"
+    },
+    {
+      "hash": "9be18dbadc4d7950",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Bidi.Tests/Budget/BudgetTests.cs",
+      "lineNumber": 103,
+      "codeSnippet": "Task.Delay(1_000)",
+      "message": "Test uses Task.Delay(1_000) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-14T23:50:15.2291507+00:00"
+    },
+    {
+      "hash": "a5ead7c3650305fa",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Bidi.Tests/Budget/BudgetTests.cs",
+      "lineNumber": 112,
+      "codeSnippet": "Task.Delay(1_000)",
+      "message": "Test uses Task.Delay(1_000) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-14T23:50:15.2291539+00:00"
+    },
+    {
+      "hash": "c27009a29549aa00",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Bidi.Tests/Budget/BudgetTests.cs",
+      "lineNumber": 120,
+      "codeSnippet": "Task.Delay(1_000)",
+      "message": "Test uses Task.Delay(1_000) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-14T23:50:15.229158+00:00"
+    },
+    {
+      "hash": "73cdab5abc5ffd0a",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Bidi.Tests/Actions/TapOnAMovingElementTests.cs",
+      "lineNumber": 73,
+      "codeSnippet": "Task.Delay(250)",
+      "message": "Test uses Task.Delay(250) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-14T23:50:15.2291789+00:00"
+    },
+    {
+      "hash": "7737498f637beff1",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Bidi.Tests/Surface/BidiSurfaceHandlesTests.cs",
+      "lineNumber": 374,
+      "codeSnippet": "Task.Delay(50)",
+      "message": "Test uses Task.Delay(50) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-14T23:50:15.2291975+00:00"
+    },
+    {
+      "hash": "24b7263235c62d00",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Bidi.Tests/Dialogs/DialogRouterTests.cs",
+      "lineNumber": 47,
+      "codeSnippet": "Task.Delay(1)",
+      "message": "Test uses Task.Delay(1) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-14T23:50:15.2292162+00:00"
+    },
+    {
+      "hash": "40129e124bca651c",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Bidi.Tests/Dialogs/DialogRouterTests.cs",
+      "lineNumber": 79,
+      "codeSnippet": "Task.Delay(1)",
+      "message": "Test uses Task.Delay(1) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-14T23:50:15.2292206+00:00"
+    },
+    {
+      "hash": "ad8c2be517d6de13",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Bidi.Tests/Dialogs/DialogRouterTests.cs",
+      "lineNumber": 114,
+      "codeSnippet": "Task.Delay(1)",
+      "message": "Test uses Task.Delay(1) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-14T23:50:15.2292235+00:00"
+    },
+    {
+      "hash": "61668d27f0a5011e",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Bidi.Tests/LaunchCancel/ALaunchWhoseSignalHasAlreadyAbortedTests.cs",
+      "lineNumber": 58,
+      "codeSnippet": "Task.Delay(25)",
+      "message": "Test uses Task.Delay(25) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-14T23:50:15.2292412+00:00"
+    },
+    {
+      "hash": "0525c8453816037b",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Bidi.Tests/LaunchCancel/ALaunchWhoseSignalHasAlreadyAbortedTests.cs",
+      "lineNumber": 67,
+      "codeSnippet": "Task.Delay(25)",
+      "message": "Test uses Task.Delay(25) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-14T23:50:15.2292453+00:00"
+    },
+    {
+      "hash": "24b34942517cf3f6",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Bidi.Tests/LaunchCancel/ALaunchWhoseSignalHasAlreadyAbortedTests.cs",
+      "lineNumber": 73,
+      "codeSnippet": "Task.Delay(50)",
+      "message": "Test uses Task.Delay(50) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-14T23:50:15.2292486+00:00"
+    },
+    {
+      "hash": "7158e9dad5586b66",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Bidi.Tests/LaunchCancel/ALaunchWhoseSignalHasAlreadyAbortedTests.cs",
+      "lineNumber": 76,
+      "codeSnippet": "Task.Delay(50)",
+      "message": "Test uses Task.Delay(50) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-14T23:50:15.2292514+00:00"
+    },
+    {
+      "hash": "b7d8ba6eb1f9b15f",
+      "ruleId": "SW004",
+      "filePath": "apps/MobileBenchmark.E2ETests/CapturedSnapshots/CapturedSnapshotsTests.cs",
+      "lineNumber": 126,
+      "codeSnippet": "Task.Delay(500, NUnit.Framework.TestContext.CurrentContext.CancellationToken).ConfigureAwait(false)",
+      "message": "Test uses Task.Delay(false) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-14T23:50:15.22963+00:00"
+    },
+    {
+      "hash": "780030e366738d81",
+      "ruleId": "SW004",
+      "filePath": "apps/MobileBenchmark.E2ETests/CapturedSnapshots/CapturedSnapshotsTests.cs",
+      "lineNumber": 126,
+      "codeSnippet": "Task.Delay(500, NUnit.Framework.TestContext.CurrentContext.CancellationToken)",
+      "message": "Test uses Task.Delay(500) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-14T23:50:15.2296328+00:00"
+    },
+    {
+      "hash": "d547cd8e73468640",
+      "ruleId": "SW003",
+      "filePath": "src/E2E.Electron/Dialogs.cs",
+      "lineNumber": 221,
+      "codeSnippet": "catch (Exception)\n#pragma warning restore CA1031\n                { }",
+      "message": "Empty catch block swallows exceptions without handling",
+      "baselinedAt": "2026-12-15T01:25:25.1369911+00:00"
     }
   ]
 }

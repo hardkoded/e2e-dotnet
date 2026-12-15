@@ -344,14 +344,13 @@ An `EngineEvent.Failure` reports a failure on a path no step awaited, such as a 
 
 #### SettleAttemptAsync
 
-Runs after the body has settled, and again after teardown, before the verdict, within the cleanup timeout. Report a failure that landed on a path no step awaited (a callback the session ran for the test: a request interceptor, a native dialog handler). Wait for one still running, then throw its error. The attempt fails with it the way a step would, an error already classified keeping its code. Report each failure once. The default does nothing.
+Runs after the body has settled, and again after teardown, before the verdict, within the cleanup timeout. Wait for the callbacks the session ran for the test (a request interceptor, a native dialog handler) that are still running, within the cleanup timeout. Report what a callback fails with as an `EngineEvent.Failure` as it happens, not from here: core holds it for the next step that reaches the handle, or fails the attempt with it as it settles when none does. A failure thrown from it still fails the attempt, after one reported as an event, but an engine that reports its failures as events has nothing to throw. The default does nothing.
 
 ```csharp
 public async Task SettleAttemptAsync(TimeSpan timeout, CancellationToken cancellationToken)
 {
     var running = _dialogHandlers.ToArray();
-    _dialogHandlers.Clear();
-    await Task.WhenAll(running);
+    await Task.WhenAll(running).WaitAsync(timeout, cancellationToken);
 }
 ```
 

@@ -59,27 +59,9 @@ internal static partial class BidiErrors
     /// </summary>
     public static Exception Translate(Exception cause, string label, bool committed)
     {
-        if (cause is ConfigurationException or TestException or InfrastructureException)
+        if (cause is E2EException)
         {
-            return cause;
-        }
-
-        if (cause is EngineException engine)
-        {
-            if (
-                committed
-                && (engine.Code is EngineErrorCodes.OperationTimeout or EngineErrorCodes.Cancelled || engine.Retryable)
-            )
-            {
-                return new EngineException(
-                    EngineErrorCodes.ActionMayHaveCommitted,
-                    $"{label}: {engine.Message}; its input may have reached the app",
-                    false,
-                    engine
-                );
-            }
-
-            return engine;
+            return E2E.Engine.Timing.TranslateCallFailure(cause, label, committed);
         }
 
         var message = TextOf(cause);
@@ -113,12 +95,7 @@ internal static partial class BidiErrors
                 );
         }
 
-        return new EngineException(
-            committed ? EngineErrorCodes.ActionMayHaveCommitted : EngineErrorCodes.EngineFailure,
-            $"{label} failed: {FirstLine(message)}",
-            false,
-            cause
-        );
+        return E2E.Engine.Timing.TranslateCallFailure(cause, label, committed);
     }
 
     /// <summary>

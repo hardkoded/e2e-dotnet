@@ -50,7 +50,14 @@ internal sealed class LaunchApp : IAsyncDisposable
             JsonSerializer.Serialize(new { name = "launch-test", main = "main.js" })
         );
         var windows = new AppWindows();
-        var dialogs = new DialogRouter();
+        List<Exception> dialogErrors = [];
+        var dialogs = new DialogRouter(error =>
+        {
+            lock (dialogErrors)
+            {
+                dialogErrors.Add(error);
+            }
+        });
         var app = new AppProcess(ElectronOptionsResolver.Resolve(null), windows, dialogs);
         _apps.Add(app);
         var logs = new List<string>();
@@ -83,7 +90,7 @@ internal sealed class LaunchApp : IAsyncDisposable
             Path.Combine(directory, "data"),
             attempt
         );
-        return new Launched(app, windows, dialogs, logs, directory, setup);
+        return new Launched(app, windows, dialogs, dialogErrors, logs, directory, setup);
     }
 
     /// <summary>The processes started from an app's directory that are still alive. Upstream's <c>processesOf</c>.</summary>
@@ -194,6 +201,7 @@ internal sealed class LaunchApp : IAsyncDisposable
             AppProcess app,
             AppWindows windows,
             DialogRouter dialogs,
+            List<Exception> dialogErrors,
             List<string> logs,
             string directory,
             LaunchSetup setup
@@ -202,6 +210,7 @@ internal sealed class LaunchApp : IAsyncDisposable
             App = app;
             Windows = windows;
             Dialogs = dialogs;
+            DialogErrors = dialogErrors;
             Logs = logs;
             Directory = directory;
             _setup = setup;
@@ -212,6 +221,9 @@ internal sealed class LaunchApp : IAsyncDisposable
         public AppWindows Windows { get; }
 
         public DialogRouter Dialogs { get; }
+
+        /// <summary>What the dialogs left failed, as the handle's <c>onError</c> takes it. Upstream's <c>dialogErrors</c>.</summary>
+        public List<Exception> DialogErrors { get; }
 
         public List<string> Logs { get; }
 

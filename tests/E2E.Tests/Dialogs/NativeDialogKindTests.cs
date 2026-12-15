@@ -16,7 +16,8 @@ public sealed class NativeDialogKindTests
     [InlineData("beforeunload", DialogType.BeforeUnload)]
     public async Task Exposes_the_kind_independently_of_identical_messages(string kind, DialogType expected)
     {
-        var router = new DialogRouter();
+        List<Exception> reported = [];
+        var router = new DialogRouter(new BackgroundHandlers(reported.Add));
         var native = new FakeNativeDialog("same message", kind);
         var seen = new List<DialogType>();
         router.Add(
@@ -31,6 +32,6 @@ public sealed class NativeDialogKindTests
         await router.DispatchAsync(native);
         Assert.Equal([expected], seen);
         Assert.Equal(1, native.Dismisses);
-        router.ThrowPending();
+        Assert.Empty(reported);
     }
 }

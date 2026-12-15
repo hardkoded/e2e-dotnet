@@ -1449,10 +1449,6 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         Func<Task<T>> work
     ) => ((WebSession)EngineSession.Unwrap(session)).GuardAsync(label, cancellationToken, work);
 
-    /// <summary>Latches an error on a web session as a handler nobody awaits would (upstream's <c>surface.latch.latch</c>); for tests.</summary>
-    internal static void Latch(IEngineSession session, Exception error) =>
-        ((WebSession)EngineSession.Unwrap(session)).Latch(error);
-
     // Refuses a locale that is not a BCP 47 tag, and one an accept-language
     // header would override on the app's origin while navigator.language kept
     // reporting it.
@@ -1908,8 +1904,9 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         private readonly ClockState _clockState = new();
         private IBrowserContext? _context;
 
-        // Errors raised where nobody awaits them (a dialog handler, a route handler) wait here and fail the next step that enters the session.
-        private readonly ErrorLatch _latch = new();
+        // The handlers nobody awaits (dialog routing, route handlers): what they fail with reaches the engine's event sink as an error event,
+        // which core throws from the next step that enters the session.
+        private readonly BackgroundHandlers _handlers;
         private readonly DialogRouter _dialogs;
         private int _artifactCounter;
         private readonly object _downloadGate = new();
@@ -1974,7 +1971,8 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         {
             _lease = lease;
             _noTabRefs = new RefRegistry(_ids);
-            _dialogs = new DialogRouter(_latch);
+            _handlers = new BackgroundHandlers(Report);
+            _dialogs = new DialogRouter(_handlers);
             _playwright = playwright;
             _documentSetup = documentSetup;
             _browser = browser;
@@ -1996,7 +1994,6 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         {
             get
             {
-                ThrowPending();
                 return _scope.Value?.Page
                     ?? _page
                     ?? throw new EngineException(EngineErrorCodes.InvalidState, TabSet.NoPageOpen);
@@ -3554,7 +3551,6 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         // by its operation budget (upstream's transition budget); app.clearState() takes one too, as upstream's guard does.
         private async Task ReplaceContextAsync(string? storageState, OperationBudget? budget = null)
         {
-            ThrowPending();
             await VideoPageClosingAsync().ConfigureAwait(false);
             var context = _context;
             _context = null;
@@ -3652,7 +3648,6 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         /// </summary>
         private async Task RestoreContextAsync(JsonObject data, OperationBudget? budget = null)
         {
-            ThrowPending();
             var previous = _context;
             // Seed only the unpublished context so a provider refusing a new context remains an engine error.
             var candidate = await Within(
@@ -4224,11 +4219,11 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var context = RequireContext();
-                // Tracked so the attempt end waits for a handler still running and collects what it latched.
+                // Tracked so the attempt end waits for a handler still running and reports what it fails with.
                 Func<IRoute, Task> playwrightHandler = route =>
                 {
                     var work = HandleRouteAsync(route, handler);
-                    _latch.Track("route", work);
+                    _handlers.Track("route", work);
                     return work;
                 };
                 await context.RouteAsync(matches, playwrightHandler).ConfigureAwait(false);
@@ -5320,12 +5315,9 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             }
         }
 
-        /// <summary>
-        /// Waits for a route or dialog handler still running, then rethrows the error one of them latched after the last step, so it fails
-        /// this attempt instead of the next one's first operation.
-        /// </summary>
+        /// <summary>Waits for the route and dialog handlers still running, whose failures go out as <c>error</c> events; never throws. Upstream's <c>flush</c>.</summary>
         public Task SettleAttemptAsync(TimeSpan timeout, CancellationToken cancellationToken) =>
-            _latch.SettleAsync(timeout, cancellationToken);
+            _handlers.FlushAsync(timeout, cancellationToken);
 
         /// <inheritdoc />
         public Func<(BrowserName Name, string Version)> BrowserIdentity(Func<CancellationToken> ended)
@@ -5339,8 +5331,6 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                         "the attempt this browser belongs to has ended"
                     );
                 }
-
-                ThrowPending();
                 if (_failure is not null)
                 {
                     throw _failure;
@@ -6360,15 +6350,13 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             });
 
         /// <summary>
-        /// The single entry of every operation (upstream's <c>PlaywrightSurface.guard</c>): rethrows an error latched on
-        /// an unawaited path before it runs anything, refuses a cancelled operation, and stops waiting on the call once the
+        /// The single entry of every operation (upstream's <c>PlaywrightSurface.guard</c>): refuses a cancelled operation, and stops waiting on the call once the
         /// operation aborts, so an abort mid-call surfaces as <c>CANCELLED</c> instead of waiting out Playwright. On a
         /// persistent context whose transport dropped, it first shares one reconnect, then dispatches once with the time
         /// that remains. An operation is never retried.
         /// </summary>
         internal async Task<T> GuardAsync<T>(string label, CancellationToken cancellationToken, Func<Task<T>> work)
         {
-            ThrowPending();
             if (_request.Value is { } request && request.Take())
             {
                 var named = work;
@@ -6398,9 +6386,6 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             }
             catch (Exception ex)
             {
-                // A handler error latched while the operation ran is its cause: a route that refused its own arguments
-                // aborts the request the step waited on.
-                ThrowPending();
                 // A persistent context keeps the port's OperationCanceledException for a caller's cancel (see COMPATIBILITY.md).
                 if (
                     _persistent is null
@@ -6805,19 +6790,11 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
 
         private IBrowserContext RequireContext()
         {
-            ThrowPending();
             return _context ?? throw new EngineException(EngineErrorCodes.InvalidState, "The browser has no context.");
         }
 
-        /// <summary>
-        /// Rethrows, once, the first error a route or dialog handler raised since the last
-        /// operation. Nothing awaits a handler, so its error fails the next
-        /// operation that reaches the page or the context.
-        /// </summary>
-        private void ThrowPending() => _latch.ThrowPending();
-
-        /// <summary>Latches an error as a handler nobody awaits would; for tests that drive the operation entry.</summary>
-        internal void Latch(Exception error) => _latch.Latch(error);
+        /// <summary>Hands one failure of a handler nobody awaits to the engine's event sink. Upstream's <c>emit({ type: 'error' })</c>.</summary>
+        private void Report(Exception error) => _onEvent?.Invoke(new EngineEvent.Failure(error));
 
         /// <summary>
         /// Runs one handler on one request. The error is kept before an undecided
@@ -6832,7 +6809,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             }
             catch (Exception ex)
             {
-                _latch.Latch(ex);
+                _handlers.Fail(ex);
                 if (!decision.Decided)
                 {
                     await decision.AbortQuietlyAsync().ConfigureAwait(false);

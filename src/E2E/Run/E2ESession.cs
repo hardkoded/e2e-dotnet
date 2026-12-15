@@ -965,6 +965,7 @@ public sealed class E2ESession : IAsyncDisposable
             )
             {
                 Steps = scope.Steps,
+                Pending = launched.Pending,
             };
             softFailures.Redact = text => scope.Redactor.Redact(text);
             browser.Redact = text => scope.Redactor.Redact(text);

@@ -25,6 +25,9 @@ public sealed partial class WebEngine
         // What the attempt takes a finished download for its report; null when the attempt keeps no report.
         private volatile Func<EngineDownload, Task>? _download;
 
+        // Where the failures of the handlers nobody awaits go, as `error` events; null when the harness hears none.
+        private volatile Action<EngineEvent>? _onEvent;
+
         // One entry per navigation the engine has in flight: the app log leaves the tab's navigation to the step that asked for it, and
         // the entry is set to the URL of a document request a test route aborted during it.
         private readonly List<RouteAbortWatch> _navigationAborts = [];
@@ -36,12 +39,12 @@ public sealed partial class WebEngine
             _appLog = options.AppLog;
             _navigation = options.Navigation;
             _download = options.Download;
+            _onEvent = options.OnEvent;
             return this;
         }
 
         /// <summary>
-        /// The attempt's open page, or null, for a reader beside the test (the trace): unlike <see cref="Page"/>, it leaves an error
-        /// a handler latched for the test's next operation to throw.
+        /// The attempt's open page, or null, for a reader beside the test (the trace): unlike <see cref="Page"/>, it never throws.
         /// </summary>
         private IPage? OpenPage() =>
             (_scope.Value?.Page ?? _request.Value?.Target?.Page ?? _page) is { IsClosed: false } page ? page : null;
