@@ -829,19 +829,16 @@ internal sealed class Redactor
     {
         // Words and ids repeat across a text, and a run's marker depends on the run alone, so each distinct run is decoded once.
         var decoded = new Dictionary<string, string>(StringComparer.Ordinal);
-        return EncodedRun.Replace(
-            text,
-            match =>
+        return EncodedRun.Replace(text, match =>
+        {
+            if (!decoded.TryGetValue(match.Value, out var rewritten))
             {
-                if (!decoded.TryGetValue(match.Value, out var rewritten))
-                {
-                    rewritten = EncodedMarker(match.Value) ?? match.Value;
-                    decoded[match.Value] = rewritten;
-                }
-
-                return rewritten;
+                rewritten = EncodedMarker(match.Value) ?? match.Value;
+                decoded[match.Value] = rewritten;
             }
-        );
+
+            return rewritten;
+        });
     }
 
     /// <summary>
@@ -927,8 +924,11 @@ internal sealed class Redactor
         /// <summary>The index of the value owning the window of <paramref name="key"/> at <paramref name="start"/>, or -1.</summary>
         public int OwnerAt(ReadOnlySpan<char> key, int start)
         {
-            return Passes(WindowHash(key, start))
-                && _owners.GetAlternateLookup<ReadOnlySpan<char>>().TryGetValue(key.Slice(start, FragmentLength), out var owner)
+            return
+                Passes(WindowHash(key, start))
+                && _owners
+                    .GetAlternateLookup<ReadOnlySpan<char>>()
+                    .TryGetValue(key.Slice(start, FragmentLength), out var owner)
                 ? owner
                 : -1;
         }
