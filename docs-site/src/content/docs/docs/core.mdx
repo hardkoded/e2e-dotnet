@@ -197,12 +197,26 @@ Give secret values to `LaunchAsync`, then fill them by name. A launch shares its
 await using var shop = await Launch.LaunchAsync(new WebEngine(), new LaunchOptions
 {
     App = new LaunchApp { Url = "https://shop.example.com" },
-    Secrets = new Dictionary<string, string>
+    Secrets = new Dictionary<string, string?>
     {
         ["SHOP_PASSWORD"] = Environment.GetEnvironmentVariable("SHOP_PASSWORD")!,
     },
 });
-await shop.Screen.GetByLabel("Password").FillAsync(Secret.Create("SHOP_PASSWORD", password));
+await shop.Screen.GetByLabel("Password").FillAsync(shop.Secrets.Get("SHOP_PASSWORD"));
+```
+
+`context.Secrets.Get(name)` returns the secret of that name. A name the launch lacks fails with `SECRET_UNAVAILABLE`, naming `launch({ secrets })`. An entry whose value is `null` reads the `E2E_SECRET_<NAME>` variable of the same name (from `LaunchOptions.Env`, else the process environment), and a value given in code wins over the variable. A secret computed at fill time goes in `LaunchOptions.SecretProviders`, by name; it is asked on every fill, and its value is redacted from then on in every context open beside it until the last one closes. A provider wins over the variable too. Giving one name in both `Secrets` and `SecretProviders` is `INVALID_CONFIG`.
+
+```csharp
+await using var shop = await Launch.LaunchAsync(new WebEngine(), new LaunchOptions
+{
+    App = new LaunchApp { Url = "https://shop.example.com" },
+    Secrets = new Dictionary<string, string?> { ["API_TOKEN"] = null },
+    SecretProviders = new Dictionary<string, SecretProvider>
+    {
+        ["ONE_TIME_CODE"] = async cancellationToken => await Totp.NextAsync(cancellationToken),
+    },
+});
 ```
 
 Every context in the program redacts the values of every launch open in it. A value is at least 6 characters. It never appears in the errors a context throws, including their `Details`, in `Screen.TreeAsync()`, or in what the agent reads. A read your code asks for, such as `TextContentAsync()`, returns the page's text as it is. A storage Blob carries the values its context knew, so a launch given none of them still redacts them after restoring it.

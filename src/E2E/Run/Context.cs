@@ -18,6 +18,7 @@ public class Context : IAsyncDisposable
     private readonly Func<Agent> _agent;
     private readonly EngineMembers? _members;
     private ContextStorage? _storage;
+    private Secrets? _secrets;
 
     /// <summary>
     /// Makes the context an engine's <see cref="EngineMembersSpec.ContextFactory"/> builds, over what the harness made for the attempt. .NET-only:
@@ -98,6 +99,24 @@ public class Context : IAsyncDisposable
             "UNSUPPORTED_CAPABILITY",
             "context.storage exists only on a context launch() opened: a test's own context has no storage member"
         );
+
+    /// <summary>
+    /// The secrets <see cref="LaunchOptions.Secrets"/> and <see cref="LaunchOptions.SecretProviders"/> gave <c>launch()</c>, by name, for
+    /// <c>Locator.FillAsync</c> and the agent. A name <c>launch()</c> lacks fails with
+    /// <c>SECRET_UNAVAILABLE</c>, naming <c>launch({ secrets })</c>. Upstream's global <c>secrets.get</c>, which finds the launch's secrets
+    /// itself. .NET-only: tests run side by side in one process, so a launched context holds its own. Only a context <c>launch()</c> opened has
+    /// them; a test's own context reads <see cref="E2E.Secrets.Current"/>.
+    /// </summary>
+    public Secrets Secrets =>
+        _secrets
+        ?? throw new ConfigurationException(
+            "UNSUPPORTED_CAPABILITY",
+            "context.Secrets exists only on a context launch() opened: a test reads Secrets.Current"
+        );
+
+    /// <summary>Sets the secrets of a context <c>launch()</c> opened.</summary>
+    internal void SetSecrets(IReadOnlyDictionary<string, Secret> values) =>
+        _secrets = new Secrets(values, new Dictionary<string, ResolvedCredential>(StringComparer.Ordinal));
 
     /// <summary>Sets the storage of a context <c>launch()</c> opened, which the harness builds over its session when it opens.</summary>
     internal void SetStorage(ContextStorage storage) => _storage = storage;
