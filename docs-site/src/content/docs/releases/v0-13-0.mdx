@@ -175,6 +175,7 @@ Assert.That(save.Shortcut, Is.EqualTo("Meta+S"));
 - **Devin and Antigravity:** `AcpExecutor.Devin()` and `AcpExecutor.Antigravity()` run agent steps on Devin CLI (`devin acp`) and Google Antigravity CLI (`agy acp`), signed in with the agent's own login. See [ACP](/features/acp).
 - **Claude Code or Codex from `e2e init`:** `e2e init --gateway claude-code` or `--gateway codex` writes `"executor": "claude-code"` (or `"codex"`) into `e2e.config.json`, so agent steps run on the coding agent's sign-in without an API key.
 - **Model picker:** `e2e init` asks which model to write for Vercel AI Gateway and OpenRouter, in a searchable list. `--model <id>` answers it without a network read.
+- **Provider list:** `e2e init` offers the model providers this release ships, then any added on the repository's `main` since, when this version can already name that provider and redact its key. Offline, or with `--gateway` or `--yes`, only the shipped list is offered.
 - **Tools for ACP agents:** tools passed to one `ActAsync` call now reach Claude Code, Codex, and other ACP agents. A project tool that returns an image sends it to the model.
 - **Attach to a running Mac app:** an `e2e mcp` session can work in a macOS app you already run, with `options: { platform: "macos", attach: true }`. Closing the session leaves the app open. See [Use a desktop app](/coding-agents/#use-a-desktop-app).
 - **`desktop-computer-use` skill:** lets a coding agent use a native macOS or Windows app for you, with no e2e project. Install it with `npx skills add hardkoded/e2e-dotnet --skill desktop-computer-use`.
@@ -193,6 +194,9 @@ Assert.That(save.Shortcut, Is.EqualTo("Meta+S"));
 - A dialog nothing answered, or a throwing route handler, fails the next step instead of surfacing only when the test ends.
 - Electron windows are read the way web pages are, so roles, names, and `GetByLabel` follow the web rules.
 - Long lists on macOS read faster: rows scrolled out of view are read without their content, and very long lists no longer drop what comes after them.
+- A cached `Agent.ActAsync` runs its read-only project tools again, and goes on only when each returns the same output. A changed output, a throw, or an output that cannot be stored hands the rest of the step to the agent (`REPLAY_MISSING` under `cache.strict`).
+- A `|` inside a code span in `summary.md`, a pull request comment, and `trace.md` is shown as written. Inside a table cell it stays escaped.
+- **Sign-in:** `e2e login` stays up when its callback cannot parse a request, and answers 400. A token, refresh, or device-code request fails on a redirect instead of following it, and provider error text is redacted, stripped of terminal controls, and cut to 200 characters before it is printed. OpenCode Console sends its login only over HTTPS to `opencode.ai`. A renewed login the store cannot save is kept and written on the next refresh.
 
 ## Breaking changes
 

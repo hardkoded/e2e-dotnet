@@ -436,9 +436,9 @@ belongs to the test's file and title path and the goal's instruction and
 params. A setup's run-unique value in a goal's `Params` goes in as
 `Values.Unique(...)` (topic `agent`), or every run misses.
 
-## The browser fixture details
+## Web context details
 
-- **Device targets:** in a suite with device targets, add `[Platforms("web")]` to a test that uses `Browser`, so the runner skips it on devices
+- **Device targets:** in a suite with device targets, add `[Platforms("web")]` to a test that uses `WebContext`, so the runner skips it on devices
   (see [Targets and platforms](/testing-frameworks/#targets-and-platforms)).
 - **Navigation:** `GotoAsync(url, new GotoOptions { WaitUntil, Timeout })`,
   `ReloadAsync`, `BackAsync`, `ForwardAsync`, `UrlAsync`, `TitleAsync`,
