@@ -97,8 +97,10 @@ public abstract class EngineStepFactory
 public sealed record EngineExtension
 {
     /// <summary>
-    /// What the engine adds to the test's <c>context</c>. A member may not shadow a core one (<c>INVALID_CONFIG</c>). An expectation surface
-    /// attached with <see cref="EngineExtend.Expectable{T}"/> comes along, so <c>expect(context)</c> reaches it.
+    /// What the engine adds to the test's <c>context</c>, read as <c>context.Members&lt;T&gt;()</c>. Upstream copies these members onto the context and
+    /// refuses one named like a core one (<c>INVALID_CONFIG</c>, also on a launched context, which it then opens nothing for); a C# object takes no
+    /// members at run time, so a member named like a core one sits on this object of its own and shadows nothing, and no check refuses it (#3683).
+    /// An expectation surface attached with <see cref="EngineExtend.Expectable{T}"/> comes along, so <c>expect(context)</c> reaches it.
     /// </summary>
     public object? Context { get; init; }
 

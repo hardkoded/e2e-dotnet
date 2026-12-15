@@ -138,6 +138,55 @@ public sealed class CoreTests : IAsyncLifetime
         Assert.Equal(1, fake.WorkerDisposes);
     }
 
+    // .NET-only, the inverted case of upstream's `refuses an engine's context member named as a core one, and opens nothing it would have
+    // shadowed` (core.test.ts, tester-army/e2e#2969, #3683): upstream copies the engine's members onto the launched context and refuses a
+    // `dispose` member with INVALID_CONFIG after opening the handle; a C# context takes no members at run time, so the launched context opens,
+    // the members stay on their own object, and the core members keep their names.
+    [Fact]
+    public async Task Opens_a_launched_context_whose_engine_members_are_named_like_core_ones()
+    {
+        var extendCalls = 0;
+        var engine = EngineManifest.DefineEngine(
+            new EngineSpec
+            {
+                Name = "fake",
+                Version = "1",
+                Platform = "fake",
+                Observe = (_, _) =>
+                    Task.FromResult(EngineHandleWrap.SnapshotOf(new Observation { Route = "/", Roots = [] })),
+                Extend = (_, _) =>
+                {
+                    extendCalls++;
+                    return new EngineExtension { Context = new CoreNamedMembers() };
+                },
+            }
+        );
+        var context = await Launch.LaunchAsync(
+            engine,
+            new LaunchOptions { Cwd = _dir, Env = new Dictionary<string, string?>() }
+        );
+        _hosts.Add(context);
+
+        var members = context.Members<CoreNamedMembers>();
+        Assert.Equal("engine dispose", members.Dispose);
+        Assert.Equal("engine name", members.Name);
+        Assert.Equal("engine platform", members.Platform);
+        Assert.Equal("fake", context.Platform);
+        Assert.NotEqual(members.Name, context.Name);
+        Assert.IsType<ContextStorage>(context.Storage);
+        Assert.Equal(1, extendCalls);
+        await context.DisposeAsync();
+    }
+
+    private sealed class CoreNamedMembers
+    {
+        public string Dispose => "engine dispose";
+
+        public string Name => "engine name";
+
+        public string Platform => "engine platform";
+    }
+
     [Fact]
     public async Task Lets_two_launches_share_one_engine_instance_each_on_a_worker_scope_of_its_own()
     {

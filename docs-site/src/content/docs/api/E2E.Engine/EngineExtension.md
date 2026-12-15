@@ -74,8 +74,10 @@ public object? Context { get; init; }
 ```
 
 
-What the engine adds to the test's `context`. A member may not shadow a core one (`INVALID_CONFIG`). An expectation surface
-attached with `Expectable<T>` comes along, so `expect(context)` reaches it.
+What the engine adds to the test's `context`, read as `context.Members<T>()`. Upstream copies these members onto the context and
+refuses one named like a core one (`INVALID_CONFIG`, also on a launched context, which it then opens nothing for); a C# object takes no
+members at run time, so a member named like a core one sits on this object of its own and shadows nothing, and no check refuses it (#3683).
+An expectation surface attached with `Expectable<T>` comes along, so `expect(context)` reaches it.
 
 **Value:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 
