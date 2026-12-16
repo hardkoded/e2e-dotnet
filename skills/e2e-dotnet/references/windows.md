@@ -174,7 +174,7 @@ On another host a `windows` target is `INVALID_CONFIG` before any session opens.
 
 ## Known limits
 
-- `App.BackAsync` is `UNSUPPORTED_CAPABILITY`: a desktop app has no history the engine can see. Tap the app's own back button.
+- `Screen.BackAsync` is `UNSUPPORTED_CAPABILITY`: a desktop app has no history the engine can see. Tap the app's own back button.
 - `App.ClearStateAsync` relaunches the app and removes nothing.
 - No video: `video` on a `windows` target fails the attempt with `UNSUPPORTED_CAPABILITY`.
 - No tap modifiers: a pattern invoke holds no keys.

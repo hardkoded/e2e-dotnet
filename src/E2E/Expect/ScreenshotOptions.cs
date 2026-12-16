@@ -33,7 +33,7 @@ public sealed class ScreenshotOptions
 /// <param name="Height">Height, above 0.</param>
 public sealed record ScreenshotClip(double X, double Y, double Width, double Height);
 
-/// <summary>The part of the screen <c>App.ScreenshotAsync</c> takes. Upstream's <c>AppScreenshotOptions</c>.</summary>
+/// <summary>The part of the screen <c>Screen.ScreenshotAsync</c> takes. Upstream's <c>AppScreenshotOptions</c>.</summary>
 public sealed class AppScreenshotOptions
 {
     /// <summary>
@@ -53,7 +53,7 @@ public sealed class AppScreenshotOptions
 
 /// <summary>
 /// Options of <c>Expect.That(screen).ToHaveScreenshotAsync</c>: those of a locator's (<see cref="ScreenshotOptions"/>, which converts to this
-/// type), and the part of the screen <c>App.ScreenshotAsync</c> takes. Upstream's <c>ScreenScreenshotOptions</c>.
+/// type), and the part of the screen <c>Screen.ScreenshotAsync</c> takes. Upstream's <c>ScreenScreenshotOptions</c>.
 /// </summary>
 public sealed class ScreenScreenshotOptions
 {

@@ -179,12 +179,12 @@ Calls on `MobileContext` run only on a device. Calls on `Screen`, `App`, `Agent`
 | `driver.removeApp(id)`, `driver.isAppInstalled(id)` | `MobileContext.UninstallAppAsync(id)`, `MobileContext.IsAppInstalledAsync(id)`. Both resolve to a `bool` |
 | `driver.background(seconds)` | `MobileContext.HomeAsync()`, `await Task.Delay(TimeSpan.FromSeconds(seconds))` for a positive `seconds`, then `MobileContext.OpenAppAsync(id)` |
 | `driver.url('myapp://x')`, `mobile: deepLink` | `MobileContext.OpenLinkAsync("myapp://x")` |
-| `driver.back()`, `driver.hideKeyboard()`, `pressKeyCode` for Home | `App.BackAsync()`, `MobileContext.DismissKeyboardAsync()`, `MobileContext.HomeAsync()` |
+| `driver.back()`, `driver.hideKeyboard()`, `pressKeyCode` for Home | `Screen.BackAsync()`, `MobileContext.DismissKeyboardAsync()`, `MobileContext.HomeAsync()` |
 | `driver.isKeyboardShown()` | `MobileContext.IsKeyboardShownAsync()`. It reads the screen as it is now: after an action that opens or closes the keyboard, poll it with `Expect.Poll` |
 | `driver.getPageSource()` | `Screen.TreeAsync()`, or `Screen.DebugAsync()` to print it |
 | `driver.getWindowSize()` | `MobileContext.ViewportAsync()`, `ViewportSize(Width, Height)` in CSS pixels |
-| `driver.takeScreenshot()` | `App.ScreenshotAsync("label")`, secure fields masked |
-| `startRecordingScreen()`, `stopRecordingScreen()` | `App.StartRecordingAsync()`, `App.StopRecordingAsync()`, or `E2E_VIDEO=on dotnet test` |
+| `driver.takeScreenshot()` | `Screen.ScreenshotAsync("label")`, secure fields masked |
+| `startRecordingScreen()`, `stopRecordingScreen()` | `Screen.StartRecordingAsync()`, `Screen.StopRecordingAsync()`, or `E2E_VIDEO=on dotnet test` |
 | `mobile: setPermission`, `mobile: changePermissions` | `MobileContext.SetPermissionAsync(DevicePermission.Camera, PermissionState.Grant)`, one per call, on the target's app, which need not be running; call it before the app launches |
 | `driver.acceptAlert()`, `driver.dismissAlert()` | `MobileContext.AlertAsync(AlertAction.Accept)`, `MobileContext.AlertAsync(AlertAction.Dismiss)` |
 | `driver.setGeoLocation({ latitude, longitude })` | `MobileContext.SetLocationAsync(new Coordinates(latitude, longitude))` |

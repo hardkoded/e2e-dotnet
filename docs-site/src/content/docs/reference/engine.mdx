@@ -147,10 +147,10 @@ public enum OperationOrigin { Test, Agent }
 | `Keyboard` | `TypeTextAsync`; `PressAsync` | Input to whatever holds focus; the agent's `type` and `press` without a target; `Screen.Keyboard`. |
 | `Screens` (`EngineSpec.Screens`) | `ObserveAsync`; `EngineScreensSpec.List`, `Activate`, `Close`, and optionally `Open` | A session's tabs or windows, each addressable: an operation names one in `OperationContext.Screen`, and the test's `Context` lists them. See [Screens](#screens). Named `screens` in the manifest. |
 | `Scroll` | `SwipeAsync` | The viewport swipe, `LocatorAction.Swipe`, `LocatorAction.ScrollIntoView`; the agent's `scroll` and `scroll_to`. |
-| `History` | `BackAsync` | `App.BackAsync()`, the agent's `back`. |
+| `History` | `BackAsync` | `Screen.BackAsync()`, the agent's `back`. |
 | `Screenshot` | `ScreenshotAsync` | `ToHaveScreenshotAsync`. |
 | `TapModifiers` | `PerformAsync` | `Modifiers` on `Tap`, `DoubleTap`, `MultiTap`, and `SecondaryTap`. |
-| `Video` | `StartVideoAsync`, `StopVideoAsync` | Every `video` mode but `off`, and `App.StartRecordingAsync()`. |
+| `Video` | `StartVideoAsync`, `StopVideoAsync` | Every `video` mode but `off`, and `Screen.StartRecordingAsync()`. |
 | `PinnedApp` | `RestartAsync` | A target with no app URL: `App.OpenAsync()` calls `RestartAsync`. .NET-only name for upstream's `launchesPinnedApp`. |
 | `Upload` | `PerformAsync` with `SetInputFiles` | The agent's `upload` tool. .NET-only name. |
 | `State` | `CaptureStateAsync`, `RestoreStateAsync` | Saved sessions. .NET-only name for the optional `state` capability. |
@@ -167,12 +167,12 @@ public enum OperationOrigin { Test, Agent }
 
 Core accepts a `file:` `app.url` for any engine: refusing one is the engine `Validate`'s to say, told `EngineValidateOptions.FileApp = true` from the harness's own reading of the URL (`file:8443/report` is the host `file` on port 8443, not a file). Refuse there what cannot read the runner's disk: the web engine refuses a file app with a browser provider (`WebEngineOptions.Browser`), `Connect`, or `Headers` as `INVALID_CONFIG`, and core itself refuses `app.basicAuth` beside a file URL before `Validate`. The harness checks only the snapshot's `Location`, so `ObserveAsync` must report the location of the top-level document it read, and leave out a child document unless both the document read and the browser's URL for it after the read are the app's. A URL taken before the read decides nothing.
 
-An engine that cannot capture the whole scrollable page refuses it itself: `IEngineSession.ScreenshotArtifactAsync(label, EngineScreenshotOptions, context, ct)` throws `UNSUPPORTED_CAPABILITY` for `EngineScreenshotOptions.FullPage`, and `ObserveAsync` throws it for `ObserveOptions.FullPage` beside `Pixels`. The harness does not check, and there is no capability to declare: the mobile, Windows, and macOS desktop engines throw, and the web and Electron engines capture the page. It serves `App.ScreenshotAsync(new AppScreenshotOptions { FullPage = true })` and `ToHaveScreenshotAsync(new ScreenScreenshotOptions { FullPage = true })`. A full-page capture masks every secure field on the page, not only those in the viewport. A `Clip` of the viewport needs no flag: the harness cuts it from the engine's screenshot at the screenshot's own density.
+An engine that cannot capture the whole scrollable page refuses it itself: `IEngineSession.ScreenshotArtifactAsync(label, EngineScreenshotOptions, context, ct)` throws `UNSUPPORTED_CAPABILITY` for `EngineScreenshotOptions.FullPage`, and `ObserveAsync` throws it for `ObserveOptions.FullPage` beside `Pixels`. The harness does not check, and there is no capability to declare: the mobile, Windows, and macOS desktop engines throw, and the web and Electron engines capture the page. It serves `Screen.ScreenshotAsync(new AppScreenshotOptions { FullPage = true })` and `ToHaveScreenshotAsync(new ScreenScreenshotOptions { FullPage = true })`. A full-page capture masks every secure field on the page, not only those in the viewport. A `Clip` of the viewport needs no flag: the harness cuts it from the engine's screenshot at the screenshot's own density.
 
 | Capability | Needs |
 | --- | --- |
-| `App.ScreenshotAsync` with a `Clip` | `Screenshot`, with `Observation.Viewport` |
-| `App.ScreenshotAsync`, `ToHaveScreenshotAsync` with `FullPage` | `Screenshot`, and an engine that captures the page |
+| `Screen.ScreenshotAsync` with a `Clip` | `Screenshot`, with `Observation.Viewport` |
+| `Screen.ScreenshotAsync`, `ToHaveScreenshotAsync` with `FullPage` | `Screenshot`, and an engine that captures the page |
 
 `EngineScreenshotOptions(FullPage, Clip)` (upstream's `EngineScreenshotOptions`) carries `FullPage`, the whole scrollable page, and `Clip`, the part of the page to keep in CSS pixels from the page's top-left corner: finite, with a width and height above 0, as the harness checked. Throw `UNSUPPORTED_CAPABILITY` when the engine cannot capture `FullPage`. Keep the part of the clip on the page and throw `INVALID_ARGUMENT` when none of it is. `EngineArtifactsSpec.Screenshot` takes the options as its first argument (and the protocol's `artifacts/screenshot` `{ label?, operation, options? }`, options `{ fullPage?, clip? }`).
 
@@ -233,10 +233,10 @@ The scroll verbs, `upload`, `navigate`, and `back` follow `EngineCapabilities` w
 | `Locator.PressSequentiallyAsync` | the `focus` kind in `ActionKinds` and `Keyboard`; the harness composes a `Focus` action and `TypeTextAsync` |
 | `ToHaveScreenshotAsync` | `Screenshot` |
 | saved sessions | `State` |
-| `App.ScreenshotAsync()` | `ScreenshotArtifactAsync` |
+| `Screen.ScreenshotAsync()` | `ScreenshotArtifactAsync` |
 | every `video` mode but `off` | `Video` |
 | `App.OpenAsync()` | `OpenAsync`; on a target with no app URL, `RestartAsync` when `PinnedApp` |
-| `App.BackAsync()` | `BackAsync` |
+| `Screen.BackAsync()` | `BackAsync` |
 | `App.RestartAsync()` | `RestartAsync` |
 | `App.ClearStateAsync()` | `ClearStateAsync` |
 
@@ -491,7 +491,7 @@ Steering hooks behind the universal `App` fixture and the agent's `navigate`, `b
 | --- | --- |
 | `OpenAsync(url, ct)` | `App.OpenAsync()`, the agent's `navigate`, the reopen after `RestartAsync` and `ClearStateAsync`. The URL is resolved against the base URL and the origin policy. |
 | `OpenLinkAsync(url, context, ct)` | `App.OpenAsync(path)` on a target with `app.linkBase`: the joined link, its scheme already checked, opened in the app under test as a deep link or a universal link would be. The device engine opens it in the pinned app, as `MobileContext.OpenLinkAsync` does. |
-| `BackAsync(ct)` | `App.BackAsync()`, the agent's `back`. With no earlier entry it does nothing. |
+| `BackAsync(ct)` | `Screen.BackAsync()`, the agent's `back`. With no earlier entry it does nothing. |
 | `ResizeAsync(size, context, ct)` | the agent's `resize_viewport`; `size` is a `TraceViewport` in CSS pixels and holds for this page and every page the attempt opens after it. |
 | `SwitchTabAsync(index, context, ct)` | the agent's `switch_tab`; `index` is zero-based in the order the tabs opened, as `Observation.Tabs` counts them. An index with no open tab is `ACTION_FAILED`. |
 | `CloseTabAsync(index, context, ct)` | the agent's `close_tab`; `index` counts as for `SwitchTabAsync`. Closing the tab shown shows another, such as the tab that opened it. An index with no open tab, or the last open tab, is `ACTION_FAILED`. |
@@ -644,7 +644,7 @@ An engine that keeps no artifacts fails a screenshot with `UNSUPPORTED_CAPABILIT
 
 #### Videos
 
-The harness calls `StartVideoAsync` for an attempt whose video mode records, and for each `App.StartRecordingAsync()`, so one attempt may start and stop several times. It moves the files a stop returns before the next start, and never starts while a recording runs.
+The harness calls `StartVideoAsync` for an attempt whose video mode records, and for each `Screen.StartRecordingAsync()`, so one attempt may start and stop several times. It moves the files a stop returns before the next start, and never starts while a recording runs.
 
 - `StartVideoAsync` runs after `StartAsync` and any session restore, within the launch timeout.
 - `StopVideoAsync` runs before `DisposeAsync`, within the cleanup timeout.

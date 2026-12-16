@@ -139,7 +139,7 @@ public sealed class SignInFormOnWindowsTests : TestbedTest
         var beside = await Screen.GetByRole("textbox", "Username").BoundingBoxAsync();
         Assert.That(field, Is.Not.Null);
         Assert.That(beside, Is.Not.Null);
-        var file = await App.ScreenshotAsync("filled");
+        var file = await Screen.ScreenshotAsync("filled");
         // Windows measures boxes and captures in the same physical pixels.
         using var image = SKBitmap.Decode(file);
         Assert.That(BlackShare(image, field!), Is.EqualTo(1));

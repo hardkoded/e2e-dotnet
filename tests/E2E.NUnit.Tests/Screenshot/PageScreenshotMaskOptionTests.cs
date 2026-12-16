@@ -130,7 +130,7 @@ public sealed class PageScreenshotMaskOptionTests : ScreenshotTest
     {
         await WebContext.SetViewportAsync(500, 500);
         await WebContext.GotoAsync("/grid.html");
-        var screenshot1 = await File.ReadAllBytesAsync(await App.ScreenshotAsync());
+        var screenshot1 = await File.ReadAllBytesAsync(await Screen.ScreenshotAsync());
         await StoreMaskedReferenceAsync("should-remove-mask-after-screenshot", [new MaskTarget("div", 1)]);
         await Expect
             .That(Screen)
@@ -138,7 +138,7 @@ public sealed class PageScreenshotMaskOptionTests : ScreenshotTest
                 "should-remove-mask-after-screenshot",
                 new ScreenshotOptions { Mask = [WebContext.Locator("div").Nth(1)] }
             );
-        var screenshot2 = await File.ReadAllBytesAsync(await App.ScreenshotAsync());
+        var screenshot2 = await File.ReadAllBytesAsync(await Screen.ScreenshotAsync());
         Assert.That(screenshot1.AsSpan().SequenceEqual(screenshot2), Is.True);
     }
 

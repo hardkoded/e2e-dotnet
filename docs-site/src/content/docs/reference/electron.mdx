@@ -130,7 +130,7 @@ The app is the target's `app`, documented under [the app under test](/reference/
 - `app.launchArguments` holds the switches every launch gets: your app's own, and Electron's or Chromium's, such as `--lang=en-US`.
 - `App.OpenAsync()` launches the app and waits for a window to load. Any window counts, so a splash screen may close first. `Screen` then reads the window that loaded.
 - Every test starts on an empty user-data directory of its own and ends with the app quit. `App.RestartAsync()` relaunches on the same data, and `App.ClearStateAsync()` relaunches on empty data.
-- `App.BackAsync()` goes to the active window's previous history entry and returns once the window shows it. A navigation the app or one of its frames starts meanwhile can end that wait early. It fails with `NOT_ACTIONABLE` when there is no entry, and with `ACTION_MAY_HAVE_COMMITTED` when the step's timeout runs out after the window was sent back, for example while the page before is still loading.
+- `Screen.BackAsync()` goes to the active window's previous history entry and returns once the window shows it. A navigation the app or one of its frames starts meanwhile can end that wait early. It fails with `NOT_ACTIONABLE` when there is no entry, and with `ACTION_MAY_HAVE_COMMITTED` when the step's timeout runs out after the window was sent back, for example while the page before is still loading.
 
 | Throws | When |
 | --- | --- |
@@ -639,4 +639,4 @@ public sealed class Dialog
 
 ## Related
 
-The [Electron](/get-started/electron/) guide covers setup, recipes for each context member, packaged apps, and Linux CI. The portable lifecycle methods (`OpenAsync`, `RestartAsync`, `ClearStateAsync`, `BackAsync`) are on `App`.
+The [Electron](/get-started/electron/) guide covers setup, recipes for each context member, packaged apps, and Linux CI. The portable lifecycle methods (`OpenAsync`, `RestartAsync`, `ClearStateAsync`) are on `App`, and `BackAsync` is on `Screen`.

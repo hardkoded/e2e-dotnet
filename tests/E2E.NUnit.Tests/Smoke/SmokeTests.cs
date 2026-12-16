@@ -35,7 +35,7 @@ public sealed class SmokeTests : E2ETest
         await Expect.That(WebContext).ToHaveURLAsync("/todos");
         await Expect.That(Screen.GetByRole("heading", "Todos")).ToBeVisibleAsync();
 
-        await App.BackAsync();
+        await Screen.BackAsync();
         await Expect.That(WebContext).ToHaveURLAsync("/");
     }
 
@@ -43,7 +43,7 @@ public sealed class SmokeTests : E2ETest
     public async Task Screenshots_capture_evidence()
     {
         await App.OpenAsync();
-        await App.ScreenshotAsync("landing");
+        await Screen.ScreenshotAsync("landing");
     }
 
     [Test]

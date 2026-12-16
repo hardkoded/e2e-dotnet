@@ -521,7 +521,7 @@ internal sealed class SessionTestLines(TestLineOptions options)
             case "navigate":
                 return LinePlan.Of(NavigationLine(Field(args, "url") ?? "", _options.AppBase));
             case "back":
-                return LinePlan.Of("await App.BackAsync();");
+                return LinePlan.Of("await Screen.BackAsync();");
             case "resize_viewport":
                 return LinePlan.None(
                     "set "

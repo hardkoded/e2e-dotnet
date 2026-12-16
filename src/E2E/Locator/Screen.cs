@@ -29,6 +29,7 @@ public class Screen
     private Action _failed = static () => { };
     private string? _artifactsDir;
     private Action<string, string> _attachArtifact = static (_, _) => { };
+    private App? _lifecycle;
 
     internal Screen(
         Func<CancellationToken, Task<Observation>> observe,
@@ -816,6 +817,78 @@ public class Screen
         get => Root._attachArtifact;
         set => Root._attachArtifact = value;
     }
+
+    /// <summary>The app lifecycle the attempt's first screen runs <see cref="BackAsync"/>, <see cref="ScreenshotAsync(string?, AppScreenshotOptions?, CancellationToken)"/>, and the recording members on; null outside a session (upstream's <c>screenLifecycle</c> input).</summary>
+    internal App? Lifecycle
+    {
+        get => Root._lifecycle;
+        set => Root._lifecycle = value;
+    }
+
+    /// <summary>The lifecycle over this screen: the first screen's, or, on a window screen, the one that names it.</summary>
+    internal virtual App LifecycleOf(string api) =>
+        Lifecycle
+        ?? throw new EngineException(
+            EngineErrorCodes.InvalidState,
+            $"{api} outside an attempt: the screen has no app lifecycle"
+        );
+
+    /// <summary>
+    /// Goes back one entry in the history, using the action timeout. Throws <c>UNSUPPORTED_CAPABILITY</c> where the engine has no back, as the desktop
+    /// does. Upstream's <c>screen.back</c>.
+    /// </summary>
+    public Task BackAsync(CancellationToken cancellationToken = default) =>
+        LifecycleOf("screen.back").BackAsync(cancellationToken);
+
+    /// <summary>
+    /// Captures a redacted evidence screenshot: secure fields are masked at the source. The file is an attempt artifact under
+    /// <c>screenshots/</c>, and the returned path is absolute (upstream's <c>screen.screenshot</c>). A screenshot taken while the page navigates
+    /// captures the document showing. Throws <c>UNSUPPORTED_CAPABILITY</c> on an engine that keeps no screenshots, and <c>POLICY_DENIED</c> on iOS
+    /// and Android when a secure field on screen has no bounds to mask.
+    /// </summary>
+    /// <param name="label">Names the step and joins the file name.</param>
+    /// <param name="options">The part of the screen to keep: the whole page with <see cref="AppScreenshotOptions.FullPage"/>, or the rectangle <see cref="AppScreenshotOptions.Clip"/> names.</param>
+    /// <param name="cancellationToken">Cancels the capture.</param>
+    [System.Runtime.CompilerServices.OverloadResolutionPriority(1)]
+    public Task<string> ScreenshotAsync(
+        string? label = null,
+        AppScreenshotOptions? options = null,
+        CancellationToken cancellationToken = default
+    ) => LifecycleOf("screen.screenshot").ScreenshotAsync(label, options, cancellationToken);
+
+    /// <inheritdoc cref="ScreenshotAsync(string?, AppScreenshotOptions?, CancellationToken)"/>
+    public Task<string> ScreenshotAsync(AppScreenshotOptions options, CancellationToken cancellationToken = default) =>
+        ScreenshotAsync(null, options, cancellationToken);
+
+    /// <summary>Captures a redacted evidence screenshot of the viewport, as <see cref="ScreenshotAsync(string?, AppScreenshotOptions?, CancellationToken)"/> does.</summary>
+    /// <param name="label">Names the step and joins the file name.</param>
+    /// <param name="cancellationToken">Cancels the capture.</param>
+    [System.Runtime.CompilerServices.OverloadResolutionPriority(1)]
+    public Task<string> ScreenshotAsync(string? label, CancellationToken cancellationToken) =>
+        ScreenshotAsync(label, null, cancellationToken);
+
+    /// <summary>
+    /// Starts recording the screen, until <see cref="StopRecordingAsync"/>. One recording at a time, and none while the test's
+    /// <c>video</c> records, since the engine has one recorder: set the test's video to <c>off</c>. A recording still running when the
+    /// test ends is stopped and kept. Like the test's video, a recording masks nothing. Upstream's <c>screen.startRecording</c>.
+    /// Throws <c>UNSUPPORTED_CAPABILITY</c> while the test's video records or when the engine records no video, and
+    /// <c>INVALID_ARGUMENT</c> when another recording is running.
+    /// </summary>
+    /// <param name="options">Names the file: <c>recordings/001-&lt;name&gt;.&lt;ext&gt;</c>.</param>
+    /// <param name="cancellationToken">Cancels the start.</param>
+    public Task StartRecordingAsync(RecordingOptions? options = null, CancellationToken cancellationToken = default) =>
+        LifecycleOf("screen.startRecording").StartRecordingAsync(options, cancellationToken);
+
+    /// <summary>
+    /// Stops the recording and returns its videos, in play order: a file (absolute <c>Path</c>) under the attempt's <c>recordings/</c>,
+    /// named <c>001-&lt;name&gt;.&lt;ext&gt;</c>, or a link when a hosted browser or device keeps the recording. There is one video, except on
+    /// the web when the page was replaced while it recorded: then one per page. The step links each video in the trace. Never empty.
+    /// Upstream's <c>screen.stopRecording</c>. Throws <c>INVALID_ARGUMENT</c> when no recording is running and <c>ENGINE_FAILURE</c> when the
+    /// engine wrote no video.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the stop.</param>
+    public Task<IReadOnlyList<RecordedVideo>> StopRecordingAsync(CancellationToken cancellationToken = default) =>
+        LifecycleOf("screen.stopRecording").StopRecordingAsync(cancellationToken);
 }
 
 /// <summary>A query that resolves against a fresh observation every time it is used.</summary>

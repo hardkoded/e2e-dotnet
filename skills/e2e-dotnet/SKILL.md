@@ -142,7 +142,7 @@ Cypress, Detox, Maestro, or TesterArmy suite to e2e one slice at a time.
   does not); it is reported when the garbage collector collects the task, so a
   task kept alive past the test may report later, as a run error
   `UNHANDLED_REJECTION` between tests.
-  Its steps, `App.StartRecordingAsync` recordings (and hosted links), and
+  Its steps, `Screen.StartRecordingAsync` recordings (and hosted links), and
   downloads are in the test's report under its name, kept whatever `video`
   says. A name made again after its context closed is keyed `<name>~2`, and an
   unnamed `ToHaveScreenshotAsync` on it is stored as `<title>--<name>-<n>`.

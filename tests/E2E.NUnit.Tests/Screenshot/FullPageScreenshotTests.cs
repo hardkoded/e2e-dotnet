@@ -27,7 +27,7 @@ public sealed class FullPageScreenshotTests : ScreenshotTest
                 """
             )
         );
-        var screenshot = Read(await App.ScreenshotAsync(new AppScreenshotOptions { FullPage = true }));
+        var screenshot = Read(await Screen.ScreenshotAsync(new AppScreenshotOptions { FullPage = true }));
         Assert.That(screenshot.Height, Is.EqualTo(1200));
         Assert.That(Rgb(screenshot, 100, 920), Is.EqualTo((0, 0, 0)));
         Assert.That(Rgb(screenshot, 100, 960), Is.EqualTo((255, 255, 255)));
@@ -80,7 +80,7 @@ public sealed class FullPageScreenshotTests : ScreenshotTest
         await WebContext.SetViewportAsync(500, 500);
         await WebContext.GotoAsync("/grid.html");
         var error = await Assert.ThrowsAsync<TestException>(() =>
-            App.ScreenshotAsync(
+            Screen.ScreenshotAsync(
                 new AppScreenshotOptions { FullPage = true, Clip = new ScreenshotClip(0, 100_000, 10, 10) }
             )
         );

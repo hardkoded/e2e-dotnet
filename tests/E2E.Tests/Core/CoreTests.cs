@@ -573,7 +573,7 @@ public sealed class CoreTests : IAsyncLifetime
 
         Assert.Contains(
             Path.Combine(_dir, "shots"),
-            await session.App.ScreenshotAsync("product"),
+            await session.Screen.ScreenshotAsync("product"),
             StringComparison.Ordinal
         );
         await session.CloseAsync();
@@ -1020,7 +1020,7 @@ public sealed class CoreTests : IAsyncLifetime
         );
         Assert.Equal(
             "UNSUPPORTED_CAPABILITY",
-            (await Assert.ThrowsAnyAsync<E2EException>(() => nowhere.App.BackAsync())).Code
+            (await Assert.ThrowsAnyAsync<E2EException>(() => nowhere.Screen.BackAsync())).Code
         );
     }
 

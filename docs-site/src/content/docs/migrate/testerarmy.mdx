@@ -121,7 +121,7 @@ For xUnit v3, use `E2E.XUnit.V3`, `[Fact]`, and `[Trait("TestCategory", "RealMod
 | `assert` step | `Agent.AssertAsync("...")`, then a locator assertion when a label or test id names the end state |
 | `login` step | an `[E2ESetup]` test that signs in and calls `SaveSessionAsync()`, and `[E2ESession]` on each test, see [Authentication](/features/signing-in/) |
 | `files` step, `@receipt.jpg` in a step, on web | the file's repository path in the goal: `Agent.ActAsync("attach tests/fixtures/receipt.jpg")`, or `locator.SetInputFilesAsync()` |
-| `screenshot` step | `App.ScreenshotAsync("label")` |
+| `screenshot` step | `Screen.ScreenshotAsync("label")` |
 | `javascript` step | `WebContext.EvaluateAsync<T>()`. It fails only when the code throws, so check a `{ success: false }` return with an assertion |
 | step with `disabled: true` | leave it out |
 | disabled test | `[Ignore]` (NUnit) or `[Fact(Skip = "...")]` (xUnit) |

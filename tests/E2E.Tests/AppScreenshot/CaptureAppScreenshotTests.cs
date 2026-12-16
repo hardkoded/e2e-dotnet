@@ -8,7 +8,7 @@ using E2E.Internal;
 namespace E2E.Tests.AppScreenshot;
 
 /// <summary>
-/// Upstream's <c>app-screenshot.test.ts</c>, <c>describe('captureAppScreenshot')</c>: <c>app.screenshot()</c> cuts a clip of the viewport
+/// Upstream's <c>app-screenshot.test.ts</c>, <c>describe('captureAppScreenshot')</c>: <c>screen.screenshot()</c> cuts a clip of the viewport
 /// from the engine's screenshot at its own pixel density on any engine, and hands a full page, clipped or not, to the engine, which refuses
 /// it when it cannot take one.
 /// </summary>

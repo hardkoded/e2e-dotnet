@@ -321,7 +321,7 @@ public sealed class ControlsPageTests : TestbedTest
             );
             // A test's own locator still reads what its app shows.
             await Expect.That(Screen.GetByText("outside the app")).ToBeVisibleAsync();
-            var refused = await RefusedAsync(() => App.ScreenshotAsync("outside"));
+            var refused = await RefusedAsync(() => Screen.ScreenshotAsync("outside"));
             Assert.Equal("POLICY_DENIED", refused.Code);
             Assert.Matches(new Regex(@"left the app's directory"), refused.ToString());
         }

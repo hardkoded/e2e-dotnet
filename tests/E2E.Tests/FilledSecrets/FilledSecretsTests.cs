@@ -293,7 +293,7 @@ public sealed class FilledSecretsRun : IAsyncLifetime
             case "fills a visible field":
                 await app.OpenAsync();
                 await screen.GetByLabel("Focus target").FillAsync(password);
-                await app.ScreenshotAsync("after-fill");
+                await screen.ScreenshotAsync("after-fill");
                 break;
             default:
                 throw new InvalidOperationException(title);

@@ -210,7 +210,7 @@ public sealed class WebEngineTests
             await browser.WaitForURLAsync("/first");
             await browser.ForwardAsync();
             await browser.WaitForURLAsync(new Regex("/second$"));
-            await session.App.BackAsync();
+            await session.Screen.BackAsync();
             await browser.WaitForURLAsync("/first");
             var missed = await Assert.ThrowsAsync<TestException>(() =>
                 browser.WaitForURLAsync("/never", TimeSpan.FromMilliseconds(200))

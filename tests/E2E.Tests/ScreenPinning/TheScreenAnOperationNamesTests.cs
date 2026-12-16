@@ -26,8 +26,8 @@ public sealed class TheScreenAnOperationNamesTests
         await session.Screen.GetByRole("button").TapAsync();
         await session.Screen.TreeAsync();
         await session.Screen.TapAtAsync(new ScreenPoint(10, 10));
-        await session.App.BackAsync();
-        await session.App.ScreenshotAsync();
+        await session.Screen.BackAsync();
+        await session.Screen.ScreenshotAsync();
         return fake.Operations;
     }
 

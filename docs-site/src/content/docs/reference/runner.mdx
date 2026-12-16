@@ -289,7 +289,7 @@ public class SettingsTests
         try
         {
             await session.Agent.ActAsync("open settings and turn on dark mode");
-            await session.App.ScreenshotAsync();
+            await session.Screen.ScreenshotAsync();
         }
         finally
         {

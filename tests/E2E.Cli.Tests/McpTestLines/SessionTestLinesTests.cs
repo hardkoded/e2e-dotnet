@@ -399,7 +399,7 @@ public sealed class SessionTestLinesTests
                 """{ "target": "n2" }"""
             ),
             ("await App.OpenAsync(\"/settings\");", "navigate", """{ "url": "http://127.0.0.1:4100/settings" }"""),
-            ("await App.BackAsync();", "back", "{}"),
+            ("await Screen.BackAsync();", "back", "{}"),
         ];
         foreach (var (line, tool, args) in lines)
         {

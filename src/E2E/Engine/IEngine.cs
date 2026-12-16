@@ -790,7 +790,7 @@ public interface IEngineSession : IAsyncDisposable
     /// Goes back one entry in the session history. With no earlier entry it does nothing.
     /// Engines that declare <see cref="EngineCapabilities.History"/> implement it.
     /// </summary>
-    Task BackAsync(CancellationToken cancellationToken) => Unsupported("app.back");
+    Task BackAsync(CancellationToken cancellationToken) => Unsupported("screen.back");
 
     /// <summary>
     /// <see cref="BackAsync(CancellationToken)"/> with <paramref name="context"/>: upstream's <c>back(operation)</c>. The default drops the
@@ -944,7 +944,7 @@ public interface IEngineSession : IAsyncDisposable
     /// <summary>
     /// Starts recording the surface, once its page can be recorded. Engines that declare
     /// <see cref="EngineCapabilities.Video"/> implement it. An attempt may start and stop more than once, never overlapping: the
-    /// runner calls it for the attempt's video and for each <c>app.StartRecordingAsync()</c>, and moves the files a stop returns
+    /// runner calls it for the attempt's video and for each <c>Screen.StartRecordingAsync()</c>, and moves the files a stop returns
     /// before the next start. Upstream's <c>startVideo</c>.
     /// </summary>
     Task StartVideoAsync(CancellationToken cancellationToken) => Unsupported("video recording");

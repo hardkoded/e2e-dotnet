@@ -65,7 +65,7 @@ internal sealed class ReporterRunKit : IDisposable
     {
         await using var session = await StartAsync(title, config: config);
         await session.App.OpenAsync("/");
-        await session.App.ScreenshotAsync("submit");
+        await session.Screen.ScreenshotAsync("submit");
         session.Complete();
     }
 
