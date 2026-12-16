@@ -138,24 +138,25 @@ public sealed class OpenHostDeadlineTests : IAsyncLifetime
         );
 
         var failures = await session.CloseAsync();
-        foreach (var failure in failures)
-        {
-            if (failure is E2EException { Code: "TEST_TIMEOUT" })
-            {
-                continue;
-            }
-
-            var secondary = Assert.IsAssignableFrom<E2EException>(failure);
-            Assert.Equal("ASSERTION_FAILED", secondary.Code);
-            Assert.Matches(CutMessageRegex, secondary.Message);
-        }
-
         if (cut)
         {
-            var secondary = Assert.Single(failures, failure => failure is E2EException { Code: "ASSERTION_FAILED" });
-            Assert.Matches(CutMessageRegex, ((E2EException)secondary).Message);
+            // The poll's own cut is its rejection; the phase cut, if it landed, is a timeout only.
+            foreach (var failure in failures)
+            {
+                var sessionCut = Assert.IsAssignableFrom<E2EException>(failure);
+                Assert.Equal("TEST_TIMEOUT", sessionCut.Code);
+            }
+        }
+        else
+        {
+            // The phase cut records the cut's last failed assertion beside the phase error.
+            Assert.Equal(2, failures.Count);
+            Assert.Equal("TEST_TIMEOUT", Assert.IsAssignableFrom<E2EException>(failures[0]).Code);
+            var secondary = Assert.IsAssignableFrom<E2EException>(failures[1]);
+            Assert.Equal("ASSERTION_FAILED", secondary.Code);
+            Assert.Matches(CutMessageRegex, secondary.Message);
             var recorded = Assert.Single(session.Report()!.Run.Results[0].Attempts[0].SecondaryErrors);
-            Assert.Equal(((E2EException)secondary).Message, recorded.Message);
+            Assert.Equal(secondary.Message, recorded.Message);
             Assert.Equal(E2E.Reports.ErrorPhase.Body, recorded.Phase);
             Assert.Contains("· timed out ·", await File.ReadAllTextAsync(session.TracePath));
         }
