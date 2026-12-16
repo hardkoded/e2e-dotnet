@@ -175,13 +175,7 @@ public static class ElectronEngine
             );
         }
 
-        var owned = app
-            .LaunchArguments?.Select(argument => ElectronOptionsResolver.OwnedArgument(argument))
-            .FirstOrDefault(reason => reason is not null);
-        if (owned is not null)
-        {
-            throw new ConfigurationException("INVALID_CONFIG", $"app.launchArguments {owned}");
-        }
+        ElectronOptionsResolver.CheckLaunchArguments(app.LaunchArguments);
 
         if (app.AppPath is null && executablePath is null)
         {
