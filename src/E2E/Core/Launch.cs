@@ -1045,7 +1045,7 @@ internal sealed class LaunchFamily
             BundleId = _options.App?.BundleId,
             AppPath = _options.App?.AppPath,
             LaunchArguments = _options.App?.LaunchArguments,
-            LaunchArgumentValues = LaunchArgumentRules.WithoutNulls(_options.App?.LaunchArgumentValues),
+            LaunchArgumentValues = LaunchArgumentsJson.WithoutNulls(_options.App?.LaunchArgumentValues),
             Permissions = _options.App?.Permissions,
             AllPermissions = _options.App?.AllPermissions ?? false,
             TestTitle = $"core:{request.Name ?? Context.DefaultName}",

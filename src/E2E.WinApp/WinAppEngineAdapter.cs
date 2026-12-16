@@ -172,6 +172,29 @@ public sealed class WinAppEngineAdapter : IEngine
             );
         }
 
+        // .NET-only: the list-content check core used to run for every engine (upstream moved it into its desktop and mobile engines).
+        if (app.LaunchArguments is { } launchArguments)
+        {
+            for (var index = 0; index < launchArguments.Count; index++)
+            {
+                if (launchArguments[index] is null)
+                {
+                    throw new ConfigurationException(
+                        "INVALID_CONFIG",
+                        $"app.launchArguments must be an array of strings; item {index} is null"
+                    );
+                }
+
+                if (launchArguments[index].Contains('\0', StringComparison.Ordinal))
+                {
+                    throw new ConfigurationException(
+                        "INVALID_CONFIG",
+                        $"app.launchArguments item {index} holds a NUL character"
+                    );
+                }
+            }
+        }
+
         if (app.BundleId is not null && app.BundleId.Length == 0)
         {
             throw new ConfigurationException("INVALID_CONFIG", "app.bundleId must be a non-empty string");

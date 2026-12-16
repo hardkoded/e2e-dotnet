@@ -2,8 +2,6 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
-using E2E.Internal;
-
 namespace E2E.Mobile.Tests.LaunchArguments;
 
 /// <summary>.NET-only: the object literals of upstream's tests, as the resolved launch arguments the device code reads.</summary>

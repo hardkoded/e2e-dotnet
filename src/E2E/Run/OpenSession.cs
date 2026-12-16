@@ -405,7 +405,7 @@ public sealed class E2EHost : IAsyncDisposable
             BundleId = _target.App.BundleId,
             AppPath = _target.App.AppPath,
             LaunchArguments = _target.App.LaunchArguments,
-            LaunchArgumentValues = LaunchArgumentRules.WithoutNulls(_target.App.LaunchArgumentValues),
+            LaunchArgumentValues = LaunchArgumentsJson.WithoutNulls(_target.App.LaunchArgumentValues),
             ProjectRoot = _config.ProjectRoot,
             IgnoreSnapshots = _config.IgnoreSnapshots,
             ResultsDirectory = OutputLayout.Of(_config.Output).Results,

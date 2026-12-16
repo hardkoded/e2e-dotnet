@@ -249,6 +249,16 @@ public static partial class DesktopEngine
             );
         }
 
+        var launchArguments = DesktopLaunchArguments.CheckLaunchArguments(
+            "app.launchArguments",
+            app.LaunchArguments,
+            app.LaunchArgumentValues?.ToDictionary(
+                pair => pair.Key,
+                pair => (LaunchArgumentValue?)pair.Value,
+                StringComparer.Ordinal
+            )
+        );
+
         if (app.BundleId is not null && app.BundleId.Length == 0)
         {
             throw new ConfigurationException("INVALID_CONFIG", "app.bundleId must be a non-empty string");
@@ -270,7 +280,7 @@ public static partial class DesktopEngine
             );
         }
 
-        if (platform == "windows" && app.LaunchArgumentValues is not null)
+        if (platform == "windows" && launchArguments?.Values is not null)
         {
             throw new ConfigurationException(
                 "INVALID_CONFIG",
