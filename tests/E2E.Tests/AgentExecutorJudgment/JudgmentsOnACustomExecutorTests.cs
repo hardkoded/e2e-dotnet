@@ -9,7 +9,7 @@ using E2E.Tests.AgentAct;
 namespace E2E.Tests.AgentExecutorJudgment;
 
 /// <summary>
-/// Upstream's "judgments on a custom executor" describe (agent-executor-judgment.test.ts, tester-army/e2e#2441): <c>WaitFor</c> and
+/// Upstream's "judgments on a custom executor" describe (agent-executor-judgment.test.ts, e2e-inc/e2e#2441): <c>WaitFor</c> and
 /// <c>Extract</c> on a custom executor that answers judgment questions itself, with no model configured. Upstream runs a test file
 /// against its fixture app through the CLI; the port runs the same calls in a session over the in-memory document engine, whose
 /// late arrival is a timer. The executor answers an extraction with the <c>agent-extract-2</c> envelope.

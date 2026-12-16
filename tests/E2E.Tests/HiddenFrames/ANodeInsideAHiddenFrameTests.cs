@@ -8,7 +8,7 @@ using Microsoft.Playwright;
 namespace E2E.Tests.HiddenFrames;
 
 /// <summary>
-/// Upstream's <c>describe('a node inside a hidden frame')</c> (<c>packages/web/tests/integration/hidden-frames.test.ts</c>, tester-army/e2e#1549,
+/// Upstream's <c>describe('a node inside a hidden frame')</c> (<c>packages/web/tests/integration/hidden-frames.test.ts</c>, e2e-inc/e2e#1549,
 /// <c>08b102a</c>): a node inside a hidden frame reads as hidden. The frame element's own hidden state, read in the document around it,
 /// counts for every node in its document and in the frames nested under it. A <c>visible</c> or role query there matches nothing, under an
 /// index too, as neither matches a hidden node.

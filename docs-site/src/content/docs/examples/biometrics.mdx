@@ -3,7 +3,7 @@ title: Face ID and fingerprint
 description: "Test Face ID and fingerprint prompts in a mobile app with e2e: match and miss a biometric, fall back to a PIN, and check the app locks again."
 ---
 
-The app is [`tester-army/e2e-biometrics`](https://github.com/tester-army/e2e-biometrics): an Expo lock screen that unlocks with Face ID or a fingerprint, falls back to a PIN, and locks again when it goes to the background.
+The app is [`e2e-inc/e2e-biometrics`](https://github.com/e2e-inc/e2e-biometrics): an Expo lock screen that unlocks with Face ID or a fingerprint, falls back to a PIN, and locks again when it goes to the background.
 
 :::caution[Not run against the app]
 The snippets compile against the packages, but they have not been run against this app. No iOS simulator or Android emulator run was made, and the agent step was never run with a model. Check the ids and texts against the app you build.
@@ -14,7 +14,7 @@ The snippets compile against the packages, but they have not been run against th
 You need Node, and Xcode with an iOS simulator that has Face ID, or the Android SDK with an emulator.
 
 ```bash
-git clone https://github.com/tester-army/e2e-biometrics
+git clone https://github.com/e2e-inc/e2e-biometrics
 cd e2e-biometrics
 npm install
 cp .env.example .env.local     # set EXPO_PUBLIC_PIN to six digits, not 000000

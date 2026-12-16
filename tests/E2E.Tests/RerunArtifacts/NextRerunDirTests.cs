@@ -4,7 +4,7 @@
 
 namespace E2E.Tests.RerunArtifacts;
 
-/// <summary>Upstream's <c>describe('nextRerunDir')</c> (<c>tests/unit/rerun-artifacts.test.ts</c>, tester-army/e2e <c>50fa7af</c>).</summary>
+/// <summary>Upstream's <c>describe('nextRerunDir')</c> (<c>tests/unit/rerun-artifacts.test.ts</c>, e2e-inc/e2e <c>50fa7af</c>).</summary>
 public sealed class NextRerunDirTests
 {
     [Fact]

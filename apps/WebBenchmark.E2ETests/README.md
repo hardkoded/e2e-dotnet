@@ -72,7 +72,7 @@ The five agent tests upstream declares with `skip: UNRECORDED` are not skipped h
 
 ## The `live` category
 
-Upstream's `recordings.ts` `LIVE` tag (tester-army/e2e#2648) is `Recordings.Live`, a NUnit category. It marks the tests whose `act` cannot replay whole, because it types a value read off the page (`shadow-dom-form`, `lying-labels`, `iframe-form`, `async-states`, `new-tab-flow`) or the check after it fails on purpose (the cart-totals and wishlist planted bugs). A strict pass leaves them out and a second pass runs them alone with the model:
+Upstream's `recordings.ts` `LIVE` tag (e2e-inc/e2e#2648) is `Recordings.Live`, a NUnit category. It marks the tests whose `act` cannot replay whole, because it types a value read off the page (`shadow-dom-form`, `lying-labels`, `iframe-form`, `async-states`, `new-tab-flow`) or the check after it fails on purpose (the cart-totals and wishlist planted bugs). A strict pass leaves them out and a second pass runs them alone with the model:
 
 ```bash
 dotnet test apps/WebBenchmark.E2ETests --filter "TestCategory=RealModel&TestCategory!=live"

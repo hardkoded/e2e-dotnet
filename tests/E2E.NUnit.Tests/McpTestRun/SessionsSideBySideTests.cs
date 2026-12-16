@@ -8,7 +8,7 @@ using E2E.Cli.Mcp;
 namespace E2E.NUnit.Tests.McpTestRun;
 
 /// <summary>
-/// <c>describe('sessions side by side')</c> of <c>tests/integration/mcp-test-run.test.ts</c> (tester-army/e2e#1315). Both <c>it</c>s run through
+/// <c>describe('sessions side by side')</c> of <c>tests/integration/mcp-test-run.test.ts</c> (e2e-inc/e2e#1315). Both <c>it</c>s run through
 /// <see cref="SessionHost"/> in process, as upstream's <c>inProcessHost</c> does, on a real browser at the testbed. Both are <c>Partial_</c>: the
 /// open's text is the port's (<c>Test "&lt;full name&gt;" ended without failing after ...</c>, which names the test by its NUnit full name and does not
 /// say <c>passed</c> or give <c>file:line</c>, see COMPATIBILITY.md), so the tests check the outcome and not the text upstream matches. The tests run in

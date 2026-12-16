@@ -4,7 +4,7 @@
 
 namespace E2E.Acp.Tests.Session;
 
-/// <summary>Ports <c>describe('ACP session tools with structured addresses')</c> of tester-army/e2e <c>packages/acp/tests/session.test.ts</c> (3d247e8).</summary>
+/// <summary>Ports <c>describe('ACP session tools with structured addresses')</c> of e2e-inc/e2e <c>packages/acp/tests/session.test.ts</c> (3d247e8).</summary>
 public sealed class AcpSessionToolsWithStructuredAddressesTests : SessionTestBase
 {
     private static Dictionary<string, object?> Address(params (string Field, object? Value)[] fields) => Move(fields);

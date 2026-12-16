@@ -10,7 +10,7 @@ namespace E2E.Engine;
 
 /// <summary>
 /// Compiled semantic readers belong to a single Playwright frame's execution context. Upstream's <c>web/src/document-reader.ts</c>
-/// (tester-army/e2e#2982): the reader's source is sent once per frame, and every later observation of that frame calls the handle it
+/// (e2e-inc/e2e#2982): the reader's source is sent once per frame, and every later observation of that frame calls the handle it
 /// compiled to.
 /// </summary>
 internal static partial class DocumentReader

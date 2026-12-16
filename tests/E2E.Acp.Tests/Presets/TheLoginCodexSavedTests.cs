@@ -11,7 +11,7 @@ using static E2E.Acp.Tests.Executor.AcpHarness;
 namespace E2E.Acp.Tests.Presets;
 
 /// <summary>
-/// Ports <c>describe('the login Codex saved')</c> of tester-army/e2e <c>packages/acp/tests/presets.test.ts</c>. The step runs on a real
+/// Ports <c>describe('the login Codex saved')</c> of e2e-inc/e2e <c>packages/acp/tests/presets.test.ts</c>. The step runs on a real
 /// page; upstream's mocked context lets a test observe in the middle of a step.
 /// </summary>
 [Collection(WorkingDirectoryCollection.Name)]

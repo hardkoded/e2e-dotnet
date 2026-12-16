@@ -3,7 +3,7 @@ title: File uploads
 description: "Test file upload and download in a .NET e2e test: pick a file, refuse the wrong type, fail an upload, and compare a download byte for byte."
 ---
 
-The app is [`tester-army/e2e-file-upload`](https://github.com/tester-army/e2e-file-upload): a Next.js page that uploads PNG, JPEG, and WebP images up to 4 MB to a private Vercel Blob store. The first three tests below need no Blob store and no model.
+The app is [`e2e-inc/e2e-file-upload`](https://github.com/e2e-inc/e2e-file-upload): a Next.js page that uploads PNG, JPEG, and WebP images up to 4 MB to a private Vercel Blob store. The first three tests below need no Blob store and no model.
 
 :::caution[Not run against the app]
 The snippets compile against the packages, but they have not been run against this app. No browser run was made against the Next.js app, and the download test was never run against a Blob store. Check the ids and texts against the app you build.
@@ -12,7 +12,7 @@ The snippets compile against the packages, but they have not been run against th
 ## Run the app
 
 ```bash
-git clone https://github.com/tester-army/e2e-file-upload
+git clone https://github.com/e2e-inc/e2e-file-upload
 cd e2e-file-upload
 npm install
 npm run dev        # http://localhost:3000

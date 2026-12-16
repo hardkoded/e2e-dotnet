@@ -8,7 +8,7 @@ using E2E.Engine;
 namespace E2E.Tests.Clock;
 
 /// <summary>
-/// Upstream's <c>tests/types/clock.ts</c> (tester-army/e2e#2256), the compile-time assertions for <c>browser.clock</c>: Playwright's arguments, a time as
+/// Upstream's <c>tests/types/clock.ts</c> (e2e-inc/e2e#2256), the compile-time assertions for <c>browser.clock</c>: Playwright's arguments, a time as
 /// a number, string, or date and ticks as a number or string. Upstream checks them with the type checker; here the accepted calls are compiled
 /// and the refused ones are reflection checks of the public API.
 /// </summary>

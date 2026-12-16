@@ -12,7 +12,7 @@ namespace E2E.Tests.AgentGrammarTools;
 
 /// <summary>
 /// The <c>describe('the loop guard waits longer on the built-in observe only')</c> of upstream's <c>agent-grammar-tools.test.ts</c>
-/// (tester-army/e2e#1993). Upstream hands the step a fake context with an <c>observe</c> of its own. The port runs the step on a document
+/// (e2e-inc/e2e#1993). Upstream hands the step a fake context with an <c>observe</c> of its own. The port runs the step on a document
 /// engine whose looks the test scripts (a page the model changes between turns, or <see cref="FallbackEngine"/> for a screen that loses its tree).
 /// </summary>
 public sealed class TheLoopGuardWaitsLongerOnTheBuiltInObserveOnlyTests

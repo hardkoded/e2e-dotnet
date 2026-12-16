@@ -9,7 +9,7 @@ namespace E2E.Tests.AgentGrammarTools;
 
 /// <summary>
 /// The <c>describe('a press with no target names only what it pressed')</c> of upstream's <c>agent-grammar-tools.test.ts</c>
-/// (tester-army/e2e#2871). Each test builds the tools from a fake executor context (<see cref="FakeExecutorContext"/>, upstream's
+/// (e2e-inc/e2e#2871). Each test builds the tools from a fake executor context (<see cref="FakeExecutorContext"/>, upstream's
 /// <c>fakeExecutorContext</c>) whose <c>PressKeyAsync</c> it overrides, as upstream overrides <c>actions.pressKey</c>.
 /// </summary>
 public sealed class APressWithNoTargetNamesOnlyWhatItPressedTests

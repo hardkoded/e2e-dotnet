@@ -7,7 +7,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
-// A scripted ACP agent on stdio, for tests: the C# shape of upstream's tests/fixtures/scripted-agent.ts (tester-army/e2e, packages/acp).
+// A scripted ACP agent on stdio, for tests: the C# shape of upstream's tests/fixtures/scripted-agent.ts (e2e-inc/e2e, packages/acp).
 // ACP_SCRIPT is a JSON array with one entry per prompt turn, or an object keyed by text the prompt contains, each a list of moves:
 // call one of the client's MCP tools, or several at once (batch), ask permission for a tool of the agent's own (own), run one without
 // asking (ran), say something, refuse the turn, fail the turn with a message in the error's data, or hang until cancelled or for good. Every prompt and

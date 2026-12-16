@@ -9,7 +9,7 @@ using E2E.Tests.AgentActPixelTools;
 namespace E2E.Tests.AgentObservation;
 
 /// <summary>
-/// The <c>it</c>s outside any <c>describe</c> of upstream's <c>agent-observation.test.ts</c>; tester-army/e2e#1568 added the first, #1997 the second. The port's feed
+/// The <c>it</c>s outside any <c>describe</c> of upstream's <c>agent-observation.test.ts</c>; e2e-inc/e2e#1568 added the first, #1997 the second. The port's feed
 /// takes pixels with a screenshot of its own after the look, where upstream's engine answers a look with them, so "the capture asks for no
 /// pixels" reads as the screenshot never taken. Not ported: the projection of a raw observation that carries pixels the step did not ask for.
 /// </summary>

@@ -7,7 +7,7 @@ using Progress = global::E2E.StepProgress;
 
 namespace E2E.Tests.TestStep;
 
-/// <summary><c>describe('StepRecorder.group')</c> of upstream's <c>tests/unit/test-step.test.ts</c> (tester-army/e2e#2312).</summary>
+/// <summary><c>describe('StepRecorder.group')</c> of upstream's <c>tests/unit/test-step.test.ts</c> (e2e-inc/e2e#2312).</summary>
 public sealed class StepRecorderGroupTests
 {
     private static Task Tap(StepRecorder steps, string label, Func<Task>? body = null) =>

@@ -6,7 +6,7 @@ using E2E.Engine;
 
 namespace E2E.Tests.LocatorEngine;
 
-/// <summary>Upstream's <c>describe('locator.blur')</c> (<c>packages/e2e/tests/unit/locator-engine.test.ts</c>), added by tester-army/e2e#1919.</summary>
+/// <summary>Upstream's <c>describe('locator.blur')</c> (<c>packages/e2e/tests/unit/locator-engine.test.ts</c>), added by e2e-inc/e2e#1919.</summary>
 public sealed class LocatorBlurTests
 {
     [Theory]

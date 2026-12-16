@@ -1,6 +1,6 @@
 # E2E.Kernel
 
-[Kernel](https://kernel.sh) hosted browsers for [`E2E`](https://www.nuget.org/packages/E2E), part of the community .NET port of the [e2e](https://github.com/tester-army/e2e) agentic testing framework. It ports `@e2e-dev/kernel`. Not an official TesterArmy product.
+[Kernel](https://kernel.sh) hosted browsers for [`E2E`](https://www.nuget.org/packages/E2E), part of the community .NET port of the [e2e](https://github.com/e2e-inc/e2e) agentic testing framework. It ports `@e2e-dev/kernel`. Not an official TesterArmy product.
 
 ```
 dotnet add package E2E.Kernel

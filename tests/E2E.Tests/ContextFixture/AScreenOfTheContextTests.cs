@@ -7,7 +7,7 @@ using E2E.Tests.ScreenPinning;
 
 namespace E2E.Tests.ContextFixture;
 
-/// <summary>Upstream's <c>describe('a screen of the context')</c> of <c>context-fixture.test.ts</c> (tester-army/e2e#2689).</summary>
+/// <summary>Upstream's <c>describe('a screen of the context')</c> of <c>context-fixture.test.ts</c> (e2e-inc/e2e#2689).</summary>
 public sealed class AScreenOfTheContextTests
 {
     private static readonly ActionOptions Short = new() { Timeout = TimeSpan.FromMilliseconds(50) };

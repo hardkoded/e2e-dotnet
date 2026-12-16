@@ -8,7 +8,7 @@ using E2E.Playground;
 namespace E2E.Agent.Tests.PixelTools;
 
 /// <summary>
-/// Upstream's <c>apps/testbed/tests-agent/pixel-tools.e2e.ts</c> (tester-army/e2e <c>79e2e13</c>): the pixel tools against a real
+/// Upstream's <c>apps/testbed/tests-agent/pixel-tools.e2e.ts</c> (e2e-inc/e2e <c>79e2e13</c>): the pixel tools against a real
 /// model, on pages drawn on a canvas (<c>/canvas</c>, <c>/canvas-flow</c>, <c>/canvas-wizard</c>, <c>/canvas-form</c>) and on an
 /// ordinary marked-up page where the tree alone should carry the step.
 /// </summary>

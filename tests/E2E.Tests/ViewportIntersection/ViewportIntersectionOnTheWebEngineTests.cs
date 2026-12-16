@@ -10,7 +10,7 @@ namespace E2E.Tests.ViewportIntersection;
 
 /// <summary>
 /// Upstream's <c>describe('viewport intersection on the web engine')</c> (<c>packages/web/tests/integration/viewport-intersection.test.ts</c>,
-/// tester-army/e2e#2011): <c>ViewportIntersectionAsync</c> measures what Playwright's <c>toBeInViewport</c> does, the share of an element's box
+/// e2e-inc/e2e#2011): <c>ViewportIntersectionAsync</c> measures what Playwright's <c>toBeInViewport</c> does, the share of an element's box
 /// inside the viewport once the viewport and every clipping ancestor, a scroll container or a frame included, cut it.
 /// </summary>
 [Collection(BrowserCollection.Name)]

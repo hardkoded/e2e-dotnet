@@ -1,6 +1,6 @@
 # E2E.Revyl.Mobile
 
-[Revyl](https://revyl.com) hosted iOS simulators and Android emulators for [`E2E.Mobile`](https://www.nuget.org/packages/E2E.Mobile), part of the community .NET port of the [e2e](https://github.com/tester-army/e2e) agentic testing framework. It ports the root entry of `@e2e-dev/revyl` (`revyl()`); hosted Chrome is in `E2E.Revyl`. Not an official TesterArmy product.
+[Revyl](https://revyl.com) hosted iOS simulators and Android emulators for [`E2E.Mobile`](https://www.nuget.org/packages/E2E.Mobile), part of the community .NET port of the [e2e](https://github.com/e2e-inc/e2e) agentic testing framework. It ports the root entry of `@e2e-dev/revyl` (`revyl()`); hosted Chrome is in `E2E.Revyl`. Not an official TesterArmy product.
 
 ```
 dotnet add package E2E.Revyl.Mobile

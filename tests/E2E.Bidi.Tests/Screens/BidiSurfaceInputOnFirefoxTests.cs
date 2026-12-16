@@ -11,8 +11,8 @@ namespace E2E.Bidi.Tests.Screens;
 
 /// <summary>
 /// Ported from <c>describe('BidiSurface input on Firefox')</c> in upstream's <c>packages/bidi/tests/unit/screens.test.ts</c>. Only the case
-/// upstream's page-library change (tester-army/e2e#2834) added is ported here, and only in part (see the case); the describe's remaining
-/// cases are the screens unit tests of tester-army/e2e#2689 (#3146), not yet ported.
+/// upstream's page-library change (e2e-inc/e2e#2834) added is ported here, and only in part (see the case); the describe's remaining
+/// cases are the screens unit tests of e2e-inc/e2e#2689 (#3146), not yet ported.
 /// </summary>
 public sealed class BidiSurfaceInputOnFirefoxTests
 {

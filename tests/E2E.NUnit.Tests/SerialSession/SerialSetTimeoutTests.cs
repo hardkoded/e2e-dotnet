@@ -10,7 +10,7 @@ namespace E2E.NUnit.Tests.SerialSession;
 
 /// <summary>
 /// .NET-only: no upstream <c>it</c> covers a stale <c>SetTimeout</c> callback reaching another test, or a serial member counting its timeout from
-/// its own start (upstream's serial groups belong to its runner, tester-army/e2e#1056, and the port leaves them to NUnit; hardkoded/e2e-dotnet#2023,
+/// its own start (upstream's serial groups belong to its runner, e2e-inc/e2e#1056, and the port leaves them to NUnit; hardkoded/e2e-dotnet#2023,
 /// #2055). Runs <see cref="SerialSetTimeoutFixture"/> in a runner of its own and reads each member's result.
 /// </summary>
 public sealed class SerialSetTimeoutTests

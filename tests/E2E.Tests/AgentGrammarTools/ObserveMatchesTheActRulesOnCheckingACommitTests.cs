@@ -8,7 +8,7 @@ namespace E2E.Tests.AgentGrammarTools;
 
 /// <summary>
 /// The <c>describe('observe matches the act rules on checking a commit')</c> of upstream's <c>agent-grammar-tools.test.ts</c>
-/// (tester-army/e2e#1993). Upstream builds the tools from a fake executor context; the port reads the description the model is offered.
+/// (e2e-inc/e2e#1993). Upstream builds the tools from a fake executor context; the port reads the description the model is offered.
 /// </summary>
 public sealed class ObserveMatchesTheActRulesOnCheckingACommitTests
 {

@@ -8,7 +8,7 @@ using E2E.Tests.SessionSecrecy;
 namespace E2E.Tests.MissingCredential;
 
 /// <summary>
-/// .NET-only tests of the keyless model call of tester-army/e2e#2649 (<c>missing-credential.test.ts</c> reads the AI SDK's <c>LoadAPIKeyError</c> and
+/// .NET-only tests of the keyless model call of e2e-inc/e2e#2649 (<c>missing-credential.test.ts</c> reads the AI SDK's <c>LoadAPIKeyError</c> and
 /// <c>GatewayAuthenticationError</c>, which the port does not have, so none of its <c>it</c>s ports whole). A hosted provider with no key fails as
 /// <c>MODEL_UNAVAILABLE</c> naming the variable, with no request sent.
 /// </summary>

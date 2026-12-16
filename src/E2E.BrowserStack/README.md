@@ -1,6 +1,6 @@
 # E2E.BrowserStack
 
-BrowserStack App Automate real iOS and Android devices for [`E2E.Mobile`](https://www.nuget.org/packages/E2E.Mobile), part of the community .NET port of the [e2e](https://github.com/tester-army/e2e) agentic testing framework. It ports `@e2e-dev/browserstack`. Not an official TesterArmy product.
+BrowserStack App Automate real iOS and Android devices for [`E2E.Mobile`](https://www.nuget.org/packages/E2E.Mobile), part of the community .NET port of the [e2e](https://github.com/e2e-inc/e2e) agentic testing framework. It ports `@e2e-dev/browserstack`. Not an official TesterArmy product.
 
 ```
 dotnet add package E2E.BrowserStack

@@ -8,7 +8,7 @@ namespace E2E.Desktop.Tests.WorkerAndHandles;
 
 /// <summary>
 /// Ported from <c>describe('desktop(): worker and handles')</c> in upstream's <c>packages/desktop/tests/unit/engine.test.ts</c>. Only the <c>it</c> of
-/// tester-army/e2e#2830 (commit ec08886) is here; the others need the worker's <c>open()</c> and handles, which the port reaches as <c>StartAsync</c>.
+/// e2e-inc/e2e#2830 (commit ec08886) is here; the others need the worker's <c>open()</c> and handles, which the port reaches as <c>StartAsync</c>.
 /// </summary>
 public sealed class DesktopWorkerAndHandlesTests : SurfaceTestBase
 {

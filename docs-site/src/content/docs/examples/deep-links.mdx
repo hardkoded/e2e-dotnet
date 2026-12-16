@@ -3,7 +3,7 @@ title: Deep links
 description: "Test deep links in a mobile app with e2e: open order links from a cold start and while the app runs, and check where Back goes."
 ---
 
-The app is [`tester-army/e2e-deep-links`](https://github.com/tester-army/e2e-deep-links): an Expo app where `e2edeeplinks://order/42` opens order #42, as a notification tap or an email link does. The order screen shows whether the link opened the app ("At launch") or arrived while it ran ("While running").
+The app is [`e2e-inc/e2e-deep-links`](https://github.com/e2e-inc/e2e-deep-links): an Expo app where `e2edeeplinks://order/42` opens order #42, as a notification tap or an email link does. The order screen shows whether the link opened the app ("At launch") or arrived while it ran ("While running").
 
 :::caution[Not run against the app]
 The snippets compile against the packages, but they have not been run against this app. No iOS simulator or Android emulator run was made. Check the ids and texts against the app you build.
@@ -12,7 +12,7 @@ The snippets compile against the packages, but they have not been run against th
 ## Run the app
 
 ```bash
-git clone https://github.com/tester-army/e2e-deep-links
+git clone https://github.com/e2e-inc/e2e-deep-links
 cd e2e-deep-links
 npm install
 npm run ios        # or: npm run android

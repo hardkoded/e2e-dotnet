@@ -506,7 +506,7 @@ public sealed class ResolveExpressionTests
         Assert.Equal(matches.TakeLast(1), last);
     }
 
-    // Upstream's ResolveExpressionOptions.offTree (tester-army/e2e#2719): a role query leaves out a node out of the
+    // Upstream's ResolveExpressionOptions.offTree (e2e-inc/e2e#2719): a role query leaves out a node out of the
     // accessibility tree though it renders; other kinds and a visible query keep it.
     [Fact]
     public void Leaves_out_an_off_tree_node_for_a_role_query_only()

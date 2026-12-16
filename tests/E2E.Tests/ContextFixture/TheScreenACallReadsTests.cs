@@ -4,7 +4,7 @@
 
 namespace E2E.Tests.ContextFixture;
 
-/// <summary>Upstream's <c>describe('the screen a call reads')</c> of <c>context-fixture.test.ts</c> (tester-army/e2e#2689).</summary>
+/// <summary>Upstream's <c>describe('the screen a call reads')</c> of <c>context-fixture.test.ts</c> (e2e-inc/e2e#2689).</summary>
 public sealed class TheScreenACallReadsTests
 {
     private static readonly ActionOptions Short = new() { Timeout = TimeSpan.FromMilliseconds(50) };

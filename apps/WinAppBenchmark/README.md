@@ -2,7 +2,7 @@
 
 A WinUI 3 desktop app of self-contained scenarios that are hard to automate, and the app the
 `E2E.WinApp` engine is tested against. It is the Windows counterpart of upstream's
-`apps/mobile-benchmark` (tester-army/e2e): the same scenarios, the same names, and the same
+`apps/mobile-benchmark` (e2e-inc/e2e): the same scenarios, the same names, and the same
 `AutomationId` where upstream has a `testID`. A test either handles the surface or fails for exactly
 that reason.
 

@@ -8,7 +8,7 @@ using Microsoft.Extensions.Time.Testing;
 namespace E2E.Tests.LocatorEngine;
 
 /// <summary>
-/// Upstream's <c>locator failure candidate counts</c> (tester-army/e2e#1416, <c>79e2e13d3365</c>). The engine answers per expression, keyed by
+/// Upstream's <c>locator failure candidate counts</c> (e2e-inc/e2e#1416, <c>79e2e13d3365</c>). The engine answers per expression, keyed by
 /// the locator as it is described, so a test pins which expressions a failure resolves and how much budget each resolve was given.
 /// </summary>
 public sealed class LocatorFailureCandidateCountsTests

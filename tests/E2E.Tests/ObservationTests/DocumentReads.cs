@@ -10,7 +10,7 @@ namespace E2E.Tests.ObservationTests;
 
 /// <summary>
 /// What a test that watches the compiled readers keeps of them. Upstream's <c>interceptDocumentReads</c> (<c>packages/web/tests/helpers/document-reads.ts</c>,
-/// tester-army/e2e#2982) replaces <c>evaluateHandle</c> on a host, so each compiled reader's own <c>evaluateHandle</c> is the call the test sees. The
+/// e2e-inc/e2e#2982) replaces <c>evaluateHandle</c> on a host, so each compiled reader's own <c>evaluateHandle</c> is the call the test sees. The
 /// port has no host to patch: <see cref="Compile"/> stands in for <see cref="WebEngine.CompileReader"/> (every reader the engine compiles is wrapped, so
 /// its disposals are counted) and <see cref="Read"/> for <see cref="WebEngine.ReadFrame"/> (each read on a compiled reader goes through the test's
 /// <c>intercept</c>).

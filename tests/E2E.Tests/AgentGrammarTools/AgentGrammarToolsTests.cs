@@ -12,7 +12,7 @@ using static E2E.Tests.AgentAct.ExecutorKit;
 namespace E2E.Tests.AgentGrammarTools;
 
 /// <summary>
-/// The <c>it</c>s outside any <c>describe</c> of upstream's <c>agent-grammar-tools.test.ts</c> that tester-army/e2e#1568 added. The port's verdict
+/// The <c>it</c>s outside any <c>describe</c> of upstream's <c>agent-grammar-tools.test.ts</c> that e2e-inc/e2e#1568 added. The port's verdict
 /// tool is <c>done</c>, as upstream's <c>complete_step</c> is, with its <c>errorCode</c>, and its project tools are
 /// <see cref="AgentTool"/>s, which <see cref="AgentTools.CreateGrammarTools"/> offers with the grammar, not a separate <c>projectTools</c>.
 /// </summary>

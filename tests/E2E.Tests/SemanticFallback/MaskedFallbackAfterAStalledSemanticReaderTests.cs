@@ -11,7 +11,7 @@ namespace E2E.Tests.SemanticFallback;
 
 /// <summary>
 /// Upstream's <c>describe('masked fallback after a stalled semantic reader')</c> (<c>packages/web/tests/integration/semantic-fallback.test.ts</c>,
-/// tester-army/e2e at <c>f185ca8</c>). Upstream stalls the page's <c>evaluateHandle</c> with a spy; the port replaces
+/// e2e-inc/e2e at <c>f185ca8</c>). Upstream stalls the page's <c>evaluateHandle</c> with a spy; the port replaces
 /// <see cref="WebEngine.ReadFrame"/>, the call the reader runs in each frame.
 /// </summary>
 [Collection(BrowserCollection.Name)]

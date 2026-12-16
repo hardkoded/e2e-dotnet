@@ -8,7 +8,7 @@ using E2E.Tests.Core;
 namespace E2E.Tests.AbandonedSuiteHook;
 
 /// <summary>
-/// Upstream's <c>tests/integration/abandoned-suite-hook.test.ts</c> (tester-army/e2e#2243). The two files are in-memory tests with a <c>File</c> each,
+/// Upstream's <c>tests/integration/abandoned-suite-hook.test.ts</c> (e2e-inc/e2e#2243). The two files are in-memory tests with a <c>File</c> each,
 /// run by one worker, as upstream's <c>workers: 1</c> run of two modules is.
 /// </summary>
 public sealed class AbandonedSuiteHookTests

@@ -3,7 +3,7 @@ title: Location
 description: "Test location permission prompts, a moving device, and going offline in an Expo app on an iOS simulator and an Android emulator with e2e."
 ---
 
-The app is [`tester-army/e2e-location`](https://github.com/tester-army/e2e-location): an Expo app whose Find me button shows the city you are in. It asks for location only when tapped, follows the device, and looks the city up again after every move over 1 km. No account or key is needed.
+The app is [`e2e-inc/e2e-location`](https://github.com/e2e-inc/e2e-location): an Expo app whose Find me button shows the city you are in. It asks for location only when tapped, follows the device, and looks the city up again after every move over 1 km. No account or key is needed.
 
 :::caution[Not run against the app]
 The snippets compile against the packages, but they have not been run against this app. No iOS simulator or Android emulator run was made. Check the ids and texts against the app you build.
@@ -14,7 +14,7 @@ The snippets compile against the packages, but they have not been run against th
 You need Node, and Xcode with an iOS simulator or the Android SDK with an emulator. Pick an Android image with Google Play or Google APIs, since the city lookup uses Google Play services.
 
 ```bash
-git clone https://github.com/tester-army/e2e-location
+git clone https://github.com/e2e-inc/e2e-location
 cd e2e-location
 npm install
 npm run ios        # or: npm run android

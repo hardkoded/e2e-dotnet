@@ -8,7 +8,7 @@ using static E2E.Acp.Tests.Executor.AcpHarness;
 namespace E2E.Acp.Tests.Judgment;
 
 /// <summary>
-/// Ports <c>describe('acp judgments')</c> of tester-army/e2e <c>packages/acp/tests/judgment.test.ts</c> (3834ab7, tester-army/e2e#2441). The scripted agent is
+/// Ports <c>describe('acp judgments')</c> of e2e-inc/e2e <c>packages/acp/tests/judgment.test.ts</c> (3834ab7, e2e-inc/e2e#2441). The scripted agent is
 /// the C# program <c>E2E.Acp.Tests.Agent</c>; a question's signal is the token the call passes.
 /// </summary>
 public sealed class AcpJudgmentsTests : IDisposable

@@ -139,7 +139,7 @@ public sealed class CoreTests : IAsyncLifetime
     }
 
     // .NET-only, the inverted case of upstream's `refuses an engine's context member named as a core one, and opens nothing it would have
-    // shadowed` (core.test.ts, tester-army/e2e#2969, #3683): upstream copies the engine's members onto the launched context and refuses a
+    // shadowed` (core.test.ts, e2e-inc/e2e#2969, #3683): upstream copies the engine's members onto the launched context and refuses a
     // `dispose` member with INVALID_CONFIG after opening the handle; a C# context takes no members at run time, so the launched context opens,
     // the members stay on their own object, and the core members keep their names.
     [Fact]

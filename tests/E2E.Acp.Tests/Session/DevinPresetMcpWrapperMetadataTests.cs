@@ -4,7 +4,7 @@
 
 namespace E2E.Acp.Tests.Session;
 
-/// <summary>Ports <c>describe('Devin preset MCP wrapper metadata')</c> of tester-army/e2e <c>packages/acp/tests/session.test.ts</c> (3d247e8).</summary>
+/// <summary>Ports <c>describe('Devin preset MCP wrapper metadata')</c> of e2e-inc/e2e <c>packages/acp/tests/session.test.ts</c> (3d247e8).</summary>
 public sealed class DevinPresetMcpWrapperMetadataTests : SessionTestBase
 {
     private static AgentLaunch Devin() => NativePresets.DevinLaunch(new NativeAcpOptions());

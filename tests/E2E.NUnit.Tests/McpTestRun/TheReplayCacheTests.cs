@@ -8,7 +8,7 @@ using E2E.Cli.Mcp;
 namespace E2E.NUnit.Tests.McpTestRun;
 
 /// <summary>
-/// <c>describe('the replay cache')</c> of <c>tests/integration/mcp-test-run.test.ts</c> (tester-army/e2e#1315). The one <c>it</c> runs
+/// <c>describe('the replay cache')</c> of <c>tests/integration/mcp-test-run.test.ts</c> (e2e-inc/e2e#1315). The one <c>it</c> runs
 /// <see cref="NUnitSessionTestRunner"/> with the host's config (a scripted model and a cache directory), the seam <c>e2e mcp</c> hands the
 /// config it loaded through, and not <c>SessionHost</c> itself. Its agent step reads the test's title, its steps are recorded, the next session
 /// replays them with no model call, and so does <c>e2e run</c>, through <c>Runner</c>, over an in-memory test of the same title: the title of a

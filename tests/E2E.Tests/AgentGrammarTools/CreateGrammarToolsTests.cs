@@ -10,7 +10,7 @@ using static E2E.Tests.CoreTests;
 namespace E2E.Tests.AgentGrammarTools;
 
 /// <summary>
-/// .NET-only: upstream's <c>grammar-tools-export</c> commit (tester-army/e2e#960) tests the export only in <c>tests/types/sdk-types.ts</c>
+/// .NET-only: upstream's <c>grammar-tools-export</c> commit (e2e-inc/e2e#960) tests the export only in <c>tests/types/sdk-types.ts</c>
 /// (see <c>SdkTypes/SdkTypesTests</c>). These run the public <see cref="AgentTools.CreateGrammarTools"/> and
 /// <see cref="AgentTools.CreateVerdictTool"/> inside a tool loop of its own, and read the <see cref="GrammarToolsOptions.Guard"/> option.
 /// </summary>

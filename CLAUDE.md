@@ -1,6 +1,6 @@
 # e2e-dotnet
 
-This repo is a .NET port of [tester-army/e2e](https://github.com/tester-army/e2e). See CONTRIBUTING.md and COMPATIBILITY.md.
+This repo is a .NET port of [e2e-inc/e2e](https://github.com/e2e-inc/e2e). See CONTRIBUTING.md and COMPATIBILITY.md.
 
 ## Porting an upstream change
 
@@ -20,7 +20,7 @@ This repo is a .NET port of [tester-army/e2e](https://github.com/tester-army/e2e
 - The sample tests under `samples/` (the TodoMvc and Ledger samples) have no upstream `it`. They are required. Do not remove them.
 - A ported test checks everything its upstream `it` checks. If a part needs a feature the port does not have, name it in the PR report. Do not keep an upstream name on a test that checks only part of it.
 - A port follows upstream's structure and names. Every new type, method, field, constant, or file in `src/` must map to an upstream function, class, or constant (in C# casing). It lives in the equivalent file, with the same owner, and keeps upstream's split of responsibilities.
-  - Before you add a symbol, find its upstream counterpart. Read tester-army/e2e with `gh api`. Reuse its name and place.
+  - Before you add a symbol, find its upstream counterpart. Read e2e-inc/e2e with `gh api`. Reuse its name and place.
   - A name upstream does not have is allowed only for a .NET-only concern (dependency injection, nullable handling, test fixtures, and the .NET-only code listed above, such as model providers and the SigV4 signer). An `Async` suffix is fine. The PR report names each such symbol and the reason.
   - Example: PR #249 first added `PerformTargetedAsync`. Upstream has `commitTargeted` calling a private `targeted` in `agent/action-dispatcher.ts`, and `feed.relocate` on the observation feed. The port uses those.
 - Extract each upstream function that upstream's tests call directly (for example `replayTrace` and `ReplayHost`). Put it in the equivalent file, so those tests port as written.
@@ -42,7 +42,7 @@ This port has no `--shard`, no `e2e merge-reports`, and no `run.shard`, `run.mer
 
 ## No build-time compaction of the in-page scripts
 
-This port has no `scripts/compact-in-page.ts`, no `scripts/compact-in-page.test.ts`, and no `.github/filters.yml` or `scripts/ci-plan` entry for it: the port's in-page scripts are C# string constants (in the `src/E2E/Engine/*.cs`, `src/E2E.Bidi/InPage/*.cs` and `src/E2E.Electron/InPage/*.cs` files), not TypeScript output, so there is no `dist/in-page/*.js` to compact (tester-army/e2e#3041, commit `d825b97`). When an upstream commit adds or changes compaction of the in-page scripts, skip that part, port the rest of the commit, and name the skipped part in the PR report. Do not open a follow-up issue for it.
+This port has no `scripts/compact-in-page.ts`, no `scripts/compact-in-page.test.ts`, and no `.github/filters.yml` or `scripts/ci-plan` entry for it: the port's in-page scripts are C# string constants (in the `src/E2E/Engine/*.cs`, `src/E2E.Bidi/InPage/*.cs` and `src/E2E.Electron/InPage/*.cs` files), not TypeScript output, so there is no `dist/in-page/*.js` to compact (e2e-inc/e2e#3041, commit `d825b97`). When an upstream commit adds or changes compaction of the in-page scripts, skip that part, port the rest of the commit, and name the skipped part in the PR report. Do not open a follow-up issue for it.
 
 ## No telemetry
 

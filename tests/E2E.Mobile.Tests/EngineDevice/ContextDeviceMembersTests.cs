@@ -8,7 +8,7 @@ using static E2E.Mobile.Tests.Screens;
 
 namespace E2E.Mobile.Tests.EngineDevice;
 
-/// <summary>Upstream's <c>describe('context device members')</c> of <c>engine-device.test.ts</c> (tester-army/e2e#2830).</summary>
+/// <summary>Upstream's <c>describe('context device members')</c> of <c>engine-device.test.ts</c> (e2e-inc/e2e#2830).</summary>
 public sealed class ContextDeviceMembersTests
 {
     [Fact]

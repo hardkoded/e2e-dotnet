@@ -5,7 +5,7 @@ description: Run local emulators for third-party APIs as e2e services and point 
 
 import { Tabs, TabItem } from '@astrojs/starlight/components';
 
-This ports upstream's emulate page (`docs/integrations/emulate.mdx`, moved out of `docs/services.mdx` in tester-army/e2e#2605, with the examples of tester-army/e2e#2609). [emulate](https://emulate.dev) is a Node package, and the port has no `createEmulator` to call from C#. The services below run its `emulate` command as a child process instead.
+This ports upstream's emulate page (`docs/integrations/emulate.mdx`, moved out of `docs/services.mdx` in e2e-inc/e2e#2605, with the examples of e2e-inc/e2e#2609). [emulate](https://emulate.dev) is a Node package, and the port has no `createEmulator` to call from C#. The services below run its `emulate` command as a child process instead.
 
 [emulate](https://emulate.dev) runs local emulators for third-party APIs, including Resend, GitHub, Stripe, Google, Twilio, Slack, and AI providers. Each one keeps state like the real API and doesn't need an account or network access. Start an emulator as a [service](/docs/services/) before your app starts, then point your app at it instead of the real API.
 

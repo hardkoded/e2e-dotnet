@@ -61,7 +61,7 @@ public sealed class E2EMcpTests : IClassFixture<E2EMcpTests.Served>
             StringComparison.Ordinal
         );
         Assert.Contains("Several sessions can be open at once", client.ServerInstructions, StringComparison.Ordinal);
-        // tester-army/e2e#2797: the instructions name the project-less desktop session, and ask for a test only when the agent writes one.
+        // e2e-inc/e2e#2797: the instructions name the project-less desktop session, and ask for a test only when the agent writes one.
         Assert.Contains(
             "To use a desktop app on this computer for the user (open it, click, type, read a result), no project is needed: open_session {engine: {package: \"@e2e-dev/desktop\", options: {platform: \"macos\"}}, app: {bundleId: \"<app>\"}} (platform \"windows\" on Windows).",
             client.ServerInstructions,

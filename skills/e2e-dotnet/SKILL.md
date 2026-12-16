@@ -17,7 +17,7 @@ Each stands on its own; a reference names another topic only for a side
 trip. The installed tool prints the same text with `e2e guide <topic>`
 (`e2e guide` alone prints this page), and `e2e mcp` serves it as
 `e2e://guide/<topic>`. Differences from the TypeScript
-[tester-army/e2e](https://github.com/tester-army/e2e) are listed in
+[e2e-inc/e2e](https://github.com/e2e-inc/e2e) are listed in
 `COMPATIBILITY.md` in the e2e-dotnet repo.
 
 | When you are | Topic | Read |
