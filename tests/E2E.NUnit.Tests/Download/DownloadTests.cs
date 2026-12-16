@@ -109,7 +109,7 @@ public sealed class DownloadTests : PlaywrightTest
     /// <summary>Checks a saved download is the file at <paramref name="filePath"/> byte for byte, PDF magic first, Playwright's <c>assertDownloadToPDF</c>.</summary>
     private static async Task AssertDownloadToPdf(BrowserDownload download, string filePath)
     {
-        var data = await File.ReadAllBytesAsync(download.AbsolutePath);
+        var data = await File.ReadAllBytesAsync(download.Path);
         var expected = await File.ReadAllBytesAsync(filePath);
         Assert.That(download.SuggestedFilename, Is.EqualTo(Path.GetFileName(filePath)));
         Assert.That(data.AsSpan().StartsWith("%PDF"u8), Is.True);

@@ -28,6 +28,5 @@ public sealed class DownloadsTests : E2ETest
             Screen.GetByRole("link", "Download report").TapAsync()
         );
         Assert.That(download.SuggestedFilename, Is.EqualTo("report.csv"));
-        Assert.That(download.Path, Is.EqualTo(download.AbsolutePath));
     }
 }

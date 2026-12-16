@@ -61,7 +61,9 @@ a `Blob`, not bytes. `switchTab` and `closeTab` come from a handle's `Screens`.
 A handle's `Extend` adds its own members, recorded steps and agent tools: a test
 reads them as `context.Members<T>()`, `app.Members<T>()` (from `EngineExtension.App`) and
 `Expect.Of<TSurface>(member)`. `EngineExtension.Keyboard` builds each screen's
-`screen.Keyboard` from core's: derive from `Keyboard` and override a key. Every
+`screen.Keyboard` from core's: derive from `Keyboard` and override a key.
+`Keyboard.TypeAsync(Secret)` and `PressAsync(Secret)` throw `POLICY_DENIED`: fill a
+secret into a field with `Locator.FillAsync(Secret)`. Every
 step an extension builds fails first with a pending `error` event of the handle.
 
 Two sibling skills install with `npx skills add hardkoded/e2e-dotnet --skill <name>`.
@@ -156,7 +158,7 @@ Cypress, Detox, Maestro, or TesterArmy suite to e2e one slice at a time.
   `ScreensAsync` and `WaitForScreenAsync`. Steps are recorded as `context.goto`,
   `context.cookies`, and so on.
 - **Downloads:** `WebContext.WaitForDownloadAsync` and `WaitForDownloadsAsync`
-  return the saved file itself: `Path` is its absolute path (the same as
+  return the saved file itself: `Path` is its absolute path (there is no
   `AbsolutePath`), with the bytes the app served, and it is deleted when the
   test's context closes. The report keeps a redacted copy as a `download`
   artifact, saved as `downloads/NNN.ext` with only common extensions kept.

@@ -316,15 +316,12 @@ public sealed record CookieFilter
 
 /// <summary>
 /// A download the browser saved: the test's own file, kept until the test's context closes (upstream's <c>waitForDownload</c> result,
-/// <c>{ path, absolutePath, suggestedFilename }</c>). The report keeps a redacted copy as a <c>download</c> artifact.
+/// <c>{ path, suggestedFilename }</c>). The report keeps a redacted copy as a <c>download</c> artifact.
 /// </summary>
 public sealed record BrowserDownload
 {
-    /// <summary>The saved file's absolute path, the same as <see cref="AbsolutePath"/>.</summary>
+    /// <summary>The saved file's absolute path, where the file is on this machine.</summary>
     public required string Path { get; init; }
-
-    /// <summary>Where the file is on this machine.</summary>
-    public required string AbsolutePath { get; init; }
 
     /// <summary>The filename the page or the server suggested, as the browser saw it.</summary>
     public required string SuggestedFilename { get; init; }
