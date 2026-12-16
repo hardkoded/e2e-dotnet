@@ -442,26 +442,27 @@ public sealed class CoreLaunchLifecycleTests : IAsyncLifetime
         Assert.Contains(code, await observer.Screen.TreeAsync(), StringComparison.Ordinal);
     }
 
-    // Upstream mocks Date.now to pass the expiry while the engine prepares; the port waits it out on the real clock.
+    // Upstream mocks Date.now to pass the expiry while the engine prepares; the port's launched contexts read LaunchOptions.Clock.
     [Fact]
     public async Task RefusesAStorageBlobThatExpiresWhileTheEnginePrepares()
     {
+        var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(DateTimeOffset.UtcNow);
         var expiring = new CoreFakeEngine(state: true)
         {
-            StateExpiresAt = DateTimeOffset.UtcNow.AddSeconds(5).ToString("O"),
+            StateExpiresAt = clock.GetUtcNow().AddSeconds(1).ToString("O"),
         };
-        var storage = await (await Host(expiring)).Storage.GetAsync();
+        var storage = await (await Host(expiring, new LaunchOptions { Clock = clock })).Storage.GetAsync();
         var prepared = 0;
         var slow = new CoreFakeEngine(state: true)
         {
             OnPrepare = _ =>
             {
                 Interlocked.Increment(ref prepared);
-                Thread.Sleep(TimeSpan.FromSeconds(5.2));
+                clock.Advance(TimeSpan.FromMilliseconds(1001));
             },
         };
         var refused = await Assert.ThrowsAsync<ConfigurationException>(() =>
-            Launch.LaunchAsync(slow, Options(new LaunchOptions { Storage = storage }))
+            Launch.LaunchAsync(slow, Options(new LaunchOptions { Storage = storage, Clock = clock }))
         );
         Assert.Equal("SESSION_EXPIRED", refused.Code);
         Assert.Equal(1, prepared);

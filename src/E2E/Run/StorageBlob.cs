@@ -48,11 +48,13 @@ internal static class StorageBlob
     /// <param name="storage">The Blob to restore.</param>
     /// <param name="identity">Whose storage the restoring context runs on (<see cref="Sessions.StorageIdentity"/>).</param>
     /// <param name="targetName">The restoring target's name, as the mismatch names it.</param>
+    /// <param name="clock">The wall clock expiry reads; the system clock by default (.NET-only: upstream reads <c>Date.now</c>).</param>
     public static IReadOnlyList<(string Name, string Value)> RestorableStorage(
         string api,
         Blob storage,
         string identity,
-        string targetName
+        string targetName,
+        TimeProvider? clock = null
     )
     {
         ArgumentNullException.ThrowIfNull(storage);
@@ -72,7 +74,7 @@ internal static class StorageBlob
         if (
             facts.ExpiresAt is { } expiresAt
             && DateTimeOffset.TryParse(expiresAt, CultureInfo.InvariantCulture, out var expiry)
-            && expiry <= DateTimeOffset.UtcNow
+            && expiry <= (clock ?? TimeProvider.System).GetUtcNow()
         )
         {
             throw new ConfigurationException(
@@ -94,15 +96,16 @@ internal static class StorageBlob
         Blob storage,
         string identity,
         string targetName,
-        CancellationToken cancellationToken = default
+        CancellationToken cancellationToken = default,
+        TimeProvider? clock = null
     )
     {
-        var secrets = RestorableStorage(api, storage, identity, targetName);
+        var secrets = RestorableStorage(api, storage, identity, targetName, clock);
         var data = await storage.ToArrayAsync(cancellationToken).ConfigureAwait(false);
         var expiresAt = Facts.TryGetValue(storage, out var facts) ? facts.ExpiresAt : null;
         return new SavedSession(new EngineStorageData(data, expiresAt), secrets)
         {
-            Check = () => RestorableStorage(api, storage, identity, targetName),
+            Check = () => RestorableStorage(api, storage, identity, targetName, clock),
         };
     }
 }

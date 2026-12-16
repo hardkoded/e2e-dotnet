@@ -429,6 +429,32 @@ internal sealed record StepProgress
     public bool Active { get; init; }
 }
 
+/// <summary>What a wait at a hold is: a step about to run, or a <c>screen.pause()</c> (upstream's <c>StepHoldRequest.kind</c>).</summary>
+internal enum StepHoldKind
+{
+    Step,
+    Pause,
+}
+
+/// <summary>
+/// A step or pause about to wait at a hold: what the person stepping through the test is shown (upstream's
+/// <c>StepHoldRequest</c>). The label is already redacted.
+/// </summary>
+internal sealed record StepHoldRequest(
+    StepHoldKind Kind,
+    int Number,
+    string Api,
+    string Label,
+    SourceLocation? Source = null
+);
+
+/// <summary>
+/// Options for holding an attempt at steps and pauses (upstream's <c>RecorderHold</c>): <see cref="Ask"/> waits at each
+/// <c>screen.pause()</c> call, and before each step when <see cref="Steps"/> is set. If it resolves, the attempt continues;
+/// if it throws, the attempt fails. The token is aborted if the wait is abandoned.
+/// </summary>
+internal sealed record RecorderHold(Func<StepHoldRequest, CancellationToken, Task> Ask, bool Steps);
+
 /// <summary>Per-step options for <see cref="StepRecorder.RunAsync{T}"/>.</summary>
 internal sealed record StepRunOptions
 {
@@ -498,6 +524,11 @@ internal sealed record StepRecorderOptions
     /// report and may take millions of steps. Step indexes go on counting. Null keeps every step. Upstream's <c>retainSteps</c>.
     /// </summary>
     public int? RetainSteps { get; init; }
+
+    /// <summary>
+    /// Set to wait at held steps and pauses. Without it, a pause returns right away. Upstream's <c>hold</c>.
+    /// </summary>
+    public RecorderHold? Hold { get; init; }
 }
 
 /// <summary>A step's events, safe to append to while another thread reads: a read sees the events as of that moment.</summary>

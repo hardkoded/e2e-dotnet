@@ -50,6 +50,17 @@ public sealed class TheLibraryKeptInEachDocumentTests
         Assert.Equal(["top", "frame"], installs.Select(command => command.Context));
         var calls = browser.Commands.Where(command => command.Args.Count > 0);
         Assert.Equal(["library@top#0", "library@top#0", "library@frame#0"], calls.Select(command => command.Handle));
+
+        // The library's source goes out with the installs only.
+        foreach (var call in calls)
+        {
+            Assert.True(
+                call.Declaration.Length < 200,
+                $"a by-handle call sent {call.Declaration.Length} chars of declaration"
+            );
+        }
+
+        Assert.True(installs.First().Declaration.Length > 10_000);
     }
 
     [Fact]

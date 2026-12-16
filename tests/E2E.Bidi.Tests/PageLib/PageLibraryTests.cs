@@ -155,4 +155,26 @@ public sealed class PageLibraryTests
         );
         Assert.Equal("true", page.Json("globalThis[Symbol.for('e2e.modalDialogOrder')] instanceof WeakMap"));
     }
+
+    [Fact]
+    public async Task Omits_userContexts_when_registering_preload_scripts_for_the_whole_session()
+    {
+        var seen = new List<JsonElement>();
+        await using var browser = await FakeBrowser.StartAsync(received =>
+        {
+            Assert.Equal("script.addPreloadScript", received.Method);
+            lock (seen)
+            {
+                seen.Add(received.Params.Clone());
+            }
+
+            return FakeAnswer.Success($$"""{"script":"preload-{{received.Id}}"}""");
+        });
+        await E2E.Bidi.PageLib.InstallPreloadScriptsAsync(browser.Driver);
+        Assert.Equal(DocumentScripts.ReaderInitScripts.Count, seen.Count);
+        foreach (var parameters in seen)
+        {
+            Assert.False(parameters.TryGetProperty("userContexts", out _));
+        }
+    }
 }

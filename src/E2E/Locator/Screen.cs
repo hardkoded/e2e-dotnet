@@ -308,6 +308,22 @@ public class Screen
     public Task<string> TreeAsync(ActionOptions? options = null, CancellationToken cancellationToken = default) =>
         ReadTreeAsync("screen.tree", options, cancellationToken);
 
+    /// <summary>
+    /// Pauses at this line, with the app open, until it is resumed. Without a hold (a program, an MCP session), it returns right
+    /// away. Paused time doesn't count toward the test's timeout. Call it with <c>await</c> between steps in fixture setup, a
+    /// <c>BeforeEach</c> hook, or the test body. Upstream's <c>screen.pause</c>.
+    /// </summary>
+    public Task PauseAsync(CancellationToken cancellationToken = default)
+    {
+        if (IsScoped)
+        {
+            // A frame refuses, since a pause stops the whole test.
+            throw new TestException("INVALID_ARGUMENT", "screen.pause() pauses the whole test; call it on screen");
+        }
+
+        return Steps is null ? Task.CompletedTask : Steps.PauseAsync(cancellationToken);
+    }
+
     /// <summary>Keys sent to this screen, to whatever holds focus on it. Upstream's <c>screen.keyboard</c>.</summary>
     public Keyboard Keyboard => _keyboard ??= KeyboardHook?.Invoke(new Keyboard(this)) ?? new Keyboard(this);
 

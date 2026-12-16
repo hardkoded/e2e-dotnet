@@ -116,6 +116,9 @@ public sealed record LaunchOptions
     /// Every event arrives with the host's secrets redacted, the <c>App.BasicAuth</c> password among them. What the listener throws is ignored. Upstream's <c>onEvent</c>, which replaces <c>onNotice</c>.
     /// </summary>
     public Action<SessionEvent>? OnEvent { get; init; }
+
+    /// <summary>.NET-only: the wall clock every launched context's deadline and storage expiry reads, so a test can let a deadline pass without its timer running. Upstream reads <c>Date.now</c>. It governs no step budget: those keep the system clock.</summary>
+    internal TimeProvider Clock { get; init; } = TimeProvider.System;
 }
 
 /// <summary>
@@ -360,7 +363,7 @@ public static class Launch
         // Checked before the engine prepares, and again as it restores: an expired or mismatched Blob downloads no browser and leases no device.
         if (options.Storage is { } storage)
         {
-            StorageBlob.RestorableStorage("launch()", storage, storageIdentity, target);
+            StorageBlob.RestorableStorage("launch()", storage, storageIdentity, target, options.Clock);
         }
         // Values any context learns stay shared until the last context closes and the worker ends.
         IReadOnlyList<Secret> launchSecrets = [.. secrets.Values];
@@ -699,7 +702,7 @@ internal sealed class LaunchFamily
             signal = options.Signal ?? default;
             if (storage is not null)
             {
-                StorageBlob.RestorableStorage("context.create()", storage, _storageIdentity, _target);
+                StorageBlob.RestorableStorage("context.create()", storage, _storageIdentity, _target, _options.Clock);
             }
         }
 #pragma warning disable CA1031 // A create() refused before anything is awaited rejects as one nobody handled, whatever refused it.
@@ -741,7 +744,7 @@ internal sealed class LaunchFamily
             // Checked again past the engine's preparation, which can take long enough for a Blob to expire.
             var state = request.Storage is { } storage
                 ? await StorageBlob
-                    .RestoredStorageAsync(request.Api, storage, _storageIdentity, _target, linked.Token)
+                    .RestoredStorageAsync(request.Api, storage, _storageIdentity, _target, linked.Token, _options.Clock)
                     .ConfigureAwait(false)
                 : null;
             own.Cache =
@@ -1030,6 +1033,7 @@ internal sealed class LaunchFamily
         Func<Task> close = () => own.Closing.Value;
         return new E2ESessionOptions
         {
+            Clock = _options.Clock,
             Engine = _engine,
             EngineHandle = _handle,
             TargetName = _target,

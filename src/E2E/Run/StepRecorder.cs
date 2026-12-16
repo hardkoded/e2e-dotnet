@@ -74,6 +74,18 @@ internal sealed class StepRecorder
     // The tasks of abandoned steps, for the wait before teardown.
     private readonly List<Task> _abandonedTasks = [];
 
+    // What held steps and pauses wait at; null never waits (upstream's `hold`).
+    private readonly RecorderHold? _hold;
+
+    // Step calls waiting at their hold, in call order (upstream's `held`).
+    private readonly List<HeldCall> _held = [];
+
+    // Pauses waiting at the hold, ordered by when they were called (upstream's `pauses`).
+    private readonly List<HeldPause> _pauses = [];
+
+    // Whether a top-level step started now waits at the hold, and whether a pause may wait at all (upstream's `holdable`).
+    private bool _holdable;
+
     // What each step named by NameRunning fails with once the cancellation it was named for reaches it.
     private readonly Dictionary<string, Exception> _named = [];
 
@@ -122,6 +134,17 @@ internal sealed class StepRecorder
         _aiTrace = options.AiTrace;
         _redactThrown = options.RedactThrown;
         _retainSteps = options.RetainSteps;
+        _hold = options.Hold;
+    }
+
+    /// <summary>
+    /// Whether a top-level step started now waits at the hold: in <c>beforeEach</c> and the body, never in launch or teardown. A pause
+    /// fails outside these parts of the attempt, and after the body ends. Upstream's <c>holdable</c>.
+    /// </summary>
+    internal bool Holdable
+    {
+        get => Volatile.Read(ref _holdable);
+        set => Volatile.Write(ref _holdable, value);
     }
 
     /// <summary>
@@ -341,7 +364,196 @@ internal sealed class StepRecorder
         // Every step pays the capture, since the failing one is not known until it fails, and a report that names the line is worth it.
         var stack = new StackTrace(1, fNeedFileInfo: true);
 
+        // A step inside another (an `onAction` hook's) or inside an `expect.poll` read or a `toPass` block is part of what holds it, so only a top-level step waits.
+        if (_hold is { Steps: true } && Holdable && Current() is null && !PollScopes.InsidePollRead())
+        {
+            return RunHeldAsync(kind, api, label, stack, body, options, group);
+        }
+
         return Start(kind, api, label, stack, body, options, group);
+    }
+
+    /// <summary>
+    /// Waits at each <c>screen.pause()</c> call until the hold releases it. Without a hold, as in a program or an MCP session, it
+    /// returns right away. With one, the call fails outside a holdable part of the attempt or inside another step or an
+    /// <c>expect.poll</c> read or a <c>toPass</c> block. Upstream's <c>pause</c>.
+    /// </summary>
+    public async Task PauseAsync(CancellationToken cancellationToken = default)
+    {
+        if (_hold is null)
+        {
+            return;
+        }
+
+        var stack = new StackTrace(1, fNeedFileInfo: true);
+        var source = _projectRoot is null ? null : Source.Locate(stack, _projectRoot);
+        var pause = new HeldPause
+        {
+            Owner = Owner,
+            Stack = stack,
+            Cancel = new CancellationTokenSource(),
+        };
+
+        try
+        {
+            // Teardown's separate timer would count time spent paused.
+            // Code the test didn't await would pause a test that has ended.
+            if (!Holdable)
+            {
+                throw new TestException(
+                    "INVALID_ARGUMENT",
+                    TextRules.WithHint(
+                        "screen.pause() was called after the test body ended (in an afterEach hook, a fixture teardown, or code the test did not await)",
+                        "call it in fixture setup, a beforeEach hook, or the test body, and await it"
+                    )
+                );
+            }
+
+            // Another step or an `expect.poll` read or a `toPass` block has a separate timer that counts the pause.
+            if (Current() is not null || PollScopes.InsidePollRead())
+            {
+                throw new TestException(
+                    "INVALID_ARGUMENT",
+                    TextRules.WithHint(
+                        "screen.pause() was called inside another step (an onAction hook or a project tool), an expect.poll read, or a toPass block",
+                        "call it between steps in fixture setup, a beforeEach hook, or the test body"
+                    )
+                );
+            }
+
+            lock (_gate)
+            {
+                _pauses.Add(pause);
+            }
+
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(pause.Cancel.Token, cancellationToken);
+            pause.Promise = _hold.Ask(
+                new StepHoldRequest(StepHoldKind.Pause, 0, "screen.pause", "", source),
+                linked.Token
+            );
+            await pause.Promise.ConfigureAwait(false);
+        }
+        catch (Exception cause)
+        {
+            AbandonedWork.RelocateStack(cause, stack);
+
+            // Only `AbandonRunning` cancels a pause and records its failure.
+            if (pause.Cancel.IsCancellationRequested)
+            {
+                AbandonedWork.MarkRejection(cause);
+            }
+
+            throw;
+        }
+        finally
+        {
+            lock (_gate)
+            {
+                _pauses.Remove(pause);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Waits at the hold, then starts the step as if it were called now: its index, start, and verification boundary are those of its
+    /// release, so steps called together keep their call order. Upstream's <c>runHeld</c>.
+    /// </summary>
+    private Task<T> RunHeldAsync<T>(
+        StepKind kind,
+        string api,
+        string label,
+        StackTrace stack,
+        Func<Task<T>> body,
+        StepRunOptions options,
+        ActiveGroup? group
+    )
+    {
+        var source = _projectRoot is null ? null : Source.Locate(stack, _projectRoot);
+        var call = new HeldCall
+        {
+            Kind = kind,
+            Api = api,
+            Label = label,
+            Stack = stack,
+            Options = options,
+            Group = group,
+            Cancel = new CancellationTokenSource(),
+        };
+        int number;
+        lock (_gate)
+        {
+            _held.Add(call);
+            number = _opened + _held.Count;
+        }
+
+        var promise = HeldAsync();
+        call.Promise = promise;
+        RunsInside(group, promise);
+        return promise;
+
+        async Task<T> HeldAsync()
+        {
+            try
+            {
+                await _hold!
+                    .Ask(new StepHoldRequest(StepHoldKind.Step, number, api, label, source), call.Cancel.Token)
+                    .ConfigureAwait(false);
+                // Released in the same turn the body abandoned it: it must not run.
+                call.Cancel.Token.ThrowIfCancellationRequested();
+            }
+            catch (Exception cause)
+            {
+                // Only `AbandonRunning` cancels a call: its failure is recorded, so whatever wrapped the call must not reach the worker as a stray.
+                if (call.Cancel.IsCancellationRequested)
+                {
+                    AbandonedWork.MarkRejection(cause);
+                }
+
+                throw;
+            }
+            finally
+            {
+                lock (_gate)
+                {
+                    _held.Remove(call);
+                }
+            }
+
+            return await Start(kind, api, label, stack, body, options, group).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>A step call waiting at its hold, kept so a body that returns without awaiting it still fails as <c>STEP_NOT_AWAITED</c>. Upstream's <c>HeldCall</c>.</summary>
+    private sealed class HeldCall
+    {
+        public required StepKind Kind { get; init; }
+
+        public required string Api { get; init; }
+
+        public required string Label { get; init; }
+
+        public required StackTrace Stack { get; init; }
+
+        public required StepRunOptions Options { get; init; }
+
+        public required ActiveGroup? Group { get; init; }
+
+        public required CancellationTokenSource Cancel { get; init; }
+
+        public Task? Promise { get; set; }
+    }
+
+    /// <summary>A pause waiting at the hold. If the body returns without awaiting it, the test fails with <c>STEP_NOT_AWAITED</c>. Upstream's <c>HeldPause</c>.</summary>
+    private sealed class HeldPause
+    {
+        /// <summary>The <c>Owner</c> the pause was started by.</summary>
+        public required string Owner { get; init; }
+
+        public required StackTrace Stack { get; init; }
+
+        public required CancellationTokenSource Cancel { get; init; }
+
+        public Task? Promise { get; set; }
     }
 
     /// <summary>
@@ -1065,14 +1277,67 @@ internal sealed class StepRecorder
     /// </summary>
     public TestException? AbandonRunning()
     {
+        List<HeldCall> held;
+        List<HeldPause> pauses;
+        lock (_gate)
+        {
+            held = [.. _held];
+            _held.Clear();
+            pauses = [.. _pauses];
+            _pauses.Clear();
+        }
+
+        // A step still held never ran: it is recorded here, at its call, so it fails like one the body left running, and its hold is let go.
+        var heldRecords = new List<StepRecord>();
+        foreach (var call in held)
+        {
+            call.Cancel.Cancel();
+            var record = Open(call.Kind, call.Api, call.Label, call.Stack, call.Options, call.Group);
+            if (call.Promise is not null)
+            {
+                lock (_gate)
+                {
+                    _pending[record.Id] = call.Promise;
+                }
+            }
+
+            heldRecords.Add(record);
+        }
+
+        // A pause doesn't record a step, so it's cancelled here.
+        foreach (var pause in pauses)
+        {
+            pause.Cancel.Cancel();
+            if (pause.Promise is not null)
+            {
+                lock (_gate)
+                {
+                    _abandonedTasks.Add(pause.Promise);
+                }
+            }
+        }
+
         List<StepRecord> running;
         lock (_gate)
         {
             running = [.. _steps.Where(step => _running.Contains(step.Id) && !_abandoned.Contains(step.Id))];
         }
 
-        var count = running.Count;
+        var count = running.Count + pauses.Count;
         TestException? first = null;
+        if (pauses.Count > 0)
+        {
+            var pause = pauses[0];
+            var more = count > 1 ? " and " + (count - 1).ToString(CultureInfo.InvariantCulture) + " more" : "";
+            first = new TestException(
+                "STEP_NOT_AWAITED",
+                TextRules.WithHint(
+                    $"{pause.Owner} returned before screen.pause(){more} finished",
+                    "put `await` in front of screen.pause()"
+                )
+            );
+            AbandonedWork.RelocateStack(first, pause.Stack);
+        }
         foreach (var step in running)
         {
             var more =
@@ -1117,6 +1382,19 @@ internal sealed class StepRecorder
             }
 
             PublishEnd(step);
+        }
+
+        // No body runs for a held step, so nothing else ends what it started.
+        lock (_gate)
+        {
+            foreach (var record in heldRecords)
+            {
+                _running.Remove(record.Id);
+                _owners.Remove(record.Id);
+                _pending.Remove(record.Id);
+                _named.Remove(record.Id);
+                _cutsOnClose.Remove(record.Id);
+            }
         }
 
         return first;

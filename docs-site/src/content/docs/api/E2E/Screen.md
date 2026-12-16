@@ -389,6 +389,35 @@ Creates a lazy visible-text query. It answers with the innermost match, such as 
 
 **Returns:** [Locator](/api/E2E/Locator/)
 
+<a id="E2E_Screen_PauseAsync_"></a>
+<a id="E2E_Screen_PauseAsync_System_Threading_CancellationToken_"></a>
+
+### PauseAsync(CancellationToken)
+
+
+```csharp
+public Task PauseAsync(CancellationToken cancellationToken = default)
+```
+
+
+Pauses at this line, with the app open, until it is resumed. Without a hold (a program, an MCP session), it returns right
+away. Paused time doesn't count toward the test's timeout. Call it with `await` between steps in fixture setup, a
+`BeforeEach` hook, or the test body. Upstream's `screen.pause`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
+**Exceptions**
+
+| Type | Condition |
+| --- | --- |
+| [TestException](/api/E2E/TestException/) | `INVALID_ARGUMENT` on a scoped screen. |
+
 <a id="E2E_Screen_ScrollToAsync_"></a>
 <a id="E2E_Screen_ScrollToAsync_E2E_Engine_ScrollEdge_E2E_ActionOptions_System_Threading_CancellationToken_"></a>
 

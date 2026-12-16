@@ -176,6 +176,11 @@ target, or in a fixture's `Video` property (`off`, `on`, `retain-on-failure`,
 `on-first-retry`, `on-all-retries`). `App.StartRecordingAsync` and
 `App.StopRecordingAsync` record one span. A video masks nothing: secrets show.
 
+`Screen.PauseAsync()` (upstream's `screen.pause()`) is a no-op in the port: no
+runner sets a hold a pause could wait at, so it returns right away in a test
+and in a program alike. Use `E2E_HEADLESS=0` and your test framework's
+debugger to stop at a line.
+
 Full reference: docs/features/video.md.
 
 ## Tools
