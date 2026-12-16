@@ -17,9 +17,8 @@ namespace E2E.Bidi.Tests.ConsoleLog;
 /// logs on Chromium reaches the handle from a real browser, through the mapper's DevTools events: console calls whose <c>%</c> specifiers the
 /// mapper's own formatter cannot fill, an object holding a secret too long for V8's preview, a service worker's line, an error nothing caught, and a
 /// thrown string holding a secret with a colon. A service worker's uncaught error is left out, as <c>web()</c> leaves it out.
-/// Both tests are partial: upstream runs the page through <c>run()</c> and reads the <c>appLog</c> of its report, and the port has no such runner,
-/// so these read the events the engine hands the handle. What the report adds to them, the secret ledger's redaction (<c>&lt;secret:database&gt;</c>
-/// for the thrown string), is not checked.
+/// The tests read the app log of the report (<c>attempt.appLog</c>), the secret ledger's redaction (<c>&lt;secret:database&gt;</c> for the thrown
+/// string) included.
 /// </summary>
 [Trait("TestCategory", "RealModel")]
 public sealed class ConsoleOutputOnChromiumTests : IAsyncLifetime
@@ -115,10 +114,17 @@ public sealed class ConsoleOutputOnChromiumTests : IAsyncLifetime
             _ => "",
         };
 
+    // The secret ledger redacts the secret in a line the report writes.
+    private static string Redacted(string line) => line.Replace(Database, "<secret:database>");
+
     [Fact]
-    public void Partial_Keeps_the_browser_open_and_puts_each_call_in_the_report_as_Playwright_writes_it_with_the_errors_nothing_caught_and_a_service_worker_line()
+    public void Keeps_the_browser_open_and_puts_each_call_in_the_report_as_Playwright_writes_it_with_the_errors_nothing_caught_and_a_service_worker_line()
     {
-        var logged = _heard.Events.Select(Line).Where(line => line.Length > 0).Order(StringComparer.Ordinal);
+        var logged = _heard
+            .Events.Select(Line)
+            .Where(line => line.Length > 0)
+            .Select(Redacted)
+            .Order(StringComparer.Ordinal);
         Assert.Equal(
             new[]
             {
@@ -129,16 +135,16 @@ public sealed class ConsoleOutputOnChromiumTests : IAsyncLifetime
                 // A message line that reads like a frame is taken for the top frame, as web() takes it.
                 "error error Error: request failed at checkout line 5",
                 // The report writes this as <secret:database>, once the ledger redacts it.
-                $"error error : {Database}",
+                "error error : <secret:database>",
             }.Order(StringComparer.Ordinal),
             logged
         );
     }
 
     [Fact]
-    public void Partial_Puts_no_part_of_a_secret_V8_shortened_in_a_preview_in_the_report()
+    public void Puts_no_part_of_a_secret_V8_shortened_in_a_preview_in_the_report()
     {
-        var text = string.Join("\n", _heard.Events.Select(Line));
+        var text = string.Join("\n", _heard.Events.Select(Line).Select(Redacted));
         var secret = Secret;
         for (var start = 0; start + 8 <= secret.Length; start++)
         {
