@@ -113,7 +113,7 @@ public sealed class AppPermissionsTests
     /// <summary>Opens the app and copies <paramref name="text"/> through the async clipboard, reading it back: the text, or the error the page got.</summary>
     private static async Task<string> CopyAsync(E2ESession session, string text)
     {
-        await session.App.OpenAsync("/");
+        await session.Screen.NavigateAsync("/");
         return (
             await session
                 .Web()

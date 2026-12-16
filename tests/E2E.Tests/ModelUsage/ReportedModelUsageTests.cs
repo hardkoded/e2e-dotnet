@@ -38,7 +38,7 @@ public sealed class ReportedModelUsageTests
         );
         try
         {
-            await session.Context.App.OpenAsync("/");
+            await session.Context.Screen.NavigateAsync("/");
             foreach (var statement in statements)
             {
                 await session.Context.Agent.AssertAsync(statement);

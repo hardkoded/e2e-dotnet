@@ -60,7 +60,7 @@ public sealed class TheReplayCacheTests
                         $$"""{ "cache": { "mode": "read-write", "dir": ".e2e/cache" }, "targets": [{ "name": "web", "app": { "url": "{{E2E.Playground.Testbed.Url}}" } }] }""",
                     Tests = new InMemoryTests("tests/replay-cache.e2e", [new InMemoryTest(name, async session =>
                             {
-                                await session.App.OpenAsync("/speed");
+                                await session.Screen.NavigateAsync("/speed");
                                 await session.Agent.ActAsync(Instruction);
                                 await Expect.That(session.Screen.GetByLabel("Count")).ToHaveTextAsync("2");
                             })]),
@@ -183,7 +183,7 @@ public sealed class TheReplayCacheTests
         [Test]
         public async Task Increments_the_counter()
         {
-            await App.OpenAsync("/speed");
+            await Screen.NavigateAsync("/speed");
             await Agent.ActAsync(Instruction);
             await Expect.That(Screen.GetByLabel("Count")).ToHaveTextAsync("2");
         }

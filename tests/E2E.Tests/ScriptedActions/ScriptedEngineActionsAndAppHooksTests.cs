@@ -28,7 +28,7 @@ public sealed class ScriptedEngineActionsAndAppHooksTests
         using var scene = ReferenceScene.Create(open: false);
         await using var session = await StartAsync(new ScriptedEngine(scene), report);
         var screen = session.Screen;
-        await session.App.OpenAsync("/");
+        await session.Screen.NavigateAsync("/");
         var submit = screen.GetByRole("button", "Submit");
         await submit.TapAsync();
         await submit.ClickAsync();
@@ -165,13 +165,13 @@ public sealed class ScriptedEngineActionsAndAppHooksTests
         var engine = new ScriptedEngine(scene);
         using var report = new ReportDirectory();
         await using var session = await StartAsync(engine, report);
-        await session.App.OpenAsync("/");
-        await session.App.OpenAsync("/settings");
+        await session.Screen.NavigateAsync("/");
+        await session.Screen.NavigateAsync("/settings");
         await session.App.BackAsync();
         await session.App.RestartAsync();
         await session.App.ClearStateAsync();
         await Expect.That(session.Screen.GetByRole("button", "Submit")).ToBeVisibleAsync();
-        // app.open hands the path to the engine as written; the reopen after restart/clearState opens the base URL itself.
+        // screen.navigate hands the path to the engine as written; the reopen after restart/clearState opens the base URL itself.
         Assert.Equal(
             ["open /", "open /settings", "back", "restart", "open " + BaseUrl + "/", "reset", "open " + BaseUrl + "/"],
             engine.SessionCalls
@@ -180,11 +180,11 @@ public sealed class ScriptedEngineActionsAndAppHooksTests
         await session.DisposeAsync();
 
         Assert.Equal(
-            ["app.open", "app.open", "app.back", "app.restart", "app.clearState"],
+            ["screen.navigate", "screen.navigate", "app.back", "app.restart", "app.clearState"],
             report.LastAttempt()["steps"]!
                 .AsArray()
                 .Select(each => (string)each!["api"]!)
-                .Where(api => api.StartsWith("app.", StringComparison.Ordinal))
+                .Where(api => api.StartsWith("app.", StringComparison.Ordinal) || api == "screen.navigate")
         );
     }
 

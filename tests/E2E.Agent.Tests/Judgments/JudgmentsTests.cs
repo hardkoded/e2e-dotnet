@@ -20,7 +20,7 @@ public sealed class JudgmentsTests : E2ETest
     [Test]
     public async Task Assert_judges_seeded_state_mixed_with_deterministic_steps()
     {
-        await App.OpenAsync("/todos");
+        await Screen.NavigateAsync("/todos");
         await Screen.GetByLabel("New todo").FillAsync("Review the release notes");
         await Screen.GetByRole("button", "Add").ClickAsync();
         await Screen.GetByLabel("New todo").FillAsync("File the expense report");
@@ -32,7 +32,7 @@ public sealed class JudgmentsTests : E2ETest
     [Test]
     public async Task Assert_fails_when_one_of_two_displayed_totals_contradicts_it()
     {
-        await App.OpenAsync("/checkout");
+        await Screen.NavigateAsync("/checkout");
         await Screen.GetByLabel("Notebook quantity").FillAsync("3");
         await Expect.That(Screen.GetByText("$42.00")).ToBeVisibleAsync();
         await Expect.That(Screen.GetByRole("button", "Pay $18.00")).ToBeVisibleAsync();
@@ -43,7 +43,7 @@ public sealed class JudgmentsTests : E2ETest
     [Test]
     public async Task Assert_holds_for_a_claim_about_some_item_when_another_item_differs()
     {
-        await App.OpenAsync("/todos");
+        await Screen.NavigateAsync("/todos");
         await Screen.GetByLabel("New todo").FillAsync("Pay the invoice");
         await Screen.GetByRole("button", "Add").ClickAsync();
         await Screen.GetByLabel("New todo").FillAsync("Book the venue");
@@ -56,7 +56,7 @@ public sealed class JudgmentsTests : E2ETest
     [Test]
     public async Task Assert_holds_for_one_value_when_a_different_value_is_stale()
     {
-        await App.OpenAsync("/checkout");
+        await Screen.NavigateAsync("/checkout");
         await Screen.GetByLabel("Notebook quantity").FillAsync("3");
         await Expect.That(Screen.GetByRole("button", "Pay $18.00")).ToBeVisibleAsync();
         await Agent.AssertAsync("the Notebook line total is $36.00");
@@ -65,7 +65,7 @@ public sealed class JudgmentsTests : E2ETest
     [Test]
     public async Task Assert_holds_for_the_named_instance_when_another_instance_is_stale()
     {
-        await App.OpenAsync("/checkout");
+        await Screen.NavigateAsync("/checkout");
         await Screen.GetByLabel("Notebook quantity").FillAsync("3");
         await Expect.That(Screen.GetByText("$42.00")).ToBeVisibleAsync();
         await Expect.That(Screen.GetByRole("button", "Pay $18.00")).ToBeVisibleAsync();
@@ -75,7 +75,7 @@ public sealed class JudgmentsTests : E2ETest
     [Test]
     public async Task Assert_reads_a_sentence_whole_across_its_inline_link_and_emphasis()
     {
-        await App.OpenAsync("/plans");
+        await Screen.NavigateAsync("/plans");
         await Expect
             .That(Screen.GetByText("Read the release notes for what changed this week.", exact: false))
             .ToBeVisibleAsync();
@@ -91,7 +91,7 @@ public sealed class JudgmentsTests : E2ETest
     [Test]
     public async Task WaitFor_polls_until_the_loaded_users_appear()
     {
-        await App.OpenAsync("/network");
+        await Screen.NavigateAsync("/network");
         await Screen.GetByRole("button", "Load users").ClickAsync();
         await Agent.WaitForAsync(
             "the list shows the three users Ada, Grace, and Margaret",
@@ -103,7 +103,7 @@ public sealed class JudgmentsTests : E2ETest
     [Test]
     public async Task Extract_returns_schema_validated_data_from_the_screen()
     {
-        await App.OpenAsync("/todos");
+        await Screen.NavigateAsync("/todos");
         await Screen.GetByLabel("New todo").FillAsync("Water the plants");
         await Screen.GetByRole("button", "Add").ClickAsync();
         var data = await Agent.ExtractAsync<TodoSummary>("the todo titles and the remaining count");
@@ -114,7 +114,7 @@ public sealed class JudgmentsTests : E2ETest
     [Test]
     public async Task Act_and_a_judgment_cooperate_in_one_flow()
     {
-        await App.OpenAsync("/forms");
+        await Screen.NavigateAsync("/forms");
         await Agent.ActAsync("fill the profile with the name \"Ada Lovelace\" and the team \"Platform\", then save");
         await Agent.AssertAsync("the profile form reports it was saved");
         await Expect.That(Screen.GetByLabel("Full name")).ToHaveValueAsync("Ada Lovelace");

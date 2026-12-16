@@ -27,12 +27,12 @@ public sealed class BrowserTests : E2ETest
     public async Task Emulated_media_reaches_the_pages_own_media_rules_from_the_first_paint_on()
     {
         await WebContext.EmulateMediaAsync(new WebMedia { ColorScheme = WebColorScheme.Dark });
-        await App.OpenAsync("/browser");
+        await Screen.NavigateAsync("/browser");
         await Expect.That(Screen.GetByLabel("Media")).ToHaveTextAsync("dark, full motion");
         await WebContext.EmulateMediaAsync(new WebMedia { ReducedMotion = WebReducedMotion.Reduce });
         await Expect.That(Screen.GetByLabel("Media")).ToHaveTextAsync("dark, reduced motion");
         await App.RestartAsync();
-        await App.OpenAsync("/browser");
+        await Screen.NavigateAsync("/browser");
         await Expect.That(Screen.GetByLabel("Media")).ToHaveTextAsync("dark, reduced motion");
         await WebContext.EmulateMediaAsync(
             new WebMedia { ColorScheme = WebColorScheme.Light, ReducedMotion = WebReducedMotion.NoPreference }

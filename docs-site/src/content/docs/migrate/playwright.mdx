@@ -19,7 +19,7 @@ Migrate this project's Playwright .NET tests to e2e, one test class at a time. D
 5. Port the context options and the base URL into e2e.config.json and the WebEngineOptions with the guide's config tables. Keep Microsoft.Playwright installed in the old project.
 6. List the Playwright test classes and ask me which one to move first. Suggest a flow whose steps change often, such as a wizard or a checkout.
 7. Check each Playwright .NET API in that class against "What e2e doesn't have yet". Use the "Use today" or "Use instead" entry, or leave that test in Playwright and tell me why. Then rewrite the class with the same framework (NUnit or xUnit v3), deriving from E2ETest. Map each Page call to Screen, App, or Browser with the guide. Where a Playwright query matched a fragment, add exact: false or a Regex.
-8. Keep navigation and the final assertions deterministic, with App.OpenAsync and Expect.That. Where a run of scripted interactions breaks often, propose an Agent.ActAsync goal for it instead.
+8. Keep navigation and the final assertions deterministic, with Screen.NavigateAsync and Expect.That. Where a run of scripted interactions breaks often, propose an Agent.ActAsync goal for it instead.
 9. Run the new class with `dotnet test --filter "FullyQualifiedName~<Class>"` and fix it until it passes. Keep the Playwright test until I confirm it can go.
 10. Summarize which tests moved, which stayed in Playwright, and why.
 ```
@@ -100,7 +100,7 @@ public sealed class CheckoutTests : E2ETest
     [Test]
     public async Task Checkout()
     {
-        await App.OpenAsync("/cart");
+        await Screen.NavigateAsync("/cart");
         await Agent.ActAsync("pay with the test card 4242 4242 4242 4242, expiry 12/30, CVC 123");
         await Expect.That(Screen.GetByRole("heading")).ToHaveTextAsync("Order confirmed");
     }
@@ -115,7 +115,7 @@ public sealed class CheckoutTests : E2ETest
     [Fact]
     public async Task Checkout()
     {
-        await App.OpenAsync("/cart");
+        await Screen.NavigateAsync("/cart");
         await Agent.ActAsync("pay with the test card 4242 4242 4242 4242, expiry 12/30, CVC 123");
         await Expect.That(Screen.GetByRole("heading")).ToHaveTextAsync("Order confirmed");
     }
@@ -208,14 +208,14 @@ Every row works today. For an API that is not here, check [What e2e doesn't have
 
 | Playwright .NET | e2e |
 | --- | --- |
-| `Page.GotoAsync(path)` | `App.OpenAsync(path)`; `WebContext.GotoAsync(url, new GotoOptions { WaitUntil, Timeout })` for the browser options |
+| `Page.GotoAsync(path)` | `Screen.NavigateAsync(path)`; `WebContext.GotoAsync(url, new GotoOptions { WaitUntil, Timeout })` for the browser options |
 | `Page.GoBackAsync()` | `App.BackAsync()`, or `WebContext.BackAsync()` |
 | `Page.GoForwardAsync()`, `Page.ReloadAsync()` | `WebContext.ForwardAsync()`, `WebContext.ReloadAsync()` |
 | `Page.Url`, `Page.TitleAsync()` | `await WebContext.UrlAsync()`, `await WebContext.TitleAsync()` |
 | `Page.WaitForURLAsync()` | `WebContext.WaitForURLAsync()`. A string is a URL glob, as in Playwright: `*`, `**`, `{a,b}`, and a literal `?`. A relative one resolves against `app.url`, and a string with no wildcard matches that URL exactly. `Expect.That(Browser).ToHaveURLAsync` compares a string exactly and reads no glob |
 | `Page.SetViewportSizeAsync()` | `WebContext.SetViewportAsync()`, before or after the first navigation |
 | `Page.ScreenshotAsync(new() { FullPage, Clip })` | `App.ScreenshotAsync(label, new AppScreenshotOptions { FullPage, Clip })`: redacted, attached to the report; `FullPage` on the web engine only |
-| a fresh `IBrowserContext` per test | every test starts in a fresh context; `App.RestartAsync()` recreates it, `App.ClearStateAsync()` also clears storage. No page opens before the first `App.OpenAsync` or `WebContext.GotoAsync`, where Playwright starts on `about:blank` |
+| a fresh `IBrowserContext` per test | every test starts in a fresh context; `App.RestartAsync()` recreates it, `App.ClearStateAsync()` also clears storage. No page opens before the first `App.OpenAsync` or `Screen.NavigateAsync`, or `WebContext.GotoAsync`, where Playwright starts on `about:blank` |
 
 ### Network and browser
 
@@ -301,7 +301,7 @@ public sealed class AccountTests : E2ETest
     [Test]
     public async Task Filters_by_note()
     {
-        await App.OpenAsync("/account");
+        await Screen.NavigateAsync("/account");
         await _account.FilterByNoteAsync("rent");
         await Expect.That(_account.AccountName).ToBeVisibleAsync();
     }
@@ -382,7 +382,7 @@ Planned is on the roadmap. Not yet has no date. Not planned is left out on purpo
 - A `Browser` call that times out fails with `ACTION_FAILED`, and the message names the call: `operation timed out in context.goto <url>` or `operation timed out in context.waitForResponse "foo.css"`. An `App` call does the same (`operation timed out in app.open /orders`). Playwright's message, `Timeout 30000ms exceeded.`, is in the `InnerException`.
 - `CheckAsync()` and `UncheckAsync()` read the state back until the action timeout, so a controlled checkbox that updates late passes. A click that removes the control passes too, where Playwright fails. Assert on what replaced it.
 - One match or `LOCATOR_AMBIGUOUS`, `IsVisibleAsync()` included, where Playwright reads the first match silently. Narrow with `Filter`, `First()`, or `Visible = true`.
-- Navigation opens `http`, `https`, and `about:blank` only. `data:`, `file:`, and every other scheme are `POLICY_DENIED` (a `file:` URL opens only on a target whose `app.url` is itself a file, for a file in that file's directory or below it), whether from `App.OpenAsync`, `WebContext.GotoAsync`, or a route's `ContinueAsync` `Url`.
+- Navigation opens `http`, `https`, and `about:blank` only. `data:`, `file:`, and every other scheme are `POLICY_DENIED` (a `file:` URL opens only on a target whose `app.url` is itself a file, for a file in that file's directory or below it), whether from `Screen.NavigateAsync`, `WebContext.GotoAsync`, or a route's `ContinueAsync` `Url`.
 - `WebContext.EvaluateAsync<T>` takes and returns JSON only, so the report can record and redact the result. Pass values in through `arg`. A class instance, such as a `DOMRect` or an element, is `INVALID_ARGUMENT` instead of arriving as a partial object: return `rect.toJSON()` or the fields you need.
 - A password is a `Secret` with no string value, and the model never sees it. See [Authentication](/features/signing-in/).
 - Sessions are per run. A `[E2ESetup]` test saves state under a name, and `[E2ESession]` restores it. The file is encrypted, kept under `.e2e/sessions/<run id>`, and deleted at cleanup, so there is no `.auth/user.json` to reuse across runs.

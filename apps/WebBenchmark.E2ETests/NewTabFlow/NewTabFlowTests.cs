@@ -11,7 +11,7 @@ namespace WebBenchmark.E2ETests.NewTabFlow;
 public sealed class NewTabFlowTests : BenchmarkTest
 {
     [SetUp]
-    public async Task OpenTheNewTabFlow() => await App.OpenAsync("/e/new-tab-flow");
+    public async Task OpenTheNewTabFlow() => await Screen.NavigateAsync("/e/new-tab-flow");
 
     [Test]
     public async Task Reads_the_code_in_the_tab_the_app_opens_and_enters_it_back_in_the_original_tab()

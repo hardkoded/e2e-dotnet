@@ -16,7 +16,7 @@ public sealed class TabsPopupsAndMultiScreenControlTests : TestbedTest
     public override async ValueTask InitializeAsync()
     {
         await base.InitializeAsync();
-        await App.OpenAsync("/tabs");
+        await Screen.NavigateAsync("/tabs");
     }
 
     [Fact]

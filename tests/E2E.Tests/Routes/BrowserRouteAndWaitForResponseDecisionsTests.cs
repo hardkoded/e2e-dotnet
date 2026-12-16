@@ -921,7 +921,7 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
             );
             await WebEngineTests.RunAsync(session, async () =>
             {
-                await session.App.OpenAsync("/");
+                await session.Screen.NavigateAsync("/");
                 site.Hits.Clear();
                 var attached = new List<string>();
                 var attach = session.BrowserCore.Attach;
@@ -942,7 +942,7 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
                         async () =>
                         {
                             await session.Engine.RestartAsync(CancellationToken.None);
-                            await session.App.OpenAsync("/");
+                            await session.Screen.NavigateAsync("/");
                         },
                         session.Steps,
                         () => session.SettleAttemptAsync()

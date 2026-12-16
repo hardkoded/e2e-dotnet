@@ -112,7 +112,7 @@ public sealed class Dashboard : E2ETest
     public async Task Authenticate()
     {
         var admin = Credentials.User("admin");
-        await App.OpenAsync("/login");
+        await Screen.NavigateAsync("/login");
         await Screen.GetByLabel("Username").FillAsync(admin.Username);
         await Screen.GetByLabel("Password").FillAsync(admin.Password);
         await Screen.GetByRole("button", "Sign in").TapAsync();
@@ -124,7 +124,7 @@ public sealed class Dashboard : E2ETest
     [E2ESession("admin")]
     public async Task Opens_the_dashboard_directly()
     {
-        await App.OpenAsync("/dashboard");
+        await Screen.NavigateAsync("/dashboard");
     }
 }
 ```
@@ -198,7 +198,7 @@ public sealed class LedgerTests : E2ETest
     [Test]
     public async Task The_dashboard_links_to_the_transaction_register()
     {
-        await App.OpenAsync("/");
+        await Screen.NavigateAsync("/");
         await Expect.That(Screen.GetByRole("heading", "Dashboard")).ToBeVisibleAsync();
 
         await Screen.GetByRole("link", "Transactions").ClickAsync();
@@ -209,7 +209,7 @@ public sealed class LedgerTests : E2ETest
     [Category("RealModel")]
     public async Task An_agent_filters_the_register_by_category()
     {
-        await App.OpenAsync("/transactions");
+        await Screen.NavigateAsync("/transactions");
         await Agent.ActAsync("filter the register to show only the Groceries category");
         await Agent.AssertAsync("every transaction listed is in the Groceries category");
     }

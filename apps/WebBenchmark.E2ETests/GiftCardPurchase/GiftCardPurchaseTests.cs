@@ -13,7 +13,7 @@ namespace WebBenchmark.E2ETests.GiftCardPurchase;
 public sealed class GiftCardPurchaseTests : BenchmarkTest
 {
     [SetUp]
-    public async Task OpenTheGiftCardPurchase() => await App.OpenAsync("/e/gift-card-purchase");
+    public async Task OpenTheGiftCardPurchase() => await Screen.NavigateAsync("/e/gift-card-purchase");
 
     [Test]
     public async Task Refuses_to_buy_without_an_amount()

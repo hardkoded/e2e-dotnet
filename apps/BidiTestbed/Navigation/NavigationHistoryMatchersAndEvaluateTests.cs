@@ -21,7 +21,7 @@ public sealed class NavigationHistoryMatchersAndEvaluateTests : TestbedTest
         Assert.Contains(BidiContext.Metadata.Browser, new[] { BrowserName.Chromium, BrowserName.Firefox });
         Assert.NotEmpty(BidiContext.Metadata.Version);
 
-        await App.OpenAsync("/navigation");
+        await Screen.NavigateAsync("/navigation");
         await BidiContext.Expect.ToHaveTitleAsync("Navigation · start");
         await BidiContext.Expect.ToHaveUrlAsync("/navigation");
         var firstToken = await Screen.GetByRole("status", "Load token").TextContentAsync();
@@ -46,7 +46,7 @@ public sealed class NavigationHistoryMatchersAndEvaluateTests : TestbedTest
     [Fact]
     public async Task Supports_waitUntil_domcontentloaded_server_redirects_pushState_and_waitForURL()
     {
-        await App.OpenAsync("/navigation");
+        await Screen.NavigateAsync("/navigation");
 
         await BidiContext.GotoAsync("/slow", new GotoOptions { WaitUntil = GotoWaitUntil.DomContentLoaded });
         Assert.False(await EvaluateAsync<bool>("() => window.__slowLoadDone"));
@@ -72,7 +72,7 @@ public sealed class NavigationHistoryMatchersAndEvaluateTests : TestbedTest
     [Fact]
     public async Task Polls_toHaveTitle_toHaveClass_and_evaluates_sync_async_and_parameterized_scripts()
     {
-        await App.OpenAsync("/navigation");
+        await Screen.NavigateAsync("/navigation");
 
         await Screen.GetByRole("button", "Update title").TapAsync();
         await BidiContext.Expect.ToHaveTitleAsync("Updated BiDi Title");

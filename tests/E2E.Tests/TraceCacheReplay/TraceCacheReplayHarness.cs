@@ -23,7 +23,7 @@ internal static class TraceCacheReplayHarness
             () => calls++,
             targetName: target
         );
-        await session.App.OpenAsync("/settings/billing");
+        await session.Screen.NavigateAsync("/settings/billing");
         var result = await session.Agent.ActAsync("upgrade the workspace to the Pro plan");
         await session.Agent.AssertAsync("the invoice preview shows a prorated amount");
         session.Complete();

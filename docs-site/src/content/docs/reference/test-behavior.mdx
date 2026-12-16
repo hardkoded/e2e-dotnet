@@ -311,7 +311,7 @@ Every matcher and option: Full reference: docs/api/E2E/Expect.md, docs/api/E2E/L
 
 ```csharp
 var admin = Credentials.User("admin");
-await App.OpenAsync("/login");
+await Screen.NavigateAsync("/login");
 await Screen.GetByLabel("Email").FillAsync(admin.Username);
 await Screen.GetByLabel("Password").FillAsync(admin.Password);
 await Screen.GetByRole("button", "Sign in").ClickAsync();
@@ -350,7 +350,7 @@ credential as text only; a plain string password is not redacted.
   through the UI, send `WebContext.CookiesAsync(url)` in the `Cookie` header: it
   returns only the cookies the browser would send to that URL. Click through
   the form only in the test that covers it ("Sign-in").
-- Open the screen by its path, `App.OpenAsync("/projects/42/settings")`, not
+- Open the screen by its path, `Screen.NavigateAsync("/projects/42/settings")`, not
   the home page and three taps. `navigate` over MCP takes the same path.
 - Create the data the screen needs through the app's API in that setup, under a
   run-unique name (`Guid.NewGuid()`). Check the response in the setup: a failed
@@ -401,14 +401,14 @@ public async Task DeleteProject()
 [Test]
 public async Task Renames_a_project()
 {
-    await App.OpenAsync($"/projects/{_projectId}/settings"); // straight to the screen under test
+    await Screen.NavigateAsync($"/projects/{_projectId}/settings"); // straight to the screen under test
 
     await Agent.ActAsync("rename the project to {name} and save", new ActOptions
     {
         Params = new Dictionary<string, object?> { ["name"] = "Atlas" },
     });
     await Screen.GetByRole("status").Filter(hasText: new Regex(@"^Saved$")).WaitForAsync();
-    await App.OpenAsync($"/projects/{_projectId}/settings"); // reopened: the promise is that it is saved
+    await Screen.NavigateAsync($"/projects/{_projectId}/settings"); // reopened: the promise is that it is saved
 
     await Expect.That(Screen.GetByLabel("Name")).ToHaveValueAsync("Atlas");
 }
@@ -416,7 +416,7 @@ public async Task Renames_a_project()
 
 On a device there are no cookies and `App.OpenAsync()` takes no path, unless the
 target declares `app.linkBase` (`"linkBase": "myapp://"` makes
-`App.OpenAsync("/projects/42")` open `myapp://projects/42`; the agent's `navigate` tool takes the same links):
+`Screen.NavigateAsync("/projects/42")` open `myapp://projects/42`; the agent's `navigate` tool takes the same links):
 `MobileContext.OpenLinkAsync("myapp://projects/42")` opens a route, or a sign-in
 link, in the app.
 
@@ -503,7 +503,7 @@ params. A setup's run-unique value in a goal's `Params` goes in as
 
 ```csharp
 await WebContext.AddInitScriptAsync(WebInitScript.FromFunction("(value) => { Math.random = () => value; }"), 0.5);
-await App.OpenAsync("/raffle");
+await Screen.NavigateAsync("/raffle");
 ```
 
 A function cannot close over test variables; pass a JSON `arg` instead. A

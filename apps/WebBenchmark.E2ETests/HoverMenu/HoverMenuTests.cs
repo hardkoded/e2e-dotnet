@@ -10,7 +10,7 @@ namespace WebBenchmark.E2ETests.HoverMenu;
 public sealed class HoverMenuTests : BenchmarkTest
 {
     [SetUp]
-    public async Task OpenTheHoverMenu() => await App.OpenAsync("/e/hover-menu");
+    public async Task OpenTheHoverMenu() => await Screen.NavigateAsync("/e/hover-menu");
 
     [Test]
     public async Task A_decoy_leaf_is_refused()

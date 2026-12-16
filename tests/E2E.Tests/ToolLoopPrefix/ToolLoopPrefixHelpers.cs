@@ -139,7 +139,7 @@ internal static class ToolLoopPrefixHelpers
         Exception? error = null;
         try
         {
-            await session.Context.App.OpenAsync("/start");
+            await session.Context.Screen.NavigateAsync("/start");
             await session.Context.Agent.ActAsync(instruction, new ActOptions { MaxModelCalls = maxModelCalls });
         }
         catch (Exception ex)

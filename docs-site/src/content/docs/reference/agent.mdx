@@ -269,7 +269,7 @@ Example:
 [Test]
 public async Task Places_an_order_with_a_saved_card()
 {
-    await App.OpenAsync("/checkout");
+    await Screen.NavigateAsync("/checkout");
 
     // The saved card can load after the Payment heading appears.
     await Agent.ActAsync("Fill the Shipping address with {address}, then choose Continue to payment.", new ActOptions

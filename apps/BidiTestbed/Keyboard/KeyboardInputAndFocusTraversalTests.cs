@@ -15,7 +15,7 @@ public sealed class KeyboardInputAndFocusTraversalTests : TestbedTest
     public override async ValueTask InitializeAsync()
     {
         await base.InitializeAsync();
-        await App.OpenAsync("/keyboard");
+        await Screen.NavigateAsync("/keyboard");
     }
 
     [Fact]

@@ -200,8 +200,8 @@ Full reference: docs/get-started/core-concepts.md.
 
 ## The app under test
 
-The target declares the app's `url`. `App.OpenAsync(path)` resolves a path
-against it. Without a URL, `App.OpenAsync` takes absolute URLs only on a
+The target declares the app's `url`. `Screen.NavigateAsync(path)` resolves a path
+against it. Without a URL, `Screen.NavigateAsync` takes absolute URLs only on a
 browser target; a device target with `app.linkBase` also opens a path.
 
 ### Let the config start the app

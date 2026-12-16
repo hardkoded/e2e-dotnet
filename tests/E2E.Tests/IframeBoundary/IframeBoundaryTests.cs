@@ -25,7 +25,7 @@ public sealed class IframeBoundaryTests
         var session = await WebSemanticsTests.StartSessionAsync(site.Url);
         await WebSemanticsTests.RunAsync(session, async () =>
         {
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             var nodes = WebSemanticsTests
                 .Flatten((await session.Engine.ObserveAsync(CancellationToken.None)).Roots)
                 .ToList();

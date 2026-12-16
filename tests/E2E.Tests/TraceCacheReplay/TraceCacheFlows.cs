@@ -363,7 +363,7 @@ internal static class TraceCacheFlows
                 }
                 else
                 {
-                    await session.App.OpenAsync(open);
+                    await session.Screen.NavigateAsync(open);
                 }
 
                 await flow.Body(session, run);

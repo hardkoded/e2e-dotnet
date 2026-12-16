@@ -31,7 +31,7 @@ public sealed class AgentExtractTests
                 CacheEnabled = false,
             }
         );
-        await session.App.OpenAsync("/");
+        await session.Screen.NavigateAsync("/");
         try
         {
             return (null, await session.Agent.ExtractAsync<T>(instruction));

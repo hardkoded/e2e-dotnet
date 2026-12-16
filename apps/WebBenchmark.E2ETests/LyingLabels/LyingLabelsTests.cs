@@ -13,7 +13,7 @@ public sealed class LyingLabelsTests : BenchmarkTest
     private static readonly Regex PayNow = new("Pay now");
 
     [SetUp]
-    public async Task OpenTheLyingLabels() => await App.OpenAsync("/e/lying-labels");
+    public async Task OpenTheLyingLabels() => await Screen.NavigateAsync("/e/lying-labels");
 
     [Test]
     public async Task The_button_whose_accessible_name_says_Pay_now_is_the_wrong_one()

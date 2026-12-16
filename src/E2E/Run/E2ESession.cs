@@ -854,6 +854,7 @@ public sealed class E2ESession : IAsyncDisposable
                 ? new WindowScreen(pinnedEngine, scope.MarkVerified, softFailures, pinnedEngine.Swipe)
                 : new Screen(locatorEngine, scope.MarkVerified, softFailures, locatorEngine.Swipe);
             app.PinnedScreen = addressable ? OperationContext.FirstScreen : null;
+            screen.NavigateHook = (url, token) => app.NavigateAsync(app.PinnedScreen, url, token);
             // What an engine fixture reads goes to the active screen: a screen of the attempt over the engine that names none.
             var unpinnedScreen = addressable ? new Screen(screen, locatorEngine) : screen;
             var fixtureContext = new EngineFixtureContext(

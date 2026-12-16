@@ -22,7 +22,7 @@ public sealed class TheScreenAnOperationNamesTests
     {
         var fake = new FakeScreensEngine(behavior);
         await using var session = await ScreenPinningSession.StartAsync(fake.Handle);
-        await session.App.OpenAsync("/");
+        await session.Screen.NavigateAsync("/");
         await session.Screen.GetByRole("button").TapAsync();
         await session.Screen.TreeAsync();
         await session.Screen.TapAtAsync(new ScreenPoint(10, 10));

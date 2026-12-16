@@ -52,7 +52,7 @@ public sealed class TraceCacheTheRecordedEndStateGatesSelfFinalizationTests
                 TestTimeout = TimeSpan.FromSeconds(60),
             }
         );
-        await session.App.OpenAsync("/storage");
+        await session.Screen.NavigateAsync("/storage");
         var result = await session.Agent.ActAsync("save the marker");
         await Expect.That(session.Screen.GetByLabel("Marker")).ToHaveTextAsync("saved");
         session.Complete();

@@ -26,7 +26,7 @@ public sealed class AgentJudgmentTierTests
         var result = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/about");
+                await ctx.Screen.NavigateAsync("/about");
                 await Expect.That(ctx.Screen.GetByRole("heading")).ToHaveTextAsync("About");
                 seen = engine.Observations;
                 await ctx.Agent.WaitForAsync(
@@ -63,7 +63,7 @@ public sealed class AgentJudgmentTierTests
         var result = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/about");
+                await ctx.Screen.NavigateAsync("/about");
                 await ctx.Agent.AssertAsync("the About heading is visible after a malformed first answer");
             },
             judge: judge
@@ -94,7 +94,7 @@ public sealed class AgentJudgmentTierTests
         var result = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/about");
+                await ctx.Screen.NavigateAsync("/about");
                 await ctx.Agent.AssertAsync("the About heading is visible, answered without a verdict twice");
             },
             judge: judge
@@ -125,7 +125,7 @@ public sealed class AgentJudgmentTierTests
         var result = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/about");
+                await ctx.Screen.NavigateAsync("/about");
                 await ctx.Agent.AssertAsync("the About heading is visible");
             },
             judge: judge,
@@ -145,7 +145,7 @@ public sealed class AgentJudgmentTierTests
         var result = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/");
+                await ctx.Screen.NavigateAsync("/");
                 await ctx.Agent.AssertAsync("the checkout page is visible");
             },
             judge: judge
@@ -167,7 +167,7 @@ public sealed class AgentJudgmentTierTests
         var result = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/");
+                await ctx.Screen.NavigateAsync("/");
                 await ctx.Agent.AssertAsync("the order total equals the sum of the line items");
             },
             new ScreenshotEngine(World()).Handle,
@@ -199,7 +199,7 @@ public sealed class AgentJudgmentTierTests
         var result = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/");
+                await ctx.Screen.NavigateAsync("/");
                 await ctx.Agent.AssertAsync(
                     "the Home heading is visible",
                     new AssertOptions { Vision = VisionMode.On }
@@ -226,7 +226,7 @@ public sealed class AgentJudgmentTierTests
         var result = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/");
+                await ctx.Screen.NavigateAsync("/");
                 await ctx.Agent.AssertAsync(
                     "the order total equals the sum of the line items",
                     new AssertOptions { Vision = VisionMode.On }
@@ -251,7 +251,7 @@ public sealed class AgentJudgmentTierTests
         var result = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/about");
+                await ctx.Screen.NavigateAsync("/about");
                 await Expect.That(ctx.Screen.GetByRole("heading")).ToHaveTextAsync("About");
                 await ctx.Agent.WaitForAsync(
                     "the order total on the About page adds up",
@@ -289,7 +289,7 @@ public sealed class AgentJudgmentTierTests
         var result = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/");
+                await ctx.Screen.NavigateAsync("/");
                 await ctx.Agent.AssertAsync("the Home heading is visible");
                 await ctx.Agent.WaitForAsync(
                     "the counter is on screen",
@@ -315,7 +315,7 @@ public sealed class AgentJudgmentTierTests
         var result = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/");
+                await ctx.Screen.NavigateAsync("/");
                 await ctx.Agent.AssertAsync("the Home heading is visible");
                 await ctx.Agent.WaitForAsync(
                     "the Late arrival button exists",
@@ -346,7 +346,7 @@ public sealed class AgentJudgmentTierTests
         var result = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/");
+                await ctx.Screen.NavigateAsync("/");
                 await ctx.Agent.AssertAsync("the Home heading is visible");
             },
             judge: judge,
@@ -373,7 +373,7 @@ public sealed class AgentJudgmentTierTests
         var result = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/login");
+                await ctx.Screen.NavigateAsync("/login");
                 await ctx.Agent.AssertAsync("the password field has a value");
             },
             new ObservationCountingEngine(world).Handle,
@@ -412,7 +412,7 @@ public sealed class AgentJudgmentTierTests
             }
         );
         session.Remember([Secret.Create("reset.token", "hunter2-secret", "password")]);
-        await session.Context.App.OpenAsync("/reset?token=hunter2-secret");
+        await session.Context.Screen.NavigateAsync("/reset?token=hunter2-secret");
         await session.Context.Agent.AssertAsync("the reset page is open");
         session.Complete(null);
 
@@ -436,7 +436,7 @@ public sealed class AgentJudgmentTierTests
         var result = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/about");
+                await ctx.Screen.NavigateAsync("/about");
                 await ctx.Agent.AssertAsync("the URL path is /about");
             },
             judge: judge
@@ -458,7 +458,7 @@ public sealed class AgentJudgmentTierTests
         var result = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/about");
+                await ctx.Screen.NavigateAsync("/about");
                 await ctx.Agent.AssertAsync("the screen is at the identity provider's login page");
             },
             engine.Handle,
@@ -487,7 +487,7 @@ public sealed class AgentJudgmentTierTests
             }
         );
         session.Remember([Secret.Create("reset.token", "hunter2-secret", "password")]);
-        await session.Context.App.OpenAsync("/about");
+        await session.Context.Screen.NavigateAsync("/about");
         await session.Context.Agent.AssertAsync("the callback page is open");
         session.Complete(null);
 
@@ -516,7 +516,7 @@ public sealed class AgentJudgmentTierTests
             }
         );
         session.Remember([Secret.Create("login.password", "p@ss word", "password")]);
-        await session.Context.App.OpenAsync("/about");
+        await session.Context.Screen.NavigateAsync("/about");
         await session.Context.Agent.AssertAsync("the callback page is open");
         session.Complete(null);
 
@@ -545,7 +545,7 @@ public sealed class AgentJudgmentTierTests
             }
         );
         session.Remember([Secret.Create("login.password", "hunter2", "password")]);
-        await session.Context.App.OpenAsync("/about");
+        await session.Context.Screen.NavigateAsync("/about");
         await session.Context.Agent.AssertAsync("the callback page is open");
         session.Complete(null);
         var observation = judge.Requests[0].Messages[0].Content!;
@@ -575,7 +575,7 @@ public sealed class AgentJudgmentTierTests
         var result = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/moves");
+                await ctx.Screen.NavigateAsync("/moves");
                 await Expect.That(ctx.Screen.GetByRole("heading")).ToHaveTextAsync("Moves");
                 await ctx.Agent.WaitForAsync(
                     "the URL path is /moved",
@@ -613,7 +613,7 @@ public sealed class AgentJudgmentTierTests
         var result = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/moves");
+                await ctx.Screen.NavigateAsync("/moves");
                 await Expect.That(ctx.Screen.GetByRole("heading")).ToHaveTextAsync("Moves");
                 // The interval outlasts the timeout: a wait that sat it out before judging the move would time out instead.
                 await ctx.Agent.WaitForAsync(
@@ -644,7 +644,7 @@ public sealed class AgentJudgmentTierTests
         var result = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/about");
+                await ctx.Screen.NavigateAsync("/about");
                 await Expect.That(ctx.Screen.GetByRole("heading")).ToHaveTextAsync("About");
                 await ctx.Agent.WaitForAsync(
                     "the clock reads stop",
@@ -678,7 +678,7 @@ public sealed class AgentJudgmentTierTests
         var result = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/about");
+                await ctx.Screen.NavigateAsync("/about");
                 await Expect.That(ctx.Screen.GetByRole("heading")).ToHaveTextAsync("About");
                 await ctx.Agent.WaitForAsync(
                     "the slow clock reads stop",
@@ -711,7 +711,7 @@ public sealed class AgentJudgmentTierTests
         var result = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/about");
+                await ctx.Screen.NavigateAsync("/about");
                 await Expect.That(ctx.Screen.GetByRole("heading")).ToHaveTextAsync("About");
                 await ctx.Agent.WaitForAsync(
                     "the chart moved",
@@ -742,7 +742,7 @@ public sealed class AgentJudgmentTierTests
         var result = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/about");
+                await ctx.Screen.NavigateAsync("/about");
                 await ctx.Agent.AssertAsync("the About page is open");
             },
             engine.Handle,
@@ -762,7 +762,7 @@ public sealed class AgentJudgmentTierTests
         var result = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/about");
+                await ctx.Screen.NavigateAsync("/about");
                 await ctx.Agent.AssertAsync("the chart is visible", new AssertOptions { Vision = VisionMode.Only });
             },
             engine.Handle,

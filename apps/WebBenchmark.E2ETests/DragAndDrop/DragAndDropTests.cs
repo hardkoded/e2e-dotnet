@@ -10,7 +10,7 @@ namespace WebBenchmark.E2ETests.DragAndDrop;
 public sealed class DragAndDropTests : BenchmarkTest
 {
     [SetUp]
-    public async Task OpenTheDragAndDrop() => await App.OpenAsync("/e/drag-and-drop");
+    public async Task OpenTheDragAndDrop() => await Screen.NavigateAsync("/e/drag-and-drop");
 
     [Test]
     public async Task An_out_of_order_item_resets_the_dropzone()

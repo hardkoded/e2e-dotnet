@@ -16,7 +16,7 @@ public sealed class ShadowDomSlotsAndAdvancedIframeEdgeCasesTests : TestbedTest
     public override async ValueTask InitializeAsync()
     {
         await base.InitializeAsync();
-        await App.OpenAsync("/components");
+        await Screen.NavigateAsync("/components");
     }
 
     [Fact]

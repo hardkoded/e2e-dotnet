@@ -33,7 +33,7 @@ public sealed class CanvasWhiteboardTests : BenchmarkTest
     private static readonly int[] Inactive = [221, 221, 221];
 
     [SetUp]
-    public async Task OpenTheCanvasWhiteboard() => await App.OpenAsync("/e/canvas-whiteboard");
+    public async Task OpenTheCanvasWhiteboard() => await Screen.NavigateAsync("/e/canvas-whiteboard");
 
     [Test]
     public async Task Drags_both_shapes_into_their_slots_and_saves()

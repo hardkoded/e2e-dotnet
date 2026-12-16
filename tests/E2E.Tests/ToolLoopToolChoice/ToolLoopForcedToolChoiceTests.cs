@@ -30,7 +30,7 @@ public sealed class ToolLoopForcedToolChoiceTests
         var attempt = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/start");
+                await ctx.Screen.NavigateAsync("/start");
                 result = await ctx.Agent.ActAsync("look around");
             },
             Page(),
@@ -78,7 +78,7 @@ public sealed class ToolLoopForcedToolChoiceTests
         var attempt = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/start");
+                await ctx.Screen.NavigateAsync("/start");
                 result = await ctx.Agent.ActAsync("do the thing", new ActOptions { MaxModelCalls = maxModelCalls });
             },
             Page(),
@@ -104,7 +104,7 @@ public sealed class ToolLoopForcedToolChoiceTests
         var attempt = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/start");
+                await ctx.Screen.NavigateAsync("/start");
                 await ctx.Agent.ActAsync("first deep step", new ActOptions { Agent = "deep" });
                 await ctx.Agent.ActAsync("second deep step", new ActOptions { Agent = "deep" });
                 await ctx.Agent.ActAsync("fast non-thinking step", new ActOptions { MaxModelCalls = 1 });
@@ -138,7 +138,7 @@ public sealed class ToolLoopForcedToolChoiceTests
         var attempt = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/start");
+                await ctx.Screen.NavigateAsync("/start");
                 await ctx.Agent.ActAsync("default-thinking step");
                 await ctx.Agent.ActAsync("lean step", new ActOptions { Agent = "lean" });
             },
@@ -167,7 +167,7 @@ public sealed class ToolLoopForcedToolChoiceTests
         var attempt = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/start");
+                await ctx.Screen.NavigateAsync("/start");
                 await ctx.Agent.ActAsync("low step", new ActOptions { Agent = "low" });
                 await ctx.Agent.ActAsync("high step", new ActOptions { Agent = "high" });
                 await ctx.Agent.ActAsync("default step");
@@ -197,7 +197,7 @@ public sealed class ToolLoopForcedToolChoiceTests
         var attempt = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/start");
+                await ctx.Screen.NavigateAsync("/start");
                 await ctx.Agent.ActAsync("first");
                 await ctx.Agent.ActAsync("second");
             },
@@ -221,7 +221,7 @@ public sealed class ToolLoopForcedToolChoiceTests
         var attempt = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/start");
+                await ctx.Screen.NavigateAsync("/start");
                 await ctx.Agent.ActAsync("look until told to stop", new ActOptions { MaxModelCalls = 4 });
             },
             Page(),
@@ -242,7 +242,7 @@ public sealed class ToolLoopForcedToolChoiceTests
         var attempt = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/start");
+                await ctx.Screen.NavigateAsync("/start");
                 await ctx.Agent.ActAsync("do the thing", new ActOptions { MaxModelCalls = 5 });
             },
             Page(),
@@ -271,7 +271,7 @@ public sealed class ToolLoopForcedToolChoiceTests
         var attempt = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/start");
+                await ctx.Screen.NavigateAsync("/start");
                 result = await ctx.Agent.ActAsync("do the thing");
             },
             Page(),
@@ -294,7 +294,7 @@ public sealed class ToolLoopForcedToolChoiceTests
         var attempt = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/start");
+                await ctx.Screen.NavigateAsync("/start");
                 await ctx.Agent.ActAsync("do the thing", new ActOptions { MaxModelCalls = 3 });
             },
             Page(),
@@ -314,7 +314,7 @@ public sealed class ToolLoopForcedToolChoiceTests
         var attempt = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/start");
+                await ctx.Screen.NavigateAsync("/start");
                 await ctx.Agent.ActAsync("do the thing");
             },
             Page(),

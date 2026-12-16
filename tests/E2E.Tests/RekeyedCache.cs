@@ -55,7 +55,7 @@ internal static class RekeyedCache
             )
         )
         {
-            await session.App.OpenAsync("/settings/billing");
+            await session.Screen.NavigateAsync("/settings/billing");
             var error = await Assert.ThrowsAsync<AgentException>(() =>
                 session.Agent.ActAsync("upgrade the workspace to the Pro plan")
             );

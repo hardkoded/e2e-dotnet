@@ -638,7 +638,7 @@ public sealed class ControlsTests
                 AssertionTimeout = TimeSpan.FromSeconds(5),
             }
         );
-        await session.App.OpenAsync("/controls");
+        await session.Screen.NavigateAsync("/controls");
         await test(session.Screen, session.BrowserCore);
         session.Complete(null);
     }

@@ -42,7 +42,7 @@ public sealed class AProviderKeyTheModelRepeatsTests : ProviderEnvironment
         var attempt = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/start");
+                await ctx.Screen.NavigateAsync("/start");
                 await ctx.Agent.ActAsync("look around");
             },
             Page(),
@@ -67,7 +67,7 @@ public sealed class AProviderKeyTheModelRepeatsTests : ProviderEnvironment
         var attempt = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/start");
+                await ctx.Screen.NavigateAsync("/start");
                 await ctx.Agent.ActAsync("look around");
             },
             Page(),
@@ -93,7 +93,7 @@ public sealed class AProviderKeyTheModelRepeatsTests : ProviderEnvironment
         var attempt = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/start");
+                await ctx.Screen.NavigateAsync("/start");
                 await ctx.Agent.ActAsync("look around");
             },
             Page(),
@@ -115,7 +115,7 @@ public sealed class AProviderKeyTheModelRepeatsTests : ProviderEnvironment
         var attempt = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/start");
+                await ctx.Screen.NavigateAsync("/start");
                 await ctx.Agent.ActAsync($"type {key} into the key field");
             },
             Page(),
@@ -141,7 +141,7 @@ public sealed class AProviderKeyTheModelRepeatsTests : ProviderEnvironment
         var attempt = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/start");
+                await ctx.Screen.NavigateAsync("/start");
                 await ctx.Agent.ActAsync("look around");
             },
             Page(),
@@ -174,7 +174,7 @@ public sealed class AProviderKeyTheModelRepeatsTests : ProviderEnvironment
         var attempt = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/start");
+                await ctx.Screen.NavigateAsync("/start");
                 await ctx.Agent.ActAsync("look around");
             },
             Page(),

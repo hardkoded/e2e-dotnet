@@ -91,7 +91,7 @@ public sealed partial class CreateToolLoopExecutorTests
         var result = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/");
+                await ctx.Screen.NavigateAsync("/");
                 act = await ctx.Agent.ActAsync(Instruction);
                 await Expect.That(ctx.Screen.GetByRole("status")).ToHaveTextAsync("1");
             },
@@ -132,7 +132,7 @@ public sealed partial class CreateToolLoopExecutorTests
                 TestTitle = "context",
             }
         );
-        await session.App.OpenAsync("/");
+        await session.Screen.NavigateAsync("/");
 
         await session.Agent.ActAsync(Instruction);
         session.Complete();
@@ -174,7 +174,7 @@ public sealed partial class CreateToolLoopExecutorTests
         var result = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/");
+                await ctx.Screen.NavigateAsync("/");
                 await ctx.Agent.ActAsync(Instruction);
             },
             CounterPage.World(),
@@ -218,7 +218,7 @@ public sealed partial class CreateToolLoopExecutorTests
         var result = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/");
+                await ctx.Screen.NavigateAsync("/");
                 await ctx.Agent.ActAsync(Instruction, new ActOptions { MaxSteps = 1 });
             },
             CounterPage.World(),
@@ -238,7 +238,7 @@ public sealed partial class CreateToolLoopExecutorTests
         var result = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/");
+                await ctx.Screen.NavigateAsync("/");
                 await ctx.Agent.ActAsync(Instruction);
             },
             CounterPage.World(),
@@ -268,7 +268,7 @@ public sealed partial class CreateToolLoopExecutorTests
         var result = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/");
+                await ctx.Screen.NavigateAsync("/");
                 await ctx.Agent.ActAsync(Instruction);
             },
             CounterPage.World(),
@@ -292,7 +292,7 @@ public sealed partial class CreateToolLoopExecutorTests
         var result = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/");
+                await ctx.Screen.NavigateAsync("/");
                 await ctx.Agent.ActAsync(Instruction);
             },
             CounterPage.World(),
@@ -312,7 +312,7 @@ public sealed partial class CreateToolLoopExecutorTests
         var result = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/");
+                await ctx.Screen.NavigateAsync("/");
                 await ctx.Agent.ActAsync(Instruction);
             },
             CounterPage.World(),
@@ -339,7 +339,7 @@ public sealed partial class CreateToolLoopExecutorTests
         var result = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/");
+                await ctx.Screen.NavigateAsync("/");
                 await ctx.Agent.ActAsync(Instruction);
                 await Expect.That(ctx.Screen.GetByRole("status")).ToHaveTextAsync("1");
             },

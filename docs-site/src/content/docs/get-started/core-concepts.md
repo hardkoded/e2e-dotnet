@@ -20,7 +20,7 @@ public sealed class BillingTests : E2ETest
     [Test]
     public async Task Member_upgrades_to_Pro()
     {
-        await App.OpenAsync("/settings/billing");
+        await Screen.NavigateAsync("/settings/billing");
         await Agent.ActAsync("upgrade the workspace to the Pro plan");
         await Agent.AssertAsync("the invoice preview shows a prorated amount");
         await Expect.That(Screen.GetByRole("status")).ToContainTextAsync("Pro");
@@ -42,7 +42,7 @@ Start with one call for the behavior under test. Split at a meaningful transitio
 [Test]
 public async Task Places_an_order_with_a_saved_card()
 {
-    await App.OpenAsync("/checkout");
+    await Screen.NavigateAsync("/checkout");
 
     // The saved card can load after the Payment heading appears.
     await Agent.ActAsync(
@@ -216,7 +216,7 @@ such as a discount applied to the total.
 For example, inside a test on `E2ETest`, which provides `App` and `Agent`:
 
 ```csharp
-await App.OpenAsync("/checkout");
+await Screen.NavigateAsync("/checkout");
 await Agent.ActAsync("apply the discount code SUMMER");
 await Agent.AssertAsync("the checkout shows code SUMMER applied with a 10% discount");
 ```
@@ -273,7 +273,7 @@ tests, or projects that run without a model. You specify each field and button
 in code, as in this discount test:
 
 ```csharp
-await App.OpenAsync("/checkout");
+await Screen.NavigateAsync("/checkout");
 await Screen.GetByLabel("Discount code").FillAsync("SUMMER");
 await Screen.GetByRole("button", "Apply").TapAsync();
 await Expect.That(Screen.GetByRole("status")).ToHaveTextAsync("10% off");

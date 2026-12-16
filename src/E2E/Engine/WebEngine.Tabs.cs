@@ -166,7 +166,11 @@ public sealed partial class WebEngine
             CancellationToken cancellationToken = default
         )
         {
-            if (openPage && (screen is null || (screen == OperationContext.FirstScreen && !_tabs.AnyOpen)))
+            if (openPage && screen == OperationContext.FirstScreen && _tabs.AnyOpen && !_tabs.FirstOpen)
+            {
+                await OpenFirstTabAsync().ConfigureAwait(false);
+            }
+            else if (openPage && (screen is null || (screen == OperationContext.FirstScreen && !_tabs.AnyOpen)))
             {
                 await EnsurePageAsync().ConfigureAwait(false);
             }
@@ -319,13 +323,14 @@ public sealed partial class WebEngine
 
         /// <summary>
         /// Opens a blank tab in the background (<c>EngineScreens.open</c>): it is neither shown nor the first. With no tab open the attempt's
-        /// own page opens before it, so the new tab is never the one <c>screen</c> stays on (upstream's <c>openTab</c>).
+        /// own page is not opened for it, so no extra blank page ever serves as the first screen: <c>INVALID_STATE</c>, which a test sees as
+        /// <c>APP_NOT_OPEN</c> (upstream's <c>openTab</c>).
         /// </summary>
         internal async Task<AttemptTab> OpenTabAsync()
         {
             if (_page is not { IsClosed: false })
             {
-                await EnsurePageAsync().ConfigureAwait(false);
+                throw new EngineException(EngineErrorCodes.InvalidState, TabSet.NoPageOpen);
             }
 
             var tab = Adopt(
@@ -595,6 +600,26 @@ public sealed partial class WebEngine
                 "ACTION_FAILED",
                 $"there is no tab {(index + 1).ToString(System.Globalization.CultureInfo.InvariantCulture)}: {open.ToString(System.Globalization.CultureInfo.InvariantCulture)} tab{(open == 1 ? " is" : "s are")} open"
             );
+        }
+
+        /// <summary>Reopens the first tab while other tabs are still in the context, and shows it (upstream's <c>openFirstTab</c>).</summary>
+        private async Task<AttemptTab> OpenFirstTabAsync()
+        {
+            var page = await CreatePageAsync(RequireContext()).ConfigureAwait(false);
+            var tab = Adopt(page, null, null, TabOrigin.First);
+            try
+            {
+                await InTurnAsync(() => ShowAsync(tab), rethrow: true).ConfigureAwait(false);
+            }
+            catch
+            {
+                // An unpublished replacement must disappear even if the browser refuses to close it; a screen already moved to it moves back.
+                await page.CloseAsync().ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                await TabsSettledAsync().ConfigureAwait(false);
+                throw;
+            }
+
+            return tab;
         }
 
         /// <summary>Opens a new tab in the attempt's context, as a test asks, and shows it.</summary>

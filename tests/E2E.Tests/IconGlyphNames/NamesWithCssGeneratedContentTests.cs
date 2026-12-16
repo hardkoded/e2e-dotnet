@@ -124,7 +124,7 @@ public sealed class NamesWithCssGeneratedContentTests
         var session = await WebSemanticsTests.StartSessionAsync(site.Url);
         await WebSemanticsTests.RunAsync(session, async () =>
         {
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             await body(session.Screen);
         });
     }

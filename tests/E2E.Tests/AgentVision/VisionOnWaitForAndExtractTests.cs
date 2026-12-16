@@ -26,7 +26,7 @@ public sealed class VisionOnWaitForAndExtractTests
         var result = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/about");
+                await ctx.Screen.NavigateAsync("/about");
                 await ctx.Agent.WaitForAsync(
                     "the animation has finished",
                     new WaitForOptions
@@ -54,7 +54,7 @@ public sealed class VisionOnWaitForAndExtractTests
         var result = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/about");
+                await ctx.Screen.NavigateAsync("/about");
                 Assert.Equal(
                     "About",
                     (
@@ -87,7 +87,7 @@ public sealed class VisionOnWaitForAndExtractTests
         var result = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/about");
+                await ctx.Screen.NavigateAsync("/about");
                 await ctx.Agent.ExtractAsync<Reading>("the heading", new ExtractOptions { Vision = VisionMode.Only });
             },
             new ScreenshotEngine(World(), _ => ScreenshotEngine.Png()).Handle,
@@ -108,7 +108,7 @@ public sealed class VisionOnWaitForAndExtractTests
         var result = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/about");
+                await ctx.Screen.NavigateAsync("/about");
                 await ctx.Agent.WaitForAsync("the heading is About", new WaitForOptions { Vision = VisionMode.Only });
             },
             new ScreenshotEngine(World()).Handle,
@@ -130,7 +130,7 @@ public sealed class VisionOnWaitForAndExtractTests
         var result = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/login");
+                await ctx.Screen.NavigateAsync("/login");
                 await ctx.Agent.AssertAsync("a password field is shown", new AssertOptions { Vision = VisionMode.On });
                 var denied = await Assert.ThrowsAsync<AgentException>(() =>
                     ctx.Agent.AssertAsync("a password field is shown", new AssertOptions { Vision = VisionMode.Only })
@@ -153,7 +153,7 @@ public sealed class VisionOnWaitForAndExtractTests
         var result = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/about");
+                await ctx.Screen.NavigateAsync("/about");
                 await ctx.Agent.AssertAsync("the heading is About", new AssertOptions { Vision = (VisionMode)7 });
             },
             new ScreenshotEngine(World(), _ => ScreenshotEngine.Png()).Handle,

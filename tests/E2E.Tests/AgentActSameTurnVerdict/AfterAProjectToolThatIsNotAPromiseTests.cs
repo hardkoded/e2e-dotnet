@@ -82,7 +82,7 @@ public sealed class AfterAProjectToolThatIsNotAPromiseTests
         var attempt = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/");
+                await ctx.Screen.NavigateAsync("/");
                 await ctx.Agent.ActAsync("run the check");
             },
             FixtureWorld(),
@@ -110,7 +110,7 @@ public sealed class AfterAProjectToolThatIsNotAPromiseTests
         var attempt = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/");
+                await ctx.Screen.NavigateAsync("/");
                 await ctx.Agent.ActAsync("run the check");
             },
             FixtureWorld(),

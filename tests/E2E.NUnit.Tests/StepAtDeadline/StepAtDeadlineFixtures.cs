@@ -41,7 +41,7 @@ public sealed class WaitsPastItsTimeoutFixture : E2ETest
     public async Task Waits_past_its_timeout()
     {
         // The port's screen has no page until the app is opened, where upstream's fake engine answers from the start: this is the one step more.
-        await App.OpenAsync("/");
+        await Screen.NavigateAsync("/");
         await Screen
             .GetByRole("button", "Never")
             .WaitForAsync(new LocatorWaitForOptions { Timeout = TimeSpan.FromSeconds(60) });

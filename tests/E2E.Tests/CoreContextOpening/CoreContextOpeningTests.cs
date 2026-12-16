@@ -100,7 +100,7 @@ public sealed class CoreContextOpeningTests : IAsyncLifetime
             new CoreFakeEngine(Echoing(), state: true),
             new LaunchOptions { App = FakeApp, Storage = storage }
         );
-        await restored.App.OpenAsync("/");
+        await restored.Screen.NavigateAsync("/");
         var tree = await restored.Screen.TreeAsync();
         Assert.Contains("signed in as <secret:TOKEN>", tree, StringComparison.Ordinal);
         Assert.DoesNotContain(Token, tree, StringComparison.Ordinal);
@@ -111,12 +111,12 @@ public sealed class CoreContextOpeningTests : IAsyncLifetime
     {
         var storage = await SavedStorage();
         var plain = await Host(new CoreFakeEngine(Echoing(), state: true), new LaunchOptions { App = FakeApp });
-        await plain.App.OpenAsync("/");
+        await plain.Screen.NavigateAsync("/");
         // Nothing configured or shared names the value yet.
         Assert.Contains(Token, await plain.Screen.TreeAsync(), StringComparison.Ordinal);
 
         var sibling = await plain.CreateAsync(new ContextOptions { Storage = storage });
-        await sibling.App.OpenAsync("/");
+        await sibling.Screen.NavigateAsync("/");
         Assert.DoesNotContain(Token, await sibling.Screen.TreeAsync(), StringComparison.Ordinal);
         await sibling.CloseAsync();
         Assert.Contains("signed in as <secret:TOKEN>", await plain.Screen.TreeAsync(), StringComparison.Ordinal);
@@ -124,7 +124,7 @@ public sealed class CoreContextOpeningTests : IAsyncLifetime
 
         var other = await Host(new CoreFakeEngine(Echoing(), state: true), new LaunchOptions { App = FakeApp });
         await other.Storage.SetAsync(storage);
-        await other.App.OpenAsync("/");
+        await other.Screen.NavigateAsync("/");
         Assert.Contains("signed in as <secret:TOKEN>", await other.Screen.TreeAsync(), StringComparison.Ordinal);
     }
 
@@ -260,7 +260,7 @@ public sealed class CoreContextOpeningTests : IAsyncLifetime
                 index == 1 ? Task.FromException(new InvalidOperationException("open refused")) : Task.CompletedTask,
         };
         var first = await Host(fake, new LaunchOptions { App = FakeApp });
-        await first.App.OpenAsync("/");
+        await first.Screen.NavigateAsync("/");
         var screenshot = await first.App.ScreenshotAsync("first");
         var results = await Task.WhenAll(
             Settled(first.CreateAsync(new ContextOptions())),
@@ -282,7 +282,7 @@ public sealed class CoreContextOpeningTests : IAsyncLifetime
             await using var sibling = context;
             Assert.Equal((3, 2, 0), (fake.Starts, fake.Disposes, fake.WorkerDisposes));
             Assert.True(File.Exists(screenshot));
-            await sibling.App.OpenAsync("/");
+            await sibling.Screen.NavigateAsync("/");
         }
 
         Assert.Equal(3, fake.Disposes);
@@ -344,13 +344,13 @@ public sealed class CoreContextOpeningTests : IAsyncLifetime
     {
         var fake = new CoreFakeEngine();
         var first = await Host(fake, new LaunchOptions { App = FakeApp });
-        await first.App.OpenAsync("/");
+        await first.Screen.NavigateAsync("/");
         var screenshot = await first.App.ScreenshotAsync("first");
         {
             await using var sibling = await first.CreateAsync(new ContextOptions());
             await first.CloseAsync();
             Assert.True(File.Exists(screenshot));
-            await sibling.App.OpenAsync("/");
+            await sibling.Screen.NavigateAsync("/");
         }
 
         Assert.False(File.Exists(screenshot));
@@ -460,7 +460,7 @@ public sealed class CoreContextOpeningTests : IAsyncLifetime
         else
         {
             var sibling = await opening.WaitAsync(Bound);
-            await sibling.App.OpenAsync("/");
+            await sibling.Screen.NavigateAsync("/");
             await sibling.CloseAsync();
         }
 

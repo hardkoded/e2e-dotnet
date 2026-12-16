@@ -66,7 +66,7 @@ public sealed class HookedFixture : E2ETest
     protected override ResolvedRecording Trace => new(RecordingMode.On, RecordingSource.Target);
 
     [SetUp]
-    public async Task OpenBrowserPageAsync() => await App.OpenAsync("/browser");
+    public async Task OpenBrowserPageAsync() => await Screen.NavigateAsync("/browser");
 
     [TearDown]
     public async Task LookAtThePageAsync() => await Expect.That(Screen.GetByLabel("Loads")).ToBeVisibleAsync();

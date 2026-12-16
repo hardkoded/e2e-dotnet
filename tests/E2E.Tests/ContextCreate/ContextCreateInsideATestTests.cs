@@ -61,7 +61,7 @@ public sealed class ContextCreateInsideATestTests(ContextCreateInsideATestTests.
                 );
                 _facts = (reviewer.Name, reviewer.Target, context.Name);
                 await session.App.OpenAsync();
-                await reviewer.App.OpenAsync("/review");
+                await reviewer.Screen.NavigateAsync("/review");
                 await session.Screen.GetByRole("button", "Increment").TapAsync();
                 await Expect.That(reviewer.Screen.GetByRole("status", "Count")).ToHaveTextAsync("0");
                 await reviewer.Screen.GetByRole("button", "Increment").TapAsync();
@@ -73,12 +73,12 @@ public sealed class ContextCreateInsideATestTests(ContextCreateInsideATestTests.
             {
                 await session.App.OpenAsync();
                 var guest = await ContextOf(session).CreateAsync(new ContextOptions { Name = "guest" });
-                await guest.App.OpenAsync("/first");
+                await guest.Screen.NavigateAsync("/first");
                 await guest.CloseAsync();
                 await guest.CloseAsync();
-                var after = await Refusal(() => guest.App.OpenAsync("/after-close"));
+                var after = await Refusal(() => guest.Screen.NavigateAsync("/after-close"));
                 var again = await ContextOf(session).CreateAsync(new ContextOptions { Name = "guest" });
-                await again.App.OpenAsync("/second");
+                await again.Screen.NavigateAsync("/second");
                 _after = after;
             }),
             new InMemoryTest("makes a sibling from a made context", async session =>
@@ -86,8 +86,8 @@ public sealed class ContextCreateInsideATestTests(ContextCreateInsideATestTests.
                 await session.App.OpenAsync();
                 var second = await ContextOf(session).CreateAsync(new ContextOptions { Name = "second" });
                 var third = await second.CreateAsync(new ContextOptions { Name = "third" });
-                await third.App.OpenAsync("/third");
-                await second.App.OpenAsync("/second");
+                await third.Screen.NavigateAsync("/third");
+                await second.Screen.NavigateAsync("/second");
             }),
             new InMemoryTest("refuses what create() cannot make", async session =>
             {
@@ -147,7 +147,7 @@ public sealed class ContextCreateInsideATestTests(ContextCreateInsideATestTests.
             new InMemoryTest("uses the context its hook made", async session =>
             {
                 await session.App.OpenAsync();
-                await _fromHook!.App.OpenAsync("/from-the-hook");
+                await _fromHook!.Screen.NavigateAsync("/from-the-hook");
             })
             {
                 Scopes =
@@ -200,7 +200,7 @@ public sealed class ContextCreateInsideATestTests(ContextCreateInsideATestTests.
         Assert.Equal(
             [
                 (null, "app.open", R.StepStatus.Passed),
-                ("reviewer", "app.open", R.StepStatus.Passed),
+                ("reviewer", "screen.navigate", R.StepStatus.Passed),
                 (null, "locator.tap", R.StepStatus.Passed),
                 ("reviewer", "expect.toHaveText", R.StepStatus.Passed),
                 ("reviewer", "locator.tap", R.StepStatus.Passed),
@@ -303,7 +303,7 @@ public sealed class ContextCreateInsideATestTests(ContextCreateInsideATestTests.
 
         Assert.True(attempt.Status == R.AttemptStatus.Passed, Why(attempt));
         Assert.Equal(
-            [((string?)null, "/"), ("third", "/third"), ("second", "/second")],
+            [((string?)null, ""), ("third", "/third"), ("second", "/second")],
             attempt.Steps.Select(step => (step.Actor, step.Label))
         );
     }
@@ -422,7 +422,7 @@ public sealed class ContextCreateInsideATestTests(ContextCreateInsideATestTests.
 
         Assert.True(attempt.Status == R.AttemptStatus.Passed, Why(attempt));
         Assert.Equal(
-            [((string?)null, "/"), ("from-hook", "/from-the-hook")],
+            [((string?)null, ""), ("from-hook", "/from-the-hook")],
             attempt.Steps.Select(step => (step.Actor, step.Label))
         );
     }

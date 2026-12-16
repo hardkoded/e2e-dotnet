@@ -18,7 +18,7 @@ public sealed class ModelErrorClassificationTests
     {
         using var abort = new CancellationTokenSource();
         await using var session = await StartAsync(new HangingModel(), abort.Token);
-        await session.App.OpenAsync("/settings/billing");
+        await session.Screen.NavigateAsync("/settings/billing");
 
         // A slow provider is a test timeout; only an aborted attempt is a cancellation.
         var timedOut = await Assert.ThrowsAsync<AgentException>(() =>

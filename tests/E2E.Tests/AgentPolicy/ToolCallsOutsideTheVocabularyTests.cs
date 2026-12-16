@@ -36,7 +36,7 @@ public sealed class ToolCallsOutsideTheVocabularyTests
                 );
         });
         await using var session = await StartAsync(model);
-        await session.App.OpenAsync("/");
+        await session.Screen.NavigateAsync("/");
 
         var act = await session.Agent.ActAsync("increment the counter once");
 
@@ -80,7 +80,7 @@ public sealed class ToolCallsOutsideTheVocabularyTests
                 );
         });
         await using var session = await StartAsync(model);
-        await session.App.OpenAsync("/");
+        await session.Screen.NavigateAsync("/");
 
         var act = await session.Agent.ActAsync("increment the counter once");
 
@@ -116,7 +116,7 @@ public sealed class ToolCallsOutsideTheVocabularyTests
                 : ModelResponses.Tap("button", "Increment");
         });
         await using var session = await StartAsync(model);
-        await session.App.OpenAsync("/");
+        await session.Screen.NavigateAsync("/");
 
         var act = await session.Agent.ActAsync("increment the counter once");
 
@@ -148,7 +148,7 @@ public sealed class ToolCallsOutsideTheVocabularyTests
                 : ModelResponses.Call("click", new { role = "button", name = "Increment" });
         });
         await using var session = await StartAsync(model);
-        await session.App.OpenAsync("/");
+        await session.Screen.NavigateAsync("/");
 
         var act = await session.Agent.ActAsync("increment the counter once");
 
@@ -189,7 +189,7 @@ public sealed class ToolCallsOutsideTheVocabularyTests
             );
         });
         await using var session = await StartAsync(model);
-        await session.App.OpenAsync("/");
+        await session.Screen.NavigateAsync("/");
 
         var error = await Assert.ThrowsAnyAsync<E2EException>(() =>
             session.Agent.ActAsync("increment the counter once")

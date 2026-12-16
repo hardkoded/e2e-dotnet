@@ -25,7 +25,7 @@ public sealed class CanvasOnlyTests : BenchmarkTest
     private static readonly int[] Grey = [204, 204, 204];
 
     [SetUp]
-    public async Task OpenTheCanvasOnly() => await App.OpenAsync("/e/canvas-only");
+    public async Task OpenTheCanvasOnly() => await Screen.NavigateAsync("/e/canvas-only");
 
     [Test]
     public async Task Taps_square_circle_then_diamond_at_their_pixel_coordinates()

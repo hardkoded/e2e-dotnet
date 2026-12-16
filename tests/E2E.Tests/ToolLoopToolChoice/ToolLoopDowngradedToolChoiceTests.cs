@@ -47,7 +47,7 @@ public sealed class ToolLoopDowngradedToolChoiceTests
         var attempt = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/start");
+                await ctx.Screen.NavigateAsync("/start");
                 result = await ctx.Agent.ActAsync("look around");
             },
             Page(),
@@ -76,7 +76,7 @@ public sealed class ToolLoopDowngradedToolChoiceTests
         var attempt = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/start");
+                await ctx.Screen.NavigateAsync("/start");
                 result = await ctx.Agent.ActAsync("look around");
             },
             Page(),
@@ -99,7 +99,7 @@ public sealed class ToolLoopDowngradedToolChoiceTests
         var attempt = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/start");
+                await ctx.Screen.NavigateAsync("/start");
                 await ctx.Agent.ActAsync("first");
                 await ctx.Agent.ActAsync("second");
             },
@@ -127,7 +127,7 @@ public sealed class ToolLoopDowngradedToolChoiceTests
         var attempt = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/start");
+                await ctx.Screen.NavigateAsync("/start");
                 await ctx.Agent.ActAsync("thinking step");
                 await ctx.Agent.ActAsync("lean step", new ActOptions { Agent = "lean" });
                 await ctx.Agent.ActAsync("second thinking step");
@@ -157,7 +157,7 @@ public sealed class ToolLoopDowngradedToolChoiceTests
         var attempt = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/start");
+                await ctx.Screen.NavigateAsync("/start");
                 await ctx.Agent.ActAsync("thinking step");
                 await ctx.Agent.ActAsync("lean step", new ActOptions { Agent = "lean" });
                 await ctx.Agent.ActAsync("second thinking step");
@@ -187,7 +187,7 @@ public sealed class ToolLoopDowngradedToolChoiceTests
         var attempt = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/start");
+                await ctx.Screen.NavigateAsync("/start");
                 await ctx.Agent.ActAsync("first");
                 await ctx.Agent.ActAsync("second");
             },

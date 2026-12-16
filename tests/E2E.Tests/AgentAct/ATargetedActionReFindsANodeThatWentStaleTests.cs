@@ -162,7 +162,7 @@ public sealed class ATargetedActionReFindsANodeThatWentStaleTests
         Exception? error = null;
         try
         {
-            await session.Context.App.OpenAsync("/churn");
+            await session.Context.Screen.NavigateAsync("/churn");
             result = await session.Context.Agent.ActAsync("tap the \"Tap me\" button three times");
             await Expect.That(session.Context.Screen.GetByRole("status")).ToHaveTextAsync("3 / 3");
         }

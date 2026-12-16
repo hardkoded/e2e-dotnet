@@ -188,7 +188,7 @@ public sealed class JudgmentsOnACustomExecutorTests : IAsyncLifetime
                 CacheEnabled = false,
             }
         );
-        await session.App.OpenAsync("/");
+        await session.Screen.NavigateAsync("/");
         return session;
     }
 

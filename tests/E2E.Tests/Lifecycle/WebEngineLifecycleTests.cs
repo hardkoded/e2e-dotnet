@@ -312,7 +312,7 @@ public sealed class WebEngineLifecycleTests
         Exception? failure = null;
         try
         {
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             var observed = WebSemanticsTests
                 .Flatten((await session.Screen.ObserveAsync(CancellationToken.None)).Roots)
                 .ToList();

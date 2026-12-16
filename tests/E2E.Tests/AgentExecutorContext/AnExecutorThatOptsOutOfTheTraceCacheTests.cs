@@ -39,7 +39,7 @@ public sealed class AnExecutorThatOptsOutOfTheTraceCacheTests
                 TestTitle = "one act step",
             }
         );
-        await session.App.OpenAsync("/");
+        await session.Screen.NavigateAsync("/");
         var result = await session.Agent.ActAsync("look at the screen");
         session.Complete();
         return result;

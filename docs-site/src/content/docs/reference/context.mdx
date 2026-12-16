@@ -12,7 +12,7 @@ using E2E;
 public async Task Opens_the_receipt_in_a_popup()
 {
     var context = (WindowContext)Context.Context!;
-    await App.OpenAsync("/orders/42");
+    await Screen.NavigateAsync("/orders/42");
 
     var receipt = await context.WaitForScreenAsync(() => Screen.GetByRole("link", "Receipt").TapAsync());
 
@@ -52,7 +52,7 @@ Makes another context of the test on the same target: a second user, with cookie
 public async Task Two_users()
 {
     var reviewer = await Context.Context!.CreateAsync(new ContextOptions { Name = "reviewer", Session = "reviewer" });
-    await reviewer.App.OpenAsync("/inbox");
+    await reviewer.Screen.NavigateAsync("/inbox");
     await reviewer.Screen.GetByRole("link", "Drafts").TapAsync();
 }
 ```

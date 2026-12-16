@@ -18,7 +18,7 @@ public sealed class CssContentUiTests : BenchmarkTest
         """;
 
     [SetUp]
-    public async Task OpenTheCssContentUi() => await App.OpenAsync("/e/css-content-ui");
+    public async Task OpenTheCssContentUi() => await Screen.NavigateAsync("/e/css-content-ui");
 
     [Test]
     public async Task The_tile_labelled_Ship_it_advances_and_confirming_ships()

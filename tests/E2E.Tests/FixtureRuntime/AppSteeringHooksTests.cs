@@ -33,7 +33,7 @@ public sealed class AppSteeringHooksTests
         Assert.Equal("http://127.0.0.1:4599/app", nested.App.BaseUrl);
         Assert.Equal("http://127.0.0.1:4599/app/api/hooks", $"{nested.App.BaseUrl}/api/hooks");
         await nested.App.OpenAsync();
-        await nested.App.OpenAsync("settings");
+        await nested.Screen.NavigateAsync("settings");
         // The engine resolves the raw path against the app it drives; core hands it over as written.
         Assert.Equal(["open http://127.0.0.1:4599/app/", "open settings"], calls);
         nested.Complete();

@@ -13,7 +13,7 @@ public sealed class ProductReviewsTests : BenchmarkTest
     [Test]
     public async Task The_running_shoe_page_lists_coffee_grinder_reviews_planted_bug()
     {
-        await App.OpenAsync("/e/product-reviews");
+        await Screen.NavigateAsync("/e/product-reviews");
         await Expect.That(Screen.GetByRole("heading", "Peak Trail Running Shoes")).ToBeVisibleAsync();
         await Expect.That(Screen.GetByText("$139.00 - Sizes 6 to 13 - Ships in 2 days")).ToBeVisibleAsync();
         await Expect

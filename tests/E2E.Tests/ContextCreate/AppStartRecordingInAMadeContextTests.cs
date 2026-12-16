@@ -14,7 +14,7 @@ public sealed class AppStartRecordingInAMadeContextTests
     {
         await session.App.OpenAsync();
         var guest = await session.Context.Context!.CreateAsync(new ContextOptions { Name = "guest" });
-        await guest.App.OpenAsync("/guest");
+        await guest.Screen.NavigateAsync("/guest");
         await guest.App.StartRecordingAsync(new RecordingOptions { Name = "checkout" });
         await guest.App.StopRecordingAsync();
         await guest.CloseAsync();

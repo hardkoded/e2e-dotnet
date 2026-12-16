@@ -10,7 +10,7 @@ namespace WebBenchmark.E2ETests.DatePicker;
 public sealed class DatePickerTests : BenchmarkTest
 {
     [SetUp]
-    public async Task OpenTheDatePicker() => await App.OpenAsync("/e/date-picker");
+    public async Task OpenTheDatePicker() => await Screen.NavigateAsync("/e/date-picker");
 
     [Test]
     public async Task Navigates_three_months_ahead_and_books_the_required_date()

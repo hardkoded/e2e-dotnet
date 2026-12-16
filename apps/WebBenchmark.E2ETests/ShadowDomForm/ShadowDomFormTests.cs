@@ -14,7 +14,7 @@ public sealed class ShadowDomFormTests : BenchmarkTest
     private static readonly Regex AccessCode = new(@"SHADOW-\d+");
 
     [SetUp]
-    public async Task OpenTheShadowDomForm() => await App.OpenAsync("/e/shadow-dom-form");
+    public async Task OpenTheShadowDomForm() => await Screen.NavigateAsync("/e/shadow-dom-form");
 
     [Test]
     public async Task Rejects_a_wrong_access_code()

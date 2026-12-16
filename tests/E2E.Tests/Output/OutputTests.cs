@@ -146,7 +146,7 @@ public sealed class OutputTests : IDisposable
         );
         try
         {
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             var error = await Assert.ThrowsAnyAsync<E2EException>(() =>
                 session.Screen.GetByRole("button", "Submit now").TapAsync()
             );

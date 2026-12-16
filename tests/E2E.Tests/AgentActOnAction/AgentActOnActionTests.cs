@@ -53,7 +53,7 @@ public sealed class AgentActOnActionTests
 
     private static async Task RunAsync(E2ESession session, ActionHook onAction)
     {
-        await session.App.OpenAsync("/");
+        await session.Screen.NavigateAsync("/");
         await session.Agent.ActAsync(TwoTapCounter.Instruction, new ActOptions { OnAction = onAction });
     }
 
@@ -142,7 +142,7 @@ public sealed class AgentActOnActionTests
                     TestTimeout = TimeSpan.FromSeconds(60),
                 }
             );
-            await session.App.OpenAsync("/canvas");
+            await session.Screen.NavigateAsync("/canvas");
             await session.Agent.ActAsync(
                 "hover, tap the red pin, and drag it to the middle",
                 new ActOptions
@@ -274,7 +274,7 @@ public sealed class AgentActOnActionTests
         });
         var seen = new ConcurrentQueue<string>();
         await using var session = await StartAsync(TwoTapCounter.NewDirectory(), executor, world);
-        await session.App.OpenAsync("/");
+        await session.Screen.NavigateAsync("/");
         await session.Agent.ActAsync(
             "continue to the second view",
             new ActOptions
@@ -302,7 +302,7 @@ public sealed class AgentActOnActionTests
         });
         var seen = new List<string>();
         await using var session = await StartAsync(TwoTapCounter.NewDirectory(), executor);
-        await session.App.OpenAsync("/");
+        await session.Screen.NavigateAsync("/");
         await session.Agent.ActAsync(
             "seed the data",
             new ActOptions
@@ -334,7 +334,7 @@ public sealed class AgentActOnActionTests
 
         await using (var session = await StartAsync(directory, TwoTapExecutor()))
         {
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             var error = await Assert.ThrowsAsync<AgentException>(() =>
                 session.Agent.ActAsync(
                     TwoTapCounter.Instruction,

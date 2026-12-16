@@ -74,7 +74,7 @@ public sealed class AgentObservationReportFieldsTests
                 )
             )
             {
-                await session.Context.App.OpenAsync("/result");
+                await session.Context.Screen.NavigateAsync("/result");
                 await calls(session);
                 session.Complete();
             }

@@ -28,7 +28,7 @@ public sealed class ViewportScreenshotsPasswordMaskingAndSemanticTreeTests : Tes
     public override async ValueTask InitializeAsync()
     {
         await base.InitializeAsync();
-        await App.OpenAsync("/visual");
+        await Screen.NavigateAsync("/visual");
     }
 
     [Fact]

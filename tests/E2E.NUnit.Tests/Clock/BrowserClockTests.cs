@@ -31,7 +31,7 @@ public sealed class BrowserClockTests : E2ETest
             new BrowserClockInstallOptions { Time = new DateTimeOffset(2024, 2, 2, 8, 0, 0, TimeSpan.Zero) }
         );
         await WebContext.Clock.PauseAtAsync(new DateTimeOffset(2024, 2, 2, 9, 0, 0, TimeSpan.Zero));
-        await App.OpenAsync("/clock");
+        await Screen.NavigateAsync("/clock");
         await Expect.That(Screen.GetByLabel("Today")).ToHaveTextAsync("February 2, 2024");
         await Expect.That(Screen.GetByLabel("Offer")).ToHaveTextAsync("Offer ends in 10s");
         await Expect.That(Screen.GetByLabel("Progress")).ToHaveTextAsync("0%");
@@ -53,13 +53,13 @@ public sealed class BrowserClockTests : E2ETest
     public async Task A_fixed_time_holds_the_date_while_the_pages_timers_keep_running()
     {
         await WebContext.Clock.SetFixedTimeAsync("2030-12-31T23:59:59Z");
-        await App.OpenAsync("/clock");
+        await Screen.NavigateAsync("/clock");
         await Expect.That(Screen.GetByLabel("Today")).ToHaveTextAsync("December 31, 2030");
 
         // The countdown runs in real time here, so any second after the first will do.
         await Expect.That(Screen.GetByLabel("Offer")).ToHaveTextAsync(new Regex("^Offer ends in [1-9]s$"));
         await App.RestartAsync();
-        await App.OpenAsync("/clock");
+        await Screen.NavigateAsync("/clock");
         await Expect.That(Screen.GetByLabel("Today")).ToHaveTextAsync("December 31, 2030");
     }
 }

@@ -52,7 +52,7 @@ public sealed class SecretsOfAContextATestMadeAndClosedTests
                             var guest = await session.Context.Context!.CreateAsync(
                                 new ContextOptions { Name = "guest" }
                             );
-                            await guest.App.OpenAsync("/");
+                            await guest.Screen.NavigateAsync("/");
                             await guest.Screen.GetByLabel("Code").FillAsync(code);
                             await guest.CloseAsync();
                             tree = await session.Screen.TreeAsync();

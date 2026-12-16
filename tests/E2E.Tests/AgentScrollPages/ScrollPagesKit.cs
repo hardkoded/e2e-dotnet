@@ -250,7 +250,7 @@ internal static class ScrollPagesKit
                 TestTimeout = TimeSpan.FromSeconds(120),
             }
         );
-        await session.App.OpenAsync("/");
+        await session.Screen.NavigateAsync("/");
         await session.Agent.ActAsync("reach the row");
         session.Complete();
         lock (gate)

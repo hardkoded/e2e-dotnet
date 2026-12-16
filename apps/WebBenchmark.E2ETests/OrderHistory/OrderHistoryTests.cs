@@ -10,7 +10,7 @@ namespace WebBenchmark.E2ETests.OrderHistory;
 public sealed class OrderHistoryTests : BenchmarkTest
 {
     [SetUp]
-    public async Task OpenTheOrderHistory() => await App.OpenAsync("/e/order-history");
+    public async Task OpenTheOrderHistory() => await Screen.NavigateAsync("/e/order-history");
 
     [Test]
     public async Task Overview_and_settings_render_their_panels()

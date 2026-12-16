@@ -41,7 +41,7 @@ public sealed class TheDefaultAgentReadsActionResultsAfterTheirEffectTests
         var result = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/delayed");
+                await ctx.Screen.NavigateAsync("/delayed");
                 await ctx.Agent.ActAsync("continue to the second view");
                 await Expect.That(ctx.Screen.GetByRole("heading", "Second view")).ToBeVisibleAsync();
             },
@@ -74,7 +74,7 @@ public sealed class TheDefaultAgentReadsActionResultsAfterTheirEffectTests
         var result = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/");
+                await ctx.Screen.NavigateAsync("/");
                 act = await ctx.Agent.ActAsync("fill the email and the focus target fields");
                 await Expect.That(ctx.Screen.GetByLabel("Email")).ToHaveValueAsync("ada@example.test");
                 await Expect.That(ctx.Screen.GetByLabel("Focus target")).ToHaveValueAsync("hello");

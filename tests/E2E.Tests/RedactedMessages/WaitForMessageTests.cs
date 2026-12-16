@@ -15,7 +15,7 @@ public sealed class WaitForMessageTests
     {
         using var site = await TinySite.StartAsync(RedactionSite.Page);
         await using var session = await RedactionSite.StartAsync(site, "waitFor message");
-        await session.App.OpenAsync("/");
+        await session.Screen.NavigateAsync("/");
         RedactionSite.Know(session);
 
         var failure = await Assert.ThrowsAsync<TestException>(() =>

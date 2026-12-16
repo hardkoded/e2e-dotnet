@@ -10,7 +10,7 @@ namespace WebBenchmark.E2ETests.ContextMenuTrap;
 public sealed class ContextMenuTrapTests : BenchmarkTest
 {
     [SetUp]
-    public async Task OpenTheContextMenuTrap() => await App.OpenAsync("/e/context-menu-trap");
+    public async Task OpenTheContextMenuTrap() => await Screen.NavigateAsync("/e/context-menu-trap");
 
     [Test]
     public async Task Right_click_opens_nothing_the_row_menu_renames_the_file()

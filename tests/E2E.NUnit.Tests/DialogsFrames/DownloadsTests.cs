@@ -23,7 +23,7 @@ public sealed class DownloadsTests : E2ETest
     [Test]
     public async Task Waits_for_a_triggered_download()
     {
-        await App.OpenAsync("/downloads");
+        await Screen.NavigateAsync("/downloads");
         var download = await WebContext.WaitForDownloadAsync(() =>
             Screen.GetByRole("link", "Download report").TapAsync()
         );

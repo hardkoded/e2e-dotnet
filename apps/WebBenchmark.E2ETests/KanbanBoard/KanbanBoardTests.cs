@@ -11,7 +11,7 @@ namespace WebBenchmark.E2ETests.KanbanBoard;
 public sealed class KanbanBoardTests : BenchmarkTest
 {
     [SetUp]
-    public async Task OpenTheKanbanBoard() => await App.OpenAsync("/e/kanban-board");
+    public async Task OpenTheKanbanBoard() => await Screen.NavigateAsync("/e/kanban-board");
 
     [Test]
     public async Task Pointer_drags_move_both_cards_into_the_goal_layout()

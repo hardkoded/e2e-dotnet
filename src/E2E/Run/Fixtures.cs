@@ -137,56 +137,83 @@ public class App
     public string? BaseUrl => _baseUrl is null ? null : Urls.BaseUrlOf(_baseUrl);
 
     /// <summary>
-    /// Opens a path or URL as written: the engine's navigate resolves it against the app it drives and enforces its scheme policy.
-    /// No URL opens the base URL itself.
-    /// Throws <c>APP_URL_REQUIRED</c> for a relative URL when the test declares no base URL, and <c>POLICY_DENIED</c>
-    /// for a malformed URL or a scheme other than <c>http:</c> or <c>https:</c> (the exact <c>about:blank</c> is admitted). Throws
-    /// <c>APP_UNREACHABLE</c>, naming the URL, when the network refused the navigation because nothing answers there (a refused connection, a
-    /// name that does not resolve, an unreachable host, or a connection that timed out); any other failed navigation is <c>ENGINE_FAILURE</c>.
-    /// On a device with no <c>app.bundleId</c>, throws <c>UNSUPPORTED_CAPABILITY</c> until the target's build is installed with <c>Device.InstallAppAsync</c>.
+    /// Opens the app: its base URL on the web, the pinned app on a device. A running app keeps its page. With
+    /// <see cref="AppOpenOptions.Restart"/> it opens the app again, keeping cookies and storage. To open a path or URL, call
+    /// <see cref="Screen.NavigateAsync"/>. Upstream's <c>app.open</c>.
+    /// Throws <c>APP_URL_REQUIRED</c> when the test declares no base URL, and <c>APP_UNREACHABLE</c>, naming the URL, when the network refused
+    /// the navigation because nothing answers there (a refused connection, a name that does not resolve, an unreachable host, or a connection
+    /// that timed out); any other failed navigation is <c>ENGINE_FAILURE</c>. On a device with no <c>app.bundleId</c>, throws
+    /// <c>UNSUPPORTED_CAPABILITY</c> until the target's build is installed with <c>Device.InstallAppAsync</c>.
     /// </summary>
-    public Task OpenAsync(string? url = null, CancellationToken cancellationToken = default)
+    /// <param name="options">What to open with; see <see cref="AppOpenOptions"/>.</param>
+    /// <param name="cancellationToken">Cancels the open.</param>
+    public Task OpenAsync(AppOpenOptions? options = null, CancellationToken cancellationToken = default)
     {
-        if (string.IsNullOrWhiteSpace(_baseUrl) && _pinnedApp)
+        if (options?.Restart == true)
         {
-            return LaunchPinnedAppAsync(url, cancellationToken);
+            return RunStepAsync("app.open", "{ restart: true }", () =>
+                string.IsNullOrWhiteSpace(_baseUrl) && _pinnedApp
+                    ? _session.App.RestartAsync(Lifecycle(OperationContext.Test).WithSignal(Token(cancellationToken)))
+                    : SteerAsync(
+                        "app.open",
+                        (context, token) => _session.App.RestartAsync(context.WithSignal(token)),
+                        Token(cancellationToken)
+                    )
+            );
         }
 
-        return RunStepAsync("app.open", url ?? "/", () => OpenAtAsync(url ?? _baseUrl ?? "", Token(cancellationToken)));
+        if (string.IsNullOrWhiteSpace(_baseUrl) && _pinnedApp)
+        {
+            return LaunchPinnedAppAsync(null, cancellationToken);
+        }
+
+        return RunStepAsync("app.open", "", () => OpenAtAsync(_baseUrl ?? "", Token(cancellationToken)));
     }
 
     /// <summary>
     /// <c>app.open()</c> on a target with no URL whose engine pins an app, a device: it launches the pinned app fresh, and is what a test
-    /// calls before it looks at the screen. The engine's navigate opens a path as a link in the app when the target declares <c>app.linkBase</c> (<c>APP_URL_REQUIRED</c>
+    /// calls before it looks at the screen. <see cref="NavigateAsync"/> opens a path as a link in the app when the target declares <c>app.linkBase</c> (<c>APP_URL_REQUIRED</c>
     /// without it) and a link on http(s) or the base's scheme; any other scheme is <c>POLICY_DENIED</c>. Upstream's <c>launchPinnedApp</c> in <c>run/fixtures.ts</c>.
     /// </summary>
-    private Task LaunchPinnedAppAsync(string? url, CancellationToken cancellationToken)
+    private Task LaunchPinnedAppAsync(string? url, CancellationToken cancellationToken, string? screen = null)
     {
-        return RunStepAsync("app.open", url ?? "", async () =>
+        return RunStepAsync(screen is null ? "app.open" : "screen.navigate", url ?? "", async () =>
         {
+            var context = Lifecycle(OperationContext.Test);
+            if (screen is not null)
+            {
+                context = context with { Screen = screen };
+            }
+
             if (url is not null)
             {
                 // The engine joins a path to the target's `app.linkBase` and checks the scheme: `APP_URL_REQUIRED` for a path with no base,
                 // `POLICY_DENIED` for a refused scheme.
                 await _session
-                    .App.OpenLinkAsync(url, Lifecycle(OperationContext.Test).WithSignal(Token(cancellationToken)))
+                    .App.OpenLinkAsync(url, context.WithSignal(Token(cancellationToken)))
                     .ConfigureAwait(false);
                 return;
             }
 
-            await _session
-                .App.RestartAsync(Lifecycle(OperationContext.Test).WithSignal(Token(cancellationToken)))
-                .ConfigureAwait(false);
+            await _session.App.RestartAsync(context.WithSignal(Token(cancellationToken))).ConfigureAwait(false);
         });
     }
 
     /// <summary>
-    /// Opens <paramref name="url"/> as written on the screen <paramref name="screen"/> names, as the engine's navigate resolves it: the <c>screen.navigate</c> step
-    /// a window screen runs. .NET-only owner: upstream's <c>navigate</c> is a member of each screen over its lifecycle (<c>screen-lifecycle.ts</c>), which the port's
-    /// <c>WindowScreen</c> does not carry; <c>context.NewScreenAsync(url)</c> is the one caller.
+    /// Opens <paramref name="url"/> as written on the screen <paramref name="screen"/> names (null for the active one), as the engine's navigate resolves it: the
+    /// <c>screen.navigate</c> step. Upstream's <c>navigate</c> of the app lifecycle (<c>run/app.ts</c>); <see cref="Screen.NavigateAsync"/> and
+    /// <c>context.NewScreenAsync(url)</c> call it.
     /// </summary>
-    internal Task NavigateOnScreenAsync(string screen, string url, CancellationToken cancellationToken) =>
-        RunStepAsync("screen.navigate", url, () => OpenAtAsync(url, Token(cancellationToken), screen));
+    internal Task NavigateAsync(string? screen, string url, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(url);
+        if (string.IsNullOrWhiteSpace(_baseUrl) && _pinnedApp)
+        {
+            return LaunchPinnedAppAsync(url, cancellationToken, screen);
+        }
+
+        return RunStepAsync("screen.navigate", url, () => OpenAtAsync(url, Token(cancellationToken), screen));
+    }
 
     /// <summary>Goes back one entry in the history. With no earlier entry it does nothing.</summary>
     public Task BackAsync(CancellationToken cancellationToken = default)

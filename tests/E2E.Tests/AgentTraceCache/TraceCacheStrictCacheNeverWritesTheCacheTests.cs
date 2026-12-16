@@ -31,7 +31,7 @@ public sealed class TraceCacheStrictCacheNeverWritesTheCacheTests
         // The suite fails its first attempt, after the step, when the marker file exists.
         IReadOnlyList<InMemoryTest> suite = [new InMemoryTest(TwoTapCounter.Title, async session =>
             {
-                await session.App.OpenAsync("/");
+                await session.Screen.NavigateAsync("/");
                 await session.Agent.ActAsync(TwoTapCounter.Instruction);
                 if (File.Exists(failOnce))
                 {

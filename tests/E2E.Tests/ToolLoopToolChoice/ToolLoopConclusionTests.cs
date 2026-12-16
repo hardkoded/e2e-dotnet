@@ -27,7 +27,7 @@ public sealed class ToolLoopConclusionTests
                 TestTitle = "billing > case",
             }
         );
-        await session.App.OpenAsync("/start");
+        await session.Screen.NavigateAsync("/start");
 
         var error = await Assert.ThrowsAsync<AgentException>(() => session.Agent.ActAsync("check the total"));
         session.Complete(error);

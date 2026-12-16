@@ -31,7 +31,7 @@ public sealed class MatchOrderAcrossOneClosedRootTests
         var session = await WebSemanticsTests.StartSessionAsync(site.Url);
         await WebSemanticsTests.RunAsync(session, async () =>
         {
-            await session.App.OpenAsync("/closed-order");
+            await session.Screen.NavigateAsync("/closed-order");
             // A locator searches the light DOM as one root and the closed root as the next.
             var buttons = session.Screen.GetByRole("button");
             Assert.Equal(

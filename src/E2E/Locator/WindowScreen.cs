@@ -72,12 +72,17 @@ public class WindowScreen : Screen
             Signal = Engine.Token(cancellationToken),
         };
 
-    /// <summary>The title as a user reads it: the document's, or the window's title bar. Throws <c>ACTION_FAILED</c> once the screen has closed.</summary>
+    /// <summary>The title as a user reads it: the document's, or the window's title bar. Throws <c>ACTION_FAILED</c> once the screen has closed, and <c>APP_NOT_OPEN</c> for the first screen while no app page is open.</summary>
     public async Task<string> TitleAsync(CancellationToken cancellationToken = default)
     {
-        var found = await FindAsync(cancellationToken).ConfigureAwait(false);
+        var listed = await Windows.ListAsync(Operation(cancellationToken)).ConfigureAwait(false);
+        var found = listed.FirstOrDefault(each => _id == OperationContext.FirstScreen ? each.First : each.Id == _id);
         return found?.Title
-            ?? throw new TestException("ACTION_FAILED", "the screen has closed; context.screens() lists the open ones");
+            ?? throw (
+                _id == OperationContext.FirstScreen && listed.Count == 0
+                    ? new TestException("APP_NOT_OPEN", "no app page is open; call app.open() or context.goto() first")
+                    : new TestException("ACTION_FAILED", "the screen has closed; context.screens() lists the open ones")
+            );
     }
 
     /// <summary>Whether the screen has closed.</summary>

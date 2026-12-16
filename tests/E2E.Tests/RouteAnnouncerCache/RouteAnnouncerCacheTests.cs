@@ -84,7 +84,7 @@ public sealed class RouteAnnouncerCacheTests
         }
         else
         {
-            await replay.App.OpenAsync("/route-announcer");
+            await replay.Screen.NavigateAsync("/route-announcer");
             var error = await Assert.ThrowsAsync<AgentException>(() => replay.Agent.ActAsync("Open Library"));
             Assert.Equal("REPLAY_STALE", error.Code);
             Assert.Contains("(end-mismatch)", error.Message, StringComparison.Ordinal);
@@ -97,7 +97,7 @@ public sealed class RouteAnnouncerCacheTests
 
     private static async Task<ActResult> OpenLibraryAsync(E2ESession session)
     {
-        await session.App.OpenAsync("/route-announcer");
+        await session.Screen.NavigateAsync("/route-announcer");
         var result = await session.Agent.ActAsync("Open Library");
         await Expect.That(session.Screen.GetByTestId("notes")).ToHaveTextAsync("Meeting notes");
         return result;

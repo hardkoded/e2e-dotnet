@@ -563,7 +563,7 @@ public sealed class ServicesTests
                 project,
                 FactoryRunOptions(model, [new InMemoryTest("records through the agent", async session =>
                         {
-                            await session.App.OpenAsync("/");
+                            await session.Screen.NavigateAsync("/");
                             summary = (await session.Agent.ActAsync("record from the agent")).Summary;
                         })], AlphaLogged(events))
             );
@@ -766,7 +766,7 @@ public sealed class ServicesTests
         };
         InMemoryTest Reads(string title) => new(title, async session =>
             {
-                await session.App.OpenAsync("/");
+                await session.Screen.NavigateAsync("/");
                 summaries.Add((await session.Agent.ActAsync("read the build")).Summary);
             });
         try
@@ -861,7 +861,7 @@ public sealed class ServicesTests
                 EngineHandle = CounterPage.Handle(StartFinishWorld()),
                 Tests = [new InMemoryTest("reads the inbox the call passes", async session =>
                     {
-                        await session.App.OpenAsync("/");
+                        await session.Screen.NavigateAsync("/");
                         var result = await session.Agent.ActAsync(
                             "read the inbox",
                             new ActOptions { Tools = new Dictionary<string, AgentTool?> { ["read_inbox"] = readInbox } }
@@ -977,7 +977,7 @@ public sealed class ServicesTests
         });
         InMemoryTest Uses(string source) => new($"uses what it reads from the {source}", async session =>
             {
-                await session.App.OpenAsync("/");
+                await session.Screen.NavigateAsync("/");
                 await session.Agent.ActAsync($"use what you read from the {source}");
                 await Expect.That(session.Screen.GetByRole("status", "Progress")).ToHaveTextAsync("Done");
             });
@@ -1118,7 +1118,7 @@ public sealed class ServicesTests
                 EngineHandle = CounterPage.Handle(World()),
                 Tests = [new InMemoryTest("signs in with the emailed code", async session =>
                     {
-                        await session.App.OpenAsync("/");
+                        await session.Screen.NavigateAsync("/");
                         await session.Agent.ActAsync("sign in as ada@test with the code from the inbox");
                         await Expect.That(session.Screen.GetByRole("status", "Status")).ToHaveTextAsync("Verified");
                     })],
@@ -1250,7 +1250,7 @@ public sealed class ServicesTests
                 EngineHandle = CounterPage.Handle(World()),
                 Tests = [new InMemoryTest("enters the PIN", async session =>
                     {
-                        await session.App.OpenAsync("/");
+                        await session.Screen.NavigateAsync("/");
                         await session.Agent.ActAsync(
                             "read the PIN and enter it",
                             new ActOptions

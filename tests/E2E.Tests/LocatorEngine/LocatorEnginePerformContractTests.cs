@@ -418,7 +418,7 @@ public sealed class LocatorEnginePerformContractTests
                 TestTitle = "taps a node",
             }
         );
-        await session.App.OpenAsync("/settings/billing");
+        await session.Screen.NavigateAsync("/settings/billing");
 
         await session.Screen.GetByRole("button").TapAsync();
 

@@ -16,7 +16,7 @@ public sealed class CookiesSavedSessionsAndMultiContextIsolationTests : TestbedT
     [Fact]
     public async Task Reads_sets_and_selectively_clears_cookies()
     {
-        await App.OpenAsync("/cookies");
+        await Screen.NavigateAsync("/cookies");
         var currentUrl = await BidiContext.UrlAsync();
 
         await BidiContext.SetCookiesAsync([
@@ -72,7 +72,7 @@ public sealed class CookiesSavedSessionsAndMultiContextIsolationTests : TestbedT
     [E2ESession("ada")]
     public async Task Restores_saved_HttpOnly_cookie_and_localStorage_from_session_save()
     {
-        await App.OpenAsync("/dashboard");
+        await Screen.NavigateAsync("/dashboard");
         await BidiContext.Expect.ToHaveUrlAsync("/dashboard");
         await Expect.That(Screen.GetByRole("status", "Greeting")).ToHaveTextAsync("Welcome, ada");
         await Expect.That(Screen.GetByRole("status", "Saved theme")).ToHaveTextAsync("forest");
@@ -87,7 +87,7 @@ public sealed class CookiesSavedSessionsAndMultiContextIsolationTests : TestbedT
     [E2ESessions("ada")]
     public async Task Isolates_cookies_and_storage_between_user_contexts_via_context_create()
     {
-        await App.OpenAsync("/cookies");
+        await Screen.NavigateAsync("/cookies");
         await BidiContext.SetCookiesAsync([
             new BrowserCookie
             {
@@ -102,11 +102,11 @@ public sealed class CookiesSavedSessionsAndMultiContextIsolationTests : TestbedT
         var second = (BidiContext)await BidiContext.CreateAsync(new ContextOptions { Name = "grace-user" });
         try
         {
-            await second.App.OpenAsync("/cookies");
+            await second.Screen.NavigateAsync("/cookies");
             await Expect.That(second.Screen.GetByTestId("storage-dump")).ToHaveTextAsync("{}");
 
             var grace = Credentials.User("grace");
-            await second.App.OpenAsync("/login");
+            await second.Screen.NavigateAsync("/login");
             await second.Screen.GetByLabel("Username").FillAsync(grace.Username);
             await second.Screen.GetByLabel("Password").FillAsync(grace.Password);
             await second.Screen.GetByLabel("Theme").SelectOptionAsync(new SelectOption { Value = "ember" });
@@ -132,7 +132,7 @@ public sealed class CookiesSavedSessionsAndMultiContextIsolationTests : TestbedT
             await BidiContext.CreateAsync(new ContextOptions { Name = "ada-restored", Session = "ada" });
         try
         {
-            await restored.App.OpenAsync("/dashboard");
+            await restored.Screen.NavigateAsync("/dashboard");
             await Expect.That(restored.Screen.GetByRole("status", "Greeting")).ToHaveTextAsync("Welcome, ada");
             await Expect.That(restored.Screen.GetByRole("status", "Saved theme")).ToHaveTextAsync("forest");
         }

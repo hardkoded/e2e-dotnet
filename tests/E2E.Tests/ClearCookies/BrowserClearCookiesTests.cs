@@ -99,7 +99,7 @@ public sealed class BrowserClearCookiesTests
             );
             await WebEngineTests.RunAsync(session, async () =>
             {
-                await session.App.OpenAsync("/");
+                await session.Screen.NavigateAsync("/");
                 await session
                     .Web()
                     .SetCookiesAsync([

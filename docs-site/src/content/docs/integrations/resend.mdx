@@ -65,7 +65,7 @@ public async Task SigningUpSendsAWelcomeEmail()
 {
     var address = $"delivered+{Guid.NewGuid()}@resend.dev";
 
-    await App.OpenAsync("/");
+    await Screen.NavigateAsync("/");
     await Screen.GetByRole("textbox", "Email").FillAsync(address);
     await Screen.GetByRole("button", "Sign up").ClickAsync();
 

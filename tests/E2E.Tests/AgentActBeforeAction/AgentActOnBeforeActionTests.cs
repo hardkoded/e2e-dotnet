@@ -55,7 +55,7 @@ public sealed class AgentActOnBeforeActionTests
         bool confirm = true
     )
     {
-        await session.App.OpenAsync("/");
+        await session.Screen.NavigateAsync("/");
         await session.Agent.ActAsync(
             TwoTapCounter.Instruction,
             new ActOptions
@@ -114,7 +114,7 @@ public sealed class AgentActOnBeforeActionTests
     public async Task Stops_before_mutation_when_the_observer_throws()
     {
         await using var session = await StartAsync(TwoTapCounter.NewDirectory(), TwoTapCounter.Model());
-        await session.App.OpenAsync("/");
+        await session.Screen.NavigateAsync("/");
         AgentException? failure = null;
         try
         {
@@ -194,7 +194,7 @@ public sealed class AgentActOnBeforeActionTests
         });
         var labels = new List<string>();
         await using var session = await StartAsync(TwoTapCounter.NewDirectory(), null, executor);
-        await session.App.OpenAsync("/");
+        await session.Screen.NavigateAsync("/");
         await session.Agent.ActAsync(
             "run tools",
             new ActOptions
@@ -226,7 +226,7 @@ public sealed class AgentActOnBeforeActionTests
         });
         var labels = new List<string>();
         await using var session = await StartAsync(TwoTapCounter.NewDirectory(), null, executor);
-        await session.App.OpenAsync("/");
+        await session.Screen.NavigateAsync("/");
         await session.Agent.ActAsync(
             "attempt a missing target",
             new ActOptions

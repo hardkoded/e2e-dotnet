@@ -75,7 +75,7 @@ public sealed class TextQueryTests
                 AssertionTimeout = TimeSpan.FromSeconds(5),
             }
         );
-        await session.App.OpenAsync("/");
+        await session.Screen.NavigateAsync("/");
         await test(session.Screen);
         session.Complete(null);
     }

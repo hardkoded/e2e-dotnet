@@ -12,7 +12,7 @@ public sealed class NewsletterSignupTests : BenchmarkTest
     [Test]
     public async Task Subscribe_renders_no_feedback_and_logs_a_TypeError_planted_bug()
     {
-        await App.OpenAsync("/e/newsletter-signup");
+        await Screen.NavigateAsync("/e/newsletter-signup");
         var consoleErrors = await CaptureConsoleErrorsAsync();
         var email = Screen.GetByPlaceholder("you@example.com");
         await email.FillAsync("maria.novak@example.com");

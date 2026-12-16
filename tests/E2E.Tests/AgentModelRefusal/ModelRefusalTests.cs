@@ -38,7 +38,7 @@ public sealed class ModelRefusalTests
     {
         var model = new ScriptedModel(_ => Refusal());
         await using var session = await StartAsync(model);
-        await session.App.OpenAsync("/");
+        await session.Screen.NavigateAsync("/");
 
         var error = await Assert.ThrowsAsync<AgentException>(() =>
             structured
@@ -62,7 +62,7 @@ public sealed class ModelRefusalTests
             RawFinishReason = "refusal",
         });
         await using var session = await StartAsync(model);
-        await session.App.OpenAsync("/");
+        await session.Screen.NavigateAsync("/");
 
         var token = await session.Agent.ExtractAsync<Token>("extract target token");
         session.Complete(null);
@@ -75,7 +75,7 @@ public sealed class ModelRefusalTests
     {
         var model = new ScriptedModel(_ => Refusal());
         await using var session = await StartAsync(model);
-        await session.App.OpenAsync("/");
+        await session.Screen.NavigateAsync("/");
 
         var error = await Assert.ThrowsAsync<AgentException>(() => session.Agent.ActAsync("probe internal details"));
         session.Complete(error);

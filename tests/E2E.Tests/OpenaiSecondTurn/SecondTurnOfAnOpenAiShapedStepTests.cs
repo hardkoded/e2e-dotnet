@@ -55,7 +55,7 @@ public sealed class SecondTurnOfAnOpenAiShapedStepTests
                 StepTimeout = TimeSpan.FromSeconds(5),
             }
         );
-        await session.Context.App.OpenAsync("/settings/billing");
+        await session.Context.Screen.NavigateAsync("/settings/billing");
         await session.Context.Agent.ActAsync("upgrade the workspace to the Pro plan");
         session.Complete(null);
 

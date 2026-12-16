@@ -23,7 +23,7 @@ public sealed class FramesTests : E2ETest
     [Test]
     public async Task Queries_and_actions_scoped_inside_an_iframe()
     {
-        await App.OpenAsync("/frames");
+        await Screen.NavigateAsync("/frames");
         var editor = WebContext.FrameLocator("#editor");
         await editor.GetByLabel("Note").FillAsync("hello from outside");
         await editor.GetByRole("button", "Save note").TapAsync();
@@ -33,7 +33,7 @@ public sealed class FramesTests : E2ETest
     [Test]
     public async Task Frame_queries_do_not_leak_into_the_host_page()
     {
-        await App.OpenAsync("/frames");
+        await Screen.NavigateAsync("/frames");
         await Expect.That(Screen.GetByRole("heading", "Frames")).ToBeVisibleAsync();
         await Expect.That(WebContext.FrameLocator("#editor").GetByRole("heading", "Frames")).ToBeHiddenAsync();
     }

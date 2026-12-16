@@ -41,7 +41,7 @@ public sealed class JudgmentInstructionsTests
         Assert.NotNull(label);
         var judge = Judge();
         await using var session = await StartAsync(judge);
-        await session.App.OpenAsync("/");
+        await session.Screen.NavigateAsync("/");
 
         var error = await Assert.ThrowsAsync<TestException>(() => Call(session, api, instruction!));
 
@@ -56,7 +56,7 @@ public sealed class JudgmentInstructionsTests
         var judge = Judge();
         await using var session = await StartAsync(judge);
         session.Register("probe", Secret);
-        await session.App.OpenAsync("/");
+        await session.Screen.NavigateAsync("/");
 
         foreach (var api in new[] { "agent.assert", "agent.waitFor", "agent.extract" })
         {
@@ -76,7 +76,7 @@ public sealed class JudgmentInstructionsTests
         var judge = Judge();
         await using var session = await StartAsync(judge);
         session.Register("probe", Secret);
-        await session.App.OpenAsync("/");
+        await session.Screen.NavigateAsync("/");
         foreach (var api in new[] { "agent.assert", "agent.waitFor", "agent.extract" })
         {
             await Call(session, api, "look for " + Secret);

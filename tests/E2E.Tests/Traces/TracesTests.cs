@@ -36,7 +36,7 @@ public sealed class TracesTests : IDisposable
         {
             // The suite opens the app in a beforeEach hook.
             session.Phase = StepPhase.BeforeEach;
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             session.Phase = null;
             await session.Screen.GetByRole("button", new() { Name = "Submit" }).TapAsync();
             var failure = await Assert.ThrowsAnyAsync<E2EException>(() =>
@@ -44,7 +44,7 @@ public sealed class TracesTests : IDisposable
             );
 
             var (open, tap, count) = (session.StepRecords[0], session.StepRecords[1], session.StepRecords[2]);
-            Assert.Equal(("app.open", StepPhase.BeforeEach), (open.Api, open.Phase));
+            Assert.Equal(("screen.navigate", StepPhase.BeforeEach), (open.Api, open.Phase));
             Assert.Empty(open.Events);
             Assert.Null(tap.Phase);
             var acted = Assert.Single(tap.Events);
@@ -77,7 +77,7 @@ public sealed class TracesTests : IDisposable
         }
 
         var page = ReadTrace(results, title)!;
-        Assert.Contains("1. ✓ `app.open` `/` (", page, StringComparison.Ordinal);
+        Assert.Contains("1. ✓ `screen.navigate` `/` (", page, StringComparison.Ordinal);
         Assert.Contains("in beforeEach)", page, StringComparison.Ordinal);
         Assert.Contains(
             "   - ✗ network error: `POST /api/save 500 Internal Server Error`",
@@ -107,7 +107,7 @@ public sealed class TracesTests : IDisposable
         const string title = "traces > saves";
         await using (var session = await StartAsync(results, title, RecordingMode.On, engine: new ReportingEngine()))
         {
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             await session.Screen.GetByRole("button", new() { Name = "Submit" }).TapAsync();
             await session.Screen.GetByRole("button", new() { Name = "Submit" }).TapAsync();
 
@@ -141,7 +141,7 @@ public sealed class TracesTests : IDisposable
             RecordingMode.Off,
             engine: untraced
         );
-        await off.App.OpenAsync("/");
+        await off.Screen.NavigateAsync("/");
         await off.Screen.GetByRole("button", new() { Name = "Submit" }).TapAsync();
 
         Assert.False(untraced.AskedForScreens);
@@ -160,7 +160,7 @@ public sealed class TracesTests : IDisposable
         StepRecord count;
         await using (var session = await StartAsync(results, title))
         {
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             try
             {
                 await session
@@ -179,7 +179,7 @@ public sealed class TracesTests : IDisposable
             Assert.Equal("ASSERTION_FAILED", ended.Code);
             Assert.Equal(
                 [
-                    ("app.open", StepStatus.Passed),
+                    ("screen.navigate", StepStatus.Passed),
                     ("locator.waitFor", StepStatus.Failed),
                     ("locator.tap", StepStatus.Passed),
                     ("expect.toHaveCount", StepStatus.Failed),
@@ -205,7 +205,7 @@ public sealed class TracesTests : IDisposable
     {
         var results = Results();
         await using var session = await StartAsync(results, "split > split call");
-        await session.App.OpenAsync("/");
+        await session.Screen.NavigateAsync("/");
         var failure = await Assert.ThrowsAnyAsync<E2EException>(() =>
             Expect
                 .That(session.Screen.GetByRole("button", new() { Name = "Submit" }))
@@ -225,7 +225,7 @@ public sealed class TracesTests : IDisposable
         var results = Results();
         await using (var session = await StartAsync(results, "save > saves"))
         {
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             await Expect.That(session.Screen.GetByRole("button")).ToHaveCountAsync(1, TimeSpan.FromMilliseconds(300));
             session.Complete();
         }
@@ -239,7 +239,7 @@ public sealed class TracesTests : IDisposable
         var results = Results();
         await using (var failing = await StartAsync(results, "stale > test"))
         {
-            await failing.App.OpenAsync("/");
+            await failing.Screen.NavigateAsync("/");
             failing.Complete(new TestException("TEST_FAILED", "nope"));
         }
 
@@ -247,7 +247,7 @@ public sealed class TracesTests : IDisposable
 
         await using (var passing = await StartAsync(results, "stale > test"))
         {
-            await passing.App.OpenAsync("/");
+            await passing.Screen.NavigateAsync("/");
             passing.Complete();
         }
 
@@ -255,13 +255,13 @@ public sealed class TracesTests : IDisposable
 
         await using (var failing = await StartAsync(results, "stale > test"))
         {
-            await failing.App.OpenAsync("/");
+            await failing.Screen.NavigateAsync("/");
             failing.Complete(new TestException("TEST_FAILED", "nope"));
         }
 
         await using (var off = await StartAsync(results, "stale > test", RecordingMode.Off))
         {
-            await off.App.OpenAsync("/");
+            await off.Screen.NavigateAsync("/");
             off.Complete(new TestException("TEST_FAILED", "nope"));
         }
 
@@ -275,13 +275,13 @@ public sealed class TracesTests : IDisposable
         var results = Results();
         await using (var failing = await StartAsync(results, "flaky > test"))
         {
-            await failing.App.OpenAsync("/failed-attempt");
+            await failing.Screen.NavigateAsync("/failed-attempt");
             failing.Complete(new TestException("TEST_FAILED", "nope"));
         }
 
         await using (var passing = await StartAsync(results, "flaky > test", attempt: 2))
         {
-            await passing.App.OpenAsync("/");
+            await passing.Screen.NavigateAsync("/");
             passing.Complete();
         }
 
@@ -300,7 +300,7 @@ public sealed class TracesTests : IDisposable
         for (var attempt = 1; attempt <= 2; attempt++)
         {
             await using var session = await StartAsync(results, "twice > test", attempt: attempt);
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             session.Complete(new TestException("TEST_FAILED", "nope"));
         }
 
@@ -318,7 +318,7 @@ public sealed class TracesTests : IDisposable
         for (var attempt = 1; attempt <= 3; attempt++)
         {
             await using var session = await StartAsync(results, "kept > test", RecordingMode.OnFirstRetry, attempt);
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             session.Complete(attempt < 3 ? new TestException("TEST_FAILED", "nope") : null);
         }
 
@@ -344,7 +344,7 @@ public sealed class TracesTests : IDisposable
             for (var attempt = 1; attempt <= retries + 1; attempt++)
             {
                 await using var session = await StartAsync(results, title, mode, attempt);
-                await session.App.OpenAsync("/");
+                await session.Screen.NavigateAsync("/");
                 if (title == "passes")
                 {
                     session.Complete();

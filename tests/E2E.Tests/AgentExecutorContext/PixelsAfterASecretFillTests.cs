@@ -36,7 +36,7 @@ public sealed class PixelsAfterASecretFillTests
                 TestTitle = "filled",
             }
         );
-        await session.App.OpenAsync("/");
+        await session.Screen.NavigateAsync("/");
 
         await session.Agent.ActAsync(
             "sign in",
@@ -71,7 +71,7 @@ public sealed class PixelsAfterASecretFillTests
                 TestTitle = "no pixels",
             }
         );
-        await session.App.OpenAsync("/");
+        await session.Screen.NavigateAsync("/");
 
         await session.Agent.ActAsync("look at the screen");
         session.Complete();

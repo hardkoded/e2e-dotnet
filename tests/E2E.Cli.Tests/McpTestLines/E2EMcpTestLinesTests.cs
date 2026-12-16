@@ -62,7 +62,7 @@ public sealed class E2EMcpTestLinesTests : IAsyncLifetime
 
         var navigated = await _cli.CallAsync("navigate", new() { ["url"] = _app.Url + "/test-lines" });
         Assert.Equal(
-            ["Navigated to " + _app.Url + "/test-lines.", "Test line: await App.OpenAsync(\"/test-lines\");"],
+            ["Navigated to " + _app.Url + "/test-lines.", "Test line: await Screen.NavigateAsync(\"/test-lines\");"],
             navigated.Text.Split('\n').Take(2)
         );
         var screen = (await _cli.CallAsync("observe")).Text;
@@ -120,7 +120,7 @@ public sealed class E2EMcpTestLinesTests : IAsyncLifetime
                 "await Screen.GetByRole(\"button\", \"Sign in\").TapAsync();"
             ),
         ];
-        var lines = new List<string> { "await App.OpenAsync();", "await App.OpenAsync(\"/test-lines\");" };
+        var lines = new List<string> { "await App.OpenAsync();", "await Screen.NavigateAsync(\"/test-lines\");" };
         foreach (var (tool, args, line) in steps)
         {
             if (tool == "tap_at")
@@ -189,7 +189,7 @@ public sealed class E2EMcpTestLinesTests : IAsyncLifetime
         BoundingBox box;
         try
         {
-            await direct.App.OpenAsync(_app.Url + "/test-lines");
+            await direct.Screen.NavigateAsync(_app.Url + "/test-lines");
             box = await direct.Screen.GetByRole("checkbox", name).BoundingBoxAsync()
                 ?? throw new InvalidOperationException("the checkbox has no box");
         }

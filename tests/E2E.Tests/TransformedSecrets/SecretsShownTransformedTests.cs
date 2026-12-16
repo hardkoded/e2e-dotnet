@@ -79,7 +79,7 @@ public sealed class SecretsShownTransformedTests
         );
         var token = Secret.Create("token", Token);
         var note = Secret.Create("note", Note);
-        await session.App.OpenAsync("/");
+        await session.Screen.NavigateAsync("/");
         await session.Screen.GetByLabel("Token").FillAsync(token);
         await session.Screen.GetByLabel("Note").FillAsync(note);
         await session.Agent.ActAsync(
@@ -120,7 +120,7 @@ public sealed class SecretsShownTransformedTests
                 TestTimeout = TimeSpan.FromSeconds(30),
             }
         );
-        await session.App.OpenAsync("/");
+        await session.Screen.NavigateAsync("/");
         await session.Screen.GetByLabel("Token").FillAsync(Secret.Create("token", Token));
         await session.Screen.GetByLabel("Note").FillAsync(Secret.Create("note", Note));
 
@@ -168,7 +168,7 @@ public sealed class SecretsShownTransformedTests
         {
             var token = Secret.Create("token", Token);
             var note = Secret.Create("note", Note);
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             await session.Screen.GetByLabel("Token").FillAsync(token);
             await session.Screen.GetByLabel("Note").FillAsync(note);
             await session.Agent.ActAsync(

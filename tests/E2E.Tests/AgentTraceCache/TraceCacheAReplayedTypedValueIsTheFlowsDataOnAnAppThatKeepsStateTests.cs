@@ -55,7 +55,7 @@ public sealed class TraceCacheAReplayedTypedValueIsTheFlowsDataOnAnAppThatKeepsS
                 TestTimeout = TimeSpan.FromSeconds(60),
             }
         );
-        await session.App.OpenAsync("/todos");
+        await session.Screen.NavigateAsync("/todos");
         var result = await session.Agent.ActAsync("add a todo for groceries");
         await Expect.That(session.Screen.GetByRole("list", "Todos")).ToContainTextAsync("Buy milk");
         session.Complete();

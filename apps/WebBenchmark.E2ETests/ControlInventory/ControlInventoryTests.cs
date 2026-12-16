@@ -13,7 +13,7 @@ namespace WebBenchmark.E2ETests.ControlInventory;
 public sealed class ControlInventoryTests : BenchmarkTest
 {
     [SetUp]
-    public async Task OpenTheControlInventory() => await App.OpenAsync("/e/control-inventory");
+    public async Task OpenTheControlInventory() => await Screen.NavigateAsync("/e/control-inventory");
 
     [Test]
     public async Task Check_sets_the_checkbox_and_the_radio_without_flipping_a_set_one()

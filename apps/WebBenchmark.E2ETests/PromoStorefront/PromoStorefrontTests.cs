@@ -12,7 +12,7 @@ public sealed class PromoStorefrontTests : BenchmarkTest
     [Test]
     public async Task Buys_a_deal_once_the_promo_chrome_is_out_of_the_way()
     {
-        await App.OpenAsync("/e/promo-storefront");
+        await Screen.NavigateAsync("/e/promo-storefront");
 
         await Screen.GetByRole("button", "Accept").TapAsync();
         await Expect.That(Screen.GetByTestId("cookie-banner")).ToBeHiddenAsync();

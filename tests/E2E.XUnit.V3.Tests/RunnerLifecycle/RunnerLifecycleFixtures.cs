@@ -64,7 +64,7 @@ public sealed class FixmeFixture : E2ETest
     [Fact(Explicit = true)]
     public async Task Conditional()
     {
-        await App.OpenAsync("/");
+        await Screen.NavigateAsync("/");
         Fixme(true, "flaky on webkit");
         throw new InvalidOperationException("unreachable after a fixme");
     }
@@ -159,7 +159,7 @@ public sealed class FixmeBesideFailureFixture : E2ETest
     [Fact(Explicit = true)]
     public async Task Beside_a_failure()
     {
-        await App.OpenAsync("/browser");
+        await Screen.NavigateAsync("/browser");
         await Expect
             .Soft(Screen.GetByLabel("Loads"))
             .ToHaveTextAsync("the count", timeout: TimeSpan.FromMilliseconds(200));

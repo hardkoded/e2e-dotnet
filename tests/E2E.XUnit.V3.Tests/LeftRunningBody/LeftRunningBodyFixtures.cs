@@ -83,7 +83,7 @@ public sealed class LeftRunningBodyFixture : E2ETest
             await _release.Task;
             try
             {
-                await App.OpenAsync("/browser");
+                await Screen.NavigateAsync("/browser");
                 _lateOutcome = "opened";
             }
             catch (Exception ex)
@@ -104,7 +104,7 @@ public sealed class LeftRunningBodyFixture : E2ETest
         var teardownDroveApp = false;
         try
         {
-            await App.OpenAsync("/");
+            await Screen.NavigateAsync("/");
             teardownDroveApp = true;
             _release.TrySetResult();
             await _done.Task.WaitAsync(TimeSpan.FromSeconds(30));

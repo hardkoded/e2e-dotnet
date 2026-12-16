@@ -147,7 +147,7 @@ public sealed class ToolLoopPrefixOnAnthropicTests
         var attempt = await CoreTests.RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/start");
+                await ctx.Screen.NavigateAsync("/start");
                 await ctx.Agent.ActAsync("read the big output");
             },
             big,

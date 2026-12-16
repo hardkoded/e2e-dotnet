@@ -21,7 +21,7 @@ public sealed class ActObservationBudgetTests
         var attempt = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/big");
+                await ctx.Screen.NavigateAsync("/big");
                 await ctx.Agent.ActAsync(
                     instruction,
                     parameters is null ? null : new ActOptions { Params = parameters }

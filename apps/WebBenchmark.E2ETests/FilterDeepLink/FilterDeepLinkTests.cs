@@ -12,7 +12,7 @@ public sealed class FilterDeepLinkTests : BenchmarkTest
     [Test]
     public async Task Filtering_writes_the_query_to_the_URL()
     {
-        await App.OpenAsync("/e/filter-deep-link");
+        await Screen.NavigateAsync("/e/filter-deep-link");
         await Screen.GetByPlaceholder("Filter products").FillAsync("mug");
         await Expect.That(WebContext).ToHaveURLAsync("/e/filter-deep-link?q=mug");
         await Expect.That(Screen.GetByTestId("product-list")).ToHaveTextAsync("Titanium Mug");
@@ -21,7 +21,7 @@ public sealed class FilterDeepLinkTests : BenchmarkTest
     [Test]
     public async Task Opening_a_shared_link_restores_the_filter()
     {
-        await App.OpenAsync("/e/filter-deep-link?q=mug");
+        await Screen.NavigateAsync("/e/filter-deep-link?q=mug");
         await Expect.That(Screen.GetByPlaceholder("Filter products")).ToHaveValueAsync("mug");
         await Expect.That(Screen.GetByTestId("product-list")).ToHaveTextAsync("Titanium Mug");
     }

@@ -38,7 +38,7 @@ public sealed class BillingTests : E2ETest
     [Test]
     public async Task Member_upgrades_to_Pro()
     {
-        await App.OpenAsync("/settings/billing");
+        await Screen.NavigateAsync("/settings/billing");
         await Agent.ActAsync("upgrade the workspace to the Pro plan");
         await Agent.AssertAsync("the invoice preview shows a prorated amount");
         await Expect.That(Screen.GetByRole("status")).ToContainTextAsync("Pro");
@@ -312,7 +312,7 @@ Take a step recorded with two actions, and a button that was renamed since:
 [Test]
 public async Task Applies_a_discount_code()
 {
-    await App.OpenAsync("/checkout");
+    await Screen.NavigateAsync("/checkout");
     await Agent.ActAsync("apply the discount code SUMMER");
     await Expect.That(Screen.GetByRole("status")).ToHaveTextAsync("10% off");
 }
@@ -438,7 +438,7 @@ An engine reports its own checks through `IDoctorEngine.DoctorAsync` (read-only 
 ```csharp
 await using var host = await E2EHost.OpenAsync(new OpenHostOptions { Cwd = projectDir });
 await using var session = await host.OpenSessionAsync(new OpenSessionOptions { Name = "home screen" });
-await session.Fixtures.App.OpenAsync("/");
+await session.Fixtures.Screen.NavigateAsync("/");
 ```
 
 `OpenHostOptions.Config` takes an `E2EConfig` value instead of a file; `EngineFactory` builds the engine of a target, because a config file holds no engine. `session.CloseAsync()` returns the soft assertion, abandoned-step (`STEP_NOT_AWAITED`), and cleanup failures; `DisposeAsync` throws them as an `AggregateException`. `session.Steps()` and `OpenSessionOptions.OnStep` report the steps as `E2E.Reports` types.

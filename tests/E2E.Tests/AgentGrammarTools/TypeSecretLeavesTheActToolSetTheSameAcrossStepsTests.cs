@@ -75,7 +75,7 @@ public sealed class TypeSecretLeavesTheActToolSetTheSameAcrossStepsTests
         await using var session = await StartAsync(site.Url, model, executor);
         await WebSemanticsTests.RunAsync(session, async () =>
         {
-            await session.Context.App.OpenAsync("/");
+            await session.Context.Screen.NavigateAsync("/");
             await session.Context.Agent.ActAsync("bare step");
             await session.Context.Agent.ActAsync("declared step", new ActOptions { Params = Declared });
         });
@@ -110,7 +110,7 @@ public sealed class TypeSecretLeavesTheActToolSetTheSameAcrossStepsTests
         await using var session = await StartAsync(site.Url, model);
         await WebSemanticsTests.RunAsync(session, async () =>
         {
-            await session.Context.App.OpenAsync("/");
+            await session.Context.Screen.NavigateAsync("/");
             try
             {
                 await session.Context.Agent.ActAsync("sign in");
@@ -137,7 +137,7 @@ public sealed class TypeSecretLeavesTheActToolSetTheSameAcrossStepsTests
         await using var session = await StartAsync(site.Url, model);
         await WebSemanticsTests.RunAsync(session, async () =>
         {
-            await session.Context.App.OpenAsync("/");
+            await session.Context.Screen.NavigateAsync("/");
             await session.Context.Agent.ActAsync("bare step");
             await session.Context.Agent.ActAsync("declared step", new ActOptions { Params = Declared });
         });

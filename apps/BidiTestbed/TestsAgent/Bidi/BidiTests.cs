@@ -15,7 +15,7 @@ public sealed class BidiTests : TestbedTest
     public async Task Agent_signs_in_and_navigates_the_BiDi_testbed()
     {
         var ada = Credentials.User("ada");
-        await App.OpenAsync("/login");
+        await Screen.NavigateAsync("/login");
         await Agent.ActAsync(
             "Sign in with the given credentials and select the Forest theme",
             new ActOptions

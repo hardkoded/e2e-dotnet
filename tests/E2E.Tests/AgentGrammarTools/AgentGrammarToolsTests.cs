@@ -43,7 +43,7 @@ public sealed class AgentGrammarToolsTests
         Exception? error = null;
         try
         {
-            await session.Context.App.OpenAsync(path);
+            await session.Context.Screen.NavigateAsync(path);
             await session.Context.Agent.AssertAsync("the screen shows the content", options);
         }
         catch (Exception ex)
@@ -94,7 +94,7 @@ public sealed class AgentGrammarToolsTests
                 TestTitle = "grammar",
             }
         );
-        await session.Context.App.OpenAsync("/");
+        await session.Context.Screen.NavigateAsync("/");
         await session.Context.Agent.AssertAsync(
             "the counter shows zero",
             new AssertOptions { Explore = true, Vision = VisionMode.On }
@@ -130,7 +130,7 @@ public sealed class AgentGrammarToolsTests
                 TestTitle = "grammar",
             }
         );
-        await session.Context.App.OpenAsync("/");
+        await session.Context.Screen.NavigateAsync("/");
         await session.Context.Agent.ActAsync("update the status");
 
         Assert.Null(assertError);
@@ -165,7 +165,7 @@ public sealed class AgentGrammarToolsTests
                 TestTitle = "grammar",
             }
         );
-        await custom.Context.App.OpenAsync("/");
+        await custom.Context.Screen.NavigateAsync("/");
         await custom.Context.Agent.ActAsync("update the status");
         await custom.Context.Agent.AssertAsync("the status reads");
         Assert.Equal(["read_status"], offered[ExecutorStepKind.Assert]);

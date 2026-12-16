@@ -167,7 +167,7 @@ public sealed class StepCachePipelineTests
 
         async Task Body(TestContext ctx)
         {
-            await ctx.App.OpenAsync("/form");
+            await ctx.Screen.NavigateAsync("/form");
             await ctx.Agent.ActAsync("submit the form");
             await Expect.That(ctx.Screen.GetByRole("status")).ToHaveTextAsync("Submitted");
         }
@@ -206,7 +206,7 @@ public sealed class StepCachePipelineTests
         var result = await CoreTests.RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/share");
+                await ctx.Screen.NavigateAsync("/share");
                 await ctx.Agent.ActAsync("copy the share link");
                 await Expect.That(ctx.Screen.GetByRole("heading", "Share")).ToBeVisibleAsync();
             },
@@ -239,7 +239,7 @@ public sealed class StepCachePipelineTests
 
         async Task Body(TestContext ctx)
         {
-            await ctx.App.OpenAsync("/items");
+            await ctx.Screen.NavigateAsync("/items");
             await ctx.Agent.ActAsync("delete Item A");
             await Expect.That(ctx.Screen.GetByRole("listitem", "Item A")).ToBeHiddenAsync();
         }
@@ -1164,7 +1164,7 @@ public sealed class StepCachePipelineTests
         Exception? error = null;
         try
         {
-            await session.Context.App.OpenAsync(route);
+            await session.Context.Screen.NavigateAsync(route);
             info = (await session.Context.Agent.ActAsync("open billing", new ActOptions { Params = parameters })).Cache;
             if (check is not null)
             {

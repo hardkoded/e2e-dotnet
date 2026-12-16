@@ -57,7 +57,7 @@ Copy the file to the output folder:
 </ItemGroup>
 ```
 
-For a Next.js app, see [Next.js](/frameworks/nextjs/). Start your app at that address before the run, or let e2e start it (below). `App.OpenAsync("/path")` opens a path on `app.url`. `App.BaseUrl` is that URL with the run's port and no trailing slash, so `$"{App.BaseUrl}/api/users"` joins with one slash.
+For a Next.js app, see [Next.js](/frameworks/nextjs/). Start your app at that address before the run, or let e2e start it (below). `Screen.NavigateAsync("/path")` opens a path on `app.url`. `App.BaseUrl` is that URL with the run's port and no trailing slash, so `$"{App.BaseUrl}/api/users"` joins with one slash.
 
 ### Let the runner start it
 
@@ -124,7 +124,7 @@ public sealed class SignupTests : E2ETest
     [Test]
     public async Task The_home_page_opens()
     {
-        await App.OpenAsync("/");
+        await Screen.NavigateAsync("/");
 
         await Expect.That(Screen.GetByRole("heading", "Welcome")).ToBeVisibleAsync();
     }
@@ -133,7 +133,7 @@ public sealed class SignupTests : E2ETest
     [Category("RealModel")]
     public async Task A_visitor_signs_up_for_a_trial()
     {
-        await App.OpenAsync("/");
+        await Screen.NavigateAsync("/");
 
         await Agent.ActAsync("sign up for a free trial as {name} with email {email}", new ActOptions
         {
@@ -207,7 +207,7 @@ A browser provider or `Connect` takes the `chromium` names; the engine drives `C
 - `bundleId`, `appPath`, and `launchArguments` describe an installed device app and are refused.
 - `app.permissions` must name permissions the engine's browser grants, and only grants.
 - A `file:` `app.url` (one file on this machine, opened from disk) needs a browser the engine launches itself: a browser provider, `Connect`, `Headers`, and `BasicAuth` are refused, since the browser may run elsewhere and a file has no origin to send credentials to.
-- Navigation takes a `file:` URL only for a file in the app file's directory or below it: `App.OpenAsync("pages/about.html")`. A file outside it and any directory are `POLICY_DENIED`, with symbolic links resolved. The agent works from the tree alone: it is sent no screenshot, `VisionMode.Only` is `POLICY_DENIED`, and neither `Agent.AssertAsync` nor a failure keeps one. See [Navigation](/reference/security/#navigation).
+- Navigation takes a `file:` URL only for a file in the app file's directory or below it: `Screen.NavigateAsync("pages/about.html")`. A file outside it and any directory are `POLICY_DENIED`, with symbolic links resolved. The agent works from the tree alone: it is sent no screenshot, `VisionMode.Only` is `POLICY_DENIED`, and neither `Agent.AssertAsync` nor a failure keeps one. See [Navigation](/reference/security/#navigation).
 
 Each failure is `INVALID_CONFIG`. Config loading does not run `Validate`: a web target without `app.url` still loads. Attempt start validates `app.permissions` separately, through `WebPermissions.ValidatePermissions`.
 

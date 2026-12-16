@@ -35,7 +35,7 @@ public sealed class ContenteditableEditingHostsTests
         var session = await WebSemanticsTests.StartSessionAsync(site.Url);
         await WebSemanticsTests.RunAsync(session, async () =>
         {
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             var nodes = await NodesAsync(session);
             AssertTextbox(nodes["labelled"], "Notes", "Hello\n\nWorld");
             // Only the host is the control: a block inside it is content, not a second textbox.
@@ -75,7 +75,7 @@ public sealed class ContenteditableEditingHostsTests
         var session = await WebSemanticsTests.StartSessionAsync(site.Url);
         await WebSemanticsTests.RunAsync(session, async () =>
         {
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             var nodes = await NodesAsync(session);
             Assert.Equal("  keep spaces  ", nodes["pre"].Value);
             Assert.Equal("line1\n\n  line2", nodes["lines"].Value);
@@ -111,7 +111,7 @@ public sealed class ContenteditableEditingHostsTests
         var session = await WebSemanticsTests.StartSessionAsync(site.Url);
         await WebSemanticsTests.RunAsync(session, async () =>
         {
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             var nodes = await NodesAsync(session);
             Assert.Equal(
                 new Dictionary<string, string>
@@ -150,7 +150,7 @@ public sealed class ContenteditableEditingHostsTests
         var session = await WebSemanticsTests.StartSessionAsync(site.Url);
         await WebSemanticsTests.RunAsync(session, async () =>
         {
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             var nodes = await NodesAsync(session);
             // A canvas has no role; an svg has the image role; an iframe is a frame; only the host is a textbox.
             Assert.Equal(
@@ -189,7 +189,7 @@ public sealed class ContenteditableEditingHostsTests
         var session = await WebSemanticsTests.StartSessionAsync(site.Url);
         await WebSemanticsTests.RunAsync(session, async () =>
         {
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             var before = await NodesAsync(session);
             AssertTextbox(before["tiptap"], "Write something", "");
             AssertTextbox(before["quill"], "Compose a message", "");
@@ -238,7 +238,7 @@ public sealed class ContenteditableEditingHostsTests
         var session = await WebSemanticsTests.StartSessionAsync(site.Url);
         await WebSemanticsTests.RunAsync(session, async () =>
         {
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             await session.Screen.GetByTestId("plain").FillAsync("Typed");
             await session.Screen.GetByTestId("editor").FillAsync("Typed");
             var nodes = await NodesAsync(session);

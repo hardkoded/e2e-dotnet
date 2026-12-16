@@ -53,7 +53,7 @@ public sealed class ToolLoopPrefixOnOtherProvidersTests
         var attempt = await CoreTests.RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/start");
+                await ctx.Screen.NavigateAsync("/start");
                 await ctx.Agent.ActAsync("look around twice, then conclude");
             },
             big,
@@ -85,7 +85,7 @@ public sealed class ToolLoopPrefixOnOtherProvidersTests
         var attempt = await CoreTests.RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/start");
+                await ctx.Screen.NavigateAsync("/start");
                 await ctx.Agent.ActAsync("look around twice, then conclude", new ActOptions { MaxModelCalls = 4 });
             },
             new DocumentWorld().Map("/start", page => page.Button("Peek")),

@@ -108,7 +108,7 @@ session does is a catalog tool run through
 - `open_session`: `target` when the config has several; `path`
   (`"/settings/members"`) opens that page instead of the root, so pass it
   whenever you know the page (`test_lines` then starts with
-  `await App.OpenAsync("/settings/members");`; refused with `test`, with no
+  `await Screen.NavigateAsync("/settings/members");`; refused with `test`, with no
   `app.url`, or with no `navigate`); `headed: true` when the user wants to
   watch; `test` runs one NUnit test first (Fixing a failing test). The config
   reads the MCP server's environment, not your shell's. A device target needs
@@ -206,7 +206,7 @@ recording into tests, one behavior each with its checks at the end (topic
   a failed action prints none.
 - A fill names `Credentials.User(name).Username`, `.Password`, or
   `Secrets.Get(name)`, never a value. A `navigate` on the app's origin is
-  `App.OpenAsync("/settings")`; `back` is `App.BackAsync()`.
+  `Screen.NavigateAsync("/settings")`; `back` is `App.BackAsync()`.
 - A point tool prints the line of the listed control under its point:
   `tap_at` and `hover_at` as `TapAsync()` and `HoverAsync()` and `drag_at`
   as `DragToAsync(...)` where the engine cannot take the bare point, and
@@ -240,7 +240,7 @@ The loop is:
    screen directly; otherwise they are its first steps. Node ids are valid
    only for the newest observation, so `observe` again before using new ids.
    By target: web, an `E2ETest` class that opens the screen with
-   `App.OpenAsync("/settings/members")` (then `navigate` to that path in the
+   `Screen.NavigateAsync("/settings/members")` (then `navigate` to that path in the
    session); iOS or Android, a `MobileAppTest` class (topic `mobile`) that opens
    it with `MobileContext.OpenLinkAsync` or starts on the launch screen, where the
    DevFlow preview's `OpenLinkAsync` fails with `UNSUPPORTED_CAPABILITY`, so the
@@ -285,13 +285,13 @@ The loop is:
    new session). One walk, in order:
 
    ```text
-   write   MembersTests.cs: usings, the test method Invites_a_member_as_an_editor, App.OpenAsync("/settings/members")
+   write   MembersTests.cs: usings, the test method Invites_a_member_as_an_editor, Screen.NavigateAsync("/settings/members")
    call    open_session, then navigate {url: "/settings/members"}   its line is the App.OpenAsync already written
    edit    + await Agent.ActAsync("invite {email} as an editor", new ActOptions { Params = new Dictionary<string, object?> { ["email"] = "ada@example.test" } });
    call    tap, type, select, tap                   the goal's path; its test lines stay out
    call    locate {role: "status"}                  1 node matches, text "Invite sent"
    edit    + await Expect.That(Screen.GetByRole("status")).ToContainTextAsync("Invite sent");   in the assert block
-   write   + the test method Clears_the_filter_with_Escape, App.OpenAsync("/settings/members")
+   write   + the test method Clears_the_filter_with_Escape, Screen.NavigateAsync("/settings/members")
    call    navigate {url: "/settings/members"}      the new test's fresh start
    call    type {target: "n40", text: "grace"}      the filter is filled first; prints Test line: ...FillAsync("grace");
    call    press {target: "n40", key: "Escape"}     the key under test, on the same field; prints Test line: ...PressAsync("Escape");

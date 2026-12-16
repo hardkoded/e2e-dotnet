@@ -12,7 +12,7 @@ public sealed class DebouncedSearchTests : BenchmarkTest
     [SetUp]
     public async Task OpenAndSearch()
     {
-        await App.OpenAsync("/e/debounced-search");
+        await Screen.NavigateAsync("/e/debounced-search");
         // Every keystroke resets the debounce; the portal listbox opens once after
         // the last one plus the fake search round trip.
         await Screen.GetByRole("combobox").PressSequentiallyAsync("trail mix");

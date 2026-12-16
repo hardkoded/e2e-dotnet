@@ -763,7 +763,7 @@ public sealed class SessionFixture : E2ETest
     protected override string? BaseUrl => E2E.Playground.Testbed.Url;
 
     [Test]
-    public async Task Opens_the_browser_page() => await App.OpenAsync("/browser");
+    public async Task Opens_the_browser_page() => await Screen.NavigateAsync("/browser");
 
     [Test]
     [E2ESession("member")]
@@ -772,7 +772,7 @@ public sealed class SessionFixture : E2ETest
     [Test]
     public async Task Fails_on_the_browser_page()
     {
-        await App.OpenAsync("/browser");
+        await Screen.NavigateAsync("/browser");
         // The button is there under another name, so the failure lists it among the nodes nearest what the locator asked for.
         await Expect.That(Screen.GetByLabel("Loads")).ToBeVisibleAsync();
         await Screen
@@ -804,9 +804,9 @@ public sealed class TimedOutSessionFixture : E2ETest
     [Test]
     public async Task Outlives_its_timeout()
     {
-        await App.OpenAsync("/");
+        await Screen.NavigateAsync("/");
         await Task.Delay(TimeSpan.FromSeconds(6));
-        await App.OpenAsync("/about");
+        await Screen.NavigateAsync("/about");
     }
 }
 
@@ -829,10 +829,10 @@ public sealed class LoweredTimeoutSessionFixture : E2ETest
     [Test]
     public async Task Lowers_its_timeout()
     {
-        await App.OpenAsync("/");
+        await Screen.NavigateAsync("/");
         SetTimeout(TimeSpan.FromSeconds(10));
         await Task.Delay(TimeSpan.FromSeconds(12));
-        await App.OpenAsync("/about");
+        await Screen.NavigateAsync("/about");
     }
 }
 
@@ -857,7 +857,7 @@ public sealed class RaisedTimeoutSessionFixture : E2ETest
     {
         SetTimeout(TimeSpan.FromSeconds(60));
         await Task.Delay(TimeSpan.FromSeconds(11));
-        await App.OpenAsync("/");
+        await Screen.NavigateAsync("/");
     }
 }
 
@@ -885,7 +885,7 @@ public sealed class ScreenshotSessionFixture : E2ETest
     [Test]
     public async Task Matches_its_screenshot()
     {
-        await App.OpenAsync("/swatches");
+        await Screen.NavigateAsync("/swatches");
         await Expect.That(Screen.GetByTestId("far")).ToHaveScreenshotAsync("far.png");
     }
 }
@@ -916,7 +916,7 @@ public sealed class SloppySessionFixture : E2ETest
     [Test]
     public async Task Forgets_an_await()
     {
-        await App.OpenAsync("/browser");
+        await Screen.NavigateAsync("/browser");
         _ = SeedAsync();
         await Task.Delay(100);
         await Expect.That(Screen.GetByLabel("Loads")).ToBeVisibleAsync();
@@ -937,7 +937,7 @@ public sealed class SloppySessionFixture : E2ETest
     [Test]
     public async Task Leaves_a_promise_behind()
     {
-        await App.OpenAsync("/browser");
+        await Screen.NavigateAsync("/browser");
         _ = Task.Run(async () =>
         {
             await LeftRelease.Task;
@@ -949,7 +949,7 @@ public sealed class SloppySessionFixture : E2ETest
     [Test]
     public async Task Leaves_a_promise_for_after_the_close()
     {
-        await App.OpenAsync("/browser");
+        await Screen.NavigateAsync("/browser");
         _ = Task.Run(async () =>
         {
             await EarlyRelease.Task;
@@ -979,7 +979,7 @@ public sealed class HooksSessionFixture : E2ETest
     public void BeforeAll() => throw new InvalidOperationException("database is down");
 
     [Test]
-    public async Task Needs_the_database() => await App.OpenAsync("/browser");
+    public async Task Needs_the_database() => await Screen.NavigateAsync("/browser");
 }
 
 /// <summary>The tests <see cref="OpenSessionTestOverE2eMcpTests"/> runs for <c>test.fail</c>: one fails as its mark expects, one passes though marked.</summary>
@@ -1003,7 +1003,7 @@ public sealed class ExpectedFailureFixture : E2ETest
     [Property("E2E.Fail", "the counter starts at one")]
     public async Task Counter_gap()
     {
-        await App.OpenAsync("/browser");
+        await Screen.NavigateAsync("/browser");
         // The label is waited for on the default budget, so the 200 ms below judges the text and not how fast a loaded runner drew the page.
         await Screen.GetByLabel("Loads").WaitForAsync();
         await Expect
@@ -1019,7 +1019,7 @@ public sealed class ExpectedFailureFixture : E2ETest
             "E2E.Fail",
             "the home page is broken"
         );
-        await App.OpenAsync("/");
+        await Screen.NavigateAsync("/");
     }
 }
 
@@ -1045,7 +1045,7 @@ public sealed class MarkedHooksFixture : E2ETest
 
     [Test]
     [Property("E2E.Fail", "the database gap")]
-    public async Task Needs_the_database() => await App.OpenAsync("/");
+    public async Task Needs_the_database() => await Screen.NavigateAsync("/");
 }
 
 /// <summary>The test <see cref="OpenSessionTestOverE2eMcpTests"/> resumes: it stops on a screen with an Increment button.</summary>
@@ -1063,5 +1063,5 @@ public sealed class ResumedCounterFixture : E2ETest
     protected override string? BaseUrl => E2E.Playground.Testbed.Url;
 
     [Test]
-    public async Task Counts() => await App.OpenAsync("/speed");
+    public async Task Counts() => await Screen.NavigateAsync("/speed");
 }

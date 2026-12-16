@@ -12,7 +12,7 @@ public sealed class StaleDomTests : BenchmarkTest
     [Test]
     public async Task Taps_the_moving_target_three_times_across_rebuilds_of_the_list()
     {
-        await App.OpenAsync("/e/stale-dom");
+        await Screen.NavigateAsync("/e/stale-dom");
         var target = Screen.GetByRole("button", "Tap me");
         var progress = Screen.GetByTestId("progress");
         await Expect.That(progress).ToHaveTextAsync("Progress: 0 / 3");

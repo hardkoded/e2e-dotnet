@@ -44,13 +44,13 @@ public sealed partial class DecisionExecutorThroughTheBuiltCliAndRealChromiumTes
         );
         await RunAsync("todo flow in plain language", executor, async session =>
         {
-            await session.Context.App.OpenAsync("/todos");
+            await session.Context.Screen.NavigateAsync("/todos");
             await session.Context.Agent.ActAsync("Add a todo named Buy milk.");
             await Expect.That(session.Context.Screen.GetByText("Buy milk")).ToBeVisibleAsync();
         });
         await RunAsync("secret login", executor, async session =>
         {
-            await session.Context.App.OpenAsync("/login");
+            await session.Context.Screen.NavigateAsync("/login");
             await session.Context.Agent.ActAsync(
                 "Sign in with Ada.",
                 new ActOptions
@@ -65,7 +65,7 @@ public sealed partial class DecisionExecutorThroughTheBuiltCliAndRealChromiumTes
         });
         await RunAsync("long page", executor, async session =>
         {
-            await session.Context.App.OpenAsync("/many");
+            await session.Context.Screen.NavigateAsync("/many");
             await session.Context.Agent.ActAsync("Tap target 5.");
             await Expect.That(session.Context.Screen.GetByRole("status")).ToHaveTextAsync("picked 5");
         });

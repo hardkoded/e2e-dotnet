@@ -27,7 +27,7 @@ public sealed class ScreenTreeTests
             }
         );
         session.Remember([Secret.Create("apiToken", Token)]);
-        await session.App.OpenAsync("/");
+        await session.Screen.NavigateAsync("/");
 
         var tree = await session.Screen.TreeAsync();
 

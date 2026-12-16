@@ -596,7 +596,7 @@ Task OpenLinkAsync(string url, OperationContext context, CancellationToken cance
 ```
 
 
-Opens a link in the app under test, as a deep link or a universal link would: `App.OpenAsync(path)` on a target that declares
+Opens a link in the app under test, as a deep link or a universal link would: `Screen.NavigateAsync(path)` on a target that declares
 `app.linkBase` lands here with the link joined and its scheme checked. Engines that declare [OpenLink](/api/E2E.Engine/EngineCapabilities/#E2E_Engine_EngineCapabilities_OpenLink)
 implement it. Upstream's `session.openLink`.
 

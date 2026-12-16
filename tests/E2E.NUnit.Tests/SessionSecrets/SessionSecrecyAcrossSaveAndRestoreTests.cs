@@ -57,7 +57,7 @@ public abstract class StoredSecretFixture : SessionFixtureBase
 {
     protected async Task StoreAsync(Secret secret)
     {
-        await App.OpenAsync("/browser");
+        await Screen.NavigateAsync("/browser");
         await BrowserCore.EvaluateAsync<string?>(
             "() => { document.body.innerHTML = '<input type=text aria-label=Token>'; return null; }"
         );
@@ -75,7 +75,7 @@ public abstract class StoredSecretFixture : SessionFixtureBase
 
     protected async Task MeetAgainAsync()
     {
-        await App.OpenAsync("/browser");
+        await Screen.NavigateAsync("/browser");
         var stored = (await BrowserCore.CookiesAsync()).First(cookie => cookie.Name == "stored").Value;
         await BrowserCore.EvaluateAsync<string?>(
             "v => { document.body.innerHTML = '<p aria-label=Echo></p>'; document.querySelector('p').textContent = v; return null; }",

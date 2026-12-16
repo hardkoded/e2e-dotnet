@@ -404,7 +404,7 @@ public sealed class ConfigTests
             )
         )
         {
-            await session.App.OpenAsync("/settings/billing");
+            await session.Screen.NavigateAsync("/settings/billing");
             await session.Agent.ActAsync("upgrade the workspace to the Pro plan");
             Assert.Equal(1, session.Replayed);
             session.Complete(new TestException("TEST_FAILED", "a read-only failure deletes nothing"));
@@ -432,7 +432,7 @@ public sealed class ConfigTests
             var session = await StartAsync(directory, CacheMode.ReadWrite, strict: true, "Upgrade now", () => calls++)
         )
         {
-            await session.App.OpenAsync("/settings/billing");
+            await session.Screen.NavigateAsync("/settings/billing");
             var error = await Assert.ThrowsAsync<AgentException>(() =>
                 session.Agent.ActAsync("upgrade the workspace to the Pro plan")
             );
@@ -522,7 +522,7 @@ public sealed class ConfigTests
 
     internal static async Task UpgradeAsync(E2ESession session)
     {
-        await session.App.OpenAsync("/settings/billing");
+        await session.Screen.NavigateAsync("/settings/billing");
         await session.Agent.ActAsync("upgrade the workspace to the Pro plan");
         await session.Agent.AssertAsync("the invoice preview shows a prorated amount");
     }

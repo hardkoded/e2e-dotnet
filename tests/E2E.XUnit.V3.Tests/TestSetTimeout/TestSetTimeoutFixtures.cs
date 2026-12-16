@@ -64,7 +64,7 @@ public sealed class ShortTimeoutFixture : E2ETest
     {
         SetTimeout(TimeSpan.FromSeconds(60));
         await Task.Delay(TimeSpan.FromSeconds(12));
-        await App.OpenAsync("/");
+        await Screen.NavigateAsync("/");
         Fixme(reason: "not ready");
     }
 }

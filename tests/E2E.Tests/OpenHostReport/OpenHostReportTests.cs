@@ -38,7 +38,7 @@ public sealed class OpenHostReportTests : IDisposable
         try
         {
             Assert.Null(session.Report());
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             await Expect
                 .Soft(session.Screen.GetByRole("button", "Submit"))
                 .ToHaveCountAsync(2, TimeSpan.FromMilliseconds(200));
@@ -89,7 +89,7 @@ public sealed class OpenHostReportTests : IDisposable
         var session = await StartAsync(new EvidenceEngine("Submit"), "same as the file");
         try
         {
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             session.Complete(new TestException("TEST_FAILED", "nope"));
         }
         finally

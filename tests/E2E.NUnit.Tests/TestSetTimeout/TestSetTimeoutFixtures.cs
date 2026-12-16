@@ -60,7 +60,7 @@ public sealed class ShortTimeoutFixture : TestSetTimeoutFixtureBase
         await Task.Delay(TimeSpan.FromSeconds(12));
 
         // Past the 10 s the test started with, an unextended timeout cuts this call.
-        await App.OpenAsync("/");
+        await Screen.NavigateAsync("/");
     }
 
     [Test]
@@ -68,7 +68,7 @@ public sealed class ShortTimeoutFixture : TestSetTimeoutFixtureBase
     {
         SetTimeout(TimeSpan.FromSeconds(60));
         await Task.Delay(TimeSpan.FromSeconds(12));
-        await App.OpenAsync("/");
+        await Screen.NavigateAsync("/");
         Fixme(reason: "not ready");
     }
 }
@@ -86,7 +86,7 @@ public sealed class RaisedFromBeforeEachFixture : TestSetTimeoutFixtureBase
     public async Task SetTimeout_outlasts_its_own_timeout()
     {
         await Task.Delay(TimeSpan.FromSeconds(12));
-        await App.OpenAsync("/");
+        await Screen.NavigateAsync("/");
     }
 }
 
@@ -103,7 +103,7 @@ public sealed class LongTimeoutFixture : TestSetTimeoutFixtureBase
         await Task.Delay(TimeSpan.FromSeconds(12));
 
         // The timeout cuts the calls the test awaits, as it does without SetTimeout.
-        await App.OpenAsync("/about");
+        await Screen.NavigateAsync("/about");
     }
 
     [Test]
@@ -112,7 +112,7 @@ public sealed class LongTimeoutFixture : TestSetTimeoutFixtureBase
         await Task.Delay(TimeSpan.FromSeconds(2));
         SetTimeout(TimeSpan.FromMilliseconds(100));
         await Task.Delay(TimeSpan.FromSeconds(1));
-        await App.OpenAsync("/about");
+        await Screen.NavigateAsync("/about");
     }
 
     [Test]

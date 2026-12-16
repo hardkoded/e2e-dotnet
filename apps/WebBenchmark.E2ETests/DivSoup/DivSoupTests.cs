@@ -10,7 +10,7 @@ namespace WebBenchmark.E2ETests.DivSoup;
 public sealed class DivSoupTests : BenchmarkTest
 {
     [SetUp]
-    public async Task OpenTheDivSoup() => await App.OpenAsync("/e/div-soup");
+    public async Task OpenTheDivSoup() => await Screen.NavigateAsync("/e/div-soup");
 
     [Test]
     public async Task A_wrong_code_is_rejected()

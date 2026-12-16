@@ -88,7 +88,7 @@ public sealed class TheLookAfterScrollingToTextTests
         Exception? error = null;
         try
         {
-            await session.Context.App.OpenAsync("/");
+            await session.Context.Screen.NavigateAsync("/");
             await session.Context.Agent.ActAsync("reach and tap the final row");
             await Expect.That(session.Context.Screen.GetByRole("status")).ToHaveTextAsync("tapped");
         }
