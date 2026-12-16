@@ -3,6 +3,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Text.RegularExpressions;
+using E2E.Engine;
+using E2E.Mobile;
+using E2E.NUnit;
 using MobileBenchmark.E2ETests.Fixtures;
 
 namespace MobileBenchmark.E2ETests.Flows;
@@ -68,6 +71,23 @@ public sealed class FlowsTests : BenchmarkTest
         await Expect.That(Screen.GetByTestId("home-tab-content")).ToHaveCountAsync(0);
         await Screen.GetByTestId("complete-action-button").TapAsync();
         await Expect.That(Screen.GetByTestId("success-message")).ToHaveTextAsync("Action completed");
+    }
+
+    // Android only: the tab bar is a top-level Shell item, so BottomTabsPage sends the system Back to the example list; iOS has no system Back button.
+    [Test]
+    [Category("RealModel")]
+    public async Task Bottom_tabs_return_to_the_example_list_on_android_back()
+    {
+        Assume.That(Platform, Is.EqualTo(MobilePlatform.Android), "iOS has no system Back button");
+        await OpenScenarioAsync("Bottom Tabs");
+        foreach (var tab in new[] { "home", "feed", "actions" })
+        {
+            await Screen.GetByTestId($"tab-{tab}").TapAsync();
+            await MobileContext.BackAsync();
+            await Expect.That(Screen.GetByLabel("Bottom Tabs. ", exact: false)).ToBeVisibleAsync();
+            await Screen.GetByLabel("Bottom Tabs. ", exact: false).TapAsync();
+            await Expect.That(Screen.GetByTestId("home-tab-content")).ToBeVisibleAsync();
+        }
     }
 
     [Test]
