@@ -721,6 +721,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                         new PersistentConnect(persistent.CdpEndpoint, reconnect, usedContexts, _options.Browser),
                         options.ActionTimeout,
                         _options,
+                        options,
                         documentSetup,
                         context => SetUpContextAsync(context, origins, options, connect),
                         url => ConfiguredHeadersFor(url, origins),
@@ -731,7 +732,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                         cancellationToken
                     )
                     .ConfigureAwait(false);
-                return persistentSession.TraceTo(options);
+                return persistentSession;
             }
 
             IBrowser? browser = null;
@@ -6156,7 +6157,8 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             IPlaywright playwright,
             PersistentConnect persistent,
             TimeSpan actionTimeout,
-            WebEngineOptions options,
+            WebEngineOptions engineOptions,
+            EngineStartOptions options,
             List<DocumentSetup> documentSetup,
             Func<IBrowserContext, Task> setUpContext,
             Func<string, IReadOnlyDictionary<string, string>?> configuredHeaders,
@@ -6197,7 +6199,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 playwright,
                 binding.Browser,
                 actionTimeout,
-                options,
+                engineOptions,
                 documentSetup,
                 setUpContext,
                 configuredHeaders,
@@ -6221,6 +6223,8 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
 
                 session._context = binding.Context;
                 session._contextId = binding.ContextId;
+                // The attempt's sinks are installed before the context's dialog listener is enabled (upstream's surface constructor).
+                session.TraceTo(options);
                 await session.ConfigureAsync(binding.Context).ConfigureAwait(false);
                 return session;
             }
