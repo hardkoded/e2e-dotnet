@@ -40,6 +40,10 @@ This port does not use JUnit and does not write `junit.xml` of its own. Upstream
 
 This port has no `--shard`, no `e2e merge-reports`, and no `run.shard`, `run.merge`, or `skip.otherShard` in a report. A test framework splits and merges a run itself (COMPATIBILITY.md, "Not ported"; issues #2818 and #2878). When an upstream commit adds or changes shard code, skip that part, port the rest of the commit, and name the skipped part in the PR report. Do not open a follow-up issue for it.
 
+## No build-time compaction of the in-page scripts
+
+This port has no `scripts/compact-in-page.ts`, no `scripts/compact-in-page.test.ts`, and no `.github/filters.yml` or `scripts/ci-plan` entry for it: the port's in-page scripts are C# string constants (in the `src/E2E/Engine/*.cs`, `src/E2E.Bidi/InPage/*.cs` and `src/E2E.Electron/InPage/*.cs` files), not TypeScript output, so there is no `dist/in-page/*.js` to compact (tester-army/e2e#3041, commit `d825b97`). When an upstream commit adds or changes compaction of the in-page scripts, skip that part, port the rest of the commit, and name the skipped part in the PR report. Do not open a follow-up issue for it.
+
 ## No telemetry
 
 This port sends no usage telemetry, and no code, docs, or tests may add it. Upstream's `telemetry/*`, `e2e telemetry`, `e2e feedback`, and the telemetry of the public `run()` and `explore()` are deliberately not ported (COMPATIBILITY.md, "Telemetry"; issue #2520). When an upstream commit adds or changes telemetry (an event, a property, a `telemetry.mdx` row, an `E2E_TELEMETRY_*` variable), skip that part, port the rest of the commit, and name the skipped part in the PR report. Do not open a follow-up issue for it. Do not add an analytics client, a "phone home" request, or a notice either. The AI SDK decision callbacks in `E2E.Decision` and the local `--ai-trace` file are not telemetry and stay.
