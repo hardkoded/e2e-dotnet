@@ -35,7 +35,7 @@ NameOrText = 0
 ```
 
 
-What a node shows ([ShownText(SemanticNode)](/api/E2E.Engine/ExpressionResolution/#E2E_Engine_ExpressionResolution_ShownText_E2E_Engine_SemanticNode_)): its text, or its name when it has no text of its own.
+What a node shows (`ShownText(SemanticNode)`): its text, or its name when it has no text of its own.
 
 **Value:** [TextQuery](./)
 

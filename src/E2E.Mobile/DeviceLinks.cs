@@ -20,6 +20,27 @@ namespace E2E.Mobile;
 /// </summary>
 public static partial class DeviceLinks
 {
+    /// <summary>The schemes a device link may not take: the ones that read local content or inline a document, and the browser wrappers that carry one inside. Upstream's <c>REFUSED_LINK_SCHEMES</c> in the mobile engine's <c>links.ts</c>.</summary>
+    private static readonly HashSet<string> RefusedLinkSchemes =
+    [
+        "file:",
+        "data:",
+        "javascript:",
+        "view-source:",
+        "blob:",
+        "filesystem:",
+    ];
+
+    /// <summary>
+    /// Whether a link's scheme (with its colon, as <c>Uri.Scheme + ":"</c>) is one no app link may take, in any case. A device link is any app's
+    /// custom scheme, so links are checked against this list rather than the http(s) rule navigation follows. Upstream's <c>isRefusedLinkScheme</c>, in the mobile engine's <c>links.ts</c>.
+    /// </summary>
+    internal static bool IsRefusedLinkScheme(string protocol)
+    {
+        ArgumentNullException.ThrowIfNull(protocol);
+        return RefusedLinkSchemes.Contains(protocol.ToLowerInvariant());
+    }
+
     /// <summary>The C0 controls and the space, which a browser trims off both ends of a URL.</summary>
     private static readonly char[] EdgeCharacters = [.. Enumerable.Range(0, 0x21).Select(code => (char)code)];
 
@@ -78,7 +99,7 @@ public static partial class DeviceLinks
             );
         }
 
-        if (E2E.Internal.Urls.IsRefusedLinkScheme(scheme + ":"))
+        if (IsRefusedLinkScheme(scheme + ":"))
         {
             throw new ConfigurationException("INVALID_CONFIG", $"{what} names a refused scheme, {scheme}:");
         }
@@ -349,7 +370,7 @@ public static partial class DeviceLinks
 
     private static void DenyForbiddenScheme(string protocol)
     {
-        if (E2E.Internal.Urls.IsRefusedLinkScheme(protocol))
+        if (IsRefusedLinkScheme(protocol))
         {
             throw new ConfigurationException("POLICY_DENIED", $"forbidden URL scheme: {protocol}");
         }
