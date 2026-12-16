@@ -61,20 +61,30 @@ public static partial class DesktopLaunchArguments
     public static IReadOnlyList<string> LaunchArgumentList(EngineAppInfo app, string platform)
     {
         ArgumentNullException.ThrowIfNull(app);
-        if (app.LaunchArgumentValues is { } values)
+        // Upstream's `desktopApp` checks the declaration wherever the engine reads it, so a target that skipped `validate` is held to it too.
+        var launchArguments = CheckLaunchArguments(
+            "app.launchArguments",
+            app.LaunchArguments,
+            app.LaunchArgumentValues?.ToDictionary(
+                pair => pair.Key,
+                pair => (LaunchArgumentValue?)pair.Value,
+                StringComparer.Ordinal
+            )
+        );
+        if (launchArguments is null)
         {
-            if (platform != "macos")
-            {
-                throw new ConfigurationException(
-                    "INVALID_CONFIG",
-                    "app.launchArguments is an object, which only a macOS app reads; a Windows desktop() target takes a list of command-line arguments"
-                );
-            }
-
-            return AppleUserDefaults(ResolvedLaunchArguments.Of(values));
+            return [];
         }
 
-        return app.LaunchArguments is { } list ? AppleUserDefaults(ResolvedLaunchArguments.Of(list)) : [];
+        if (launchArguments.Values is not null && platform != "macos")
+        {
+            throw new ConfigurationException(
+                "INVALID_CONFIG",
+                "app.launchArguments is an object, which only a macOS app reads; a Windows desktop() target takes a list of command-line arguments"
+            );
+        }
+
+        return AppleUserDefaults(launchArguments);
     }
 
     /// <summary>

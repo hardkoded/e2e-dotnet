@@ -89,6 +89,26 @@ public static partial class ElectronOptionsResolver
     /// <summary>Checks the target's <c>app.launchArguments</c>: the app's own switches and Chromium's, none of the engine's. Upstream's <c>checkLaunchArguments</c>.</summary>
     public static void CheckLaunchArguments(IReadOnlyList<string>? launchArguments)
     {
+        // .NET-only: the list-content check core used to run for every engine (upstream moved it into its desktop and mobile engines).
+        for (var index = 0; launchArguments is not null && index < launchArguments.Count; index++)
+        {
+            if (launchArguments[index] is null)
+            {
+                throw new ConfigurationException(
+                    "INVALID_CONFIG",
+                    $"app.launchArguments must be an array of strings; item {index} is null"
+                );
+            }
+
+            if (launchArguments[index].Contains('\0', StringComparison.Ordinal))
+            {
+                throw new ConfigurationException(
+                    "INVALID_CONFIG",
+                    $"app.launchArguments item {index} holds a NUL character"
+                );
+            }
+        }
+
         var owned = launchArguments?.Select(argument => OwnedArgument(argument)).FirstOrDefault(r => r is not null);
         if (owned is not null)
         {

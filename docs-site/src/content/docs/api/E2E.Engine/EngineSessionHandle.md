@@ -219,22 +219,6 @@ One fresh semantic snapshot of the surface.
 
 **Value:** [Func&lt;ObserveOptions, EngineCall, Task&lt;EngineSnapshot&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.func-3)
 
-<a id="E2E_Engine_EngineSessionHandle_OpenApp_"></a>
-<a id="E2E_Engine_EngineSessionHandle_OpenApp"></a>
-
-### OpenApp
-
-
-```csharp
-public Func<EngineCall, Task>? OpenApp { get; init; }
-```
-
-
-Launches or foregrounds the app the handle drives, a pinned app (a device or desktop app) that no URL opens. Upstream's `openApp`, with no
-engine-specific options: the in-tree engines launch one app.
-
-**Value:** [Func&lt;EngineCall, Task&gt;](https://learn.microsoft.com/dotnet/api/system.func-2)
-
 <a id="E2E_Engine_EngineSessionHandle_Perform_"></a>
 <a id="E2E_Engine_EngineSessionHandle_Perform"></a>
 
