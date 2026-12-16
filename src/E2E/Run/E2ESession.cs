@@ -45,6 +45,9 @@ public sealed class E2ESession : IAsyncDisposable
     private Func<AttemptTimeout>? _newAttemptTimeout;
     private CancellationToken _openToken;
 
+    /// <summary>The wall clock the session's deadline reads (<see cref="E2ESessionOptions.Clock"/>); storage expiry reads the same one.</summary>
+    internal TimeProvider Clock { get; set; } = TimeProvider.System;
+
     // What the teardown threw (a required video that did not finalize, the engine session's close): upstream's secondaryErrors of phase cleanup.
     private readonly List<Exception> _cleanupErrors = [];
     private readonly List<Exception> _hookErrors = [];
@@ -192,6 +195,8 @@ public sealed class E2ESession : IAsyncDisposable
         set
         {
             _scope.Steps.Phase = value;
+            // A pause may wait in beforeEach and the body, never in teardown (upstream's `holdable`).
+            _scope.Steps.Holdable = value != StepPhase.AfterEach;
             _scope.Steps.Owner = value switch
             {
                 StepPhase.BeforeEach => "the beforeEach hook",
@@ -1167,6 +1172,7 @@ public sealed class E2ESession : IAsyncDisposable
                     options.DebugOutput
                 )
                 {
+                    Clock = options.Clock,
                     _cancelsOnClose = options.CancelsOnClose,
                     _video = video,
                     _engineSessions = engineSessions,

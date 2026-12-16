@@ -91,6 +91,11 @@ daemon such as Expo Simulators' that pass can outlast
 own file or gives a link instead. `retain-on-failure` deletes the recording of a
 passed attempt.
 
+`Screen.PauseAsync()` (upstream's `screen.pause()`) is a no-op in the port: no
+runner sets a hold a pause could wait at, so it returns right away in a test
+and in a program alike. Use `E2E_HEADLESS=0` and your test framework's
+debugger to stop at a line.
+
 `App.StartRecordingAsync` and `App.StopRecordingAsync` record one span into
 `recordings/001-<name>.<ext>` beside `video/`. The engine has one recorder, so a
 start fails with `UNSUPPORTED_CAPABILITY` while the attempt's `video` records.

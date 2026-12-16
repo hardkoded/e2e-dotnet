@@ -188,6 +188,38 @@ public sealed class CoreTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task RunsPastScreenPauseRightAwayInAProgram()
+    {
+        var fake = new CoreFakeEngine(
+            scene:
+            [
+                new SemanticNode(
+                    new NodeRef("price", ""),
+                    Role: "text",
+                    Name: "Price",
+                    Text: "39,000",
+                    TestId: "sale-price"
+                ),
+            ]
+        );
+        var context = await FixtureHostOf(fake, new LaunchOptions { App = FakeApp });
+        await context.App.OpenAsync("/");
+        await context.Screen.PauseAsync();
+        Assert.Equal("39,000", await context.Screen.GetByTestId("sale-price").TextContentAsync());
+    }
+
+    [Fact]
+    public async Task HasNoDeadlineEvenWhenAContextStaysOpenPast249Days()
+    {
+        // Upstream mocks Date.now past the largest timer (2^31 ms); the port's launched contexts read LaunchOptions.Clock.
+        var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(DateTimeOffset.UtcNow);
+        var fake = new CoreFakeEngine();
+        var context = await HostOf(fake, new LaunchOptions { Clock = clock });
+        clock.Advance(TimeSpan.FromMilliseconds(2_147_483_648));
+        await context.CloseAsync();
+    }
+
+    [Fact]
     public async Task Lets_two_launches_share_one_engine_instance_each_on_a_worker_scope_of_its_own()
     {
         var fake = new CoreFakeEngine();
