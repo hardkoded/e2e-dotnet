@@ -566,7 +566,7 @@ await Expect.That(Screen.GetByRole("status")).ToHaveTextAsync("Paid"); // still 
   opens; `ScreensAsync(new ScreenMatcher { Title = "..." })` lists the open ones,
   the first being `Screen`. `WaitForScreenAsync(new ScreenMatcher { Title = "..." })`
   waits for a screen the app opens on its own. `NewScreenAsync()` opens a blank
-  one where the engine can (`CanOpenScreens`).
+  one, and `NewScreenAsync("/path")` one at that path, where the engine can (`CanOpenScreens`).
 - A screen adds `TitleAsync()`, `IsClosedAsync()`, `IsActiveAsync()`,
   `ActivateAsync()`, and `CloseAsync()` to everything `Screen` has.
 - On the BiDi engine, `screen.Members<BidiScreenMembers>()` adds `UrlAsync()`,

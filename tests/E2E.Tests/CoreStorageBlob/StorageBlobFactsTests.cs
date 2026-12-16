@@ -120,9 +120,8 @@ public sealed class StorageBlobFactsTests : IAsyncLifetime
         }
     }
 
-    /// <summary>Partial: upstream opens its second screen at <c>/second</c> and asserts that screen's url, which the port's <c>NewScreenAsync</c> cannot open or read.</summary>
     [Fact]
-    public async Task PartialRefusesAMalformedStorageBlobOnTheWebEngineWithSESSIONINVALIDInStorageSetLaunchAndCreate()
+    public async Task RefusesAMalformedStorageBlobOnTheWebEngineWithSESSIONINVALIDInStorageSetLaunchAndCreate()
     {
         var app = new LaunchApp { Url = "https://shop.example.test/" };
         var context = await Host(
@@ -134,8 +133,7 @@ public sealed class StorageBlobFactsTests : IAsyncLifetime
             route.FulfillAsync(new RouteFulfillResponse { Body = "<title>Live tab</title>", ContentType = "text/html" })
         );
         await context.App.OpenAsync();
-        // Partial: upstream opens the second screen at "/second" (newScreen(url)) and reads its url; the port's NewScreenAsync takes no url.
-        await web.NewScreenAsync();
+        var second = await web.NewScreenAsync("/second");
         static Blob Bytes(string text) => Blob.FromBytes(Encoding.UTF8.GetBytes(text));
 
         var invalid = await Assert.ThrowsAsync<ConfigurationException>(() =>
@@ -143,6 +141,7 @@ public sealed class StorageBlobFactsTests : IAsyncLifetime
         );
         Assert.Equal("SESSION_INVALID", invalid.Code);
         Assert.Equal(2, (await web.ScreensAsync()).Count);
+        Assert.Equal("https://shop.example.test/second", await second.Members<WebScreenMembers>().UrlAsync());
         var passwd = await Assert.ThrowsAsync<ConfigurationException>(() =>
             context.Storage.SetAsync(
                 Bytes("""{"format":"playwright-storage-state","version":1,"state":"/etc/passwd"}""")
