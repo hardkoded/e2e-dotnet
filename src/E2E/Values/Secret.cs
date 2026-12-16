@@ -292,7 +292,7 @@ public sealed class Secrets
             "SECRET_UNAVAILABLE",
             "secret \""
                 + name
-                + "\" is not configured; add it to config.secrets or set "
+                + "\" is not configured; add it to config.secrets (launch({ secrets }) in a program) or set "
                 + ConfigSecrets.EnvName("E2E_SECRET", name)
                 + hint
         );

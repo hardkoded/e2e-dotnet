@@ -832,6 +832,14 @@ internal sealed partial class ActionDispatcher : IExecutorActions
         {
             throw;
         }
+        catch (EngineException cause)
+        {
+            // Upstream's instrumentPhase maps an engine failure onto the agent codes before the executor reads it
+            // (agent/error.ts's toAgentError through classifyError's translateEngineError): a non-retryable
+            // NODE_STALE reaches the executor as LOCATOR_NOT_FOUND with the engine error as its cause. The
+            // relocation loop inside the action still read the raw engine error. No suffix, as classifyError adds none.
+            throw ErrorSerializer.TranslateEngineError(cause);
+        }
     }
 
     /// <summary>Upstream's <c>assertAllowed</c>: assertions may move the viewport but cannot interact with application state.</summary>

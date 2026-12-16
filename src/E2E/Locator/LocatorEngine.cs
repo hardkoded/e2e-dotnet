@@ -43,6 +43,18 @@ internal sealed class LocatorEngineOptions
     > Locate { get; init; }
 
     /// <summary>
+    /// <see cref="Locate"/> as a diagnostic call (upstream's <c>session.locateNodes(expression, diagnosticCall(operation))</c>): a pending <c>error</c>
+    /// event stays for the next step or the settle. Null answers with <see cref="Locate"/> (.NET-only: the port's engines take the call as a function,
+    /// so the flag rides on a second one instead of a parameter every function takes).
+    /// </summary>
+    public Func<
+        LocatorExpression,
+        TimeSpan,
+        CancellationToken,
+        Task<IReadOnlyList<SemanticNode>>
+    >? LocateDiagnostic { get; init; }
+
+    /// <summary>
     /// How much of a node is inside the viewport (upstream's <c>session.viewportIntersection</c>); null when the engine cannot measure
     /// (upstream's <c>session.measuresViewport</c> false).
     /// </summary>
@@ -433,16 +445,14 @@ internal sealed class LocatorEngine
     private async Task<IReadOnlyList<SemanticNode>> SessionLocateAsync(
         LocatorExpression expression,
         TimeSpan timeout,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        bool diagnostic = false
     )
     {
+        var locate = diagnostic ? _options.LocateDiagnostic ?? _options.Locate : _options.Locate;
         return await AppNotOpen
             .GuardAsync(() =>
-                _options.Locate(
-                    expression,
-                    timeout,
-                    cancellationToken == default ? _options.Cancellation() : cancellationToken
-                )
+                locate(expression, timeout, cancellationToken == default ? _options.Cancellation() : cancellationToken)
             )
             .ConfigureAwait(false);
     }
@@ -647,7 +657,8 @@ internal sealed class LocatorEngine
         CancellationToken token,
         bool includeHidden = false,
         ReadWindow? reads = null,
-        MissingFrame missingFrame = MissingFrame.Wait
+        MissingFrame missingFrame = MissingFrame.Wait,
+        bool diagnostic = false
     )
     {
         reads ??= Reads(new Deadline(ActionTimeout, Clock));
@@ -659,7 +670,7 @@ internal sealed class LocatorEngine
             try
             {
                 var nodes = await reads
-                    .ReadAsync(budget => SessionLocateAsync(query, budget, token))
+                    .ReadAsync(budget => SessionLocateAsync(query, budget, token, diagnostic))
                     .ConfigureAwait(false);
 
                 // An engine answers `visible` inside scopes, filters, and indices, where only it can. A direct query is held to the same
@@ -709,8 +720,9 @@ internal sealed class LocatorEngine
     internal Task<IReadOnlyList<SemanticNode>> ReadAllNowAsync(
         LocatorExpression expression,
         CancellationToken token,
-        ReadWindow? reads = null
-    ) => ResolveOnceAsync(expression, token, reads: reads, missingFrame: MissingFrame.Empty);
+        ReadWindow? reads = null,
+        bool diagnostic = false
+    ) => ResolveOnceAsync(expression, token, reads: reads, missingFrame: MissingFrame.Empty, diagnostic: diagnostic);
 
     /// <summary>One sample of <see cref="ReadViewportAsync"/>: the one match, how many there were, and what was measured of it.</summary>
     internal sealed record ViewportRead(SemanticNode? Node, int Count, bool Stale, ViewportIntersection? Intersection);
@@ -1580,7 +1592,8 @@ internal sealed class LocatorEngine
                     break;
                 }
 
-                var nodes = await ReadAllNowAsync(prefix, token, reads).ConfigureAwait(false);
+                // Diagnostic: a failure an engine reported stays for the step's next read or the settle, not swallowed with a count.
+                var nodes = await ReadAllNowAsync(prefix, token, reads, diagnostic: true).ConfigureAwait(false);
                 lines.Add(prefix.Describe() + ": " + nodes.Count.ToString(CultureInfo.InvariantCulture));
             }
         }

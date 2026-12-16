@@ -28,7 +28,7 @@ One recorded video: the recording itself, which the session writes into the atte
 
 **Derived:** [VideoFile](/api/E2E.Engine/VideoFile/), [VideoLink](/api/E2E.Engine/VideoLink/)
 
-[View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E/Engine/ProviderRecording.cs)
+[View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E/Engine/VideoSegment.cs)
 
 ## Properties
 

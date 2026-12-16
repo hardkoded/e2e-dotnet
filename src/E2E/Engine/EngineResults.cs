@@ -57,6 +57,31 @@ public static class EngineResults
     }
 
     /// <summary>
+    /// Wraps the steps of each screen and keyboard of <paramref name="extension"/> with <paramref name="wrap"/>; every other member is the
+    /// extension's own. Upstream's <c>withScreenSteps</c> (<c>engine/results.ts</c>).
+    /// </summary>
+    public static EngineExtension WithScreenSteps(
+        EngineExtension extension,
+        Func<EngineStepFactory, EngineStepFactory> wrap
+    )
+    {
+        ArgumentNullException.ThrowIfNull(extension);
+        ArgumentNullException.ThrowIfNull(wrap);
+        var screen = extension.Screen;
+        var keyboard = extension.Keyboard;
+        if (screen is null && keyboard is null)
+        {
+            return extension;
+        }
+
+        return extension with
+        {
+            Screen = screen is null ? null : (shown, info, step) => screen(shown, info, wrap(step)),
+            Keyboard = keyboard is null ? null : (core, info, step) => keyboard(core, info, wrap(step)),
+        };
+    }
+
+    /// <summary>
     /// What is wrong with the members an opened handle declares, or null: a member that comes with another (<c>perform</c> with <c>actions</c>,
     /// <c>performAt</c> with <c>pointerActions</c>, video's start with its stop) and a group missing a required method. Read once at open, so a
     /// half-declared capability fails there and not at its first use. Upstream's <c>handleShapeProblem</c>.

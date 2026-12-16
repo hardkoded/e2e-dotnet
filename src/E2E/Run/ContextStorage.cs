@@ -65,7 +65,8 @@ public sealed class ContextStorage
                             storage,
                             _identity,
                             _targetName,
-                            cancellationToken
+                            cancellationToken,
+                            _session.Clock
                         )
                         .ConfigureAwait(false);
                     Capability("context.storage.set");
