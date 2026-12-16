@@ -166,7 +166,7 @@ public sealed class SurfaceLifecycleTests
     }
 
     [Fact]
-    public async Task Keeps_a_late_dialog_handler_failure_on_the_handle_that_registered_it()
+    public async Task Partial_Keeps_a_late_dialog_handler_failure_on_the_handle_that_registered_it()
     {
         List<Exception> openedReported = [];
         List<Exception> nextReported = [];
