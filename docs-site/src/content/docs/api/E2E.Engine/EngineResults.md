@@ -26,22 +26,6 @@ where the engine produced it, not as a missing member later. .NET-only holder na
 
 [View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E/Engine/EngineResults.cs)
 
-## Fields
-
-<a id="E2E_Engine_EngineResults_DeprecatedContextAliases"></a>
-
-### DeprecatedContextAliases
-
-
-```csharp
-public static readonly IReadOnlyList<string> DeprecatedContextAliases
-```
-
-
-The deprecated top-level fixtures an engine may keep, each the object tests read before its members moved onto `context`. Upstream's `DEPRECATED_CONTEXT_ALIASES`.
-
-**Value:** [IReadOnlyList&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1)
-
 ## Methods
 
 <a id="E2E_Engine_EngineResults_CheckExtension_"></a>
@@ -56,7 +40,7 @@ public static EngineExtension CheckExtension(EngineExtension? value, string engi
 
 
 An `Extend` result held to its shape, so a wrong one fails where the engine built it, not as a missing member later: an alias must
-be one of [DeprecatedContextAliases](#E2E_Engine_EngineResults_DeprecatedContextAliases), and an object. Upstream's `checkExtension`.
+be one of `DeprecatedContextAliases`, and an object. Upstream's `checkExtension`.
 
 **Parameters**
 

@@ -1,6 +1,6 @@
 ---
 title: "ProviderRecordings"
-description: "The recording seam every engine's provider shares (upstream recording.ts): a hosted browser or device service recording the attempt itself, in place of the e..."
+description: "The recording seam a browser provider shares with the engine (upstream web provider-recording.ts): a hosted browser service recording the attempt itself, in..."
 editUrl: false
 prev: false
 next: false
@@ -19,10 +19,10 @@ public static class ProviderRecordings
 ```
 
 
-The recording seam every engine's provider shares (upstream `recording.ts`): a hosted browser or device service
-recording the attempt itself, in place of the engine's own capture. A provider's `RecordAsync` starts a
+The recording seam a browser provider shares with the engine (upstream web `provider-recording.ts`): a hosted browser
+service recording the attempt itself, in place of the engine's own capture. A provider's `RecordAsync` starts a
 [ProviderRecording](/api/E2E.Engine/ProviderRecording/) for the lease the attempt rides; `StopProviderRecordingAsync` ends it and
-checks what the provider handed back, so every engine turns a recording into a [VideoSegment](/api/E2E.Engine/VideoSegment/) the same way.
+checks what the provider handed back, as a [VideoSegment](/api/E2E.Engine/VideoSegment/).
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 

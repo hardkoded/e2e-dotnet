@@ -59,7 +59,7 @@ public IReadOnlyDictionary<string, object>? Aliases { get; init; }
 
 
 The deprecated top-level fixtures the engine keeps for tests written before its members moved onto `context`: `browser`,
-`device`, `electron`, or `desktop` ([DeprecatedContextAliases](/api/E2E.Engine/EngineResults/#E2E_Engine_EngineResults_DeprecatedContextAliases)). A new engine declares none.
+`device`, `electron`, or `desktop` (`DeprecatedContextAliases`). A new engine declares none.
 
 **Value:** [IReadOnlyDictionary&lt;string, object&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlydictionary-2)
 
@@ -74,8 +74,10 @@ public object? Context { get; init; }
 ```
 
 
-What the engine adds to the test's `context`. A member may not shadow a core one (`INVALID_CONFIG`). An expectation surface
-attached with `Expectable<T>` comes along, so `expect(context)` reaches it.
+What the engine adds to the test's `context`, read as `context.Members<T>()`. Upstream copies these members onto the context and
+refuses one named like a core one (`INVALID_CONFIG`, also on a launched context, which it then opens nothing for); a C# object takes no
+members at run time, so a member named like a core one sits on this object of its own and shadows nothing, and no check refuses it (#3683).
+An expectation surface attached with `Expectable<T>` comes along, so `expect(context)` reaches it.
 
 **Value:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 

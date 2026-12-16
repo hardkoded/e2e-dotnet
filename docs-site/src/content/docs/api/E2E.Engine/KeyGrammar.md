@@ -31,19 +31,6 @@ The harness refuses a key outside it with `INVALID_ARGUMENT` (`Keys.RequireKey`)
 
 ## Properties
 
-<a id="E2E_Engine_KeyGrammar_KeyModifiers_"></a>
-<a id="E2E_Engine_KeyGrammar_KeyModifiers"></a>
-
-### KeyModifiers
-
-
-```csharp
-public static IReadOnlyList<string> KeyModifiers { get; }
-```
-
-
-**Value:** [IReadOnlyList&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1)
-
 <a id="E2E_Engine_KeyGrammar_KeyNames_"></a>
 <a id="E2E_Engine_KeyGrammar_KeyNames"></a>
 

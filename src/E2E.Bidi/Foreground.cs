@@ -29,6 +29,9 @@ internal sealed class Foreground(bool frontTakesInput = false, bool alwaysResetP
     private readonly Lock _gate = new();
     private Task _turn = Task.CompletedTask;
 
+    /// <summary>.NET-only test seam: told with the forward task a hold starts, which a timeout abandons: upstream's tests reach it through the surface's promises, and a ported test awaits it to know the released path has run.</summary>
+    internal Action<Task>? ForwardStartedForTest { get; set; }
+
     /// <summary>Whether Firefox's shared window pointer is known to sit at <c>(0, 0)</c>.</summary>
     private volatile bool _pointerAtOrigin;
 
@@ -119,8 +122,10 @@ internal sealed class Foreground(bool frontTakesInput = false, bool alwaysResetP
             }
 
             var left = budget.Deadline.Remaining(budget.Clock.GetUtcNow());
+            var forward = ForwardAsync();
+            ForwardStartedForTest?.Invoke(forward);
             await Time.WithTimeout(
-                    ForwardAsync(),
+                    forward,
                     left < TimeSpan.FromMilliseconds(1) ? TimeSpan.FromMilliseconds(1) : left,
                     () =>
                     {

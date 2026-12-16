@@ -98,6 +98,17 @@ public class App
         _steps = steps;
     }
 
+    /// <summary>What the engine adds to the app, set by the context that made it.</summary>
+    internal EngineMembers? EngineMembers { get; set; }
+
+    /// <summary>
+    /// What the engine adds to the app (<see cref="EngineExtension.App"/>), as <typeparamref name="T"/>, the type it declares. Throws
+    /// <c>UNSUPPORTED_CAPABILITY</c> when the engine adds none. Upstream's <c>createApp</c> copies them onto the app through <c>addMembers</c>; a C#
+    /// object takes no members at run time.
+    /// </summary>
+    public T Members<T>()
+        where T : class => (EngineMembers ?? E2E.EngineMembers.None("the app")).Get<T>("app.Members");
+
     /// <summary>Copies an app, which <see cref="WebApp"/> extends (upstream's <c>WebApp extends App</c>).</summary>
     private protected App(App other)
     {
@@ -105,6 +116,7 @@ public class App
         _baseUrl = other._baseUrl;
         _token = other._token;
         _steps = other._steps;
+        EngineMembers = other.EngineMembers;
         _pinnedApp = other._pinnedApp;
         _target = other._target;
         PinnedScreen = other.PinnedScreen;

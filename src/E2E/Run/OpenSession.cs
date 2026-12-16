@@ -357,7 +357,7 @@ public sealed class E2EHost : IAsyncDisposable
     private E2ESessionOptions SessionOptions(OpenSessionOptions options, TimeSpan timeout)
     {
         var agent = _config.Agent;
-        var cacheMode = _config.Cache.Mode;
+        var cacheMode = _config.Cache.Mode ?? CacheMode.ReadWrite;
         var effectiveApp = _declared.App.WithUrl(_target.App.Url ?? _declared.App.Url);
         var appIdentity = _handle is null
             ? TargetApps.ValidateIdentity(_declared.Name, _engine!, effectiveApp)

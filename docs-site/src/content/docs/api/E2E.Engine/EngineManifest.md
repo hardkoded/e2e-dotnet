@@ -51,27 +51,6 @@ contract does not allow, naming the engine.
 
 **Returns:** [EngineHandle](/api/E2E.Engine/EngineHandle/)
 
-<a id="E2E_Engine_EngineManifest_IsEngineHandle_"></a>
-<a id="E2E_Engine_EngineManifest_IsEngineHandle_System_Object_"></a>
-
-### IsEngineHandle(object?)
-
-
-```csharp
-public static bool IsEngineHandle(object? value)
-```
-
-
-True when `value` is an engine handle built by [DefineEngine(EngineSpec)](#E2E_Engine_EngineManifest_DefineEngine_E2E_Engine_EngineSpec_).
-
-**Parameters**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `value` | [object](https://learn.microsoft.com/dotnet/api/system.object) |  |
-
-**Returns:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
-
 <a id="E2E_Engine_EngineManifest_StartAsync_"></a>
 <a id="E2E_Engine_EngineManifest_StartAsync__1_E2E_Engine_Engine___0__E2E_Engine_EngineStartOptions___0__"></a>
 

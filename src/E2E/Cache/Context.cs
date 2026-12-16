@@ -92,7 +92,7 @@ internal static class CacheContexts
         }
 
         var strict = cache.Strict;
-        var mode = strict ? CacheMode.ReadOnly : cache.Mode;
+        var mode = strict ? CacheMode.ReadOnly : cache.Mode ?? CacheMode.ReadWrite;
         var store = cache.Store
             ?? new FileStepCache(cache.Directory, FileStepCache.MaxCacheWireBytes, mode == CacheMode.ReadWrite);
         return new AgentCacheContext(

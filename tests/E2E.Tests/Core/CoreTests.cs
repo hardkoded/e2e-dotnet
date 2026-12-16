@@ -138,6 +138,87 @@ public sealed class CoreTests : IAsyncLifetime
         Assert.Equal(1, fake.WorkerDisposes);
     }
 
+    // .NET-only, the inverted case of upstream's `refuses an engine's context member named as a core one, and opens nothing it would have
+    // shadowed` (core.test.ts, tester-army/e2e#2969, #3683): upstream copies the engine's members onto the launched context and refuses a
+    // `dispose` member with INVALID_CONFIG after opening the handle; a C# context takes no members at run time, so the launched context opens,
+    // the members stay on their own object, and the core members keep their names.
+    [Fact]
+    public async Task Opens_a_launched_context_whose_engine_members_are_named_like_core_ones()
+    {
+        var extendCalls = 0;
+        var engine = EngineManifest.DefineEngine(
+            new EngineSpec
+            {
+                Name = "fake",
+                Version = "1",
+                Platform = "fake",
+                Observe = (_, _) =>
+                    Task.FromResult(EngineHandleWrap.SnapshotOf(new Observation { Route = "/", Roots = [] })),
+                Extend = (_, _) =>
+                {
+                    extendCalls++;
+                    return new EngineExtension { Context = new CoreNamedMembers() };
+                },
+            }
+        );
+        var context = await Launch.LaunchAsync(
+            engine,
+            new LaunchOptions { Cwd = _dir, Env = new Dictionary<string, string?>() }
+        );
+        _hosts.Add(context);
+
+        var members = context.Members<CoreNamedMembers>();
+        Assert.Equal("engine dispose", members.Dispose);
+        Assert.Equal("engine name", members.Name);
+        Assert.Equal("engine platform", members.Platform);
+        Assert.Equal("fake", context.Platform);
+        Assert.NotEqual(members.Name, context.Name);
+        Assert.IsType<ContextStorage>(context.Storage);
+        Assert.Equal(1, extendCalls);
+        await context.DisposeAsync();
+    }
+
+    private sealed class CoreNamedMembers
+    {
+        public string Dispose => "engine dispose";
+
+        public string Name => "engine name";
+
+        public string Platform => "engine platform";
+    }
+
+    [Fact]
+    public async Task RunsPastScreenPauseRightAwayInAProgram()
+    {
+        var fake = new CoreFakeEngine(
+            scene:
+            [
+                new SemanticNode(
+                    new NodeRef("price", ""),
+                    Role: "text",
+                    Name: "Price",
+                    Text: "39,000",
+                    TestId: "sale-price"
+                ),
+            ]
+        );
+        var context = await FixtureHostOf(fake, new LaunchOptions { App = FakeApp });
+        await context.App.OpenAsync("/");
+        await context.Screen.PauseAsync();
+        Assert.Equal("39,000", await context.Screen.GetByTestId("sale-price").TextContentAsync());
+    }
+
+    [Fact]
+    public async Task HasNoDeadlineEvenWhenAContextStaysOpenPast249Days()
+    {
+        // Upstream mocks Date.now past the largest timer (2^31 ms); the port's launched contexts read LaunchOptions.Clock.
+        var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(DateTimeOffset.UtcNow);
+        var fake = new CoreFakeEngine();
+        var context = await HostOf(fake, new LaunchOptions { Clock = clock });
+        clock.Advance(TimeSpan.FromMilliseconds(2_147_483_648));
+        await context.CloseAsync();
+    }
+
     [Fact]
     public async Task Lets_two_launches_share_one_engine_instance_each_on_a_worker_scope_of_its_own()
     {
@@ -314,7 +395,7 @@ public sealed class CoreTests : IAsyncLifetime
             new LaunchOptions
             {
                 App = FakeApp,
-                Secrets = new Dictionary<string, string> { ["NOTICE_TOKEN"] = "launch-notice-token-1" },
+                Secrets = new Dictionary<string, string?> { ["NOTICE_TOKEN"] = "launch-notice-token-1" },
                 OnEvent = heardEvent =>
                 {
                     heard.Add(heardEvent);
@@ -354,7 +435,7 @@ public sealed class CoreTests : IAsyncLifetime
             new LaunchOptions
             {
                 App = FakeApp,
-                Secrets = new Dictionary<string, string> { ["API_TOKEN"] = "launch-event-token-1" },
+                Secrets = new Dictionary<string, string?> { ["API_TOKEN"] = "launch-event-token-1" },
                 OnEvent = heardEvent =>
                 {
                     heard.Add(heardEvent);
@@ -461,7 +542,7 @@ public sealed class CoreTests : IAsyncLifetime
             new CoreFakeEngine(platform: secret),
             new LaunchOptions
             {
-                Secrets = new Dictionary<string, string> { ["LABEL"] = secret },
+                Secrets = new Dictionary<string, string?> { ["LABEL"] = secret },
                 ArtifactsDir = artifactsDir,
             }
         );
@@ -525,7 +606,7 @@ public sealed class CoreTests : IAsyncLifetime
             new LaunchOptions
             {
                 App = FakeApp,
-                Secrets = new Dictionary<string, string> { ["SHOP_PASSWORD"] = "hunter2-secret" },
+                Secrets = new Dictionary<string, string?> { ["SHOP_PASSWORD"] = "hunter2-secret" },
             }
         );
         var session = opened;
@@ -735,7 +816,7 @@ public sealed class CoreTests : IAsyncLifetime
             new LaunchOptions
             {
                 App = FakeApp,
-                Secrets = new Dictionary<string, string> { ["CAPTURE"] = "capture-secret-123" },
+                Secrets = new Dictionary<string, string?> { ["CAPTURE"] = "capture-secret-123" },
             }
         );
 
@@ -760,7 +841,7 @@ public sealed class CoreTests : IAsyncLifetime
             new LaunchOptions
             {
                 App = FakeApp,
-                Secrets = new Dictionary<string, string> { ["BROWSER"] = browserSecret },
+                Secrets = new Dictionary<string, string?> { ["BROWSER"] = browserSecret },
                 Timeout = TimeSpan.FromMilliseconds(200),
             }
         );
@@ -773,7 +854,7 @@ public sealed class CoreTests : IAsyncLifetime
             new LaunchOptions
             {
                 App = FakeApp,
-                Secrets = new Dictionary<string, string> { ["PHONE"] = phoneSecret },
+                Secrets = new Dictionary<string, string?> { ["PHONE"] = phoneSecret },
             }
         );
         Assert.Contains("the phone sent <secret:PHONE>", await browser.Screen.TreeAsync(), StringComparison.Ordinal);
@@ -806,7 +887,7 @@ public sealed class CoreTests : IAsyncLifetime
             new LaunchOptions
             {
                 App = FakeApp,
-                Secrets = new Dictionary<string, string> { ["SHOP_PASSWORD"] = "hunter2-secret" },
+                Secrets = new Dictionary<string, string?> { ["SHOP_PASSWORD"] = "hunter2-secret" },
             }
         );
         await saving.App.OpenAsync("/");
@@ -829,7 +910,7 @@ public sealed class CoreTests : IAsyncLifetime
         await restoring.CloseAsync();
     }
 
-    // Partial: the port has no deferred secrets.get handle to refuse by name (upstream's `fill(secrets.get('NOPE'))` is SECRET_UNAVAILABLE), so the fill takes a Secret.Create value.
+    // Upstream's `secrets.get('NOPE')` is a deferred handle that fails when filled; the port's Secrets.Get fails at the lookup, with the same code.
     [Fact]
     public async Task Partial_Hands_secrets_out_by_name_and_redacts_their_values_from_what_the_screen_reads()
     {
@@ -839,14 +920,14 @@ public sealed class CoreTests : IAsyncLifetime
             new LaunchOptions
             {
                 App = FakeApp,
-                Secrets = new Dictionary<string, string> { ["SHOP_PASSWORD"] = "hunter2-secret" },
+                Secrets = new Dictionary<string, string?> { ["SHOP_PASSWORD"] = "hunter2-secret" },
             }
         );
         await context.App.OpenAsync("/");
 
-        await context
-            .Screen.GetByRole("textbox", "Password")
-            .FillAsync(Secret.Create("SHOP_PASSWORD", "hunter2-secret"));
+        var nope = Assert.Throws<TestException>(() => context.Secrets.Get("NOPE"));
+        Assert.Equal("SECRET_UNAVAILABLE", nope.Code);
+        await context.Screen.GetByRole("textbox", "Password").FillAsync(context.Secrets.Get("SHOP_PASSWORD"));
 
         var fill = Assert.IsType<LocatorAction.Fill>(Assert.Single(fake.Performed).Action);
         Assert.Equal(("hunter2-secret", true), (fill.Value, fill.Sensitive));

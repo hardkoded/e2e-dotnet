@@ -4,16 +4,20 @@
 
 using E2E.Engine;
 using E2E.Tests.AttemptSession;
+using E2E.Tests.Dialogs;
 using Microsoft.Extensions.Time.Testing;
 using Microsoft.Playwright;
 
 namespace E2E.Tests.SurfaceLifecycle;
 
 /// <summary>
-/// Tests of <c>surface-lifecycle.test.ts</c> outside any <c>describe</c>: the origin-scoping test and the typing and character-press checkpoint tests (an ordinary context over a fake page, as upstream's mocked Playwright surface).
+/// Tests of <c>surface-lifecycle.test.ts</c> outside any <c>describe</c>: the origin-scoping test, the typing and character-press
+/// checkpoint tests and the late handler failure test (an ordinary context over a fake page, as upstream's mocked Playwright surface).
 /// Not ported: "opens no session for an attempt the runner gave up on while its basic-auth password resolved" (its origin-scoped
 /// credential assertion needs a mocked Playwright surface). Partial: the port has no <c>init</c>; the engine refuses at
-/// <c>StartAsync</c>, which has the app's base URL where upstream's <c>init</c> has <c>app.origin</c>.
+/// <c>StartAsync</c>, which has the app's base URL where upstream's <c>init</c> has <c>app.origin</c>. Partial: the
+/// "keeps a late %s failure on the handle that registered it" test, its <c>dialog</c> case only (the <c>route</c> case needs a
+/// route handler over a fake browser).
 /// </summary>
 public sealed class SurfaceLifecycleTests
 {
@@ -159,6 +163,44 @@ public sealed class SurfaceLifecycleTests
         await world.Session.PressAsync("é", OperationContext.Test, CancellationToken.None);
         Assert.Equal(["Input.dispatchKeyEvent keyDown é", "Input.dispatchKeyEvent keyUp é"], world.Sent);
         Assert.Empty(world.Pressed);
+    }
+
+    [Fact]
+    public async Task Partial_Keeps_a_late_dialog_handler_failure_on_the_handle_that_registered_it()
+    {
+        List<Exception> openedReported = [];
+        List<Exception> nextReported = [];
+        var openedPending = new PendingErrors();
+        var nextPending = new PendingErrors();
+
+        var openedHandlers = new BackgroundHandlers(error =>
+        {
+            openedReported.Add(error);
+            openedPending.Report(error);
+        });
+        var router = new DialogRouter(openedHandlers);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        router.Add(
+            (DialogHandler)(
+                async _ =>
+                {
+                    await release.Task;
+                    throw new TestException("ASSERTION_FAILED", "old handler failed");
+                }
+            )
+        );
+        var pending = router.DispatchAsync(new FakeNativeDialog());
+
+        release.SetResult();
+        await pending;
+
+        var error = Assert.Single(openedReported);
+        Assert.Contains("old handler failed", error.Message, StringComparison.Ordinal);
+        Assert.Empty(nextReported);
+        Assert.True(openedPending.Waiting);
+        Assert.False(nextPending.Waiting);
+        var clean = await nextPending.StepAsync(OperationContext.Test, _ => Task.FromResult("clean"), true);
+        Assert.Equal("clean", clean);
     }
 
     /// <summary>An ordinary context over a fake page, as upstream's mocked Playwright surface.</summary>

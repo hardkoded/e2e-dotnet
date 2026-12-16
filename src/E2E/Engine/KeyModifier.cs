@@ -18,7 +18,7 @@ public enum KeyModifier
 }
 
 /// <summary>The names of <see cref="KeyModifier"/>, which a recorded action and an MCP argument spell. Upstream's <c>KEY_MODIFIERS</c> and <c>isKeyModifier</c>.</summary>
-public static class KeyModifiers
+internal static class KeyModifiers
 {
     /// <summary>The names in declaration order: <c>Shift</c>, <c>Control</c>, <c>Alt</c>, <c>Meta</c>, <c>ControlOrMeta</c>.</summary>
     public static IReadOnlyList<string> Names { get; } = [.. Enum.GetNames<KeyModifier>()];

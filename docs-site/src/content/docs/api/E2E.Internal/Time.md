@@ -116,28 +116,6 @@ A budget as a message names it, exactly, in the largest unit that divides it: `5
 
 **Returns:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
-<a id="E2E_Internal_Time_CheckStepTimeout_"></a>
-<a id="E2E_Internal_Time_CheckStepTimeout_System_Nullable_System_TimeSpan__System_String_"></a>
-
-### CheckStepTimeout(TimeSpan?, string)
-
-
-```csharp
-public static void CheckStepTimeout(TimeSpan? timeout, string api)
-```
-
-
-Refuses a per-call step timeout below zero as `INVALID_ARGUMENT` (upstream's `checkStepTimeout`; a [TimeSpan](https://learn.microsoft.com/dotnet/api/system.timespan) is
-always a finite number of milliseconds, so only the sign is left to check). Zero means no step deadline: the step waits until the
-running phase's deadline (the test timeout in the body).
-
-**Parameters**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `timeout` | [TimeSpan?](https://learn.microsoft.com/dotnet/api/system.timespan) |  |
-| `api` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
-
 <a id="E2E_Internal_Time_IsOperationTimeout_"></a>
 <a id="E2E_Internal_Time_IsOperationTimeout_System_Exception_"></a>
 

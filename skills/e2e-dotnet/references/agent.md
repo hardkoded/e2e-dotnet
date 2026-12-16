@@ -283,9 +283,13 @@ continues from the current screen when the app no longer matches.
 `AssertAsync`, `WaitForAsync`, and `ExtractAsync` always run live.
 
 - On by default (`read-write`), `read-only` in CI, off with
-  `"cache": { "mode": "off" }` (or `E2E_NO_CACHE=1`). Entries live in
+  `"cache": { "mode": "off" }` (or `E2E_NO_CACHE=1`); the config's `cache`
+  may also be the bare mode string (`"cache": "read-write"`). Entries live in
   `.e2e/cache/`; deleting the directory only slows the next run. A cache of
   your own is an `IStepCache` set with `E2EConfig.WithCacheStore(store)`.
+  `Launch.LaunchAsync` takes the same defaults: the launch `Cache` may be a
+  bare `CacheMode`, and a `CacheConfig` whose `Mode` is unset is read-write,
+  or read-only in CI, while an explicit mode is honored as written.
 - An entry is written only after a later locator expectation or engine
   matcher, `AssertAsync`, `WaitForAsync`, or `locator.WaitForAsync` passes, so
   an unchecked act never replays. A plain-value `Assert.That`, `Expect.Poll`,

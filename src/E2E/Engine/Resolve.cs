@@ -94,7 +94,7 @@ public static class ExpressionResolution
     /// all whitespace). So a value named by the label beside it (a <c>5</c> named <c>Words</c>) is found by <c>5</c>, and an icon button by
     /// its name. Upstream's <c>shownText</c> (<c>engine/resolve.ts</c>).
     /// </summary>
-    public static string? ShownText(SemanticNode node)
+    internal static string? ShownText(SemanticNode node)
     {
         ArgumentNullException.ThrowIfNull(node);
         return node.Text is not null && node.Text.Any(static c => !char.IsWhiteSpace(c)) ? node.Text : node.Name;

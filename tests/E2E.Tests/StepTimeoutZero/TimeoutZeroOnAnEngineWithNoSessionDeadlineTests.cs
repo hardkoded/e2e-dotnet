@@ -13,7 +13,7 @@ namespace E2E.Tests.StepTimeoutZero;
 /// Upstream: packages/e2e/tests/integration/step-timeout-zero.test.ts, describe('timeout: 0 on an engine with no session deadline'). A step's
 /// <c>timeout: 0</c> sets no deadline of its own. In an <c>@e2e-dev/core</c> context or a made one, which have no test deadline, the engine still gets a
 /// finite budget, no longer than the longest timer the runtime holds. The port's counter page is the testbed's <c>/speed</c> (status "Count", button
-/// "Increment"), where upstream's fixture app names its status "Counter". The first two <c>it</c>s are partial: the port's longest budget is <c>Time.Unbounded</c> (a day), where upstream hands the engine <c>MAX_TIMER_MS</c>. Real browser <c>it</c>s are <c>[Trait("TestCategory", "RealModel")]</c>.
+/// "Increment"), where upstream's fixture app names its status "Counter". The first two <c>it</c>s are partial: the port's longest budget is <c>Time.Unbounded</c> (a day), where upstream hands the engine <c>MAX_TIMER_MS</c>, and <c>bounds the named client by the test deadline</c> is not ported (the port has no named client in <c>e2e run</c> to bound by the test deadline). Real browser <c>it</c>s are <c>[Trait("TestCategory", "RealModel")]</c>.
 /// </summary>
 public sealed class TimeoutZeroOnAnEngineWithNoSessionDeadlineTests
 {

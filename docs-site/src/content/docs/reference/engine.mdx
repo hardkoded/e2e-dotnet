@@ -407,7 +407,7 @@ When a semantic read fails, an engine may return masked pixels in place of the t
 
 ### Actions
 
-`PerformAsync` carries out one `LocatorAction` on a node; `PerformAtAsync` carries out one `PointerAction` at a viewport `Point`. An engine declares the kinds it honors in `ActionKinds` and `PointerActionKinds`, by upstream's kind names (`EngineActionKinds.Locator` and `EngineActionKinds.Pointer`, upstream's `LOCATOR_ACTION_KINDS` and `POINTER_ACTION_KINDS`). `EngineActionKinds.Locator` lists the kinds of SPI v1; newer kinds are listed after it. `EngineActionKinds.KnownLocator` (upstream's `KNOWN_LOCATOR_ACTION_KINDS`) is every kind this version understands, and what a manifest's `actions` is checked against.
+`PerformAsync` carries out one `LocatorAction` on a node; `PerformAtAsync` carries out one `PointerAction` at a viewport `Point`. An engine declares the kinds it honors in `ActionKinds` and `PointerActionKinds`, by upstream's kind names (`EngineActionKinds.Locator` and `EngineActionKinds.Pointer`, upstream's `LOCATOR_ACTION_KINDS` and `POINTER_ACTION_KINDS`). `EngineActionKinds.Locator` lists the kinds of SPI v1; newer kinds are listed after it. A manifest's `actions` is checked against every kind this version understands, which the harness keeps to itself.
 
 | Kind | `LocatorAction` | `ActionKinds` | `PointerActionKinds` |
 | --- | --- | --- | --- |
@@ -459,7 +459,7 @@ Pointer actions use viewport coordinates when no semantic node is available. `Dr
 
 The key grammar of `press`, shared by every engine, is zero or more modifiers and one key, joined by `+`.
 
-- Modifiers: `Shift`, `Control`, `Alt`, `Meta`, `ControlOrMeta` (Control on Windows and Linux, Meta on macOS). `KeyModifier` and `KeyModifiers.Names` list them.
+- Modifiers: `Shift`, `Control`, `Alt`, `Meta`, `ControlOrMeta` (Control on Windows and Linux, Meta on macOS). `KeyModifier` lists them.
 - Named keys: `Enter`, `Escape`, `Tab`, `Backspace`, `Delete`, `Insert`, `Space`, `ArrowUp`, `ArrowDown`, `ArrowLeft`, `ArrowRight`, `Home`, `End`, `PageUp`, `PageDown`, `F1` to `F12`.
 - Any single printable character (`a`, `A`, `1`, `$`), typed as itself. A trailing `+` is the key: `Shift++` presses `+` with Shift held.
 
@@ -523,7 +523,7 @@ An engine throws `EngineException` with one code of a closed set (`EngineErrorCo
 throw new EngineException(EngineErrorCodes.NodeStale, $"node {node.Ref} is gone", retryable: true);
 ```
 
-A `NODE_STALE` the engine throws with `retryable: false` is never retried: an agent action does not re-find the node and tap again, and `ToBeInViewportAsync` fails instead of sampling again, since the engine said the action or measure must not repeat. `EngineException.Code` is the code and `Retryable` says whether the harness may re-resolve and retry. Only `EngineErrorCodes.IsRetryable` codes (`NODE_STALE` and `FRAME_NOT_FOUND`) can be retryable: both describe a repeatable read. Any other retryable claim is coerced to a non-retryable `ENGINE_FAILURE`, so an engine can never ask for an action that may have committed to run again. `EngineErrorCodes` holds the codes as constants; there is no `ENGINE_ERROR_CODES` list.
+A `NODE_STALE` the engine throws with `retryable: false` is never retried: an agent action does not re-find the node and tap again, and `ToBeInViewportAsync` fails instead of sampling again, since the engine said the action or measure must not repeat. `EngineException.Code` is the code and `Retryable` says whether the harness may re-resolve and retry. Only `NODE_STALE` and `FRAME_NOT_FOUND` can be retryable: both describe a repeatable read. Any other retryable claim is coerced to a non-retryable `ENGINE_FAILURE`, so an engine can never ask for an action that may have committed to run again. `EngineErrorCodes` holds the codes as constants; there is no public list of them.
 
 A caller's cancellation surfaces as `OperationCanceledException`, which `TranslateEngineError` returns as it is.
 
@@ -548,19 +548,17 @@ Upstream exports helpers that keep behavior consistent across engines. The port 
 
 | Upstream export | In the port |
 | --- | --- |
-| `parseKey`, `KEY_NAMES`, `KEY_MODIFIERS` | `KeyGrammar.ParseKey`, `KeyGrammar.KeyNames`, `KeyGrammar.KeyModifiers`. `ParseKey` returns a `ParsedKey` (`Modifiers`, `Name`, `Character`), or null for a key outside the grammar. |
-| `resolveExpression` | `ExpressionResolution.ResolveExpression(expression, nodes, options)`, over the tree `ObserveAsync` returns. `ResolveExpressionOptions.Selector` answers a `selector` query; without it a selector is `UNSUPPORTED_CAPABILITY`. A `selector` with a scope (`LocatorExpression.Parent`) gets the descendants of the scope's matches, in one call, even when none match, so the hook still parses the selector. The function the hook is given resolves another expression, such as the node's `Source`, within each scope match on its own, merged in document order (or over the whole range without a scope), so an index the source carries picks per scope match. When no scope matches, or every scope match is a leaf, it still evaluates the inner expression once against an empty range, so an unsupported selector that evaluation reaches still throws. With `ResolveExpressionOptions.TextQuery = TextQuery.Text` a `text` query matches the `Text` alone, as a browser's does, for a tree that carries every element's text: a field named by its label is no second match for the label's words, and a `text` query scoped to an element whose own text matches answers with that element. The default is `TextQuery.NameOrText`. With `ResolveExpressionOptions.OffTree`, a `role` query leaves out each node the option answers `true` for: one out of the accessibility tree that still renders, as under `aria-hidden` on the web. Other query kinds and `visible` still keep it. With `ResolveExpressionOptions.Labels`, a `label` query matches the labels the function answers for a node (an `aria-label`, an `aria-labelledby` target, a `<label>`; null for a node nothing labels) and answers every node it labels, not the innermost. `text` matches a node's `Text`, or its `Name` when `Text` is omitted or blank (`ExpressionResolution.ShownText`); `label` matches the `Name` without `Labels`; a `Filter` `hasText` reads `Name`, `Text`, and `Value`, so it keeps a node a `text` query skips. `text` and `label` answer with the innermost match when a container echoes a descendant's text; a `union` matches either branch in document order without duplicate nodes. |
+| `parseKey`, `KEY_NAMES` | `KeyGrammar.ParseKey` and `KeyGrammar.KeyNames`. `ParseKey` returns a `ParsedKey` (`Modifiers`, `Name`, `Character`), or null for a key outside the grammar. |
+| `resolveExpression` | `ExpressionResolution.ResolveExpression(expression, nodes, options)`, over the tree `ObserveAsync` returns. `ResolveExpressionOptions.Selector` answers a `selector` query; without it a selector is `UNSUPPORTED_CAPABILITY`. A `selector` with a scope (`LocatorExpression.Parent`) gets the descendants of the scope's matches, in one call, even when none match, so the hook still parses the selector. The function the hook is given resolves another expression, such as the node's `Source`, within each scope match on its own, merged in document order (or over the whole range without a scope), so an index the source carries picks per scope match. When no scope matches, or every scope match is a leaf, it still evaluates the inner expression once against an empty range, so an unsupported selector that evaluation reaches still throws. With `ResolveExpressionOptions.TextQuery = TextQuery.Text` a `text` query matches the `Text` alone, as a browser's does, for a tree that carries every element's text: a field named by its label is no second match for the label's words, and a `text` query scoped to an element whose own text matches answers with that element. The default is `TextQuery.NameOrText`. With `ResolveExpressionOptions.OffTree`, a `role` query leaves out each node the option answers `true` for: one out of the accessibility tree that still renders, as under `aria-hidden` on the web. Other query kinds and `visible` still keep it. With `ResolveExpressionOptions.Labels`, a `label` query matches the labels the function answers for a node (an `aria-label`, an `aria-labelledby` target, a `<label>`; null for a node nothing labels) and answers every node it labels, not the innermost. `text` matches a node's `Text`, or its `Name` when `Text` is omitted or blank; `label` matches the `Name` without `Labels`; a `Filter` `hasText` reads `Name`, `Text`, and `Value`, so it keeps a node a `text` query skips. `text` and `label` answer with the innermost match when a container echoes a descendant's text; a `union` matches either branch in document order without duplicate nodes. |
 | `expressionSelectors` | `ExpressionResolution.ExpressionSelectors(expression)`: every selector the expression names, once each, in the order the resolve meets them (a scope's included, first), and none from a `frame`. An engine with a native selector language queries these first and answers `ResolveExpressionOptions.Selector` from what it read. |
-| `shownText` | `ExpressionResolution.ShownText(node)`: the node's `Text`, or its `Name` when `Text` is null, empty, or whitespace. An engine that matches text itself calls it, so its `GetByText` agrees with `ResolveExpression`. |
 | `matchesText`, `toTextPattern`, `describePattern` | `TextRules.MatchesText(actual, TextMatch, exact)`. A `TextMatch` is the pattern, so `toTextPattern` and `describePattern` have no counterpart. |
-| `urlMatches`, `siteOf`, `sameSite` | `Urls.UrlMatches` (a string or a `Regex`), `Urls.SiteOf`, and `Urls.SameSite`. |
+| `urlMatches`, `sameSite` | `Urls.UrlMatches` (a string or a `Regex`) and `Urls.SameSite`. |
 | `pollCondition`, `Deadline`, `withTimeout`, `withinCleanupBudget` | `Time.PollConditionAsync(PollConditionOptions)`, `Deadline`, `Time.WithTimeout`, and `Time.WithinCleanupBudget`. |
 | `raceAbort`, `callAborted` | `Timing.RaceAbortAsync` and `Timing.CallAborted(signal, timeoutSignal, label)`. `CallAborted` is `OPERATION_TIMEOUT` when `OperationContext.TimeoutSignal` is cancelled too (a `CancellationToken` carries no abort reason, so the budget's owner hands it separately), and `CANCELLED` otherwise. |
 | `CallBudget`, `waitDeadline`, `translateCallFailure`, `CallFailureTranslation` | `CallBudget`, `Timing.WaitDeadline`, `Timing.TranslateCallFailure`, and the `CallFailureTranslation` delegate. See [CallBudget](#callbudget). |
 | `isSecret` | `Secret.IsSecret(object?)`. |
 | `validateJsonValue` | `JsonValueValidation.ValidateJsonValue(value, label, JsonValueRules?)`. It refuses a non-finite number, a cycle, a container that is not a plain dictionary or list, and a `Secret`, with `POLICY_DENIED` unless `JsonValueRules.OnSecret` throws. |
-| `rejectUnknownKeys`, `rejectUnknownOptions`, `obj` | Not in the port: typed options need no key check. |
-| `isProviderRecording`, `stopProviderRecording` | `ProviderRecordings.StopProviderRecordingAsync`, public. See [Provider recordings](#provider-recordings). |
+| `rejectUnknownKeys`, `rejectUnknownOptions` | Not in the port: typed options need no key check. |
 
 An engine resolves queries in `LocateAsync` and returns `SemanticNode`s, as upstream's `locate` returns its `SemanticNode`s. Over a semantic tree, `ExpressionResolution.ResolveExpression` applies the same rules the first-party engines use.
 
@@ -661,28 +659,6 @@ public sealed record VideoLink : VideoSegment { public required string Url { get
 
 A `VideoFile` is a path relative to the attempt artifact directory; a path that is absolute or leads out of it fails the stop with `ENGINE_FAILURE`, as does a `StopVideo` or `Screenshot` answer from an engine server that is not the shape the protocol names. A `VideoLink` is a recording a hosted service keeps: an `http(s)` URL with a media type (`video/mp4`, or `text/html` for a player page). `StartedAt` is an ISO timestamp; the first frame is at or just after it. A link must be an `http(s)` URL of at most 2048 characters, or the cleanup fails once every other recording is kept.
 
-#### Provider recordings
-
-An engine that leases its browser or device from a hosted service can let the service record the attempt in place of its own capture, as `IBrowserProvider.RecordAsync` and `IDeviceProvider.RecordAsync` do. `ProviderRecordings.StopProviderRecordingAsync(recording, target, ct)` turns a provider's recording into a `VideoSegment` the same way for every engine.
-
-```csharp
-public async Task<IReadOnlyList<VideoSegment>> StopVideoAsync(CancellationToken cancellationToken) =>
-    _recording is null
-        ? []
-        : [await ProviderRecordings.StopProviderRecordingAsync(_recording, new ProviderRecordingTarget { ArtifactsDir = _artifactsDir, Provider = "browser provider \"kernel\"", LeaseId = _leaseId }, cancellationToken)];
-```
-
-- `ProviderRecording` is an abstract class with `StartedAt` and `StopAsync(ProviderRecordingStopContext, ct)`. The stop context carries `Dir`, the directory already created; a `ProviderRecordingResult` names a `File` written into it, or a `Url` and `MediaType`.
-- `StopProviderRecordingAsync` creates the attempt's `video` directory. A file must be a plain name that exists in that directory; a link must be an `http(s)` URL with a media type. It returns a `VideoFile` with `video/<file>`, or a `VideoLink`.
-- Upstream's `isProviderRecording` guard is not needed: the type system holds the shape. A recording that is not a `ProviderRecording` is a compile error.
-- The target argument is `ProviderRecordingTarget` (`ArtifactsDir`, `Provider`, `LeaseId`). Upstream's target also carries a `signal`, which is the call's token here.
-
-| Throws | When |
-| --- | --- |
-| `ENGINE_FAILURE` | `StopAsync` throws, or returns anything else. The message names the provider and the lease. |
-
-`ProviderRecordContext` (`RunId`, `TargetName`, `AttemptId`, `Env`) is what a provider's `RecordAsync` receives once per attempt that records video. Upstream's `signal` is the call's token.
-
 #### Redaction
 
 - Videos are unmasked and keep what the screen showed, secrets included.
@@ -708,6 +684,9 @@ An engine outside the `E2E` assembly can build and expose its own fixture type t
 - **Steps.** Each function `EngineStepFactory.Step` builds records one step per call, named by `EngineStepOptions.Name` (a dotted lower-camel API such as `gadget.attach`, else `INVALID_CONFIG`). `Assertion` makes it an assertion, which verifies. `Timeout` picks the budget (`EngineStepBudget.Action`, `Assertion`, `Lifecycle`, `Navigation`, `Test`, `None`, or `Of(timeout)`), and the `EngineCall` the engine's code receives is bounded by it. A step that outlives its budget is `ACTION_FAILED`. An `EngineException` it throws is mapped onto the runner's errors (`INVALID_STATE` is `APP_NOT_OPEN`, `OPERATION_TIMEOUT` is `ACTION_FAILED`); any other exception is thrown as it was.
 - **Viewport.** `EngineStepOptions.Viewport` is read when the step is called. A successful step keeps it only when both dimensions are positive and the scale is finite and positive. A callback that throws leaves the step's result alone.
 - **Context.** `EngineExtension.Context` is what `context.Members<T>()` reads, where upstream copies the members onto `context`. A C# context takes no members at run time, so no member can shadow a core one. `EngineExtension.Metadata` is `context.Metadata` for a context whose type declares none. `EngineExtension.Screen` builds the members of each screen, and `screen.Members<T>()` reads them.
+- **App.** `EngineExtension.App` is what `app.Members<T>()` reads, where upstream copies the members onto `app` (`createApp(..., extension()?.app)`). `UNSUPPORTED_CAPABILITY` when the engine adds none.
+- **Keyboard.** `EngineExtension.Keyboard` (upstream's `keyboard`) takes the core `Keyboard`, the `EngineScreen`, and that screen's `EngineStepFactory`, and returns the keyboard `screen.Keyboard` exposes. Derive from `Keyboard` over the core one and override `TypeAsync`, `PressAsync`, or `DismissAsync` to change a key, as upstream spreads `{ ...core, press }`.
+- **Pending failures.** The session wraps every step the extension builds, its screens' and keyboards' included (upstream's `pendingFirst` and `withScreenSteps`): a pending `error` event of the handle fails the next step first, and a step that verifies (an assertion, by default, or `Verifies = true`) also fails with one reported while it runs, its wait ended at once.
 - **Expectations.** `EngineExtend.Expectable(member, matchers)` attaches a surface to a member, and `Expect.Of<TSurface>(member)` returns it (upstream's `expect(member)`). `INVALID_ARGUMENT` when the member has none.
 - **Agent tools.** `EngineExtension.AgentTools` are offered to every agent beside its own. A name an agent's configured tools hold too is `INVALID_CONFIG`.
 
@@ -719,7 +698,7 @@ An engine outside the `E2E` assembly can build and expose its own fixture type t
 
 The engine types live in the `E2E.Engine` namespace, and the error and exception types in `E2E`. See the [API reference](/api/). `TraceViewport` is the port's name for upstream's `ViewportSize`, and `Point` for `ViewportPoint`.
 
-Upstream's `ENGINE_SPI_VERSION`, `LOCATOR_ACTION_KINDS` (`EngineActionKinds.Locator`), `KNOWN_LOCATOR_ACTION_KINDS` (`EngineActionKinds.KnownLocator`), `POINTER_ACTION_KINDS` (`EngineActionKinds.Pointer`), `ENGINE_ERROR_CODES`, `RETRYABLE_ENGINE_ERROR_CODES` (`EngineErrorCodes.IsRetryable`), `JsonValue`, `WithoutUndefined`, `FixtureOperation`, and the engine protocol's exports have no public port. `OBSERVED_NAME_LIMIT` and `OBSERVED_TEXT_LIMIT` are `ObservationLimits.Name` and `ObservationLimits.Text`.
+Upstream's `ENGINE_SPI_VERSION`, `LOCATOR_ACTION_KINDS` (`EngineActionKinds.Locator`), `POINTER_ACTION_KINDS` (`EngineActionKinds.Pointer`), `JsonValue`, `FixtureOperation`, and the engine protocol's exports have no public port. `OBSERVED_NAME_LIMIT` and `OBSERVED_TEXT_LIMIT` are `ObservationLimits.Name` and `ObservationLimits.Text`.
 
 ### SemanticNode
 
@@ -791,12 +770,12 @@ An engine that has more than one tab or window declares `EngineSpec.Screens` (up
 | `workers`, `EngineInitInfo.workerSlot` at a hook | No worker pool or runner. |
 | `EngineDisposeContext.reuseSignal` | `EngineDisposeContext.ReuseSignal`, honored by `IDisposableEngine` on the mobile engine. No scheduler in the port grants it. |
 | `EngineAttemptContext.resolveSecret`, `ResolveSecretOptions` | `EngineAttemptContext.ResolveSecret` and `ResolveSecretOptions` are public. `EngineStartOptions.ResolveSecret` stays `internal`; the harness resolves only a secret in `IEngine.Secrets` and fails any other with `SECRET_UNAVAILABLE`. [#1246](https://github.com/hardkoded/e2e-dotnet/issues/1246) tracks making it public. |
-| Engine `members` copied onto `Context` and each screen (`context.fixture('context' | 'screen', ...)`) | A C# object has no members added to it at run time. `EngineSpec.Members` is read: a test reads the object it declares with `context.Members<T>()` and `screen.Members<T>()` on a `WindowScreen`, which `Members.Screen` builds once per screen over a context whose operations name it. A member cannot take the name of a core one, so upstream's refusal has no C# counterpart. |
+| Engine `members` copied onto `Context` and each screen (`context.fixture('context' | 'screen', ...)`) | A C# object has no members added to it at run time. `EngineSpec.Members` is read: a test reads the object it declares with `context.Members<T>()` and `screen.Members<T>()` on a `WindowScreen`, which `Members.Screen` builds once per screen over a context whose operations name it. A member that takes the name of a core one shadows nothing, so upstream's refusal (on a test's context and on a launched one, tester-army/e2e#2969) has no C# counterpart and needs no check (#3683). |
 | `Engine.fixtures`, `EngineFixtureContext.fixture`, `FixtureOperation`, `expectable`, `requires` | [#1197](https://github.com/hardkoded/e2e-dotnet/issues/1197) and [#1185](https://github.com/hardkoded/e2e-dotnet/issues/1185). |
 | `timeoutMs` on `SwipeAsync`, `BackAsync`, `ResizeAsync` and the session hooks | `OperationContext.Timeout` on the agent's swipe, back and resize (what is left of the step's budget), and on the app's open, back, restart, clear-state and screenshot (the browser's budget, bounded by the test). The web engine bounds `OpenAsync`, `BackAsync`, `RestartAsync`, `ClearStateAsync`, `ResizeAsync`, `PressAsync`, `TypeTextAsync`, `ScreenshotAsync`, `ScreenshotArtifactAsync`, `CaptureStateAsync`, `RestoreStateAsync`, and the video start and stop by it. The other engines carry it. The agent's perform calls carry the step's budget too, and so does a replayed recorded action. ([#1366](https://github.com/hardkoded/e2e-dotnet/issues/1366)) |
 | `artifacts.startTrace`, `stopTrace` | Removed upstream. |
 | `serveEngine`, `connectEngine`, `protocolEngine`, `spawnTransport`, `socketTransport`, `loopbackTransport`, `ENGINE_METHODS`, `ENGINE_PROTOCOL_VERSION`, the protocol `EngineManifest` | Removed upstream in engine contract v2, with no replacement: engines run in-process through `EngineManifest.DefineEngine`, and an engine that drives another machine or device opens its own connection. |
-| `RETRYABLE_ENGINE_ERROR_CODES` as an exported set, `rejectUnknownKeys` | `EngineErrorCodes.IsRetryable`, and typed options need no key check. |
+| `rejectUnknownKeys` | Not in the port: typed options need no key check. |
 | `ObservationPixels` | The port's `Observation.Pixels` is an `EngineScreenshot`. |
 
 ## Related

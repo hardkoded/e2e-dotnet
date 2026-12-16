@@ -59,7 +59,10 @@ that handle (with `EngineName` for messages), not an `EngineHandle`; wrap one
 with `EngineHandleBridge.ToSessionHandle`. `EngineArtifacts.Screenshot` returns
 a `Blob`, not bytes. `switchTab` and `closeTab` come from a handle's `Screens`.
 A handle's `Extend` adds its own members, recorded steps and agent tools: a test
-reads them as `context.Members<T>()` and `Expect.Of<TSurface>(member)`.
+reads them as `context.Members<T>()`, `app.Members<T>()` (from `EngineExtension.App`) and
+`Expect.Of<TSurface>(member)`. `EngineExtension.Keyboard` builds each screen's
+`screen.Keyboard` from core's: derive from `Keyboard` and override a key. Every
+step an extension builds fails first with a pending `error` event of the handle.
 
 Two sibling skills install with `npx skills add hardkoded/e2e-dotnet --skill <name>`.
 `create-verification-skill` writes a project-local `verify-<app>` skill.
@@ -177,7 +180,7 @@ Cypress, Detox, Maestro, or TesterArmy suite to e2e one slice at a time.
   screen state, the `MaxSteps` or `MaxModelCalls` budget, or a step boundary
   (topic `agent`).
 - **Secrets:** never in test code. Declare them under `secrets` or
-  `credentials` and hand `Secrets.Get(name)` or `Credentials.User(name)` only
+  `credentials` (in a program, `LaunchOptions.Secrets`, where a `null` entry reads `E2E_SECRET_<NAME>`, or `SecretProviders` for a value computed at fill time, read with `context.Secrets.Get(name)`) and hand `Secrets.Get(name)` or `Credentials.User(name)` only
   to `FillAsync` or `ActOptions.Params`.
   The agent reads `<secret:name>` for a value in a tool's description and its schema's `description`, `title` and `$comment`; keep secrets out of the rest of a tool definition.
 - **Reuse existing code:** extend the existing tests, helpers, and page

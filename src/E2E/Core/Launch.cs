@@ -55,8 +55,17 @@ public sealed record LaunchOptions
     /// <summary>
     /// Secret values by name, at least 6 characters each. An agent receives one by name only. The values
     /// are redacted from what <c>Screen.Tree()</c> and the agent read, and from the errors a context throws.
+    /// A <see langword="null"/> value takes its value from the <c>E2E_SECRET_&lt;NAME&gt;</c> variable of the same name
+    /// (<see cref="Env"/>). Read one with <see cref="Context.Secrets"/>. A value computed at fill time goes in <see cref="SecretProviders"/>.
     /// </summary>
-    public IReadOnlyDictionary<string, string>? Secrets { get; init; }
+    public IReadOnlyDictionary<string, string?>? Secrets { get; init; }
+
+    /// <summary>
+    /// Secrets whose value a function computes, asked on every fill, by name. .NET-only: upstream's <c>secrets</c> entry is a string or a
+    /// function, and a C# dictionary holds one type, so the functions sit beside <see cref="Secrets"/> as <see cref="Runner"/>'s
+    /// <c>SecretProviders</c> do. A value given in <see cref="Secrets"/> under the same name is refused.
+    /// </summary>
+    public IReadOnlyDictionary<string, SecretProvider>? SecretProviders { get; init; }
 
     /// <summary>Storage <c>context.storage.get()</c> read on a context of the same engine and app, restored into the first context.</summary>
     public Blob? Storage { get; init; }
@@ -86,7 +95,10 @@ public sealed record LaunchOptions
     /// </summary>
     public IReadOnlyDictionary<string, AgentOptions>? Agents { get; init; }
 
-    /// <summary>The replay cache of <c>Agent.ActAsync</c>; default off. Upstream's <c>cache</c>, which also takes a mode: <see cref="CacheConfig.Mode"/>.</summary>
+    /// <summary>
+    /// The replay cache of <c>Agent.ActAsync</c>; default off. Upstream's <c>cache</c>, which also takes a bare mode
+    /// (<see cref="CacheMode.ReadWrite"/> converts): an unset <see cref="CacheConfig.Mode"/> is read-write, or read-only in CI.
+    /// </summary>
     public CacheConfig? Cache { get; init; }
 
     /// <summary>Cancels opening and operations on every context. Close each open context even after cancelling. Upstream's <c>signal</c>, whose <c>AbortSignal</c> a <see cref="CancellationToken"/> stands for.</summary>
@@ -104,6 +116,9 @@ public sealed record LaunchOptions
     /// Every event arrives with the host's secrets redacted, the <c>App.BasicAuth</c> password among them. What the listener throws is ignored. Upstream's <c>onEvent</c>, which replaces <c>onNotice</c>.
     /// </summary>
     public Action<SessionEvent>? OnEvent { get; init; }
+
+    /// <summary>.NET-only: the wall clock every launched context's deadline and storage expiry reads, so a test can let a deadline pass without its timer running. Upstream reads <c>Date.now</c>. It governs no step budget: those keep the system clock.</summary>
+    internal TimeProvider Clock { get; init; } = TimeProvider.System;
 }
 
 /// <summary>
@@ -210,7 +225,7 @@ public static class Launch
             ));
         }
 
-        var secrets = CheckSecrets(options.Secrets);
+        var secrets = ResolveSecrets(options);
         var projectRoot = Path.GetFullPath(options.Cwd ?? Directory.GetCurrentDirectory());
         var cacheConfig = LaunchFamily.ResolveCacheConfig(options.Cache, projectRoot, options);
         var given = options.ArtifactsDir is null ? null : Path.GetFullPath(options.ArtifactsDir, projectRoot);
@@ -286,7 +301,7 @@ public static class Launch
         EngineHandle? handle,
         LaunchOptions options,
         string projectRoot,
-        IReadOnlyDictionary<string, string> secrets,
+        IReadOnlyDictionary<string, Secret> secrets,
         CancellationToken cancellation,
         Action<Action> shared,
         bool concurrent = false
@@ -348,10 +363,10 @@ public static class Launch
         // Checked before the engine prepares, and again as it restores: an expired or mismatched Blob downloads no browser and leases no device.
         if (options.Storage is { } storage)
         {
-            StorageBlob.RestorableStorage("launch()", storage, storageIdentity, target);
+            StorageBlob.RestorableStorage("launch()", storage, storageIdentity, target, options.Clock);
         }
         // Values any context learns stay shared until the last context closes and the worker ends.
-        IReadOnlyList<Secret> launchSecrets = [.. secrets.Select(pair => E2E.Secret.Create(pair.Key, pair.Value))];
+        IReadOnlyList<Secret> launchSecrets = [.. secrets.Values];
         var withdrawSecrets = Secrecy.ShareLaunchSecrets(launchSecrets, out var launchSharing);
         shared(withdrawSecrets);
         // Hosts name their targets alike, so the engine gets a token per host to keep what it holds apart: a device session.
@@ -389,14 +404,66 @@ public static class Launch
         );
     }
 
-    private static Dictionary<string, string> CheckSecrets(IReadOnlyDictionary<string, string>? secrets)
+    /// <summary>
+    /// The secrets a launch holds: a value given in code, a provider's function, or, for an entry left <see langword="null"/>, the
+    /// <c>E2E_SECRET_&lt;NAME&gt;</c> variable. A given value or provider wins over the variable. Upstream's <c>resolveLaunchConfig</c> mapping of
+    /// <c>options.secrets</c> and its <c>resolveSecrets</c> (<c>core/launch.ts</c>, <c>config/resolve.ts</c>).
+    /// </summary>
+    private static Dictionary<string, Secret> ResolveSecrets(LaunchOptions options)
     {
-        var checkedSecrets = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var (name, value) in secrets ?? new Dictionary<string, string>())
+        var resolved = new Dictionary<string, Secret>(StringComparer.Ordinal);
+        var names = new List<string>();
+        foreach (var name in (options.Secrets?.Keys ?? []).Concat(options.SecretProviders?.Keys ?? []))
         {
             if (string.IsNullOrWhiteSpace(name))
             {
                 throw new ConfigurationException("INVALID_CONFIG", "launch secrets are named by a non-empty string");
+            }
+
+            if (names.Contains(name, StringComparer.Ordinal))
+            {
+                throw new ConfigurationException(
+                    "INVALID_CONFIG",
+                    $"launch secret \"{name}\" is given as a value and as a provider; give one"
+                );
+            }
+
+            if (options.SecretProviders?.GetValueOrDefault(name) is null && options.Secrets?.ContainsKey(name) != true)
+            {
+                throw new ConfigurationException(
+                    "INVALID_CONFIG",
+                    $"launch secret \"{name}\" has no provider function"
+                );
+            }
+
+            names.Add(name);
+        }
+
+        E2EConfig.CheckEnvNameCollisions("E2E_SECRET", "secrets", names);
+        foreach (var name in names)
+        {
+            if (options.SecretProviders is { } providers && providers.TryGetValue(name, out var provider))
+            {
+                resolved[name] = Secret.Create(name, provider, "generic-secret");
+                continue;
+            }
+
+            var variable = E2E.Secrets.EnvironmentVariable(name);
+            var value = options.Secrets![name];
+            if (value is null)
+            {
+                value = options.Env is { } env
+                    ? env.TryGetValue(variable, out var fromEnv)
+                        ? fromEnv
+                        : null
+                    : Environment.GetEnvironmentVariable(variable);
+                if (value is null)
+                {
+                    throw new ConfigurationException(
+                        "INVALID_CONFIG",
+                        $"secret \"{name}\" has no value; set {variable}"
+                    );
+                }
             }
 
             if (!ConfigSecrets.IsSecretValue(value))
@@ -407,10 +474,10 @@ public static class Launch
                 );
             }
 
-            checkedSecrets[name] = value;
+            resolved[name] = Secret.Create(name, value, "generic-secret");
         }
 
-        return checkedSecrets;
+        return resolved;
     }
 }
 
@@ -427,7 +494,7 @@ internal sealed class LaunchFamily
     private readonly string _target;
     private readonly string _projectRoot;
     private readonly HostOutput _output;
-    private readonly IReadOnlyDictionary<string, string> _secrets;
+    private readonly IReadOnlyDictionary<string, Secret> _secrets;
     private readonly string _appIdentity;
     private readonly string _engineName;
     private readonly CacheConfig _cacheConfig;
@@ -459,7 +526,7 @@ internal sealed class LaunchFamily
         string target,
         string projectRoot,
         HostOutput output,
-        IReadOnlyDictionary<string, string> secrets,
+        IReadOnlyDictionary<string, Secret> secrets,
         string appIdentity,
         string storageIdentity,
         LaunchOptions options,
@@ -512,8 +579,10 @@ internal sealed class LaunchFamily
     }
 
     /// <summary>
-    /// The replay cache <c>launch()</c> was given, with its directory resolved against the project root and the
-    /// <c>E2E_CACHE_DIR</c> variable replacing it beside no custom store, as a config's does; off when none was given.
+    /// The replay cache <c>launch()</c> was given, resolved as <c>resolveCacheConfig</c> resolves a config's: an unset mode is
+    /// <see cref="CacheMode.ReadWrite"/>, demoted to <see cref="CacheMode.ReadOnly"/> in CI unless a store is set, and an explicit mode is
+    /// honored as written. The directory resolves against the project root, and a non-blank <c>E2E_CACHE_DIR</c> replaces it beside no
+    /// custom store, as a config's does; off when none was given (<c>launch</c>'s <c>cache ?? 'off'</c>).
     /// </summary>
     internal static CacheConfig ResolveCacheConfig(CacheConfig? cache, string projectRoot, LaunchOptions options)
     {
@@ -522,34 +591,37 @@ internal sealed class LaunchFamily
             return new CacheConfig { Mode = CacheMode.Off };
         }
 
-        if (cache.Strict && cache.Mode == CacheMode.Off)
+        string? Variable(string name) =>
+            options.Env is { } env ? env.GetValueOrDefault(name) : Environment.GetEnvironmentVariable(name);
+
+        if (string.IsNullOrWhiteSpace(cache.Directory))
+        {
+            throw new ConfigurationException("INVALID_CONFIG", "cache.dir must be a non-empty path");
+        }
+
+        var mode = cache.Mode
+            ?? (E2EConfig.IsCi(Variable) && cache.Store is null ? CacheMode.ReadOnly : CacheMode.ReadWrite);
+        if (cache.Strict && mode == CacheMode.Off)
         {
             throw new ConfigurationException(
                 "INVALID_CONFIG",
-                "cache.strict needs the replay cache: cache must be on for a strict replay to fail a step it does not replay whole"
+                "cache.strict replays recordings, so it needs the replay cache: cache mode is 'off'"
             );
         }
 
         var directory = cache.Directory;
         if (
             cache.Store is null
-            && (
-                options.Env is { } env
-                    ? env.TryGetValue("E2E_CACHE_DIR", out var variable)
-                        ? variable
-                        : null
-                    : Environment.GetEnvironmentVariable("E2E_CACHE_DIR")
-            )
-                is { Length: > 0 } shared
+            && Variable("E2E_CACHE_DIR") is { Length: > 0 } shared
             && !string.IsNullOrWhiteSpace(shared)
         )
         {
-            directory = shared;
+            directory = E2EConfig.ExpandHome(shared);
         }
 
         return new CacheConfig
         {
-            Mode = cache.Mode,
+            Mode = mode,
             Directory = Path.IsPathFullyQualified(directory) ? directory : Path.GetFullPath(directory, projectRoot),
             Strict = cache.Strict,
             Store = cache.Store,
@@ -630,7 +702,7 @@ internal sealed class LaunchFamily
             signal = options.Signal ?? default;
             if (storage is not null)
             {
-                StorageBlob.RestorableStorage("context.create()", storage, _storageIdentity, _target);
+                StorageBlob.RestorableStorage("context.create()", storage, _storageIdentity, _target, _options.Clock);
             }
         }
 #pragma warning disable CA1031 // A create() refused before anything is awaited rejects as one nobody handled, whatever refused it.
@@ -672,7 +744,7 @@ internal sealed class LaunchFamily
             // Checked again past the engine's preparation, which can take long enough for a Blob to expire.
             var state = request.Storage is { } storage
                 ? await StorageBlob
-                    .RestoredStorageAsync(request.Api, storage, _storageIdentity, _target, linked.Token)
+                    .RestoredStorageAsync(request.Api, storage, _storageIdentity, _target, linked.Token, _options.Clock)
                     .ConfigureAwait(false)
                 : null;
             own.Cache =
@@ -723,7 +795,7 @@ internal sealed class LaunchFamily
             }
 
             // What a program configured is known to the session from the start: the agent fills it by name, and every output redacts it.
-            attempt.Session.Remember(_secrets.Select(pair => E2E.Secret.Create(pair.Key, pair.Value)));
+            attempt.Session.Remember(_secrets.Values);
             if (!ContextOwner.IsLaunchedContext(attempt.Session.Context.Context))
             {
                 throw new InfrastructureException(
@@ -734,6 +806,7 @@ internal sealed class LaunchFamily
 
             var built = attempt.Session.Context.Context!;
             built.SetStorage(new ContextStorage(attempt.Session, _storageIdentity, _target, _engineName));
+            built.SetSecrets(_secrets);
             if (_fixtures is not null)
             {
                 // A factory's failure can quote a configured secret, as an engine open's can: sanitize it the same way.
@@ -960,6 +1033,7 @@ internal sealed class LaunchFamily
         Func<Task> close = () => own.Closing.Value;
         return new E2ESessionOptions
         {
+            Clock = _options.Clock,
             Engine = _engine,
             EngineHandle = _handle,
             TargetName = _target,

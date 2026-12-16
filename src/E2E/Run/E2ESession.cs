@@ -45,6 +45,9 @@ public sealed class E2ESession : IAsyncDisposable
     private Func<AttemptTimeout>? _newAttemptTimeout;
     private CancellationToken _openToken;
 
+    /// <summary>The wall clock the session's deadline reads (<see cref="E2ESessionOptions.Clock"/>); storage expiry reads the same one.</summary>
+    internal TimeProvider Clock { get; set; } = TimeProvider.System;
+
     // What the teardown threw (a required video that did not finalize, the engine session's close): upstream's secondaryErrors of phase cleanup.
     private readonly List<Exception> _cleanupErrors = [];
     private readonly List<Exception> _hookErrors = [];
@@ -192,6 +195,8 @@ public sealed class E2ESession : IAsyncDisposable
         set
         {
             _scope.Steps.Phase = value;
+            // A pause may wait in beforeEach and the body, never in teardown (upstream's `holdable`).
+            _scope.Steps.Holdable = value != StepPhase.AfterEach;
             _scope.Steps.Owner = value switch
             {
                 StepPhase.BeforeEach => "the beforeEach hook",
@@ -907,6 +912,18 @@ public sealed class E2ESession : IAsyncDisposable
             }
 
             scope.EngineAgentTools = () => Extension()?.AgentTools;
+            // What the engine adds to the app (`extension()?.app`, upstream's `createApp`).
+            app.EngineMembers = EngineMembers.Extended("the app", () => Extension()?.App);
+            // The screen's keyboard from core's (`extension.keyboard`, upstream's `engineScreenExtender`): built over the screen's own steps, once.
+            Func<Keyboard, Keyboard> KeyboardHookOf(LocatorEngine over, EngineScreen info) =>
+                core =>
+                    Extension()?.Keyboard is { } build
+                        ? build(core, info, EngineSteps.Factory(scope.Steps, over, lifecycleFallback))
+                            ?? throw new ConfigurationException(
+                                "INVALID_CONFIG",
+                                $"engine {options.EngineName}: Extend().Keyboard must return a keyboard"
+                            )
+                        : core;
             // `Engine.members` (the port's in-tree engines) first, then what `extend` adds.
             EngineMembers ContextMembers() =>
                 memberSpec?.Context is { } declaredContext
@@ -915,14 +932,20 @@ public sealed class E2ESession : IAsyncDisposable
             EngineMembers? ScreenMembersOf(WindowScreen windowScreen, EngineScreen info) =>
                 memberSpec?.Screen is { } declared
                     ? new EngineMembers("each screen", declared, () => MembersContext(windowScreen, info.Id))
-                    : EngineMembers.Extended("each screen", () =>
-                        Extension()?.Screen is { } build
-                            ? build(
-                                windowScreen,
-                                info,
-                                EngineSteps.Factory(scope.Steps, windowScreen.Engine, lifecycleFallback)
-                            )
-                            : null
+                    {
+                        KeyboardHook = KeyboardHookOf(windowScreen.Engine, info),
+                    }
+                    : EngineMembers.Extended(
+                        "each screen",
+                        () =>
+                            Extension()?.Screen is { } build
+                                ? build(
+                                    windowScreen,
+                                    info,
+                                    EngineSteps.Factory(scope.Steps, windowScreen.Engine, lifecycleFallback)
+                                )
+                                : null,
+                        KeyboardHookOf(windowScreen.Engine, info)
                     );
             if (
                 addressable
@@ -934,6 +957,13 @@ public sealed class E2ESession : IAsyncDisposable
             )
             {
                 ((WindowScreen)screen).EngineMembers = firstMembers;
+            }
+            else if (!addressable)
+            {
+                screen.KeyboardHook = KeyboardHookOf(
+                    locatorEngine,
+                    new EngineScreen(OperationContext.FirstScreen, "", false, true)
+                );
             }
 
             // The target's fixtures, served from its handle: the browser surface the Browser fixture runs over, and the fixture an engine builds from the
@@ -1142,6 +1172,7 @@ public sealed class E2ESession : IAsyncDisposable
                     options.DebugOutput
                 )
                 {
+                    Clock = options.Clock,
                     _cancelsOnClose = options.CancelsOnClose,
                     _video = video,
                     _engineSessions = engineSessions,

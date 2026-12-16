@@ -11,7 +11,7 @@ namespace E2E.Engine;
 public static class EngineResults
 {
     /// <summary>The deprecated top-level fixtures an engine may keep, each the object tests read before its members moved onto <c>context</c>. Upstream's <c>DEPRECATED_CONTEXT_ALIASES</c>.</summary>
-    public static readonly IReadOnlyList<string> DeprecatedContextAliases =
+    internal static readonly IReadOnlyList<string> DeprecatedContextAliases =
     [
         "browser",
         "device",
@@ -54,6 +54,31 @@ public static class EngineResults
         }
 
         return value;
+    }
+
+    /// <summary>
+    /// Wraps the steps of each screen and keyboard of <paramref name="extension"/> with <paramref name="wrap"/>; every other member is the
+    /// extension's own. Upstream's <c>withScreenSteps</c> (<c>engine/results.ts</c>).
+    /// </summary>
+    public static EngineExtension WithScreenSteps(
+        EngineExtension extension,
+        Func<EngineStepFactory, EngineStepFactory> wrap
+    )
+    {
+        ArgumentNullException.ThrowIfNull(extension);
+        ArgumentNullException.ThrowIfNull(wrap);
+        var screen = extension.Screen;
+        var keyboard = extension.Keyboard;
+        if (screen is null && keyboard is null)
+        {
+            return extension;
+        }
+
+        return extension with
+        {
+            Screen = screen is null ? null : (shown, info, step) => screen(shown, info, wrap(step)),
+            Keyboard = keyboard is null ? null : (core, info, step) => keyboard(core, info, wrap(step)),
+        };
     }
 
     /// <summary>

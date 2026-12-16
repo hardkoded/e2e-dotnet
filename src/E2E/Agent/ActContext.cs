@@ -149,6 +149,12 @@ internal sealed partial class ActContext : StepExecutorContext
                 {
                     throw;
                 }
+                catch (EngineException cause)
+                {
+                    // As an action's failure (ActionDispatcher.RunNowAsync): the executor reads the translated
+                    // engine error, never the engine's own.
+                    throw ErrorSerializer.TranslateEngineError(cause);
+                }
             })
             .ConfigureAwait(false);
     }

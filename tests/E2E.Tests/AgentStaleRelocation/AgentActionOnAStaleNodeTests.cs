@@ -33,15 +33,18 @@ public sealed class AgentActionOnAStaleNodeTests
     }
 
     [Fact]
-    public async Task Partial_Neither_re_finds_the_node_nor_retries_when_the_engine_says_the_action_must_not_repeat()
+    public async Task Neither_re_finds_the_node_nor_retries_when_the_engine_says_the_action_must_not_repeat()
     {
         var fake = new StaleOnce(retryable: false);
 
         var (failure, tappedId) = await TapSaveAsync(fake);
 
-        // Partial: upstream's failure is a LOCATOR_NOT_FOUND with the NODE_STALE as its cause, from the engine-error translation of its agent
-        // steps (`translateEngineError`); the port's agent path hands the engine's own error to the executor, so this checks that error.
-        var cause = Assert.IsType<EngineException>(failure);
+        // Upstream's failure (`toMatchObject` there): a LOCATOR_NOT_FOUND with the NODE_STALE as its cause, from the
+        // engine-error translation of its agent steps (`translateEngineError`).
+        var translated = Assert.IsType<TestException>(failure);
+        Assert.Equal("LOCATOR_NOT_FOUND", translated.Code);
+        Assert.Equal("node became stale", translated.Message);
+        var cause = Assert.IsType<EngineException>(translated.InnerException);
         Assert.Equal(EngineErrorCodes.NodeStale, cause.Code);
         Assert.Equal("the row remounted", cause.Message);
         Assert.Equal(1, fake.Performs);

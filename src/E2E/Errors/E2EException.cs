@@ -195,7 +195,7 @@ public static class EngineErrorCodes
     public const string EngineFailure = "ENGINE_FAILURE";
 
     /// <summary>Every engine error code, in the contract's order. Upstream's <c>ENGINE_ERROR_CODES</c>.</summary>
-    public static IReadOnlyList<string> All { get; } =
+    internal static IReadOnlyList<string> All { get; } =
     [
         NodeStale,
         FrameNotFound,
@@ -210,7 +210,7 @@ public static class EngineErrorCodes
     ];
 
     /// <summary>Whether <paramref name="code"/> describes a repeatable read and may be retried.</summary>
-    public static bool IsRetryable(string? code)
+    internal static bool IsRetryable(string? code)
     {
         return code is NodeStale or FrameNotFound;
     }
