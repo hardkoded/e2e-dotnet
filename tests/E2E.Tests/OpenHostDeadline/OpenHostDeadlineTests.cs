@@ -140,12 +140,9 @@ public sealed class OpenHostDeadlineTests : IAsyncLifetime
         var failures = await session.CloseAsync();
         if (cut)
         {
-            // The poll's own cut is its rejection; the phase cut, if it landed, is a timeout only.
-            foreach (var failure in failures)
-            {
-                var sessionCut = Assert.IsAssignableFrom<E2EException>(failure);
-                Assert.Equal("TEST_TIMEOUT", sessionCut.Code);
-            }
+            // The poll's own cut is its rejection; the phase cut still reports the session timeout.
+            var sessionCut = Assert.IsAssignableFrom<E2EException>(Assert.Single(failures));
+            Assert.Equal("TEST_TIMEOUT", sessionCut.Code);
         }
         else
         {
