@@ -22,6 +22,12 @@ internal sealed class Redactor
 
     private static readonly TimeSpan MatchTimeout = TimeSpan.FromSeconds(2);
 
+    /// <summary>The indentation of a continued string that a stream holds back for; a continued string's line break counts at most this much of it (upstream's <c>INSPECT_INDENT_HELD</c>).</summary>
+    private const int InspectIndentHeld = 130;
+
+    /// <summary>The most characters a continued string reads (upstream's <c>CONTINUED_STRING_LENGTH</c>).</summary>
+    private const int ContinuedStringLength = 10;
+
     /// <summary>The most characters <see cref="CharacterPatterns"/> keeps; one past that is built on every use.</summary>
     private const int CharacterCacheLimit = 4096;
 
@@ -56,6 +62,13 @@ internal sealed class Redactor
 
     private static readonly Regex AnyWhitespace = new(@"\s", RegexOptions.CultureInvariant, MatchTimeout);
 
+    /// <summary>The end of a string <c>util.inspect</c> continues on the next line, as written or inside a JSON string (upstream's <c>CONTINUED_STRING</c>).</summary>
+    private static readonly Regex ContinuedStringPattern = new(
+        @"(?:\\n['""`] \+\n|\\\\n(?:'|\\""|`) \+\\n)$",
+        RegexOptions.CultureInvariant,
+        MatchTimeout
+    );
+
     private readonly Regex? _pattern;
     private readonly Lazy<Regex>? _fragmentPattern;
     private readonly Regex? _known;
@@ -65,6 +78,7 @@ internal sealed class Redactor
     private readonly string[][] _leadingForms = [];
     private readonly int _maxMarkerLength;
     private readonly bool _spansLines;
+    private readonly bool _continuesStrings;
     private readonly bool _namesSpanLines;
 
     private readonly bool[] _wholeOnly = [];
@@ -94,6 +108,7 @@ internal sealed class Redactor
         _spansLines = entries.Any(entry =>
             entry.Value.Contains('\n') || Regex.IsMatch(entry.Value.Trim(), @"\s", RegexOptions.None, MatchTimeout)
         );
+        _continuesStrings = entries.Any(entry => entry.Value.Contains('\n'));
         _namesSpanLines = _markers.Any(marker => marker.Contains('\n'));
         _pattern = new Regex(source, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, MatchTimeout);
         _fragmentPattern = new(() =>
@@ -274,8 +289,68 @@ internal sealed class Redactor
         return 0;
     }
 
+    /// <summary>Whether the text just before a run of spaces continues a string <c>util.inspect</c> continued on the next line: it ends with a line feed, a quote, <c> +</c>, and a line feed, as written or inside a JSON string (upstream's <c>CONTINUED_STRING</c>).</summary>
+    private static bool ContinuesStringTail(string text, int from, int to)
+    {
+        return ContinuedStringPattern.IsMatch(text.Substring(from, to - from));
+    }
+
     /// <summary>The most text one registered value can match in any spelling; a piece shorter than this holds at most part of one occurrence.</summary>
     public int MaxFormLength { get; }
+
+    /// <summary>Whether an occurrence of a value can run across a line break; when none can, no value is split by cutting text at one (upstream's <c>SecretLedger.spansLines</c>).</summary>
+    public bool SpanLines => _spansLines;
+
+    /// <summary>
+    /// Where <paramref name="text"/> stops being in reach of an occurrence that began before it: <paramref name="budget"/>
+    /// characters in, read forward the way <see cref="HoldFrom"/> reads back. With a value that holds a line feed, the
+    /// indentation of a string <c>util.inspect</c> continued costs at most <see cref="InspectIndentHeld"/> as
+    /// <see cref="MaxFormLength"/> counts it, so a deeper run moves the point on, and spaces the text opens with cost
+    /// nothing, since how deep their run began is unseen. Past the end of <paramref name="text"/>, what
+    /// <paramref name="budget"/> is left still counts (upstream's <c>SecretLedger.reachFrom</c>).
+    /// </summary>
+    public int ReachFrom(string text, int budget)
+    {
+        if (!_continuesStrings)
+        {
+            return budget;
+        }
+
+        var index = 0;
+        var left = budget;
+        while (index < text.Length && left > 0)
+        {
+            if (text[index] != ' ')
+            {
+                index++;
+                left--;
+                continue;
+            }
+
+            var end = index + 1;
+            while (end < text.Length && text[end] == ' ')
+            {
+                end++;
+            }
+
+            var continues =
+                index < ContinuedStringLength
+                || ContinuesStringTail(text, Math.Max(0, index - ContinuedStringLength), index);
+            var cost =
+                index == 0 ? 0
+                : continues ? Math.Min(end - index, InspectIndentHeld)
+                : end - index;
+            if (cost > left)
+            {
+                return index + left;
+            }
+
+            index = end;
+            left -= cost;
+        }
+
+        return index + left;
+    }
 
     /// <summary>
     /// Where <paramref name="text"/> must be held back while more may follow: the index from which a later piece
@@ -1076,6 +1151,18 @@ internal sealed class StreamRedactor(Func<Redactor> current)
         var text = _held + DecoderEnd();
         _held = "";
         return current().Redact(text);
+    }
+
+    /// <summary>
+    /// <see cref="Flush"/> for a stream cut short where it stops, when what would have followed is never read: what is
+    /// held passes through <see cref="Redactor.RedactCut"/>, so a value the stop fell inside is masked by the part of
+    /// it the text shows (upstream's <c>flushCut</c>).
+    /// </summary>
+    public string FlushCut()
+    {
+        var text = _held + DecoderEnd();
+        _held = "";
+        return current().RedactCut(text);
     }
 
     /// <summary>What the decoder holds of an unfinished character, as the replacement character (upstream's <c>decoder.end()</c>).</summary>
