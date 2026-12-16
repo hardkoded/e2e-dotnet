@@ -32,6 +32,7 @@ public sealed class WebAppOpenAndAppCloseTests : IAsyncLifetime
             catch (HttpListenerException)
             {
                 // The port is taken; try the next one.
+                continue;
             }
         }
 
