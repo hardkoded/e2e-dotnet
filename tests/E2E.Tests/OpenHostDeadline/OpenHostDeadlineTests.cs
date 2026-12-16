@@ -118,7 +118,7 @@ public sealed class OpenHostDeadlineTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Caps_an_explicitly_long_poll_at_the_session_deadline()
+    public async Task Partial_Caps_an_explicitly_long_poll_at_the_session_deadline()
     {
         var host = await OpenAsync(new HostFakeEngine());
         var session = await host.OpenSessionAsync(

@@ -126,7 +126,7 @@ public sealed class ExpectFnToPassTests
     }
 
     [Fact]
-    public async Task Waits_at_the_phase_deadline_for_the_runner_to_cancel()
+    public async Task Partial_Waits_at_the_phase_deadline_for_the_runner_to_cancel()
     {
         using var live = new LiveAttempt(Ms(20), Ms(150));
         _ = Task.Delay(Ms(165)).ContinueWith(_ => live.Cancel(), TaskScheduler.Default);
