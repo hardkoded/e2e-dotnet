@@ -62,6 +62,13 @@ internal sealed class Redactor
 
     private static readonly Regex AnyWhitespace = new(@"\s", RegexOptions.CultureInvariant, MatchTimeout);
 
+    /// <summary>The end of a string <c>util.inspect</c> continues on the next line, as written or inside a JSON string (upstream's <c>CONTINUED_STRING</c>).</summary>
+    private static readonly Regex ContinuedStringPattern = new(
+        @"(?:\\n['""`] \+\n|\\\\n(?:'|\\""|`) \+\\n)$",
+        RegexOptions.CultureInvariant,
+        MatchTimeout
+    );
+
     private readonly Regex? _pattern;
     private readonly Lazy<Regex>? _fragmentPattern;
     private readonly Regex? _known;
@@ -282,30 +289,11 @@ internal sealed class Redactor
         return 0;
     }
 
-    /// <summary>Whether the text just before a run of spaces continues a string <c>util.inspect</c> continued on the next line: it ends with an escaped line feed, a quote, <c> +</c>, and a line feed.</summary>
+    /// <summary>Whether the text just before a run of spaces continues a string <c>util.inspect</c> continued on the next line: it ends with a line feed, a quote, <c> +</c>, and a line feed, as written or inside a JSON string (upstream's <c>CONTINUED_STRING</c>).</summary>
     private static bool ContinuesStringTail(string text, int from, int to)
     {
-        if (to - from < 5 || text[to - 1] != '\n')
-        {
-            return false;
-        }
-
-        if (text[to - 2] != '+' || text[to - 3] != ' ' || !IsInspectQuote(text[to - 4]))
-        {
-            return false;
-        }
-
-        var quote = to - 4;
-        if (quote - 2 < from || text[quote - 2] != '\\' || text[quote - 1] != 'n')
-        {
-            return false;
-        }
-
-        return true;
+        return ContinuedStringPattern.IsMatch(text.Substring(from, to - from));
     }
-
-    /// <summary>Whether <paramref name="ch"/> can open a string <c>util.inspect</c> continues on the next line.</summary>
-    private static bool IsInspectQuote(char ch) => ch is '\'' or '"' or '`';
 
     /// <summary>The most text one registered value can match in any spelling; a piece shorter than this holds at most part of one occurrence.</summary>
     public int MaxFormLength { get; }

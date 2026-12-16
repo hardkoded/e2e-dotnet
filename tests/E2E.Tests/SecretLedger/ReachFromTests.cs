@@ -26,4 +26,13 @@ public sealed class ReachFromTests
         var ledger = Ledger.Of(("token", "hunter2-hunter2"));
         Assert.Equal(20, ledger.ReachFrom(new string(' ', 500) + "text", 20));
     }
+
+    [Fact]
+    public void Counts_a_continued_string_indentation_escaped_twice_as_inside_a_json_string()
+    {
+        var ledger = Ledger.Of(("deployKey", Key));
+        // The line feed the break stands for is escaped twice, as inside a JSON string.
+        var text = "xxxxxxxxxxx" + "\\\\n' +\n" + new string(' ', 1000) + "Z";
+        Assert.Equal(1070, ledger.ReachFrom(text, 200));
+    }
 }
