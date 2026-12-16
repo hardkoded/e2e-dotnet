@@ -732,7 +732,9 @@ internal static class PageScript
         """;
 
     // The selector that re-enters one iframe (upstream's frameSelectorOf over read-semantics.ts pathTo): an anchored path where something
-    // names the element, else positional from body. Takes the test id attribute, which names an element like name does.
+    // names the element, else positional from body. Takes the test id attribute, which names an element like name does. A selector
+    // stops at a shadow root, so an iframe inside one is found through its host: the host's path in the document, then the positions
+    // from that root down, joined by " >>> ".
     public const string FrameSelector = """
         (el, testIdAttribute) => {
           const namedSelectorOf = (e) => {
@@ -750,20 +752,36 @@ internal static class PageScript
             }
             return null;
           };
-          const named = namedSelectorOf(el);
-          if (named !== null) return named;
-          const parts = [];
-          let current = el;
-          while (current !== null && current.tagName.toLowerCase() !== "html") {
-            const parent = current.parentElement;
-            if (parent === null) break;
-            const index = Array.prototype.indexOf.call(parent.children, current) + 1;
-            parts.unshift(`${current.tagName.toLowerCase()}:nth-child(${index})`);
-            const anchor = namedSelectorOf(parent);
-            if (anchor !== null) return `${anchor} > ${parts.join(" > ")}`;
-            current = parent;
+          const pathTo = (el) => {
+            const named = namedSelectorOf(el);
+            if (named !== null) return named;
+            const parts = [];
+            let current = el;
+            while (current !== null && current.tagName.toLowerCase() !== "html") {
+              const parent = current.parentElement;
+              if (parent === null) break;
+              const index = Array.prototype.indexOf.call(parent.children, current) + 1;
+              parts.unshift(`${current.tagName.toLowerCase()}:nth-child(${index})`);
+              const anchor = namedSelectorOf(parent);
+              if (anchor !== null) return `${anchor} > ${parts.join(" > ")}`;
+              current = parent;
+            }
+            return parts.join(" > ");
+          };
+          if (registry === undefined) return pathTo(el);
+          const segments = [];
+          let at = el;
+          for (let root = at.getRootNode(); root instanceof ShadowRoot; root = at.getRootNode()) {
+            const steps = [];
+            for (let current = at; current !== null; current = current.parentElement) {
+              const siblings = current.parentElement?.children ?? root.children;
+              steps.unshift(`${current.tagName.toLowerCase()}:nth-child(${Array.prototype.indexOf.call(siblings, current) + 1})`);
+            }
+            segments.unshift(steps.join(" > "));
+            at = root.host;
           }
-          return parts.join(" > ");
+          segments.unshift(pathTo(at));
+          return segments.join(" >>> ");
         }
         """;
 
