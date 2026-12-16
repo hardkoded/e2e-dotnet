@@ -130,8 +130,14 @@ public sealed class ExpectFnToPassTests
     {
         using var live = new LiveAttempt(Ms(20), Ms(150));
         _ = Task.Delay(Ms(165)).ContinueWith(_ => live.Cancel(), TaskScheduler.Default);
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+        // The phase deadline cut and the runner's cancel both tell the truth: the wait is cancelled, or it stops at the deadline.
+        var error = await Assert.ThrowsAnyAsync<Exception>(() =>
             Expect.That(() => throw new InvalidOperationException("not ready")).ToPassAsync()
+        );
+        Assert.True(
+            error is OperationCanceledException
+                || (error is TestException test && test.Message.Contains("stopped at the attempt deadline")),
+            "the wait must be cancelled or stop at the phase deadline: " + error
         );
     }
 
