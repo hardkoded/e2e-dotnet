@@ -10,7 +10,7 @@ using static E2E.Acp.Tests.Executor.AcpHarness;
 namespace E2E.Acp.Tests.Executor;
 
 /// <summary>
-/// Ports <c>describe('acp')</c> of tester-army/e2e <c>packages/acp/tests/executor.test.ts</c> (0410fc9c). The scripted agent is the C# program
+/// Ports <c>describe('acp')</c> of e2e-inc/e2e <c>packages/acp/tests/executor.test.ts</c> (0410fc9c). The scripted agent is the C# program
 /// <c>E2E.Acp.Tests.Agent</c>, and the steps run through a real session over the in-memory document engine (the web engine where a test needs pixels), since the grammar tools drive the
 /// context of a step the runtime opened. The port's verdict tool is <c>done</c> (upstream's <c>complete_step</c>) and takes <c>errorCode</c>.
 /// </summary>

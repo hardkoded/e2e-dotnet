@@ -203,7 +203,7 @@ await MobileContext.InstallAppAsync(); // a fresh install, for a first-launch fl
 await raw.Client.CallAsync(DeviceMethods.CommandHardwareButton, raw.Selection.ToArgs(("button", JsonValue.Create("volume-up"))), CancellationToken.None);
 ```
 
-These calls are tester-army/e2e#1622 and #1618 (`63e207a`, `1f57583`); the "Not yet" notes in the Detox, Maestro, and Appium migration guides and the skill's `mobile.md` now name them.
+These calls are e2e-inc/e2e#1622 and #1618 (`63e207a`, `1f57583`); the "Not yet" notes in the Detox, Maestro, and Appium migration guides and the skill's `mobile.md` now name them.
 
 ### Photos for a picker test
 

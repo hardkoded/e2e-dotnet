@@ -3,7 +3,7 @@ title: Launch and contexts
 description: "API reference for Launch.LaunchAsync and the Context it returns: options, storage, secrets, agents, replay cache, CreateAsync, and CloseAsync, for a program with no test runner."
 ---
 
-`Launch.LaunchAsync` is the API of a program that drives a browser, a device, or a Mac app with no test runner around it. It returns a `Context`, `context.CreateAsync` opens more, and `context.Agent` acts on one. The [guide](/docs/core/) shows each of them in use. This page ports upstream's `docs/reference/core.mdx` (`@e2e-dev/core`; tester-army/e2e#2969, #2989).
+`Launch.LaunchAsync` is the API of a program that drives a browser, a device, or a Mac app with no test runner around it. It returns a `Context`, `context.CreateAsync` opens more, and `context.Agent` acts on one. The [guide](/docs/core/) shows each of them in use. This page ports upstream's `docs/reference/core.mdx` (`@e2e-dev/core`; e2e-inc/e2e#2969, #2989).
 
 ```csharp
 await using var context = await Launch.LaunchAsync(

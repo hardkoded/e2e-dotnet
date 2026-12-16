@@ -9,8 +9,8 @@ using E2E.Engine;
 namespace E2E.Tests.SdkTypes;
 
 /// <summary>
-/// Upstream's <c>tests/types/sdk-types.ts</c>, the lines the <c>grammar-tools-export</c> commit adds (tester-army/e2e#960) and the
-/// <c>onBeforeAction</c> commit adds (tester-army/e2e#1387). Upstream checks
+/// Upstream's <c>tests/types/sdk-types.ts</c>, the lines the <c>grammar-tools-export</c> commit adds (e2e-inc/e2e#960) and the
+/// <c>onBeforeAction</c> commit adds (e2e-inc/e2e#1387). Upstream checks
 /// them with the type checker; here they are reflection checks of the public API. Not ported: the lines upstream's checks keep for the
 /// AI SDK's <c>ToolSet</c>, which the port has no counterpart of (<see cref="ToolLoopTool"/> stands in for it).
 /// </summary>
@@ -106,7 +106,7 @@ public sealed class SdkTypesTests
         );
     }
 
-    // The lines the onBeforeAction commit adds (tester-army/e2e#1387): the event holds an index and a source and nothing a dispatch has not
+    // The lines the onBeforeAction commit adds (e2e-inc/e2e#1387): the event holds an index and a source and nothing a dispatch has not
     // committed ("before dispatch has no committed summary", "no engine target or geometry is exposed"), the hook is a function, and an
     // assertion has no before-action observer. Upstream's `onBeforeAction: true` check has no counterpart: a delegate cannot be anything else.
     [Fact]
@@ -132,7 +132,7 @@ public sealed class SdkTypesTests
         Assert.Null(typeof(AssertOptions).GetProperty("OnBeforeAction"));
     }
 
-    // Upstream tester-army/e2e#3007 removes the computed-style reads: a project tool observes, an executor observes, and neither has
+    // Upstream e2e-inc/e2e#3007 removes the computed-style reads: a project tool observes, an executor observes, and neither has
     // a style reader; `readStyle` is not a member of the engine handle, and the read options and result types are gone.
     [Fact]
     public void A_tool_and_an_executor_have_no_computed_style_reader()
@@ -150,7 +150,7 @@ public sealed class SdkTypesTests
         Assert.Null(typeof(AgentToolContext).Assembly.GetType("E2E.ExecutorReadResult"));
     }
 
-    // The lines the toBeEditable commit adds (tester-army/e2e#1962): "toBeEditable takes Playwright's editable flag and a timeout" (also
+    // The lines the toBeEditable commit adds (e2e-inc/e2e#1962): "toBeEditable takes Playwright's editable flag and a timeout" (also
     // negated, returning Promise<void>), "@ts-expect-error the flag is a boolean" and "@ts-expect-error toBeEditable has no enabled flag".
     // Upstream checks them with the type checker; here they are reflection checks of the public API.
     [Fact]
@@ -173,7 +173,7 @@ public sealed class SdkTypesTests
         Assert.NotNull(typeof(LocatorExpect).GetProperty(nameof(LocatorExpect.Not)));
     }
 
-    // The lines the blur commit adds (tester-army/e2e#1919): "void (blurTarget.blur satisfies (options?: ActionOptions) => Promise<void>)",
+    // The lines the blur commit adds (e2e-inc/e2e#1919): "void (blurTarget.blur satisfies (options?: ActionOptions) => Promise<void>)",
     // "@ts-expect-error blur accepts action options, not a selector", and a LocatorActionKind outside KNOWN_LOCATOR_ACTION_KINDS is a
     // compile error. Upstream checks them with the type checker; here they are reflection checks of the public API.
     [Fact]

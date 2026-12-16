@@ -10,7 +10,7 @@ using static E2E.Acp.Tests.Executor.AcpHarness;
 namespace E2E.Acp.Tests.Presets;
 
 /// <summary>
-/// Ports <c>describe('agent presets')</c> of tester-army/e2e <c>packages/acp/tests/presets.test.ts</c> (0410fc9c). Upstream installs its scripted
+/// Ports <c>describe('agent presets')</c> of e2e-inc/e2e <c>packages/acp/tests/presets.test.ts</c> (0410fc9c). Upstream installs its scripted
 /// agent under an adapter's package name; here the adapter is a one-line Node script that starts the scripted agent, since the presets run an
 /// adapter with <c>node</c>. The tests change the working directory, as a config loaded from a project does.
 /// </summary>

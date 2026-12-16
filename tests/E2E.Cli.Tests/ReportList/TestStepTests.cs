@@ -9,7 +9,7 @@ using static E2E.Cli.Tests.ReportList.ListReporterKit;
 namespace E2E.Cli.Tests.ReportList;
 
 /// <summary>
-/// Upstream: packages/e2e/tests/unit/report-list.test.ts, ListReporter describe('live window') &gt; describe('test.step') (tester-army/e2e#2312).
+/// Upstream: packages/e2e/tests/unit/report-list.test.ts, ListReporter describe('live window') &gt; describe('test.step') (e2e-inc/e2e#2312).
 /// All 8 <c>it</c> are ported.
 /// </summary>
 public sealed partial class TestStepTests

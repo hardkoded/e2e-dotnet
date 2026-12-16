@@ -11,7 +11,7 @@ using Intersection = E2E.Engine.ViewportIntersection;
 namespace E2E.Tests.Clock;
 
 /// <summary>
-/// Upstream's <c>describe('browser.clock')</c> (<c>packages/web/tests/integration/clock.test.ts</c>, tester-army/e2e#2256): Playwright's page clock on
+/// Upstream's <c>describe('browser.clock')</c> (<c>packages/web/tests/integration/clock.test.ts</c>, e2e-inc/e2e#2256): Playwright's page clock on
 /// the attempt's context in a real browser, through navigation, <c>App.RestartAsync</c>, <c>App.ClearStateAsync</c>, and tabs the app opens, and the
 /// engine's own page-side waits under a paused clock. Driven through the engine session and the <c>Browser</c>, as the attempt drives them.
 /// </summary>

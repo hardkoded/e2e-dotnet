@@ -10,7 +10,7 @@ namespace E2E.NUnit.Tests.Registry;
 
 /// <summary>
 /// <c>describe('registration')</c> of upstream's <c>tests/unit/registry.test.ts</c>, for the <c>describe.fail</c> and <c>fail</c> option tests of
-/// tester-army/e2e#1925. The port has no collector: a group is a fixture, marked with <c>[DescribeFail]</c> (<c>describe.fail(title, fn)</c>) or
+/// e2e-inc/e2e#1925. The port has no collector: a group is a fixture, marked with <c>[DescribeFail]</c> (<c>describe.fail(title, fn)</c>) or
 /// <c>[Property("E2E.Fail", reason)]</c> (the <c>fail</c> option), and the host's discovery runs the registry's checks. Each test is <c>Partial_</c>
 /// for what that leaves out, named on the test.
 /// </summary>

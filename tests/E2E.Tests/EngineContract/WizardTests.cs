@@ -8,7 +8,7 @@ namespace E2E.Tests.EngineContract;
 
 /// <summary>
 /// Upstream's <c>test.describe('wizard', { serial: true, retries: 1 })</c> of <c>engine-contract.test.ts</c>. The port has no runner and no
-/// serial suites, so only the cleanup-exit-code <c>it</c> (tester-army/e2e#1233) is ported, as a partial.
+/// serial suites, so only the cleanup-exit-code <c>it</c> (e2e-inc/e2e#1233) is ported, as a partial.
 /// </summary>
 public sealed class WizardTests : IDisposable
 {

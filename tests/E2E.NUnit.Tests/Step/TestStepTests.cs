@@ -5,7 +5,7 @@
 namespace E2E.NUnit.Tests.Step;
 
 /// <summary>
-/// <c>test.describe('test.step')</c> of upstream's <c>apps/testbed/tests/step.e2e.ts</c> (tester-army/e2e#2312), against the playground's
+/// <c>test.describe('test.step')</c> of upstream's <c>apps/testbed/tests/step.e2e.ts</c> (e2e-inc/e2e#2312), against the playground's
 /// <c>/todos</c> page. All two tests are ported. The class carries the <c>step</c> category (upstream's <c>tags: ['step']</c>).
 /// </summary>
 [Category("step")]

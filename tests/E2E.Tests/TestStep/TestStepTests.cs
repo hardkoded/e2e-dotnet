@@ -7,7 +7,7 @@ using E2E.Tests.StepRecorderKit;
 namespace E2E.Tests.TestStep;
 
 /// <summary>
-/// <c>describe('test.step')</c> of upstream's <c>tests/unit/test-step.test.ts</c> (tester-army/e2e#2312). The first <c>it</c> is <c>Partial_</c>: the
+/// <c>describe('test.step')</c> of upstream's <c>tests/unit/test-step.test.ts</c> (e2e-inc/e2e#2312). The first <c>it</c> is <c>Partial_</c>: the
 /// port throws <see cref="InvalidOperationException"/> where upstream collects a <c>COLLECTION_ERROR</c>.
 /// </summary>
 public sealed class TestStepTests

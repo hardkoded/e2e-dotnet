@@ -11,7 +11,7 @@ namespace E2E.Expo.Tests.Client;
 /// <summary>
 /// <c>EasSessions</c> against Expo answers that are JSON but not the shape the sessions API documents: each fails with an
 /// <c>Expo:</c> error naming the operation, never a <see cref="NullReferenceException"/> or a session state built from wrong types.
-/// Ports <c>describe('easSessions()')</c> of <c>packages/eas/tests/unit/client.test.ts</c> (blob <c>b170551</c>, tester-army/e2e <c>79e2e13</c>).
+/// Ports <c>describe('easSessions()')</c> of <c>packages/eas/tests/unit/client.test.ts</c> (blob <c>b170551</c>, e2e-inc/e2e <c>79e2e13</c>).
 /// </summary>
 public sealed class EasSessionsTests
 {

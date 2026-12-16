@@ -11,7 +11,7 @@ namespace E2E.Tests.AgentGrammarTools;
 
 /// <summary>
 /// The <c>describe('type_secret leaves the act tool set the same across steps')</c> of upstream's <c>agent-grammar-tools.test.ts</c>
-/// (tester-army/e2e#1823). Upstream builds a fake executor context by hand; the port has no such context, so each test runs the step in a
+/// (e2e-inc/e2e#1823). Upstream builds a fake executor context by hand; the port has no such context, so each test runs the step in a
 /// real web session, whose context the tool loop hands to the tools.
 /// </summary>
 [Collection(BrowserCollection.Name)]

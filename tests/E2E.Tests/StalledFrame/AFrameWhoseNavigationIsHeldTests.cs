@@ -9,7 +9,7 @@ namespace E2E.Tests.StalledFrame;
 
 /// <summary>
 /// Upstream's <c>describe('a frame whose navigation is held')</c> (<c>packages/web/tests/integration/stalled-frame.test.ts</c>,
-/// tester-army/e2e#1551, <c>e99a6fa</c>): a frame whose first request is held shows its initial empty document. An observation reads and
+/// e2e-inc/e2e#1551, <c>e99a6fa</c>): a frame whose first request is held shows its initial empty document. An observation reads and
 /// screenshots the page around it without waiting for that navigation to commit.
 /// </summary>
 [Collection(BrowserCollection.Name)]

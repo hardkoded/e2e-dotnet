@@ -8,7 +8,7 @@ using static E2E.Acp.Tests.Executor.AcpHarness;
 namespace E2E.Acp.Tests.Presets;
 
 /// <summary>
-/// Ports <c>describe('native ACP presets')</c> of tester-army/e2e <c>packages/acp/tests/presets.test.ts</c> (3d247e8). The CLI each preset starts is
+/// Ports <c>describe('native ACP presets')</c> of e2e-inc/e2e <c>packages/acp/tests/presets.test.ts</c> (3d247e8). The CLI each preset starts is
 /// a shell script that records its arguments and starts the scripted agent.
 /// </summary>
 [Collection(WorkingDirectoryCollection.Name)]

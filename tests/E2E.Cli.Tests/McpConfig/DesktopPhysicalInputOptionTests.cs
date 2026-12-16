@@ -10,7 +10,7 @@ namespace E2E.Cli.Tests.McpConfig;
 /// <summary>
 /// .NET-only: upstream passes <c>desktop({ physicalInput: true })</c> to <c>open_session {engine}</c> by loading the engine package, which the port has no
 /// loader for. These check how the port reads <c>options.physicalInput</c> of a built-in desktop engine, as
-/// <see cref="DesktopAttachOptionTests"/> does for <c>options.attach</c> (tester-army/e2e#2797).
+/// <see cref="DesktopAttachOptionTests"/> does for <c>options.attach</c> (e2e-inc/e2e#2797).
 /// </summary>
 public sealed class DesktopPhysicalInputOptionTests : IDisposable
 {

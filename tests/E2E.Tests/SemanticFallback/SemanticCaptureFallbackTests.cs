@@ -10,7 +10,7 @@ using Microsoft.Playwright;
 namespace E2E.Tests.SemanticFallback;
 
 /// <summary>
-/// Upstream's <c>describe('semantic capture fallback')</c> (<c>packages/web/tests/unit/semantic-fallback.test.ts</c>, tester-army/e2e at
+/// Upstream's <c>describe('semantic capture fallback')</c> (<c>packages/web/tests/unit/semantic-fallback.test.ts</c>, e2e-inc/e2e at
 /// <c>f185ca8</c>). Upstream opens an actual attempt on a fake browser whose independent mask probes can fail without a semantic reader, and
 /// mocks <c>captureDocument</c>. The port opens a session on the same kind of fake (a <see cref="Fake{T}"/> browser, page and frame), and the
 /// fake frame's <c>EvaluateHandleAsync</c> is the reader (upstream's <c>captureDocument</c>), the stand-in for the caret stylesheet's handle

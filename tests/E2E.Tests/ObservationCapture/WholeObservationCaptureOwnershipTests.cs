@@ -10,7 +10,7 @@ using Microsoft.Playwright;
 namespace E2E.Tests.ObservationCapture;
 
 /// <summary>
-/// Upstream's <c>describe('whole observation capture ownership')</c> (<c>packages/web/tests/unit/observation-capture.test.ts</c>, tester-army/e2e
+/// Upstream's <c>describe('whole observation capture ownership')</c> (<c>packages/web/tests/unit/observation-capture.test.ts</c>, e2e-inc/e2e
 /// at <c>f185ca8</c>, #1582). Upstream scripts a browser whose page returns handles and holds one stage of the read. The port reads a real page:
 /// <see cref="WebEngine.ReadFrame"/> hands the reader a <c>HeldHandle</c> around the real handle the page script returned, which counts
 /// disposals and holds the stage's reply; <see cref="WebEngine.CapturePage"/> counts and holds the screenshot. The two mask cases hold the mask

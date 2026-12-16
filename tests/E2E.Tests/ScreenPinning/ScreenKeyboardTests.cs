@@ -6,7 +6,7 @@ using E2E.Engine;
 
 namespace E2E.Tests.ScreenPinning;
 
-/// <summary>Upstream's <c>describe('screen.keyboard')</c> of <c>screen-pinning.test.ts</c> (tester-army/e2e#2689).</summary>
+/// <summary>Upstream's <c>describe('screen.keyboard')</c> of <c>screen-pinning.test.ts</c> (e2e-inc/e2e#2689).</summary>
 public sealed class ScreenKeyboardTests
 {
     [Fact]

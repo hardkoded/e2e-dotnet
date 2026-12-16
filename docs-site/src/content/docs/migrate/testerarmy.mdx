@@ -3,7 +3,7 @@ title: From TesterArmy
 description: "Migrate TesterArmy saved tests to e2e tests that run in your repository and CI, as agent steps with cached replays."
 ---
 
-This guide ports upstream's `docs/migrate/testerarmy.mdx` (tester-army/e2e at `7b1b8b27`, tester-army/e2e#1411 and tester-army/e2e#1468). TesterArmy is the hosted product behind upstream, so this guide fits the port without a runner change: the target is a C# test.
+This guide ports upstream's `docs/migrate/testerarmy.mdx` (e2e-inc/e2e at `7b1b8b27`, e2e-inc/e2e#1411 and e2e-inc/e2e#1468). TesterArmy is the hosted product behind upstream, so this guide fits the port without a runner change: the target is a C# test.
 
 A TesterArmy saved test is a list of plain-language steps that a QA agent runs in TesterArmy's cloud. In e2e, each step becomes a line in a C# test that runs on your machine or in your CI: an `Agent.ActAsync` or `Agent.AssertAsync` call, or a locator call when the step needs no judgment. A coding agent reads your projects and tests through the TesterArmy MCP server and writes the e2e tests.
 

@@ -10,7 +10,7 @@ namespace E2E.Desktop.Tests.Engine;
 
 /// <summary>
 /// Ported from <c>describe('desktop(): worker and handles')</c> in upstream's <c>packages/desktop/tests/unit/engine.test.ts</c>. Only the
-/// <c>it</c>s of tester-army/e2e#2885 and tester-army/e2e#2830 are here: the port has no worker or revocable handle (#3372), so the engine's own dispose is the one
+/// <c>it</c>s of e2e-inc/e2e#2885 and e2e-inc/e2e#2830 are here: the port has no worker or revocable handle (#3372), so the engine's own dispose is the one
 /// that closes the app.
 /// </summary>
 public sealed class DesktopWorkerAndHandlesTests : SurfaceTestBase

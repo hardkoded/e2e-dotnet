@@ -85,7 +85,7 @@ public sealed class AgentDeviceRpcClientTests
     }
 
     // .NET-only: the translator stands in for agent-device's client. Upstream documents these four calls through device.unstable_raw.client
-    // (tester-army/e2e 63e207a and 1f57583); the daemon takes the setting and its state, the app, and the button as positionals.
+    // (e2e-inc/e2e 63e207a and 1f57583); the daemon takes the setting and its state, the app, and the button as positionals.
     [Theory]
     [InlineData(
         DeviceMethods.SettingsUpdate,

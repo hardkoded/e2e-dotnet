@@ -7,7 +7,7 @@ using NUnit.Framework.Interfaces;
 namespace E2E.NUnit.Tests.SkipAfterFailure;
 
 /// <summary>
-/// Ported from upstream's <c>skip-after-failure.test.ts</c> (tester-army/e2e#924), whose tests
+/// Ported from upstream's <c>skip-after-failure.test.ts</c> (e2e-inc/e2e#924), whose tests
 /// run the CLI over a project. These run <see cref="SkippingFixture"/> through NUnit instead, with
 /// <c>Assert.Ignore</c> in place of <c>test.skip</c>. Not ported:
 /// "shows the original failure when a retry skips" and the <c>failOnSkippedFailure</c> policy

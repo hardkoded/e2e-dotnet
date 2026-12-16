@@ -10,7 +10,7 @@ using NUnit.Framework.Internal;
 namespace E2E.NUnit.Tests.SerialSession;
 
 /// <summary>
-/// .NET-only: <c>[Serial]</c> has no upstream <c>it</c> (upstream's serial groups belong to its runner, tester-army/e2e#1056, and the port
+/// .NET-only: <c>[Serial]</c> has no upstream <c>it</c> (upstream's serial groups belong to its runner, e2e-inc/e2e#1056, and the port
 /// leaves them to NUnit; hardkoded/e2e-dotnet#1241). Runs <see cref="SerialFixture"/> in a runner of its own and reads each member's result.
 /// </summary>
 public sealed class SerialSessionTests

@@ -8,7 +8,7 @@ using E2E.TUnit.Tests.EngineContract;
 namespace E2E.TUnit.Tests.SerialSession;
 
 /// <summary>
-/// .NET-only: <c>[Serial]</c> has no upstream <c>it</c> (upstream's serial groups belong to its runner, tester-army/e2e#1056; the NUnit base's
+/// .NET-only: <c>[Serial]</c> has no upstream <c>it</c> (upstream's serial groups belong to its runner, e2e-inc/e2e#1056; the NUnit base's
 /// counterpart is <c>E2E.NUnit.Tests/SerialSession/SerialSessionTests</c>, hardkoded/e2e-dotnet#2808). Runs <see cref="SerialFixture"/> in a test process of its own and reads each member's result.
 /// </summary>
 public sealed class SerialSessionTests

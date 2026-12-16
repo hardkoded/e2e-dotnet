@@ -6,7 +6,7 @@ using static E2E.Acp.Tests.Executor.AcpHarness;
 
 namespace E2E.Acp.Tests.Session;
 
-/// <summary>Ports <c>describe('ACP session errors')</c> of tester-army/e2e <c>packages/acp/tests/session.test.ts</c> (3d247e8).</summary>
+/// <summary>Ports <c>describe('ACP session errors')</c> of e2e-inc/e2e <c>packages/acp/tests/session.test.ts</c> (3d247e8).</summary>
 public sealed class AcpSessionErrorsTests : SessionTestBase
 {
     private const string SignInHint =

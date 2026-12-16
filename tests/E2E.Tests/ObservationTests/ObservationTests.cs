@@ -10,7 +10,7 @@ namespace E2E.Tests.ObservationTests;
 
 /// <summary>
 /// Lifetimes of the compiled reader and the observation metadata it returns: upstream's <c>packages/web/tests/integration/observation.test.ts</c>
-/// (tester-army/e2e at <c>819c8e1</c>, #2982). Each test runs a real Chromium behind a <see cref="WebEngine"/> whose <see cref="DocumentReads"/> stand in for
+/// (e2e-inc/e2e at <c>819c8e1</c>, #2982). Each test runs a real Chromium behind a <see cref="WebEngine"/> whose <see cref="DocumentReads"/> stand in for
 /// upstream's <c>interceptDocumentReads</c> and <c>readerReleases</c>; <c>observe</c> is <see cref="IEngineSession.ObserveAsync(CancellationToken)"/>.
 /// </summary>
 [Collection(BrowserCollection.Name)]

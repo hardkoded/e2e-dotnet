@@ -8,7 +8,7 @@ using static E2E.NUnit.Tests.TestStep.TestStepKit;
 namespace E2E.NUnit.Tests.TestStep;
 
 /// <summary>
-/// <c>describe('test.step around a test timeout')</c> of upstream's <c>tests/integration/test-step.test.ts</c> (tester-army/e2e#2312). The port's clock starts
+/// <c>describe('test.step around a test timeout')</c> of upstream's <c>tests/integration/test-step.test.ts</c> (e2e-inc/e2e#2312). The port's clock starts
 /// before the engine launches, so the timeout is 10 s, not 1000 ms, and the bodies wait past it (12 s, and 5 s in <c>runs next</c>). The three tests run in one
 /// NUnit run, in order, as upstream's run them one after the other in one worker. The second <c>it</c> is <c>Partial_</c> too: NUnit awaits the timed-out method body to its end, so the
 /// late <c>Step</c> finishes before <c>Runs_next</c> starts and the test cannot show an overlap; it checks that <c>Runs_next</c> records only its own calls.

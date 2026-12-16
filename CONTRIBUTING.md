@@ -1,6 +1,6 @@
 # Contributing
 
-This repo is a community .NET port of [tester-army/e2e](https://github.com/tester-army/e2e). Prefer the upstream public behavior, described in [COMPATIBILITY.md](COMPATIBILITY.md), over a .NET-only invention. Record intentional differences in that file.
+This repo is a community .NET port of [e2e-inc/e2e](https://github.com/e2e-inc/e2e). Prefer the upstream public behavior, described in [COMPATIBILITY.md](COMPATIBILITY.md), over a .NET-only invention. Record intentional differences in that file.
 
 ## Layout
 

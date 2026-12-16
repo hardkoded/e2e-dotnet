@@ -10,7 +10,7 @@ using Last = E2E.Reports.LastRun;
 namespace E2E.Tests.LastRun;
 
 /// <summary>
-/// Upstream's <c>describe('carryForward')</c> (<c>tests/unit/last-run.test.ts</c>, tester-army/e2e <c>50fa7af</c>). Not ported: <c>carries a serial member's group,
+/// Upstream's <c>describe('carryForward')</c> (<c>tests/unit/last-run.test.ts</c>, e2e-inc/e2e <c>50fa7af</c>). Not ported: <c>carries a serial member's group,
 /// where its attempts live</c> (the port has no serial groups). <c>names every artifact file a report points at, its carried ones included</c> is
 /// <c>Partial_</c>: it leaves out the serial group's video.
 /// </summary>

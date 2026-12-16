@@ -3,7 +3,7 @@ title: From Espresso
 description: "Migrate Android Espresso tests to e2e with your existing APK and view IDs, and a map of Espresso matchers, actions, assertions, and rules to e2e."
 ---
 
-This guide ports upstream's `docs/migrate/espresso.mdx` (tester-army/e2e at `2d9c831`: tester-army/e2e#2959). Espresso runs in the app's process and the port runs in .NET, so an Espresso project gets a .NET test project beside it, with a `MobileAppTest` base class.
+This guide ports upstream's `docs/migrate/espresso.mdx` (e2e-inc/e2e at `2d9c831`: e2e-inc/e2e#2959). Espresso runs in the app's process and the port runs in .NET, so an Espresso project gets a .NET test project beside it, with a `MobileAppTest` base class.
 
 e2e tests your Android app from outside the app process on an emulator or connected phone, with your normal debug or release APK and no instrumentation APK or `IdlingResource` code. Your `R.id.*` view IDs work with `GetByTestId`, and both suites can use the same emulator while you move one test class at a time. Node 22.12 or newer must be on `PATH`, because the device engine drives the device through agent-device.
 

@@ -10,7 +10,7 @@ using E2E.Tests.AgentAct;
 namespace E2E.Tests.ExecutorJudge;
 
 /// <summary>
-/// Upstream's "the judge an executor answers for" describe (core executor-judge.test.ts, tester-army/e2e#2441). The port's model is
+/// Upstream's "the judge an executor answers for" describe (core executor-judge.test.ts, e2e-inc/e2e#2441). The port's model is
 /// an <see cref="IAgentModel"/> that gets a <see cref="ModelRequest"/>, so the call is one, and the cancellation token stands for the signal
 /// and the deadline that upstream's call carries apart; the runner maps them to <c>CANCELLED</c> and <c>STEP_TIMEOUT</c> in <c>CallModelAsync</c>.
 /// </summary>

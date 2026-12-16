@@ -1,6 +1,6 @@
 # E2E.TestMu
 
-[TestMu AI](https://www.testmuai.com) (formerly LambdaTest) hosted browsers for [`E2E`](https://www.nuget.org/packages/E2E), part of the community .NET port of the [e2e](https://github.com/tester-army/e2e) agentic testing framework. TestMu has no upstream package; this is a .NET-only provider. Not an official TesterArmy product.
+[TestMu AI](https://www.testmuai.com) (formerly LambdaTest) hosted browsers for [`E2E`](https://www.nuget.org/packages/E2E), part of the community .NET port of the [e2e](https://github.com/e2e-inc/e2e) agentic testing framework. TestMu has no upstream package; this is a .NET-only provider. Not an official TesterArmy product.
 
 ```
 dotnet add package E2E.TestMu
