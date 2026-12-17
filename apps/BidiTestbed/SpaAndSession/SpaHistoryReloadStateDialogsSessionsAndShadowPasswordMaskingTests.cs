@@ -202,4 +202,22 @@ public sealed class SpaHistoryReloadStateDialogsSessionsAndShadowPasswordMasking
         var size = await EvaluateAsync<Size>("() => ({ width: window.innerWidth, height: window.innerHeight })");
         Assert.Equal(new Size(900, 640), size);
     }
+
+    [Fact]
+    public async Task Masks_password_fields_inside_Open_and_Closed_Shadow_DOM_in_screenshots()
+    {
+        await App.OpenAsync("/spa-and-session");
+        var shot = await App.ScreenshotAsync("shadow-password-mask", new AppScreenshotOptions { FullPage = true });
+        var png = PngPixels.Read(shot);
+        var red = 0;
+        for (var i = 0; i < png.Width * png.Height; i++)
+        {
+            var at = i * 4;
+            if (png.Data[at] > 200 && png.Data[at + 1] < 80 && png.Data[at + 2] < 80)
+            {
+                red++;
+            }
+        }
+        Assert.Equal(0, red);
+    }
 }

@@ -32,86 +32,39 @@ internal sealed record MaskState
 internal static class Masks
 {
     /// <summary>
-    /// Upstream's <c>placeMasks</c>: paints a black box over every element the selector matches in the document and in each open shadow
-    /// root, hides the text caret, and stops animations: a finite one jumps to its end, an endless one to its start. Answers a
-    /// <see cref="MaskState"/>.
+    /// Upstream's <c>placeMasks</c>: paints a black box over every element the selector matches in the document and in each open
+    /// shadow root, reaches the closed shadow roots the init script records, hides the text caret in each root, and stops animations:
+    /// a finite one jumps to its end, an endless one to its start. Answers a <see cref="MaskState"/>.
     /// </summary>
     public const string PlaceMasks = """
         function placeMasks(selector) {
           const earlier = Reflect.get(globalThis, 'e2eRemoveMasks');
           if (typeof earlier === 'function') earlier();
           const elements = [];
+          const closed = Reflect.get(globalThis, Symbol.for('e2e.closedShadowRoots'));
+          // The caret is hidden by a constructed sheet in the document and every shadow root: it changes no element's style, a
+          // style-src policy does not block it, and a shadow root that resets inherited styles (`:host { all: initial }`) gets it too.
+          const caret = new CSSStyleSheet();
+          // Every element, not only fields and editing hosts: a document in design mode has a caret anywhere. The second
+          // rule carries the weight of three ids it never has to match, so the app's own `!important` caret colour loses to
+          // it; a browser with no `:is()` drops that rule alone and keeps the first.
+          caret.replaceSync('* { caret-color: transparent !important; } :is(*, #e2e#e2e#e2e) { caret-color: transparent !important; }');
+          const adopted = [];
           const visit = (root) => {
+            adopted.push(root);
             elements.push(...root.querySelectorAll(selector));
-            for (const element of root.querySelectorAll('*')) if (element.shadowRoot !== null) visit(element.shadowRoot);
+            for (const element of root.querySelectorAll('*')) {
+              const shadow = element.shadowRoot ?? closed?.get(element) ?? null;
+              if (shadow !== null) visit(shadow);
+            }
           };
           visit(document);
 
           const resume = [];
-          for (const animation of document.getAnimations()) {
-            if (animation.effect === null || animation.playbackRate === 0 || animation.playState === 'paused') continue;
-            const end = animation.effect.getComputedTiming().endTime;
-            try {
-              if (Number.isFinite(Number(end))) {
-                animation.finish();
-              } else {
-                animation.cancel();
-                resume.push(animation);
-              }
-            } catch {
-              // An animation that cannot be finished or cancelled is left running.
-            }
-          }
-
-          const important = (declarations) => declarations.map((declaration) => `${declaration} !important;`).join(' ');
-          const style = document.createElement('style');
-          style.textContent = '* { caret-color: transparent !important; }';
           const layer = document.createElement('div');
-          const popover = typeof layer.showPopover === 'function';
-          if (popover) layer.popover = 'manual';
-          layer.style.cssText = important([
-            'all: initial',
-            'display: block',
-            'position: fixed',
-            'inset: 0',
-            'width: 100%',
-            'height: 100%',
-            'margin: 0',
-            'border: 0',
-            'padding: 0',
-            'background: transparent',
-            'overflow: visible',
-            'opacity: 1',
-            'visibility: visible',
-            'z-index: 2147483647',
-            'pointer-events: none',
-          ]);
-          document.documentElement.append(style, layer);
-          let covered = true;
-          if (popover) {
-            layer.showPopover();
-          } else {
-            try {
-              covered = document.querySelector('dialog:modal, :fullscreen') === null;
-            } catch {
-              covered = false;
-            }
-          }
-          const zoom = layer.currentCSSZoom ?? 1;
-          const boxes = [];
-          for (const element of elements) {
-            const { x, y, width, height } = element.getBoundingClientRect();
-            boxes.push([x, y, width, height].map(Math.round).join(','));
-            const box = document.createElement('div');
-            box.style.cssText = important(['all: initial', 'display: block', 'position: fixed', `left: ${x / zoom}px`, `top: ${y / zoom}px`, `width: ${width / zoom}px`, `height: ${height / zoom}px`, 'background: #000000', 'opacity: 1', 'visibility: visible']);
-            layer.append(box);
-            const drawn = box.getBoundingClientRect();
-            covered &&= drawn.left <= x + 1 && drawn.top <= y + 1 && drawn.right >= x + width - 1 && drawn.bottom >= y + height - 1;
-          }
-          const painted = layer.outerHTML;
-          Reflect.set(globalThis, 'e2eRemoveMasks', () => {
-            const whole = layer.parentNode === document.documentElement && (!popover || layer.matches(':popover-open')) && layer.outerHTML === painted;
-            style.remove();
+          // Takes back what a placement left in the page: the sheets, the layer, and the animations it cancelled. One it finished stays at its end.
+          const undo = () => {
+            for (const root of adopted) root.adoptedStyleSheets = root.adoptedStyleSheets.filter((sheet) => sheet !== caret);
             layer.remove();
             for (const animation of resume) {
               try {
@@ -120,10 +73,94 @@ internal static class Masks
                 // The animation's element is gone.
               }
             }
-            Reflect.deleteProperty(globalThis, 'e2eRemoveMasks');
-            return whole;
-          });
-          return { count: elements.length, boxes: boxes.join(';'), placed: covered };
+          };
+          // From here the page is changed, and the cleanup is kept only at the end: a placement that throws on the way takes
+          // back what it did, since nothing else could.
+          try {
+            for (const root of adopted) root.adoptedStyleSheets = [...root.adoptedStyleSheets, caret];
+            // Animations inside shadow roots do not appear in document.getAnimations().
+            const animations = new Set();
+            for (const root of adopted) {
+              for (const animation of root.getAnimations()) animations.add(animation);
+            }
+            for (const animation of animations) {
+              // A paused animation holds still already; one the capture cancelled is played again after it, which would start it.
+              if (animation.effect === null || animation.playbackRate === 0 || animation.playState === 'paused') continue;
+              const end = animation.effect.getComputedTiming().endTime;
+              try {
+                if (Number.isFinite(Number(end))) {
+                  animation.finish();
+                } else {
+                  animation.cancel();
+                  resume.push(animation);
+                }
+              } catch {
+                // An animation that cannot be finished or cancelled is left running.
+              }
+            }
+
+            const important = (declarations) => declarations.map((declaration) => `${declaration} !important;`).join(' ');
+            // Every declaration is !important: the app's own rule for a div or a popover, however it is marked, loses to
+            // an inline one that is.
+            // A popover is in the top layer, above a modal dialog and anything else the app put there before it. An Electron
+            // older than 25 has none: the layer is then the topmost of the page's own, and anything in the top layer is over it.
+            const popover = typeof layer.showPopover === 'function';
+            if (popover) layer.popover = 'manual';
+            layer.style.cssText = important([
+              'all: initial',
+              'display: block',
+              'position: fixed',
+              'inset: 0',
+              'width: 100%',
+              'height: 100%',
+              'margin: 0',
+              'border: 0',
+              'padding: 0',
+              'background: transparent',
+              'overflow: visible',
+              'opacity: 1',
+              'visibility: visible',
+              'z-index: 2147483647',
+              'pointer-events: none',
+            ]);
+            document.documentElement.append(layer);
+            let covered = true;
+            if (popover) {
+              layer.showPopover();
+            } else {
+              // What the app holds in the top layer would paint over the masks: there is no telling pixels under one are covered.
+              try {
+                covered = document.querySelector('dialog:modal, :fullscreen') === null;
+              } catch {
+                covered = false;
+              }
+            }
+            // A zoom on the root scales the layer's own lengths, which the measured boxes already include.
+            const zoom = layer.currentCSSZoom ?? 1;
+            const boxes = [];
+            for (const element of elements) {
+              const { x, y, width, height } = element.getBoundingClientRect();
+              boxes.push([x, y, width, height].map(Math.round).join(','));
+              const box = document.createElement('div');
+              box.style.cssText = important(['all: initial', 'display: block', 'position: fixed', `left: ${x / zoom}px`, `top: ${y / zoom}px`, `width: ${width / zoom}px`, `height: ${height / zoom}px`, 'background: #000000', 'opacity: 1', 'visibility: visible']);
+              layer.append(box);
+              // Measured, not assumed: a page can lay the layer out in ways no formula here foresees.
+              const drawn = box.getBoundingClientRect();
+              covered &&= drawn.left <= x + 1 && drawn.top <= y + 1 && drawn.right >= x + width - 1 && drawn.bottom >= y + height - 1;
+            }
+            const painted = layer.outerHTML;
+            Reflect.set(globalThis, 'e2eRemoveMasks', () => {
+              // A page script can reach the masks through the document: they count only as painted, each one, to the end.
+              const whole = layer.parentNode === document.documentElement && (!popover || layer.matches(':popover-open')) && layer.outerHTML === painted;
+              undo();
+              Reflect.deleteProperty(globalThis, 'e2eRemoveMasks');
+              return whole;
+            });
+            return { count: elements.length, boxes: boxes.join(';'), placed: covered };
+          } catch (cause) {
+            undo();
+            throw cause;
+          }
         }
         """;
 
@@ -136,12 +173,16 @@ internal static class Masks
           const remove = Reflect.get(globalThis, 'e2eRemoveMasks');
           const placed = typeof remove === 'function' && remove() === true;
           const boxes = [];
+          const closed = Reflect.get(globalThis, Symbol.for('e2e.closedShadowRoots'));
           const visit = (root) => {
             for (const element of root.querySelectorAll(selector)) {
               const { x, y, width, height } = element.getBoundingClientRect();
               boxes.push([x, y, width, height].map(Math.round).join(','));
             }
-            for (const element of root.querySelectorAll('*')) if (element.shadowRoot !== null) visit(element.shadowRoot);
+            for (const element of root.querySelectorAll('*')) {
+              const shadow = element.shadowRoot ?? closed?.get(element) ?? null;
+              if (shadow !== null) visit(shadow);
+            }
           };
           visit(document);
           return { count: boxes.length, boxes: boxes.join(';'), placed };
