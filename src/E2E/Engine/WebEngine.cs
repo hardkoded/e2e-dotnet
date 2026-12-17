@@ -6122,6 +6122,17 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 throw;
             }
 
+            // A context replaced while this page opened (a storage clear or set) leaves the page on a closed context: it must not become the shown one.
+            if (!ReferenceEquals(_context, context))
+            {
+                await page.CloseAsync().ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                throw new EngineException(
+                    EngineErrorCodes.NodeStale,
+                    "the context was replaced while the page opened",
+                    retryable: true
+                );
+            }
+
             _page = page;
             Adopt(page, null, _target, TabOrigin.Attempt).ShownAt = Interlocked.Increment(ref _shownCount);
             return page;
