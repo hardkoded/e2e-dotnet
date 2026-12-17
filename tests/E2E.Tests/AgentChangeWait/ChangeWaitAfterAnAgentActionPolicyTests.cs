@@ -23,11 +23,7 @@ public sealed class ChangeWaitAfterAnAgentActionPolicyTests
             new NodeRef("editor", ""),
             Role: role,
             Text: "release approved",
-            States: new SemanticNodeStates(
-                Focused: focused ? true : null,
-                Expanded: expanded,
-                Readonly: readOnly
-            )
+            States: new SemanticNodeStates(Focused: focused ? true : null, Expanded: expanded, Readonly: readOnly)
         );
 
     private static TimeSpan? WaitAfterPress(SemanticNode node, string key, bool replaying) =>
