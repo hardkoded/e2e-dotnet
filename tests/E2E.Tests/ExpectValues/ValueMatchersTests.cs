@@ -497,7 +497,9 @@ public sealed class ValueMatchersTests
         Expect
             .That(new { links = new object[] { new { href = (object?)null } } })
             .Not.ToMatchObject(new { links = new object[] { new { href = new Uri("https://shop.test/cart") } } });
-        Expect.That(new { href = "https://shop.test/cart" }).Not.ToMatchObject(new { href = new Uri("https://shop.test/cart") });
+        Expect
+            .That(new { href = "https://shop.test/cart" })
+            .Not.ToMatchObject(new { href = new Uri("https://shop.test/cart") });
         FailsWith(
             () => Expect.That(link).ToMatchObject(new { href = new Uri("https://shop.test/checkout") }),
             "to match object"
