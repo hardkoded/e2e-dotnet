@@ -45,4 +45,21 @@ public sealed class ConsoleTextTests
             ConsoleTexts.ConsoleText([Remote("""{"type":"function","description":"function run() {}"}""")])
         );
     }
+
+    [Fact]
+    public void Prints_a_preview_value_V8_shortened_as_so_no_part_of_a_secret_in_it_reaches_the_log()
+    {
+        var token = "tok_" + string.Concat(Enumerable.Repeat("a1b2c3d4e5", 14));
+        var shortened = $"{token[..50]}…{token[^49..]}";
+        var described = new string('x', 99) + "…";
+        var note = new string('n', 50) + "…";
+        var obj = Remote(
+            $$$"""{"type":"object","description":"Object","preview":{"type":"object","overflow":false,"properties":[{"name":"token","type":"string","value":"{{{shortened}}}"},{"name":"view","type":"object","value":"{{{described}}}"},{"name":"note","type":"string","value":"{{{note}}}"}]}}"""
+        );
+        var array = Remote(
+            $$$"""{"type":"object","subtype":"array","description":"Array(1)","preview":{"type":"object","subtype":"array","overflow":false,"properties":[{"name":"0","type":"string","value":"{{{shortened}}}"}]}}"""
+        );
+        Assert.Equal($"{{token: …, view: …, note: {note}}} […]", ConsoleTexts.ConsoleText([obj, array]));
+        Assert.Equal(token, ConsoleTexts.ConsoleText([Remote($$$"""{"type":"string","value":"{{{token}}}"}""")]));
+    }
 }
