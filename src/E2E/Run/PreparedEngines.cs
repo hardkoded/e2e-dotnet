@@ -353,7 +353,9 @@ internal sealed class PreparedEngines
     private readonly List<(object Engine, string TargetName)> _targets = [];
 
     // What releases each prepared engine: its prepare result's Dispose, called by FinishAsync after the last worker is gone (upstream's `finish`, v2 folds it there).
-    private readonly Dictionary<object, Func<EngineDisposeOptions, Task>?> _finishers = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<object, Func<EngineDisposeOptions, Task>?> _finishers = new(
+        ReferenceEqualityComparer.Instance
+    );
 
     private readonly Dictionary<object, Lazy<Task<EnginePrepareResult<object>?>>> _prepared = new(
         ReferenceEqualityComparer.Instance

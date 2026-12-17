@@ -185,7 +185,10 @@ public static class EngineHandleBridge
     }
 
     // .NET-only, temporary: the environment an in-tree prepare handed its workers (upstream hands it as worker data), kept beside the result.
-    private static readonly ConditionalWeakTable<EnginePrepareResult<object>, IReadOnlyDictionary<string, string>> PreparedEnv = new();
+    private static readonly ConditionalWeakTable<
+        EnginePrepareResult<object>,
+        IReadOnlyDictionary<string, string>
+    > PreparedEnv = new();
 
     /// <summary>The variables an in-tree prepare left for each worker's start, empty when it left none.</summary>
     internal static IReadOnlyDictionary<string, string> EnvOf(EnginePrepareResult<object>? prepared) =>
@@ -202,11 +205,11 @@ public static class EngineHandleBridge
         BridgeStart start
     )
     {
-        Func<EnginePrepareInfo, Task<EnginePrepareResult?>>? prepare = handle is not null
-            ? handle.Prepare
+        Func<EnginePrepareInfo, Task<EnginePrepareResult?>>? prepare =
+            handle is not null ? handle.Prepare
             : engine is IPreparableEngine preparable
                 ? async info => await preparable.PrepareAsync(info, info.Signal).ConfigureAwait(false)
-                : null;
+            : null;
         if (prepare is null)
         {
             return null;
@@ -230,7 +233,10 @@ public static class EngineHandleBridge
                     }
                 )
                 .ConfigureAwait(false);
-            var prepared = new EnginePrepareResult<object> { Dispose = FinishOf(handle, engine, start, options.OnNotice) };
+            var prepared = new EnginePrepareResult<object>
+            {
+                Dispose = FinishOf(handle, engine, start, options.OnNotice),
+            };
             if (result is { Env.Count: > 0 })
             {
                 PreparedEnv.Add(prepared, result.Env);
