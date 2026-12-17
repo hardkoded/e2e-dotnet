@@ -24,7 +24,7 @@ built by [DefineEngine(EngineSpec)](/api/E2E.Engine/EngineManifest/#E2E_Engine_E
 attempt at a time holds over a [DocumentWorld](/api/E2E.Engine/DocumentWorld/). Each open builds a fresh page from
 the route mapped on the world. Actions mutate that page until the next open.
 `app.back` rebuilds the previous route, and `app.restart` and
-`app.clearState` drop the history and reopen the base URL. The document engine
+`context.storage.clear` drop the history and reopen the base URL. The document engine
 has no browser, so the `Browser` fixture is unsupported. .NET-only holder name:
 C# has no free functions, and a method cannot take the name of its namespace.
 

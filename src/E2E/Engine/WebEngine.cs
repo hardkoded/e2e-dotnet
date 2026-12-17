@@ -3537,19 +3537,19 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 // A per-attempt lease starts every attempt on a fresh browser already, and worker scope has the reset.
                 var remedy = _persistent.Provider is null
                     ? ""
-                    : "; every attempt already starts on a fresh browser, and scope \"worker\" can clear one mid-test";
+                    : "; every context already starts on a fresh browser, and scope \"worker\" can clear one mid-test";
                 throw new EngineException(
                     EngineErrorCodes.UnsupportedCapability,
-                    $"app.clearState() is unavailable with {PersistentMode(_persistent.Provider)}: it replaces the browser context, and the attempt rides one persistent context{remedy}"
+                    $"context.storage.clear() is unavailable with {PersistentMode(_persistent.Provider)}: it replaces the browser context, and the context rides one persistent context{remedy}"
                 );
             }
 
-            await ReplaceContextAsync(null, Budget("app.clearState", cancellationToken, context.Timeout))
+            await ReplaceContextAsync(null, Budget("context.storage.clear", cancellationToken, context.Timeout))
                 .ConfigureAwait(false);
         }
 
-        // Closes the attempt's context and opens a clean one, seeded with the storage state when there is one. A restore and app.clearState() bound each wait
-        // by its operation budget (upstream's transition budget); app.clearState() takes one too, as upstream's guard does.
+        // Closes the attempt's context and opens a clean one, seeded with the storage state when there is one. A restore and context.storage.clear() bound each wait
+        // by its operation budget (upstream's transition budget); context.storage.clear() takes one too, as upstream's guard does.
         private async Task ReplaceContextAsync(string? storageState, OperationBudget? budget = null)
         {
             await VideoPageClosingAsync().ConfigureAwait(false);
@@ -3566,7 +3566,8 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             }
 
             await Within(budget, NewContextAsync(storageState)).ConfigureAwait(false);
-            await Within(budget, NewPageAsync(_context!)).ConfigureAwait(false);
+
+            // No page opens until the app does, as upstream's replace leaves `page: null`.
         }
 
         private static Task Within(OperationBudget? budget, Task call) =>

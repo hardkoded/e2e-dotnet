@@ -1,6 +1,6 @@
 ---
 title: "ContextStorage"
-description: "A context's persisted storage, as one opaque Blob a context of the same engine and app restores. Upstream's ContextStorage (types/context.ts), which only a c..."
+description: "A context's persisted storage, as one opaque Blob a context of the same engine and app restores. Upstream's ContextStorage (types/context.ts)."
 editUrl: false
 prev: false
 next: false
@@ -20,7 +20,7 @@ public sealed class ContextStorage
 
 
 A context's persisted storage, as one opaque [Blob](/api/E2E.Engine/Blob/) a context of the same engine and app restores.
-Upstream's `ContextStorage` (`types/context.ts`), which only a context `launch()` opened carries.
+Upstream's `ContextStorage` (`types/context.ts`).
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 
@@ -39,7 +39,7 @@ public Task ClearAsync(CancellationToken cancellationToken = default)
 ```
 
 
-Clears the storage. Open the app again with `App.OpenAsync()`.
+Clears the storage and leaves the app closed. Call `App.OpenAsync()` to start again.
 
 **Parameters**
 
@@ -83,8 +83,8 @@ public Task SetAsync(Blob storage, CancellationToken cancellationToken = default
 
 
 Replaces the whole storage with a Blob [GetAsync(CancellationToken)](#E2E_ContextStorage_GetAsync_System_Threading_CancellationToken_) returned, refusing one read on another engine,
-engine version, or app (`SESSION_MISMATCH`) or past its expiry (`SESSION_EXPIRED`). Open the app again
-with `App.OpenAsync()` to load it.
+engine version, or app (`SESSION_MISMATCH`) or past its expiry (`SESSION_EXPIRED`). Leaves the app closed:
+call `App.OpenAsync()` to load it.
 
 **Parameters**
 

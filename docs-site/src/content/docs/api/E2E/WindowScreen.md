@@ -148,7 +148,7 @@ public Task<string> TitleAsync(CancellationToken cancellationToken = default)
 ```
 
 
-The title as a user reads it: the document's, or the window's title bar. Throws `ACTION_FAILED` once the screen has closed.
+The title as a user reads it: the document's, or the window's title bar. Throws `ACTION_FAILED` once the screen has closed, and `APP_NOT_OPEN` for the first screen while no app page is open.
 
 **Parameters**
 

@@ -114,7 +114,7 @@ internal sealed partial class ElectronSurface
     }
 
     /// <summary>
-    /// .NET-only: puts the surface mid-attempt, as a test of <c>app.restart()</c> and <c>app.clearState()</c> needs it. Upstream's tests
+    /// .NET-only: puts the surface mid-attempt, as a test of <c>app.restart()</c> and <c>context.storage.clear()</c> needs it. Upstream's tests
     /// <c>Object.assign</c> <c>userDataDir</c>, <c>attempt</c>, <c>executable</c> and <c>recorder</c> over the surface's private fields.
     /// </summary>
     internal void MidAttemptForTest(string userDataDir, EngineAttemptContext attempt, string executable)
@@ -212,7 +212,7 @@ internal sealed partial class ElectronSurface
         _attempt = context;
         _recordings = 0;
         _launchExtra = s_noExtra;
-        // The app's data lives here for the whole attempt: `app.restart()` keeps it, `app.clearState()` empties it.
+        // The app's data lives here for the whole attempt: `app.restart()` keeps it, `context.storage.clear()` empties it.
         _userDataDir = Directory.CreateTempSubdirectory("e2e-electron-").FullName;
         return Task.CompletedTask;
     }
@@ -301,10 +301,10 @@ internal sealed partial class ElectronSurface
             .ConfigureAwait(false);
     }
 
-    /// <summary><c>app.clearState()</c>: quits the app, empties its data, and launches it again. Upstream's <c>reset</c>.</summary>
+    /// <summary><c>context.storage.clear()</c>: quits the app and empties its data, leaving it closed for the next <c>app.open()</c>. Upstream's <c>reset</c>.</summary>
     public async Task ResetAsync(OperationContext operation)
     {
-        using var budget = new Budget(operation, "app.clearState");
+        using var budget = new Budget(operation, "context.storage.clear");
         await _app.SerializedAsync(async () =>
             {
                 budget.Check();
@@ -325,7 +325,6 @@ internal sealed partial class ElectronSurface
                     );
                 }
 
-                await LaunchAsync(operation, budget).ConfigureAwait(false);
                 return true;
             })
             .ConfigureAwait(false);

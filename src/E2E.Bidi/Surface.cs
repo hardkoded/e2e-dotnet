@@ -724,7 +724,7 @@ internal sealed class BidiSurface
     public async Task ResetAsync(OperationContext call)
     {
         await Budgets
-            .WithBudgetAsync(call, "app.clearState", async _ =>
+            .WithBudgetAsync(call, "context.storage.clear", async _ =>
             {
                 await ReplaceUserContextAsync().ConfigureAwait(false);
                 return true;

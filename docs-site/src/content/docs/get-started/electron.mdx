@@ -49,7 +49,7 @@ The app doesn't inherit the runner's environment, so model keys and CI tokens st
 
 ## Write a test
 
-Derive from `ElectronTest`. `App.OpenAsync()` launches the app and waits for a window to load. Every test starts with an empty user-data directory and quits the app when it ends. Call `App.RestartAsync()` to relaunch on the same data, or `App.ClearStateAsync()` to relaunch on empty data.
+Derive from `ElectronTest`. `App.OpenAsync()` launches the app and waits for a window to load. Every test starts with an empty user-data directory and quits the app when it ends. Call `App.RestartAsync()` to relaunch on the same data, or `Context.Storage.ClearAsync()` to empty the data and close the app, then `App.OpenAsync()` to launch it on empty data.
 
 ```csharp
 using E2E.Electron.NUnit;
@@ -81,7 +81,7 @@ The `ElectronContext` controls the app itself: its launch, main process, keys, m
 
 ## Launch with per-test arguments
 
-`ElectronContext.LaunchAsync()` launches the app as `App.OpenAsync()` does, and adds arguments and environment variables for this test to the target's. `Cwd` sets the directory the process starts in. `App.OpenAsync()`, `App.RestartAsync()`, and `App.ClearStateAsync()` keep them until the test ends. Another `LaunchAsync()` replaces them.
+`ElectronContext.LaunchAsync()` launches the app as `App.OpenAsync()` does, and adds arguments and environment variables for this test to the target's. `Cwd` sets the directory the process starts in. `App.OpenAsync()` and `App.RestartAsync()` keep them until the test ends. Another `LaunchAsync()` replaces them.
 
 `ElectronContext.UserDataDir` exists before the app is launched, so a test can put data in it first:
 

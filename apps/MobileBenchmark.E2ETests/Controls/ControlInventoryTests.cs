@@ -532,7 +532,7 @@ public sealed class ControlInventoryTests : BenchmarkTest
     }
 
     [Test]
-    public async Task Screenshot_restart_and_clearState_reopen_the_app_on_its_home_list()
+    public async Task Screenshot_restart_and_storage_clear_reopen_the_app_on_its_home_list()
     {
         var shot = await Screen.ScreenshotAsync("inventory");
         Assert.That(Path.IsPathRooted(shot), Is.True);
@@ -543,7 +543,8 @@ public sealed class ControlInventoryTests : BenchmarkTest
         await Expect.That(Screen.GetByTestId("Login Form")).ToBeVisibleAsync();
         await Expect.That(Screen.GetByTestId("inventory-header")).ToBeHiddenAsync();
 
-        await App.ClearStateAsync();
+        await Context.Storage.ClearAsync();
+        await App.OpenAsync();
         await Expect.That(Screen.GetByTestId("Login Form")).ToBeVisibleAsync();
     }
 }

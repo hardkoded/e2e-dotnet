@@ -12,7 +12,7 @@ namespace E2E.Tests.Clock;
 
 /// <summary>
 /// Upstream's <c>describe('browser.clock')</c> (<c>packages/web/tests/integration/clock.test.ts</c>, e2e-inc/e2e#2256): Playwright's page clock on
-/// the attempt's context in a real browser, through navigation, <c>App.RestartAsync</c>, <c>App.ClearStateAsync</c>, and tabs the app opens, and the
+/// the attempt's context in a real browser, through navigation, <c>App.OpenAsync</c> with <c>Restart</c>, <c>Context.Storage.ClearAsync</c>, and tabs the app opens, and the
 /// engine's own page-side waits under a paused clock. Driven through the engine session and the <c>Browser</c>, as the attempt drives them.
 /// </summary>
 [Collection(BrowserCollection.Name)]
@@ -147,7 +147,7 @@ public sealed class BrowserClockTests
     }
 
     [Fact]
-    public async Task Keeps_the_clock_through_app_restart_app_clearState_and_in_a_tab_the_app_opens()
+    public async Task Keeps_the_clock_through_app_open_restart_context_storage_clear_and_in_a_tab_the_app_opens()
     {
         await InAttemptAsync(
             async (session, app, clock, _) =>
@@ -177,7 +177,7 @@ public sealed class BrowserClockTests
     }
 
     [Fact]
-    public async Task Reaches_a_page_already_open_and_its_frames_and_keeps_its_place_among_init_scripts_through_app_clearState()
+    public async Task Reaches_a_page_already_open_and_its_frames_and_keeps_its_place_among_init_scripts_through_context_storage_clear()
     {
         await InAttemptAsync(
             async (session, app, clock, browser) =>
@@ -309,7 +309,7 @@ public sealed class BrowserClockTests
     }
 
     [Fact]
-    public async Task Keeps_a_failed_or_refused_calls_effect_the_same_in_the_page_the_next_document_and_after_app_clearState()
+    public async Task Keeps_a_failed_or_refused_calls_effect_the_same_in_the_page_the_next_document_and_after_context_storage_clear()
     {
         await InAttemptAsync(
             async (session, app, clock, _) =>

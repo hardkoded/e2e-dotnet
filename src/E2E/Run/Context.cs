@@ -88,16 +88,15 @@ public class Context : IAsyncDisposable
     public Screen Screen { get; }
 
     /// <summary>
-    /// The context's persisted storage: cookies and local storage on a browser, app data on a device. Only a context
-    /// <c>launch()</c> opened, or one of its siblings made with <c>CreateAsync</c>, has one; a test's own context has none, as upstream's <c>TestContext</c> declares no <c>storage</c>
-    /// member, and reading it here refuses with <c>UNSUPPORTED_CAPABILITY</c>. Upstream's <c>context.storage</c>
-    /// (<c>types/context.ts</c>), which only the launched <c>Context</c> carries; one C# class serves both here.
+    /// The context's persisted storage: cookies and local storage on a browser, app data on a device. <see cref="ContextStorage.SetAsync"/> and
+    /// <see cref="ContextStorage.ClearAsync"/> close the app and leave it closed: open it again with <c>App.OpenAsync()</c>. Upstream's
+    /// <c>context.storage</c> (<c>types/context.ts</c>), which a test's own context carries as well as a launched one.
     /// </summary>
     public ContextStorage Storage =>
         _storage
         ?? throw new ConfigurationException(
             "UNSUPPORTED_CAPABILITY",
-            "context.storage exists only on a context launch() opened: a test's own context has no storage member"
+            "context.storage is unavailable: this context was not opened by a session"
         );
 
     /// <summary>
@@ -118,7 +117,7 @@ public class Context : IAsyncDisposable
     internal void SetSecrets(IReadOnlyDictionary<string, Secret> values) =>
         _secrets = new Secrets(values, new Dictionary<string, ResolvedCredential>(StringComparer.Ordinal));
 
-    /// <summary>Sets the storage of a context <c>launch()</c> opened, which the harness builds over its session when it opens.</summary>
+    /// <summary>Sets the storage of the context, which the harness builds over its session when it opens.</summary>
     internal void SetStorage(ContextStorage storage) => _storage = storage;
 
     /// <summary>

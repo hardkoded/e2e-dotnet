@@ -38,7 +38,8 @@ The core. Agent, Screen, Expect, the engines, model clients, config, and the rep
 | [AnthropicModelOptions](/api/E2E/AnthropicModelOptions/) |  |
 | [App](/api/E2E/App/) | Opens and resets the app under test. A relative URL is resolved against BaseUrl; no URL opens the base URL. |
 | [AppConfig](/api/E2E/AppConfig/) |  |
-| [AppScreenshotOptions](/api/E2E/AppScreenshotOptions/) | The part of the screen App.ScreenshotAsync takes. Upstream's AppScreenshotOptions. |
+| [AppOpenOptions](/api/E2E/AppOpenOptions/) | What OpenAsync opens the app with (upstream's AppOpenOptions). |
+| [AppScreenshotOptions](/api/E2E/AppScreenshotOptions/) | The part of the screen Screen.ScreenshotAsync takes. Upstream's AppScreenshotOptions. |
 | [AssertOptions](/api/E2E/AssertOptions/) | agent.assert: one judgment and one repair round within Timeout, or opt-in bounded viewport exploration (Explore). |
 | [AsymmetricMatcher](/api/E2E/AsymmetricMatcher/) | A stand-in for a value inside ToEqual, ToMatchObject, ToContain, and ToHaveProperty: Any(Type) in place of a number, ObjectContaining(object) in place of a record. The structural matchers ask it whether a value matches instead of comparing. |
 | [AwsCredentials](/api/E2E/AwsCredentials/) | AWS access key credentials for Signature Version 4. |
@@ -61,7 +62,7 @@ The core. Agent, Screen, Expect, the engines, model clients, config, and the rep
 | [Context](/api/E2E/Context/) | One isolated client of the app: a browser context, an app process, a device. Its App, Screen, and Agent are the built-in ones, which a test's own App, Screen, and Agent are too. Upstream's Context (types.ts), the context fixture (run/context.ts). |
 | [ContextInit](/api/E2E/ContextInit/) | What the harness made for one context, handed to an engine's ContextFactory to build the context a test reads. .NET-only: upstream's engine adds members to the core context with extend. |
 | [ContextOptions](/api/E2E/ContextOptions/) | What CreateAsync(ContextOptions) takes. Upstream's ContextOptions (types.ts). |
-| [ContextStorage](/api/E2E/ContextStorage/) | A context's persisted storage, as one opaque Blob a context of the same engine and app restores. Upstream's ContextStorage (types/context.ts), which only a context launch() opened carries. |
+| [ContextStorage](/api/E2E/ContextStorage/) | A context's persisted storage, as one opaque Blob a context of the same engine and app restores. Upstream's ContextStorage (types/context.ts). |
 | [Credentials](/api/E2E/Credentials/) | The accounts of the config's credentials (upstream's credentials, secrets.ts): E2E_USER_{NAME}_USERNAME and E2E_USER_{NAME}_PASSWORD replace the config's values. While a session runs, only a configured name resolves. |
 | [CustomLocatorValue](/api/E2E/CustomLocatorValue/) | The payload of a custom locator node (upstream's CustomLocatorExpression.value, a JsonValue): JSON that core never reads. .NET-only wrapper: a JsonNode compares by reference, and a LocatorExpression compares by value, so this compares the JSON it holds. |
 | [DefaultAgent](/api/E2E/DefaultAgent/) | Upstream's createBuiltInAgent (agent/default-agent.ts): the tool loop with the built-in rules, tools, and opening prompt. |
@@ -183,7 +184,7 @@ The core. Agent, Screen, Expect, the engines, model clients, config, and the rep
 | [ScreenExpect](/api/E2E/ScreenExpect/) | Matchers on the whole screen: ToHaveScreenshotAsync. |
 | [ScreenMatcher](/api/E2E/ScreenMatcher/) | Picks screens by what a user sees of them. Upstream's ScreenMatcher. |
 | [ScreenPoint](/api/E2E/ScreenPoint/) | Upstream's ScreenPoint: a viewport point in pixels, percentages, or both, new ScreenPoint("50%", 120). A Point converts to one. |
-| [ScreenScreenshotOptions](/api/E2E/ScreenScreenshotOptions/) | Options of Expect.That(screen).ToHaveScreenshotAsync: those of a locator's (ScreenshotOptions, which converts to this type), and the part of the screen App.ScreenshotAsync takes. Upstream's ScreenScreenshotOptions. |
+| [ScreenScreenshotOptions](/api/E2E/ScreenScreenshotOptions/) | Options of Expect.That(screen).ToHaveScreenshotAsync: those of a locator's (ScreenshotOptions, which converts to this type), and the part of the screen Screen.ScreenshotAsync takes. Upstream's ScreenScreenshotOptions. |
 | [ScreenshotClip](/api/E2E/ScreenshotClip/) | A rectangle of a screenshot to keep, in CSS pixels from its top-left corner. Upstream's ScreenshotClip. |
 | [ScreenshotOptions](/api/E2E/ScreenshotOptions/) | Options of ToHaveScreenshotAsync. |
 | [ScriptedModel](/api/E2E/ScriptedModel/) | Returns whatever the callback decides for each request. Records every request. A callback that serves both the act loop and the judge may answer a judgment (a request with a Schema) with Done: passed reads as holds, a failed without the code ASSERTION_INCONCLUSIVE as fails, and a blocked or inconclusive one as inconclusive. Judgment answers it directly. A tool call that names its node by role and name (or testId) reaches the agent as a target id, the one the screens in the request list for it. |

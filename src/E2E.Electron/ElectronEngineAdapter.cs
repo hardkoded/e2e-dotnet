@@ -11,7 +11,7 @@ namespace E2E.Electron;
 /// base classes (<c>ElectronTest</c>) run, over the same <see cref="ElectronSurface"/> that <see cref="ElectronEngine.Create"/> hands to the
 /// handle. Upstream has the handle only: its harness calls the surface's methods and the <c>electron</c> fixture factory itself. It contributes
 /// the <see cref="Electron"/> fixture the way the web engine contributes <c>Browser</c>. A test launches the app with <c>app.open()</c>, on an
-/// empty user-data directory of its attempt's own; <c>app.restart()</c> relaunches it on the same data, <c>app.clearState()</c> on empty data,
+/// empty user-data directory of its attempt's own; <c>app.restart()</c> relaunches it on the same data, <c>context.storage.clear()</c> on empty data,
 /// and every test ends with the app quit. Its windows are the tabs the agent and a window's <see cref="ElectronWindow.ActivateAsync"/> switch
 /// between. The session each attempt gets is <see cref="ElectronSession"/>.
 /// </summary>

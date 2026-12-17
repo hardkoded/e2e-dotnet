@@ -165,7 +165,8 @@ public sealed class DeviceFixtureTests : BenchmarkTest
             await MobileContext.ClearKeychainAsync();
         }
 
-        await App.ClearStateAsync();
+        await Context.Storage.ClearAsync();
+        await App.OpenAsync();
         Assert.That((await MobileContext.ForegroundAppAsync()).BundleId, Is.EqualTo(AppId));
         await Expect.That(Screen.GetByTestId("Login Form")).ToBeVisibleAsync();
     }

@@ -532,7 +532,7 @@ internal sealed class Device
         RunAsync("context.closeApp", "", () => Session.CloseAppAsync(cancellationToken));
 
     /// <summary>
-    /// Resets the simulator's keychain, every app's, since simctl has no per-app reset: what <c>app.clearState()</c>
+    /// Resets the simulator's keychain, every app's, since simctl has no per-app reset: what <c>context.storage.clear()</c>
     /// leaves behind (a session token, a Firebase sign-in). iOS simulator only. Android is <c>UNSUPPORTED_CAPABILITY</c>.
     /// </summary>
     public Task ClearKeychainAsync(CancellationToken cancellationToken = default) =>

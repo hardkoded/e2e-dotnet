@@ -29,7 +29,7 @@ public static class ElectronEngine
 
     /// <summary>
     /// Creates one Electron engine. A test launches the app with <c>app.open()</c>, on an empty user-data directory of its attempt's own;
-    /// <c>app.restart()</c> relaunches it on the same data, <c>app.clearState()</c> on empty data, and every test ends with the app quit.
+    /// <c>app.restart()</c> relaunches it on the same data, <c>context.storage.clear()</c> on empty data, and every test ends with the app quit.
     /// Its windows are the tabs the agent and a window's <c>activate()</c> switch between, and the screens of a test's <c>context</c>: <c>screen</c> stays
     /// on the first, whichever one is active. Upstream's <c>electron()</c>.
     /// </summary>

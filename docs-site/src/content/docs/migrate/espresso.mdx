@@ -37,9 +37,9 @@ Set up an Android target with the [mobile guide](/get-started/mobile/) and a mod
 | --- | --- |
 | `applicationId` in `build.gradle.kts` | `app.bundleId` on the target |
 | Debug or release APK (`app-debug.apk`) | `app.appPath`. No `androidTest` APK is built or installed. `MobileAppTest` installs the build once per run |
-| `testInstrumentationRunnerArguments` | Values the app reads move to `app.launchArguments` (a list of `am start` flags, or an object of extra names to values, read from the launch `Intent`). Runner controls map separately: filters to the framework's own filter (`dotnet test --filter`), sharding to the test framework's parallelism, and `clearPackageData` to `App.ClearStateAsync()` |
+| `testInstrumentationRunnerArguments` | Values the app reads move to `app.launchArguments` (a list of `am start` flags, or an object of extra names to values, read from the launch `Intent`). Runner controls map separately: filters to the framework's own filter (`dotnet test --filter`), sharding to the test framework's parallelism, and `clearPackageData` to `Context.Storage.ClearAsync()` |
 | `GrantPermissionRule.grant(...)` | `app.permissions` on the target, such as `{ "camera": "grant" }`, or `"all"` for every runtime permission the manifest declares |
-| `clearPackageData: true` (Test Orchestrator) | `App.ClearStateAsync()` before `App.OpenAsync()` at the start of the test |
+| `clearPackageData: true` (Test Orchestrator) | `Context.Storage.ClearAsync()` before `App.OpenAsync()` at the start of the test |
 | `ANDROID_SERIAL` or a connected device | `MobileOptions.Device`, or `E2E_MOBILE_DEVICE`, such as `emulator-5554` |
 | Gradle Managed Devices, parallel devices | A `MobileAppTest` run prepares one device slot, so device selection is limited to the available slots. For explicit coverage of several devices, run separate CI jobs, each with its own `E2E_MOBILE_DEVICE` |
 | `ActivityScenarioRule(MainActivity::class.java)` | `App.OpenAsync()` in the test or `[SetUp]`; `MobileAppTest` already launches the app fresh before each test |
@@ -257,7 +257,7 @@ Planned rows are on the roadmap, and Not yet rows have no date. Not planned rows
 | `onData()` custom `Hamcrest` matchers on Java adapter objects | e2e reads the rendered accessibility tree, not Java model objects. Match by visible text, label, or resource ID |
 | `hasSibling()`, `withParent()`, `withChild()` layout-hierarchy matchers | Chain `Screen.GetByTestId("row").GetByText("Delete")` or use `Filter(has: ...)` |
 | `hasErrorText()`, `hasTextColor()`, `hasBackground()` view-property checks | Assert visible error text with `GetByText()`. The port documents `ToHaveScreenshotAsync` for the web engine only, so keep visual checks in Espresso |
-| `testInstrumentationRunner`, Android Test Orchestrator (`ANDROIDX_TEST_ORCHESTRATOR`) | Not needed. Call `App.ClearStateAsync()`, then `App.OpenAsync()`, when a test needs a clean slate |
+| `testInstrumentationRunner`, Android Test Orchestrator (`ANDROIDX_TEST_ORCHESTRATOR`) | Not needed. Call `Context.Storage.ClearAsync()`, then `App.OpenAsync()`, when a test needs a clean slate |
 
 ## What differs on purpose
 

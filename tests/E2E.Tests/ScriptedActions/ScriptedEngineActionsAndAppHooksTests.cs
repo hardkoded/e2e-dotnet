@@ -10,8 +10,8 @@ namespace E2E.Tests.ScriptedActions;
 
 /// <summary>
 /// Node actions and the app hooks through a session over the scripted reference screen: every action reaches
-/// the engine with the node and payload the test named, and <c>app.open</c>, <c>back</c>, <c>restart</c>, and
-/// <c>clearState</c> reach the session hooks. Upstream runs each case in the real runner and reads the engine
+/// the engine with the node and payload the test named, and <c>app.open</c>, <c>back</c>, restart, and
+/// storage clearing reach the session hooks. Upstream runs each case in the real runner and reads the engine
 /// calls and the report steps. The port has no runner, so each case runs in the test body, reads what the engine recorded, and
 /// reads the steps from <c>report.json</c>. The first test is partial: it does not run
 /// <c>setInputFiles</c>, whose files the scripted engine does not read, and
@@ -159,7 +159,7 @@ public sealed class ScriptedEngineActionsAndAppHooksTests
     }
 
     [Fact]
-    public async Task Reaches_the_session_hooks_in_order_for_app_open_back_restart_and_clearState()
+    public async Task Routes_navigation_restart_and_storage_clearing_to_the_session_hooks()
     {
         using var scene = ReferenceScene.Create(open: false);
         var engine = new ScriptedEngine(scene);
@@ -168,10 +168,11 @@ public sealed class ScriptedEngineActionsAndAppHooksTests
         await session.Screen.NavigateAsync("/");
         await session.Screen.NavigateAsync("/settings");
         await session.Screen.BackAsync();
-        await session.App.RestartAsync();
-        await session.App.ClearStateAsync();
+        await session.App.OpenAsync(new AppOpenOptions { Restart = true });
+        await session.Context.Storage.ClearAsync();
+        await session.App.OpenAsync();
         await Expect.That(session.Screen.GetByRole("button", "Submit")).ToBeVisibleAsync();
-        // screen.navigate hands the path to the engine as written; the reopen after restart/clearState opens the base URL itself.
+        // screen.navigate hands the path to the engine as written; the reopen after a restart or a storage clear opens the base URL itself.
         Assert.Equal(
             ["open /", "open /settings", "back", "restart", "open " + BaseUrl + "/", "reset", "open " + BaseUrl + "/"],
             engine.SessionCalls
@@ -180,12 +181,13 @@ public sealed class ScriptedEngineActionsAndAppHooksTests
         await session.DisposeAsync();
 
         Assert.Equal(
-            ["screen.navigate", "screen.navigate", "screen.back", "app.restart", "app.clearState"],
+            ["screen.navigate", "screen.navigate", "screen.back", "app.open", "context.storage.clear", "app.open"],
             report.LastAttempt()["steps"]!
                 .AsArray()
                 .Select(each => (string)each!["api"]!)
                 .Where(api =>
-                    api.StartsWith("app.", StringComparison.Ordinal) || api is "screen.back" or "screen.navigate"
+                    api.StartsWith("app.", StringComparison.Ordinal)
+                    || api is "screen.back" or "screen.navigate" or "context.storage.clear"
                 )
         );
     }

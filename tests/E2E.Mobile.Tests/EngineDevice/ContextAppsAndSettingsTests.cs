@@ -54,6 +54,7 @@ public sealed class ContextAppsAndSettingsTests
             await device.SetAppearanceAsync(Appearance.Dark);
             await session.StartVideoAsync(CancellationToken.None);
             await session.ClearStateAsync(CancellationToken.None);
+            await session.RestartAsync(CancellationToken.None);
 
             // These read the app the session has open: with a selection, Android would answer for the launcher after a closeApp.
             await device.ForegroundAppAsync();
@@ -726,6 +727,7 @@ public sealed class ContextAppsAndSettingsTests
 
         await selected.CloseAppAsync();
         await session.ClearStateAsync(CancellationToken.None);
+        await session.RestartAsync(CancellationToken.None);
         var reset = new JsonObject
         {
             ["setting"] = "clear-app-state",
@@ -770,6 +772,7 @@ public sealed class ContextAppsAndSettingsTests
         await session.RestartAsync(CancellationToken.None);
         await session.RestartAsync(CancellationToken.None);
         await session.ClearStateAsync(CancellationToken.None);
+        await session.RestartAsync(CancellationToken.None);
         await device.OpenAppAsync("com.example.app");
         await device.OpenAppAsync("com.other", new OpenAppOptions { Relaunch = true });
         await device.CloseAppAsync();
@@ -833,6 +836,7 @@ public sealed class ContextAppsAndSettingsTests
         var before = h.Fake.Calls.Count;
         await session.RestartAsync(CancellationToken.None);
         await session.ClearStateAsync(CancellationToken.None);
+        await session.RestartAsync(CancellationToken.None);
         await device.OpenAppAsync("com.other", new OpenAppOptions { Relaunch = true, AllPermissions = true });
 
         // agent-device expands `all` itself: the app's declared permissions on Android, each privacy service on iOS.

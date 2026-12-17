@@ -162,13 +162,6 @@ public sealed partial class WindowSession : IEngineSession
             cancellationToken
         );
 
-    /// <summary>
-    /// Relaunches the app. A Windows app keeps its state where it chooses (its local app data, the registry, a file), and the engine
-    /// does not know where, so this is the fresh launch <see cref="RestartAsync"/> makes and nothing more. A test that needs clean
-    /// data removes it itself before <c>app.open()</c>.
-    /// </summary>
-    public Task ClearStateAsync(CancellationToken cancellationToken) => RestartAsync(cancellationToken);
-
     public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken) =>
         _engine.Actions.PerformAsync(this, node, action, cancellationToken);
 

@@ -8,7 +8,7 @@ namespace E2E;
 
 /// <summary>
 /// A context's persisted storage, as one opaque <see cref="Blob"/> a context of the same engine and app restores.
-/// Upstream's <c>ContextStorage</c> (<c>types/context.ts</c>), which only a context <c>launch()</c> opened carries.
+/// Upstream's <c>ContextStorage</c> (<c>types/context.ts</c>).
 /// </summary>
 public sealed class ContextStorage
 {
@@ -41,8 +41,8 @@ public sealed class ContextStorage
 
     /// <summary>
     /// Replaces the whole storage with a Blob <see cref="GetAsync"/> returned, refusing one read on another engine,
-    /// engine version, or app (<c>SESSION_MISMATCH</c>) or past its expiry (<c>SESSION_EXPIRED</c>). Open the app again
-    /// with <c>App.OpenAsync()</c> to load it.
+    /// engine version, or app (<c>SESSION_MISMATCH</c>) or past its expiry (<c>SESSION_EXPIRED</c>). Leaves the app closed:
+    /// call <c>App.OpenAsync()</c> to load it.
     /// </summary>
     public Task SetAsync(Blob storage, CancellationToken cancellationToken = default) =>
         OpeningRedaction.RedactOpening<bool>(async () =>
@@ -76,7 +76,7 @@ public sealed class ContextStorage
             return true;
         });
 
-    /// <summary>Clears the storage. Open the app again with <c>App.OpenAsync()</c>.</summary>
+    /// <summary>Clears the storage and leaves the app closed. Call <c>App.OpenAsync()</c> to start again.</summary>
     public Task ClearAsync(CancellationToken cancellationToken = default) =>
         OpeningRedaction.RedactOpening<bool>(async () =>
         {

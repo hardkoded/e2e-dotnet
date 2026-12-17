@@ -139,7 +139,7 @@ Write every test so a failing name says what broke.
 - **Each test owns its starting state and passes alone.**
   - **Client vs. server state:** every test starts from a fresh browser
     context, so nothing the browser keeps leaks from an earlier test. On an
-    Android or iOS target, reset with `App.ClearStateAsync()` (topic
+    Android or iOS target, reset with `Context.Storage.ClearAsync()` and `App.OpenAsync()` (topic
     `mobile`).
   - **Server data:** create the records a test needs in the framework's
     setup with a run-unique name (`Guid.NewGuid()`), take the id from a 2xx
@@ -306,17 +306,20 @@ Members of `E2ETest` in every framework:
   `StartRecordingAsync`/`StopRecordingAsync`, which were on `App` before: their steps are `screen.back`,
   `screen.screenshot`, `screen.startRecording`, and `screen.stopRecording`. A desktop screen refuses `BackAsync`
   (`UNSUPPORTED_CAPABILITY`).
-- `App`: `OpenAsync()` (the app at its target URL; `OpenAsync(new AppOpenOptions { Restart = true })` opens it again keeping cookies and storage), `RestartAsync`, `ClearStateAsync`, and
+- `App`: `OpenAsync()` (the app at its target URL; `OpenAsync(new AppOpenOptions { Restart = true })` opens it again keeping cookies and storage), `RestartAsync`, and
   `BaseUrl` (the target URL with the run's port and no trailing slash, so
   `$"{App.BaseUrl}/api/users"` joins with one slash; null when the target
   declares no `app.url`). `Screen.NavigateAsync(path)` opens a path or URL (a path resolves against the target URL), and on the web opens a fresh tab after `App.CloseAsync`. A screen read, action, or `NewScreenAsync` before `App.OpenAsync()` fails with `APP_NOT_OPEN`. `NavigateAsync`
   and the agent's navigate step admit only `http:`, `https:`, and the exact
   `about:blank`; any other scheme is `POLICY_DENIED`. `RestartAsync` keeps
-  cookies and storage, `ClearStateAsync` drops them, and both reopen the
-  target URL inside their own step, so the report shows `app.restart` or
-  `app.clearState` alone, with no `app.open` after it. `ClearStateAsync` is
-  `UNSUPPORTED_CAPABILITY` with `Connect.ReconnectEndpoint` or an
-  attempt-scoped `Browser` provider. `Screen.ScreenshotAsync(label)` returns the
+  cookies and storage and reopens the target URL inside its own step, so the
+  report shows `app.restart` alone, with no `app.open` after it.
+- `Context.Storage` (the test's own context, as on a launched one): `GetAsync()` reads the
+  storage as one `Blob`, `SetAsync(blob)` replaces it, and `ClearAsync()` drops it. `SetAsync` and `ClearAsync`
+  close the app and leave it closed, so call `App.OpenAsync()` to start again. Their steps are
+  `context.storage.set` and `context.storage.clear`. `ClearAsync` is
+  `UNSUPPORTED_CAPABILITY` with `Connect.ReconnectEndpoint`, an
+  attempt-scoped `Browser` provider, an engine with no reset, and on desktop (`macos`, `windows`). `Screen.ScreenshotAsync(label)` returns the
   absolute path of a redacted screenshot artifact under `screenshots/`; it
   masks secure fields only, after a `Secret` fill too, so a secret the app
   shows anywhere else is in the image. `FullPage = true` captures the whole

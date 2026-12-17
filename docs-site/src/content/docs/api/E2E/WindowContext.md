@@ -64,7 +64,7 @@ public bool CanOpenScreens { get; }
 ```
 
 
-Whether the engine opens a blank screen on request, which [NewScreenAsync(CancellationToken)](#E2E_WindowContext_NewScreenAsync_System_Threading_CancellationToken_) needs. .NET-only: see [NewScreenAsync(CancellationToken)](#E2E_WindowContext_NewScreenAsync_System_Threading_CancellationToken_).
+Whether the engine opens a blank screen on request, which `NewScreenAsync` needs. .NET-only: see `NewScreenAsync`.
 
 **Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
 
@@ -86,23 +86,25 @@ The first screen of this context, for the whole test.
 ## Methods
 
 <a id="E2E_WindowContext_NewScreenAsync_"></a>
-<a id="E2E_WindowContext_NewScreenAsync_System_Threading_CancellationToken_"></a>
+<a id="E2E_WindowContext_NewScreenAsync_System_String_System_Threading_CancellationToken_"></a>
 
-### NewScreenAsync(CancellationToken)
+### NewScreenAsync(string?, CancellationToken)
 
 
 ```csharp
-public Task<WindowScreen> NewScreenAsync(CancellationToken cancellationToken = default)
+public Task<WindowScreen> NewScreenAsync(string? url = null, CancellationToken cancellationToken = default)
 ```
 
 
-Opens a blank screen, which becomes neither the active one nor the first. Throws `UNSUPPORTED_CAPABILITY` where only the app opens screens
-([CanOpenScreens](#E2E_WindowContext_CanOpenScreens) says where that is). Upstream's `newScreen` exists only where the engine opens screens; C# has no optional member.
+Opens a screen, blank or at `url` (as `screen.navigate` resolves it), which becomes neither the active one nor the first. A screen
+that fails to open at `url` is closed before the error is thrown. Throws `APP_NOT_OPEN` before `App.OpenAsync` and after the app closed, and `UNSUPPORTED_CAPABILITY` where only the app opens screens
+([CanOpenScreens](#E2E_WindowContext_CanOpenScreens) says where that is). Upstream's `newScreen(url?)` exists only where the engine opens screens; C# has no optional member.
 
 **Parameters**
 
 | Name | Type | Description |
 | --- | --- | --- |
+| `url` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
 | `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
 
 **Returns:** [Task&lt;WindowScreen&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)

@@ -54,7 +54,9 @@ public sealed class InitScriptsTests : IDisposable
                 .EvaluateAsync<object>("(target) => { window.tab = window.open(target); return null; }", site.Url);
             Assert.Equal(expected, await PollAsync(session, "window.tab.seenAtBoot ?? null"));
 
-            await session.App.ClearStateAsync();
+            await session.Context.Storage.ClearAsync();
+
+            await session.App.OpenAsync();
             await session.Screen.NavigateAsync("/");
             Assert.Equal(expected, await SeenAtBootAsync(session));
         });
@@ -89,7 +91,8 @@ public sealed class InitScriptsTests : IDisposable
                     arg
                 );
             await session.Web().AddInitScriptAsync(WebInitScript.FromPath(FromFile));
-            await session.App.ClearStateAsync();
+            await session.Context.Storage.ClearAsync();
+            await session.App.OpenAsync();
             await session.Screen.NavigateAsync("/");
             Assert.Equal(["config", "wallet:0xabc", "own __proto__:true", "file"], await SeenAtBootAsync(session));
         });

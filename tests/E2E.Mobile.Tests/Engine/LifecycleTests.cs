@@ -285,6 +285,24 @@ public sealed class LifecycleTests
         Assert.Equal([Harness.SessionFor("ios-simulator", 0), Harness.SessionFor("second", 0)], h.Sessions);
     }
 
+    // Partial: the port's device engine keeps no closed-app state, so a read before app.open() is not refused with INVALID_STATE as upstream's is.
+    [Fact]
+    public async Task Partial_Leaves_the_app_closed_after_a_storage_clear_so_app_open_launches_it_fresh_again()
+    {
+        var h = Harness.Create();
+        var session = await h.Boot();
+        await session.RestartAsync(CancellationToken.None);
+        await session.ClearStateAsync(CancellationToken.None);
+        JsonAssert.Args(
+            """{"platform":"ios","setting":"clear-app-state","state":"clear","app":"Settings"}""",
+            h.Fake.LastArgs("settings.update")
+        );
+        // The clear launches nothing: what follows reads a closed app until the test opens it.
+        Assert.Single(Methods(h, "apps.open"));
+        await session.RestartAsync(CancellationToken.None);
+        JsonAssert.Args("""{"app":"Settings","platform":"ios","relaunch":true}""", h.Fake.LastArgs("apps.open"));
+    }
+
     [Fact]
     public async Task Honours_an_explicit_session_and_device_and_does_not_open_anything_without_a_pinned_app()
     {

@@ -1264,6 +1264,24 @@ public sealed class E2ESession : IAsyncDisposable
                     session._published = Attempts.PublishAttempt(session._publishedAttempt);
                 }
 
+                // The test's own context carries storage, as upstream's `context.storage` does on every context.
+                context.Context!.SetStorage(
+                    new ContextStorage(
+                        session,
+                        Sessions.StorageIdentity(
+                            new SessionIdentity(
+                                scope.TargetName,
+                                scope.EngineName,
+                                scope.EngineVersion,
+                                scope.EnginePlatform,
+                                scope.AppIdentity ?? ""
+                            )
+                        ),
+                        scope.TargetName,
+                        scope.EngineName
+                    )
+                );
+
                 events?.Started();
                 if (options.OffersGuests)
                 {

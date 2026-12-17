@@ -443,7 +443,7 @@ public sealed class SignInWindowTests : TestbedTest
     }
 
     [Fact]
-    public async Task Keeps_app_data_across_app_restart_and_empties_it_with_app_clearState()
+    public async Task Keeps_app_data_across_a_restart_and_empties_it_with_storage_clear()
     {
         await Screen.GetByTestId("username").FillAsync("ada");
         await Screen.GetByTestId("password").FillAsync(Credentials.User("ada").Password);
@@ -455,7 +455,8 @@ public sealed class SignInWindowTests : TestbedTest
         await App.RestartAsync();
         await Expect.That(Screen.GetByTestId("status")).ToHaveTextAsync("Welcome back, ada");
         await Expect.That(Screen.GetByTestId("username")).ToHaveValueAsync("ada");
-        await App.ClearStateAsync();
+        await Context.Storage.ClearAsync();
+        await App.OpenAsync();
         await Expect.That(Screen.GetByTestId("status")).ToHaveTextAsync("Not signed in");
         await Expect.That(Screen.GetByTestId("username")).ToHaveValueAsync("");
     }

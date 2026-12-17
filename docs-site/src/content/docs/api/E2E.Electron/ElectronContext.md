@@ -165,7 +165,7 @@ public Task LaunchAsync(ElectronLaunchOptions? options = null, CancellationToken
 
 
 Launches the app fresh, as `app.open()` does, with arguments and variables of this test's own added to the target's. They stay for
-the rest of the test: `app.open()`, `app.restart()`, and `app.clearState()` launch with them too. Another launch replaces
+the rest of the test: `app.open()`, `app.restart()`, and `context.storage.clear()` launch with them too. Another launch replaces
 them; it does not add to them. Upstream's `launch`.
 
 **Parameters**

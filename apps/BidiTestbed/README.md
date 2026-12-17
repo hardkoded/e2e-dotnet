@@ -30,7 +30,7 @@ The agent suite needs a model login (`dotnet run --project src/E2E.Cli -- login 
 | `Interactions` | `tests/interactions.e2e.ts` |
 | `Keyboard` | `tests/keyboard.e2e.ts` |
 | `Navigation` | `tests/navigation.e2e.ts` |
-| `SpaAndSession` | `tests/spa-and-session.e2e.ts` (the shadow password mask `it` waits for #3722; `context.storage.clear()` is `app.clearState()`, because a test's own context has no storage member) |
+| `SpaAndSession` | `tests/spa-and-session.e2e.ts` (the shadow password mask `it` waits for #3722) |
 | `Tabs` | `tests/tabs.e2e.ts` |
 | `Visual` | `tests/visual.e2e.ts` (the screen tree spells a secure field differently, so that test is partial) |
 | `TestsAgent/Bidi` | `tests-agent/bidi.e2e.ts` |

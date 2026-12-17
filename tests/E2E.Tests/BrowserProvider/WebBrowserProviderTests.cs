@@ -154,7 +154,7 @@ public sealed class WebBrowserProviderTests
             var error = await Assert.ThrowsAsync<EngineException>(() => session.ClearStateAsync(None));
             Assert.Equal("UNSUPPORTED_CAPABILITY", error.Code);
             Assert.Equal(
-                "app.clearState() is unavailable with browser provider \"toy-cloud\" with scope \"attempt\": it replaces the browser context, and the attempt rides one persistent context; every attempt already starts on a fresh browser, and scope \"worker\" can clear one mid-test",
+                "context.storage.clear() is unavailable with browser provider \"toy-cloud\" with scope \"attempt\": it replaces the browser context, and the context rides one persistent context; every context already starts on a fresh browser, and scope \"worker\" can clear one mid-test",
                 error.Message
             );
             await session.RestartAsync(None);

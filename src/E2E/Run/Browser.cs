@@ -90,7 +90,7 @@ internal sealed class Browser
     /// <summary>
     /// Controls time in the attempt's pages, as Playwright's <c>page.clock</c> does: <c>Date</c>, timers, and <c>requestAnimationFrame</c>
     /// in every tab and frame, the ones the app opens included. It covers the whole browser, survives navigation, <c>App.RestartAsync</c>,
-    /// and <c>App.ClearStateAsync</c>, and ends with the attempt.
+    /// and <c>Context.Storage.ClearAsync</c>, and ends with the attempt.
     /// </summary>
     public BrowserClock Clock { get; }
 
@@ -734,7 +734,7 @@ internal sealed class Browser
 
     /// <summary>
     /// Emulates CSS media features on every open tab and every tab opened after them, the app's own included,
-    /// for the rest of the attempt, through <c>App.RestartAsync</c> and <c>App.ClearStateAsync</c>: the page's
+    /// for the rest of the attempt, through <c>App.RestartAsync</c> and <c>Context.Storage.ClearAsync</c>: the page's
     /// <c>@media</c> rules and <c>matchMedia</c> both read them. A feature left out keeps its value. It works
     /// before the first navigation, so the page loads with them.
     /// </summary>

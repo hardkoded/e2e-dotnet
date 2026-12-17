@@ -147,6 +147,25 @@ The first screen of this context, for the whole test.
 
 **Value:** [Screen](/api/E2E/Screen/)
 
+<a id="E2E_Context_Secrets_"></a>
+<a id="E2E_Context_Secrets"></a>
+
+### Secrets
+
+
+```csharp
+public Secrets Secrets { get; }
+```
+
+
+The secrets [Secrets](/api/E2E/LaunchOptions/#E2E_LaunchOptions_Secrets) and [SecretProviders](/api/E2E/LaunchOptions/#E2E_LaunchOptions_SecretProviders) gave `launch()`, by name, for
+`Locator.FillAsync` and the agent. A name `launch()` lacks fails with
+`SECRET_UNAVAILABLE`, naming `launch({ secrets })`. Upstream's global `secrets.get`, which finds the launch's secrets
+itself. .NET-only: tests run side by side in one process, so a launched context holds its own. Only a context `launch()` opened has
+them; a test's own context reads [Current](/api/E2E/Secrets/#E2E_Secrets_Current).
+
+**Value:** [Secrets](/api/E2E/Secrets/)
+
 <a id="E2E_Context_Storage_"></a>
 <a id="E2E_Context_Storage"></a>
 
@@ -158,10 +177,9 @@ public ContextStorage Storage { get; }
 ```
 
 
-The context's persisted storage: cookies and local storage on a browser, app data on a device. Only a context
-`launch()` opened, or one of its siblings made with `CreateAsync`, has one; a test's own context has none, as upstream's `TestContext` declares no `storage`
-member, and reading it here refuses with `UNSUPPORTED_CAPABILITY`. Upstream's `context.storage`
-(`types/context.ts`), which only the launched `Context` carries; one C# class serves both here.
+The context's persisted storage: cookies and local storage on a browser, app data on a device. `SetAsync` and
+[ClearAsync(CancellationToken)](/api/E2E/ContextStorage/#E2E_ContextStorage_ClearAsync_System_Threading_CancellationToken_) close the app and leave it closed: open it again with `App.OpenAsync()`. Upstream's
+`context.storage` (`types/context.ts`), which a test's own context carries as well as a launched one.
 
 **Value:** [ContextStorage](/api/E2E/ContextStorage/)
 
