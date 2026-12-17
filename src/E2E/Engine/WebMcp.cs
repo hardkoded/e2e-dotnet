@@ -85,10 +85,10 @@ public sealed class WebMcp
     /// How deep the JSON of a tool's schema, input, or result may nest. <c>JSON.parse</c> has no depth limit, and <see cref="JsonDocument"/> stops at 64
     /// by default, which would turn a deeply nested result into text (.NET-only).
     /// </summary>
-    private static readonly JsonDocumentOptions ParseOptions = new() { MaxDepth = 1024 };
+    private static readonly JsonDocumentOptions ParseOptions = new() { MaxDepth = 1100 };
 
-    /// <summary>The write limit that matches <see cref="ParseOptions"/>: <c>ToJsonString</c> stops at 1000 by default (.NET-only).</summary>
-    private static readonly JsonSerializerOptions WriteOptions = new() { MaxDepth = 1024 };
+    /// <summary>The write limit: <c>ToJsonString</c> stops at 1000 by default, and the call envelope adds a few levels to an input parsed up to <see cref="ParseOptions"/> deep (.NET-only).</summary>
+    private static readonly JsonSerializerOptions WriteOptions = new() { MaxDepth = 1200 };
 
     /// <summary>The input of a call that gave none: an empty object.</summary>
     private static readonly JsonElement EmptyInput = JsonSerializer.SerializeToElement(new JsonObject());
