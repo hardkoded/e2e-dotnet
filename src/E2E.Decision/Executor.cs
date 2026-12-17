@@ -360,15 +360,29 @@ internal sealed class DecisionStep
     private async Task<StepVerdict> JudgeAsync()
     {
         var (path, space, screenshot) = await ViewAsync(true).ConfigureAwait(false);
-        // `vision: 'only'` judges the pixels alone, tree or no tree; without granted pixels the tree still decides.
-        var pixelsOnly = _ctx.Step.Vision == VisionMode.Only && screenshot is not null;
+        var pixelsOnly = _ctx.Step.Vision == VisionMode.Only;
+        // The caller excluded the tree, so withheld pixels leave nothing to judge: a denial, as the built-in agent reports it.
+        if (pixelsOnly && screenshot is null)
+        {
+            throw new AgentException(
+                "POLICY_DENIED",
+                "agent.assert vision: 'only' requires available pixel evidence; the semantic tree is not judged instead"
+            );
+        }
+
         if (space is null && !pixelsOnly)
         {
             return Executor.Inconclusive("A complete semantic observation is required.");
         }
 
+        // Pixels alone: neither the tree nor the location reaches the model.
         var answers = await AskAsync(
-                Questions.AssertionRequest(_ctx.Step.Instruction, path, pixelsOnly ? null : space, screenshot)
+                Questions.AssertionRequest(
+                    _ctx.Step.Instruction,
+                    pixelsOnly ? "" : path,
+                    pixelsOnly ? null : space,
+                    screenshot
+                )
             )
             .ConfigureAwait(false);
         if (answers is null)
