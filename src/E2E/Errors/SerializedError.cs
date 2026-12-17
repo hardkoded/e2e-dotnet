@@ -42,6 +42,17 @@ internal static class ErrorSerializer
     /// <summary>The code a cancelled step carries.</summary>
     public const string Cancelled = "CANCELLED";
 
+    /// <summary>The error of <paramref name="category"/> with <paramref name="code"/> and <paramref name="message"/>, and no cause. Upstream's <c>new E2EError(category, code, message, { retryable })</c>.</summary>
+    public static E2EException Rebuild(string category, string code, string message, bool retryable) =>
+        category switch
+        {
+            "configuration" => new ConfigurationException(code, message),
+            "infrastructure" when retryable => new EngineException(code, message, true) { Mapped = true },
+            "infrastructure" => new InfrastructureException(code, message),
+            "test" => new TestException(code, message),
+            _ => new E2EException(code, message),
+        };
+
     /// <summary>The code, category, and message of a thrown value. A value the runner does not know is a test failure with code <c>ERROR</c>.</summary>
     public static (string Category, string Code, string Message, bool Retryable) Classify(Exception cause)
     {

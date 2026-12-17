@@ -98,6 +98,9 @@ public class App
         _steps = steps;
     }
 
+    /// <summary>The target's <c>app.linkBase</c>, the base a deep link is named against when the target has no <c>app.url</c> (upstream's <c>labelBaseOf</c>).</summary>
+    internal string? LinkBase { get; set; }
+
     /// <summary>What the engine adds to the app, set by the context that made it.</summary>
     internal EngineMembers? EngineMembers { get; set; }
 
@@ -119,6 +122,7 @@ public class App
         EngineMembers = other.EngineMembers;
         _pinnedApp = other._pinnedApp;
         _target = other._target;
+        LinkBase = other.LinkBase;
         PinnedScreen = other.PinnedScreen;
         OperationBudget = other.OperationBudget;
         LifecycleBudget = other.LifecycleBudget;
@@ -177,7 +181,7 @@ public class App
                 ? Task.FromException(
                     new TestException("APP_URL_REQUIRED", "app.open() needs an app URL; the target declares no app.url")
                 )
-                : OpenAtAsync(_baseUrl, Token(cancellationToken))
+                : OpenAtAsync(_baseUrl, Token(cancellationToken), failedOpen: true)
         );
     }
 
@@ -223,7 +227,9 @@ public class App
             return LaunchPinnedAppAsync(url, cancellationToken, screen);
         }
 
-        return RunStepAsync("screen.navigate", url, () => OpenAtAsync(url, Token(cancellationToken), screen));
+        return RunStepAsync("screen.navigate", Urls.NavigationLabel(url, LabelBase), () =>
+            OpenAtAsync(url, Token(cancellationToken), screen, failedOpen: true)
+        );
     }
 
     /// <summary>Goes back one entry in the history. With no earlier entry it does nothing.</summary>
@@ -452,7 +458,12 @@ public class App
     /// Opens <paramref name="url"/> as written through the engine's navigate, which resolves it and enforces its scheme policy; a refused
     /// connection is reported as the app being down, at the URL resolved against the app's for display (upstream's <c>openAt</c>).
     /// </summary>
-    private async Task OpenAtAsync(string url, CancellationToken cancellationToken, string? screen = null)
+    private async Task OpenAtAsync(
+        string url,
+        CancellationToken cancellationToken,
+        string? screen = null,
+        bool failedOpen = false
+    )
     {
         try
         {
@@ -477,6 +488,98 @@ public class App
         {
             throw unreachable;
         }
+        catch (Exception cause) when (failedOpen && cause is not OperationCanceledException)
+        {
+            var failed = FailedOpen(_baseUrl, LabelBase, url, cause);
+            if (ReferenceEquals(failed, cause))
+            {
+                throw;
+            }
+
+            throw failed;
+        }
+    }
+
+    /// <summary>The target's navigation base for step labels: the app's URL, else a declared deep-link base such as <c>app.linkBase</c>. Upstream's <c>labelBaseOf</c>.</summary>
+    private string? LabelBase =>
+        !string.IsNullOrWhiteSpace(_baseUrl) ? _baseUrl
+        : string.IsNullOrWhiteSpace(LinkBase) ? null
+        : LinkBase;
+
+    private static bool CauseHasSensitiveUrl(Exception? cause, HashSet<Exception>? seen = null)
+    {
+        if (cause is null)
+        {
+            return false;
+        }
+
+        seen ??= new HashSet<Exception>(ReferenceEqualityComparer.Instance);
+        if (!seen.Add(cause))
+        {
+            return false;
+        }
+
+        if (Urls.ContainsSensitiveUrl(cause.Message))
+        {
+            return true;
+        }
+
+        if (CauseHasSensitiveUrl(cause.InnerException, seen))
+        {
+            return true;
+        }
+
+        return cause is AggregateException aggregate
+            && aggregate.InnerExceptions.Any(each => CauseHasSensitiveUrl(each, seen));
+    }
+
+    /// <summary>
+    /// Preserves the error category and a scrubbed diagnostic without carrying a credential-bearing driver message or nested cause into the
+    /// report. Returns <paramref name="cause"/> itself when nothing in it is sensitive. Upstream's <c>failedOpen</c>.
+    /// </summary>
+    internal static Exception FailedOpen(string? baseHref, string? labelBase, string url, Exception cause)
+    {
+        var resolved = WhatwgUrl.Parse(url, baseHref);
+        var label = Urls.NavigationLabel(url, labelBase);
+        var trimmed = url.Trim();
+        var resolvedSensitive =
+            resolved is not null
+            && (resolved.Username != "" || resolved.Password != "" || resolved.Search != "" || resolved.Hash != "");
+        if (label == trimmed && !resolvedSensitive && !CauseHasSensitiveUrl(cause))
+        {
+            return cause;
+        }
+
+        // Keep URL-free configuration/setup diagnostics (APP_URL_REQUIRED, TEST_SETUP_FAILED) when they never echo the raw input.
+        var question = trimmed.IndexOf('?');
+        var hash = trimmed.IndexOf('#');
+        if (
+            cause
+                is E2EException
+                {
+                    Code: "APP_URL_REQUIRED" or "TEST_SETUP_FAILED" or "POLICY_DENIED" or "INVALID_ARGUMENT"
+                }
+            && !cause.Message.Contains(trimmed, StringComparison.Ordinal)
+            && !CauseHasSensitiveUrl(cause)
+            && (question == -1 || !cause.Message.Contains(trimmed[question..], StringComparison.Ordinal))
+            && (hash == -1 || !cause.Message.Contains(trimmed[hash..], StringComparison.Ordinal))
+        )
+        {
+            return cause;
+        }
+
+        var (category, code, _, retryable) = ErrorSerializer.Classify(cause);
+        var fallback = label == "" ? "navigation failed" : $"navigation to {label} failed";
+        // When the caller's own input or base URL carried sensitive parts, never echo driver text.
+        if (label != trimmed || resolvedSensitive)
+        {
+            return ErrorSerializer.Rebuild(category, code, fallback, retryable);
+        }
+
+        // For clean inputs whose driver error quoted a sensitive redirect URL, keep the scrubbed diagnostic if no residual query/fragment/userinfo remains; otherwise fail closed.
+        var scrubbed = Urls.RedactUrlsInText(cause.Message);
+        var safe = string.IsNullOrWhiteSpace(scrubbed) || Urls.HasResidualSensitiveUrl(scrubbed) ? fallback : scrubbed;
+        return ErrorSerializer.Rebuild(category, code, safe, retryable);
     }
 
     /// <summary><paramref name="url"/> resolved against the app's base for display, or as written when it cannot be.</summary>

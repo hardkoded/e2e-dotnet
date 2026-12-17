@@ -794,6 +794,7 @@ public sealed class E2ESession : IAsyncDisposable
             )
             {
                 ArtifactsDir = attemptDir,
+                LinkBase = options.LinkBase,
                 Redact = text => scope.Redactor.Redact(text),
                 Attach = scope.AttachArtifact,
                 Recordings = recordings,

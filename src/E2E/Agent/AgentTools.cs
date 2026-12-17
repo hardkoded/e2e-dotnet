@@ -466,7 +466,7 @@ public static class AgentTools
         {
             "type" when typeText && !verbs.Contains(ExecutorVerb.Type) => WithoutTarget(
                 FillFocused,
-                "Type a plain-text value into whatever has focus. After tap_at on a field the screen does not list, call type: the value is inserted at the caret of the focused field; set replace to clear it first. Several fields can be typed in one turn."
+                "Type a plain-text value into whatever has focus. The value is inserted at the caret; set replace to clear it first. Several fields can be typed in one turn."
             ),
             "type" when typeText => FillFocused,
             "press" when verbs.Contains(ExecutorVerb.PressKey) && !verbs.Contains(ExecutorVerb.Press) => WithoutTarget(
