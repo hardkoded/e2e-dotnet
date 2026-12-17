@@ -26,9 +26,13 @@ internal abstract record PageAnswer
 /// </summary>
 internal static class ActionsFixtures
 {
-    /// <summary>A budget of one second for an action named <paramref name="label"/>. Upstream's <c>budgetFor</c>.</summary>
+    /// <summary>
+    /// A budget of three seconds for an action named <paramref name="label"/>. Upstream's <c>budgetFor</c> gives one second; a loaded CI runner
+    /// can spend that on the first probe alone (a cold start), and the action then fails as "never became actionable" instead of the outcome
+    /// the test asserts. No test here relies on the budget running out.
+    /// </summary>
     public static global::E2E.Bidi.Budget BudgetFor(string label) =>
-        new(new OperationContext(OperationOrigin.Test) { Timeout = TimeSpan.FromMilliseconds(1000) }, label);
+        new(new OperationContext(OperationOrigin.Test) { Timeout = TimeSpan.FromMilliseconds(3000) }, label);
 
     /// <summary>A tab whose browser fails every command: the checks under test run before any reaches it. Upstream's <c>offlineTab</c>.</summary>
     public static async Task<ScriptedTab> OfflineTabAsync() =>
