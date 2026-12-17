@@ -1,0 +1,45 @@
+---
+title: "AppOpenOptions"
+description: "What OpenAsync opens the app with (upstream's AppOpenOptions)."
+editUrl: false
+prev: false
+next: false
+sidebar:
+  label: "AppOpenOptions"
+  hidden: true
+---
+
+<a id="E2E_AppOpenOptions"></a>
+
+Namespace: [E2E](/api/E2E/)
+
+
+```csharp
+public sealed record AppOpenOptions : IEquatable<AppOpenOptions>
+```
+
+
+What `OpenAsync` opens the app with (upstream's `AppOpenOptions`).
+
+**Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
+
+**Implements:** [IEquatable&lt;AppOpenOptions&gt;](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+
+[View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E/Run/AppOpenOptions.cs)
+
+## Properties
+
+<a id="E2E_AppOpenOptions_Restart_"></a>
+<a id="E2E_AppOpenOptions_Restart"></a>
+
+### Restart
+
+
+```csharp
+public bool Restart { get; init; }
+```
+
+
+Opens the app again even when it runs, keeping cookies and storage (upstream's `restart`).
+
+**Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)

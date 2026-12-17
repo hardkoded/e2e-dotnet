@@ -156,6 +156,23 @@ Every event arrives with the host's secrets redacted, the `App.BasicAuth` passwo
 
 **Value:** [Action&lt;SessionEvent&gt;](https://learn.microsoft.com/dotnet/api/system.action-1)
 
+<a id="E2E_LaunchOptions_SecretProviders_"></a>
+<a id="E2E_LaunchOptions_SecretProviders"></a>
+
+### SecretProviders
+
+
+```csharp
+public IReadOnlyDictionary<string, SecretProvider>? SecretProviders { get; init; }
+```
+
+
+Secrets whose value a function computes, asked on every fill, by name. .NET-only: upstream's `secrets` entry is a string or a
+function, and a C# dictionary holds one type, so the functions sit beside [Secrets](#E2E_LaunchOptions_Secrets) as `Runner`'s
+`SecretProviders` do. A value given in [Secrets](#E2E_LaunchOptions_Secrets) under the same name is refused.
+
+**Value:** [IReadOnlyDictionary&lt;string, SecretProvider&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlydictionary-2)
+
 <a id="E2E_LaunchOptions_Secrets_"></a>
 <a id="E2E_LaunchOptions_Secrets"></a>
 
@@ -163,12 +180,14 @@ Every event arrives with the host's secrets redacted, the `App.BasicAuth` passwo
 
 
 ```csharp
-public IReadOnlyDictionary<string, string>? Secrets { get; init; }
+public IReadOnlyDictionary<string, string?>? Secrets { get; init; }
 ```
 
 
 Secret values by name, at least 6 characters each. An agent receives one by name only. The values
 are redacted from what `Screen.Tree()` and the agent read, and from the errors a context throws.
+A null value takes its value from the `E2E_SECRET_<NAME>` variable of the same name
+([Env](#E2E_LaunchOptions_Env)). Read one with [Secrets](/api/E2E/Context/#E2E_Context_Secrets). A value computed at fill time goes in [SecretProviders](#E2E_LaunchOptions_SecretProviders).
 
 **Value:** [IReadOnlyDictionary&lt;string, string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlydictionary-2)
 

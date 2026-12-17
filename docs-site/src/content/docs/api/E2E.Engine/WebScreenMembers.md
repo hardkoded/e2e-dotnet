@@ -27,6 +27,23 @@ What each `screen` of a web target adds to [PageMembers](/api/E2E.Engine/PageMem
 
 [View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E/Engine/PageMembers.cs)
 
+## Properties
+
+<a id="E2E_Engine_WebScreenMembers_WebMcp_"></a>
+<a id="E2E_Engine_WebScreenMembers_WebMcp"></a>
+
+### WebMcp
+
+
+```csharp
+public WebMcp WebMcp { get; }
+```
+
+
+The tools this tab's page registers through WebMCP, listed and called from test code, even when the tab is in the background. Needs a browser with WebMCP: [WebMcp](/api/E2E.Engine/WebEngineOptions/#E2E_Engine_WebEngineOptions_WebMcp). Upstream's `webMcp`.
+
+**Value:** [WebMcp](/api/E2E.Engine/WebMcp/)
+
 ## Methods
 
 <a id="E2E_Engine_WebScreenMembers_FrameLocator_"></a>
