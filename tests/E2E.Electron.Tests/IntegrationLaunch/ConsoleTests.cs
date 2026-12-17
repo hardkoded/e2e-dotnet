@@ -19,8 +19,7 @@ public sealed class ConsoleTests : IAsyncDisposable
     public async Task Logs_a_string_V8_shortened_in_an_object_as_so_no_part_of_a_secret_in_it_reaches_the_log()
     {
         var token = "tok_" + string.Concat(Enumerable.Repeat("a1b2c3d4e5", 14));
-        var page =
-            $"<title>Logged</title><script>console.log({{ token: '{token}' }}); console.log('done');</script>";
+        var page = $"<title>Logged</title><script>console.log({{ token: '{token}' }}); console.log('done');</script>";
         var app = _launch.AppWith(
             $"app.whenReady().then(() => new BrowserWindow({{ show: false }}).loadURL('data:text/html,' + {JsonSerializer.Serialize(Uri.EscapeDataString(page))}));"
         );
