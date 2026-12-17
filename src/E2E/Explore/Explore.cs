@@ -408,12 +408,8 @@ public static class Explore
                 new ExploreBodyOptions(
                     state,
                     StepTimeout,
-                    target.App.Url is not null
-                        || (
-                            engine is not null
-                                ? TargetEngines.LaunchesPinnedApp(target, engine)
-                                : TargetEngines.LaunchesPinnedApp(target, handle!)
-                        ),
+                    // Upstream's explore leaves `openApp` unset, so the body opens whatever the target has: `openInitialApp`.
+                    true,
                     credentials,
                     string.Equals(agentName, "default", StringComparison.Ordinal) ? null : agentName,
                     Session: options.Session,
@@ -425,7 +421,7 @@ public static class Explore
             {
                 await body(
                         new ExploreFixtures(new SessionAgent(session.Agent), token =>
-                            session.App.OpenAsync(null, token)
+                            session.App.OpenInitialAsync(token)
                         ),
                         cancellationToken
                     )
