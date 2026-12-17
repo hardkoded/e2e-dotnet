@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using E2E.Engine;
+using Microsoft.Extensions.Time.Testing;
 
 namespace E2E.Bidi.Tests.PageLib;
 
@@ -30,10 +31,11 @@ public sealed class TheLibraryKeptInEachDocumentTests
     private static string[] Sent(BrowserWithDocuments browser) =>
         browser.Commands.Select(command => command.Args.Count == 0 ? "install" : command.Args[0]).ToArray();
 
-    private static global::E2E.Bidi.Budget BudgetOf(int milliseconds) =>
+    private static global::E2E.Bidi.Budget BudgetOf(int milliseconds, TimeProvider? clock = null) =>
         new(
             new OperationContext(OperationOrigin.Test) { Timeout = TimeSpan.FromMilliseconds(milliseconds) },
-            "locator.dragTo"
+            "locator.dragTo",
+            clock
         );
 
     private static Task<string?> Drag(BrowserWithDocuments browser) =>
@@ -197,13 +199,22 @@ public sealed class TheLibraryKeptInEachDocumentTests
     {
         var release = new TaskCompletionSource();
         await using var browser = BrowserWithDocuments.Start(holdInstall: release.Task);
-        var budget = BudgetOf(20);
+        // A fake clock: the budget's 20 ms must not lapse before the first input goes out, which a busy machine can let happen.
+        var clock = new FakeTimeProvider();
+        var budget = BudgetOf(20, clock);
         var drag = budget.RunAsync(async () =>
         {
             await budget.SendAsync(() => Task.FromResult<string?>(null));
             return await budget.SendAsync(() => Drag(browser));
         });
-        var error = await Assert.ThrowsAsync<EngineException>(() => drag);
+        var deadline = DateTime.UtcNow.AddSeconds(30);
+        while (!drag.IsCompleted && DateTime.UtcNow < deadline)
+        {
+            clock.Advance(TimeSpan.FromMilliseconds(25));
+            await Task.Delay(10);
+        }
+
+        var error = await Assert.ThrowsAsync<EngineException>(() => drag.WaitAsync(TimeSpan.FromSeconds(30)));
         Assert.Equal("ACTION_MAY_HAVE_COMMITTED", error.Code);
         release.SetResult();
     }

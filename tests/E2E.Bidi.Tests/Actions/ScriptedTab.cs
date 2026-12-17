@@ -26,9 +26,11 @@ internal abstract record PageAnswer
 /// </summary>
 internal static class ActionsFixtures
 {
-    /// <summary>A budget of one second for an action named <paramref name="label"/>. Upstream's <c>budgetFor</c>.</summary>
+    // .NET-only figure: upstream's budget is 1000 ms, which a loaded runner can spend on installing the page library before a
+    // pointer test sends its first input. No test using it waits the budget out, so the larger figure costs no time.
+    /// <summary>A budget of ten seconds for an action named <paramref name="label"/>. Upstream's <c>budgetFor</c> (one second).</summary>
     public static global::E2E.Bidi.Budget BudgetFor(string label) =>
-        new(new OperationContext(OperationOrigin.Test) { Timeout = TimeSpan.FromMilliseconds(1000) }, label);
+        new(new OperationContext(OperationOrigin.Test) { Timeout = TimeSpan.FromMilliseconds(10_000) }, label);
 
     /// <summary>A tab whose browser fails every command: the checks under test run before any reaches it. Upstream's <c>offlineTab</c>.</summary>
     public static async Task<ScriptedTab> OfflineTabAsync() =>

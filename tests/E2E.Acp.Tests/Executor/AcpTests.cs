@@ -689,7 +689,8 @@ public sealed class AcpTests : IDisposable
         var world = new TodoPage().World();
         var engine = new HookedEngine(new DocumentEngineAdapter(world));
         await using var session = await StartAsync(agent.Executor, world, engine: engine);
-        var run = session.Agent.ActAsync("add a todo", new ActOptions { Timeout = TimeSpan.FromSeconds(1) });
+        // .NET-only figure: the step's timeout also covers the agent process starting, which a busy machine can take over a second to do.
+        var run = session.Agent.ActAsync("add a todo", new ActOptions { Timeout = TimeSpan.FromSeconds(10) });
         await EventuallyAsync(() => Assert.Single(agent.Prompts()));
         var firstError = await Assert.ThrowsAsync<AgentException>(() => run);
         Assert.Equal("STEP_TIMEOUT", firstError.Code);

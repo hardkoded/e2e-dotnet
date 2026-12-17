@@ -328,7 +328,7 @@ internal sealed class DeviceLeases(IDeviceProvider provider, MobilePlatform plat
         }
 
         // Kept as each release settles, so one that stalls past the token never hides a sibling's failure.
-        var rejected = new List<(DeviceLease Lease, Exception Cause)>();
+        var rejected = new List<(int Index, DeviceLease Lease, Exception Cause)>();
         var releases = Task.WhenAll(
             leases.Select(
                 async (lease, index) =>
@@ -341,7 +341,7 @@ internal sealed class DeviceLeases(IDeviceProvider provider, MobilePlatform plat
                     {
                         lock (gate)
                         {
-                            rejected.Add((lease, cause));
+                            rejected.Add((index, lease, cause));
                         }
                     }
                     finally
@@ -366,11 +366,12 @@ internal sealed class DeviceLeases(IDeviceProvider provider, MobilePlatform plat
             context.Log($"stopped waiting: {abandoned.Message}");
         }
 
-        List<(DeviceLease Lease, Exception Cause)> failed;
+        List<(int Index, DeviceLease Lease, Exception Cause)> failed;
         List<DeviceLease> stalled;
         lock (gate)
         {
-            failed = [.. rejected];
+            // In lease order: the releases run side by side, so the order they settle in changes from run to run (a JS microtask queue keeps it fixed).
+            failed = [.. rejected.OrderBy(item => item.Index)];
             stalled = [.. pending.Values];
         }
 
