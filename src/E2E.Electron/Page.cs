@@ -394,7 +394,7 @@ public sealed class PageTarget : IInputTarget
                     }
                 },
                 CancellationToken.None,
-                TaskContinuationOptions.OnlyOnFaulted,
+                TaskContinuationOptions.NotOnRanToCompletion,
                 TaskScheduler.Default
             );
             return installed;

@@ -1587,6 +1587,8 @@ internal sealed partial class ElectronSurface
     {
         var page = window.Page;
         Action? release = null;
+        var ended = false;
+        var gate = new object();
         try
         {
             await Budgets
@@ -1601,7 +1603,14 @@ internal sealed partial class ElectronSurface
                             )
                             {
                                 budget.Check();
-                                release = page.KeepDrawing();
+                                // A gesture its caller stopped waiting for can start after the call ended: it takes nothing then.
+                                lock (gate)
+                                {
+                                    if (!ended)
+                                    {
+                                        release = page.KeepDrawing();
+                                    }
+                                }
                             }
 
                             await input(budget).ConfigureAwait(false);
@@ -1613,7 +1622,14 @@ internal sealed partial class ElectronSurface
         finally
         {
             // A renderer that never answers must not keep drawing after the call times out.
-            release?.Invoke();
+            Action? held;
+            lock (gate)
+            {
+                ended = true;
+                held = release;
+            }
+
+            held?.Invoke();
         }
 
         if (operation.Origin == OperationOrigin.Agent)
