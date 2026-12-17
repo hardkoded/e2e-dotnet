@@ -122,7 +122,7 @@ public sealed partial class OpenHostTraceTests : IDisposable
         {
             var session = await opened.OpenSessionAsync(new OpenSessionOptions { Name = name });
             session.Remember([Secret.Create("hostToken", secret)]);
-            await session.Fixtures.App.ScreenshotAsync($"home {secret}");
+            await session.Fixtures.Screen.ScreenshotAsync($"home {secret}");
             await Expect
                 .Soft(session.Fixtures.Screen.GetByRole("button", "Submit"))
                 .ToHaveCountAsync(2, TimeSpan.FromMilliseconds(200));
@@ -140,7 +140,7 @@ public sealed partial class OpenHostTraceTests : IDisposable
             Assert.DoesNotContain(secret, relative, StringComparison.Ordinal);
 
             var trace = await File.ReadAllTextAsync(session.TracePath);
-            Assert.Contains("app.screenshot", trace, StringComparison.Ordinal);
+            Assert.Contains("screen.screenshot", trace, StringComparison.Ordinal);
             Assert.Contains("ASSERTION_FAILED", trace, StringComparison.Ordinal);
             Assert.DoesNotContain(secret, trace, StringComparison.Ordinal);
             Assert.DoesNotContain('\u001b', trace);

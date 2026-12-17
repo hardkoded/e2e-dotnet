@@ -1,7 +1,7 @@
 {
   "version": 2,
   "createdAt": "2026-11-18T15:41:48.2126131+00:00",
-  "updatedAt": "2026-12-16T23:35:33.6389261+00:00",
+  "updatedAt": "2026-12-17T00:53:55.3085343+00:00",
   "description": "Initial baseline created by 'slopwatch init' on 2026-11-18 15:41:48 UTC",
   "entries": [
     {
@@ -6879,6 +6879,15 @@
       "codeSnippet": "Task.Delay(30)",
       "message": "Test uses Task.Delay(30) which may indicate a timing-dependent test",
       "baselinedAt": "2026-12-16T23:35:33.6388261+00:00"
+    },
+    {
+      "hash": "59563acac96af9a4",
+      "ruleId": "SW004",
+      "filePath": "tests/E2E.Tests/AppRecording/ScreenRecordingsRunTests.cs",
+      "lineNumber": 74,
+      "codeSnippet": "Task.Delay(300)",
+      "message": "Test uses Task.Delay(300) which may indicate a timing-dependent test",
+      "baselinedAt": "2026-12-17T00:53:55.3067556+00:00"
     }
   ]
 }

@@ -29,7 +29,7 @@ internal sealed class OpenSessionOptions
     /// <summary>The full name of one test of the config's <c>testAssembly</c> to run before the session is handed over, e.g. <c>Shop.CheckoutTests.MemberChecksOut</c>.</summary>
     public string? Test { get; init; }
 
-    /// <summary>Where on the app's URL the session opens instead of its root, as <c>App.OpenAsync(path)</c> takes it. Excludes <see cref="Test"/>.</summary>
+    /// <summary>Where on the app's URL the session opens instead of its root, as <c>Screen.NavigateAsync(path)</c> takes it. Excludes <see cref="Test"/>.</summary>
     public string? Path { get; init; }
 
     /// <summary>

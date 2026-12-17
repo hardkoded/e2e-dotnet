@@ -65,7 +65,7 @@ Details moved out of the agent skill. [Caching](/features/caching/) and [Observa
   `IStepExecutor.Tools` fails the call with `UNSUPPORTED_CAPABILITY`.
 - `ActOptions.OnBeforeAction` runs before each action, replayed ones included,
   with the same `Index` the action's `OnAction` event gets. Use it to capture
-  the screen an action started on (`App.ScreenshotAsync`). It does not wait
+  the screen an action started on (`Screen.ScreenshotAsync`). It does not wait
   for the screen to settle. A throw fails the step before the action runs,
   with `agent.act onBeforeAction failed: ...`.
 - The same options apply to [launched contexts](/docs/core/#replay-recorded-steps). Use `context.CreateAsync(new ContextOptions { Name = ... })` to separate their recordings by flow.

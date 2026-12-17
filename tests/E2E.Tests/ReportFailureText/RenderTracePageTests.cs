@@ -143,7 +143,7 @@ public sealed class RenderTracePageTests
                                 Step(1, api: "locator.tap", startedAt: At(5), durationMs: 500),
                                 Step(
                                     2,
-                                    api: "app.stopRecording",
+                                    api: "screen.stopRecording",
                                     startedAt: At(8),
                                     durationMs: 1000,
                                     artifacts: madeByStopStep
@@ -399,7 +399,7 @@ public sealed class RenderTracePageTests
                     Step(1, StepKind.Step, "test.step", label: "Type the password", parent: 0),
                     Step(2, api: "locator.fill", label: "Password", parent: 1),
                     Step(3, api: "locator.tap", status: StepStatus.Failed, error: error, label: "Submit", parent: 0),
-                    Step(4, api: "app.back", label: ""),
+                    Step(4, api: "screen.back", label: ""),
                 ]
             ),
         ]);
@@ -411,7 +411,7 @@ public sealed class RenderTracePageTests
                 "2. ✓ ↳ `test.step` \"Type the password\"",
                 "3. ✓ ↳ ↳ `locator.fill` `Password`",
                 "4. ✗ ↳ `locator.tap` `Submit`",
-                "5. ✓ `app.back`",
+                "5. ✓ `screen.back`",
             ],
             lines.Skip(at + 2).Take(5).Select(line => System.Text.RegularExpressions.Regex.Replace(line, @" \(.*$", ""))
         );

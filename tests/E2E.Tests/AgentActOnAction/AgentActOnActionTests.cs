@@ -15,7 +15,7 @@ namespace E2E.Tests.AgentActOnAction;
 /// Upstream's <c>describe('agent.act onAction')</c> of <c>agent-act-on-action.test.ts</c>: the hook runs after each action on the
 /// settled screen, for model-chosen and replayed actions alike; a throw from it fails the step without touching the step's
 /// recording; and a verification inside it never confirms the step it runs in. Upstream's hook takes a screenshot with
-/// <c>app.screenshot</c>, which the port does not have, so each hook here records its event, and the text it reads, in a list.
+/// <c>screen.screenshot</c>, which the port does not have, so each hook here records its event, and the text it reads, in a list.
 /// </summary>
 public sealed class AgentActOnActionTests
 {

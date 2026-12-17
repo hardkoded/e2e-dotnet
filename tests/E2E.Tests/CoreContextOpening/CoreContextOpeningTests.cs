@@ -261,7 +261,7 @@ public sealed class CoreContextOpeningTests : IAsyncLifetime
         };
         var first = await Host(fake, new LaunchOptions { App = FakeApp });
         await first.Screen.NavigateAsync("/");
-        var screenshot = await first.App.ScreenshotAsync("first");
+        var screenshot = await first.Screen.ScreenshotAsync("first");
         var results = await Task.WhenAll(
             Settled(first.CreateAsync(new ContextOptions())),
             Settled(first.CreateAsync(new ContextOptions()))
@@ -345,7 +345,7 @@ public sealed class CoreContextOpeningTests : IAsyncLifetime
         var fake = new CoreFakeEngine();
         var first = await Host(fake, new LaunchOptions { App = FakeApp });
         await first.Screen.NavigateAsync("/");
-        var screenshot = await first.App.ScreenshotAsync("first");
+        var screenshot = await first.Screen.ScreenshotAsync("first");
         {
             await using var sibling = await first.CreateAsync(new ContextOptions());
             await first.CloseAsync();

@@ -142,7 +142,7 @@ public sealed class RunnerEngineContractTests : IDisposable
         var fake = Fake();
         await using var session = await StartAsync(fake, "goes back");
         await session.Screen.NavigateAsync("/settings/billing");
-        await session.App.BackAsync();
+        await session.Screen.BackAsync();
         session.Complete();
 
         foreach (var method in new[] { nameof(IEngineSession.OpenAsync), nameof(IEngineSession.BackAsync) })
@@ -272,7 +272,7 @@ public sealed class RunnerEngineContractTests : IDisposable
         var fake = Fake();
         await using var session = await StartAsync(fake, "takes evidence");
         await session.Screen.NavigateAsync("/settings/billing");
-        await session.App.ScreenshotAsync("after-open");
+        await session.Screen.ScreenshotAsync("after-open");
         session.Complete();
         await session.DisposeAsync();
 

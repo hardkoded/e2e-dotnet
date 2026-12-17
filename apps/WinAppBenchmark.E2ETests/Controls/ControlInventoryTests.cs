@@ -308,7 +308,7 @@ public sealed class ControlInventoryTests : BenchmarkTest
     [Test]
     public async Task Screenshot_restart_and_clearState_reopen_the_app_on_its_home_list()
     {
-        var shot = await App.ScreenshotAsync("inventory");
+        var shot = await Screen.ScreenshotAsync("inventory");
         Assert.That(Path.IsPathRooted(shot), Is.True);
         Assert.That(shot, Does.Match(@"[\\/]screenshots[\\/]\d{3}-inventory\.png\z"));
         Assert.That(File.Exists(shot), Is.True);

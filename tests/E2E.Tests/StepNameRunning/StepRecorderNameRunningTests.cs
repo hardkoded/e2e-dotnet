@@ -85,10 +85,10 @@ public sealed class StepRecorderNameRunningTests
     public async Task Names_a_step_that_has_no_label_by_its_api_alone()
     {
         var (steps, end) = Recorder();
-        var back = Failure(steps.RunAsync(StepKind.App, "app.back", "", Never));
+        var back = Failure(steps.RunAsync(StepKind.App, "screen.back", "", Never));
         steps.NameRunning(Closed(), Cut);
         await end.CancelAsync();
-        Assert.Equal("the session closed while app.back was running", (await back)?.Message);
+        Assert.Equal("the session closed while screen.back was running", (await back)?.Message);
     }
 
     [Fact]

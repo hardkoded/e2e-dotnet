@@ -186,7 +186,7 @@ await Agent.ActAsync("open settings and turn on dark mode", new ActOptions
 {
     OnBeforeAction = async e =>
     {
-        await App.ScreenshotAsync($"before {e.Index}");
+        await Screen.ScreenshotAsync($"before {e.Index}");
     },
 });
 ```

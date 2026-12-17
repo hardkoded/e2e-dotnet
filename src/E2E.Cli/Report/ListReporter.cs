@@ -59,7 +59,7 @@ internal sealed partial class ListReporter
     /// <summary>Indentation of a replay notice under its test (upstream's <c>STEP_INDENT</c>).</summary>
     private const string StepIndent = "     ";
 
-    /// <summary>How many <c>app.screenshot</c> files the summary names before it counts the rest.</summary>
+    /// <summary>How many <c>screen.screenshot</c> files the summary names before it counts the rest.</summary>
     private const int ShownScreenshots = 10;
 
     private readonly IListReporterOutput _output;
@@ -138,7 +138,7 @@ internal sealed partial class ListReporter
     private readonly Dictionary<string, int> _runModels = new(StringComparer.Ordinal);
     private readonly Format.CacheTally _runCache = Format.EmptyCacheTally();
 
-    /// <summary>Report-relative paths of every <c>app.screenshot</c> file, in result order, for the <c>Screenshots</c> row.</summary>
+    /// <summary>Report-relative paths of every <c>screen.screenshot</c> file, in result order, for the <c>Screenshots</c> row.</summary>
     private readonly List<string> _screenshots = [];
 
     /// <summary>The configured models as the header names them; the summary's <c>AI</c> row names the models the steps reported instead.</summary>
@@ -788,13 +788,13 @@ internal sealed partial class ListReporter
     private static string? ScreenPathOf(FailureEvidence? failure, IReadOnlyList<ReportArtifact>? artifacts) =>
         failure?.Screen is { } screenId ? artifacts?.FirstOrDefault(artifact => artifact.Id == screenId)?.Path : null;
 
-    /// <summary>Report-relative paths of the screenshots the <c>app.screenshot</c> and <c>locator.screenshot</c> steps among <paramref name="steps"/> attached, in step order (upstream's <c>requestedScreenshots</c>).</summary>
+    /// <summary>Report-relative paths of the screenshots the <c>screen.screenshot</c> and <c>locator.screenshot</c> steps among <paramref name="steps"/> attached, in step order (upstream's <c>requestedScreenshots</c>).</summary>
     private static IEnumerable<string> RequestedScreenshots(
         IReadOnlyList<StepRecord> steps,
         IReadOnlyList<ReportArtifact> artifacts
     ) =>
         steps
-            .Where(step => step.Api is "app.screenshot" or "locator.screenshot")
+            .Where(step => step.Api is "screen.screenshot" or "locator.screenshot")
             .SelectMany(step => step.Artifacts)
             .Select(id =>
                 artifacts.FirstOrDefault(artifact => artifact.Id == id && artifact.Kind == "screenshot")?.Path
@@ -1883,7 +1883,7 @@ internal sealed partial class ListReporter
         return rows;
     }
 
-    /// <summary>The <c>Screenshots</c> row: each <c>app.screenshot</c> file, so a caller never has to search the results directory.</summary>
+    /// <summary>The <c>Screenshots</c> row: each <c>screen.screenshot</c> file, so a caller never has to search the results directory.</summary>
     private void PrintScreenshots()
     {
         var shown = _screenshots
@@ -1916,7 +1916,7 @@ internal sealed partial class ListReporter
 
         public ReportError? Error { get; init; }
 
-        /// <summary>Report-relative paths of the screenshots <c>app.screenshot</c> took, in attempt order.</summary>
+        /// <summary>Report-relative paths of the screenshots <c>screen.screenshot</c> took, in attempt order.</summary>
         public required IReadOnlyList<string> Screenshots { get; init; }
 
         /// <summary>What the runner saw when the last failure landed.</summary>

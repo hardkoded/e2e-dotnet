@@ -302,8 +302,11 @@ Reread every file as its reviewer and fix what you find.
 
 Members of `E2ETest` in every framework:
 
-- `App`: `OpenAsync()` (the app at its target URL; `OpenAsync(new AppOpenOptions { Restart = true })` opens it again keeping cookies and storage), `BackAsync`, `RestartAsync`, `ClearStateAsync`,
-  `ScreenshotAsync(label, new AppScreenshotOptions { FullPage, Clip })`, `StartRecordingAsync`/`StopRecordingAsync`, and
+- `Screen` also has `BackAsync`, `ScreenshotAsync(label, new AppScreenshotOptions { FullPage, Clip })`, and
+  `StartRecordingAsync`/`StopRecordingAsync`, which were on `App` before: their steps are `screen.back`,
+  `screen.screenshot`, `screen.startRecording`, and `screen.stopRecording`. A desktop screen refuses `BackAsync`
+  (`UNSUPPORTED_CAPABILITY`).
+- `App`: `OpenAsync()` (the app at its target URL; `OpenAsync(new AppOpenOptions { Restart = true })` opens it again keeping cookies and storage), `RestartAsync`, `ClearStateAsync`, and
   `BaseUrl` (the target URL with the run's port and no trailing slash, so
   `$"{App.BaseUrl}/api/users"` joins with one slash; null when the target
   declares no `app.url`). `Screen.NavigateAsync(path)` opens a path or URL (a path resolves against the target URL), and on the web opens a fresh tab after `App.CloseAsync`. A screen read, action, or `NewScreenAsync` before `App.OpenAsync()` fails with `APP_NOT_OPEN`. `NavigateAsync`
@@ -313,15 +316,15 @@ Members of `E2ETest` in every framework:
   target URL inside their own step, so the report shows `app.restart` or
   `app.clearState` alone, with no `app.open` after it. `ClearStateAsync` is
   `UNSUPPORTED_CAPABILITY` with `Connect.ReconnectEndpoint` or an
-  attempt-scoped `Browser` provider. `ScreenshotAsync(label)` returns the
+  attempt-scoped `Browser` provider. `Screen.ScreenshotAsync(label)` returns the
   absolute path of a redacted screenshot artifact under `screenshots/`; it
   masks secure fields only, after a `Secret` fill too, so a secret the app
   shows anywhere else is in the image. `FullPage = true` captures the whole
   scrollable page (web and Electron; every secure field on the page is masked) and
   `Clip = new ScreenshotClip(x, y, width, height)` one rectangle in CSS pixels
   from the viewport's corner, or the page's with `FullPage`; `Expect.That(Screen).ToHaveScreenshotAsync`
-  takes the same two on a `ScreenScreenshotOptions`, a locator takes neither. The config key `expect.toHaveScreenshot` (`threshold`, `maxDiffPixels`, `maxDiffPixelRatio`) sets the tolerance every call starts from; a call's `Threshold` replaces it, and a call that sets `MaxDiffPixels` or `MaxDiffPixelRatio` uses neither of the config's. A stored screenshot sits at `<test file>-snapshots/<name>-<target>-<os>.png`; `snapshotPathTemplate` in `e2e.config.json` moves it (tokens `{testFilePath}`, `{testFileDir}`, `{testFileName}`, `{arg}`, `{target}`, `{platform}`, `{ext}`; it needs `{arg}`, ends with `{ext}` or `.png`, stays inside the project). On a machine with no stored screenshots of its own, `ignoreSnapshots: true` in the config or `E2E_IGNORE_SNAPSHOTS=1` passes every `ToHaveScreenshotAsync` without comparing. `StartRecordingAsync(new RecordingOptions { Name = "dialog" })`
-  records one span of the screen and `StopRecordingAsync()` returns its videos
+  takes the same two on a `ScreenScreenshotOptions`, a locator takes neither. The config key `expect.toHaveScreenshot` (`threshold`, `maxDiffPixels`, `maxDiffPixelRatio`) sets the tolerance every call starts from; a call's `Threshold` replaces it, and a call that sets `MaxDiffPixels` or `MaxDiffPixelRatio` uses neither of the config's. A stored screenshot sits at `<test file>-snapshots/<name>-<target>-<os>.png`; `snapshotPathTemplate` in `e2e.config.json` moves it (tokens `{testFilePath}`, `{testFileDir}`, `{testFileName}`, `{arg}`, `{target}`, `{platform}`, `{ext}`; it needs `{arg}`, ends with `{ext}` or `.png`, stays inside the project). On a machine with no stored screenshots of its own, `ignoreSnapshots: true` in the config or `E2E_IGNORE_SNAPSHOTS=1` passes every `ToHaveScreenshotAsync` without comparing. `Screen.StartRecordingAsync(new RecordingOptions { Name = "dialog" })`
+  records one span of the screen and `Screen.StopRecordingAsync()` returns its videos
   (`RecordedVideoFile.Path` or `RecordedVideoLink.Url`), one per page on the
   web when the page was replaced meanwhile. One recording at a time (a second
   start, or a stop with none running, is `INVALID_ARGUMENT`), and none while the
@@ -456,7 +459,7 @@ mixed case, such as an SVG `viewBox`, has to be written that way.
 `ScreenshotAsync(label)` waits for one visible match, scrolls it into view, and
 returns the absolute path of the engine's screenshot cut to the part of its box
 inside the viewport (an attempt artifact under `screenshots/`, masked and at the
-same pixel density as `App.ScreenshotAsync`). Its box and the viewport must hold
+same pixel density as `Screen.ScreenshotAsync`). Its box and the viewport must hold
 still across the capture, and a match the page moves out is scrolled back. It
 fails with `LOCATOR_NOT_FOUND` for no visible match in the action timeout,
 `LOCATOR_AMBIGUOUS` for several, and `UNSUPPORTED_CAPABILITY` when the engine

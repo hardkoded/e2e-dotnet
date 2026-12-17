@@ -48,7 +48,7 @@ public sealed class ExplicitScreenshotSecrecyTests : IDisposable
         {
             Assert.Equal(
                 Path.Combine(AttemptDir(), "screenshots", "001-before-fill.png"),
-                await session.App.ScreenshotAsync("before-fill")
+                await session.Screen.ScreenshotAsync("before-fill")
             );
             Assert.Equal(1, engine.Screenshots);
             Assert.Single(session.StepRecords[^1].Artifacts);
@@ -58,12 +58,12 @@ public sealed class ExplicitScreenshotSecrecyTests : IDisposable
             Assert.Equal(Sentinel, engine.Filled);
             Assert.Equal(
                 Path.Combine(AttemptDir(), "screenshots", "002-after-fill.png"),
-                await session.App.ScreenshotAsync("after-fill")
+                await session.Screen.ScreenshotAsync("after-fill")
             );
             Assert.Equal(1, engine.Screenshots);
             Assert.Single(session.StepRecords[^1].Artifacts);
             var last = session.StepRecords[^1];
-            Assert.Equal("app.screenshot", last.Api);
+            Assert.Equal("screen.screenshot", last.Api);
             Assert.Equal(StepStatus.Passed, last.Status);
             Assert.DoesNotContain(
                 Sentinel,
@@ -110,7 +110,7 @@ public sealed class ExplicitScreenshotSecrecyTests : IDisposable
 
             Assert.Equal(
                 Path.Combine(AttemptDir(), "screenshots", "001-screenshot.png"),
-                await session.App.ScreenshotAsync()
+                await session.Screen.ScreenshotAsync()
             );
             Assert.Equal(1, engine.Screenshots);
             Assert.Single(session.StepRecords[^1].Artifacts);
@@ -139,7 +139,7 @@ public sealed class ExplicitScreenshotSecrecyTests : IDisposable
             Assert.DoesNotContain(value, error.Message, StringComparison.Ordinal);
             Assert.Null(engine.Filled);
 
-            await session.App.ScreenshotAsync();
+            await session.Screen.ScreenshotAsync();
             Assert.Equal(1, engine.Screenshots);
             session.Complete();
         }
@@ -161,10 +161,10 @@ public sealed class ExplicitScreenshotSecrecyTests : IDisposable
         try
         {
             session.Remember([Secret.Create("member-password", Sentinel)]);
-            var artifact = await session.App.ScreenshotAsync("after-" + Sentinel);
+            var artifact = await session.Screen.ScreenshotAsync("after-" + Sentinel);
 
             var step = session.StepRecords[^1];
-            Assert.Equal("app.screenshot", step.Api);
+            Assert.Equal("screen.screenshot", step.Api);
             Assert.DoesNotContain(Sentinel, step.Label, StringComparison.Ordinal);
             Assert.DoesNotContain(Sentinel, artifact, StringComparison.Ordinal);
             session.Complete();

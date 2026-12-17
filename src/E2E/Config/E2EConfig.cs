@@ -2638,7 +2638,7 @@ public sealed class AppConfig
     public string? AppPath { get; init; }
 
     /// <summary>
-    /// The base <c>App.OpenAsync(path)</c> joins a path to on a device target (upstream's <c>app.linkBase</c>): an absolute URL such as
+    /// The base <c>Screen.NavigateAsync(path)</c> joins a path to on a device target (upstream's <c>app.linkBase</c>): an absolute URL such as
     /// <c>https://shop.example.com</c>, or a bare scheme such as <c>shopapp://</c>, with no query or fragment. The joined link opens in the pinned
     /// app; an absolute link opens as given. Needs an engine that opens links, such as the device engine.
     /// </summary>

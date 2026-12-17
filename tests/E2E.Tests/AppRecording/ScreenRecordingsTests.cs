@@ -9,11 +9,11 @@ using E2E.Reports;
 namespace E2E.Tests.AppRecording;
 
 /// <summary>
-/// <c>describe('app recordings')</c> of upstream <c>tests/unit/app-recording.test.ts</c>: <c>app.startRecording</c> /
-/// <c>app.stopRecording</c> over the engine's one recorder, with spans moved into <c>recordings/</c>, the attempt's video and a span
+/// <c>describe('screen recordings')</c> of upstream <c>tests/unit/app-recording.test.ts</c>: <c>screen.startRecording</c> /
+/// <c>screen.stopRecording</c> over the engine's one recorder, with spans moved into <c>recordings/</c>, the attempt's video and a span
 /// never sharing it, and a failed start leaving nothing held.
 /// </summary>
-public sealed class AppRecordingsTests : IDisposable
+public sealed class ScreenRecordingsTests : IDisposable
 {
     private const string StartedAt = "2026-10-27T10:00:00.000Z";
 
@@ -142,7 +142,7 @@ public sealed class AppRecordingsTests : IDisposable
         var recordings = Recordings();
         var stop = await Assert.ThrowsAsync<TestException>(() => recordings.StopSpanAsync(Sink(), default));
         Assert.Equal("INVALID_ARGUMENT", stop.Code);
-        Assert.Contains("app.startRecording()", stop.Message, StringComparison.Ordinal);
+        Assert.Contains("screen.startRecording()", stop.Message, StringComparison.Ordinal);
         await recordings.StartSpanAsync("one", default);
         var second = await Assert.ThrowsAsync<TestException>(() => recordings.StartSpanAsync("two", default));
         Assert.Equal("INVALID_ARGUMENT", second.Code);
@@ -186,7 +186,7 @@ public sealed class AppRecordingsTests : IDisposable
         Assert.False(recordings.SpanRunning);
     }
 
-    private sealed class FakeSink(AppRecordingsTests owner) : IArtifactSink
+    private sealed class FakeSink(ScreenRecordingsTests owner) : IArtifactSink
     {
         public string Dir => owner._dir;
 
@@ -211,7 +211,7 @@ public sealed class AppRecordingsTests : IDisposable
             targetMethod?.Name == "get_" + nameof(ITargetSession.Artifacts) ? Artifacts : null;
     }
 
-    private sealed class FakeArtifacts(AppRecordingsTests owner, bool video) : ISessionArtifacts
+    private sealed class FakeArtifacts(ScreenRecordingsTests owner, bool video) : ISessionArtifacts
     {
         public Task<string> ScreenshotAsync(
             string? label,

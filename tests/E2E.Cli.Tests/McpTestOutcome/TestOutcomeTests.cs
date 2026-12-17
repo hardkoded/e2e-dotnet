@@ -65,7 +65,7 @@ public sealed class TestOutcomeTests
     {
         var steps = Enumerable
             .Range(0, 20)
-            .Select(index => Step(index, "app.back", string.Empty, StepStatus.Passed))
+            .Select(index => Step(index, "screen.back", string.Empty, StepStatus.Passed))
             .Append(
                 Step(
                     20,
@@ -91,7 +91,7 @@ public sealed class TestOutcomeTests
         Assert.Contains("\nAt TestOutcomeTests.cs:1:1\n", text, StringComparison.Ordinal);
         Assert.Contains("\nSteps, the last 15 of 21:\n", text, StringComparison.Ordinal);
         Assert.DoesNotContain("  6. ", text, StringComparison.Ordinal);
-        Assert.Contains("  7. ✓ app.back\n", text, StringComparison.Ordinal);
+        Assert.Contains("  7. ✓ screen.back\n", text, StringComparison.Ordinal);
     }
 
     [Fact]

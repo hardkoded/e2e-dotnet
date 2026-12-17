@@ -48,12 +48,12 @@ public sealed class ViewportScreenshotsPasswordMaskingAndSemanticTreeTests : Tes
     {
         await BidiContext.SetViewportAsync(960, 600);
 
-        var viewportShot = await App.ScreenshotAsync("visual-viewport");
+        var viewportShot = await Screen.ScreenshotAsync("visual-viewport");
         Assert.True(File.Exists(viewportShot));
         Assert.True(new FileInfo(viewportShot).Length > 100);
         var viewportPng = PngPixels.Read(viewportShot);
 
-        var fullPageShot = await App.ScreenshotAsync("visual-full", new AppScreenshotOptions { FullPage = true });
+        var fullPageShot = await Screen.ScreenshotAsync("visual-full", new AppScreenshotOptions { FullPage = true });
         Assert.True(File.Exists(fullPageShot));
         var fullPng = PngPixels.Read(fullPageShot);
         Assert.True(fullPng.Height > viewportPng.Height);
@@ -95,7 +95,7 @@ public sealed class ViewportScreenshotsPasswordMaskingAndSemanticTreeTests : Tes
         Assert.True(frameSurround.G > 200);
         Assert.True(frameSurround.R < 50);
 
-        var clippedShot = await App.ScreenshotAsync(
+        var clippedShot = await Screen.ScreenshotAsync(
             "visual-clip",
             new AppScreenshotOptions { Clip = new ScreenshotClip(0, 0, 200, 120) }
         );

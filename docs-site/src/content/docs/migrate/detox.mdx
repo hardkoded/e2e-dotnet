@@ -137,7 +137,7 @@ Calls the port lacks are under [What e2e doesn't have yet](#what-e2e-doesnt-have
 | `device.shake()` | `MobileContext.ShakeAsync()`, on a local simulator or emulator |
 | `device.setBiometricEnrollment(true)` | `MobileContext.EnrollBiometricsAsync(BiometricSensor.FaceId, true)` |
 | `device.matchFace()`, `device.unmatchFace()` | `MobileContext.SetBiometricsAsync(BiometricSensor.FaceId, BiometricResult.Match)` or `NonMatch` |
-| `device.takeScreenshot()` | `App.ScreenshotAsync("label")`, secure fields masked |
+| `device.takeScreenshot()` | `Screen.ScreenshotAsync("label")`, secure fields masked |
 | `device.takeScreenshot()` compared with an image snapshot library | `Expect.That(Screen).ToHaveScreenshotAsync("name.png")`. The port documents it for the web engine only and has no device run of it, so keep the Detox comparison until you have checked it on your device |
 | `:ios:` / `:android:` in a test name | `Assume.That` on the platform, such as `E2E_MOBILE_PLATFORM`, or a separate run per platform |
 | `device.getPlatform()` | the `Platform` property of `MobileAppTest`, `MobilePlatform.Ios` or `Android` |

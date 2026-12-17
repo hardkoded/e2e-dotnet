@@ -167,7 +167,7 @@ public sealed class ScriptedEngineActionsAndAppHooksTests
         await using var session = await StartAsync(engine, report);
         await session.Screen.NavigateAsync("/");
         await session.Screen.NavigateAsync("/settings");
-        await session.App.BackAsync();
+        await session.Screen.BackAsync();
         await session.App.RestartAsync();
         await session.App.ClearStateAsync();
         await Expect.That(session.Screen.GetByRole("button", "Submit")).ToBeVisibleAsync();
@@ -180,11 +180,13 @@ public sealed class ScriptedEngineActionsAndAppHooksTests
         await session.DisposeAsync();
 
         Assert.Equal(
-            ["screen.navigate", "screen.navigate", "app.back", "app.restart", "app.clearState"],
+            ["screen.navigate", "screen.navigate", "screen.back", "app.restart", "app.clearState"],
             report.LastAttempt()["steps"]!
                 .AsArray()
                 .Select(each => (string)each!["api"]!)
-                .Where(api => api.StartsWith("app.", StringComparison.Ordinal) || api == "screen.navigate")
+                .Where(api =>
+                    api.StartsWith("app.", StringComparison.Ordinal) || api is "screen.back" or "screen.navigate"
+                )
         );
     }
 

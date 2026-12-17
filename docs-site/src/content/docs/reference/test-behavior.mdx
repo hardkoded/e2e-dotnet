@@ -138,7 +138,7 @@ Text downloads are redacted only when they are UTF-8 without NUL bytes; other fi
   `WebContext.WaitForURLAsync`, and `Agent.WaitForAsync`. Reads,
   `Expect.Poll`, and plain-value checks confirm nothing (topic `agent`,
   "The replay cache").
-- `App.ScreenshotAsync(label)` keeps a redacted evidence screenshot under the
+- `Screen.ScreenshotAsync(label)` keeps a redacted evidence screenshot under the
   attempt's `screenshots/` and returns the absolute path of the file it wrote.
   `new AppScreenshotOptions { FullPage = true }` takes the whole scrollable page
   (web and Electron only, `UNSUPPORTED_CAPABILITY` from an engine that can't
@@ -156,8 +156,8 @@ Text downloads are redacted only when they are UTF-8 without NUL bytes; other fi
   project, relative to its root. It saves the same masked capture there and
   returns the absolute path. A path outside the project, a hidden file, or one
   under a hidden directory is `POLICY_DENIED`. When the engine records video, `start_recording {name?}` and `stop_recording` record the app for a person to watch and save the files under `.e2e/videos/<session>/`.
-- `App.StartRecordingAsync(new RecordingOptions { Name })` and
-  `App.StopRecordingAsync()` record one span, such as a transition, and return
+- `Screen.StartRecordingAsync(new RecordingOptions { Name })` and
+  `Screen.StopRecordingAsync()` record one span, such as a transition, and return
   the videos (`RecordedVideoFile.Path` or `RecordedVideoLink.Url`). They fail
   with `UNSUPPORTED_CAPABILITY` while the test's `video` records, so leave
   `video` off for that test.

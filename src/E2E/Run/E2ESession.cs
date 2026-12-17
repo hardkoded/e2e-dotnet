@@ -854,7 +854,7 @@ public sealed class E2ESession : IAsyncDisposable
                 ? new WindowScreen(pinnedEngine, scope.MarkVerified, softFailures, pinnedEngine.Swipe)
                 : new Screen(locatorEngine, scope.MarkVerified, softFailures, locatorEngine.Swipe);
             app.PinnedScreen = addressable ? OperationContext.FirstScreen : null;
-            screen.NavigateHook = (url, token) => app.NavigateAsync(app.PinnedScreen, url, token);
+            screen.Lifecycle = app;
             // What an engine fixture reads goes to the active screen: a screen of the attempt over the engine that names none.
             var unpinnedScreen = addressable ? new Screen(screen, locatorEngine) : screen;
             var fixtureContext = new EngineFixtureContext(
@@ -3185,10 +3185,10 @@ public sealed record E2ESessionOptions
     /// <summary>Called when a screenshot artifact is registered in this session, while its file is on disk. Upstream's <c>onScreenshot</c> of <c>StandaloneSessionOptions</c>.</summary>
     internal Action<SessionScreenshot>? OnScreenshot { get; init; }
 
-    /// <summary>Called when a recording of <c>app.StartRecordingAsync</c> is registered in this session, while its file is on disk. Upstream's <c>onRecording</c> of <c>StandaloneSessionOptions</c>.</summary>
+    /// <summary>Called when a recording of <c>Screen.StartRecordingAsync</c> is registered in this session, while its file is on disk. Upstream's <c>onRecording</c> of <c>StandaloneSessionOptions</c>.</summary>
     internal Action<SessionRecording>? OnRecording { get; init; }
 
-    /// <summary>Called when a recording of <c>app.StartRecordingAsync</c> that a hosted service keeps is linked in this session. Upstream's <c>onRecordingLink</c> of <c>StandaloneSessionOptions</c>.</summary>
+    /// <summary>Called when a recording of <c>Screen.StartRecordingAsync</c> that a hosted service keeps is linked in this session. Upstream's <c>onRecordingLink</c> of <c>StandaloneSessionOptions</c>.</summary>
     internal Action<SessionRecordingLink>? OnRecordingLink { get; init; }
 
     /// <summary>Called when a download artifact is registered in this session, while its file is on disk. Upstream's <c>onDownload</c> of <c>StandaloneSessionOptions</c>.</summary>

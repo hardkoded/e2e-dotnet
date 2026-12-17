@@ -67,7 +67,7 @@ public sealed class DeviceFixtureTests : BenchmarkTest
         await Expect.That(Screen.GetByTestId("Login Form")).ToBeVisibleAsync();
     }
 
-    // The app's own Back button pops the scenario: App.BackAsync is UNSUPPORTED_CAPABILITY on a desktop app.
+    // The app's own Back button pops the scenario: Screen.BackAsync is UNSUPPORTED_CAPABILITY on a desktop app.
     [Test]
     public async Task Back_pops_the_scenario()
     {

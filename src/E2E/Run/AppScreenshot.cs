@@ -7,15 +7,15 @@ using E2E.Internal;
 
 namespace E2E;
 
-/// <summary>One checked <c>app.ScreenshotAsync()</c> call. Upstream's <c>AppScreenshotCall</c> (<c>run/app-screenshot.ts</c>).</summary>
+/// <summary>One checked <c>Screen.ScreenshotAsync()</c> call. Upstream's <c>AppScreenshotCall</c> (<c>run/app-screenshot.ts</c>).</summary>
 internal sealed record AppScreenshotCall(string? Label, ScreenshotRegion Region);
 
-/// <summary><c>app.ScreenshotAsync()</c>: the engine's screenshot of the viewport or the whole page, cut to a clip when the call gives one. Upstream's <c>run/app-screenshot.ts</c>.</summary>
+/// <summary><c>Screen.ScreenshotAsync()</c>: the engine's screenshot of the viewport or the whole page, cut to a clip when the call gives one. Upstream's <c>run/app-screenshot.ts</c>.</summary>
 internal static class AppScreenshots
 {
-    private const string Api = "app.screenshot()";
+    private const string Api = "screen.screenshot()";
 
-    /// <summary>Checks the arguments of <c>app.ScreenshotAsync(label, options)</c>; <c>INVALID_ARGUMENT</c> before anything is captured. Upstream's <c>parseAppScreenshotCall</c>.</summary>
+    /// <summary>Checks the arguments of <c>Screen.ScreenshotAsync(label, options)</c>; <c>INVALID_ARGUMENT</c> before anything is captured. Upstream's <c>parseAppScreenshotCall</c>.</summary>
     public static AppScreenshotCall ParseAppScreenshotCall(string? label, AppScreenshotOptions? options) =>
         new(label, ScreenshotRegions.ParseScreenshotRegion(Api, options?.FullPage, options?.Clip));
 
@@ -42,7 +42,7 @@ internal static class AppScreenshots
     }
 
     /// <summary>
-    /// Captures one <c>app.ScreenshotAsync()</c> call and returns the file's path relative to <paramref name="artifactsDir"/>, as the engine
+    /// Captures one <c>Screen.ScreenshotAsync()</c> call and returns the file's path relative to <paramref name="artifactsDir"/>, as the engine
     /// named it. A full page, clipped or not, is the engine's to capture. A clip of the viewport is cut here from the engine's screenshot, at
     /// the screenshot's own pixel density, so it works on every engine; the file never outlives a call that failed to cut it. Upstream's
     /// <c>captureAppScreenshot</c>. <paramref name="operation"/> gives each engine call the budget a plain screenshot has.

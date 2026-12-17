@@ -105,7 +105,7 @@ Calls on `Device` run only on a device. Calls on `Screen`, `App`, `Agent`, and `
 | `stopApp`, `killApp` | `MobileContext.CloseAppAsync()`, a force stop; `App.RestartAsync()` to stop the app and launch it again |
 | `clearKeychain`, `openLink`, `setLocation`, `setAirplaneMode`, `setOrientation`, `setClipboard` | the same on `Device`, such as `MobileContext.OpenLinkAsync(url, app)`; on iOS the link opens into `app`, default the pinned app. `ClearKeychainAsync()` is iOS simulator only, `SetAirplaneModeAsync(true)` Android only. `SetLocationAsync(new Coordinates(latitude, longitude))`, `SetOrientationAsync(DeviceOrientation.LandscapeLeft)`; `MobileContext.ClipboardAsync()` reads the clipboard, and neither works on an Android build with no clipboard shell command. For `travel`, loop `MobileContext.SetLocationAsync` |
 | `pressKey: lock` | `MobileContext.LockAsync()` on Android 11 or newer or an iOS simulator; `MobileContext.UnlockAsync()` to come back |
-| `back`, `pressKey: Home`, `hideKeyboard`, `setDarkMode` | `App.BackAsync()` or `MobileContext.BackAsync()`, `MobileContext.HomeAsync()`, `MobileContext.DismissKeyboardAsync()`, `MobileContext.SetAppearanceAsync(Appearance.Dark)` |
+| `back`, `pressKey: Home`, `hideKeyboard`, `setDarkMode` | `Screen.BackAsync()` or `MobileContext.BackAsync()`, `MobileContext.HomeAsync()`, `MobileContext.DismissKeyboardAsync()`, `MobileContext.SetAppearanceAsync(Appearance.Dark)` |
 | platform-specific selectors | `MobileContext.Locator("role=text label=\"...\"")`, agent-device's selector terms |
 
 ### Taps, input, and swipes
@@ -133,7 +133,7 @@ Calls on `Device` run only on a device. Calls on `Screen`, `App`, `Agent`, and `
 | `assertVisible: { enabled, checked, selected, focused }` | `.ToBeVisibleAsync()`, then `.ToBeEnabledAsync()`, `.ToBeCheckedAsync()`, `.ToBeSelectedAsync()`, or `.ToBeFocusedAsync()` |
 | `assertTrue: ${...}` | `Assert.That(value, Is.True)`, or `Expect.Poll(read)` for a value that is still changing |
 | `assertScreenshot: { path, thresholdPercentage }` | `Expect.That(Screen).ToHaveScreenshotAsync(name, new ScreenshotOptions { MaxDiffPixelRatio = ... })`. The port documents it for the web engine only and has no device run of it, so keep the Maestro assertion until you have checked it on your device |
-| `takeScreenshot`, `startRecording`, `stopRecording` | `App.ScreenshotAsync("label")`, `App.StartRecordingAsync(new RecordingOptions { Name = "..." })`, `App.StopRecordingAsync()` |
+| `takeScreenshot`, `startRecording`, `stopRecording` | `Screen.ScreenshotAsync("label")`, `Screen.StartRecordingAsync(new RecordingOptions { Name = "..." })`, `Screen.StopRecordingAsync()` |
 | `assertWithAI`, `assertNoDefectsWithAI`, `extractTextWithAI` | `Agent.AssertAsync("...", new AssertOptions { Vision = VisionMode.On })`, `Agent.ExtractAsync<T>("...")`; the type is the schema |
 | `label` on a command | `Step("label", body)` on `E2ETest` around the call; reports show the label with the call under it |
 | `runFlow: file.yaml`, `onFlowStart`, `onFlowComplete` | a method on the test class or a base class; `[SetUp]`, `[TearDown]` (NUnit), `InitializeAsync`, `DisposeAsync` (xUnit v3) |

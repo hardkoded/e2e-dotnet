@@ -179,7 +179,7 @@ await Agent.ActAsync("sign in as {username}", new ActOptions
 | `scenario.recreate()` | To test a configuration change, rotate with `MobileContext.SetOrientationAsync(DeviceOrientation.LandscapeLeft)` and back. Keep tests that require activity recreation and saved-state restoration in Espresso |
 | `GrantPermissionRule.grant(...)` | `app.permissions` on the target, or `MobileContext.SetPermissionAsync(...)` before `App.OpenAsync()` |
 | `UiDevice.pressHome()`, `UiDevice.pressBack()` | `MobileContext.HomeAsync()`, `MobileContext.BackAsync()` |
-| `UiDevice.takeScreenshot()` | `App.ScreenshotAsync("label")`, secure fields masked |
+| `UiDevice.takeScreenshot()` | `Screen.ScreenshotAsync("label")`, secure fields masked |
 | `@Before`, `@After`, `@BeforeClass` | `[SetUp]`, `[TearDown]`, `[OneTimeSetUp]` (xUnit: the constructor, `IAsyncLifetime`, a class fixture) |
 | JUnit `@Category`, custom annotations (`-e annotation ...`) | `[Category("smoke")]` and `dotnet test --filter "TestCategory=smoke"` (xUnit: `[Trait]`) |
 | Gradle XML test report | The TRX or JUnit logger of `dotnet test` |

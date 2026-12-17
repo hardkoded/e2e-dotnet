@@ -338,7 +338,7 @@ With `video` on (see `references/debugging.md`), a local simulator or emulator a
 
 ### Record a transition
 
-`App.StartRecordingAsync(new RecordingOptions { Name = "sheet" })` and `App.StopRecordingAsync()` record one span of the device screen as an `.mp4` under `recordings/`, and return the videos (`RecordedVideoFile.Path`, or `RecordedVideoLink.Url` for a hosted device's recording). `Locator.BoundingBoxAsync` gives an element's frame in points (physical pixels on Android). Start after `app.OpenAsync()`. A recording started after `MobileContext.CloseAppAsync()` ends the device session when it stops, so open the app again after it. Taps show when `MobileOptions.VideoTouches` is `true`, except in a device provider's own recording. The test's `video` must be off: a start while it records is `UNSUPPORTED_CAPABILITY`.
+`Screen.StartRecordingAsync(new RecordingOptions { Name = "sheet" })` and `Screen.StopRecordingAsync()` record one span of the device screen as an `.mp4` under `recordings/`, and return the videos (`RecordedVideoFile.Path`, or `RecordedVideoLink.Url` for a hosted device's recording). `Locator.BoundingBoxAsync` gives an element's frame in points (physical pixels on Android). Start after `app.OpenAsync()`. A recording started after `MobileContext.CloseAppAsync()` ends the device session when it stops, so open the app again after it. Taps show when `MobileOptions.VideoTouches` is `true`, except in a device provider's own recording. The test's `video` must be off: a start while it records is `UNSUPPORTED_CAPABILITY`.
 
 ## A MAUI app with DevFlow
 

@@ -209,7 +209,7 @@ internal sealed class FakeEngine
                             Task.FromException(
                                 new EngineException(
                                     "UNSUPPORTED_CAPABILITY",
-                                    "app.back is not supported by this engine."
+                                    "screen.back is not supported by this engine."
                                 )
                             )
                         : null,

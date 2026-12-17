@@ -41,7 +41,7 @@ public sealed class ScreenshotsTests : TestbedTest
         var beside = await Screen.GetByTestId("username").BoundingBoxAsync();
         Assert.NotNull(field);
         Assert.NotNull(beside);
-        using var image = SKBitmap.Decode(await App.ScreenshotAsync("filled"));
+        using var image = SKBitmap.Decode(await Screen.ScreenshotAsync("filled"));
         // The capture's width over the content's is its scale: the window's own width counts its frame on Windows.
         var scale = image.Width / await ContentWidthAsync();
         Assert.Equal(1, BlackShare(image, field, scale));
@@ -55,7 +55,7 @@ public sealed class ScreenshotsTests : TestbedTest
         await Screen.GetByTestId("vault-pin").FillAsync("4321");
         var field = await Screen.GetByTestId("vault-pin").BoundingBoxAsync();
         Assert.NotNull(field);
-        using var image = SKBitmap.Decode(await App.ScreenshotAsync("vault-dialog"));
+        using var image = SKBitmap.Decode(await Screen.ScreenshotAsync("vault-dialog"));
         Assert.Equal(1, BlackShare(image, field, image.Width / await ContentWidthAsync()));
     }
 
@@ -83,7 +83,7 @@ public sealed class ScreenshotsTests : TestbedTest
         var field = await password.BoundingBoxAsync();
         Assert.NotNull(field);
         using var image = SKBitmap.Decode(
-            await App.ScreenshotAsync("whole", new AppScreenshotOptions { FullPage = true })
+            await Screen.ScreenshotAsync("whole", new AppScreenshotOptions { FullPage = true })
         );
         Assert.True(image.Height / scale > field.Y + field.Height);
         Assert.Equal(1, BlackShare(image, field, scale));

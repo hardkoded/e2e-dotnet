@@ -209,13 +209,13 @@ Every row works today. For an API that is not here, check [What e2e doesn't have
 | Playwright .NET | e2e |
 | --- | --- |
 | `Page.GotoAsync(path)` | `Screen.NavigateAsync(path)`; `WebContext.GotoAsync(url, new GotoOptions { WaitUntil, Timeout })` for the browser options |
-| `Page.GoBackAsync()` | `App.BackAsync()`, or `WebContext.BackAsync()` |
+| `Page.GoBackAsync()` | `Screen.BackAsync()`, or `WebContext.BackAsync()` |
 | `Page.GoForwardAsync()`, `Page.ReloadAsync()` | `WebContext.ForwardAsync()`, `WebContext.ReloadAsync()` |
 | `Page.Url`, `Page.TitleAsync()` | `await WebContext.UrlAsync()`, `await WebContext.TitleAsync()` |
 | `Page.WaitForURLAsync()` | `WebContext.WaitForURLAsync()`. A string is a URL glob, as in Playwright: `*`, `**`, `{a,b}`, and a literal `?`. A relative one resolves against `app.url`, and a string with no wildcard matches that URL exactly. `Expect.That(Browser).ToHaveURLAsync` compares a string exactly and reads no glob |
 | `Page.SetViewportSizeAsync()` | `WebContext.SetViewportAsync()`, before or after the first navigation |
-| `Page.ScreenshotAsync(new() { FullPage, Clip })` | `App.ScreenshotAsync(label, new AppScreenshotOptions { FullPage, Clip })`: redacted, attached to the report; `FullPage` on the web engine only |
-| a fresh `IBrowserContext` per test | every test starts in a fresh context; `App.RestartAsync()` recreates it, `App.ClearStateAsync()` also clears storage. No page opens before the first `App.OpenAsync` or `Screen.NavigateAsync`, or `WebContext.GotoAsync`, where Playwright starts on `about:blank` |
+| `Page.ScreenshotAsync(new() { FullPage, Clip })` | `Screen.ScreenshotAsync(label, new AppScreenshotOptions { FullPage, Clip })`: redacted, attached to the report; `FullPage` on the web engine only |
+| a fresh `IBrowserContext` per test | every test starts in a fresh context; `App.RestartAsync()` recreates it, `App.ClearStateAsync()` also clears storage. No page opens before the first `App.OpenAsync`, `Screen.NavigateAsync`, or `WebContext.GotoAsync`, where Playwright starts on `about:blank` |
 
 ### Network and browser
 
@@ -323,7 +323,7 @@ Planned is on the roadmap. Not yet has no date. Not planned is left out on purpo
 | `SelectOptionAsync(new[] { "a", "b" })`, `ClickAsync(new() { ClickCount })`, `HoverAsync(new() { Position })` | `WebContext.EvaluateAsync` for a multi-select; `WebContext.Mouse` with `BoundingBoxAsync()` |
 | `Expect(async () => { ... }).ToPassAsync()` with custom intervals | `PassOptions.Intervals`, a list of `TimeSpan` pauses whose last entry repeats. `PollOptions.Intervals` does the same for `Expect.Poll` |
 | `IsEditableAsync()`, `ToHaveAccessibleDescriptionAsync()`, `ToBeCheckedAsync(new() { Indeterminate })`, `UseInnerText` | `ToBeEditableAsync()` for `IsEditableAsync()`; a `GetByRole` query |
-| `ToHaveScreenshotAsync(new() { Animations, Caret, Scale, StylePath })` | The viewport, a clip, the whole page, or one locator in `ToHaveScreenshotAsync`; `App.ScreenshotAsync(label)` captures the viewport, the whole page, or a clip |
+| `ToHaveScreenshotAsync(new() { Animations, Caret, Scale, StylePath })` | The viewport, a clip, the whole page, or one locator in `ToHaveScreenshotAsync`; `Screen.ScreenshotAsync(label)` captures the viewport, the whole page, or a clip |
 | `Expect(locator, new() { Message })` | `Expect.That(locator, "message")`; the message opens the failure. `Timeout` on each call |
 | A custom matcher | An async helper that calls `Expect.That` |
 | `Playwright.Devices["iPhone 15"]`, `IsMobile`, `HasTouch`, `DeviceScaleFactor` | `WebEngineOptions.Viewport` and `UserAgent`; a mobile target for real touch |
@@ -333,7 +333,7 @@ Planned is on the roadmap. Not yet has no date. Not planned is left out on purpo
 | `Context.SetOfflineAsync()`, `SetGeolocationAsync()`, `Geolocation`, `Offline` | A route that aborts every request; a `WebContext.AddInitScriptAsync` stub; `app.permissions` on the target for the permission |
 | `IgnoreHTTPSErrors`, `BypassCSP`, `Proxy`, `LaunchOptions` | Serve the app over `http`; start the browser yourself and attach with `WebEngineOptions.Connect` |
 | `Playwright.APIRequest`, the `Request` fixture | `HttpClient` |
-| `TestContext.AddTestAttachment` | `App.ScreenshotAsync(label)` attaches a screenshot |
+| `TestContext.AddTestAttachment` | `Screen.ScreenshotAsync(label)` attaches a screenshot |
 | `Page.PauseAsync()` | `E2E_HEADLESS=0` to watch, `e2e mcp` to drive the app from a coding agent |
 
 ### Not yet

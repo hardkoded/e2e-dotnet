@@ -61,12 +61,24 @@ public sealed class ScreenStopRecordingWithAFailureTheEngineReportedTests : IDis
             ArtifactsDir = _dir,
         };
 
-        await app.StartRecordingAsync(new RecordingOptions { Name = "span" });
-        Assert.Same(broke, await Assert.ThrowsAsync<InvalidOperationException>(() => app.StopRecordingAsync()));
+        var screen = new Screen(
+            _ => Task.FromResult(new Observation { Route = "/", Roots = [] }),
+            (_, _, _) => Task.CompletedTask,
+            () => CancellationToken.None,
+            () => { },
+            TimeSpan.FromSeconds(1),
+            TimeSpan.FromSeconds(1)
+        )
+        {
+            Lifecycle = app,
+        };
+
+        await screen.StartRecordingAsync(new RecordingOptions { Name = "span" });
+        Assert.Same(broke, await Assert.ThrowsAsync<InvalidOperationException>(() => screen.StopRecordingAsync()));
         Assert.Equal([(ArtifactKind.Video, Path.Combine("recordings", "001-span.webm"))], registered);
         Assert.Equal("webm", File.ReadAllText(Path.Combine(_dir, "recordings", "001-span.webm")));
         var stop = steps.Completed()[^1];
-        Assert.Equal("app.stopRecording", stop.Api);
+        Assert.Equal("screen.stopRecording", stop.Api);
         Assert.Equal(StepStatus.Failed, stop.Status);
         Assert.Equal(["artifact-1"], stop.Artifacts);
     }

@@ -44,7 +44,7 @@ public sealed class HostEngineHandleTests : IDisposable
             var session = await host.OpenSessionAsync(new OpenSessionOptions { Name = "home screen" });
             Assert.Equal("kiosk", session.Target);
             Assert.Equal("web", session.Fixtures.Platform);
-            var shotPath = await session.Fixtures.App.ScreenshotAsync("home");
+            var shotPath = await session.Fixtures.Screen.ScreenshotAsync("home");
             Assert.True(File.Exists(shotPath));
             Assert.Empty(await session.CloseAsync());
         }

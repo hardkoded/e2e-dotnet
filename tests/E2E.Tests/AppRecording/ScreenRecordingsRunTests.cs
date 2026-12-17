@@ -8,14 +8,14 @@ using E2E.Reports;
 namespace E2E.Tests.AppRecording;
 
 /// <summary>
-/// <c>describe('app recordings')</c> of upstream <c>tests/integration/app-recording.test.ts</c>: <c>app.startRecording</c> /
-/// <c>app.stopRecording</c> on the real web engine. A span becomes a video under <c>recordings/</c> linked from its step, a page
+/// <c>describe('screen recordings')</c> of upstream <c>tests/integration/app-recording.test.ts</c>: <c>screen.startRecording</c> /
+/// <c>screen.stopRecording</c> on the real web engine. A span becomes a video under <c>recordings/</c> linked from its step, a page
 /// replaced mid-span gives one video per page, a span left running is kept at the attempt's end, and a span is refused while the
 /// test's video records, which still records as before. Partial: the port has no runner, so each upstream test is one session
 /// whose report is read, and the bodies are run by hand.
 /// </summary>
 [Collection(BrowserCollection.Name)]
-public sealed class AppRecordingsRunTests : IDisposable
+public sealed class ScreenRecordingsRunTests : IDisposable
 {
     // The output directory holds the results and the run's report.json beside them.
     private readonly string _results = Path.Combine(
@@ -30,7 +30,7 @@ public sealed class AppRecordingsRunTests : IDisposable
         string appUrl,
         string title,
         ResolvedRecording video,
-        Func<App, Task> body
+        Func<App, Screen, Task> body
     )
     {
         var session = await E2ESession.StartAsync(
@@ -45,7 +45,7 @@ public sealed class AppRecordingsRunTests : IDisposable
                 CacheEnabled = false,
             }
         );
-        await body(session.App);
+        await body(session.App, session.Screen);
         session.Complete();
         await session.DisposeAsync();
         var result = Assert.Single(session.Report()!.Run.Results);
@@ -64,15 +64,15 @@ public sealed class AppRecordingsRunTests : IDisposable
     private static readonly ResolvedRecording Off = new(RecordingMode.Off, RecordingSource.Default);
 
     [Fact]
-    public async Task Records_a_span_into_recordings_and_links_it_from_the_stop_step()
+    public async Task Links_the_video_from_screen_stopRecording()
     {
         using var app = await FixtureApp.StartAsync();
-        var (_, videos) = await RunAsync(app.Url, "records one span", Off, async fixture =>
+        var (_, videos) = await RunAsync(app.Url, "records one span", Off, async (fixture, screen) =>
         {
             await fixture.OpenAsync();
-            await fixture.StartRecordingAsync(new RecordingOptions { Name = "span" });
+            await screen.StartRecordingAsync(new RecordingOptions { Name = "span" });
             await Task.Delay(300);
-            var recorded = await fixture.StopRecordingAsync();
+            var recorded = await screen.StopRecordingAsync();
             Assert.Single(recorded);
             Assert.EndsWith(
                 "recordings" + Path.DirectorySeparatorChar + "001-span.webm",
@@ -83,7 +83,7 @@ public sealed class AppRecordingsRunTests : IDisposable
 
         var video = Assert.Single(videos);
         Assert.EndsWith("recordings/001-span.webm", video.Path, StringComparison.Ordinal);
-        Assert.Equal("app.stopRecording", video.Step);
+        Assert.Equal("screen.stopRecording", video.Step);
         var file = Path.Combine(_results, video.Path);
         Assert.True(File.Exists(file) && new FileInfo(file).Length > 0);
     }
@@ -92,12 +92,12 @@ public sealed class AppRecordingsRunTests : IDisposable
     public async Task Returns_one_video_per_page_when_the_page_is_replaced_mid_span()
     {
         using var app = await FixtureApp.StartAsync();
-        var (_, videos) = await RunAsync(app.Url, "one video per page", Off, async fixture =>
+        var (_, videos) = await RunAsync(app.Url, "one video per page", Off, async (fixture, screen) =>
         {
             await fixture.OpenAsync();
-            await fixture.StartRecordingAsync(new RecordingOptions { Name = "restart" });
+            await screen.StartRecordingAsync(new RecordingOptions { Name = "restart" });
             await fixture.RestartAsync();
-            var recorded = await fixture.StopRecordingAsync();
+            var recorded = await screen.StopRecordingAsync();
             Assert.Equal(
                 ["001-restart.webm", "001-restart-part2.webm"],
                 recorded.Select(video => Path.GetFileName(Assert.IsType<RecordedVideoFile>(video).Path))
@@ -114,10 +114,10 @@ public sealed class AppRecordingsRunTests : IDisposable
     public async Task Keeps_a_span_left_running_when_the_attempt_ends()
     {
         using var app = await FixtureApp.StartAsync();
-        var (_, videos) = await RunAsync(app.Url, "left running", Off, async fixture =>
+        var (_, videos) = await RunAsync(app.Url, "left running", Off, async (fixture, screen) =>
         {
             await fixture.OpenAsync();
-            await fixture.StartRecordingAsync();
+            await screen.StartRecordingAsync();
         });
 
         var video = Assert.Single(videos);
@@ -133,10 +133,10 @@ public sealed class AppRecordingsRunTests : IDisposable
             app.Url,
             "refused while the video records",
             new ResolvedRecording(RecordingMode.On, RecordingSource.Test),
-            async fixture =>
+            async (fixture, screen) =>
             {
                 await fixture.OpenAsync();
-                var refusal = await Assert.ThrowsAsync<ConfigurationException>(() => fixture.StartRecordingAsync());
+                var refusal = await Assert.ThrowsAsync<ConfigurationException>(() => screen.StartRecordingAsync());
                 Assert.Equal("UNSUPPORTED_CAPABILITY", refusal.Code);
             }
         );

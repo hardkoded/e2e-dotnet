@@ -474,7 +474,7 @@ internal sealed partial class MobileSurface
     }
 
     /// <summary>
-    /// <c>navigate</c> (<c>App.OpenAsync(path)</c>, the agent's <c>navigate</c> verb): the link as the test or the agent wrote it, joined to the
+    /// <c>navigate</c> (<c>Screen.NavigateAsync(path)</c>, the agent's <c>navigate</c> verb): the link as the test or the agent wrote it, joined to the
     /// target's <c>app.linkBase</c> and checked by <see cref="DeviceLinks.NavigationLink"/>, opens in the pinned app as
     /// <see cref="OpenLinkAsync(Uri, string?, CancellationToken)"/> would. Upstream's <c>navigate</c> in <c>mobile/src/handle.ts</c>.
     /// </summary>

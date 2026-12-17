@@ -13,7 +13,7 @@ namespace E2E.Tests.AgentActBeforeAction;
 /// Upstream's <c>describe('agent.act onBeforeAction')</c> of <c>agent-act-before-action.test.ts</c>: the hook runs before each action on
 /// the screen it starts on, for model-chosen and replayed actions alike, through the built-in loop; a throw from it fails the step before
 /// the action runs; and a verification inside it never confirms the step it runs in. Upstream's hook takes a screenshot with
-/// <c>app.screenshot</c>, which the document engine (the counter page here, where upstream runs a real browser on its fixture app) keeps
+/// <c>screen.screenshot</c>, which the document engine (the counter page here, where upstream runs a real browser on its fixture app) keeps
 /// none of, so each hook records the label it would have given the screenshot in a list. The tests that use the built-in loop script
 /// its model. Two tests are <c>Partial_</c>: the first does not check that each hook step holds one screenshot artifact, and the last
 /// makes its refused dispatch from a hand-rolled executor, because the port's loop turns a target that names no control away before the

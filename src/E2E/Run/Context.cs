@@ -425,8 +425,6 @@ public class WindowContext : Context
             if (!_held.TryGetValue(listed.Id, out var screen))
             {
                 screen = new WindowScreen(_first, _engine.OnScreen(listed.Id), listed.Id);
-                var id = listed.Id;
-                screen.NavigateHook = (url, token) => App.NavigateAsync(id, url, token);
                 screen.EngineMembers = _screenMembers?.Invoke(screen, listed);
                 _held[listed.Id] = screen;
             }

@@ -501,7 +501,7 @@ public sealed class ControlInventoryTests : BenchmarkTest
                         return false;
                     }
 
-                    var clipped = await App.ScreenshotAsync(
+                    var clipped = await Screen.ScreenshotAsync(
                         "header-clip",
                         new AppScreenshotOptions { Clip = new ScreenshotClip(box.X, box.Y, box.Width, box.Height) }
                     );
@@ -514,13 +514,13 @@ public sealed class ControlInventoryTests : BenchmarkTest
             )
             .ToBeAsync(true);
         var outside = await Assert.ThrowsAsync<TestException>(async () =>
-            await App.ScreenshotAsync(new AppScreenshotOptions { Clip = new ScreenshotClip(0, 100_000, 10, 10) })
+            await Screen.ScreenshotAsync(new AppScreenshotOptions { Clip = new ScreenshotClip(0, 100_000, 10, 10) })
         );
         Assert.That(outside?.Code, Is.EqualTo("INVALID_ARGUMENT"));
 
         // A device screen has no page past it to capture.
         var appFullPage = await Assert.ThrowsAsync<TestException>(async () =>
-            await App.ScreenshotAsync(new AppScreenshotOptions { FullPage = true })
+            await Screen.ScreenshotAsync(new AppScreenshotOptions { FullPage = true })
         );
         Assert.That(appFullPage?.Code, Is.EqualTo("UNSUPPORTED_CAPABILITY"));
         var assertedFullPage = await Assert.ThrowsAsync<TestException>(async () =>
@@ -534,7 +534,7 @@ public sealed class ControlInventoryTests : BenchmarkTest
     [Test]
     public async Task Screenshot_restart_and_clearState_reopen_the_app_on_its_home_list()
     {
-        var shot = await App.ScreenshotAsync("inventory");
+        var shot = await Screen.ScreenshotAsync("inventory");
         Assert.That(Path.IsPathRooted(shot), Is.True);
         Assert.That(shot, Does.Match(@"[\\/]screenshots[\\/]\d{3}-inventory\.png\z"));
         Assert.That(File.Exists(shot), Is.True);

@@ -7,16 +7,16 @@ using E2E.Tests.ScreenPinning;
 
 namespace E2E.Tests.ContextCreate;
 
-/// <summary>Upstream: packages/e2e/tests/integration/context-create.test.ts, describe('app.startRecording in a made context').</summary>
-public sealed class AppStartRecordingInAMadeContextTests
+/// <summary>Upstream: packages/e2e/tests/integration/context-create.test.ts, describe('screen.startRecording in a made context').</summary>
+public sealed class ScreenStartRecordingInAMadeContextTests
 {
     private static readonly InMemoryTest Recorded = new("records a span in a made context", async session =>
     {
         await session.App.OpenAsync();
         var guest = await session.Context.Context!.CreateAsync(new ContextOptions { Name = "guest" });
         await guest.Screen.NavigateAsync("/guest");
-        await guest.App.StartRecordingAsync(new RecordingOptions { Name = "checkout" });
-        await guest.App.StopRecordingAsync();
+        await guest.Screen.StartRecordingAsync(new RecordingOptions { Name = "checkout" });
+        await guest.Screen.StopRecordingAsync();
         await guest.CloseAsync();
     });
 
@@ -51,7 +51,7 @@ public sealed class AppStartRecordingInAMadeContextTests
             Assert.Equal("guest", video.Actor);
             Assert.Equal("recordings/guest-001-checkout.webm", Tail(video.Path!));
             Assert.True(File.Exists(Path.Combine(project.Dir, ".e2e", "results", video.Path!)));
-            var stopped = attempt.Steps.First(step => step.Api == "app.stopRecording");
+            var stopped = attempt.Steps.First(step => step.Api == "screen.stopRecording");
             Assert.Equal([video.Id], stopped.Artifacts);
         }
         finally
@@ -82,7 +82,7 @@ public sealed class AppStartRecordingInAMadeContextTests
             Assert.Equal("video/mp4", link.MediaType);
             Assert.Equal(ArtifactRedaction.Incomplete, link.Redaction);
             Assert.Equal(videos[1].StartedAt, link.StartedAt);
-            var stopped = attempt.Steps.First(step => step.Api == "app.stopRecording");
+            var stopped = attempt.Steps.First(step => step.Api == "screen.stopRecording");
             Assert.Equal("guest", stopped.Actor);
             Assert.Equal(videos.Select(video => video.Id), stopped.Artifacts);
             Assert.Equal(ArtifactProducerKind.Step, link.Producer.Kind);
