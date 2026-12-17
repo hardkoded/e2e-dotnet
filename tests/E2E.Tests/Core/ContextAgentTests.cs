@@ -157,7 +157,7 @@ public sealed class ContextAgentTests : IAsyncLifetime
         foreach (var round in new[] { 1, 2 })
         {
             var session = await opened.CreateAsync(new ContextOptions { Name = "checkout" });
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             var result = await session.Agent.ActAsync("checkout with the coupon");
             Assert.True(await session.Screen.GetByRole("checkbox").IsCheckedAsync());
             // A check after the step confirms its recording.
@@ -179,7 +179,7 @@ public sealed class ContextAgentTests : IAsyncLifetime
         {
             var opened = await HostOf(new DocumentEngineAdapter(Shop()), Cached(brain, cacheDir));
             await using var session = await opened.CreateAsync(new ContextOptions { Name = "checkout" });
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             var result = await session.Agent.ActAsync("checkout with the coupon");
             await session.Screen.GetByRole("status", "Paid").WaitForAsync();
             Assert.Equal(round == 1 ? "missed" : "self-finalized", result.Cache?.Mode);
@@ -198,7 +198,7 @@ public sealed class ContextAgentTests : IAsyncLifetime
         var cacheDir = Path.Combine(_dir, "cache");
         var opened = await HostOf(new DocumentEngineAdapter(Shop()), Cached(brain, cacheDir));
         var session = await opened.CreateAsync(new ContextOptions { Name = "checkout" });
-        await session.App.OpenAsync("/");
+        await session.Screen.NavigateAsync("/");
         await session.Agent.ActAsync("checkout with the coupon");
         await session.Screen.GetByRole("button", "Pay now").WaitForAsync();
         var caught = await Assert.ThrowsAnyAsync<E2EException>(() =>
@@ -228,7 +228,7 @@ public sealed class ContextAgentTests : IAsyncLifetime
         async Task Round(Func<global::E2E.Agent, Context, Task> steps, string name = "checkout")
         {
             var session = await opened.CreateAsync(new ContextOptions { Name = name });
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             await steps(session.Agent, session);
             await session.CloseAsync();
         }
@@ -293,7 +293,7 @@ public sealed class ContextAgentTests : IAsyncLifetime
                 },
             }
         );
-        await context.App.OpenAsync("/");
+        await context.Screen.NavigateAsync("/");
 
         // The removed cacheKey/cache act options have no member to pass: a named agent runs live, and the default has no model.
         var result = await context.Agent.ActAsync("checkout", new ActOptions { Agent = "checkout" });

@@ -42,7 +42,7 @@ public sealed class InitScriptsTests : IDisposable
         await AttemptAsync(site, initScripts, async session =>
         {
             string[] expected = ["source", "file", "function"];
-            await session.App.OpenAsync("/framed");
+            await session.Screen.NavigateAsync("/framed");
             Assert.Equal(expected, await SeenAtBootAsync(session));
             Assert.Equal(
                 expected,
@@ -55,7 +55,7 @@ public sealed class InitScriptsTests : IDisposable
             Assert.Equal(expected, await PollAsync(session, "window.tab.seenAtBoot ?? null"));
 
             await session.App.ClearStateAsync();
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             Assert.Equal(expected, await SeenAtBootAsync(session));
         });
     }
@@ -66,7 +66,7 @@ public sealed class InitScriptsTests : IDisposable
         using var site = await StartSiteAsync();
         await AttemptAsync(site, ["(window.trail ??= []).push('config');"], async session =>
         {
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             await session
                 .Web()
                 .AddInitScriptAsync(
@@ -90,12 +90,12 @@ public sealed class InitScriptsTests : IDisposable
                 );
             await session.Web().AddInitScriptAsync(WebInitScript.FromPath(FromFile));
             await session.App.ClearStateAsync();
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             Assert.Equal(["config", "wallet:0xabc", "own __proto__:true", "file"], await SeenAtBootAsync(session));
         });
         await AttemptAsync(site, null, async session =>
         {
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             Assert.Empty(await SeenAtBootAsync(session));
         });
     }

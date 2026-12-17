@@ -12,7 +12,7 @@ public sealed class OnboardingWizardTests : BenchmarkTest
     [SetUp]
     public async Task OpenTheOnboardingWizard()
     {
-        await App.OpenAsync("/e/onboarding-wizard");
+        await Screen.NavigateAsync("/e/onboarding-wizard");
         await Expect.That(Screen.GetByText("Step 1 of 5")).ToBeVisibleAsync();
     }
 

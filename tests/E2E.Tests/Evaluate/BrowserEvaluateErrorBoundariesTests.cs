@@ -294,7 +294,7 @@ public sealed class BrowserEvaluateErrorBoundariesTests
             Exception? error = null;
             try
             {
-                await session.App.OpenAsync("/");
+                await session.Screen.NavigateAsync("/");
                 await body(session);
             }
             catch (Exception ex)

@@ -15,7 +15,7 @@ public sealed class ScrollTests
         var directory = TempCache();
         async Task Body(TestContext ctx)
         {
-            await ctx.App.OpenAsync("/rows");
+            await ctx.Screen.NavigateAsync("/rows");
             await ctx.Agent.ActAsync("open row 12");
             await Expect.That(ctx.Screen.GetByRole("status")).ToContainTextAsync("Opened Row 12");
         }
@@ -53,7 +53,7 @@ public sealed class ScrollTests
             .Map("/details", page => page.Heading("Details"));
         async Task Body(TestContext ctx)
         {
-            await ctx.App.OpenAsync("/start");
+            await ctx.Screen.NavigateAsync("/start");
             await ctx.Agent.ActAsync("read the details, then finish");
             await Expect.That(ctx.Screen.GetByRole("status", "Finished")).ToBeVisibleAsync();
         }

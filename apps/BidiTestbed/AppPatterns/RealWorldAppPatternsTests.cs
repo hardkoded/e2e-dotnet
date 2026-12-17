@@ -18,7 +18,7 @@ public sealed class RealWorldAppPatternsTests : TestbedTest
     public override async ValueTask InitializeAsync()
     {
         await base.InitializeAsync();
-        await App.OpenAsync("/app-patterns");
+        await Screen.NavigateAsync("/app-patterns");
     }
 
     [Fact]

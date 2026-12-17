@@ -23,7 +23,7 @@ internal static class BillingSession
 
     internal static async Task UpgradeAsync(E2ESession session)
     {
-        await session.App.OpenAsync("/settings/billing");
+        await session.Screen.NavigateAsync("/settings/billing");
         await session.Agent.ActAsync("upgrade the workspace to the Pro plan");
         await session.Agent.AssertAsync("the invoice preview shows a prorated amount");
     }

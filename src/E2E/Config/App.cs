@@ -35,7 +35,7 @@ internal sealed record PortRequest(string Host, int? Port);
 /// <param name="AppIdentity">The identity the engine's <c>validate</c> returned: the app it pins, such as a bundle id or a build path; null when it returned none, or the app was resolved without an engine.</param>
 /// <param name="BundleId"><c>app.bundleId</c>.</param>
 /// <param name="AppPath"><c>app.appPath</c>.</param>
-/// <param name="LinkBase">The link base <c>App.OpenAsync(path)</c> joins on a device target; see <see cref="AppConfig.LinkBase"/>.</param>
+/// <param name="LinkBase">The link base <c>Screen.NavigateAsync(path)</c> joins on a device target; see <see cref="AppConfig.LinkBase"/>.</param>
 /// <param name="LaunchArguments"><c>app.launchArguments</c> as a list of strings; the engine checks it.</param>
 /// <param name="LaunchArgumentValues"><c>app.launchArguments</c> as an object of argument name to value, with a null value left out; the engine checks it.</param>
 /// <param name="Permissions"><c>app.permissions</c> as a map of permission name to state.</param>

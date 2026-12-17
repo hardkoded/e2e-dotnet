@@ -30,7 +30,7 @@ public sealed class TraceCacheStrictCacheFailsAStepWhoseKeyChangedUnderItsRecord
             )
         )
         {
-            await session.App.OpenAsync("/settings/billing");
+            await session.Screen.NavigateAsync("/settings/billing");
             var error = await Assert.ThrowsAsync<AgentException>(() =>
                 session.Agent.ActAsync("upgrade the workspace to the Pro plan")
             );
@@ -139,7 +139,7 @@ public sealed class TraceCacheStrictCacheFailsAStepWhoseKeyChangedUnderItsRecord
             onAct,
             context: context
         );
-        await session.App.OpenAsync("/settings/billing");
+        await session.Screen.NavigateAsync("/settings/billing");
         var result = await session.Agent.ActAsync("upgrade the workspace to the Pro plan");
         await session.Agent.AssertAsync("the invoice preview shows a prorated amount");
         session.Complete();

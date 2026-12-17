@@ -28,7 +28,7 @@ public sealed class WorkspaceWizardTests : E2ETest
     [Test]
     public async Task Step_1_name_the_workspace()
     {
-        await App.OpenAsync("/wizard");
+        await Screen.NavigateAsync("/wizard");
         await Screen.GetByLabel("Workspace name").FillAsync("Rocketry");
         await Screen.GetByRole("button", "Next").TapAsync();
         await Expect.That(Screen.GetByRole("heading", "Step 2: Plan")).ToBeVisibleAsync();

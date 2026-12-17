@@ -428,7 +428,7 @@ public sealed class ReplayThroughTheActTests
         CoreTests.RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/signup");
+                await ctx.Screen.NavigateAsync("/signup");
                 var result = await ctx.Agent.ActAsync("sign up with {email}", new ActOptions { Params = parameters });
                 await after(ctx, result);
             },
@@ -534,7 +534,7 @@ public sealed class ReplayThroughTheActTests
         var directory = CoreTests.TempCache();
         async Task Body(TestContext ctx)
         {
-            await ctx.App.OpenAsync("/rows");
+            await ctx.Screen.NavigateAsync("/rows");
             await ctx.Agent.ActAsync("open row 12");
             await Expect.That(ctx.Screen.GetByRole("status")).ToContainTextAsync("Opened Row 12");
         }
@@ -656,7 +656,7 @@ public sealed class ReplayThroughTheActTests
         string? mode = null;
         try
         {
-            await session.Context.App.OpenAsync("/plan");
+            await session.Context.Screen.NavigateAsync("/plan");
             var parameters = new Dictionary<string, object?> { ["password"] = Secret.Create("password", "hunter2") };
             mode = (await session.Context.Agent.ActAsync("work the plan page", new ActOptions { Params = parameters }))
                 .Cache

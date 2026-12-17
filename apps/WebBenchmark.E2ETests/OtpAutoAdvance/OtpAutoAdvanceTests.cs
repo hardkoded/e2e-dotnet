@@ -10,7 +10,7 @@ namespace WebBenchmark.E2ETests.OtpAutoAdvance;
 public sealed class OtpAutoAdvanceTests : BenchmarkTest
 {
     [SetUp]
-    public async Task OpenTheOtpAutoAdvance() => await App.OpenAsync("/e/otp-auto-advance");
+    public async Task OpenTheOtpAutoAdvance() => await Screen.NavigateAsync("/e/otp-auto-advance");
 
     [Test]
     public async Task Focus_advances_with_each_digit_and_the_full_code_verifies()

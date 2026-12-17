@@ -242,15 +242,15 @@ public sealed class TestExtendFixturesTests
         var finished = Signal();
         var guard = Fixture("guard", [], (_, use) => use(null), auto: true);
         var engine = new CoreFakeEngine();
-        var outcome = await RunAsync(engine, [Test("times out", [guard], ["app"], async (_, fixtures) =>
+        var outcome = await RunAsync(engine, [Test("times out", [guard], ["screen"], async (_, fixtures) =>
                 {
                     await release.Task;
                     // Upstream's `.catch(() => undefined)`: what matters is what the engine saw.
-                    await Record.ExceptionAsync(() => OpenAsync(fixtures["app"], "/late"));
+                    await Record.ExceptionAsync(() => OpenAsync(fixtures["screen"], "/late"));
                     finished.TrySetResult();
-                }) with { Timeout = TimeSpan.FromMilliseconds(300) }, Test("next test", [guard], ["app"], async (_, fixtures) =>
+                }) with { Timeout = TimeSpan.FromMilliseconds(300) }, Test("next test", [guard], ["screen"], async (_, fixtures) =>
                 {
-                    await OpenAsync(fixtures["app"], "/next");
+                    await OpenAsync(fixtures["screen"], "/next");
                     release.TrySetResult();
                     await finished.Task;
                 })]);
@@ -282,11 +282,11 @@ public sealed class TestExtendFixturesTests
             ],
         };
         var engine = new CoreFakeEngine();
-        var outcome = await RunAsync(engine, [Test("times out", [], ["app"], async (_, fixtures) =>
+        var outcome = await RunAsync(engine, [Test("times out", [], ["screen"], async (_, fixtures) =>
                 {
                     await release.Task;
                     // Upstream's `.catch(() => undefined)`: what matters is what the engine saw.
-                    await Record.ExceptionAsync(() => OpenAsync(fixtures["app"], "/late"));
+                    await Record.ExceptionAsync(() => OpenAsync(fixtures["screen"], "/late"));
                     finished.TrySetResult();
                 }) with { Timeout = TimeSpan.FromMilliseconds(300), Scopes = [group] }]);
         Assert.Equal(E2E.Reports.ResultStatus.TimedOut, RunProject.ResultByTitle(outcome, "times out").Status);
@@ -301,11 +301,11 @@ public sealed class TestExtendFixturesTests
         var finished = Signal();
         var nav = Fixture(
             "nav",
-            ["app"],
+            ["screen"],
             (fixtures, use) =>
             {
                 // A worker fixture is handed a forwarder, which resolves the running test's `app` at each call.
-                var app = (ForwardedBuiltIn)fixtures["app"]!;
+                var app = (ForwardedBuiltIn)fixtures["screen"]!;
                 return use((Func<Task>)(() => OpenAsync(app.Current, "/late")));
             },
             scope: FixtureScope.Worker
@@ -320,9 +320,9 @@ public sealed class TestExtendFixturesTests
                     // Upstream's `.catch(() => undefined)`: what matters is what the engine saw.
                     await Record.ExceptionAsync(late);
                     finished.TrySetResult();
-                }) with { Timeout = TimeSpan.FromMilliseconds(300) }, Test("next test", [nav], ["app", "nav"], async (_, fixtures) =>
+                }) with { Timeout = TimeSpan.FromMilliseconds(300) }, Test("next test", [nav], ["screen", "nav"], async (_, fixtures) =>
                 {
-                    await OpenAsync(fixtures["app"], "/next");
+                    await OpenAsync(fixtures["screen"], "/next");
                     release.TrySetResult();
                     await finished.Task;
                 })],
@@ -339,7 +339,7 @@ public sealed class TestExtendFixturesTests
 
     private static TaskCompletionSource Signal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    private static Task OpenAsync(object? app, string url) => ((App)app!).OpenAsync(url);
+    private static Task OpenAsync(object? app, string url) => ((Screen)app!).NavigateAsync(url);
 
     private static List<bool> AbortedAtCall(CoreFakeEngine engine, string path, string? attemptId = null) =>
         [

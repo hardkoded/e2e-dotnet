@@ -365,11 +365,13 @@ internal sealed class SessionTestLines(TestLineOptions options)
 
             if (resolved.GetLeftPart(UriPartial.Authority) == appBase.GetLeftPart(UriPartial.Authority))
             {
-                return "await App.OpenAsync(" + SessionCatalog.Quote(resolved.PathAndQuery + resolved.Fragment) + ");";
+                return "await Screen.NavigateAsync("
+                    + SessionCatalog.Quote(resolved.PathAndQuery + resolved.Fragment)
+                    + ");";
             }
         }
 
-        return "await App.OpenAsync(" + SessionCatalog.Quote(url) + ");";
+        return "await Screen.NavigateAsync(" + SessionCatalog.Quote(url) + ");";
     }
 
     /// <summary>Records a performed action's line and puts it after the result's lead; a call that did not act (a point tool before any screenshot) prints and records nothing.</summary>

@@ -36,7 +36,7 @@ public sealed class TestStepInARunTests
                 new[]
                 {
                     (0, "step", "test.step", "Open the app", (int?)null, (string?)"beforeEach", "passed"),
-                    (1, "app", "app.open", "...", (int?)0, (string?)"beforeEach", "passed"),
+                    (1, "app", "screen.navigate", "...", (int?)0, (string?)"beforeEach", "passed"),
                     (2, "step", "test.step", "Read the heading", (int?)null, (string?)null, "passed"),
                     (3, "step", "test.step", "Find it", (int?)2, (string?)null, "passed"),
                     (4, "locator", "locator.waitFor", "...", (int?)3, (string?)null, "passed"),

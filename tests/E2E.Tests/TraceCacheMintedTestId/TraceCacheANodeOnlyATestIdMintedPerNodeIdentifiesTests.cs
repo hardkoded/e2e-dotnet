@@ -59,7 +59,7 @@ public sealed class TraceCacheANodeOnlyATestIdMintedPerNodeIdentifiesTests
                 TestTimeout = TimeSpan.FromSeconds(60),
             }
         );
-        await session.App.OpenAsync(path);
+        await session.Screen.NavigateAsync(path);
         var result = await session.Agent.ActAsync(instruction);
         await Expect.That(session.Screen.GetByRole("status")).ToHaveTextAsync(status);
         session.Complete();

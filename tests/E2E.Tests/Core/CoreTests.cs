@@ -95,7 +95,7 @@ public sealed class CoreTests : IAsyncLifetime
         var context = await FixtureHostOf(fake, new LaunchOptions { App = FakeApp });
 
         Assert.Equal("fake", context.Platform);
-        await context.App.OpenAsync("/");
+        await context.Screen.NavigateAsync("/");
         Assert.Equal("39,000", await context.Screen.GetByTestId("sale-price").TextContentAsync());
         Assert.Equal("gadget on fake", context.Members<CoreFakeFixtures>().Gadget);
         Assert.IsType<ContextStorage>(context.Storage);
@@ -123,7 +123,7 @@ public sealed class CoreTests : IAsyncLifetime
             "CANCELLED",
             (await Assert.ThrowsAnyAsync<E2EException>(() => context.CreateAsync(new ContextOptions()))).Code
         );
-        await third.App.OpenAsync("/");
+        await third.Screen.NavigateAsync("/");
         Assert.Equal("39,000", await third.Screen.GetByTestId("sale-price").TextContentAsync());
         var fourth = await third.CreateAsync(new ContextOptions());
         await third.CloseAsync();
@@ -131,7 +131,7 @@ public sealed class CoreTests : IAsyncLifetime
             "CANCELLED",
             (await Assert.ThrowsAnyAsync<E2EException>(() => third.Screen.GetByTestId("sale-price").CountAsync())).Code
         );
-        await fourth.App.OpenAsync("/");
+        await fourth.Screen.NavigateAsync("/");
         await fourth.CloseAsync();
         Assert.Equal(4, fake.Starts);
         Assert.Equal(4, fake.Disposes);
@@ -203,7 +203,7 @@ public sealed class CoreTests : IAsyncLifetime
             ]
         );
         var context = await FixtureHostOf(fake, new LaunchOptions { App = FakeApp });
-        await context.App.OpenAsync("/");
+        await context.Screen.NavigateAsync("/");
         await context.Screen.PauseAsync();
         Assert.Equal("39,000", await context.Screen.GetByTestId("sale-price").TextContentAsync());
     }
@@ -266,7 +266,7 @@ public sealed class CoreTests : IAsyncLifetime
         _hosts.Add(opened);
         var context = Assert.IsAssignableFrom<WindowContext>(opened);
         Assert.Equal("fake", context.Platform);
-        await context.App.OpenAsync("/");
+        await context.Screen.NavigateAsync("/");
         fake.Windows!.Add("Popup");
         var screens = await context.ScreensAsync();
         var first = screens[0];
@@ -569,7 +569,7 @@ public sealed class CoreTests : IAsyncLifetime
 
         var opened = await HostOf(new CoreFakeEngine(), new LaunchOptions { App = FakeApp, ArtifactsDir = "shots" });
         var session = opened;
-        await session.App.OpenAsync("/");
+        await session.Screen.NavigateAsync("/");
 
         Assert.Contains(
             Path.Combine(_dir, "shots"),
@@ -611,7 +611,7 @@ public sealed class CoreTests : IAsyncLifetime
         );
         var session = opened;
 
-        var failure = await Assert.ThrowsAnyAsync<E2EException>(() => session.App.OpenAsync("/broken"));
+        var failure = await Assert.ThrowsAnyAsync<E2EException>(() => session.Screen.NavigateAsync("/broken"));
 
         // Whatever an engine throws reaches the program with a code.
         Assert.Equal("ENGINE_FAILURE", failure.Code);
@@ -624,7 +624,10 @@ public sealed class CoreTests : IAsyncLifetime
         );
         Assert.Equal("CANCELLED", tap.Code);
         Assert.Contains("the context is disposed of", tap.Message, StringComparison.Ordinal);
-        Assert.Equal("CANCELLED", (await Assert.ThrowsAnyAsync<E2EException>(() => session.App.OpenAsync("/"))).Code);
+        Assert.Equal(
+            "CANCELLED",
+            (await Assert.ThrowsAnyAsync<E2EException>(() => session.Screen.NavigateAsync("/"))).Code
+        );
         // A read reaches the engine with no step around it, and says the same.
         var count = await Assert.ThrowsAnyAsync<E2EException>(() =>
             session.Screen.GetByTestId("sale-price").CountAsync()
@@ -654,7 +657,7 @@ public sealed class CoreTests : IAsyncLifetime
         };
         var root = await HostOf(fake, new LaunchOptions { App = FakeApp });
         var sibling = await root.CreateAsync(new ContextOptions());
-        await sibling.App.OpenAsync("/");
+        await sibling.Screen.NavigateAsync("/");
         var missing = sibling.Screen.GetByRole("button", "Missing");
         static async Task<Exception?> Failed(Task call)
         {
@@ -689,18 +692,18 @@ public sealed class CoreTests : IAsyncLifetime
         }
 
         var next = await root.CreateAsync(new ContextOptions());
-        var open = Failed(next.App.OpenAsync("/slow"));
-        var own = Failed(root.App.OpenAsync("/slow"));
+        var open = Failed(next.Screen.NavigateAsync("/slow"));
+        var own = Failed(root.Screen.NavigateAsync("/slow"));
         await root.CloseAsync();
         slow.SetResult();
         var cutOwn = Assert.IsAssignableFrom<E2EException>(await own);
         Assert.Equal("CANCELLED", cutOwn.Code);
-        Assert.Equal("the context was disposed of while app.open \"/slow\" was running", cutOwn.Message);
+        Assert.Equal("the context was disposed of while screen.navigate \"/slow\" was running", cutOwn.Message);
         Assert.Null(await open);
         await next.CloseAsync();
 
         // A call made after the dispose has nothing to name.
-        var after = await Assert.ThrowsAnyAsync<E2EException>(() => next.App.OpenAsync("/"));
+        var after = await Assert.ThrowsAnyAsync<E2EException>(() => next.Screen.NavigateAsync("/"));
         Assert.Equal("CANCELLED", after.Code);
         Assert.Equal("the context is disposed of", after.Message);
     }
@@ -845,7 +848,7 @@ public sealed class CoreTests : IAsyncLifetime
                 Timeout = TimeSpan.FromMilliseconds(200),
             }
         );
-        await browser.App.OpenAsync("/");
+        await browser.Screen.NavigateAsync("/");
         Assert.Contains(phoneSecret, await browser.Screen.TreeAsync(), StringComparison.Ordinal);
 
         // A context opened before the other launch redacts its values from the moment it declares them; one opened after does too.
@@ -858,7 +861,7 @@ public sealed class CoreTests : IAsyncLifetime
             }
         );
         Assert.Contains("the phone sent <secret:PHONE>", await browser.Screen.TreeAsync(), StringComparison.Ordinal);
-        await phone.App.OpenAsync("/");
+        await phone.Screen.NavigateAsync("/");
         Assert.Contains("the browser sent <secret:BROWSER>", await phone.Screen.TreeAsync(), StringComparison.Ordinal);
 
         var failure = await Assert.ThrowsAsync<TestException>(() => browser.Screen.GetByText(phoneSecret).TapAsync());
@@ -890,7 +893,7 @@ public sealed class CoreTests : IAsyncLifetime
                 Secrets = new Dictionary<string, string?> { ["SHOP_PASSWORD"] = "hunter2-secret" },
             }
         );
-        await saving.App.OpenAsync("/");
+        await saving.Screen.NavigateAsync("/");
         await saving
             .Screen.GetByRole("textbox", "Password")
             .FillAsync(Secret.Create("SHOP_PASSWORD", "hunter2-secret"));
@@ -902,7 +905,7 @@ public sealed class CoreTests : IAsyncLifetime
             state: true
         );
         var restoring = await HostOf(echo, new LaunchOptions { App = FakeApp, Storage = storage });
-        await restoring.App.OpenAsync("/");
+        await restoring.Screen.NavigateAsync("/");
 
         var tree = await restoring.Screen.TreeAsync();
         Assert.Contains("remembered", tree, StringComparison.Ordinal);
@@ -923,7 +926,7 @@ public sealed class CoreTests : IAsyncLifetime
                 Secrets = new Dictionary<string, string?> { ["SHOP_PASSWORD"] = "hunter2-secret" },
             }
         );
-        await context.App.OpenAsync("/");
+        await context.Screen.NavigateAsync("/");
 
         var nope = Assert.Throws<TestException>(() => context.Secrets.Get("NOPE"));
         Assert.Equal("SECRET_UNAVAILABLE", nope.Code);
@@ -956,7 +959,7 @@ public sealed class CoreTests : IAsyncLifetime
                 },
             }
         );
-        await context.App.OpenAsync("/");
+        await context.Screen.NavigateAsync("/");
 
         var started = DateTime.UtcNow;
         var failure = await Assert.ThrowsAsync<TestException>(() =>
@@ -1006,8 +1009,8 @@ public sealed class CoreTests : IAsyncLifetime
                 App = new LaunchApp { BundleId = "com.example.shop", LinkBase = "shopapp://" },
             }
         );
-        await context.App.OpenAsync("/products/A-1001");
-        await context.App.OpenAsync("https://shop.example.com/orders/42");
+        await context.Screen.NavigateAsync("/products/A-1001");
+        await context.Screen.NavigateAsync("https://shop.example.com/orders/42");
         Assert.Equal(["/products/A-1001", "https://shop.example.com/orders/42"], fake.OpenedLinks);
 
         var nowhere = await HostOf(
@@ -1016,7 +1019,7 @@ public sealed class CoreTests : IAsyncLifetime
         );
         Assert.Equal(
             "UNSUPPORTED_CAPABILITY",
-            (await Assert.ThrowsAnyAsync<E2EException>(() => nowhere.App.OpenAsync("/orders"))).Code
+            (await Assert.ThrowsAnyAsync<E2EException>(() => nowhere.Screen.NavigateAsync("/orders"))).Code
         );
         Assert.Equal(
             "UNSUPPORTED_CAPABILITY",
@@ -1031,7 +1034,7 @@ public sealed class CoreTests : IAsyncLifetime
         async Task<TimeSpan?> OpenTimeout(CoreFakeEngine fake, Context context)
         {
             var before = fake.Operations.Count;
-            await context.App.OpenAsync("/cart");
+            await context.Screen.NavigateAsync("/cart");
             return fake.Operations.Skip(before).First(operation => operation.Method == "session.openLink").Timeout;
         }
 

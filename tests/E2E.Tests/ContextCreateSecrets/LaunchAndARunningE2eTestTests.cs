@@ -38,9 +38,9 @@ public sealed class LaunchAndARunningE2eTestTests
                 {
                     Tests = [new InMemoryTest("launch inside a test", async session =>
                         {
-                            await session.App.OpenAsync("/reported");
+                            await session.Screen.NavigateAsync("/reported");
                             standalone = await Launched(new CoreFakeEngine(video: true));
-                            await standalone.App.OpenAsync("/standalone");
+                            await standalone.Screen.NavigateAsync("/standalone");
                         })],
                     EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new CoreFakeEngine(video: true)),
                     Config = JsonSerializer.Serialize(new Dictionary<string, object> { ["video"] = "on" }),
@@ -59,7 +59,7 @@ public sealed class LaunchAndARunningE2eTestTests
             // Still open after the test: the caller owns it, as upstream's afterAll does.
             Assert.NotNull(standalone);
             await using var context = standalone;
-            await context.App.OpenAsync("/after-test");
+            await context.Screen.NavigateAsync("/after-test");
         }
         finally
         {
@@ -77,7 +77,7 @@ public sealed class LaunchAndARunningE2eTestTests
                 var launched = await Launched(new CoreFakeEngine());
                 try
                 {
-                    await use(new Func<string, Task>(async target => await launched.App.OpenAsync(target)));
+                    await use(new Func<string, Task>(async target => await launched.Screen.NavigateAsync(target)));
                 }
                 finally
                 {

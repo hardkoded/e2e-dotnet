@@ -20,7 +20,7 @@ public sealed class PointerGesturesDragAndDropAndScrollingTests : TestbedTest
     public override async ValueTask InitializeAsync()
     {
         await base.InitializeAsync();
-        await App.OpenAsync("/interactions");
+        await Screen.NavigateAsync("/interactions");
     }
 
     [Fact]

@@ -32,7 +32,7 @@ public sealed class LoopGuardsAndTranscriptsTests
         var attempt = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/settings/billing");
+                await ctx.Screen.NavigateAsync("/settings/billing");
                 await ctx.Agent.ActAsync("keep poking the same thing forever");
             },
             world,

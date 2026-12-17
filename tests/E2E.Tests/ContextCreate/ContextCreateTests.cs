@@ -37,7 +37,7 @@ public sealed class ContextCreateTests
                             controller.Cancel();
                             try
                             {
-                                await other.App.OpenAsync("/after-abort");
+                                await other.Screen.NavigateAsync("/after-abort");
                             }
                             // Upstream catches the CANCELLED error; a cancelled attempt signal surfaces here as a bare
                             // cancellation beside the ended session's CANCELLED error.

@@ -217,7 +217,7 @@ public sealed class SurfaceScreenshotWhileNavigatingTests
             );
             await WebEngineTests.RunAsync(session, async () =>
             {
-                await session.App.OpenAsync("/hop?n=40");
+                await session.Screen.NavigateAsync("/hop?n=40");
                 await body(session, WebEngine.SurfaceOf(session.Engine)!.Page(), site);
             });
         }

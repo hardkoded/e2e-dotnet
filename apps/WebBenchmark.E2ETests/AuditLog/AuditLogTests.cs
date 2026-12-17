@@ -10,7 +10,7 @@ namespace WebBenchmark.E2ETests.AuditLog;
 public sealed class AuditLogTests : BenchmarkTest
 {
     [SetUp]
-    public async Task OpenTheAuditLog() => await App.OpenAsync("/e/audit-log");
+    public async Task OpenTheAuditLog() => await Screen.NavigateAsync("/e/audit-log");
 
     [Test]
     public async Task Page_1_lists_the_ten_newest_events()

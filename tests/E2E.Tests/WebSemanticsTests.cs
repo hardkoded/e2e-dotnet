@@ -138,7 +138,7 @@ public sealed class WebSemanticsTests
         var session = await StartSessionAsync(site.Url);
         await RunAsync(session, async () =>
         {
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             await session.Screen.GetByRole("button", "Open inside").TapAsync();
             await Expect.That(session.Screen.GetByRole("status")).ToContainTextAsync("open clicked");
             await session.Screen.GetByRole("button", "Closed inside").TapAsync();
@@ -167,7 +167,7 @@ public sealed class WebSemanticsTests
         var session = await StartSessionAsync(site.Url);
         await RunAsync(session, async () =>
         {
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             // A plain query does not enter an iframe, as upstream's (a frame locator does): the stitched tree is the agent's.
             Assert.Equal(0, await session.Screen.GetByRole("button", "Pay").CountAsync());
             var checkout = session.Web().FrameLocator("iframe[title=Checkout]");
@@ -244,7 +244,7 @@ public sealed class WebSemanticsTests
         var session = await StartSessionAsync(site.Url);
         await RunAsync(session, async () =>
         {
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             Assert.Equal("Order $42.00 due", await session.Screen.GetByTestId("item").TextContentAsync());
             Assert.Equal("hello", await session.Screen.GetByTestId("wrap").TextContentAsync());
         });

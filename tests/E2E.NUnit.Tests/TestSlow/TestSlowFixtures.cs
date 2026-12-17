@@ -55,7 +55,7 @@ public abstract class TestSlowFixtureBase : E2ETest
     protected async Task SleepThenCallAsync(int seconds)
     {
         await Task.Delay(TimeSpan.FromSeconds(seconds));
-        await App.OpenAsync("/");
+        await Screen.NavigateAsync("/");
     }
 }
 

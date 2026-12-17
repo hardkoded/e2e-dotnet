@@ -53,7 +53,7 @@ public sealed class TimeoutZeroOnAnEngineWithNoSessionDeadlineTests
                     Env = new Dictionary<string, string?>(),
                 }
             );
-            await context.App.OpenAsync("/");
+            await context.Screen.NavigateAsync("/");
             await context.Screen.GetByRole("button", "Increment").TapAsync(NoDeadline);
             Assert.Equal("1", await context.Screen.GetByRole("status", "Count").TextContentAsync());
 
@@ -82,7 +82,7 @@ public sealed class TimeoutZeroOnAnEngineWithNoSessionDeadlineTests
                             var guest = await session.Context.Context!.CreateAsync(
                                 new ContextOptions { Name = "guest" }
                             );
-                            await guest.App.OpenAsync("/");
+                            await guest.Screen.NavigateAsync("/");
                             await guest.Screen.GetByRole("button", "Increment").TapAsync(NoDeadline);
                             await Expect.That(guest.Screen.GetByRole("status", "Count")).ToHaveTextAsync("1");
                         })],
@@ -132,7 +132,7 @@ public sealed class TimeoutZeroOnAnEngineWithNoSessionDeadlineTests
                     Env = new Dictionary<string, string?>(),
                 }
             );
-            await context.App.OpenAsync("/");
+            await context.Screen.NavigateAsync("/");
             await context.Screen.GetByRole("button", "Increment").TapAsync(NoDeadline);
             Assert.Equal("1", await context.Screen.GetByRole("status", "Counter").TextContentAsync());
         }
@@ -160,7 +160,7 @@ public sealed class TimeoutZeroOnAnEngineWithNoSessionDeadlineTests
                             var guest = await session.Context.Context!.CreateAsync(
                                 new ContextOptions { Name = "guest" }
                             );
-                            await guest.App.OpenAsync("/");
+                            await guest.Screen.NavigateAsync("/");
                             await guest.Screen.GetByRole("button", "Increment").TapAsync(NoDeadline);
                             await Expect.That(guest.Screen.GetByRole("status", "Counter")).ToHaveTextAsync("1");
                         })],

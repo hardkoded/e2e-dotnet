@@ -61,7 +61,7 @@ public sealed class ContextAgentCacheTests : IAsyncLifetime
 
     private static async Task<string?> Checkout(Context session, string agent = "default")
     {
-        await session.App.OpenAsync("/");
+        await session.Screen.NavigateAsync("/");
         var result = await session.Agent.ActAsync("checkout with the coupon", new ActOptions { Agent = agent });
         await session.Screen.GetByRole("status", "Paid").WaitForAsync();
         return result.Cache?.Mode;

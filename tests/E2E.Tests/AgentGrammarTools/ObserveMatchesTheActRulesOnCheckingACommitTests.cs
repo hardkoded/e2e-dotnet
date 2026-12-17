@@ -20,7 +20,7 @@ public sealed class ObserveMatchesTheActRulesOnCheckingACommitTests
         await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/settings/billing");
+                await ctx.Screen.NavigateAsync("/settings/billing");
                 await ctx.Agent.ActAsync("look");
             },
             model: model

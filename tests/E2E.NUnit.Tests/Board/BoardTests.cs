@@ -23,7 +23,7 @@ public sealed class BoardTests : E2ETest
     [Test]
     public async Task Hover_reveals_the_card_menu_action()
     {
-        await App.OpenAsync("/board");
+        await Screen.NavigateAsync("/board");
 
         await Screen.GetByText("Card actions", exact: true).HoverAsync();
         await Screen.GetByRole("button", "Archive card").TapAsync();
@@ -34,7 +34,7 @@ public sealed class BoardTests : E2ETest
     [Test]
     public async Task SetInputFiles_resolves_paths_from_the_project_root()
     {
-        await App.OpenAsync("/board");
+        await Screen.NavigateAsync("/board");
 
         await Screen.GetByLabel("Attachment").SetInputFilesAsync("fixtures/attachment.txt");
 
@@ -44,7 +44,7 @@ public sealed class BoardTests : E2ETest
     [Test]
     public async Task Dragging_the_card_marks_it_done()
     {
-        await App.OpenAsync("/board");
+        await Screen.NavigateAsync("/board");
 
         await Screen.GetByText("Design review", exact: true).DragToAsync(Screen.GetByLabel("Done column"));
 

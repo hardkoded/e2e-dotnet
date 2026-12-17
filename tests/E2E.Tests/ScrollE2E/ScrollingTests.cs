@@ -71,7 +71,7 @@ public sealed class ScrollingTests
         );
         await WebEngineTests.RunAsync(session, async () =>
         {
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             var screen = session.Screen;
             var row = screen.GetByRole("button", "Row 100");
             await Expect.That(row).ToHaveCountAsync(0);
@@ -94,7 +94,7 @@ public sealed class ScrollingTests
         );
         await WebEngineTests.RunAsync(session, async () =>
         {
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             var screen = session.Screen;
             var pane = screen.GetByRole("list", "Pane");
             var item = screen.GetByRole("button", "Item 40");
@@ -120,7 +120,7 @@ public sealed class ScrollingTests
         );
         await WebEngineTests.RunAsync(session, async () =>
         {
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             var screen = session.Screen;
             var position = screen.GetByRole("status", "Scroll position");
             await screen.ScrollToAsync(ScrollEdge.Bottom);
@@ -145,7 +145,7 @@ public sealed class ScrollingTests
         );
         await WebEngineTests.RunAsync(session, async () =>
         {
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             var screen = session.Screen;
             await screen.GetByRole("list", "Pane").ScrollToAsync(ScrollEdge.Bottom);
             await Expect.That(screen.GetByRole("status", "Pane position")).Not.ToHaveTextAsync("0");
@@ -207,7 +207,7 @@ public sealed class ScrollingTests
         );
         await WebEngineTests.RunAsync(session, async () =>
         {
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             var screen = session.Screen;
             await screen
                 .GetByRole("list", "Pane")

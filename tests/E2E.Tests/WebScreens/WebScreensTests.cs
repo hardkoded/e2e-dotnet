@@ -508,7 +508,7 @@ public sealed class WebScreensTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task The_first_screen_stays_closed_while_another_tab_is_open_and_the_next_tab_of_an_empty_session_is_the_first()
+    public async Task A_closed_first_screen_never_reads_the_popup_and_a_navigation_revives_it()
     {
         await WithHandleAsync(async opened =>
         {
@@ -530,7 +530,6 @@ public sealed class WebScreensTests : IAsyncLifetime
             }
 
             await ClosedAsync(opened.ObserveAsync(FirstScreen));
-            await ClosedAsync(opened.OpenAsync(_url + "/other", FirstScreen));
             Assert.Equal(_url + "/popup", (await opened.ObserveAsync()).Location);
 
             // Closing the last tab is allowed here; the session then has no screen.
@@ -680,22 +679,14 @@ public sealed class WebScreensTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Open_with_no_tab_open_opens_the_first_tab_before_it_so_two_calls_give_two_tabs_and_neither_is_the_first()
+    public async Task Refuses_to_add_a_background_tab_after_the_last_screen_closed()
     {
         await WithHandleAsync(async opened =>
         {
             await opened.CloseAsync(FirstScreen);
+            var refused = await Assert.ThrowsAsync<EngineException>(() => opened.Handle.OpenScreenAsync(At(), None));
+            Assert.Equal("INVALID_STATE", refused.Code);
             Assert.Empty(await opened.ListAsync());
-            var both = await Task.WhenAll(
-                opened.Handle.OpenScreenAsync(At(), None),
-                opened.Handle.OpenScreenAsync(At(), None)
-            );
-            Assert.NotEqual(both[0].Id, both[1].Id);
-            Assert.Equal([(false, false), (false, false)], both.Select(screen => (screen.Active, screen.First)));
-            Assert.Equal(
-                [(true, true), (false, false), (false, false)],
-                (await opened.ListAsync()).Select(screen => (screen.Active, screen.First))
-            );
         });
     }
 

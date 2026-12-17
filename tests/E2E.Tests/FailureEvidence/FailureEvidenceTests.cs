@@ -281,7 +281,7 @@ public sealed class FailureEvidenceTests : IDisposable
         E2EException error;
         try
         {
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             error = await Assert.ThrowsAnyAsync<E2EException>(() => body(session.Screen));
         }
         catch

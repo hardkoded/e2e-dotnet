@@ -38,7 +38,7 @@ public sealed class ObserveWithTheTreeAndPixelsTests : IAsyncLifetime
         );
         try
         {
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             await session.Agent.ActAsync("look at the screen");
         }
         catch (Exception ex)

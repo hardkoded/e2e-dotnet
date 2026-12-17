@@ -51,7 +51,7 @@ public sealed class FixmeFixture : E2ETest
     [Test]
     public async Task Conditional()
     {
-        await App.OpenAsync("/");
+        await Screen.NavigateAsync("/");
         Fixme(true, "flaky on webkit");
         throw new InvalidOperationException("unreachable after a fixme");
     }

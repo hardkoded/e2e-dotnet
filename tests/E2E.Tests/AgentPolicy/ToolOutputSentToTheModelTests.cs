@@ -87,7 +87,7 @@ public sealed class ToolOutputSentToTheModelTests
         var result = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/");
+                await ctx.Screen.NavigateAsync("/");
                 await ctx.Agent.ActAsync(
                     "try the tools",
                     new ActOptions
@@ -160,7 +160,7 @@ public sealed class ToolOutputSentToTheModelTests
         var result = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/");
+                await ctx.Screen.NavigateAsync("/");
                 await ctx.Agent.ActAsync("read the rows");
             },
             world,

@@ -27,7 +27,7 @@ public sealed class TodosTests : E2ETest
     [SetUp]
     public async Task OpenTodos()
     {
-        await App.OpenAsync("/todos");
+        await Screen.NavigateAsync("/todos");
     }
 
     private async Task AddAsync(params string[] titles)
@@ -126,12 +126,12 @@ public sealed class TodosTests : E2ETest
         await Expect.That(Screen.GetByTestId("todo")).ToHaveCountAsync(1);
 
         await App.RestartAsync();
-        await App.OpenAsync("/todos");
+        await Screen.NavigateAsync("/todos");
         await Expect.That(Screen.GetByTestId("todo")).ToHaveCountAsync(1);
         await Expect.That(Screen.GetByTestId("todo").First()).ToContainTextAsync("Survive restart");
 
         await App.ClearStateAsync();
-        await App.OpenAsync("/todos");
+        await Screen.NavigateAsync("/todos");
         await Expect.That(Screen.GetByTestId("todo")).ToHaveCountAsync(0);
     }
 

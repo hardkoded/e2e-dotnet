@@ -40,7 +40,7 @@ public sealed class Dashboard : E2ETest
     public async Task Authenticate()
     {
         var admin = Credentials.User("admin");
-        await App.OpenAsync("/login");
+        await Screen.NavigateAsync("/login");
         await Screen.GetByLabel("Username").FillAsync(admin.Username);
         await Screen.GetByLabel("Password").FillAsync(admin.Password);
         await Screen.GetByRole("button", "Sign in").TapAsync();
@@ -52,7 +52,7 @@ public sealed class Dashboard : E2ETest
     [E2ESession("admin")]
     public async Task Opens_the_dashboard_directly()
     {
-        await App.OpenAsync("/dashboard");
+        await Screen.NavigateAsync("/dashboard");
     }
 }
 ```
@@ -73,7 +73,7 @@ public sealed class Dashboard : E2ETest
 ```csharp
 await using var host = await E2EHost.OpenAsync(new OpenHostOptions { Cwd = projectDir });
 await using var session = await host.OpenSessionAsync(new OpenSessionOptions { Name = "home screen" });
-await session.Fixtures.App.OpenAsync("/");
+await session.Fixtures.Screen.NavigateAsync("/");
 ```
 
 `OpenHostOptions.Config` takes an `E2EConfig` value instead of a file; `EngineFactory` builds the engine of a target, because a config file holds no engine. `session.CloseAsync()` returns the soft assertion, abandoned-step (`STEP_NOT_AWAITED`), timeout (`TEST_TIMEOUT`, when the session's deadline had passed), and cleanup failures; `DisposeAsync` throws them as an `AggregateException`. `session.Steps()` and `OpenSessionOptions.OnStep` report the steps as `E2E.Reports` types.

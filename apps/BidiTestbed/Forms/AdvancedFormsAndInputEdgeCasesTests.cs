@@ -18,7 +18,7 @@ public sealed class AdvancedFormsAndInputEdgeCasesTests : TestbedTest
     public override async ValueTask InitializeAsync()
     {
         await base.InitializeAsync();
-        await App.OpenAsync("/forms");
+        await Screen.NavigateAsync("/forms");
     }
 
     private static async Task ExpectActionFailedAsync(Func<Task> step, string? message = null)

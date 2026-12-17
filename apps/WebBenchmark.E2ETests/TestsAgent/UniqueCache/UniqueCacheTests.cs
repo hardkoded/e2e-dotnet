@@ -15,7 +15,7 @@ public sealed class UniqueCacheTests : TestsAgentTest
     public async Task Act_adds_an_address_with_a_run_unique_label()
     {
         var label = $"Cabin {Base36(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds())}";
-        await App.OpenAsync("/e/saved-addresses");
+        await Screen.NavigateAsync("/e/saved-addresses");
         await Agent.ActAsync(
             "add a new address labelled {label} at {line}",
             new ActOptions

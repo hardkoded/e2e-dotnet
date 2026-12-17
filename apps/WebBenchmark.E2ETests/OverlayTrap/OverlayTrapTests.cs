@@ -12,7 +12,7 @@ public sealed class OverlayTrapTests : BenchmarkTest
     [Test]
     public async Task Continues_only_after_the_banner_and_the_overlay_are_gone()
     {
-        await App.OpenAsync("/e/overlay-trap");
+        await Screen.NavigateAsync("/e/overlay-trap");
         await Screen.GetByRole("button", "Accept cookies").TapAsync();
         // The transparent overlay arrives half a second after load; its chip is the
         // only way to close it.

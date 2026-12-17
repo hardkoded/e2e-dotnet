@@ -16,7 +16,7 @@ public sealed class NativeDialogsTests : TestbedTest
     public override async ValueTask InitializeAsync()
     {
         await base.InitializeAsync();
-        await App.OpenAsync("/dialogs");
+        await Screen.NavigateAsync("/dialogs");
     }
 
     private sealed record Seen(DialogType Type, string Message, string DefaultValue);

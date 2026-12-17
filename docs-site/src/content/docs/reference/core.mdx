@@ -10,7 +10,7 @@ await using var context = await Launch.LaunchAsync(
     new WebEngine(),
     new LaunchOptions { App = new LaunchApp { Url = "https://shop.example.com" } }
 );
-await context.App.OpenAsync("/products/A-1001");
+await context.Screen.NavigateAsync("/products/A-1001");
 Console.WriteLine(await context.Screen.GetByTestId("sale-price").TextContentAsync());
 ```
 
@@ -58,11 +58,11 @@ Prepares an engine, starts a worker on it, and returns the first context. The fi
 
 | `LaunchApp` field | For | Meaning |
 | --- | --- | --- |
-| `Url` | web | The app's URL. `App.OpenAsync(path)` resolves against it. |
+| `Url` | web | The app's URL. `Screen.NavigateAsync(path)` resolves against it. |
 | `BasicAuth` | web | HTTP Basic credentials for the origin of `Url`. |
 | `BundleId` | mobile, desktop | The installed app to launch. |
 | `AppPath` | mobile, desktop, Electron | A mobile build, a macOS `.app` or Windows `.exe`, or an Electron app directory or entry file. |
-| `LinkBase` | mobile | What `App.OpenAsync(path)` joins the path to and opens as a link. |
+| `LinkBase` | mobile | What `Screen.NavigateAsync(path)` joins the path to and opens as a link. |
 | `Identity` | all | The app's name for recordings and for checking a storage `Blob`. |
 | `LaunchArguments`, `LaunchArgumentValues` | mobile, desktop, Electron | Arguments the app launches with. |
 | `Permissions`, `AllPermissions` | web, mobile | Permissions to grant or deny, or every one the engine can. |

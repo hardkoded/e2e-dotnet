@@ -59,7 +59,7 @@ public sealed class AgentActResizeTests
         Exception? error = null;
         try
         {
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             await session.Agent.ActAsync("check the layout on a phone");
         }
         catch (Exception ex)

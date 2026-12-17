@@ -18,7 +18,7 @@ public sealed class OnOneSharedBrowserAFreshAttemptPerTestTests
         var session = await WebSemanticsTests.StartSessionAsync(site.Url);
         await WebSemanticsTests.RunAsync(session, async () =>
         {
-            await session.App.OpenAsync("/form");
+            await session.Screen.NavigateAsync("/form");
             var screen = session.Screen;
 
             var observation = await screen.ObserveAsync(CancellationToken.None);
@@ -45,7 +45,7 @@ public sealed class OnOneSharedBrowserAFreshAttemptPerTestTests
         var session = await WebSemanticsTests.StartSessionAsync(site.Url);
         await WebSemanticsTests.RunAsync(session, async () =>
         {
-            await session.App.OpenAsync("/pointer");
+            await session.Screen.NavigateAsync("/pointer");
             var screen = session.Screen;
 
             var nodes = WebSemanticsTests.Flatten((await screen.ObserveAsync(CancellationToken.None)).Roots).ToList();
@@ -152,7 +152,7 @@ public sealed class OnOneSharedBrowserAFreshAttemptPerTestTests
         var session = await WebSemanticsTests.StartSessionAsync(site.Url);
         await WebSemanticsTests.RunAsync(session, async () =>
         {
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             var screen = session.Screen;
 
             // Not ported: the tree's bounded attributes. The port's tree carries every attribute (the node reads below come from it), so
@@ -172,7 +172,7 @@ public sealed class OnOneSharedBrowserAFreshAttemptPerTestTests
         var session = await WebSemanticsTests.StartSessionAsync(site.Url);
         await WebSemanticsTests.RunAsync(session, async () =>
         {
-            await session.App.OpenAsync("/twins");
+            await session.Screen.NavigateAsync("/twins");
             var screen = session.Screen;
             var options = (bool visible) => new TextMatchOptions { Visible = visible };
             var twins = new (string Kind, Func<bool, Locator> Query)[]
@@ -258,7 +258,7 @@ public sealed class OnOneSharedBrowserAFreshAttemptPerTestTests
         var session = await WebSemanticsTests.StartSessionAsync(site.Url);
         await WebSemanticsTests.RunAsync(session, async () =>
         {
-            await session.App.OpenAsync("/twins");
+            await session.Screen.NavigateAsync("/twins");
             var screen = session.Screen;
             Locator Text(string value, bool visible) =>
                 screen.GetByText(value, new TextMatchOptions { Visible = visible });
@@ -311,7 +311,7 @@ public sealed class OnOneSharedBrowserAFreshAttemptPerTestTests
         var session = await WebSemanticsTests.StartSessionAsync(site.Url);
         await WebSemanticsTests.RunAsync(session, async () =>
         {
-            await session.App.OpenAsync("/values");
+            await session.Screen.NavigateAsync("/values");
             var screen = session.Screen;
             var shared = screen.GetByDisplayValue("shared");
             async Task<List<string?>> Names(Locator locator) =>
@@ -365,7 +365,7 @@ public sealed class OnOneSharedBrowserAFreshAttemptPerTestTests
         var session = await WebSemanticsTests.StartSessionAsync(site.Url);
         await WebSemanticsTests.RunAsync(session, async () =>
         {
-            await session.App.OpenAsync("/twins");
+            await session.Screen.NavigateAsync("/twins");
             var screen = session.Screen;
             Locator Alpha(bool visible) =>
                 screen.GetByDisplayValue("alpha", new TextMatchOptions { Visible = visible });

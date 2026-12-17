@@ -19,7 +19,7 @@ public sealed class AgentPolicyAndErrorClassificationTests
         var result = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/");
+                await ctx.Screen.NavigateAsync("/");
                 await ctx.Screen.GetByLabel("Email").FillAsync(Credentials.User("ghost").Password);
             },
             CounterPage.World()
@@ -45,7 +45,7 @@ public sealed class AgentPolicyAndErrorClassificationTests
         var result = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/");
+                await ctx.Screen.NavigateAsync("/");
                 reading = await ctx.Agent.ExtractAsync<CounterReading>("the counter value");
             },
             CounterPage.World(),
@@ -69,7 +69,7 @@ public sealed class AgentPolicyAndErrorClassificationTests
         var result = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/");
+                await ctx.Screen.NavigateAsync("/");
                 reading = await ctx.Agent.ExtractAsync<CounterReading>("the counter value");
             },
             CounterPage.World(),
@@ -111,7 +111,7 @@ public sealed class AgentPolicyAndErrorClassificationTests
         var result = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/echo");
+                await ctx.Screen.NavigateAsync("/echo");
                 await ctx
                     .Screen.GetByLabel("Token")
                     .FillAsync(Secret.Create("member.password", "hunter2-secret", "password"));

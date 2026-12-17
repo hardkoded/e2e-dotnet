@@ -17,7 +17,7 @@ public sealed class AuthSetupTests : TestbedTest
     {
         var ada = Credentials.User("ada");
 
-        await App.OpenAsync("/login");
+        await Screen.NavigateAsync("/login");
         await Screen.GetByLabel("Username").FillAsync(ada.Username);
         await Screen.GetByLabel("Password").FillAsync(ada.Password);
         await Screen.GetByLabel("Theme").SelectOptionAsync(new SelectOption { Value = "forest" });

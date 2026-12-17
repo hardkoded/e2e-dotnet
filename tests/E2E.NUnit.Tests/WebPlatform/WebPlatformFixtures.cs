@@ -38,7 +38,7 @@ public sealed class LateHandlerFixture : E2ETest
     [TearDown]
     public async Task OpenHome()
     {
-        await App.OpenAsync("/");
+        await Screen.NavigateAsync("/");
     }
 
     [Test]
@@ -57,7 +57,7 @@ public sealed class LateHandlerFixture : E2ETest
                 );
             }
         });
-        await App.OpenAsync("/script-flags");
+        await Screen.NavigateAsync("/script-flags");
     }
 
     private static string StartSite()

@@ -73,7 +73,7 @@ public sealed class TheLoopGuardWaitsLongerOnTheBuiltInObserveOnlyTests
         RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/");
+                await ctx.Screen.NavigateAsync("/");
                 await ctx.Agent.ActAsync("save the product");
             },
             world ?? SavingWorld(),

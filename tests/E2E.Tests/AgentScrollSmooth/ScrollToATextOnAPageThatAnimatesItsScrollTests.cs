@@ -60,7 +60,7 @@ public sealed class ScrollToATextOnAPageThatAnimatesItsScrollTests
         Exception? error = null;
         try
         {
-            await session.App.OpenAsync("/smooth-scroll?smooth=" + mode + "&ms=" + ms);
+            await session.Screen.NavigateAsync("/smooth-scroll?smooth=" + mode + "&ms=" + ms);
             await session.Agent.ActAsync("reach the row");
         }
         catch (Exception exception)

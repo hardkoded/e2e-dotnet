@@ -564,7 +564,7 @@ public sealed class E2EMcpTests : IClassFixture<E2EMcpTests.Served>
         Assert.Contains("textbox \"Token\"", (await _served.CallAsync("observe")).Text, StringComparison.Ordinal);
         var drafted = await _served.CallAsync("test_lines");
         Assert.Equal(
-            ["await App.OpenAsync(\"/echo\");"],
+            ["await Screen.NavigateAsync(\"/echo\");"],
             drafted.Text.Split('\n').Where(line => line.StartsWith("await ", StringComparison.Ordinal))
         );
         var closed = await _served.InvokeAsync("close_session");

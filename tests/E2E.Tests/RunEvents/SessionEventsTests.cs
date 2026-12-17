@@ -57,7 +57,7 @@ public sealed class SessionEventsTests : IDisposable
         Assert.Equal(AttemptReport.ResultId(File, Title), finished.ResultId);
         var attempt = Assert.Single(finished.Attempts);
         Assert.Equal(AttemptStatus.Passed, attempt.Status);
-        Assert.Contains(attempt.Steps, step => step.Api == "app.open");
+        Assert.Contains(attempt.Steps, step => step.Api == "screen.navigate");
         Assert.NotNull(finished.Recorded);
     }
 

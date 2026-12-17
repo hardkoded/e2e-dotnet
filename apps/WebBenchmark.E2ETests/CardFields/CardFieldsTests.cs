@@ -16,7 +16,7 @@ public sealed class CardFieldsTests : BenchmarkTest
     private const string CvcFrame = "iframe[title=\"Secure CVC input\"]";
 
     [SetUp]
-    public async Task OpenCardFields() => await App.OpenAsync("/e/card-fields");
+    public async Task OpenCardFields() => await Screen.NavigateAsync("/e/card-fields");
 
     [Test]
     public async Task Each_field_reformats_focus_moves_to_the_next_frame_and_Pay_enables()
@@ -74,7 +74,7 @@ public sealed class CardFieldsTests : BenchmarkTest
             .That(Screen.GetByTestId("card-checkout"))
             .ToHaveAttributeAsync("data-charged", "number:expected expiry:other cvc:expected");
 
-        await App.OpenAsync("/e/card-fields");
+        await Screen.NavigateAsync("/e/card-fields");
         await FillCardAsync("4242424242424242", "1234", "999");
         await Screen.GetByRole("button", "Pay $96.00").TapAsync();
         await Expect

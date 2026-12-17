@@ -56,7 +56,7 @@ Take a step recorded with two actions, and a button that was renamed since:
 [Test]
 public async Task Applies_a_discount_code()
 {
-    await App.OpenAsync("/checkout");
+    await Screen.NavigateAsync("/checkout");
     await Agent.ActAsync("apply the discount code SUMMER");
     await Expect.That(Screen.GetByRole("status")).ToHaveTextAsync("10% off");
 }

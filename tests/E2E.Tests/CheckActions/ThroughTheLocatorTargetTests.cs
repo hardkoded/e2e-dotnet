@@ -71,7 +71,7 @@ public sealed class ThroughTheLocatorTargetTests
                 ActionTimeout = TimeSpan.FromSeconds(2),
             }
         );
-        await session.App.OpenAsync("/");
+        await session.Screen.NavigateAsync("/");
 
         await session.Screen.GetByRole("radio", "Pro").CheckAsync();
         await session.Web().WaitForURLAsync("/next");

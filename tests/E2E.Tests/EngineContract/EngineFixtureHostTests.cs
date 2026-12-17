@@ -25,7 +25,7 @@ public sealed class EngineFixtureHostTests
                 TestTitle = "fixture host",
             }
         );
-        await session.App.OpenAsync("/settings/billing");
+        await session.Screen.NavigateAsync("/settings/billing");
         var context = Assert.IsType<EngineFixtureContext>(engine.Context);
         var locator = context.Locator(
             LocatorExpression.ForRole("heading", TextMatch.FromString("Billing"), new RoleOptions())

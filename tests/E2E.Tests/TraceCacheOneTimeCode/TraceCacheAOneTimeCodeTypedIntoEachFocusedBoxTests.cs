@@ -73,7 +73,7 @@ public sealed class TraceCacheAOneTimeCodeTypedIntoEachFocusedBoxTests
                 TestTimeout = TimeSpan.FromSeconds(60),
             }
         );
-        await session.App.OpenAsync(path);
+        await session.Screen.NavigateAsync(path);
         var result = await session.Agent.ActAsync("type the code shown on the page into the code boxes");
         await Expect.That(session.Screen.GetByRole("status")).ToHaveTextAsync("Code verified");
         session.Complete();

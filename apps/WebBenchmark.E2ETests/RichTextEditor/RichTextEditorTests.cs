@@ -12,7 +12,7 @@ public sealed class RichTextEditorTests : BenchmarkTest
     [Test]
     public async Task Bolding_exactly_the_required_word_passes_the_check()
     {
-        await App.OpenAsync("/e/rich-text-editor");
+        await Screen.NavigateAsync("/e/rich-text-editor");
         await TypeAndSelectTailAsync("approved".Length);
         await Screen.GetByRole("button", "B").TapAsync();
         await Screen.GetByRole("button", "Check document").TapAsync();
@@ -22,7 +22,7 @@ public sealed class RichTextEditorTests : BenchmarkTest
     [Test]
     public async Task Bold_that_spills_into_the_previous_word_fails_the_check()
     {
-        await App.OpenAsync("/e/rich-text-editor");
+        await Screen.NavigateAsync("/e/rich-text-editor");
         await TypeAndSelectTailAsync("se approved".Length);
         await Screen.GetByRole("button", "B").TapAsync();
         await Screen.GetByRole("button", "Check document").TapAsync();

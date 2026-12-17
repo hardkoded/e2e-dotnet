@@ -29,7 +29,7 @@ public sealed class CompletedStepsPromptTests
                 TestTitle = "ledger order",
             }
         );
-        await session.App.OpenAsync("/settings/billing");
+        await session.Screen.NavigateAsync("/settings/billing");
 
         await session.Agent.ActAsync("open billing");
         await session.Agent.ActAsync("choose the plan");
@@ -37,7 +37,7 @@ public sealed class CompletedStepsPromptTests
 
         var opening = model.Requests[2].Messages[0].Content;
         Assert.Contains(
-            "Completed steps:\n1. app.open passed :: /settings/billing\n2. agent.act passed :: open billing\n   observed: opened the billing page\n3. agent.act passed :: choose the plan\n   observed: chose the Pro plan\n",
+            "Completed steps:\n1. screen.navigate passed :: /settings/billing\n2. agent.act passed :: open billing\n   observed: opened the billing page\n3. agent.act passed :: choose the plan\n   observed: chose the Pro plan\n",
             opening,
             StringComparison.Ordinal
         );
@@ -57,7 +57,7 @@ public sealed class CompletedStepsPromptTests
                 TestTitle = "ledger failure",
             }
         );
-        await session.App.OpenAsync("/settings/billing");
+        await session.Screen.NavigateAsync("/settings/billing");
         await Assert.ThrowsAsync<AgentException>(() => session.Agent.ActAsync("open billing"));
 
         await Assert.ThrowsAsync<AgentException>(() => session.Agent.ActAsync("choose the plan"));

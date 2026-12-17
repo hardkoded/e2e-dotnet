@@ -46,7 +46,7 @@ public sealed class TraceCacheAModelThatNeverAnsweredImplicatesNothingTests
         int handedOffSteps;
         await using (var session = await TwoTapCounter.StartAsync(directory, TwoTapCounter.UnreachableModel()))
         {
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             error = await Assert.ThrowsAsync<AgentException>(() => session.Agent.ActAsync(TwoTapCounter.Instruction));
             replayed = session.Replayed;
             handedOffSteps = session.HandedOff;
@@ -75,7 +75,7 @@ public sealed class TraceCacheAModelThatNeverAnsweredImplicatesNothingTests
             )
         )
         {
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             result = await session.Agent.ActAsync(TwoTapCounter.Instruction);
             error = await Assert.ThrowsAsync<AgentException>(() => session.Agent.AssertAsync("the counter shows 2"));
             // The afterEach hook of the upstream test: the counter shows 2, so this fails on the app.

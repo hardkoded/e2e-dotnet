@@ -351,7 +351,7 @@ public sealed class ReadThroughNavigationTests
             );
             await WebEngineTests.RunAsync(session, async () =>
             {
-                await session.App.OpenAsync("/page?name=first");
+                await session.Screen.NavigateAsync("/page?name=first");
                 var page = WebEngine.SurfaceOf(session.Engine)!.Page();
                 await page.GotoAsync(site.Url + "page?name=first");
                 await body(page, site, CancellationToken.None);

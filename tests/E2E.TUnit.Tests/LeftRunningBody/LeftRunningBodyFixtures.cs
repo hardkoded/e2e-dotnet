@@ -82,7 +82,7 @@ public sealed class LeftRunningBodyFixture : E2E.TUnit.E2ETest
             await _release.Task;
             try
             {
-                await App.OpenAsync("/browser");
+                await Screen.NavigateAsync("/browser");
                 _lateOutcome = "opened";
             }
             catch (Exception ex)
@@ -101,7 +101,7 @@ public sealed class LeftRunningBodyFixture : E2E.TUnit.E2ETest
     [After(HookType.Test)]
     public async Task ReleaseLeftoverAsync()
     {
-        await App.OpenAsync("/");
+        await Screen.NavigateAsync("/");
         _release.TrySetResult();
         await _done.Task.WaitAsync(TimeSpan.FromSeconds(30));
         Directory.CreateDirectory(Path.GetDirectoryName(LeftRunningResults.OutcomePath)!);

@@ -89,7 +89,7 @@ public sealed class RunnerEngineContractTests : IDisposable
                 TestTitle = "taps a node",
             }
         );
-        await session.App.OpenAsync("/settings/billing");
+        await session.Screen.NavigateAsync("/settings/billing");
         var error = await Assert.ThrowsAsync<TestException>(() => session.SettleAttemptAsync());
         Assert.Equal("ASSERTION_FAILED", error.Code);
         session.Complete(error);
@@ -100,7 +100,7 @@ public sealed class RunnerEngineContractTests : IDisposable
     {
         var fake = Fake();
         await using var session = await StartAsync(fake, "taps a node");
-        await session.App.OpenAsync("/settings/billing");
+        await session.Screen.NavigateAsync("/settings/billing");
         await session.Screen.GetByRole("button", "Submit").TapAsync();
 
         var calls = fake.Calls;
@@ -141,7 +141,7 @@ public sealed class RunnerEngineContractTests : IDisposable
     {
         var fake = Fake();
         await using var session = await StartAsync(fake, "goes back");
-        await session.App.OpenAsync("/settings/billing");
+        await session.Screen.NavigateAsync("/settings/billing");
         await session.Screen.BackAsync();
         session.Complete();
 
@@ -190,7 +190,9 @@ public sealed class RunnerEngineContractTests : IDisposable
     {
         var fake = Fake(onNavigate: _ => throw new OperationCanceledException("cancelled"));
         await using var session = await StartAsync(fake, "taps a node");
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => session.App.OpenAsync("/settings/billing"));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            session.Screen.NavigateAsync("/settings/billing")
+        );
         session.Complete();
     }
 
@@ -220,7 +222,7 @@ public sealed class RunnerEngineContractTests : IDisposable
     {
         var fake = Fake(onDispose: () => throw new InvalidOperationException("device lease release exploded"));
         await using var session = await StartAsync(fake, "taps a node");
-        await session.App.OpenAsync("/settings/billing");
+        await session.Screen.NavigateAsync("/settings/billing");
         await session.Screen.GetByRole("button", "Submit").TapAsync();
         session.Complete();
         await Assert.ThrowsAnyAsync<Exception>(() => session.DisposeAsync().AsTask());
@@ -269,7 +271,7 @@ public sealed class RunnerEngineContractTests : IDisposable
     {
         var fake = Fake();
         await using var session = await StartAsync(fake, "takes evidence");
-        await session.App.OpenAsync("/settings/billing");
+        await session.Screen.NavigateAsync("/settings/billing");
         await session.Screen.ScreenshotAsync("after-open");
         session.Complete();
         await session.DisposeAsync();
@@ -291,7 +293,7 @@ public sealed class RunnerEngineContractTests : IDisposable
                 TestTitle = "needs browser",
             }
         );
-        await session.App.OpenAsync("/settings/billing");
+        await session.Screen.NavigateAsync("/settings/billing");
         var error = await Assert.ThrowsAsync<ConfigurationException>(() => session.BrowserCore.GotoAsync("/somewhere"));
         Assert.Equal("UNSUPPORTED_CAPABILITY", error.Code);
         Assert.Contains("context.goto needs a browser engine", error.Message, StringComparison.Ordinal);
@@ -323,7 +325,7 @@ public sealed class RunnerEngineContractTests : IDisposable
         Exception? error = null;
         try
         {
-            await session.App.OpenAsync("/settings/billing");
+            await session.Screen.NavigateAsync("/settings/billing");
             await session.Agent.WaitForAsync(
                 "the Submit button is enabled",
                 new WaitForOptions { Timeout = timeout, Interval = TimeSpan.FromMilliseconds(100) }
@@ -386,7 +388,7 @@ public sealed class RunnerEngineContractTests : IDisposable
     )
     {
         await using var session = await StartAsync(engine, title);
-        var error = await Assert.ThrowsAnyAsync<Exception>(() => session.App.OpenAsync("/settings/billing"));
+        var error = await Assert.ThrowsAnyAsync<Exception>(() => session.Screen.NavigateAsync("/settings/billing"));
         session.Complete(error);
         await session.DisposeAsync();
         var run = session.Report()!.Run;
@@ -417,7 +419,7 @@ public sealed class RunnerEngineContractTests : IDisposable
                 TestTimeout = TimeSpan.FromSeconds(10),
             }
         );
-        await session.App.OpenAsync("/settings/billing");
+        await session.Screen.NavigateAsync("/settings/billing");
         if (vision)
         {
             await session.Agent.AssertAsync(

@@ -26,7 +26,7 @@ public sealed class RawPointerInputTests : E2ETest
     [Test]
     public async Task Raw_mouse_input_drags_along_the_pad()
     {
-        await App.OpenAsync("/pointer");
+        await Screen.NavigateAsync("/pointer");
         var box = await Helpers.BoxOf(Screen.GetByRole("image", "Pointer pad"));
 
         await WebContext.Mouse.MoveAsync((float)(box.X + 10), (float)(box.Y + 20));

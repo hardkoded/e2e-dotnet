@@ -35,7 +35,7 @@ public sealed class AgentToolContextTests
         var result = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/");
+                await ctx.Screen.NavigateAsync("/");
                 await ctx.Agent.ActAsync("change something");
             },
             CounterPage.World(),

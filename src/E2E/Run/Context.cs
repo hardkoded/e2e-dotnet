@@ -492,7 +492,7 @@ public class WindowContext : Context
 
     /// <summary>
     /// Opens a screen, blank or at <paramref name="url"/> (as <c>screen.navigate</c> resolves it), which becomes neither the active one nor the first. A screen
-    /// that fails to open at <paramref name="url"/> is closed before the error is thrown. Throws <c>UNSUPPORTED_CAPABILITY</c> where only the app opens screens
+    /// that fails to open at <paramref name="url"/> is closed before the error is thrown. Throws <c>APP_NOT_OPEN</c> before <c>App.OpenAsync</c> and after the app closed, and <c>UNSUPPORTED_CAPABILITY</c> where only the app opens screens
     /// (<see cref="CanOpenScreens"/> says where that is). Upstream's <c>newScreen(url?)</c> exists only where the engine opens screens; C# has no optional member.
     /// </summary>
     public async Task<WindowScreen> NewScreenAsync(string? url = null, CancellationToken cancellationToken = default)
@@ -507,7 +507,11 @@ public class WindowContext : Context
 
         var opened = await _first
             .RunStepAsync(StepKind.Screen, "context.newScreen", "", async () =>
-                ScreenOf(await Windows.OpenAsync(Operation(cancellationToken)).ConfigureAwait(false))
+                ScreenOf(
+                    await AppNotOpen
+                        .GuardAsync(() => Windows.OpenAsync(Operation(cancellationToken)))
+                        .ConfigureAwait(false)
+                )
             )
             .ConfigureAwait(false);
         if (url is null)
@@ -517,7 +521,7 @@ public class WindowContext : Context
 
         try
         {
-            await App.NavigateOnScreenAsync(opened.Id, url, cancellationToken).ConfigureAwait(false);
+            await App.NavigateAsync(opened.Id, url, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception navigation)
         {

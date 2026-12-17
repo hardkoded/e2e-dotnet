@@ -36,7 +36,7 @@ public sealed class NoOutputErrorTests
                 CacheEnabled = false,
             }
         );
-        await session.App.OpenAsync("/");
+        await session.Screen.NavigateAsync("/");
 
         var error = await Assert.ThrowsAsync<AgentException>(() =>
             session.Agent.AssertAsync("the page shows the target token")

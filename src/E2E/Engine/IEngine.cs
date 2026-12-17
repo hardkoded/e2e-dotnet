@@ -536,7 +536,7 @@ public interface IEngineSession : IAsyncDisposable
         OpenAsync(url, cancellationToken);
 
     /// <summary>
-    /// Opens a link in the app under test, as a deep link or a universal link would: <c>App.OpenAsync(path)</c> on a target that declares
+    /// Opens a link in the app under test, as a deep link or a universal link would: <c>Screen.NavigateAsync(path)</c> on a target that declares
     /// <c>app.linkBase</c> lands here with the link joined and its scheme checked. Engines that declare <see cref="EngineCapabilities.OpenLink"/>
     /// implement it. Upstream's <c>session.openLink</c>.
     /// </summary>

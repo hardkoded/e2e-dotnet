@@ -38,7 +38,7 @@ public sealed partial class AgentActWithAHandRolledStepExecutorTests
         var result = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/");
+                await ctx.Screen.NavigateAsync("/");
                 await ctx.Agent.ActAsync(Instruction);
                 await Expect.That(ctx.Screen.GetByRole("status")).ToHaveTextAsync("1");
             },
@@ -57,7 +57,7 @@ public sealed partial class AgentActWithAHandRolledStepExecutorTests
         var result = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/");
+                await ctx.Screen.NavigateAsync("/");
                 act = await ctx.Agent.ActAsync(Instruction);
             },
             CounterPage.World(),

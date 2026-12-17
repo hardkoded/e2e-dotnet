@@ -207,7 +207,7 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
                 }
             );
             var session = await opened.CreateAsync(new ContextOptions { Name = "step" });
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             results.Add(
                 await session.Agent.ActAsync(
                     options.Instruction,
@@ -913,7 +913,7 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
             }
         );
         var session = await opened.CreateAsync(new ContextOptions { Name = "step" });
-        await session.App.OpenAsync("/");
+        await session.Screen.NavigateAsync("/");
 
         var failed = await Assert.ThrowsAsync<AgentException>(() => session.Agent.ActAsync("check out"));
 
@@ -1372,7 +1372,7 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
         for (var round = 1; round <= 2; round++)
         {
             var session = await opened.CreateAsync(new ContextOptions { Name = "custom" });
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             results.Add(
                 await session.Agent.ActAsync(
                     "buy the book",
@@ -1436,7 +1436,7 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
             for (var round = 1; round <= 2; round++)
             {
                 var session = await opened.CreateAsync(new ContextOptions { Name = "custom" });
-                await session.App.OpenAsync("/");
+                await session.Screen.NavigateAsync("/");
                 results.Add(
                     await session.Agent.ActAsync(
                         "buy the book and check it",

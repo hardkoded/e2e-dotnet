@@ -18,7 +18,7 @@ public sealed class SpaHistoryReloadStateDialogsSessionsAndShadowPasswordMasking
     [Fact]
     public async Task Traverses_SPA_pushState_replaceState_and_hashchange_history_with_back_and_forward()
     {
-        await App.OpenAsync("/spa-and-session");
+        await Screen.NavigateAsync("/spa-and-session");
         var view = Screen.GetByRole("status", "SPA view");
         var popCount = Screen.GetByRole("status", "Popstate count");
 
@@ -63,7 +63,7 @@ public sealed class SpaHistoryReloadStateDialogsSessionsAndShadowPasswordMasking
     [Fact]
     public async Task Allows_screen_scrollTo_immediately_after_navigation_without_a_prior_read()
     {
-        await App.OpenAsync("/spa-and-session");
+        await Screen.NavigateAsync("/spa-and-session");
         await Screen.ScrollToAsync(ScrollEdge.Bottom);
         await Expect.That(Screen.GetByTestId("bottom-marker")).ToBeInViewportAsync();
     }
@@ -71,7 +71,7 @@ public sealed class SpaHistoryReloadStateDialogsSessionsAndShadowPasswordMasking
     [Fact]
     public async Task Handles_dialogs_from_same_origin_iframe_cross_origin_iframe_popup_tab_and_inline_onload()
     {
-        await App.OpenAsync("/spa-and-session");
+        await Screen.NavigateAsync("/spa-and-session");
 
         // Same-origin iframe confirm dismissed + prompt dismissed + prompt accepted empty string
         var off = await BidiContext.OnDialogAsync(E2E.Bidi.DialogHandler.Dismiss);
@@ -113,7 +113,7 @@ public sealed class SpaHistoryReloadStateDialogsSessionsAndShadowPasswordMasking
         // Inline onload dialog during goto
         Func<E2E.Bidi.Dialog, Task> token = dialog => dialog.AcceptAsync("token-99");
         off = await BidiContext.OnDialogAsync(token);
-        await App.OpenAsync("/dialogs/onload");
+        await Screen.NavigateAsync("/dialogs/onload");
         await Expect.That(Screen.GetByRole("status", "Onload dialog result")).ToHaveTextAsync("loaded:token-99");
         await off();
     }
@@ -122,7 +122,7 @@ public sealed class SpaHistoryReloadStateDialogsSessionsAndShadowPasswordMasking
     public async Task Partial_covers_full_auth_failure_logout_restart_storage_clearing_and_cookie_attributes()
     {
         // Unauthenticated /dashboard redirects to /login.
-        await App.OpenAsync("/dashboard");
+        await Screen.NavigateAsync("/dashboard");
         await BidiContext.Expect.ToHaveUrlAsync(new Regex(@"/login\z"));
 
         // Invalid password returns 401 and renders alert.
@@ -175,13 +175,13 @@ public sealed class SpaHistoryReloadStateDialogsSessionsAndShadowPasswordMasking
         Assert.Equal(2, (await BidiContext.ScreensAsync()).Count);
         await App.RestartAsync();
         Assert.Single(await BidiContext.ScreensAsync());
-        await App.OpenAsync("/dashboard");
+        await Screen.NavigateAsync("/dashboard");
         await BidiContext.Expect.ToHaveUrlAsync(new Regex(@"/dashboard\z"));
 
         // Logout clears session cookie.
-        await App.OpenAsync("/logout");
+        await Screen.NavigateAsync("/logout");
         await BidiContext.Expect.ToHaveUrlAsync(new Regex(@"/login\z"));
-        await App.OpenAsync("/dashboard");
+        await Screen.NavigateAsync("/dashboard");
         await BidiContext.Expect.ToHaveUrlAsync(new Regex(@"/login\z"));
 
         // context.storage.clear wipes cookies and preserves resized viewport.
@@ -198,7 +198,7 @@ public sealed class SpaHistoryReloadStateDialogsSessionsAndShadowPasswordMasking
         await App.ClearStateAsync();
         await App.OpenAsync();
         Assert.Empty(await BidiContext.CookiesAsync());
-        await App.OpenAsync("/visual");
+        await Screen.NavigateAsync("/visual");
         var size = await EvaluateAsync<Size>("() => ({ width: window.innerWidth, height: window.innerHeight })");
         Assert.Equal(new Size(900, 640), size);
     }
@@ -206,8 +206,8 @@ public sealed class SpaHistoryReloadStateDialogsSessionsAndShadowPasswordMasking
     [Fact]
     public async Task Masks_password_fields_inside_Open_and_Closed_Shadow_DOM_in_screenshots()
     {
-        await App.OpenAsync("/spa-and-session");
-        var shot = await App.ScreenshotAsync("shadow-password-mask", new AppScreenshotOptions { FullPage = true });
+        await Screen.NavigateAsync("/spa-and-session");
+        var shot = await Screen.ScreenshotAsync("shadow-password-mask", new AppScreenshotOptions { FullPage = true });
         var png = PngPixels.Read(shot);
         var red = 0;
         for (var i = 0; i < png.Width * png.Height; i++)

@@ -70,7 +70,7 @@ public sealed class AttachedTurnsTests
         );
         await using var session = await StartAsync(executor: null, model);
 
-        await session.App.OpenAsync("/");
+        await session.Screen.NavigateAsync("/");
         await session.Agent.ActAsync("increment the counter");
 
         var turns = Assert.IsAssignableFrom<IReadOnlyList<StepTurn>>(AgentStep(session).Turns);
@@ -97,7 +97,7 @@ public sealed class AttachedTurnsTests
         );
         await using var session = await StartAsync(executor: null, model);
 
-        await session.App.OpenAsync("/");
+        await session.Screen.NavigateAsync("/");
         await session.Agent.ActAsync("wander");
 
         var turns = Assert.IsAssignableFrom<IReadOnlyList<StepTurn>>(AgentStep(session).Turns);

@@ -58,7 +58,7 @@ public sealed class TraceCacheAPointTapOnARepeatedControlReplaysInItsRowTests
                 TestTimeout = TimeSpan.FromSeconds(60),
             }
         );
-        await session.App.OpenAsync("/repeats?still=1");
+        await session.Screen.NavigateAsync("/repeats?still=1");
         var result = await session.Agent.ActAsync("reserve offer A");
         await Expect.That(session.Screen.GetByRole("status", "Picked")).ToHaveTextAsync("A");
         session.Complete();

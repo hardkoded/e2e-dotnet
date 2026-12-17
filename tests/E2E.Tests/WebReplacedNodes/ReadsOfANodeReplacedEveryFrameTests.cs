@@ -272,7 +272,7 @@ public sealed class ReadsOfANodeReplacedEveryFrameTests
                 TestTimeout = TimeSpan.FromSeconds(90),
             }
         );
-        await session.App.OpenAsync(path);
+        await session.Screen.NavigateAsync(path);
         try
         {
             await body(session);

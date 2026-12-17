@@ -19,7 +19,7 @@ public sealed class ScreenshotMessageTests
         try
         {
             await using var session = await RedactionSite.StartAsync(site, "screenshot message", _ => testFile);
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             RedactionSite.Know(session);
 
             var failure = await Assert.ThrowsAsync<TestException>(() =>

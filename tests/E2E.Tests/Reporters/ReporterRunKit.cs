@@ -64,7 +64,7 @@ internal sealed class ReporterRunKit : IDisposable
     public async Task PassAsync(string title = "shows the submit button", ResolvedConfig? config = null)
     {
         await using var session = await StartAsync(title, config: config);
-        await session.App.OpenAsync("/");
+        await session.Screen.NavigateAsync("/");
         await session.Screen.ScreenshotAsync("submit");
         session.Complete();
     }

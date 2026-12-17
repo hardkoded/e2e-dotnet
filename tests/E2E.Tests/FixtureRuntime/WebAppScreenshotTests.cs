@@ -34,7 +34,7 @@ public sealed class WebAppScreenshotTests
         );
         try
         {
-            await session.App.OpenAsync("/login");
+            await session.Screen.NavigateAsync("/login");
             var path = await session.Screen.ScreenshotAsync("login page");
 
             Assert.True(Path.IsPathRooted(path));

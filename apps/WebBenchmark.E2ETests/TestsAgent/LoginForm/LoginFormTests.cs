@@ -15,7 +15,7 @@ public sealed class LoginFormTests : TestsAgentTest
     public async Task Act_signs_in_with_the_benchmark_account()
     {
         var account = Credentials.User("benchmark");
-        await App.OpenAsync("/e/login-form");
+        await Screen.NavigateAsync("/e/login-form");
         await Agent.ActAsync(
             "log in with the given credentials",
             new ActOptions

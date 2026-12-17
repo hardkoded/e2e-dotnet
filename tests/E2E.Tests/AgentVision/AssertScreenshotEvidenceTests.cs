@@ -136,7 +136,7 @@ public sealed class AssertScreenshotEvidenceTests
         Exception? error = null;
         try
         {
-            await session.App.OpenAsync("/about");
+            await session.Screen.NavigateAsync("/about");
             await body(session.Context);
         }
         catch (Exception ex)

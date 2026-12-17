@@ -89,7 +89,7 @@ public sealed partial class AgentActToolsTests
                 tools: new Dictionary<string, AgentTool> { ["lookup"] = Text("from config") }
             )
         );
-        await session.App.OpenAsync("/");
+        await session.Screen.NavigateAsync("/");
         await session.Agent.ActAsync(
             "find the order",
             new ActOptions
@@ -158,7 +158,7 @@ public sealed partial class AgentActToolsTests
                     cacheDirectory: directory
                 )
             );
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             var result = await session.Agent.ActAsync(
                 "type the next ticket into the focus target field",
                 new ActOptions { Tools = new Dictionary<string, AgentTool?> { ["next_ticket"] = tool } }
@@ -253,7 +253,7 @@ public sealed partial class AgentActToolsTests
                     cacheDirectory: directory
                 )
             );
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             var result = await session.Agent.ActAsync("type the next ticket into the focus target field");
             await Expect.That(session.Screen.GetByLabel("Focus target")).ToHaveValueAsync(Ticket());
             session.Complete();
@@ -302,7 +302,7 @@ public sealed partial class AgentActToolsTests
             await using var session = await E2ESession.StartAsync(
                 Options(site.Url, "types a made-up name", model: loop.Model, cacheDirectory: directory)
             );
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             var result = await session.Agent.ActAsync(
                 "type a plausible name into the focus target field",
                 new ActOptions

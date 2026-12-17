@@ -12,7 +12,7 @@ public sealed class ProfileSettingsTests : BenchmarkTest
     [SetUp]
     public async Task OpenProfileSettings()
     {
-        await App.OpenAsync("/e/profile-settings");
+        await Screen.NavigateAsync("/e/profile-settings");
         await Expect.That(Screen.GetByLabel("Display name")).ToBeEnabledAsync();
     }
 
@@ -26,7 +26,7 @@ public sealed class ProfileSettingsTests : BenchmarkTest
         await Screen.GetByRole("tab", "Public profile").TapAsync();
         await Expect.That(Screen.GetByTestId("public-zone")).ToHaveTextAsync("Asia/Tokyo");
 
-        await App.OpenAsync("/e/profile-settings");
+        await Screen.NavigateAsync("/e/profile-settings");
         await Expect.That(Screen.GetByLabel("Display name")).ToBeEnabledAsync();
         await Expect.That(Screen.GetByLabel("Time zone")).ToHaveValueAsync("Asia/Tokyo");
     }
@@ -51,7 +51,7 @@ public sealed class ProfileSettingsTests : BenchmarkTest
         await Screen.GetByRole("tab", "Public profile").TapAsync();
         await Expect.That(Screen.GetByTestId("public-name")).ToHaveTextAsync("Jordan Lee");
 
-        await App.OpenAsync("/e/profile-settings");
+        await Screen.NavigateAsync("/e/profile-settings");
         await Expect.That(Screen.GetByLabel("Display name")).ToBeEnabledAsync();
         await Expect.That(Screen.GetByTestId("header-name")).ToHaveTextAsync("Signed in as Jordan Lee");
         await Expect.That(Screen.GetByLabel("Display name")).ToHaveValueAsync("Jordan Lee");

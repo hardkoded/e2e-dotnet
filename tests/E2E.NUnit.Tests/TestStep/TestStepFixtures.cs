@@ -79,7 +79,7 @@ public sealed class StepInARunFixture : TestStepFixtureBase
 
     // Upstream's beforeEach.
     [SetUp]
-    public Task OpenTheApp() => Step("Open the app", async () => await App.OpenAsync("/"));
+    public Task OpenTheApp() => Step("Open the app", async () => await Screen.NavigateAsync("/"));
 
     [Test]
     public async Task Reads_the_heading()
@@ -123,7 +123,7 @@ public sealed class StepAroundATestTimeoutFixture : TestStepFixtureBase
     [Test, Order(1)]
     public async Task Times_out_in_a_call()
     {
-        await App.OpenAsync("/");
+        await Screen.NavigateAsync("/");
         await Step("Wait for a missing button", async () =>
             await Screen
                 .GetByRole("button", "No such button")
@@ -134,7 +134,7 @@ public sealed class StepAroundATestTimeoutFixture : TestStepFixtureBase
     [Test, Order(2)]
     public async Task Times_out_then_steps_late()
     {
-        await App.OpenAsync("/");
+        await Screen.NavigateAsync("/");
         await Task.Delay(TimeSpan.FromSeconds(12));
         await Step("Late", () => Task.Delay(TimeSpan.FromMilliseconds(200)));
     }
@@ -142,7 +142,7 @@ public sealed class StepAroundATestTimeoutFixture : TestStepFixtureBase
     [Test, Order(3)]
     public async Task Runs_next()
     {
-        await App.OpenAsync("/");
+        await Screen.NavigateAsync("/");
         await Screen.GetByRole("heading").First().WaitForAsync();
         await Task.Delay(TimeSpan.FromSeconds(5));
     }

@@ -56,7 +56,7 @@ public sealed class AgentAssertExploreTests
         Exception? error = null;
         try
         {
-            await session.Context.App.OpenAsync(path);
+            await session.Context.Screen.NavigateAsync(path);
             await session.Context.Agent.AssertAsync(Statement, options);
         }
         catch (Exception ex)
@@ -376,7 +376,7 @@ public sealed class AgentAssertExploreTests
                 TestTitle = "explores",
             }
         );
-        await session.Context.App.OpenAsync("/");
+        await session.Context.Screen.NavigateAsync("/");
         var error = await Assert.ThrowsAsync<AgentException>(() => session.Context.Agent.ActAsync("save the form"));
 
         Assert.Equal("ACTION_FAILED", error.Code);

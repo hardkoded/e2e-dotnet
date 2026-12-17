@@ -51,8 +51,8 @@ public sealed class SerialSessionTests : IDisposable
         );
 
         // Each member's steps are its own: the first opened the page and the second only looked.
-        Assert.Contains("app.open", members[0]!["steps"]!.AsArray().Select(step => (string?)step!["api"]));
-        Assert.DoesNotContain("app.open", members[1]!["steps"]!.AsArray().Select(step => (string?)step!["api"]));
+        Assert.Contains("screen.navigate", members[0]!["steps"]!.AsArray().Select(step => (string?)step!["api"]));
+        Assert.DoesNotContain("screen.navigate", members[1]!["steps"]!.AsArray().Select(step => (string?)step!["api"]));
         Assert.Contains("the serial group fails here", (string?)members[2]!["error"]!["message"]);
         Assert.Equal("serial-predecessor-failed", (string?)members[3]!["skip"]!["cause"]);
         Assert.Equal("failed", (string?)results["C_fails"]["status"]);

@@ -59,10 +59,12 @@ public sealed class SerialSessionTests
             .IsEquivalentTo(["passed", "passed", "failed", "skipped"]);
 
         // Each member's steps are its own: the first opened the page and the second only looked.
-        await Assert.That(members[0]!["steps"]!.AsArray().Select(step => (string?)step!["api"])).Contains("app.open");
+        await Assert
+            .That(members[0]!["steps"]!.AsArray().Select(step => (string?)step!["api"]))
+            .Contains("screen.navigate");
         await Assert
             .That(members[1]!["steps"]!.AsArray().Select(step => (string?)step!["api"]))
-            .DoesNotContain("app.open");
+            .DoesNotContain("screen.navigate");
         await Assert.That((string?)members[2]!["error"]!["message"]).Contains("the serial group fails here");
         await Assert.That((string?)members[3]!["skip"]!["cause"]).IsEqualTo("serial-predecessor-failed");
         await Assert.That((string?)results["C_fails"]["status"]).IsEqualTo("failed");

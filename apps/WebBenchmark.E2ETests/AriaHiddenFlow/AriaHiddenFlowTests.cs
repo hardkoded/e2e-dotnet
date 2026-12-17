@@ -13,7 +13,7 @@ namespace WebBenchmark.E2ETests.AriaHiddenFlow;
 public sealed class AriaHiddenFlowTests : BenchmarkTest
 {
     [SetUp]
-    public async Task OpenTheAriaHiddenFlow() => await App.OpenAsync("/e/aria-hidden-flow");
+    public async Task OpenTheAriaHiddenFlow() => await Screen.NavigateAsync("/e/aria-hidden-flow");
 
     [Test]
     public async Task Picks_the_Pro_plan_by_its_visible_text_and_confirms_it()

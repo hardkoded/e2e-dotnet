@@ -10,7 +10,7 @@ namespace WebBenchmark.E2ETests.CartTotals;
 public sealed class CartTotalsTests : BenchmarkTest
 {
     [SetUp]
-    public async Task OpenTheCartTotals() => await App.OpenAsync("/e/cart-totals");
+    public async Task OpenTheCartTotals() => await Screen.NavigateAsync("/e/cart-totals");
 
     [Test]
     public async Task Increasing_a_quantity_updates_the_line_total_but_the_order_summary_stays_stale_planted_bug()

@@ -18,7 +18,7 @@ public sealed class FormsControlsLocatorsAndFileUploadsTests : TestbedTest
     public override async ValueTask InitializeAsync()
     {
         await base.InitializeAsync();
-        await App.OpenAsync("/controls");
+        await Screen.NavigateAsync("/controls");
     }
 
     [Fact]

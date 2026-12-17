@@ -40,7 +40,7 @@ public sealed class AgentActEngineOperationsAreBoundedByActionTimeoutTests
         var watch = Stopwatch.StartNew();
         try
         {
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             watch.Restart();
             await session.Agent.ActAsync(
                 "open the hanging page",

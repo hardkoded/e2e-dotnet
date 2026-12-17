@@ -43,7 +43,7 @@ public sealed class ADescriptionInAnExtractSchemaTests
         var attempt = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/start");
+                await ctx.Screen.NavigateAsync("/start");
                 result = await ctx.Agent.ExtractAsync<Described>("the order number");
             },
             Page(),
@@ -88,7 +88,7 @@ public sealed class ADescriptionInAnExtractSchemaTests
         var attempt = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/start");
+                await ctx.Screen.NavigateAsync("/start");
                 result = await ctx.Agent.ExtractAsync<Described>("the order number");
             },
             Page(),

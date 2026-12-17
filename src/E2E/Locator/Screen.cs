@@ -123,6 +123,21 @@ public class Screen
         SoftFailures = root.SoftFailures;
     }
 
+    /// <summary>
+    /// Opens <paramref name="url"/> as written on this screen: the engine's navigate resolves it against the app it drives and enforces its scheme
+    /// policy. After <c>App.CloseAsync</c> on the web it opens a fresh tab. Throws <c>APP_URL_REQUIRED</c> for a relative URL when the test declares no
+    /// base URL, <c>POLICY_DENIED</c> for a malformed URL or a scheme other than <c>http:</c> or <c>https:</c> (the exact <c>about:blank</c> is
+    /// admitted), and <c>APP_UNREACHABLE</c> when nothing answers there. Upstream's <c>screen.navigate</c>.
+    /// </summary>
+    /// <param name="url">The path or URL to open.</param>
+    /// <param name="cancellationToken">Cancels the navigation.</param>
+    public Task NavigateAsync(string url, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(url);
+        var lifecycle = LifecycleOf("screen.navigate");
+        return lifecycle.NavigateAsync(lifecycle.PinnedScreen, url, cancellationToken);
+    }
+
     /// <summary>The attempt's locator engine, which the screen and every locator of it share (upstream's <c>engine</c>).</summary>
     internal LocatorEngine Engine { get; }
 

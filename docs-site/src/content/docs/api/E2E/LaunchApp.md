@@ -145,7 +145,7 @@ public string? LinkBase { get; init; }
 ```
 
 
-The base `App.OpenAsync(path)` joins a path to on a device; see [LinkBase](/api/E2E/AppConfig/#E2E_AppConfig_LinkBase). The engine must open links, as the device engine does.
+The base `Screen.NavigateAsync(path)` joins a path to on a device; see [LinkBase](/api/E2E/AppConfig/#E2E_AppConfig_LinkBase). The engine must open links, as the device engine does.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 

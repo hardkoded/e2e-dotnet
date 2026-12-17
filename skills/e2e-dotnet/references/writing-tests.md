@@ -31,7 +31,7 @@ framework; read the guide for yours first:
 This topic covers what they share. A test body reads the same in each:
 
 ```csharp
-await App.OpenAsync("/todos");
+await Screen.NavigateAsync("/todos");
 
 // An exact interaction: an empty submit adds nothing.
 await Screen.GetByRole("button", "Add").ClickAsync();
@@ -196,7 +196,7 @@ public sealed class TodosTests : E2ETest
     public async Task Marks_a_todo_as_done()
     {
         var todo = Screen.GetByRole("checkbox", Title);
-        await App.OpenAsync("/todos");
+        await Screen.NavigateAsync("/todos");
         await Agent.ActAsync(AddTodo, new ActOptions
         {
             Params = new Dictionary<string, object?> { ["title"] = Other },
@@ -306,10 +306,10 @@ Members of `E2ETest` in every framework:
   `StartRecordingAsync`/`StopRecordingAsync`, which were on `App` before: their steps are `screen.back`,
   `screen.screenshot`, `screen.startRecording`, and `screen.stopRecording`. A desktop screen refuses `BackAsync`
   (`UNSUPPORTED_CAPABILITY`).
-- `App`: `OpenAsync(path)`, `RestartAsync`, `ClearStateAsync`, and
+- `App`: `OpenAsync()` (the app at its target URL; `OpenAsync(new AppOpenOptions { Restart = true })` opens it again keeping cookies and storage), `RestartAsync`, `ClearStateAsync`, and
   `BaseUrl` (the target URL with the run's port and no trailing slash, so
   `$"{App.BaseUrl}/api/users"` joins with one slash; null when the target
-  declares no `app.url`). A path resolves against the target URL. `OpenAsync`
+  declares no `app.url`). `Screen.NavigateAsync(path)` opens a path or URL (a path resolves against the target URL), and on the web opens a fresh tab after `App.CloseAsync`. A screen read, action, or `NewScreenAsync` before `App.OpenAsync()` fails with `APP_NOT_OPEN`. `NavigateAsync`
   and the agent's navigate step admit only `http:`, `https:`, and the exact
   `about:blank`; any other scheme is `POLICY_DENIED`. `RestartAsync` keeps
   cookies and storage, `ClearStateAsync` drops them, and both reopen the
@@ -517,8 +517,8 @@ context of the test on a handle of its own, with its own cookies, `App`,
 public async Task A_reviewer_sees_the_comment()
 {
     var reviewer = await Context.Context!.CreateAsync(new ContextOptions { Name = "reviewer", Session = "reviewer" });
-    await App.OpenAsync("/documents/42");
-    await reviewer.App.OpenAsync("/documents/42");
+    await Screen.NavigateAsync("/documents/42");
+    await reviewer.Screen.NavigateAsync("/documents/42");
     await Screen.GetByLabel("Comment").FillAsync("Ready for review");
     await Screen.GetByRole("button", "Post").TapAsync();
     await Expect.That(reviewer.Screen.GetByText("Ready for review")).ToBeVisibleAsync();
@@ -559,7 +559,7 @@ tabs or windows):
 
 ```csharp
 var context = (WindowContext)Context.Context!;
-await App.OpenAsync("/cart");
+await Screen.NavigateAsync("/cart");
 var checkout = await context.WaitForScreenAsync(() => Screen.GetByRole("button", "Pay").TapAsync());
 await checkout.GetByRole("button", "Confirm").TapAsync(); // every Screen query and action
 await Expect.That(Screen.GetByRole("status")).ToHaveTextAsync("Paid"); // still the first tab

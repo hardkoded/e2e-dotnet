@@ -19,7 +19,7 @@ public sealed class AgentActVerdictMappingTests
         var result = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/");
+                await ctx.Screen.NavigateAsync("/");
                 await ctx.Agent.ActAsync("log in with the staging account");
             },
             CounterPage.World(),
@@ -51,7 +51,7 @@ public sealed class AgentActVerdictMappingTests
         var result = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/");
+                await ctx.Screen.NavigateAsync("/");
                 await ctx.Agent.ActAsync("keep clicking forever", new ActOptions { MaxSteps = 2 });
             },
             CounterPage.World(),
@@ -72,7 +72,7 @@ public sealed class AgentActVerdictMappingTests
         var result = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/");
+                await ctx.Screen.NavigateAsync("/");
                 await ctx.Agent.ActAsync(
                     "do something eventually",
                     new ActOptions { Timeout = TimeSpan.FromMilliseconds(500) }
@@ -100,7 +100,7 @@ public sealed class AgentActVerdictMappingTests
         var result = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/");
+                await ctx.Screen.NavigateAsync("/");
                 await ctx.Agent.ActAsync("tap twice", new ActOptions { MaxSteps = 1 });
             },
             CounterPage.World(),
@@ -125,7 +125,7 @@ public sealed class AgentActVerdictMappingTests
         var result = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/");
+                await ctx.Screen.NavigateAsync("/");
                 await ctx.Agent.ActAsync("log in with the staging account");
             },
             CounterPage.World(),
@@ -171,7 +171,7 @@ public sealed class AgentActVerdictMappingTests
         var result = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/");
+                await ctx.Screen.NavigateAsync("/");
                 await ctx.Agent.ActAsync("keep clicking forever", new ActOptions { MaxSteps = 2 });
             },
             CounterPage.World(),
@@ -192,7 +192,7 @@ public sealed class AgentActVerdictMappingTests
         var result = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/");
+                await ctx.Screen.NavigateAsync("/");
                 await ctx.Agent.ActAsync(
                     "do something eventually",
                     new ActOptions { Timeout = TimeSpan.FromMilliseconds(500) }
@@ -222,7 +222,7 @@ public sealed class AgentActVerdictMappingTests
         var result = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/");
+                await ctx.Screen.NavigateAsync("/");
                 await ctx.Agent.ActAsync("think very hard", new ActOptions { MaxModelCalls = 2 });
             },
             CounterPage.World(),
@@ -256,7 +256,7 @@ public sealed class AgentActVerdictMappingTests
         var result = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/");
+                await ctx.Screen.NavigateAsync("/");
                 await ctx.Agent.ActAsync("tap twice", new ActOptions { MaxSteps = 1 });
             },
             CounterPage.World(),
@@ -288,7 +288,7 @@ public sealed class AgentActVerdictMappingTests
         var result = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/");
+                await ctx.Screen.NavigateAsync("/");
                 await ctx.Agent.AssertAsync("the counter shows zero");
                 await ctx.Agent.AssertAsync("the checkout page is visible");
             },
@@ -346,7 +346,7 @@ public sealed class AgentActVerdictMappingTests
         var result = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/");
+                await ctx.Screen.NavigateAsync("/");
                 await ctx.Agent.ActAsync(
                     "sign in with the given credentials",
                     new ActOptions
@@ -419,7 +419,7 @@ public sealed class AgentActVerdictMappingTests
         var result = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/");
+                await ctx.Screen.NavigateAsync("/");
                 await ctx.Agent.ActAsync(
                     "paste the API key into the focus target field",
                     new ActOptions
@@ -446,7 +446,7 @@ public sealed class AgentActVerdictMappingTests
         var result = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/");
+                await ctx.Screen.NavigateAsync("/");
                 await ctx.Agent.ActAsync("log in with the staging account");
             },
             CounterPage.World(),

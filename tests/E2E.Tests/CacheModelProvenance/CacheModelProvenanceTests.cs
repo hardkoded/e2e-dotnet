@@ -49,7 +49,7 @@ public sealed class CacheModelProvenanceTests
 
     private static async Task<StepRecord> RunAsync(E2ESession session)
     {
-        await session.App.OpenAsync("/");
+        await session.Screen.NavigateAsync("/");
         await session.Agent.ActAsync(TwoTapCounter.Instruction);
         await Expect.That(session.Screen.GetByRole("status", "Counter")).ToHaveTextAsync("2");
         session.Complete();

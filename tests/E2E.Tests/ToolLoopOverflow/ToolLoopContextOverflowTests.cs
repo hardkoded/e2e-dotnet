@@ -85,7 +85,7 @@ public sealed class ToolLoopContextOverflowTests
         var attempt = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/big");
+                await ctx.Screen.NavigateAsync("/big");
                 if (kind == "act")
                 {
                     await ctx.Agent.ActAsync("read the big output");
@@ -126,7 +126,7 @@ public sealed class ToolLoopContextOverflowTests
         var attempt = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/big");
+                await ctx.Screen.NavigateAsync("/big");
                 await ctx.Agent.ActAsync("read the big output", new ActOptions { MaxModelCalls = 5 });
             },
             BigScreen(),
@@ -163,7 +163,7 @@ public sealed class ToolLoopContextOverflowTests
         var attempt = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/big");
+                await ctx.Screen.NavigateAsync("/big");
                 result = await ctx.Agent.ActAsync("read the big output");
             },
             BigScreen(),
@@ -193,7 +193,7 @@ public sealed class ToolLoopContextOverflowTests
         var attempt = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/big");
+                await ctx.Screen.NavigateAsync("/big");
                 await ctx.Agent.ActAsync("read the big output");
             },
             BigScreen(),
@@ -213,7 +213,7 @@ public sealed class ToolLoopContextOverflowTests
         var attempt = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/empty");
+                await ctx.Screen.NavigateAsync("/empty");
                 await ctx.Agent.ActAsync("do the thing");
             },
             EmptyScreen(),
@@ -241,7 +241,7 @@ public sealed class ToolLoopContextOverflowTests
         var attempt = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/empty");
+                await ctx.Screen.NavigateAsync("/empty");
                 await ctx.Agent.ActAsync("read the big output");
             },
             EmptyScreen(),

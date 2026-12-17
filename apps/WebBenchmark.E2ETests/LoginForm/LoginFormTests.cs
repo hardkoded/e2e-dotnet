@@ -17,7 +17,7 @@ public sealed class LoginFormTests : BenchmarkTest
     public async Task OpenTheLoginForm()
     {
         _account = Credentials.User("benchmark");
-        await App.OpenAsync("/e/login-form");
+        await Screen.NavigateAsync("/e/login-form");
     }
 
     [Test]

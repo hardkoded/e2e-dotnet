@@ -23,7 +23,7 @@ public sealed class TestStepTests : E2ETest
 
     // Upstream's beforeEach. NUnit runs the base class's SetUp (which starts the session) before this one.
     [SetUp]
-    public Task OpenTheTodosPage() => Step("Open the todos page", async () => await App.OpenAsync("/todos"));
+    public Task OpenTheTodosPage() => Step("Open the todos page", async () => await Screen.NavigateAsync("/todos"));
 
     [Test]
     public async Task Names_a_group_of_calls_and_returns_what_its_body_returns()

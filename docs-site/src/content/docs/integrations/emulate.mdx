@@ -501,7 +501,7 @@ public async Task SigningUpSendsAWelcomeEmailThroughResend()
 {
     var address = $"ada+{Guid.NewGuid()}@example.com";
 
-    await App.OpenAsync("/");
+    await Screen.NavigateAsync("/");
     await Screen.GetByRole("textbox", "Email").FillAsync(address);
     await Screen.GetByRole("button", "Sign up").ClickAsync();
     await Expect.That(Screen.GetByRole("heading", "Check your inbox")).ToBeVisibleAsync();
@@ -531,7 +531,7 @@ public async Task ReportingABugOpensAGitHubIssue()
 {
     var title = $"Checkout fails {Guid.NewGuid()}";
 
-    await App.OpenAsync("/");
+    await Screen.NavigateAsync("/");
     await Screen.GetByRole("textbox", "Title").FillAsync(title);
     await Screen.GetByRole("button", "Report bug").ClickAsync();
     await Expect.That(Screen.GetByRole("heading", "Thanks for the report")).ToBeVisibleAsync();
@@ -559,7 +559,7 @@ public async Task SubscribingCreatesAStripeCustomer()
 {
     var email = $"ada+{Guid.NewGuid()}@example.com";
 
-    await App.OpenAsync("/");
+    await Screen.NavigateAsync("/");
     await Screen.GetByRole("textbox", "Email").FillAsync(email);
     await Screen.GetByRole("button", "Subscribe").ClickAsync();
     await Expect.That(Screen.GetByRole("heading", "You are subscribed")).ToBeVisibleAsync();
@@ -589,7 +589,7 @@ Sign in as the seeded user on the emulator's sign-in page, then check that the a
 [Test]
 public async Task SigningInWithGoogleShowsTheAccountName()
 {
-    await App.OpenAsync("/");
+    await Screen.NavigateAsync("/");
     await Screen.GetByRole("link", "Sign in with Google").ClickAsync();
     await Screen.GetByRole("button", new Regex(@"ada@example\.com")).ClickAsync();
 
@@ -608,7 +608,7 @@ public async Task VerifyingAPhoneNumberChecksTheCodeTwilioSent()
 {
     var phone = "+15550002222";
 
-    await App.OpenAsync("/");
+    await Screen.NavigateAsync("/");
     await Screen.GetByRole("textbox", "Phone number").FillAsync(phone);
     await Screen.GetByRole("button", "Send code").ClickAsync();
     await Expect.That(Screen.GetByRole("textbox", "Code")).ToBeVisibleAsync();
@@ -642,7 +642,7 @@ public async Task SendingFeedbackPostsItToFeedback()
 {
     var feedback = $"The new search is great {Guid.NewGuid()}";
 
-    await App.OpenAsync("/");
+    await Screen.NavigateAsync("/");
     await Screen.GetByRole("textbox", "Feedback").FillAsync(feedback);
     await Screen.GetByRole("button", "Send").ClickAsync();
     await Expect.That(Screen.GetByRole("heading", "Thanks for your feedback")).ToBeVisibleAsync();
@@ -680,7 +680,7 @@ Summarize an article, then check that the page shows the seeded rule's reply:
 [Test]
 public async Task SummarizingAnArticleShowsTheModelsReply()
 {
-    await App.OpenAsync("/");
+    await Screen.NavigateAsync("/");
     await Screen.GetByRole("textbox", "Article").FillAsync("A long article about local testing.");
     await Screen.GetByRole("button", "Summarize").ClickAsync();
 

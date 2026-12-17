@@ -85,7 +85,7 @@ public sealed class ProjectTests : E2ETest
     public async Task Log_in_as_the_admin()
     {
         var admin = Credentials.User("admin");
-        await App.OpenAsync("/login");
+        await Screen.NavigateAsync("/login");
         await Agent.ActAsync("log in", new ActOptions
         {
             Params = new Dictionary<string, object?> { ["username"] = admin.Username, ["password"] = admin.Password },
@@ -99,7 +99,7 @@ public sealed class ProjectTests : E2ETest
     [Category("RealModel")]
     public async Task Creates_a_project()
     {
-        await App.OpenAsync("/");
+        await Screen.NavigateAsync("/");
         await Agent.ActAsync("open Projects from the sidebar and click New Project");
         await Agent.ActAsync("name the project {name} and save", new ActOptions
         {

@@ -67,7 +67,7 @@ public sealed partial class OpenHostTraceTests : IDisposable
             $$"""{ "trace": "on", "video": "retain-on-failure", "targets": [{ "name": "web", "platform": "web", "app": { "url": "{{app.Url}}" } }] }"""
         );
         var session = await opened.OpenSessionAsync(new OpenSessionOptions { Name = title });
-        await session.Fixtures.App.OpenAsync("/form");
+        await session.Fixtures.Screen.NavigateAsync("/form");
         if (failed)
         {
             await Expect

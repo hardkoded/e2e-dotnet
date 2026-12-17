@@ -14,7 +14,7 @@ public sealed class PlaybookCleanupTests : BenchmarkTest
     [SetUp]
     public async Task OpenThePlaybookCleanup()
     {
-        await App.OpenAsync("/e/playbook-cleanup");
+        await Screen.NavigateAsync("/e/playbook-cleanup");
         await Expect
             .That(Screen.GetByRole("heading", new RoleOptions { Level = 3 }))
             .ToHaveTextAsync(["NDA Review", Target, "Vendor Onboarding"]);

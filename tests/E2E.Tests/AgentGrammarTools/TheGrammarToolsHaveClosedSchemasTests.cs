@@ -768,7 +768,7 @@ public sealed class TheGrammarToolsHaveClosedSchemasTests
                 TestTitle = "verdicts",
             }
         );
-        await session.App.OpenAsync("/settings/billing");
+        await session.Screen.NavigateAsync("/settings/billing");
         try
         {
             var result = await session.Agent.ActAsync("upgrade");

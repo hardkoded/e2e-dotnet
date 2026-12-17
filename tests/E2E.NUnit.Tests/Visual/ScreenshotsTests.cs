@@ -24,7 +24,7 @@ public sealed class ScreenshotsTests : E2ETest
     protected override string? BaseUrl => E2E.Playground.Testbed.Url;
 
     [SetUp]
-    public Task OpenSwatchesPageAsync() => App.OpenAsync("/swatches");
+    public Task OpenSwatchesPageAsync() => Screen.NavigateAsync("/swatches");
 
     [Test]
     public Task Compares_a_block_with_a_changing_part_masked()

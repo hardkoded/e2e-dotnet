@@ -41,7 +41,7 @@ public sealed class AiTraceOnTheInProcessTransportTests : IAsyncLifetime
         );
         try
         {
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             await session.Agent.ActAsync("increment the counter once and verify it shows 1");
             await Expect.That(session.Screen.GetByRole("status")).ToHaveTextAsync("1");
             session.Complete();

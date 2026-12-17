@@ -72,7 +72,7 @@ public sealed class ASecretInAnEngineOptionTests
                 ),
             }
         );
-        await session.App.OpenAsync("/basic-auth");
+        await session.Screen.NavigateAsync("/basic-auth");
         await session.Agent.AssertAsync(
             "the page shows a Basic credential",
             new AssertOptions { Vision = VisionMode.On }
@@ -97,19 +97,19 @@ public sealed class ASecretInAnEngineOptionTests
 
         var shot = await RunAsync(site, "takes a screenshot of the page with an engine-held secret", async session =>
         {
-            await session.App.OpenAsync("/basic-auth");
+            await session.Screen.NavigateAsync("/basic-auth");
             await session.Screen.ScreenshotAsync("echo");
         });
         var failure = await RunAsync(site, "fails on the echoed Authorization header", async session =>
         {
-            await session.App.OpenAsync("/basic-auth");
+            await session.Screen.NavigateAsync("/basic-auth");
             await Expect
                 .That(session.Screen.GetByTestId("header"))
                 .ToHaveTextAsync("something else", timeout: TimeSpan.FromMilliseconds(500));
         });
         var download = await RunAsync(site, "downloads the echoed headers", async session =>
         {
-            await session.App.OpenAsync("/basic-auth");
+            await session.Screen.NavigateAsync("/basic-auth");
             await session
                 .Web()
                 .WaitForDownloadAsync(() =>
@@ -136,7 +136,7 @@ public sealed class ASecretInAnEngineOptionTests
 
         var run = await RunAsync(site, "fails on the echoed password", async session =>
         {
-            await session.App.OpenAsync("/basic-auth");
+            await session.Screen.NavigateAsync("/basic-auth");
             await Expect
                 .That(session.Screen.GetByTestId("echo"))
                 .ToHaveTextAsync("something else", timeout: TimeSpan.FromMilliseconds(500));
@@ -163,14 +163,14 @@ public sealed class ASecretInAnEngineOptionTests
 
         var run = await RunAsync(site, "fails on the echoed Authorization header", async session =>
         {
-            await session.App.OpenAsync("/basic-auth");
+            await session.Screen.NavigateAsync("/basic-auth");
             await Expect
                 .That(session.Screen.GetByTestId("header"))
                 .ToHaveTextAsync("something else", timeout: TimeSpan.FromMilliseconds(500));
         });
         var downloaded = await RunAsync(site, "downloads the echoed headers", async session =>
         {
-            await session.App.OpenAsync("/basic-auth");
+            await session.Screen.NavigateAsync("/basic-auth");
             await session
                 .Web()
                 .WaitForDownloadAsync(() =>
@@ -228,7 +228,7 @@ public sealed class ASecretInAnEngineOptionTests
                 TestTimeout = TimeSpan.FromSeconds(30),
             }
         );
-        await session.App.OpenAsync("/basic-auth");
+        await session.Screen.NavigateAsync("/basic-auth");
         await Expect.That(session.Screen.GetByRole("heading", "Signed in as ada")).ToBeVisibleAsync();
     }
 

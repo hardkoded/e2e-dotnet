@@ -51,7 +51,7 @@ public sealed class TraceCacheAComposedWordThatAppearsOnScreenIsNotARunTimeValue
                 TestTimeout = TimeSpan.FromSeconds(60),
             }
         );
-        await session.App.OpenAsync("/row-fields");
+        await session.Screen.NavigateAsync("/row-fields");
         var result = await session.Agent.ActAsync("fill the two fields with short words of your choice");
         await Expect.That(session.Screen.GetByRole("status")).ToHaveTextAsync("one+two");
         session.Complete();

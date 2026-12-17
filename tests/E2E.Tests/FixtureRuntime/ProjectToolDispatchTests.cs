@@ -60,7 +60,7 @@ public sealed class ProjectToolDispatchTests
         var result = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/");
+                await ctx.Screen.NavigateAsync("/");
                 await ctx.Agent.ActAsync("perform one mutation", new ActOptions { MaxSteps = 1 });
             },
             CounterPage.World(),
@@ -99,7 +99,7 @@ public sealed class ProjectToolDispatchTests
         var result = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/");
+                await ctx.Screen.NavigateAsync("/");
                 act = await ctx.Agent.ActAsync("sequence");
             },
             world,
@@ -134,7 +134,7 @@ public sealed class ProjectToolDispatchTests
         var result = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/settings/general");
+                await ctx.Screen.NavigateAsync("/settings/general");
                 await ctx.Agent.ActAsync("inspect");
             },
             new DocumentWorld().Map("/settings/general", page => page.Paragraph("General")),
@@ -166,7 +166,7 @@ public sealed class ProjectToolDispatchTests
                 TestTitle = "keyboard",
             }
         );
-        await session.App.OpenAsync("/");
+        await session.Screen.NavigateAsync("/");
 
         foreach (var state in new bool?[] { null, true, false })
         {
@@ -211,7 +211,7 @@ public sealed class ProjectToolDispatchTests
                     TestTitle = "start view",
                 }
             );
-            await session.App.OpenAsync("/settings/general");
+            await session.Screen.NavigateAsync("/settings/general");
 
             await session.Agent.ActAsync("look");
 

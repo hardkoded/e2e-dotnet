@@ -41,10 +41,10 @@ public sealed class DisposeWithAStalledCacheFlushTests : IDisposable
         Task? closing = null;
         try
         {
-            await context.App.OpenAsync("/");
+            await context.Screen.NavigateAsync("/");
             await context.Agent.ActAsync("checkout with the coupon");
             await context.Screen.GetByRole("status", "Paid").WaitForAsync();
-            var running = Failed(context.App.OpenAsync("/slow"));
+            var running = Failed(context.Screen.NavigateAsync("/slow"));
             var settled = 0;
             closing = context.CloseAsync();
             _ = closing.ContinueWith(_ => Volatile.Write(ref settled, 1), TaskScheduler.Default);
@@ -53,7 +53,7 @@ public sealed class DisposeWithAStalledCacheFlushTests : IDisposable
             Assert.Same(running, first);
             var cut = Assert.IsAssignableFrom<E2EException>(await running);
             Assert.Equal("CANCELLED", cut.Code);
-            Assert.Contains("app.open", cut.Message, StringComparison.Ordinal);
+            Assert.Contains("screen.navigate", cut.Message, StringComparison.Ordinal);
             var deadline = DateTime.UtcNow.AddSeconds(20);
             while (Volatile.Read(ref flushing) == 0 && DateTime.UtcNow < deadline)
             {

@@ -74,7 +74,7 @@ public sealed class TestStepAroundATestTimeoutTests
         );
         Assert.That(
             StepsOfTest(nameof(StepAroundATestTimeoutFixture.Runs_next)).Select(step => step.Api),
-            Is.EqualTo(new[] { "app.open", "locator.waitFor" })
+            Is.EqualTo(new[] { "screen.navigate", "locator.waitFor" })
         );
     }
 }

@@ -154,7 +154,7 @@ public sealed class SecretFillStaleRetryTests
         });
         var test = new InMemoryTest(Title, async session =>
         {
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             await session.Agent.ActAsync(
                 "fill the password",
                 new ActOptions

@@ -61,7 +61,7 @@ public sealed class SerialFixture : E2E.TUnit.E2ETest
     [Test, Explicit]
     public async Task A_opens_the_page()
     {
-        await App.OpenAsync("/wizard");
+        await Screen.NavigateAsync("/wizard");
         await Expect.That(Screen.GetByLabel("Workspace name")).ToBeVisibleAsync();
     }
 

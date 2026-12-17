@@ -10,7 +10,7 @@ namespace WebBenchmark.E2ETests.TeamDirectory;
 public sealed class TeamDirectoryTests : BenchmarkTest
 {
     [SetUp]
-    public async Task OpenTheTeamDirectory() => await App.OpenAsync("/e/team-directory");
+    public async Task OpenTheTeamDirectory() => await Screen.NavigateAsync("/e/team-directory");
 
     [Test]
     public async Task Two_members_share_the_name_and_every_row_has_the_same_button_names()

@@ -161,7 +161,7 @@ public sealed class HeldTurnFixture : E2ETest
     [Test]
     public async Task Holds_its_turn()
     {
-        await App.OpenAsync("/");
+        await Screen.NavigateAsync("/");
         ((TaskCompletionSource)AppContext.GetData(SessionsSideBySideTests.HeldKey)!).TrySetResult();
         await ((TaskCompletionSource)AppContext.GetData(SessionsSideBySideTests.GateKey)!).Task.WaitAsync(
             SessionsSideBySideTests.GateWait
@@ -192,7 +192,7 @@ public sealed class MarkedTurnFixture : E2ETest
     [Test]
     public async Task Marks()
     {
-        await App.OpenAsync("/");
+        await Screen.NavigateAsync("/");
     }
 }
 
@@ -220,7 +220,7 @@ public sealed class SlowLoadFixture : E2ETest
     public async Task Loads_slowly()
     {
         var start = DateTime.UtcNow;
-        await App.OpenAsync("/");
+        await Screen.NavigateAsync("/");
         // Each poll takes a while, so two bodies overlap unless they take turns.
         await Expect
             .Poll(async () =>
@@ -254,7 +254,7 @@ public sealed class QuickLoadFixture : E2ETest
     public async Task Loads_quickly()
     {
         var start = DateTime.UtcNow;
-        await App.OpenAsync("/");
+        await Screen.NavigateAsync("/");
         await Expect
             .Poll(async () =>
             {

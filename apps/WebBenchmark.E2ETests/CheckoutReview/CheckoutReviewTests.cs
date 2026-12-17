@@ -13,7 +13,7 @@ public sealed class CheckoutReviewTests : BenchmarkTest
     [Test]
     public async Task Shows_a_raw_greeting_token_and_an_undefined_delivery_date_planted_bug_yet_places_the_order()
     {
-        await App.OpenAsync("/e/checkout-review");
+        await Screen.NavigateAsync("/e/checkout-review");
         await Expect
             .That(Screen.GetByTestId("checkout-greeting"))
             .ToHaveTextAsync("Thanks, {{firstName}}! Review your order below.");

@@ -156,7 +156,7 @@ public sealed class CoreLaunchLifecycleTests : IAsyncLifetime
         };
         var context = await Host(engine);
         opened = context;
-        await context.App.OpenAsync("/");
+        await context.Screen.NavigateAsync("/");
         var running = FailureOf(context.Screen.GetByRole("button", "Send").TapAsync());
         await locating.Task.WaitAsync(TimeSpan.FromSeconds(20));
         var closing = context.CloseAsync();
@@ -209,7 +209,7 @@ public sealed class CoreLaunchLifecycleTests : IAsyncLifetime
         Assert.Contains("first handle failed to close", errors[0], StringComparison.Ordinal);
         Assert.Same(closing, first.CloseAsync());
         Assert.Equal(0, engine.WorkerDisposes);
-        await sibling.App.OpenAsync("/");
+        await sibling.Screen.NavigateAsync("/");
         await sibling.CloseAsync();
         Assert.Equal(2, engine.Disposes);
         Assert.Equal(1, engine.WorkerDisposes);
@@ -256,7 +256,7 @@ public sealed class CoreLaunchLifecycleTests : IAsyncLifetime
         {
             var refused = await FailureOf(opening);
             Assert.Contains("members refused", refused.Message, StringComparison.Ordinal);
-            await context.App.OpenAsync("/");
+            await context.Screen.NavigateAsync("/");
             var protocol = await Assert.ThrowsAnyAsync<E2EException>(() => context.CreateAsync(new ContextOptions()));
             Assert.Equal("WORKER_PROTOCOL", protocol.Code);
             var errors = ErrorsOf(await FailureOf(context.CloseAsync()));
@@ -290,7 +290,7 @@ public sealed class CoreLaunchLifecycleTests : IAsyncLifetime
                 },
             }
         );
-        await cacheless.App.OpenAsync("/");
+        await cacheless.Screen.NavigateAsync("/");
         var unavailable = await Assert.ThrowsAnyAsync<E2EException>(() => cacheless.Agent.ActAsync("checkout"));
         Assert.Equal("MODEL_UNAVAILABLE", unavailable.Code);
         Assert.NotNull(await cacheless.Agent.ActAsync("checkout", new ActOptions { Agent = "working" }));
@@ -358,7 +358,7 @@ public sealed class CoreLaunchLifecycleTests : IAsyncLifetime
                 },
             }
         );
-        await context.App.OpenAsync("/");
+        await context.Screen.NavigateAsync("/");
         await context.Screen.GetByRole("textbox", "Token").FillAsync(context.Secrets.Get("TOKEN"));
         await context.Screen.GetByRole("textbox", "Key").FillAsync(context.Secrets.Get("KEY"));
         await context.Screen.GetByRole("textbox", "Pin").FillAsync(context.Secrets.Get("PIN"));
@@ -416,7 +416,7 @@ public sealed class CoreLaunchLifecycleTests : IAsyncLifetime
             new SemanticNode(new NodeRef("echo", ""), Role: "paragraph", Name: "", Text: $"Your code is {code}"),
         ]);
         var observer = await Host(engine);
-        await observer.App.OpenAsync("/");
+        await observer.Screen.NavigateAsync("/");
         var first = await Host(
             engine,
             new LaunchOptions
@@ -425,8 +425,8 @@ public sealed class CoreLaunchLifecycleTests : IAsyncLifetime
             }
         );
         await using var second = await first.CreateAsync(new ContextOptions());
-        await first.App.OpenAsync("/");
-        await second.App.OpenAsync("/");
+        await first.Screen.NavigateAsync("/");
+        await second.Screen.NavigateAsync("/");
         await first.Screen.GetByRole("textbox", "Code").FillAsync(first.Secrets.Get("CODE"));
         const string masked = "Your code is <secret:CODE>";
         Assert.Contains(masked, await second.Screen.TreeAsync(), StringComparison.Ordinal);
@@ -435,7 +435,7 @@ public sealed class CoreLaunchLifecycleTests : IAsyncLifetime
 
         await using var third = await second.CreateAsync(new ContextOptions());
         await second.CloseAsync();
-        await third.App.OpenAsync("/");
+        await third.Screen.NavigateAsync("/");
         Assert.Contains(masked, await third.Screen.TreeAsync(), StringComparison.Ordinal);
         Assert.Contains(masked, await observer.Screen.TreeAsync(), StringComparison.Ordinal);
         await third.CloseAsync();

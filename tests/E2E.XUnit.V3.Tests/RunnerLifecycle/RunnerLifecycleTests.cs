@@ -33,7 +33,7 @@ public sealed class RunnerLifecycleTests : IDisposable
         Assert.Equal("skipped", (string?)conditional["status"]);
         AssertSkip(conditional["skip"]!, "fixme: flaky on webkit");
         Assert.Equal(
-            ["app.open"],
+            ["screen.navigate"],
             conditional["attempts"]![0]!["steps"]!.AsArray().Select(step => (string?)step!["api"]).ToArray()
         );
         Assert.Equal("passed", (string?)ByTitle(report, nameof(FixmeFixture.Condition_false_runs_on))["status"]);

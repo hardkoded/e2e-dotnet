@@ -28,7 +28,7 @@ public sealed class StepHooksTests
             var page = File.ReadAllText(Directory.GetFiles(results, "trace.md", SearchOption.AllDirectories).Single());
             var steps = page.Split('\n').Where(line => Regex.IsMatch(line, @"^\d+\. ")).ToList();
             Assert.That(steps, Has.Count.EqualTo(3), page);
-            Assert.That(steps[0], Does.Contain("`app.open`").And.Contain("in beforeEach)"));
+            Assert.That(steps[0], Does.Contain("`screen.navigate`").And.Contain("in beforeEach)"));
             Assert.That(
                 steps[1],
                 Does.Contain("`expect.toHaveText`").And.Not.Contain("in beforeEach").And.Not.Contain("in afterEach")
@@ -66,7 +66,7 @@ public sealed class HookedFixture : E2ETest
     protected override ResolvedRecording Trace => new(RecordingMode.On, RecordingSource.Target);
 
     [SetUp]
-    public async Task OpenBrowserPageAsync() => await App.OpenAsync("/browser");
+    public async Task OpenBrowserPageAsync() => await Screen.NavigateAsync("/browser");
 
     [TearDown]
     public async Task LookAtThePageAsync() => await Expect.That(Screen.GetByLabel("Loads")).ToBeVisibleAsync();

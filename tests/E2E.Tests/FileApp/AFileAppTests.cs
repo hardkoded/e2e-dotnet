@@ -34,7 +34,7 @@ public sealed class AFileAppTests : IAsyncLifetime
             {
                 await session.App.OpenAsync();
                 await Expect.That(session.Screen.GetByRole("heading", "Home")).ToBeVisibleAsync();
-                await session.App.OpenAsync("pages/about.html");
+                await session.Screen.NavigateAsync("pages/about.html");
                 await Expect.That(session.Screen.GetByRole("heading", "About")).ToBeVisibleAsync();
                 await session.Screen.GetByRole("link", "Home").TapAsync();
                 await Expect.That(session.Screen.GetByRole("heading", "Home")).ToBeVisibleAsync();
@@ -47,7 +47,7 @@ public sealed class AFileAppTests : IAsyncLifetime
                     async session =>
                     {
                         await session.App.OpenAsync();
-                        await session.App.OpenAsync(target);
+                        await session.Screen.NavigateAsync(target);
                     }
                 )),
             new("context.goto refuses a file outside the directory", async session =>

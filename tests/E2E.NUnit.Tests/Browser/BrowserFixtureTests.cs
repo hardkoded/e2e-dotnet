@@ -26,7 +26,7 @@ public sealed class BrowserFixtureTests : E2ETest
     protected override string? BaseUrl => E2E.Playground.Testbed.Url;
 
     [SetUp]
-    public Task OpenBrowserPageAsync() => App.OpenAsync("/browser");
+    public Task OpenBrowserPageAsync() => Screen.NavigateAsync("/browser");
 
     [Test]
     public async Task Navigation_verbs_and_the_URL_and_title_matchers()

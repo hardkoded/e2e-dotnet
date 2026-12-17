@@ -80,7 +80,7 @@ public sealed class SignInTests : BidiTest
     [Test]
     public async Task Signs_in()
     {
-        await App.OpenAsync("/sign-in");
+        await Screen.NavigateAsync("/sign-in");
         await Screen.GetByLabel("Email").FillAsync("ada@example.test");
         await Screen.GetByRole("button", "Sign in").TapAsync();
         await BidiContext.Expect.ToHaveUrlAsync(new Regex(@"/dashboard$"));

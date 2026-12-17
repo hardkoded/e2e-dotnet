@@ -21,7 +21,7 @@ public sealed class InputBoundariesAndAdversarialLoopsTests
         var oversized = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/");
+                await ctx.Screen.NavigateAsync("/");
                 await ctx.Agent.ActAsync(
                     "probe",
                     new ActOptions { Params = new Dictionary<string, object?> { ["blob"] = new string('x', 70_000) } }
@@ -39,7 +39,7 @@ public sealed class InputBoundariesAndAdversarialLoopsTests
         var tooDeep = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/");
+                await ctx.Screen.NavigateAsync("/");
                 await ctx.Agent.ActAsync(
                     "probe",
                     new ActOptions { Params = new Dictionary<string, object?> { ["value"] = value } }
@@ -65,7 +65,7 @@ public sealed class InputBoundariesAndAdversarialLoopsTests
         var result = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/");
+                await ctx.Screen.NavigateAsync("/");
                 await ctx.Agent.ActAsync("never conclude", new ActOptions { MaxModelCalls = 6 });
             },
             CounterPage.World(),
@@ -93,7 +93,7 @@ public sealed class InputBoundariesAndAdversarialLoopsTests
         var result = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/");
+                await ctx.Screen.NavigateAsync("/");
                 for (var step = 0; step < 3; step++)
                 {
                     results.Add(await ctx.Agent.ActAsync("tap once"));

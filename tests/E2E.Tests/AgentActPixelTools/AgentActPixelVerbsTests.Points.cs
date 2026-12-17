@@ -47,7 +47,7 @@ public sealed partial class AgentActPixelVerbsTests
         Exception? error = null;
         try
         {
-            await session.Context.App.OpenAsync(path);
+            await session.Context.Screen.NavigateAsync(path);
             if (before is not null)
             {
                 await before(session.Context.Screen);

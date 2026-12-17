@@ -21,7 +21,7 @@ public sealed class ExpectSoftTests
     {
         // Partial: the hook's matcher is a locator matcher, so the message is the locator failure, not "expected 1 to be 2".
         await using var session = await StartAsync();
-        await session.App.OpenAsync("/settings/billing");
+        await session.Screen.NavigateAsync("/settings/billing");
         Assert.Null(session.CloseSoftFailures());
         var error = await Assert.ThrowsAsync<TestException>(() =>
             Expect.Soft(session.Screen.GetByRole("status", "Pro")).ToBeVisibleAsync()
@@ -35,7 +35,7 @@ public sealed class ExpectSoftTests
     public async Task Keeps_locator_failures_lets_the_caller_continue_and_numbers_each_in_order_under_one_header()
     {
         await using var session = await StartAsync();
-        await session.App.OpenAsync("/settings/billing");
+        await session.Screen.NavigateAsync("/settings/billing");
         var screen = session.Screen;
 
         await Expect.Soft(screen.GetByRole("status", "Pro")).ToBeVisibleAsync();
@@ -61,12 +61,12 @@ public sealed class ExpectSoftTests
     public async Task Closes_with_nothing_when_every_soft_locator_matcher_passed_and_a_lone_failure_reads_in_the_singular()
     {
         await using var passed = await StartAsync();
-        await passed.App.OpenAsync("/settings/billing");
+        await passed.Screen.NavigateAsync("/settings/billing");
         await Expect.Soft(passed.Screen.GetByRole("heading", "Billing")).ToBeVisibleAsync();
         Assert.Null(passed.CloseSoftFailures());
 
         await using var failed = await StartAsync();
-        await failed.App.OpenAsync("/settings/billing");
+        await failed.Screen.NavigateAsync("/settings/billing");
         await Expect.Soft(failed.Screen.GetByRole("status", "Pro")).ToBeVisibleAsync();
         var error = Assert.IsType<TestException>(failed.CloseSoftFailures());
         Assert.StartsWith("1 soft assertion failed\n1. ", error.Message, StringComparison.Ordinal);
@@ -121,7 +121,7 @@ public sealed class ExpectSoftTests
             page.Heading("Billing");
         });
         await using var session = await StartAsync(twins);
-        await session.App.OpenAsync("/twins");
+        await session.Screen.NavigateAsync("/twins");
         var screen = session.Screen;
 
         await Expect.Soft(screen.GetByRole("heading", "Billing")).Not.ToBeVisibleAsync();

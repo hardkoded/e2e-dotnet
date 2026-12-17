@@ -26,7 +26,7 @@ public sealed class VirtualizedTableTests : BenchmarkTest
     [Test]
     public async Task Scrolls_the_windowed_table_to_the_Golden_Row_and_claims_it()
     {
-        await App.OpenAsync("/e/virtualized-table");
+        await Screen.NavigateAsync("/e/virtualized-table");
         var viewport = Screen.GetByTestId("table-viewport");
         var rows = viewport.GetByTestId("table-row");
         var claim = Screen.GetByRole("button", "Claim");

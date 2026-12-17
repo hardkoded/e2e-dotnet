@@ -32,7 +32,7 @@ public sealed class DashboardTests : E2ETest
     [E2ESession("admin")]
     public async Task Authenticated_session_reaches_the_dashboard_directly()
     {
-        await App.OpenAsync("/dashboard");
+        await Screen.NavigateAsync("/dashboard");
         await Expect.That(WebContext).ToHaveURLAsync("/dashboard");
         await Expect.That(Screen.GetByRole("status", "Greeting")).ToHaveTextAsync("Welcome back, admin!");
     }
@@ -41,7 +41,7 @@ public sealed class DashboardTests : E2ETest
     [E2ESession("admin-cookie")]
     public async Task A_session_saved_from_a_cookie_reaches_the_dashboard_directly()
     {
-        await App.OpenAsync("/dashboard");
+        await Screen.NavigateAsync("/dashboard");
         await Expect.That(WebContext).ToHaveURLAsync("/dashboard");
         await Expect.That(Screen.GetByRole("status", "Greeting")).ToHaveTextAsync("Welcome back, admin!");
     }
@@ -50,17 +50,17 @@ public sealed class DashboardTests : E2ETest
     [E2ESession("admin")]
     public async Task Signing_out_invalidates_the_session()
     {
-        await App.OpenAsync("/dashboard");
+        await Screen.NavigateAsync("/dashboard");
         await Screen.GetByRole("link", "Sign out").TapAsync();
         await Expect.That(WebContext).ToHaveURLAsync("/login");
-        await App.OpenAsync("/dashboard");
+        await Screen.NavigateAsync("/dashboard");
         await Expect.That(WebContext).ToHaveURLAsync("/login");
     }
 
     [Test]
     public async Task Anonymous_visitors_are_redirected_to_login()
     {
-        await App.OpenAsync("/dashboard");
+        await Screen.NavigateAsync("/dashboard");
         await Expect.That(WebContext).ToHaveURLAsync("/login");
         await Expect.That(Screen.GetByRole("heading", "Sign in")).ToBeVisibleAsync();
     }
@@ -68,7 +68,7 @@ public sealed class DashboardTests : E2ETest
     [Test]
     public async Task Wrong_credentials_surface_an_alert()
     {
-        await App.OpenAsync("/login");
+        await Screen.NavigateAsync("/login");
         await Screen.GetByLabel("Username").FillAsync("admin");
         await Screen.GetByLabel("Password").FillAsync("wrong-password");
         await Screen.GetByRole("button", "Sign in").TapAsync();

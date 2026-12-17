@@ -12,7 +12,7 @@ public sealed class InfiniteScrollTests : BenchmarkTest
     [Test]
     public async Task Scrolls_the_feed_until_the_Golden_Ticket_loads_then_claims_it()
     {
-        await App.OpenAsync("/e/infinite-scroll");
+        await Screen.NavigateAsync("/e/infinite-scroll");
         var feed = Screen.GetByTestId("feed");
         await Expect.That(feed.GetByTestId("feed-item")).ToHaveCountAsync(20);
         // The feed is its own scroll container, so the feed pages, not the viewport.

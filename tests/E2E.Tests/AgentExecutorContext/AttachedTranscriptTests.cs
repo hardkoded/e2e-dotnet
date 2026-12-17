@@ -48,7 +48,7 @@ public sealed class AttachedTranscriptTests
                 Debug = debug,
             }
         );
-        await session.App.OpenAsync("/");
+        await session.Screen.NavigateAsync("/");
 
         await session.Agent.ActAsync(
             "talk",

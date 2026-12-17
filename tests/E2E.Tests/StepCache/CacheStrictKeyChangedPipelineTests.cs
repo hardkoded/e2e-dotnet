@@ -26,7 +26,7 @@ public sealed class CacheStrictKeyChangedPipelineTests
             )
         )
         {
-            await session.App.OpenAsync("/settings/billing");
+            await session.Screen.NavigateAsync("/settings/billing");
             var error = await Assert.ThrowsAsync<AgentException>(() =>
                 session.Agent.ActAsync("upgrade the workspace to the Pro plan")
             );
@@ -66,7 +66,7 @@ public sealed class CacheStrictKeyChangedPipelineTests
             )
         )
         {
-            await session.App.OpenAsync("/settings/billing");
+            await session.Screen.NavigateAsync("/settings/billing");
             var result = await session.Agent.ActAsync("upgrade the workspace to the Pro plan");
             Assert.Equal("missed", result.Cache?.Mode);
             Assert.Equal("no-entry", result.Cache?.Reason);
@@ -175,7 +175,7 @@ public sealed class CacheStrictKeyChangedPipelineTests
             )
         )
         {
-            await session.App.OpenAsync("/settings/billing");
+            await session.Screen.NavigateAsync("/settings/billing");
             await session.Agent.ActAsync(
                 "upgrade the workspace to the Pro plan",
                 new ActOptions { Params = parameters }
@@ -197,7 +197,7 @@ public sealed class CacheStrictKeyChangedPipelineTests
             )
         )
         {
-            await session.App.OpenAsync("/settings/billing");
+            await session.Screen.NavigateAsync("/settings/billing");
             var error = await Assert.ThrowsAsync<AgentException>(() =>
                 session.Agent.ActAsync("upgrade the workspace to the Pro plan", new ActOptions { Params = parameters })
             );

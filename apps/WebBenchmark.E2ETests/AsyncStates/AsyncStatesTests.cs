@@ -13,7 +13,7 @@ public sealed class AsyncStatesTests : BenchmarkTest
     [SetUp]
     public async Task OpenTheAsyncStates()
     {
-        await App.OpenAsync("/e/async-states");
+        await Screen.NavigateAsync("/e/async-states");
         await Expect.That(Screen.GetByTestId("initial-loading")).ToBeVisibleAsync();
         await Expect.That(Screen.GetByTestId("initial-loading")).ToBeHiddenAsync();
     }

@@ -26,7 +26,7 @@ public sealed record LaunchApp
     public string? AppPath { get; init; }
 
     /// <summary>
-    /// The base <c>App.OpenAsync(path)</c> joins a path to on a device; see <see cref="AppConfig.LinkBase"/>. The engine must open links, as the device engine does.
+    /// The base <c>Screen.NavigateAsync(path)</c> joins a path to on a device; see <see cref="AppConfig.LinkBase"/>. The engine must open links, as the device engine does.
     /// </summary>
     public string? LinkBase { get; init; }
 

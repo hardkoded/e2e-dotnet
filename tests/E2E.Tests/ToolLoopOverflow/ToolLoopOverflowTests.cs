@@ -39,7 +39,7 @@ public sealed class ToolLoopOverflowTests
         var attempt = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/big");
+                await ctx.Screen.NavigateAsync("/big");
                 await ctx.Agent.AssertAsync("inspect the evidence");
             },
             world,

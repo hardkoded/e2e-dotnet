@@ -28,6 +28,6 @@ public abstract class BrowserTest : E2E.TUnit.E2ETest
     [Before(HookType.Test)]
     public async Task OpenBrowserPageAsync()
     {
-        await App.OpenAsync("/browser");
+        await Screen.NavigateAsync("/browser");
     }
 }

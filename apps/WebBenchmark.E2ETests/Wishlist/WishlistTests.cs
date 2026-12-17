@@ -10,7 +10,7 @@ namespace WebBenchmark.E2ETests.Wishlist;
 public sealed class WishlistTests : BenchmarkTest
 {
     [SetUp]
-    public async Task OpenTheWishlist() => await App.OpenAsync("/e/wishlist");
+    public async Task OpenTheWishlist() => await Screen.NavigateAsync("/e/wishlist");
 
     [Test]
     public async Task Saving_toggles_the_button_and_the_tab_badge()

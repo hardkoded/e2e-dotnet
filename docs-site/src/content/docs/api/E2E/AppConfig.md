@@ -186,7 +186,7 @@ public string? LinkBase { get; init; }
 ```
 
 
-The base `App.OpenAsync(path)` joins a path to on a device target (upstream's `app.linkBase`): an absolute URL such as
+The base `Screen.NavigateAsync(path)` joins a path to on a device target (upstream's `app.linkBase`): an absolute URL such as
 `https://shop.example.com`, or a bare scheme such as `shopapp://`, with no query or fragment. The joined link opens in the pinned
 app; an absolute link opens as given. Needs an engine that opens links, such as the device engine.
 

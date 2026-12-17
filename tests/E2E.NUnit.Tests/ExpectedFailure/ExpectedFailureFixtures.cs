@@ -66,7 +66,7 @@ public sealed class ExpectedFailureFixture : E2ETest
     [Property(NUnitSessionTestRunner.ExpectedFailureProperty, "expected to fail")]
     public async Task Registered_fails()
     {
-        await App.OpenAsync("/browser");
+        await Screen.NavigateAsync("/browser");
         await Expect.That(Screen.GetByLabel("Loads")).ToHaveTextAsync("not what the page says");
     }
 
@@ -81,21 +81,21 @@ public sealed class ExpectedFailureFixture : E2ETest
             NUnitSessionTestRunner.ExpectedFailureProperty,
             "gap at runtime"
         );
-        await App.OpenAsync("/browser");
+        await Screen.NavigateAsync("/browser");
         await Expect.That(Screen.GetByLabel("Loads")).ToHaveTextAsync("not what the page says");
     }
 
     [Test]
     public async Task Condition_false_runs_as_normal()
     {
-        await App.OpenAsync("/browser");
+        await Screen.NavigateAsync("/browser");
     }
 
     [Test]
     [Property(NUnitSessionTestRunner.ExpectedFailureProperty, "gap is fixed")]
     public async Task Option_passes()
     {
-        await App.OpenAsync("/browser");
+        await Screen.NavigateAsync("/browser");
     }
 
     [Test]
@@ -106,7 +106,7 @@ public sealed class ExpectedFailureFixture : E2ETest
     [Property(NUnitSessionTestRunner.ExpectedFailureProperty, "gap")]
     public async Task Soft_failure_then_skipped()
     {
-        await App.OpenAsync("/browser");
+        await Screen.NavigateAsync("/browser");
         await Expect
             .Soft(Screen.GetByLabel("Loads"))
             .ToHaveTextAsync("not what the page says", timeout: TimeSpan.FromMilliseconds(200));
@@ -141,9 +141,9 @@ public sealed class ExpectedFailureTimeoutFixture : E2ETest
     [Property(NUnitSessionTestRunner.ExpectedFailureProperty, "too slow")]
     public async Task Times_out()
     {
-        await App.OpenAsync("/browser");
+        await Screen.NavigateAsync("/browser");
         await Task.Delay(TimeSpan.FromSeconds(6));
-        await App.OpenAsync("/about");
+        await Screen.NavigateAsync("/about");
     }
 }
 

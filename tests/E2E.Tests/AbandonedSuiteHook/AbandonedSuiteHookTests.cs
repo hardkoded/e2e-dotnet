@@ -23,18 +23,18 @@ public sealed class AbandonedSuiteHookTests
             new()
             {
                 Kind = "afterAll",
-                Names = ["app"],
+                Names = ["screen"],
                 Fixtures = [],
                 Fn = run,
             };
         // Hooks on both sides of the hanging one, so a passing hook enters its budget after the timeout in either run order.
-        var passing = AfterAll(fixtures => OpenAsync(fixtures["app"], "/hook"));
+        var passing = AfterAll(fixtures => OpenAsync(fixtures["screen"], "/hook"));
         var hanging = AfterAll(async fixtures =>
         {
             await release.Task;
             try
             {
-                await OpenAsync(fixtures["app"], "/late-hook");
+                await OpenAsync(fixtures["screen"], "/late-hook");
             }
             catch (Exception ex)
             {
@@ -61,14 +61,14 @@ public sealed class AbandonedSuiteHookTests
                     Config = """{ "cleanupTimeout": 300 }""",
                     Tests =
                     [
-                        new("has hooks", session => session.App.OpenAsync("/body"))
+                        new("has hooks", session => session.Screen.NavigateAsync("/body"))
                         {
                             File = "tests/a-hooks.e2e",
                             Scopes = [new InMemoryScope([], [passing, hanging, passing])],
                         },
                         new("next file", async session =>
                         {
-                            await session.App.OpenAsync("/next");
+                            await session.Screen.NavigateAsync("/next");
                             release.TrySetResult();
                             await finished.Task;
                         }) { File = "tests/b-next.e2e" },
@@ -88,5 +88,5 @@ public sealed class AbandonedSuiteHookTests
         }
     }
 
-    private static Task OpenAsync(object? app, string url) => ((App)app!).OpenAsync(url);
+    private static Task OpenAsync(object? app, string url) => ((Screen)app!).NavigateAsync(url);
 }
