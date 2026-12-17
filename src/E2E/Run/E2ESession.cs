@@ -3145,8 +3145,7 @@ public sealed record E2ESessionOptions
 
     internal string EngineVersion => Engine?.Version ?? EngineHandle!.Version;
 
-    internal EngineCapabilities EngineCapabilities =>
-        Engine?.Capabilities ?? EngineHandleCapabilities.Of(EngineHandle!);
+    internal EngineCapabilities EngineCapabilities => Engine?.Capabilities ?? EngineHandle!.CapabilitiesOfMembers();
 
     internal IReadOnlyList<Secret> EngineSecrets => Engine?.Secrets ?? EngineHandle!.Secrets ?? [];
 

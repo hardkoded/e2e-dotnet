@@ -414,7 +414,7 @@ internal sealed class SessionHost : IDisposable
             : live.Handle!.Platform + " " + live.Handle.Version;
 
     private static EngineCapabilities CapabilitiesOf(IEngine? engine, EngineHandle? handle) =>
-        engine?.Capabilities ?? EngineHandleCapabilities.Of(handle!);
+        engine?.Capabilities ?? handle!.CapabilitiesOfMembers();
 
     /// <summary>Upstream's <c>launchesPinnedApp</c> (<c>config/targets.ts</c>), over the session's engine or its handle.</summary>
     private static bool LaunchesPinnedApp(TargetConfig target, IEngine? engine, EngineHandle? handle) =>
