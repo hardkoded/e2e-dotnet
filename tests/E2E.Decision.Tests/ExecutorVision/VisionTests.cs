@@ -202,7 +202,7 @@ public sealed class VisionTests
             {
                 Kind = ExecutorStepKind.Assert,
                 Tree = Buttons,
-                Observation = WithPixels(Undecodable),
+                Observation = o => o with { Pixels = Undecodable, Path = "/checkout?step=2" },
                 Vision = VisionMode.Only,
             }
         );
@@ -211,7 +211,53 @@ public sealed class VisionTests
 
         Assert.Equal(StepVerdictStatus.Passed, verdict.Status);
         Assert.Equal(0, Prop(requests[0].State, "elements").GetArrayLength());
+        Assert.Equal("", Prop(requests[0].State, "page", "path").GetString());
         Assert.Equal("", Prop(requests[0].State, "page", "text").GetString());
         Assert.Equal(["image/png"], requests[0].Files.Select(file => file.MediaType));
+        // Neither the request nor the transcript the runner keeps names the location.
+        Assert.DoesNotContain("checkout", requests[0].State.GetRawText(), StringComparison.Ordinal);
+        Assert.DoesNotContain("checkout", string.Join('\n', fixture.Transcripts), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Sends_the_location_beside_the_tree_for_an_assert_with_vision_true()
+    {
+        var (model, requests) = ScriptedDecision((_, _, _) => new ScriptedAnswer("holds"));
+        var fixture = Context(
+            new FixtureOptions
+            {
+                Kind = ExecutorStepKind.Assert,
+                Tree = Buttons,
+                Observation = o => o with { Pixels = Undecodable, Path = "/checkout?step=2" },
+                Vision = VisionMode.On,
+            }
+        );
+
+        await Run(Build(model), fixture);
+
+        Assert.Equal("/checkout?step=2", Prop(requests[0].State, "page", "path").GetString());
+    }
+
+    [Fact]
+    public async Task Does_not_fall_back_to_the_tree_for_a_vision_only_assert_when_pixels_are_withheld()
+    {
+        var (model, requests) = ScriptedDecision((_, _, _) => new ScriptedAnswer("holds"));
+        var fixture = Context(
+            new FixtureOptions
+            {
+                Kind = ExecutorStepKind.Assert,
+                Tree = Buttons,
+                Observation = o => o with { PixelsWithheld = VisionDegradation.UnsupportedCapability },
+                Vision = VisionMode.Only,
+            }
+        );
+
+        var denied = await Assert.ThrowsAsync<AgentException>(() => Run(Build(model), fixture));
+
+        Assert.Equal("POLICY_DENIED", denied.Code);
+        Assert.Contains("vision: 'only'", denied.Message, StringComparison.Ordinal);
+        Assert.Empty(requests);
+        // The denied step still hands the runner its (empty) evidence.
+        Assert.Equal([""], fixture.Transcripts);
     }
 }
