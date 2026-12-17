@@ -269,8 +269,8 @@ internal static class Anchors
     }
 
     /// <summary>
-    /// Upstream's <c>anchorCandidates</c>: on an exact-key miss, search only nodes sharing a required field. Alerts mask volatile text. Only use
-    /// the test id when no semantic field can replace it.
+    /// Upstream's <c>anchorCandidates</c>: on an exact-key miss, search the smallest group sharing a required field. A whole form can
+    /// share one value but have a different name for each input.
     /// </summary>
     private static Func<RecordedTarget, IReadOnlyList<AnchorNode>> AnchorCandidates(IReadOnlyList<AnchorNode> nodes)
     {
@@ -282,46 +282,84 @@ internal static class Anchors
             ("placeholder", target => target.Placeholder),
             ("testId", target => target.TestId),
         };
+        var getters = new Dictionary<string, Func<RecordedTarget, string?>>(StringComparer.Ordinal);
+        foreach (var (name, get) in fields)
+        {
+            getters[name] = get;
+        }
+
         var groups = new Dictionary<string, Dictionary<string, List<AnchorNode>>>(StringComparer.Ordinal);
+
+        // Build each index on demand so a unique value needs no other indexes.
+        IReadOnlyList<AnchorNode> group(string name, string key)
+        {
+            if (!groups.TryGetValue(name, out var buckets))
+            {
+                buckets = new Dictionary<string, List<AnchorNode>>(StringComparer.Ordinal);
+                foreach (var node in nodes)
+                {
+                    if (getters[name](node.Target) is not { } value)
+                    {
+                        continue;
+                    }
+
+                    if (!buckets.TryGetValue(value, out var bucket))
+                    {
+                        buckets[value] = bucket = [];
+                    }
+
+                    bucket.Add(node);
+                }
+
+                groups[name] = buckets;
+            }
+
+            if (!buckets.TryGetValue(key, out var matched))
+            {
+                return [];
+            }
+
+            return matched;
+        }
+
         return anchor =>
         {
+            // Alerts match after masking volatile text, so raw text cannot narrow them.
             if (IsAlert(anchor))
             {
                 return nodes;
             }
 
+            IReadOnlyList<AnchorNode> best = nodes;
             foreach (var (name, get) in fields)
             {
-                if (get(anchor) is not { } wanted)
+                if (get(anchor) is not { } key)
                 {
                     continue;
                 }
 
-                if (!groups.TryGetValue(name, out var buckets))
+                // A semantic match can survive a changed test id.
+                if (
+                    name == "testId"
+                    && Relocate.DescriptorTiers(anchor).Any(tier => tier.Kind == DescriptorTierKind.Semantic)
+                )
                 {
-                    buckets = new Dictionary<string, List<AnchorNode>>(StringComparer.Ordinal);
-                    foreach (var node in nodes)
-                    {
-                        if (get(node.Target) is not { } value)
-                        {
-                            continue;
-                        }
-
-                        if (!buckets.TryGetValue(value, out var bucket))
-                        {
-                            buckets[value] = bucket = [];
-                        }
-
-                        bucket.Add(node);
-                    }
-
-                    groups[name] = buckets;
+                    continue;
                 }
 
-                return buckets.TryGetValue(wanted, out var matched) ? matched : [];
+                var matches = group(name, key);
+                if (matches.Count <= 1)
+                {
+                    return matches;
+                }
+
+                if (matches.Count < best.Count)
+                {
+                    best = matches;
+                }
             }
 
-            return nodes;
+            return best;
         };
     }
 
