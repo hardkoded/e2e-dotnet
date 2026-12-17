@@ -47,7 +47,7 @@ e2e-dotnet repo and online at https://www.hardkoded.com/e2e-dotnet/reference/cli
 Pages under `docs/api/` are the generated API reference. Read the page only
 when you need an option, matcher, or flag the reference does not show. Details
 the references leave out live in the docs pages `reference/config` (targets,
-the app command, secrets, reporters, the artifact store), `reference/test-behavior`
+the app command, secrets, reporters (a terminal reporter overrides `Reporter.Interactive`; without one the run prints its run errors to stderr), the artifact store), `reference/test-behavior`
 (waits, scrolling, engine failures, URL patterns, expected failures),
 `reference/agent` (instructions, point tools, hooks, custom models, action tools,
 judgments), `features/project-tools`, `features/custom-executors`,
@@ -61,7 +61,9 @@ a `Blob`, not bytes. `switchTab` and `closeTab` come from a handle's `Screens`.
 A handle's `Extend` adds its own members, recorded steps and agent tools: a test
 reads them as `context.Members<T>()`, `app.Members<T>()` (from `EngineExtension.App`) and
 `Expect.Of<TSurface>(member)`. `EngineExtension.Keyboard` builds each screen's
-`screen.Keyboard` from core's: derive from `Keyboard` and override a key. Every
+`screen.Keyboard` from core's: derive from `Keyboard` and override a key.
+`Keyboard.TypeAsync(Secret)` and `PressAsync(Secret)` throw `POLICY_DENIED`: fill a
+secret into a field with `Locator.FillAsync(Secret)`. Every
 step an extension builds fails first with a pending `error` event of the handle.
 
 Two sibling skills install with `npx skills add hardkoded/e2e-dotnet --skill <name>`.
@@ -124,6 +126,8 @@ Cypress, Detox, Maestro, or TesterArmy suite to e2e one slice at a time.
 - **Closing launched contexts:** `Launch.LaunchAsync` returns the first context and `CreateAsync` opens siblings on the same worker.
   Close each context you own (`await using` or `CloseAsync()`): closing one never closes the others, and the worker, the
   engine and the temp artifacts end with the last context to close.
+- **Storage:** `Context.Context!.Storage` (`GetAsync()`, `SetAsync(blob)`, `ClearAsync()`) reads, restores, or clears the context's cookies and
+  local storage, on a test's own context too. `SetAsync` and `ClearAsync` leave the app closed: call `App.OpenAsync()` next.
 - **A second user:** `await Context.Context!.CreateAsync(new ContextOptions { Name = "reviewer", Session = "reviewer" })` (`Name` is optional: an unnamed context is `context-1`, `context-2`, ...)
   makes another context of the test: its own cookies, `App`, `Screen`, and
   `Agent`. List a saved `Session` with `[E2ESessions("reviewer")]`, else
@@ -156,7 +160,7 @@ Cypress, Detox, Maestro, or TesterArmy suite to e2e one slice at a time.
   `ScreensAsync` and `WaitForScreenAsync`. Steps are recorded as `context.goto`,
   `context.cookies`, and so on.
 - **Downloads:** `WebContext.WaitForDownloadAsync` and `WaitForDownloadsAsync`
-  return the saved file itself: `Path` is its absolute path (the same as
+  return the saved file itself: `Path` is its absolute path (there is no
   `AbsolutePath`), with the bytes the app served, and it is deleted when the
   test's context closes. The report keeps a redacted copy as a `download`
   artifact, saved as `downloads/NNN.ext` with only common extensions kept.

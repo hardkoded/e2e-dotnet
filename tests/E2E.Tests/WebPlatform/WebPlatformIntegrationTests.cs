@@ -54,8 +54,8 @@ public sealed class WebPlatformIntegrationTests
                     .Web()
                     .WaitForDownloadAsync(() => session.Web().Locator("a[download]").TapAsync());
                 Assert.Equal("report.csv", download.SuggestedFilename);
-                Assert.Equal(download.AbsolutePath, download.Path);
-                Assert.Equal("id,total\n1,42\n", await File.ReadAllTextAsync(download.AbsolutePath));
+                Assert.True(Path.IsPathRooted(download.Path));
+                Assert.Equal("id,total\n1,42\n", await File.ReadAllTextAsync(download.Path));
             })
         );
     }

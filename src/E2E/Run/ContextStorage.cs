@@ -8,7 +8,7 @@ namespace E2E;
 
 /// <summary>
 /// A context's persisted storage, as one opaque <see cref="Blob"/> a context of the same engine and app restores.
-/// Upstream's <c>ContextStorage</c> (<c>types/context.ts</c>).
+/// Upstream's <c>ContextStorage</c> (<c>types/context.ts</c>), carried by every context.
 /// </summary>
 public sealed class ContextStorage
 {

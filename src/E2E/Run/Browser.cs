@@ -1373,6 +1373,22 @@ public sealed class BrowserKeyboard
         _browser = browser;
     }
 
+    /// <summary>Refuses a <see cref="Secret"/> with <c>POLICY_DENIED</c>: a secret is filled into a field, never typed. Upstream's <c>guardKeyboard</c>.</summary>
+    public Task PressAsync(Secret secret, CancellationToken cancellationToken = default) =>
+        Task.FromException(Keys.KeyboardRefusesSecret("browser", "press"));
+
+    /// <summary>Refuses a <see cref="Secret"/> with <c>POLICY_DENIED</c>, as <see cref="PressAsync(Secret, CancellationToken)"/> does.</summary>
+    public Task DownAsync(Secret secret, CancellationToken cancellationToken = default) =>
+        Task.FromException(Keys.KeyboardRefusesSecret("browser", "down"));
+
+    /// <summary>Refuses a <see cref="Secret"/> with <c>POLICY_DENIED</c>, as <see cref="PressAsync(Secret, CancellationToken)"/> does.</summary>
+    public Task UpAsync(Secret secret, CancellationToken cancellationToken = default) =>
+        Task.FromException(Keys.KeyboardRefusesSecret("browser", "up"));
+
+    /// <summary>Refuses a <see cref="Secret"/> with <c>POLICY_DENIED</c>, as <see cref="PressAsync(Secret, CancellationToken)"/> does.</summary>
+    public Task TypeAsync(Secret secret, CancellationToken cancellationToken = default) =>
+        Task.FromException(Keys.KeyboardRefusesSecret("browser", "type"));
+
     /// <summary>Sends one key, such as <c>Enter</c> or <c>Control+A</c>.</summary>
     public Task PressAsync(string key, CancellationToken cancellationToken = default)
     {
@@ -1384,7 +1400,7 @@ public sealed class BrowserKeyboard
         );
     }
 
-    /// <summary>Holds one key until <see cref="UpAsync"/>; a repeated down sends a repeat event.</summary>
+    /// <summary>Holds one key until <see cref="UpAsync(string, CancellationToken)"/>; a repeated down sends a repeat event.</summary>
     public Task DownAsync(string key, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrEmpty(key);

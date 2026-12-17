@@ -96,7 +96,7 @@ public class Context : IAsyncDisposable
         _storage
         ?? throw new ConfigurationException(
             "UNSUPPORTED_CAPABILITY",
-            "context.storage is unavailable: this context was not opened by a session"
+            "context.storage is not available on this context"
         );
 
     /// <summary>

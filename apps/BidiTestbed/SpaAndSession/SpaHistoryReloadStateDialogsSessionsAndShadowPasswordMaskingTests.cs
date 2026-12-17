@@ -194,7 +194,7 @@ public sealed class SpaHistoryReloadStateDialogsSessionsAndShadowPasswordMasking
                 Url = "/cookies",
             },
         ]);
-        await Context.Storage.ClearAsync();
+        await BidiContext.Storage.ClearAsync();
         await App.OpenAsync();
         Assert.Empty(await BidiContext.CookiesAsync());
         await Screen.NavigateAsync("/visual");

@@ -361,6 +361,47 @@ public sealed class EngineHandle
     public Func<EngineCleanupContext, Task>? EndAttempt => Spec.EndAttempt;
 
     public Func<EngineDisposeContext, Task>? Dispose => Spec.Dispose;
+
+    /// <summary>
+    /// The engine capabilities the handle's own members declare: the read of an <see cref="EngineHandle"/> as the
+    /// <see cref="EngineCapabilities"/> flags the harness still reports and branches on. Upstream reads the handle's own members at each
+    /// of those places; the flags go away with <see cref="IEngine"/> (#2341).
+    /// </summary>
+    internal EngineCapabilities CapabilitiesOfMembers()
+    {
+        ArgumentNullException.ThrowIfNull(this);
+        var flags = EngineCapabilities.None;
+        var actions = Actions ?? [];
+        var session = Session;
+        Add(ref flags, Observe is not null, EngineCapabilities.Observation);
+        Add(ref flags, Perform is not null, EngineCapabilities.Actions);
+        Add(ref flags, Locate is not null, EngineCapabilities.Location);
+        Add(ref flags, Keyboard is not null, EngineCapabilities.Keyboard);
+        Add(ref flags, actions.Contains("swipe") || actions.Contains("scrollIntoView"), EngineCapabilities.Scroll);
+        Add(ref flags, session?.Back is not null, EngineCapabilities.History);
+        Add(ref flags, Artifacts?.Screenshot is not null, EngineCapabilities.Screenshot);
+        Add(ref flags, TapModifiers == true, EngineCapabilities.TapModifiers);
+        Add(ref flags, Artifacts?.StartVideo is not null, EngineCapabilities.Video);
+
+        // Upstream's launchesPinnedApp: a session with a restart and no open.
+        Add(ref flags, session is { Restart: not null, Open: null }, EngineCapabilities.PinnedApp);
+        Add(ref flags, actions.Contains("setInputFiles"), EngineCapabilities.Upload);
+        Add(ref flags, State is not null, EngineCapabilities.State);
+        Add(ref flags, session?.Resize is not null, EngineCapabilities.Resize);
+        Add(ref flags, session?.SwitchTab is not null, EngineCapabilities.SwitchTab);
+        Add(ref flags, session?.CloseTab is not null, EngineCapabilities.CloseTab);
+        Add(ref flags, session?.OpenLink is not null, EngineCapabilities.OpenLink);
+        Add(ref flags, ViewportIntersection is not null, EngineCapabilities.ViewportIntersection);
+        return flags;
+    }
+
+    private static void Add(ref EngineCapabilities flags, bool declared, EngineCapabilities flag)
+    {
+        if (declared)
+        {
+            flags |= flag;
+        }
+    }
 }
 
 /// <summary>

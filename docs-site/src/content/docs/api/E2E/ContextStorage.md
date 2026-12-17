@@ -1,6 +1,6 @@
 ---
 title: "ContextStorage"
-description: "A context's persisted storage, as one opaque Blob a context of the same engine and app restores. Upstream's ContextStorage (types/context.ts)."
+description: "A context's persisted storage, as one opaque Blob a context of the same engine and app restores. Upstream's ContextStorage (types/context.ts), carried by eve..."
 editUrl: false
 prev: false
 next: false
@@ -20,7 +20,7 @@ public sealed class ContextStorage
 
 
 A context's persisted storage, as one opaque [Blob](/api/E2E.Engine/Blob/) a context of the same engine and app restores.
-Upstream's `ContextStorage` (`types/context.ts`).
+Upstream's `ContextStorage` (`types/context.ts`), carried by every context.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 

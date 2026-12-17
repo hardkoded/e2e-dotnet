@@ -1,6 +1,6 @@
 ---
 title: "BrowserDownload"
-description: "A download the browser saved: the test's own file, kept until the test's context closes (upstream's waitForDownload result, { path, absolutePath, suggestedFi..."
+description: "A download the browser saved: the test's own file, kept until the test's context closes (upstream's waitForDownload result, { path, suggestedFilename }). The..."
 editUrl: false
 prev: false
 next: false
@@ -20,7 +20,7 @@ public sealed record BrowserDownload : IEquatable<BrowserDownload>
 
 
 A download the browser saved: the test's own file, kept until the test's context closes (upstream's `waitForDownload` result,
-`{ path, absolutePath, suggestedFilename }`). The report keeps a redacted copy as a `download` artifact.
+`{ path, suggestedFilename }`). The report keeps a redacted copy as a `download` artifact.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 
@@ -29,21 +29,6 @@ A download the browser saved: the test's own file, kept until the test's context
 [View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E/Engine/IBrowserSession.cs)
 
 ## Properties
-
-<a id="E2E_Engine_BrowserDownload_AbsolutePath_"></a>
-<a id="E2E_Engine_BrowserDownload_AbsolutePath"></a>
-
-### AbsolutePath
-
-
-```csharp
-public required string AbsolutePath { get; init; }
-```
-
-
-Where the file is on this machine.
-
-**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
 <a id="E2E_Engine_BrowserDownload_Path_"></a>
 <a id="E2E_Engine_BrowserDownload_Path"></a>
@@ -56,7 +41,7 @@ public required string Path { get; init; }
 ```
 
 
-The saved file's absolute path, the same as [AbsolutePath](#E2E_Engine_BrowserDownload_AbsolutePath).
+The saved file's absolute path, where the file is on this machine.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 

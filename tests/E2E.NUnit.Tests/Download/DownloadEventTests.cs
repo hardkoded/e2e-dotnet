@@ -10,7 +10,7 @@ namespace E2E.NUnit.Tests.Download;
 /// <summary>
 /// <c>test.describe('download event')</c> of upstream's <c>apps/testbed/tests/download.e2e.ts</c> (Playwright's
 /// <c>download.spec.ts</c>). <c>page.waitForEvent('download')</c> is <c>Browser.WaitForDownloadAsync(trigger)</c>, which saves the
-/// file, and <c>download.path()</c> is the saved file's <c>AbsolutePath</c>. e2e has no <c>download.url()</c>, so its assertions are
+/// file, and <c>download.path()</c> is the saved file's <c>Path</c>. e2e has no <c>download.url()</c>, so its assertions are
 /// dropped. Not ported, as upstream: should report downloads with acceptDownloads: false, should report proper download url when
 /// download is from download attribute, should save to user-specified path without updating original path, should save to two
 /// different paths with multiple saveAs calls, should save to overwritten filepath, should create subdirectories when saving to
@@ -34,8 +34,8 @@ public sealed class DownloadEventTests : PlaywrightTest
         {
             responseOrError = await Failure(() => WebContext.GotoAsync($"{PREFIX}/download"));
         });
-        Assert.That(File.Exists(download.AbsolutePath), Is.True);
-        Assert.That(await File.ReadAllTextAsync(download.AbsolutePath), Is.EqualTo("Hello world"));
+        Assert.That(File.Exists(download.Path), Is.True);
+        Assert.That(await File.ReadAllTextAsync(download.Path), Is.EqualTo("Hello world"));
         Assert.That(responseOrError, Is.Not.Null);
         Assert.That(responseOrError!.Message, Does.Contain("Download is starting"));
         Assert.That(await WebContext.UrlAsync(), Is.EqualTo($"{PREFIX}/empty.html"));
@@ -59,8 +59,8 @@ public sealed class DownloadEventTests : PlaywrightTest
         {
             responseOrError = await Failure(() => WebContext.GotoAsync(url));
         });
-        Assert.That(File.Exists(download.AbsolutePath), Is.True);
-        Assert.That(await File.ReadAllTextAsync(download.AbsolutePath), Is.EqualTo("Hello world"));
+        Assert.That(File.Exists(download.Path), Is.True);
+        Assert.That(await File.ReadAllTextAsync(download.Path), Is.EqualTo("Hello world"));
         Assert.That(responseOrError, Is.Not.Null);
         Assert.That(responseOrError!.Message, Does.Contain("Download is starting"));
         Assert.That(await WebContext.UrlAsync(), Is.EqualTo($"{PREFIX}/empty.html"));
@@ -71,8 +71,8 @@ public sealed class DownloadEventTests : PlaywrightTest
     {
         await WebContext.GotoAsync(Content($"""<a href="{PREFIX}/download">download</a>"""));
         var download = await WebContext.WaitForDownloadAsync(() => WebContext.Locator("a").TapAsync());
-        Assert.That(File.Exists(download.AbsolutePath), Is.True);
-        Assert.That(await File.ReadAllTextAsync(download.AbsolutePath), Is.EqualTo("Hello world"));
+        Assert.That(File.Exists(download.Path), Is.True);
+        Assert.That(await File.ReadAllTextAsync(download.Path), Is.EqualTo("Hello world"));
     }
 
     [Test]
@@ -84,7 +84,7 @@ public sealed class DownloadEventTests : PlaywrightTest
         );
         var download = await WebContext.WaitForDownloadAsync(() => WebContext.Locator("a").TapAsync());
         Assert.That(download.SuggestedFilename, Is.EqualTo("foo.zip"));
-        Assert.That(File.Exists(download.AbsolutePath), Is.True);
+        Assert.That(File.Exists(download.Path), Is.True);
     }
 
     [Test]
@@ -98,8 +98,8 @@ public sealed class DownloadEventTests : PlaywrightTest
         );
         var download = await WebContext.WaitForDownloadAsync(() => WebContext.Locator("a").TapAsync());
         Assert.That(download.SuggestedFilename, Is.EqualTo("file.txt"));
-        Assert.That(File.Exists(download.AbsolutePath), Is.True);
-        Assert.That(await File.ReadAllTextAsync(download.AbsolutePath), Is.EqualTo("Hello world"));
+        Assert.That(File.Exists(download.Path), Is.True);
+        Assert.That(await File.ReadAllTextAsync(download.Path), Is.EqualTo("Hello world"));
     }
 
     [Test]
@@ -107,7 +107,7 @@ public sealed class DownloadEventTests : PlaywrightTest
     {
         await WebContext.GotoAsync(Content($"""<a href="{PREFIX}/download">download</a>"""));
         var download = await WebContext.WaitForDownloadAsync(() => WebContext.Locator("a").TapAsync());
-        Assert.That(await File.ReadAllTextAsync(download.AbsolutePath), Is.EqualTo("Hello world"));
+        Assert.That(await File.ReadAllTextAsync(download.Path), Is.EqualTo("Hello world"));
     }
 
     [Test]
@@ -115,7 +115,7 @@ public sealed class DownloadEventTests : PlaywrightTest
     {
         await WebContext.GotoAsync("/download-blob.html");
         var download = await WebContext.WaitForDownloadAsync(() => WebContext.Locator("a").TapAsync());
-        Assert.That(await File.ReadAllTextAsync(download.AbsolutePath), Is.EqualTo("Hello world"));
+        Assert.That(await File.ReadAllTextAsync(download.Path), Is.EqualTo("Hello world"));
     }
 
     [Test]
@@ -130,8 +130,8 @@ public sealed class DownloadEventTests : PlaywrightTest
         var download = await WebContext.WaitForDownloadAsync(() =>
             WebContext.Locator("a").TapAsync(new ClickOptions { Modifiers = [KeyModifier.Alt] })
         );
-        Assert.That(File.Exists(download.AbsolutePath), Is.True);
-        Assert.That(await File.ReadAllTextAsync(download.AbsolutePath), Is.EqualTo("Hello world"));
+        Assert.That(File.Exists(download.Path), Is.True);
+        Assert.That(await File.ReadAllTextAsync(download.Path), Is.EqualTo("Hello world"));
     }
 
     [Test]
@@ -139,7 +139,7 @@ public sealed class DownloadEventTests : PlaywrightTest
     {
         await WebContext.GotoAsync(Content($"""<a target=_blank href="{PREFIX}/download">download</a>"""));
         var download = await WebContext.WaitForDownloadAsync(() => WebContext.Locator("a").TapAsync());
-        Assert.That(File.Exists(download.AbsolutePath), Is.True);
+        Assert.That(File.Exists(download.Path), Is.True);
     }
 
     [Test]
@@ -156,7 +156,7 @@ public sealed class DownloadEventTests : PlaywrightTest
             Content($"""<a href="{PREFIX}/binary?bytes={1 << 20}" download="binary.zip">download</a>""")
         );
         var download = await WebContext.WaitForDownloadAsync(() => WebContext.Locator("a").TapAsync());
-        var downloaded = await File.ReadAllBytesAsync(download.AbsolutePath);
+        var downloaded = await File.ReadAllBytesAsync(download.Path);
         Assert.That(downloaded, Has.Length.EqualTo(fileContent.Length));
         Assert.That(downloaded.AsSpan().SequenceEqual(fileContent), Is.True);
     }
@@ -167,8 +167,8 @@ public sealed class DownloadEventTests : PlaywrightTest
         await WebContext.RouteAsync(new System.Text.RegularExpressions.Regex(".*"), route => route.ContinueAsync());
         await WebContext.GotoAsync(Content($"""<a href="{PREFIX}/download">download</a>"""));
         var download = await WebContext.WaitForDownloadAsync(() => WebContext.Locator("a").TapAsync());
-        Assert.That(File.Exists(download.AbsolutePath), Is.True);
-        Assert.That(await File.ReadAllTextAsync(download.AbsolutePath), Is.EqualTo("Hello world"));
+        Assert.That(File.Exists(download.Path), Is.True);
+        Assert.That(await File.ReadAllTextAsync(download.Path), Is.EqualTo("Hello world"));
     }
 
     [Test]
@@ -180,7 +180,7 @@ public sealed class DownloadEventTests : PlaywrightTest
         var download = await WebContext.WaitForDownloadAsync(() =>
             WebContext.FrameLocator("iframe").FrameLocator("iframe").Locator("a").TapAsync()
         );
-        Assert.That(File.Exists(download.AbsolutePath), Is.True);
-        Assert.That(await File.ReadAllTextAsync(download.AbsolutePath), Is.EqualTo("Hello world"));
+        Assert.That(File.Exists(download.Path), Is.True);
+        Assert.That(await File.ReadAllTextAsync(download.Path), Is.EqualTo("Hello world"));
     }
 }
