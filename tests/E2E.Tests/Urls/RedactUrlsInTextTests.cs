@@ -23,14 +23,7 @@ public sealed class RedactUrlsInTextTests : IAsyncLifetime
     {
         foreach (var context in _contexts)
         {
-            try
-            {
-                await context.DisposeAsync();
-            }
-            catch (AggregateException)
-            {
-                // Closing is checked by the tests that look at it.
-            }
+            await context.DisposeAsync();
         }
 
         Directory.Delete(_dir, recursive: true);
