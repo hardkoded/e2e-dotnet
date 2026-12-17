@@ -836,7 +836,7 @@ public interface IEngineSession : IAsyncDisposable
     /// </summary>
     Task RestartAsync(OperationContext context, CancellationToken cancellationToken) => RestartAsync(cancellationToken);
 
-    /// <summary>Discards cookies, storage, and history, and opens a blank document.</summary>
+    /// <summary>Discards cookies, storage, and history and leaves the app closed: the test opens it again with <c>App.OpenAsync()</c>.</summary>
     Task ClearStateAsync(CancellationToken cancellationToken) => Unsupported("context.storage.clear");
 
     /// <summary>

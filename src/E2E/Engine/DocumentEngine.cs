@@ -12,8 +12,8 @@ namespace E2E.Engine;
 /// built by <see cref="EngineManifest.DefineEngine"/>, its hooks delegating to the session one
 /// attempt at a time holds over a <see cref="DocumentWorld"/>. Each open builds a fresh page from
 /// the route mapped on the world. Actions mutate that page until the next open.
-/// <c>app.back</c> rebuilds the previous route, and <c>app.restart</c> and
-/// <c>context.storage.clear</c> drop the history and reopen the base URL. The document engine
+/// <c>app.back</c> rebuilds the previous route, <c>app.restart</c> drops the history and
+/// <c>context.storage.clear</c> blanks the document, which the next open builds again. The document engine
 /// has no browser, so the <see cref="Browser"/> fixture is unsupported. .NET-only holder name:
 /// C# has no free functions, and a method cannot take the name of its namespace.
 /// </summary>

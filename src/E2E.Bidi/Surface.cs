@@ -50,7 +50,7 @@ internal sealed class BidiSurface
     /// <summary>Created user context whose initial <c>setViewport</c> is still in flight; tracked for teardown without exposing an unsized context to <see cref="RequireUserContext"/>.</summary>
     private string? _pendingUserContext;
 
-    /// <summary>User-context replacement currently in flight (<c>clearState</c> / <c>setStorage</c>), so <see cref="ResizeAsync"/> waits for the new context instead of failing mid-swap.</summary>
+    /// <summary>User-context replacement currently in flight (<c>context.storage.clear</c> / <c>context.storage.set</c>), so <see cref="ResizeAsync"/> waits for the new context instead of failing mid-swap.</summary>
     private Task? _replacing;
 
     /// <summary>

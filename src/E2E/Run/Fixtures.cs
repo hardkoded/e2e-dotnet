@@ -561,7 +561,13 @@ public sealed class TestContext
     /// <c>context.storage</c>, on the test's own context, <see cref="Context"/>.
     /// </summary>
     public ContextStorage Storage =>
-        (Context ?? throw new InvalidOperationException("The test has no context.")).Storage;
+        (
+            Context
+            ?? throw new ConfigurationException(
+                "UNSUPPORTED_CAPABILITY",
+                "context.Storage is unavailable: the test has no context"
+            )
+        ).Storage;
 
     /// <summary>
     /// The values the config's services yielded, keyed by name (upstream's <c>services</c> fixture, <c>TestFixtures.services</c>). Empty when the

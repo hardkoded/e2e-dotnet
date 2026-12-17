@@ -1759,7 +1759,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
     }
 
     // A clean context: the viewport the session holds now (setViewport
-    // outlives restart and clearState), or no emulation when there is none.
+    // outlives restart and context.storage.clear), or no emulation when there is none.
     private static BrowserNewContextOptions ContextOptions(
         WebEngineOptions options,
         ViewportSize? viewport,
@@ -1889,7 +1889,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         private readonly AsyncLocal<long?> _operationStart = new();
 
         // Attempt-scoped routes, registered on the context so they cover every page,
-        // and registered again on each context ClearStateAsync opens or a reconnect attaches.
+        // and registered again on each context context.storage.clear replaces or a reconnect attaches.
         private readonly List<(
             Func<string, bool> Matches,
             Func<IRoute, Task> PlaywrightHandler,
