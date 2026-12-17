@@ -60,6 +60,9 @@ internal sealed partial class ElectronSurface
     private EngineAttemptContext? _attempt;
     private string? _userDataDir;
 
+    // Set when the attempt starts to end, ahead of the quit it waits for: a call queued behind that quit finds the handle closed, as upstream's `disposed`.
+    private volatile bool _ending;
+
     /// <summary>What <c>context.launch()</c> added to this attempt's launches.</summary>
     private LaunchExtra _launchExtra = s_noExtra;
 
@@ -214,6 +217,7 @@ internal sealed partial class ElectronSurface
         _launchExtra = s_noExtra;
         // The app's data lives here for the whole attempt: `app.restart()` keeps it, `context.storage.clear()` empties it.
         _userDataDir = Directory.CreateTempSubdirectory("e2e-electron-").FullName;
+        _ending = false;
         return Task.CompletedTask;
     }
 
@@ -221,6 +225,7 @@ internal sealed partial class ElectronSurface
     public async Task EndAttemptAsync(EngineCleanupContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
+        _ending = true;
         var uncollected = _recorder;
         _recorder = null;
         if (uncollected is not null)
@@ -1514,7 +1519,10 @@ internal sealed partial class ElectronSurface
     }
 
     /// <summary>The attempt's app data directory, which an ended attempt (a disposed handle) no longer has. Upstream's <c>checkOpen</c>.</summary>
-    private string CheckOpen() => _userDataDir ?? throw ElectronErrors.InvalidState("the context has closed");
+    private string CheckOpen() =>
+        _ending
+            ? throw ElectronErrors.InvalidState("the context has closed")
+            : _userDataDir ?? throw ElectronErrors.InvalidState("the context has closed");
 
     private async Task LaunchAsync(OperationContext operation, Budget budget)
     {
