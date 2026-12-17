@@ -351,7 +351,7 @@ public sealed class NodeOpTests(NodeOpsWindow fixture) : IClassFixture<NodeOpsWi
         // followLabel reads the label's control once; the text it returned stays the node the checks and writes act on.
         await Window.SetContentAsync("""<label><span id="text">Name</span></label>""");
         var text = await Element("#text");
-        Assert.NotEqual(JsonValueKind.Undefined, (await Run(text, Ops.FollowLabel)).ValueKind);
+        Assert.Equal(text, await fixture.DevTools.FollowLabelAsync(fixture.Window.Page, text));
         await Window.InPageAsync<object>(
             """
             () => {

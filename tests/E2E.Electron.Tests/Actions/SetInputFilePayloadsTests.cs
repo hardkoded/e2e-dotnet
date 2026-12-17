@@ -34,6 +34,7 @@ public sealed class SetInputFilePayloadsTests
                     "Page.createIsolatedWorld" => """{"executionContextId":1}""",
                     "DOM.resolveNode" => """{"object":{"objectId":"O"}}""",
                     "Accessibility.getPartialAXTree" => """{"nodes":[]}""",
+                    "Runtime.evaluate" => """{"result":{"type":"function","objectId":"S"}}""",
                     "Runtime.callFunctionOn" => Call(parameters!, calls, answers),
                     _ => "{}",
                 }

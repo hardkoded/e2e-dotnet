@@ -17,12 +17,16 @@ namespace E2E.Electron;
 /// <param name="IdSeed">The number the first id the read stamps is made from, reserved with <see cref="PageTarget.ReserveIds"/>.</param>
 /// <param name="NameLimit">The most a name is cut to; a <c>tree</c> read only.</param>
 /// <param name="TextLimit">The most a text is cut to; a <c>tree</c> read only.</param>
+/// <param name="Filter">Restricts the nodes an <c>all</c> read lists to candidates for one locator query when set.</param>
+/// <param name="CountSkipped">Counts eligible elements skipped by the filter toward <paramref name="MaxNodes"/> as well as emitted nodes.</param>
 internal sealed record ReadModeOptions(
     string Kind,
     int MaxNodes,
     long IdSeed,
     int? NameLimit = null,
-    int? TextLimit = null
+    int? TextLimit = null,
+    AllCandidateFilter? Filter = null,
+    bool? CountSkipped = null
 );
 
 /// <summary>What one read of a document asks of the reader. Upstream's <c>PageReadOptions</c>.</summary>
@@ -127,6 +131,9 @@ internal class DevTools
         }
         """;
 
+    /// <summary>The function itself is the receiver. Its arguments cross the protocol as data. Upstream's <c>CALL</c>.</summary>
+    private const string Call = "function (...args) { return this(...args); }";
+
     private static int s_objectGroups;
 
     /// <summary>.NET-only: what a test runs as a window's document is read. Upstream's tests replace <c>devtools.read</c> on an instance.</summary>
@@ -147,8 +154,9 @@ internal class DevTools
                     "Runtime.callFunctionOn",
                     new
                     {
-                        objectId,
-                        functionDeclaration = NodeOps.NodeOp,
+                        objectId = await page.ScriptAsync(NodeOps.NodeOp, executionContextId).ConfigureAwait(false),
+                        functionDeclaration = Call,
+                        objectGroup,
                         arguments = new object[] { new { objectId }, new { value = name }, new { value = args } },
                         returnByValue = true,
                         awaitPromise = true,
@@ -180,15 +188,15 @@ internal class DevTools
                     "Runtime.callFunctionOn",
                     new
                     {
-                        objectId,
-                        functionDeclaration = NodeOps.NodeOp,
+                        objectId = await page.ScriptAsync(NodeOps.NodeOp, executionContextId).ConfigureAwait(false),
+                        functionDeclaration = Call,
+                        objectGroup,
                         arguments = new object[]
                         {
                             new { objectId },
                             new { value = NodeOps.FollowLabel },
                             new { value = Array.Empty<object>() },
                         },
-                        objectGroup,
                     }
                 )
                 .ConfigureAwait(false);
@@ -302,8 +310,9 @@ internal class DevTools
                     "Runtime.callFunctionOn",
                     new
                     {
-                        objectId = active,
-                        functionDeclaration = NodeOps.NodeOp,
+                        objectId = await page.ScriptAsync(NodeOps.NodeOp, executionContextId).ConfigureAwait(false),
+                        functionDeclaration = Call,
+                        objectGroup,
                         arguments = new object[]
                         {
                             new { objectId = active },
@@ -374,10 +383,22 @@ internal class DevTools
         var wire = options with { Screen = null };
         var evaluated = await page
             .Session.SendAsync(
-                "Runtime.evaluate",
+                "Runtime.callFunctionOn",
                 new
                 {
-                    expression = $"({s_pageRead})({JsonSerializer.Serialize(wire, s_wire)}, {JsonSerializer.Serialize(selectors)}, {(options.Screen is { } screen ? JsonSerializer.Serialize(screen, s_wire) : "null")})",
+                    objectId = await page.ScriptAsync(s_pageRead).ConfigureAwait(false),
+                    functionDeclaration = Call,
+                    arguments = new object[]
+                    {
+                        new { value = JsonSerializer.SerializeToElement(wire, s_wire) },
+                        new { value = selectors },
+                        new
+                        {
+                            value = options.Screen is { } screen
+                                ? JsonSerializer.SerializeToElement(screen, s_wire)
+                                : (JsonElement?)null,
+                        },
+                    },
                     returnByValue = true,
                 }
             )
@@ -509,19 +530,7 @@ internal class DevTools
         }
         finally
         {
-            try
-            {
-                await session
-                    .SendAsync("Runtime.releaseObjectGroup", new { objectGroup = group })
-                    .ConfigureAwait(false);
-            }
-#pragma warning disable CA1031 // Upstream's .catch(() => undefined): the call's own result stands.
-            catch (Exception cause)
-#pragma warning restore CA1031
-            {
-                // Nothing to restore: the session may be gone already.
-                System.Diagnostics.Debug.WriteLine($"releasing a DevTools object group: {cause.Message}");
-            }
+            Ignore(session.SendAsync("Runtime.releaseObjectGroup", new { objectGroup = group }));
         }
     }
 }

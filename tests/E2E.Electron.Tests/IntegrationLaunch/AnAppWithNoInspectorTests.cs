@@ -32,20 +32,8 @@ public sealed class AnAppWithNoInspectorTests : IAsyncDisposable
             });
             """
         );
-        // Drops the engine's first switch, --inspect=0, as a binary with the EnableNodeCliInspectArguments fuse off ignores it.
-        var wrapper = Path.Combine(launched.Directory, "no-inspector");
-        File.WriteAllText(wrapper, $"#!/bin/sh\nshift\nexec \"{ElectronBinary.Binary()}\" \"$@\"\n");
-        File.SetUnixFileMode(wrapper, (UnixFileMode)0b111_101_101);
+        await LaunchTestHelpers.LaunchWithoutInspectorAsync(launched);
         var data = Path.Combine(launched.Directory, "data");
-        var setup = launched.Setup with
-        {
-            Executable = wrapper,
-            ProjectRoot = launched.Directory,
-            App = new EngineAppInfo { AppPath = "." },
-            UserDataDir = data,
-        };
-        await launched.App.LaunchAsync(setup, Operation());
-        Assert.Matches("opened no inspector", string.Join("\n", launched.Logs));
         var refused = await Assert.ThrowsAnyAsync<Exception>(() => launched.App.EvaluateAsync("() => 1", null));
         Assert.Matches("opened no inspector", refused.Message);
         await launched.Windows.Require().Page.EvaluateAsync<object>("() => document.querySelector('a')?.click()");

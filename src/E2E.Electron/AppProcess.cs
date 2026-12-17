@@ -74,6 +74,12 @@ internal sealed partial class AppProcess
     /// <summary>How long setting the downloads directory may take of a launch's budget.</summary>
     private static readonly TimeSpan DownloadsSetupTime = TimeSpan.FromSeconds(2);
 
+    /// <summary>Replaces what <see cref="EvaluateAsync"/> asks the main process. .NET-only: upstream's integration test replaces <c>app.evaluate</c> with <c>vi.spyOn</c>.</summary>
+    internal Func<string, object?, Task<object?>>? EvaluateHook { get; set; }
+
+    /// <summary>How long a pointer gesture can wait for an optional window visibility check. Upstream's <c>VISIBILITY_MS</c>.</summary>
+    private static readonly TimeSpan VisibilityTime = TimeSpan.FromMilliseconds(25);
+
     /// <summary>How long reading a window's OS title may take.</summary>
     private static readonly TimeSpan TitleTime = TimeSpan.FromSeconds(1);
 
@@ -353,7 +359,7 @@ internal sealed partial class AppProcess
                 Timing.RaceAbortAsync(
                     async () =>
                         await await Task.WhenAny(
-                                LoadedAsync(Open, deadline, budget.Clock, operation.Signal),
+                                LoadedAsync(app, Open, deadline, budget.Clock, operation.Signal),
                                 AsPage(quitEarly)
                             )
                             .ConfigureAwait(false),
@@ -435,6 +441,11 @@ internal sealed partial class AppProcess
     /// <param name="arg">The argument, as JSON.</param>
     public async Task<object?> EvaluateAsync(string function, object? arg)
     {
+        if (EvaluateHook is { } hook)
+        {
+            return await hook(function, arg).ConfigureAwait(false);
+        }
+
         var app = App ?? throw NotRunning();
         var main = await MainOfAsync(app).ConfigureAwait(false);
         try
@@ -491,6 +502,17 @@ internal sealed partial class AppProcess
         var main = await MainOfAsync(app).ConfigureAwait(false);
         var result = await main.EvaluateAsync("() => globalThis.e2eDownloads ?? []", null).ConfigureAwait(false);
         return result is JsonElement list ? list.Deserialize<List<AppDownload>>(s_json) ?? [] : [];
+    }
+
+    /// <summary>The page can report visible even when its native window was opened with show: false. Upstream's <c>windowVisible</c>.</summary>
+    public async Task<bool> WindowVisibleAsync(PageTarget page)
+    {
+        ArgumentNullException.ThrowIfNull(page);
+        // Only a confirmed visible window can skip the gesture's temporary drawing request.
+        var visible = await Budgets
+            .AnswerWithinAsync(EvaluateAsync(WindowVisibleScript, page.TargetId), VisibilityTime)
+            .ConfigureAwait(false);
+        return visible is JsonElement { ValueKind: JsonValueKind.True };
     }
 
     /// <summary>The OS window title of a page's <c>BrowserWindow</c>, read in the main process; null for a view, or when the app does not answer. Upstream's <c>windowTitle</c>.</summary>
@@ -635,34 +657,51 @@ internal sealed partial class AppProcess
 
     /// <summary>The first of the app's open windows, in the order they were registered (see <see cref="Windows.Open"/>), to have a parsed document: a window is read from then on.</summary>
     private static async Task<PageTarget> LoadedAsync(
+        RunningApp app,
         Func<List<PageTarget>> pages,
         Deadline deadline,
         TimeProvider clock,
         CancellationToken signal
     )
     {
-        PageTarget? first = null;
-        await Time.PollConditionAsync(
-                new PollConditionOptions
+        try
+        {
+            while (!signal.IsCancellationRequested && app.Process.Ended is null)
+            {
+                // Arm before reading so a window that finishes parsing during another's read wakes us too.
+                var changed = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                app.WakeLaunch = () => changed.TrySetResult(true);
+                var open = pages();
+                var within = Min(AnswerTime, deadline.Remaining(clock.GetUtcNow()));
+                var ready = await Task.WhenAll(open.Select(page => ParsedAsync(page, within))).ConfigureAwait(false);
+                var first = open.Where((page, index) => ready[index] && !page.IsClosed()).FirstOrDefault();
+                if (first is not null)
                 {
-                    Deadline = deadline,
-                    Clock = clock,
-                    Token = signal,
-                    Negated = false,
-                    Evaluate = async () =>
-                    {
-                        var open = pages();
-                        var within = Min(AnswerTime, deadline.Remaining(clock.GetUtcNow()));
-                        var ready = await Task.WhenAll(open.Select(page => ParsedAsync(page, within)))
-                            .ConfigureAwait(false);
-                        first = open.Where((page, index) => ready[index] && !page.IsClosed()).FirstOrDefault();
-                        return first is not null;
-                    },
-                    OnTimeout = _ => new InvalidOperationException("no window loaded"),
+                    return first;
                 }
-            )
-            .ConfigureAwait(false);
-        return first ?? throw new InvalidOperationException("no window loaded");
+
+                if (deadline.Expired(clock.GetUtcNow()))
+                {
+                    break;
+                }
+
+                // A busy renderer can miss a probe even after its last event.
+                await Budgets
+                    .AnswerWithinAsync(
+                        changed.Task,
+                        Min(TimeSpan.FromMilliseconds(100), deadline.Remaining(clock.GetUtcNow())),
+                        clock
+                    )
+                    .ConfigureAwait(false);
+            }
+
+            signal.ThrowIfCancellationRequested();
+            throw new InvalidOperationException("no window loaded");
+        }
+        finally
+        {
+            app.WakeLaunch = null;
+        }
     }
 
     private static TimeSpan Min(TimeSpan first, TimeSpan second) => first <= second ? first : second;
@@ -1154,6 +1193,8 @@ internal sealed partial class AppProcess
 
             var page = new PageTarget(targetId, session, info.GetProperty("url").GetString() ?? "", opener, app.Held);
             app.Pages[targetId] = page;
+            // A window that has loaded nothing has no renderer and never answers: it becomes a window once it does.
+            session.On("Page.domContentEventFired", _ => app.WakeLaunch?.Invoke());
             try
             {
                 // A window that has loaded nothing has no renderer and never answers: it becomes a window once it does.
@@ -1169,6 +1210,7 @@ internal sealed partial class AppProcess
             if (Current() && !page.IsClosed())
             {
                 _windows.Add(page);
+                app.WakeLaunch?.Invoke();
             }
         }
 
@@ -1321,6 +1363,8 @@ internal sealed partial class AppProcess
             _windows.MarkLoaded(page);
             page.MarkLoaded();
         });
+        // A javascript: URL that returns HTML replaces the document without a frameNavigated event.
+        session.On("Runtime.executionContextsCleared", _ => page.DocumentChanged());
         session.On("Page.frameNavigated", @event =>
         {
             var frame = @event.GetProperty("frame");
@@ -1394,6 +1438,9 @@ internal sealed partial class AppProcess
         public ConcurrentDictionary<string, PageTarget> Pages { get; } = new();
 
         public HeldInput Held { get; } = new();
+
+        /// <summary>Only the launch waiting for its first parsed document listens. Upstream's <c>wakeLaunch</c>.</summary>
+        public volatile Action? WakeLaunch;
     }
 
     /// <summary>Where one launched app's events go: the attempt that launched it, for as long as that app is the running one. Upstream's <c>AppReport</c>.</summary>

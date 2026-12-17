@@ -245,14 +245,13 @@ internal sealed class Recorder
                 : Task.CompletedTask;
             _ = AcknowledgeAsync(session, taken, frame.GetProperty("sessionId").GetInt32());
         });
-        page.Recording = true;
+        page.SetRecording(true);
         var source = new Source(page, async () =>
         {
             off.Dispose();
-            page.Recording = false;
-            await Budgets
-                .AnswerWithinAsync(session.SendAsync("Page.stopScreencast"), StopScreencast)
-                .ConfigureAwait(false);
+            var stopped = session.SendAsync("Page.stopScreencast");
+            page.SetRecording(false);
+            await Budgets.AnswerWithinAsync(stopped, StopScreencast).ConfigureAwait(false);
         });
         _source = source;
         try
@@ -277,7 +276,7 @@ internal sealed class Recorder
             // A window that closed as it was shown: the next one shown is recorded.
             Debug.WriteLine($"the screencast did not start: {cause.Message}");
             off.Dispose();
-            page.Recording = false;
+            page.SetRecording(false);
             _source = null;
             return;
         }

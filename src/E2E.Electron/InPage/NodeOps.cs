@@ -367,7 +367,8 @@ public static class NodeOps
               return selection?.isCollapsed === false ? 'selected' : 'empty';
             },
             followLabel() {
-              return labelled();
+              const control = labelled();
+              return control === owner ? null : control;
             },
             checkControlEnabled() {
               return isDisabled(live()) ? { ok: false, reason: 'the control its label names is disabled' } : { ok: true };

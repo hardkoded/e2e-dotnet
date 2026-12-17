@@ -131,9 +131,10 @@ public sealed partial class ElectronProcess
     public static List<string> ProcessArguments(IReadOnlyList<string> args, string? platform = null)
     {
         platform ??= NodePlatform.Current;
+        var separator = args.ToList().IndexOf("--");
         return
         [
-            .. EngineArguments(args, platform),
+            .. EngineArguments(separator == -1 ? args : args.Take(separator).ToList(), platform),
             .. args,
             // macOS asks, in a modal alert before the app is ready, whether to reopen the windows of an app that quit uncleanly,
             // as the engine's kills leave it: the launch would wait out its timeout. After the app's own arguments, since Electron
