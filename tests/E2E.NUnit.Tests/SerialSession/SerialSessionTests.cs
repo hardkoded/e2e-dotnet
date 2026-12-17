@@ -63,10 +63,13 @@ public sealed class SerialSessionTests
         Assert.That(members.Select(member => (int?)member!["index"]), Is.EqualTo([0, 1, 2, 3]));
 
         // Each member's steps are its own: the first opened the page and the second only looked.
-        Assert.That(members[0]!["steps"]!.AsArray().Select(step => (string?)step!["api"]), Does.Contain("app.open"));
+        Assert.That(
+            members[0]!["steps"]!.AsArray().Select(step => (string?)step!["api"]),
+            Does.Contain("screen.navigate")
+        );
         Assert.That(
             members[1]!["steps"]!.AsArray().Select(step => (string?)step!["api"]),
-            Does.Not.Contain("app.open")
+            Does.Not.Contain("screen.navigate")
         );
         Assert.That((string?)members[2]!["error"]!["message"], Does.Contain("the serial group fails here"));
         Assert.That((string?)members[3]!["skip"]!["cause"], Is.EqualTo("serial-predecessor-failed"));

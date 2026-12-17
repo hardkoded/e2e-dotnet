@@ -69,7 +69,7 @@ internal static class Engines
                         [{{framework.TestAttribute}}]
                         public async Task App_opens()
                         {
-                            await App.OpenAsync("/");
+                            await Screen.NavigateAsync("/");
                             await Expect.That(Browser.Locator("body")).ToBeVisibleAsync();
                         }
                     """
@@ -81,7 +81,7 @@ internal static class Engines
                             // [{{framework.TestAttribute}}]
                             // public async Task The_agent_drives_a_flow()
                             // {
-                            //     await App.OpenAsync("/");
+                            //     await Screen.NavigateAsync("/");
                             //     await Agent.ActAsync("one goal in natural language");
                             //     await Agent.AssertAsync("one question about the screen");
                             // }
