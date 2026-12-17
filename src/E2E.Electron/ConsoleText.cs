@@ -62,10 +62,26 @@ public static class ConsoleTexts
         var properties = preview.GetProperty("properties").EnumerateArray().ToList();
         if (String(preview, "subtype") == "array")
         {
-            return $"[{string.Join(", ", properties.Select(property => String(property, "value") ?? String(property, "type")))}{more}]";
+            return $"[{string.Join(", ", properties.Select(property => PropertyText(property)))}{more}]";
         }
 
-        return $"{{{string.Join(", ", properties.Select(property => $"{String(property, "name")}: {String(property, "value") ?? String(property, "type")}"))}{more}}}";
+        return $"{{{string.Join(", ", properties.Select(property => $"{String(property, "name")}: {PropertyText(property)}"))}{more}}}";
+    }
+
+    /// <summary>
+    /// A preview's value, or <c>…</c> where V8 shortened it: past 100 characters it keeps a string's first 50 and last 49 around <c>…</c>,
+    /// and a description's first 99 and <c>…</c>. A secret is redacted only where its whole value appears, so a part of one never reaches the log.
+    /// Upstream's <c>propertyText</c>.
+    /// </summary>
+    private static string PropertyText(JsonElement property)
+    {
+        var value = String(property, "value");
+        if (value is null)
+        {
+            return String(property, "type") ?? "";
+        }
+
+        return value.Length == 100 && (value[50] == '…' || value[99] == '…') ? "…" : value;
     }
 
     private static string? String(JsonElement element, string name) =>
