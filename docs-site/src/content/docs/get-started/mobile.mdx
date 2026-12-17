@@ -433,15 +433,15 @@ A device node is hidden when the platform reports it off screen, or when the sof
 
 ## Record a transition
 
-`App.StartRecordingAsync()` and `App.StopRecordingAsync()` record one span of the screen as an `.mp4`, and return the videos: a file `Path` under the attempt's `recordings/`, or a `Url` when a hosted device keeps the recording. The test's `video` must be off, since the engine has one recorder.
+`Screen.StartRecordingAsync()` and `Screen.StopRecordingAsync()` record one span of the screen as an `.mp4`, and return the videos: a file `Path` under the attempt's `recordings/`, or a `Url` when a hosted device keeps the recording. The test's `video` must be off, since the engine has one recorder.
 
 ```csharp
 public async Task The_sheet_slides_up()
 {
     await App.OpenAsync();
-    await App.StartRecordingAsync(new RecordingOptions { Name = "sheet" });
+    await Screen.StartRecordingAsync(new RecordingOptions { Name = "sheet" });
     await Screen.GetByRole("button", "Open sheet").TapAsync();
-    var videos = await App.StopRecordingAsync();
+    var videos = await Screen.StopRecordingAsync();
 }
 ```
 

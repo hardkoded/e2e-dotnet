@@ -355,14 +355,14 @@ public sealed class WhatAnAttemptOffersTheContextsATestMakesTests : IDisposable
                 var png = Path.Combine(source, "fake.png");
                 await File.WriteAllTextAsync(png, "png-one");
                 var theirs = new StepRecorder("guest-attempt", new StepRecorderOptions { Mirror = guest.Progress });
-                await theirs.RunAsync(StepKind.App, "app.screenshot", "first", async () =>
+                await theirs.RunAsync(StepKind.App, "screen.screenshot", "first", async () =>
                 {
                     await guest.ScreenshotAsync(
                         new SessionScreenshot(png, "screenshots/fake.png", theirs.CurrentStepId)
                     );
                 });
                 await File.WriteAllTextAsync(png, "png-two");
-                await theirs.RunAsync(StepKind.App, "app.screenshot", "second", async () =>
+                await theirs.RunAsync(StepKind.App, "screen.screenshot", "second", async () =>
                 {
                     await guest.ScreenshotAsync(
                         new SessionScreenshot(png, "screenshots/fake.png", theirs.CurrentStepId)

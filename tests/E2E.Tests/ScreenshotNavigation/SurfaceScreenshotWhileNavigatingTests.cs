@@ -122,7 +122,7 @@ public sealed class SurfaceScreenshotWhileNavigatingTests
             {
                 await page.GotoAsync(site.Url + "hop?n=40");
                 var failure = await Assert.ThrowsAnyAsync<E2EException>(() =>
-                    session.App.ScreenshotAsync("unreplaced")
+                    session.Screen.ScreenshotAsync("unreplaced")
                 );
                 Assert.Equal("ENGINE_FAILURE", failure.Code);
             }
@@ -143,7 +143,7 @@ public sealed class SurfaceScreenshotWhileNavigatingTests
             {
                 await page.GotoAsync(site.Url + "hop?n=40");
                 // Upstream calls the surface; the port goes through App, whose step maps the engine error: it is ACTION_FAILED, the engine's error its cause.
-                var mapped = await Assert.ThrowsAsync<TestException>(() => session.App.ScreenshotAsync("restless"));
+                var mapped = await Assert.ThrowsAsync<TestException>(() => session.Screen.ScreenshotAsync("restless"));
                 Assert.Equal("ACTION_FAILED", mapped.Code);
                 var failure = Assert.IsType<EngineException>(mapped.InnerException);
                 Assert.Equal("OPERATION_TIMEOUT", failure.Code);
@@ -167,7 +167,7 @@ public sealed class SurfaceScreenshotWhileNavigatingTests
             async (session, page, site) =>
             {
                 await page.GotoAsync(site.Url + "hop?n=40");
-                var failure = await Assert.ThrowsAnyAsync<E2EException>(() => session.App.ScreenshotAsync("closed"));
+                var failure = await Assert.ThrowsAnyAsync<E2EException>(() => session.Screen.ScreenshotAsync("closed"));
                 Assert.Equal("ENGINE_FAILURE", failure.Code);
             }
         );
@@ -177,7 +177,7 @@ public sealed class SurfaceScreenshotWhileNavigatingTests
     /// <summary>Takes a screenshot and asserts the password field is covered by the opaque mask, not left white.</summary>
     private static async Task ExpectMaskedShotAsync(E2ESession session, string label)
     {
-        var image = ImageOps.DecodePng(await File.ReadAllBytesAsync(await session.App.ScreenshotAsync(label)));
+        var image = ImageOps.DecodePng(await File.ReadAllBytesAsync(await session.Screen.ScreenshotAsync(label)));
         Assert.Equal([0, 0, 0, 255], PixelAt(image, 80, 40));
         Assert.Equal([255, 255, 255, 255], PixelAt(image, 200, 150));
     }

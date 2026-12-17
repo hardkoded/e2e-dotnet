@@ -11,14 +11,14 @@ using E2E.Reports;
 
 namespace E2E;
 
-/// <summary>How <see cref="App.StartRecordingAsync"/> names its file (upstream's <c>RecordingOptions</c>).</summary>
+/// <summary>How <see cref="Screen.StartRecordingAsync"/> names its file (upstream's <c>RecordingOptions</c>).</summary>
 public sealed record RecordingOptions
 {
     /// <summary>File name stem, <c>recordings/001-&lt;name&gt;.&lt;ext&gt;</c>; defaults to <c>recording</c>.</summary>
     public string? Name { get; init; }
 }
 
-/// <summary>One video <see cref="App.StopRecordingAsync"/> returns: a file, or a link to a recording a hosted service keeps (upstream's <c>RecordedVideo</c>).</summary>
+/// <summary>One video <see cref="Screen.StopRecordingAsync"/> returns: a file, or a link to a recording a hosted service keeps (upstream's <c>RecordedVideo</c>).</summary>
 public abstract record RecordedVideo
 {
     /// <summary>When it started recording, as an ISO timestamp.</summary>
@@ -47,7 +47,7 @@ internal sealed record StoppedSpan(IReadOnlyList<string> Ids, IReadOnlyList<Reco
 
 /// <summary>
 /// The engine's one video recorder, shared by the attempt's <c>video</c> and the spans a test records with
-/// <c>app.StartRecordingAsync()</c> / <c>app.StopRecordingAsync()</c>. Both ride the engine's <c>StartVideoAsync</c> /
+/// <c>Screen.StartRecordingAsync()</c> / <c>Screen.StopRecordingAsync()</c>. Both ride the engine's <c>StartVideoAsync</c> /
 /// <c>StopVideoAsync</c>, so only one may hold the recorder at a time: a span refuses to start while the attempt's video
 /// records, and the attempt's video never collects a span's segments. A span is moved out of the engine's <c>video/</c>
 /// directory into <c>recordings/</c> as soon as it stops, so the next span or the attempt's video never overwrites it.
@@ -55,7 +55,7 @@ internal sealed record StoppedSpan(IReadOnlyList<string> Ids, IReadOnlyList<Reco
 /// </summary>
 internal sealed partial class SessionRecordings
 {
-    /// <summary>A span <c>app.StartRecordingAsync</c> started: its number in the attempt and its file name stem.</summary>
+    /// <summary>A span <c>Screen.StartRecordingAsync</c> started: its number in the attempt and its file name stem.</summary>
     private sealed record Span(int Index, string Stem);
 
     private static readonly object AttemptHolder = new();
@@ -77,7 +77,7 @@ internal sealed partial class SessionRecordings
         _recordsVideo = session.Artifacts.StartVideo is not null && session.Artifacts.StopVideo is not null;
     }
 
-    /// <summary>Throws the first failure the engine reported that no step threw yet. Upstream's <c>session.throwPending</c>, reached from <c>app.stopRecording</c>.</summary>
+    /// <summary>Throws the first failure the engine reported that no step threw yet. Upstream's <c>session.throwPending</c>, reached from <c>screen.stopRecording</c>.</summary>
     internal void ThrowPending() => _session.ThrowPending();
 
     /// <summary>The session's <c>artifacts.startVideo</c> under the caller's cancellation; <c>UNSUPPORTED_CAPABILITY</c> without the video hooks.</summary>
@@ -152,7 +152,7 @@ internal sealed partial class SessionRecordings
         {
             throw new ConfigurationException(
                 "UNSUPPORTED_CAPABILITY",
-                $"app.startRecording: target \"{_targetName}\" has an engine that records no video"
+                $"screen.startRecording(): target \"{_targetName}\" has an engine that records no video"
             );
         }
 
@@ -160,7 +160,7 @@ internal sealed partial class SessionRecordings
         {
             throw new ConfigurationException(
                 "UNSUPPORTED_CAPABILITY",
-                "app.startRecording cannot record while the test's video records, since the engine has one recorder; set video: 'off' on the test: test('...', { video: 'off' }, ...)"
+                "screen.startRecording() cannot record while the test's video records, since the engine has one recorder; set video: 'off' on the test: test('...', { video: 'off' }, ...)"
             );
         }
 
@@ -168,7 +168,7 @@ internal sealed partial class SessionRecordings
         {
             throw new TestException(
                 "INVALID_ARGUMENT",
-                "app.startRecording: a recording is already running; await app.stopRecording() before starting another"
+                "screen.startRecording(): a recording is already running; await screen.stopRecording() before starting another"
             );
         }
 
@@ -210,7 +210,7 @@ internal sealed partial class SessionRecordings
         {
             throw new TestException(
                 "INVALID_ARGUMENT",
-                "app.stopRecording: no recording is running; call app.startRecording() first"
+                "screen.stopRecording(): no recording is running; call screen.startRecording() first"
             );
         }
 

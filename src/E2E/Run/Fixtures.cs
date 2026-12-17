@@ -27,7 +27,7 @@ internal sealed record ArtifactRegistration
     /// </summary>
     public ArtifactRedaction? Redaction { get; init; }
 
-    /// <summary>A video <c>app.StartRecordingAsync</c> recorded, which the sink tells its owner of (<c>OnRecording</c>). Upstream's <c>recording</c>.</summary>
+    /// <summary>A video <c>Screen.StartRecordingAsync</c> recorded, which the sink tells its owner of (<c>OnRecording</c>). Upstream's <c>recording</c>.</summary>
     public bool Recording { get; init; }
 }
 
@@ -36,7 +36,7 @@ internal sealed record ArtifactRegistration
 /// <param name="StartedAt">When the recording began.</param>
 /// <param name="Actor">The session that produced it when it is not the test's own; see <see cref="StepRecord.Actor"/>.</param>
 /// <param name="StepId">The step that produced it, when not the recorder's currently running own step.</param>
-/// <param name="Recording">A video <c>app.StartRecordingAsync</c> recorded, which the sink tells its owner of (<c>OnRecordingLink</c>).</param>
+/// <param name="Recording">A video <c>Screen.StartRecordingAsync</c> recorded, which the sink tells its owner of (<c>OnRecordingLink</c>).</param>
 internal sealed record ArtifactLink(
     string MediaType,
     DateTimeOffset StartedAt,
@@ -189,10 +189,10 @@ public class App
         RunStepAsync("screen.navigate", url, () => OpenAtAsync(url, Token(cancellationToken), screen));
 
     /// <summary>Goes back one entry in the history. With no earlier entry it does nothing.</summary>
-    public Task BackAsync(CancellationToken cancellationToken = default)
+    internal Task BackAsync(CancellationToken cancellationToken = default)
     {
-        return RunStepAsync("app.back", "", () =>
-            _session.App.BackAsync(Operation("app.back", OperationContext.Test).WithSignal(Token(cancellationToken)))
+        return RunStepAsync("screen.back", "", () =>
+            _session.App.BackAsync(Operation("screen.back", OperationContext.Test).WithSignal(Token(cancellationToken)))
         );
     }
 
@@ -230,7 +230,7 @@ public class App
 
     /// <summary>
     /// Captures a redacted evidence screenshot: secure fields are masked at the source. The file is an attempt artifact under
-    /// <c>screenshots/</c>, and the returned path is absolute (upstream's <c>app.screenshot</c>, <c>createApp</c> in <c>run/fixtures.ts</c>).
+    /// <c>screenshots/</c>, and the returned path is absolute (upstream's <c>screen.screenshot</c>, <c>appLifecycle</c> in <c>run/app.ts</c>).
     /// A screenshot taken while the page navigates captures the document showing.
     /// Throws <c>UNSUPPORTED_CAPABILITY</c> on an engine that keeps no screenshots, and <c>POLICY_DENIED</c> on iOS and Android when a
     /// secure field on screen has no bounds to mask.
@@ -239,7 +239,7 @@ public class App
     /// <param name="options">The part of the screen to keep: the whole page with <see cref="AppScreenshotOptions.FullPage"/>, or the rectangle <see cref="AppScreenshotOptions.Clip"/> names.</param>
     /// <param name="cancellationToken">Cancels the capture.</param>
     [System.Runtime.CompilerServices.OverloadResolutionPriority(1)]
-    public async Task<string> ScreenshotAsync(
+    internal async Task<string> ScreenshotAsync(
         string? label = null,
         AppScreenshotOptions? options = null,
         CancellationToken cancellationToken = default
@@ -252,7 +252,7 @@ public class App
                 EngineErrorCodes.InvalidState,
                 "screenshot outside an attempt: the app has no artifact directory"
             );
-        await RunStepAsync("app.screenshot", AppScreenshots.DescribeAppScreenshot(call), async () =>
+        await RunStepAsync("screen.screenshot", AppScreenshots.DescribeAppScreenshot(call), async () =>
             {
                 // .NET-only hardening: the label joins the file name and the artifact path, so a secret spelled into it stops here.
                 var relative = await AppScreenshots
@@ -263,7 +263,7 @@ public class App
                         {
                             Label = label is null ? null : Redact(label),
                         },
-                        () => Operation("app.screenshot", OperationContext.Test),
+                        () => Operation("screen.screenshot", OperationContext.Test),
                         Token(cancellationToken)
                     )
                     .ConfigureAwait(false);
@@ -274,29 +274,31 @@ public class App
         return path;
     }
 
-    /// <inheritdoc cref="ScreenshotAsync(string?, AppScreenshotOptions?, CancellationToken)"/>
-    public Task<string> ScreenshotAsync(AppScreenshotOptions options, CancellationToken cancellationToken = default) =>
-        ScreenshotAsync(null, options, cancellationToken);
+    /// <inheritdoc cref="Screen.ScreenshotAsync(string?, AppScreenshotOptions?, CancellationToken)"/>
+    internal Task<string> ScreenshotAsync(
+        AppScreenshotOptions options,
+        CancellationToken cancellationToken = default
+    ) => ScreenshotAsync(null, options, cancellationToken);
 
     /// <summary>
-    /// Captures a redacted evidence screenshot as <see cref="ScreenshotAsync(string?, AppScreenshotOptions?, CancellationToken)"/> does, of the viewport.
+    /// Captures a redacted evidence screenshot as <see cref="Screen.ScreenshotAsync(string?, AppScreenshotOptions?, CancellationToken)"/> does, of the viewport.
     /// </summary>
     /// <param name="label">Names the step and joins the file name.</param>
     /// <param name="cancellationToken">Cancels the capture.</param>
     [System.Runtime.CompilerServices.OverloadResolutionPriority(1)]
-    public Task<string> ScreenshotAsync(string? label, CancellationToken cancellationToken) =>
+    internal Task<string> ScreenshotAsync(string? label, CancellationToken cancellationToken) =>
         ScreenshotAsync(label, null, cancellationToken);
 
     /// <summary>
-    /// Starts recording the screen, until <see cref="StopRecordingAsync"/>. One recording at a time, and none while the test's
+    /// Starts recording the screen, until <see cref="Screen.StopRecordingAsync"/>. One recording at a time, and none while the test's
     /// <c>video</c> records, since the engine has one recorder: set the test's video to <c>off</c>. A recording still running when the
-    /// test ends is stopped and kept. Like the test's video, a recording masks nothing. Upstream's <c>app.startRecording</c>.
+    /// test ends is stopped and kept. Like the test's video, a recording masks nothing. Upstream's <c>screen.startRecording</c>.
     /// Throws <c>UNSUPPORTED_CAPABILITY</c> while the test's video records or when the engine records no video, and
     /// <c>INVALID_ARGUMENT</c> when another recording is running.
     /// </summary>
     /// <param name="options">Names the file: <c>recordings/001-&lt;name&gt;.&lt;ext&gt;</c>.</param>
     /// <param name="cancellationToken">Cancels the start.</param>
-    public async Task StartRecordingAsync(
+    internal async Task StartRecordingAsync(
         RecordingOptions? options = null,
         CancellationToken cancellationToken = default
     )
@@ -312,12 +314,8 @@ public class App
                 "recording outside an attempt: the app has no artifact directory"
             );
         var name = options?.Name;
-        await RunStepAsync("app.startRecording", name ?? "", () =>
-                recordings.StartSpanAsync(
-                    name,
-                    Operation("app.startRecording", OperationContext.Test),
-                    Token(cancellationToken)
-                )
+        await RunStepAsync("screen.startRecording", name ?? "", () =>
+                recordings.StartSpanAsync(name, Recording("screen.startRecording"), Token(cancellationToken))
             )
             .ConfigureAwait(false);
     }
@@ -326,11 +324,11 @@ public class App
     /// Stops the recording and returns its videos, in play order: a file (absolute <c>Path</c>) under the attempt's <c>recordings/</c>,
     /// named <c>001-&lt;name&gt;.&lt;ext&gt;</c>, or a link when a hosted browser or device keeps the recording. There is one video, except on
     /// the web when the page was replaced while it recorded (<c>app.RestartAsync()</c>, <c>app.ClearStateAsync()</c>): then one per page.
-    /// The step links each video in the trace. Never empty. Upstream's <c>app.stopRecording</c>. Throws <c>INVALID_ARGUMENT</c> when no
+    /// The step links each video in the trace. Never empty. Upstream's <c>screen.stopRecording</c>. Throws <c>INVALID_ARGUMENT</c> when no
     /// recording is running and <c>ENGINE_FAILURE</c> when the engine wrote no video.
     /// </summary>
     /// <param name="cancellationToken">Cancels the stop.</param>
-    public async Task<IReadOnlyList<RecordedVideo>> StopRecordingAsync(CancellationToken cancellationToken = default)
+    internal async Task<IReadOnlyList<RecordedVideo>> StopRecordingAsync(CancellationToken cancellationToken = default)
     {
         var recordings = Recordings
             ?? throw new EngineException(
@@ -343,14 +341,10 @@ public class App
                 "recording outside an attempt: the app has no artifact directory"
             );
         IReadOnlyList<RecordedVideo> videos = [];
-        await RunStepAsync("app.stopRecording", "", async () =>
+        await RunStepAsync("screen.stopRecording", "", async () =>
             {
                 var stopped = await recordings
-                    .StopSpanAsync(
-                        sink,
-                        Operation("app.stopRecording", OperationContext.Test),
-                        Token(cancellationToken)
-                    )
+                    .StopSpanAsync(sink, Recording("screen.stopRecording"), Token(cancellationToken))
                     .ConfigureAwait(false);
                 foreach (var id in stopped.Ids)
                 {
@@ -504,12 +498,21 @@ public class App
                 Screen = PinnedScreen,
             };
 
+    /// <summary>The context of a recording call: the session recorder follows the active screen even when called on a background tab, so it names none (upstream's <c>recordingOperation</c>).</summary>
+    private OperationContext Recording(string api) => Operation(api, OperationContext.Test) with { Screen = null };
+
     /// <summary>
     /// The screen every call of this app names (<see cref="OperationContext.Screen"/>): <see cref="OperationContext.FirstScreen"/> where the engine
     /// addresses screens, so a test's <c>app</c> stays on the first screen as its <c>screen</c> does; null for the active one. Upstream's <c>createApp</c> builds
     /// the app over the pinned engine.
     /// </summary>
     internal string? PinnedScreen { get; set; }
+
+    /// <summary>
+    /// The lifecycle over the screen <paramref name="screenId"/> names, which a screen's <c>Back</c>, <c>Screenshot</c>, and recording members run on
+    /// (upstream's <c>lifecycle(context.engine)</c> of <c>screenLifecycle</c>, <c>run/screen-lifecycle.ts</c>).
+    /// </summary>
+    internal App OnScreen(string? screenId) => new(this) { PinnedScreen = screenId };
 }
 
 /// <summary>The fixtures for one test. Call <see cref="Skip"/> before the first step when a precondition is missing.</summary>

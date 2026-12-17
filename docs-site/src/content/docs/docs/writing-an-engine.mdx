@@ -116,13 +116,13 @@ To open a session from your own runner, set `OpenHostOptions.EngineFactory` (see
 | `Actions` + `PerformAsync` + `ActionKinds` | Node actions of the declared kinds |
 | `Scroll` + `SwipeAsync` | The viewport swipe, `LocatorAction.Swipe`, and `LocatorAction.ScrollIntoView`; the agent's `scroll` and `scroll_to` tools |
 | `LocateAsync` | Queries resolved by the engine. Declare `Location` with it; the report lists it |
-| `History` + `BackAsync` | `App.BackAsync()` and the agent's `back` verb |
+| `History` + `BackAsync` | `Screen.BackAsync()` and the agent's `back` verb |
 | `Resize` + `ResizeAsync` | The agent's `resize_viewport` verb |
 | `SwitchTab` + `SwitchTabAsync`, `CloseTab` + `CloseTabAsync` | The agent's `switch_tab` and `close_tab` verbs. Report the open tabs in `Observation.Tabs` |
 | `Screenshot` + `ScreenshotAsync` | `ToHaveScreenshotAsync` |
 | `Keyboard` + `TypeTextAsync` | Input to whatever holds focus; the agent's `type` and `press` without a target (`PressAsync` is always required) |
 | `State` + `CaptureStateAsync` + `RestoreStateAsync` | Saved sessions |
-| `Video` + `StartVideoAsync` + `StopVideoAsync` | Attempt video and `App.StartRecordingAsync()` |
+| `Video` + `StartVideoAsync` + `StopVideoAsync` | Attempt video and `Screen.StartRecordingAsync()` |
 
 The keyboard, tap modifiers, uploads, and a pinned app are capabilities too, and pointer actions come from `PointerActionKinds` with `PerformAtAsync`, not from a flag. The [engine reference](/reference/engine/#capabilities) lists every flag and which tool each unlocks.
 

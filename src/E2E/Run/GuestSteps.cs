@@ -43,13 +43,13 @@ internal interface IGuestSteps
     /// </summary>
     Task ScreenshotAsync(SessionScreenshot capture);
 
-    /// <summary>Takes a recording <c>app.StartRecordingAsync</c> made in the session, as <see cref="ScreenshotAsync"/> takes a screenshot.</summary>
+    /// <summary>Takes a recording <c>Screen.StartRecordingAsync</c> made in the session, as <see cref="ScreenshotAsync"/> takes a screenshot.</summary>
     Task RecordingAsync(SessionRecording capture);
 
     /// <summary>Takes a file the app downloaded in the session, as <see cref="ScreenshotAsync"/> takes a screenshot.</summary>
     Task DownloadAsync(SessionDownload capture);
 
-    /// <summary>Takes a recording <c>app.StartRecordingAsync</c> made in the session that a hosted service keeps, whatever the test's <c>video</c> says.</summary>
+    /// <summary>Takes a recording <c>Screen.StartRecordingAsync</c> made in the session that a hosted service keeps, whatever the test's <c>video</c> says.</summary>
     Task RecordingLinkAsync(SessionRecordingLink link);
 
     /// <summary>

@@ -559,10 +559,10 @@ internal sealed class AttemptArtifactsOptions
     /// <summary>Called when a screenshot artifact is registered on this sink, while its file is on disk. Upstream's <c>onScreenshot</c>.</summary>
     public Action<SessionScreenshot>? OnScreenshot { get; init; }
 
-    /// <summary>Called when a recording of <c>app.StartRecordingAsync</c> is registered on this sink, while its file is on disk. Upstream's <c>onRecording</c>.</summary>
+    /// <summary>Called when a recording of <c>Screen.StartRecordingAsync</c> is registered on this sink, while its file is on disk. Upstream's <c>onRecording</c>.</summary>
     public Action<SessionRecording>? OnRecording { get; init; }
 
-    /// <summary>Called when a recording of <c>app.StartRecordingAsync</c> that a hosted service keeps is linked on this sink. Upstream's <c>onRecordingLink</c>.</summary>
+    /// <summary>Called when a recording of <c>Screen.StartRecordingAsync</c> that a hosted service keeps is linked on this sink. Upstream's <c>onRecordingLink</c>.</summary>
     public Action<SessionRecordingLink>? OnRecordingLink { get; init; }
 
     /// <summary>Called when a download artifact is registered on this sink, while its file is on disk. Upstream's <c>onDownload</c>.</summary>

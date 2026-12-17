@@ -59,7 +59,7 @@ public sealed class GreetingTests : MobileAppTest
         await Screen.GetByTestId("greet").TapAsync();
         await Expect.That(Screen.GetByTestId("greeting")).ToHaveTextAsync("Hello, Ada!");
         await Expect.That(Screen.GetByTestId("error")).ToBeHiddenAsync();
-        await App.ScreenshotAsync("greeting");
+        await Screen.ScreenshotAsync("greeting");
     }
 }
 ```

@@ -135,7 +135,7 @@ An app with no Dock icon opens on its status items alone, with no window. See [S
 | Web content | Browser windows, Electron apps, and web views aren't supported. Use `WebEngine` for web apps and [`ElectronEngine`](/get-started/electron/) for Electron apps. |
 | Workers | Limited to one worker per desktop target. If you run two desktop targets with `PhysicalInput`, set one worker so they don't fight over the cursor and keyboard. |
 | Scrolling | Edge scrolling isn't supported and fails with `UNSUPPORTED_CAPABILITY`. Use `ScrollUntilVisibleAsync` instead. |
-| State | `App.ClearStateAsync()` and `App.BackAsync()` aren't supported yet. Video is refused when tests are collected, since the engine records none. |
+| State | `App.ClearStateAsync()` and `Screen.BackAsync()` aren't supported yet. Video is refused when tests are collected, since the engine records none. |
 | Not supported | `GetByPlaceholder`, `ToBeInViewportAsync`, `ToBeEmptyAsync`, `BlurAsync`, `LongPressAsync`, `DragToAsync`, `SetInputFilesAsync`, tap modifiers, and `SelectOptionAsync` by index fail with a message that says so. |
 | Secrets | Password fields never expose their value and are painted black in screenshots. If a screenshot can't cover a password field, or the window is deeper than `MaxDepth` or larger than a read takes, it fails instead of saving. |
 

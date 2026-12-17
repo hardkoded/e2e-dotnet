@@ -173,8 +173,8 @@ E2E_VIDEO=retain-on-failure dotnet test --filter ...    # keep the failures
 
 `video` is `off` by default: `E2E_VIDEO`, or `video` at the config root, on a
 target, or in a fixture's `Video` property (`off`, `on`, `retain-on-failure`,
-`on-first-retry`, `on-all-retries`). `App.StartRecordingAsync` and
-`App.StopRecordingAsync` record one span. A video masks nothing: secrets show.
+`on-first-retry`, `on-all-retries`). `Screen.StartRecordingAsync` and
+`Screen.StopRecordingAsync` record one span. A video masks nothing: secrets show.
 
 `Screen.PauseAsync()` (upstream's `screen.pause()`) is a no-op in the port: no
 runner sets a hold a pause could wait at, so it returns right away in a test
@@ -191,7 +191,7 @@ Full reference: docs/features/video.md.
 | `"cache": { "mode": "off" }` | Rule out a stale replay, for one run, not every rerun. A failed run deletes the replay that ran into the failure and keeps the ones a check confirmed, so rerun with the cache on first. If the failure repeats after a kept replay and the `off` run passes, tighten the next check or wait after that goal so a stale replay fails it and is deleted |
 | `"actionTimeout": 5000` | A wrong locator fails in 5 s instead of 30 s (`assertionTimeout` for `Expect`). Keep it above the slowest screen load |
 | `E2E_VIDEO=retain-on-failure` | Watch the failed attempt |
-| `App.StartRecordingAsync()`, then `App.StopRecordingAsync()` | One transition as a video; fails while the test's `video` records |
+| `Screen.StartRecordingAsync()`, then `Screen.StopRecordingAsync()` | One transition as a video; fails while the test's `video` records |
 | `E2E_TRACE=on` | Keep a trace page for a passing attempt too |
 | `CI=1 dotnet test` | Reproduce CI-only behavior (`read-only` cache) |
 | `WebContext.WaitForResponseAsync`, `WebContext.WaitForRequestAsync` | Check what the app's API answered, or what the page sent |

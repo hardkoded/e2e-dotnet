@@ -98,7 +98,7 @@ public sealed class ASecretInAnEngineOptionTests
         var shot = await RunAsync(site, "takes a screenshot of the page with an engine-held secret", async session =>
         {
             await session.App.OpenAsync("/basic-auth");
-            await session.App.ScreenshotAsync("echo");
+            await session.Screen.ScreenshotAsync("echo");
         });
         var failure = await RunAsync(site, "fails on the echoed Authorization header", async session =>
         {

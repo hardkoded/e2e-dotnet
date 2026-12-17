@@ -88,7 +88,7 @@ An invalid option fails at construction with `INVALID_CONFIG`.
 - `App` must be reachable over `https` without credentials in the URL. A presigned storage URL works. Set `App` or `App.AppPath`, not both.
 - An `App.AppPath` build is uploaded to each device's own session, so a run with 4 workers uploads it four times. To upload a large build once, host it at an `https` URL and pass that as `App`.
 - The app runs on Revyl's network, not yours, and port reverse is not available, so it cannot reach `localhost` or a server on your network. Point it at a server it can reach over `https`.
-- Revyl devices do not record video: an attempt that records one fails with `UNSUPPORTED_CAPABILITY`. Use `App.ScreenshotAsync()` for evidence instead.
+- Revyl devices do not record video: an attempt that records one fails with `UNSUPPORTED_CAPABILITY`. Use `Screen.ScreenshotAsync()` for evidence instead.
 - Revyl enters text at a point. Use `Fill`. `PressSequentially` and typing into the focused field fail with `UNSUPPORTED_CAPABILITY`.
 - `PressAsync("Backspace")` and `MobileContext.Keyboard.PressAsync("Backspace")` fail with `UNSUPPORTED_CAPABILITY` on both platforms, since the delete key is typed into the focused field. On Android, the error comes before anything is sent. On iOS, `Locator.PressAsync("Backspace")` first taps an unfocused field, which only focuses it. Use `ClearAsync()` or `FillAsync()`.
 - `SetAppearance` and `SetPermission` work on both platforms, but Revyl's iOS simulators refuse the `camera` and `notifications` permissions. `SetOrientation` turns an Android device to all four sides, and an iOS device to `portrait` and `landscape-left` only. `SetLocation` works on iOS, and `ClearKeychain` works on iOS only.

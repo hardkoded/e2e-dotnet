@@ -34,7 +34,7 @@ internal sealed class AttemptGuestSessions
     // Where an attempt's screenshots go, beside its own; a report path, so POSIX.
     private const string ScreenshotDir = "screenshots";
 
-    // Where a session's `app.startRecording` recordings go, as the test's own do.
+    // Where a session's `screen.startRecording` recordings go, as the test's own do.
     private const string RecordingDir = "recordings";
 
     // Where a session's downloads go, as the test's own do.
@@ -668,7 +668,7 @@ internal sealed class AttemptGuestSessions
             mirror
         );
 
-    // Takes a recording `app.startRecording` made in a session, whatever the test's `video` says: the test asked for this one by name. Copied for the
+    // Takes a recording `screen.startRecording` made in a session, whatever the test's `video` says: the test asked for this one by name. Copied for the
     // reason a screenshot is, and filed as the test's own recordings are.
     private Task HoldRecordingAsync(string actor, string key, GuestMirror mirror, SessionRecording capture) =>
         HoldFileAsync(
@@ -706,7 +706,7 @@ internal sealed class AttemptGuestSessions
             mirror
         );
 
-    // Takes a recording `app.startRecording` made in a session that a hosted service keeps, whatever the test's `video` says, as HoldRecordingAsync
+    // Takes a recording `screen.startRecording` made in a session that a hosted service keeps, whatever the test's `video` says, as HoldRecordingAsync
     // takes a file: linked on the attempt's sink under the session's actor and attached to the mirrored step that stopped it. Nothing is copied,
     // since the service keeps the video; a link that is not `http(s)` is refused.
     private Task HoldRecordingLinkAsync(string actor, GuestMirror mirror, SessionRecordingLink link)

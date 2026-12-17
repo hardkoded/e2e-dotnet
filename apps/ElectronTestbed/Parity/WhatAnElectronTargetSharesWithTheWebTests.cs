@@ -68,11 +68,11 @@ public sealed class WhatAnElectronTargetSharesWithTheWebTests : TestbedTest
     [Fact]
     public async Task Goes_back_to_the_page_the_window_showed_before_and_says_when_there_is_none()
     {
-        await App.BackAsync();
+        await Screen.BackAsync();
         await Expect
             .That(Screen.GetByRole("heading", new RoleOptions { Name = "Hello from e2e", Level = 1 }))
             .ToBeVisibleAsync();
-        var refused = await RefusedAsync(() => App.BackAsync());
+        var refused = await RefusedAsync(() => Screen.BackAsync());
         Assert.Equal("NOT_ACTIONABLE", (refused.InnerException as E2EException)?.Code);
         Assert.Matches("no page to go back to", refused.Message);
     }
@@ -80,13 +80,13 @@ public sealed class WhatAnElectronTargetSharesWithTheWebTests : TestbedTest
     [Fact]
     public async Task Records_a_video_of_the_window_through_a_relaunch()
     {
-        await App.StartRecordingAsync(new RecordingOptions { Name = "relaunch" });
+        await Screen.StartRecordingAsync(new RecordingOptions { Name = "relaunch" });
         await Screen.GetByLabel("Budget").FillAsync("750");
         await App.RestartAsync();
         await Expect
             .That(Screen.GetByRole("heading", new RoleOptions { Name = "Hello from e2e", Level = 1 }))
             .ToBeVisibleAsync();
-        var videos = await App.StopRecordingAsync();
+        var videos = await Screen.StopRecordingAsync();
         var video = Assert.Single(videos);
         var file = Assert.IsType<RecordedVideoFile>(video);
         Assert.Matches(@"recordings[\\/]001-relaunch\.webm$", file.Path);
@@ -202,6 +202,6 @@ public sealed class WhatAnElectronTargetSharesWithTheWebTests : TestbedTest
     public async Task Captures_a_window_the_app_keeps_hidden()
     {
         await ElectronContext.EvaluateAsync("({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.hide()");
-        Assert.True(new FileInfo(await App.ScreenshotAsync("hidden")).Length > 1000);
+        Assert.True(new FileInfo(await Screen.ScreenshotAsync("hidden")).Length > 1000);
     }
 }

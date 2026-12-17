@@ -36,6 +36,9 @@ public class WindowScreen : Screen
     /// <summary>The engine's id for this screen, or <see cref="OperationContext.FirstScreen"/> for the pinned one.</summary>
     internal string Id => _id;
 
+    /// <inheritdoc/>
+    internal override App LifecycleOf(string api) => base.LifecycleOf(api).OnScreen(_id);
+
     /// <summary>What the engine adds to this screen, set by the context that made it.</summary>
     internal EngineMembers? EngineMembers
     {

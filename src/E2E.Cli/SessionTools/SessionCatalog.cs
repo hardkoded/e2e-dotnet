@@ -1122,7 +1122,7 @@ internal sealed class SessionCatalog
     }
 
     /// <summary>
-    /// Saves the engine's masked screenshot, the one <c>app.ScreenshotAsync</c> keeps, to <paramref name="file"/> resolved against the project root,
+    /// Saves the engine's masked screenshot, the one <c>Screen.ScreenshotAsync</c> keeps, to <paramref name="file"/> resolved against the project root,
     /// and returns the absolute path (upstream's <c>saveScreenshot</c> in <c>session-tools/catalog.ts</c>). As with <c>upload</c>, the path is checked as the filesystem spells it
     /// (<c>Paths.ProjectEntry</c>) and the file is written to that spelling; a path outside the project or under a hidden directory is <c>POLICY_DENIED</c>.
     /// </summary>

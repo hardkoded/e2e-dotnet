@@ -855,7 +855,7 @@ internal sealed class EngineSessions
     }
 
     /// <summary>
-    /// Stops a recording the test started with <c>app.StartRecordingAsync</c> and left running, within the cleanup budget, and keeps it as the
+    /// Stops a recording the test started with <c>Screen.StartRecordingAsync</c> and left running, within the cleanup budget, and keeps it as the
     /// attempt's artifact. One that cannot be finalized is a cleanup failure. Upstream's <c>stopRunningRecording</c>.
     /// </summary>
     private async Task StopRunningRecordingAsync(

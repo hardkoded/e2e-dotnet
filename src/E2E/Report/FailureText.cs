@@ -739,7 +739,7 @@ internal static partial class FailureText
     /// <summary>Drops a loopback origin from the URLs in a line: nobody reading the page can open it, and the path says the rest.</summary>
     private static string ShortenLoopback(string text) => LoopbackOrigin().Replace(text, "");
 
-    /// <summary>A video artifact with the span it covers; a recording a step stopped (<c>app.StopRecordingAsync</c>) ends with that step (upstream's <c>TimedVideo</c>).</summary>
+    /// <summary>A video artifact with the span it covers; a recording a step stopped (<c>Screen.StopRecordingAsync</c>) ends with that step (upstream's <c>TimedVideo</c>).</summary>
     private sealed record TimedVideo(ArtifactRecord Artifact, DateTimeOffset StartsAt, DateTimeOffset? EndsAt);
 
     /// <summary>The attempt's videos in the order they began, each with the span it covers (upstream's <c>timedVideos</c>).</summary>

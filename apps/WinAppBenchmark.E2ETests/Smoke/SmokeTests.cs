@@ -21,7 +21,7 @@ public sealed class SmokeTests : BenchmarkTest
         await OpenScenarioAsync("Login Form");
         await Expect.That(Screen.GetByTestId("login-button")).ToBeVisibleAsync();
 
-        // A desktop app has no history the engine can see (App.BackAsync is UNSUPPORTED_CAPABILITY): the app's own Back button.
+        // A desktop app has no history the engine can see (Screen.BackAsync is UNSUPPORTED_CAPABILITY): the app's own Back button.
         await Screen.GetByTestId("back").TapAsync();
         await Expect.That(Screen.GetByTestId("Login Form")).ToBeVisibleAsync();
     }
