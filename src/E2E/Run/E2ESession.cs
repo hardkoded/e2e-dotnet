@@ -1191,6 +1191,23 @@ public sealed class E2ESession : IAsyncDisposable
                     _newAttemptTimeout = NewAttemptTimeout,
                     _openToken = cancellationToken,
                 };
+                // The test's own context carries storage too (upstream's ContextBase.storage); a launched context's is set again when it opens.
+                context.Context!.SetStorage(
+                    new ContextStorage(
+                        session,
+                        Sessions.StorageIdentity(
+                            new SessionIdentity(
+                                scope.TargetName,
+                                scope.EngineName,
+                                scope.EngineVersion,
+                                scope.EnginePlatform,
+                                scope.AppIdentity
+                            )
+                        ),
+                        scope.TargetName,
+                        scope.EngineName
+                    )
+                );
                 if (options.OffersGuests || options.PublishesAttempt)
                 {
                     // The contexts the test makes beside its own: their steps are recorded with its own, and the attempt ends them.

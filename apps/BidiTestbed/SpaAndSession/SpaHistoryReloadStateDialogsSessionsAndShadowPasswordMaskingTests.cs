@@ -194,8 +194,7 @@ public sealed class SpaHistoryReloadStateDialogsSessionsAndShadowPasswordMasking
                 Url = "/cookies",
             },
         ]);
-        // A test's own context has no storage member (COMPATIBILITY.md): app.clearState discards the same cookies and storage.
-        await App.ClearStateAsync();
+        await BidiContext.Storage.ClearAsync();
         await App.OpenAsync();
         Assert.Empty(await BidiContext.CookiesAsync());
         await Screen.NavigateAsync("/visual");
