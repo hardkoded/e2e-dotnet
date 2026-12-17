@@ -3601,17 +3601,18 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         {
             await VideoPageClosingAsync().ConfigureAwait(false);
             var context = _context;
-            _context = null;
+            lock (_pageLock)
+            {
+                // Under the lock a page open publishes with: one that finishes after this belongs to the context being replaced,
+                // and the next open must not share it.
+                _context = null;
+                _page = null;
+                _pendingPage = null;
+            }
 
             // The old context's nodes are gone with it: refs observed there read as stale, not as a closed target.
             Invalidate();
-            _page = null;
             ForgetTabs();
-            lock (_pageLock)
-            {
-                // A page open still running belongs to the context being replaced: the next open must not share it.
-                _pendingPage = null;
-            }
 
             if (context is not null)
             {
@@ -3727,13 +3728,15 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
 
             // The old context's nodes are gone with it: refs observed there read as stale, not as a closed target.
             Invalidate();
-            _page = null;
-            ForgetTabs();
-            _context = candidate;
             lock (_pageLock)
             {
+                // Swapped under the lock a page open publishes with, so one that finishes after this is refused as a page of the old context.
+                _page = null;
+                _context = candidate;
                 _pendingPage = null;
             }
+
+            ForgetTabs();
 
             if (previous is not null)
             {
@@ -6123,7 +6126,18 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             }
 
             // A context replaced while this page opened (a storage clear or set) leaves the page on a closed context: it must not become the shown one.
-            if (!ReferenceEquals(_context, context))
+            bool replaced;
+            lock (_pageLock)
+            {
+                replaced = !ReferenceEquals(_context, context);
+                if (!replaced)
+                {
+                    _page = page;
+                    Adopt(page, null, _target, TabOrigin.Attempt).ShownAt = Interlocked.Increment(ref _shownCount);
+                }
+            }
+
+            if (replaced)
             {
                 await page.CloseAsync().ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
                 throw new EngineException(
@@ -6133,8 +6147,6 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 );
             }
 
-            _page = page;
-            Adopt(page, null, _target, TabOrigin.Attempt).ShownAt = Interlocked.Increment(ref _shownCount);
             return page;
         }
 
