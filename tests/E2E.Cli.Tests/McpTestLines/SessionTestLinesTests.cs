@@ -398,7 +398,11 @@ public sealed class SessionTestLinesTests
                 "scroll_to",
                 """{ "target": "n2" }"""
             ),
-            ("await App.OpenAsync(\"/settings\");", "navigate", """{ "url": "http://127.0.0.1:4100/settings" }"""),
+            (
+                "await Screen.NavigateAsync(\"/settings\");",
+                "navigate",
+                """{ "url": "http://127.0.0.1:4100/settings" }"""
+            ),
             ("await Screen.BackAsync();", "back", "{}"),
         ];
         foreach (var (line, tool, args) in lines)
