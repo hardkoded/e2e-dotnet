@@ -63,6 +63,22 @@ The deprecated top-level fixtures the engine keeps for tests written before its 
 
 **Value:** [IReadOnlyDictionary&lt;string, object&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlydictionary-2)
 
+<a id="E2E_Engine_EngineExtension_App_"></a>
+<a id="E2E_Engine_EngineExtension_App"></a>
+
+### App
+
+
+```csharp
+public object? App { get; init; }
+```
+
+
+What the engine adds to the test's `app` (upstream's `app`, copied onto `app` by `createApp(..., extension()?.app)`). .NET-only
+shape: `app.Members<T>()` reads it, as [Context](#E2E_Engine_EngineExtension_Context) is read by `context.Members<T>()`.
+
+**Value:** [object](https://learn.microsoft.com/dotnet/api/system.object)
+
 <a id="E2E_Engine_EngineExtension_Context_"></a>
 <a id="E2E_Engine_EngineExtension_Context"></a>
 
@@ -80,6 +96,24 @@ members at run time, so a member named like a core one sits on this object of it
 An expectation surface attached with `Expectable<T>` comes along, so `expect(context)` reaches it.
 
 **Value:** [object](https://learn.microsoft.com/dotnet/api/system.object)
+
+<a id="E2E_Engine_EngineExtension_Keyboard_"></a>
+<a id="E2E_Engine_EngineExtension_Keyboard"></a>
+
+### Keyboard
+
+
+```csharp
+public Func<Keyboard, EngineScreen, EngineStepFactory, Keyboard>? Keyboard { get; init; }
+```
+
+
+Builds each screen's `screen.Keyboard` from core's (upstream's `keyboard`, applied by `engineScreenExtender`): the function
+receives the core [Keyboard](/api/E2E/Keyboard/), the screen it belongs to, and that screen's [EngineStepFactory](/api/E2E.Engine/EngineStepFactory/), and returns the
+keyboard the screen exposes. Subclass [Keyboard](/api/E2E/Keyboard/) over the core one to change or add a key. Requires
+[Screens](/api/E2E.Engine/EngineSessionHandle/#E2E_Engine_EngineSessionHandle_Screens) where the engine addresses screens.
+
+**Value:** [Func&lt;Keyboard, EngineScreen, EngineStepFactory, Keyboard&gt;](https://learn.microsoft.com/dotnet/api/system.func-4)
 
 <a id="E2E_Engine_EngineExtension_Metadata_"></a>
 <a id="E2E_Engine_EngineExtension_Metadata"></a>

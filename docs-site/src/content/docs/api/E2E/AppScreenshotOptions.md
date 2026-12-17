@@ -1,6 +1,6 @@
 ---
 title: "AppScreenshotOptions"
-description: "The part of the screen App.ScreenshotAsync takes. Upstream's AppScreenshotOptions."
+description: "The part of the screen Screen.ScreenshotAsync takes. Upstream's AppScreenshotOptions."
 editUrl: false
 prev: false
 next: false
@@ -19,7 +19,7 @@ public sealed class AppScreenshotOptions
 ```
 
 
-The part of the screen `App.ScreenshotAsync` takes. Upstream's `AppScreenshotOptions`.
+The part of the screen `Screen.ScreenshotAsync` takes. Upstream's `AppScreenshotOptions`.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 
