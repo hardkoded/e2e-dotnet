@@ -23,11 +23,11 @@ internal static class TargetEngines
     )
     {
         ArgumentNullException.ThrowIfNull(target);
-        if (target.EngineHandle is not null)
+        if (target.EngineHandle is not null || target.Engine is not null)
         {
             throw new ConfigurationException(
                 "INVALID_CONFIG",
-                $"target \"{target.Name}\" holds an engine handle, which this builder does not drive (#2341); the runner, explore, e2e mcp, doctor, E2EFixture, and E2EHost.OpenAsync drive the handle as it is"
+                $"target \"{target.Name}\" holds an engine handle{(target.Engine is not null ? " or a v2 engine" : string.Empty)}, which this builder does not drive (#2341); the runner, explore, e2e mcp, doctor, E2EFixture, and E2EHost.OpenAsync drive it as it is"
             );
         }
 

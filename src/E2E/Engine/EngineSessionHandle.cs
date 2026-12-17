@@ -316,7 +316,7 @@ public sealed record EngineStartOptions<TWorkerData>
 /// <see cref="Start"/>. What a target can do is graded from the handle <see cref="EngineWorker.Open"/> returns.
 /// </summary>
 /// <typeparam name="TWorkerData">Upstream's <c>WorkerData</c>.</typeparam>
-public sealed record Engine<TWorkerData>
+public sealed record Engine<TWorkerData> : IEngineDefinition
 {
     /// <summary>Engine name, for diagnostics.</summary>
     public required string Name { get; init; }
