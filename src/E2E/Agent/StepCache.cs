@@ -535,7 +535,7 @@ internal sealed class StepTraceSession
 
     // Upstream's captureStart: the start screen, captured before any action and held still, since a baseline and a replay's first
     // relocation both need a settled screen, and it serves the executor's first look.
-    private async Task CaptureStartAsync() => _start = await ProbeAsync(SettleMode.HeldStill).ConfigureAwait(false);
+    private async Task CaptureStartAsync() => _start = await ProbeAsync(SettleMode.HeldStill, opening: true).ConfigureAwait(false);
 
     // Replays one hit: decides it against the start route, runs the recorded actions, then checks the postcondition. Actions
     // that all ran prove the clicks happened; only the postcondition proves the save took. A flow whose destination changed,
@@ -899,14 +899,20 @@ internal sealed class StepTraceSession
 
     // One cache capture, settled as far as mode asks, or null when the surface cannot be observed right now, which is the
     // executor's business, not the cache's. Runtime hard stops (timeout, cancellation) are the step's truth even when they
-    // land during cache bookkeeping, and propagate.
-    private async Task<PreparedObservation?> ProbeAsync(SettleMode mode)
+    // land during cache bookkeeping, and propagate. So does a policy denial on the step's opening look (upstream's probeScreen
+    // `opening`): the executor's first look reads the same screen under the same policy.
+    private async Task<PreparedObservation?> ProbeAsync(SettleMode mode, bool opening = false)
     {
         try
         {
             return await _host.ObserveAsync(mode).ConfigureAwait(false);
         }
-        catch (EngineException ex) when (!StepExecutors.IsRuntimeHardStop(ex) && !_host.Signal.IsCancellationRequested)
+        catch (Exception ex)
+            when (ex is not OperationCanceledException
+                && !_host.Signal.IsCancellationRequested
+                && !(ex is E2EException known && StepExecutors.IsRuntimeHardStop(known))
+                && !(opening && ex is AgentException { Code: "POLICY_DENIED" })
+            )
         {
             return null;
         }

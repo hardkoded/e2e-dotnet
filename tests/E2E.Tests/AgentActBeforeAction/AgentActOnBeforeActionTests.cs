@@ -218,7 +218,7 @@ public sealed class AgentActOnBeforeActionTests
         // before the dispatcher takes a slot, so a hand-rolled executor makes the same dispatcher call, and the refusal comes from the dispatcher.
         var executor = new TestExecutor("missing-target-executor", async (context, token) =>
         {
-            var refused = await Assert.ThrowsAsync<TestException>(() =>
+            var refused = await Assert.ThrowsAsync<AgentException>(() =>
                 context.Actions.TapAsync(new ExecutorTarget("n99999"), token)
             );
             Assert.Equal("LOCATOR_NOT_FOUND", refused.Code);

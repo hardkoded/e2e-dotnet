@@ -133,7 +133,7 @@ internal static class Phases
 
     /// <summary>
     /// Runs one phase with uniform accounting: the activity announced as it begins, a child event on success and failure, and one
-    /// debug bucket. A failed phase records the code of the error and what it said, and rethrows it.
+    /// debug bucket. A failed phase records the code of the error and what it said, and throws it as an agent error (upstream's <c>toAgentError</c>).
     /// </summary>
     public static async Task<T> InstrumentPhaseAsync<T>(
         PhaseHost host,
@@ -202,7 +202,15 @@ internal static class Phases
                     Detail = first.Length == 0 ? null : (spec.Name is null ? "" : spec.Name + ": ") + first,
                 }
             );
-            throw;
+
+            // Upstream's toAgentError: the caller reads the agent's error, the engine's own as its cause.
+            var error = AgentError.ToAgentError(cause);
+            if (ReferenceEquals(error, cause))
+            {
+                throw;
+            }
+
+            throw error;
         }
         finally
         {

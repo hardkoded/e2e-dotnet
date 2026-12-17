@@ -1898,11 +1898,25 @@ internal sealed class AttemptScope : ISecretFillRuntime
         }
     }
 
+    // An engine with no open page, as the engine reported it or as a phase translated it (upstream's instrumentPhase hands on the
+    // agent error with the engine error as its cause).
+    private static EngineException? AppNotOpenOf(Exception error) =>
+        error switch
+        {
+            EngineException engine when AppNotOpen.Is(engine) => engine,
+            AgentException { InnerException: EngineException engine } when AppNotOpen.Is(engine) => engine,
+            _ => null,
+        };
+
     public async Task Track(Task call)
     {
         try
         {
             await call.ConfigureAwait(false);
+        }
+        catch (Exception ex) when (AppNotOpenOf(ex) is { } closed)
+        {
+            throw AppNotOpen.ForAgent(closed);
         }
         catch (AgentException ex) when (KeepsCache(ex))
         {
@@ -1915,10 +1929,6 @@ internal sealed class AttemptScope : ISecretFillRuntime
             ReportUnservedModel(ex);
             Implicate();
             throw;
-        }
-        catch (EngineException ex) when (AppNotOpen.Is(ex))
-        {
-            throw AppNotOpen.ForAgent(ex);
         }
     }
 
@@ -1928,6 +1938,10 @@ internal sealed class AttemptScope : ISecretFillRuntime
         {
             return await call.ConfigureAwait(false);
         }
+        catch (Exception ex) when (AppNotOpenOf(ex) is { } closed)
+        {
+            throw AppNotOpen.ForAgent(closed);
+        }
         catch (AgentException ex) when (KeepsCache(ex))
         {
             ReportUnservedModel(ex);
@@ -1939,10 +1953,6 @@ internal sealed class AttemptScope : ISecretFillRuntime
             ReportUnservedModel(ex);
             Implicate();
             throw;
-        }
-        catch (EngineException ex) when (AppNotOpen.Is(ex))
-        {
-            throw AppNotOpen.ForAgent(ex);
         }
     }
 
