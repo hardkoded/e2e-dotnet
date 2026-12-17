@@ -44,7 +44,7 @@ public sealed class AgentObservationTests
             CacheEnabled = false,
             TestTitle = "feed",
             EnginePlatform = engine.Handle.Platform,
-            EngineCapabilities = EngineHandleCapabilities.Of(engine.Handle),
+            EngineCapabilities = engine.Handle.CapabilitiesOfMembers(),
         };
         var feed = new ObservationFeed(target, TimeProvider.System)
         {
