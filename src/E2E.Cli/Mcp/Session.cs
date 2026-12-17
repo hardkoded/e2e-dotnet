@@ -4,6 +4,7 @@
 
 using System.Diagnostics;
 using System.Globalization;
+using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using E2E.Cli.SessionTools;
@@ -1040,6 +1041,64 @@ internal sealed class SessionHost : IDisposable
     }
 
     /// <summary>
+    /// <paramref name="text"/> without the credentials, query strings, and fragments of <paramref name="path"/> or of any URL it quotes,
+    /// or <c>navigation failed</c> when a query or fragment is still left. Upstream's <c>scrub</c> in the <c>open_session</c> handler of
+    /// <c>mcp/session.ts</c>,.
+    /// </summary>
+    internal static string ScrubOpening(string text, string path, string? baseHref, string shown)
+    {
+        var rawLabel = Urls.NavigationLabel(path, baseHref);
+        var trimmedUrl = path.Trim();
+        var cleaned = text;
+        if (trimmedUrl.Length > 1 && rawLabel != trimmedUrl)
+        {
+            cleaned = ReplaceUrlSpan(cleaned, trimmedUrl, shown);
+        }
+
+        if (path.Length > 1 && path != trimmedUrl && rawLabel != path)
+        {
+            cleaned = ReplaceUrlSpan(cleaned, path, shown);
+        }
+
+        cleaned = Urls.RedactUrlsInText(cleaned);
+        return Urls.HasResidualSensitiveUrl(cleaned) ? "navigation failed" : cleaned;
+    }
+
+    private static string ReplaceUrlSpan(string text, string needle, string replacement)
+    {
+        var output = new StringBuilder();
+        var cursor = 0;
+        while (cursor < text.Length)
+        {
+            var index = text.IndexOf(needle, cursor, StringComparison.Ordinal);
+            if (index == -1)
+            {
+                break;
+            }
+
+            // Consume any trailing URL-continuation characters (`;session=SECRET`, `&session=SECRET`) while leaving enclosing quotes, brackets, and punctuation.
+            var end = index + needle.Length;
+            while (end < text.Length && !(char.IsWhiteSpace(text[end]) || text[end] is '"' or '<' or '>'))
+            {
+                end++;
+            }
+
+            while (
+                end > index + needle.Length
+                && text[end - 1] is ')' or ',' or '.' or ';' or ':' or '!' or '?' or '\'' or '`' or ']' or '}'
+            )
+            {
+                end--;
+            }
+
+            output.Append(text, cursor, index - cursor).Append(replacement);
+            cursor = end;
+        }
+
+        return cursor == 0 ? text : output.Append(text, cursor, text.Length - cursor).ToString();
+    }
+
+    /// <summary>
     /// Opens the app the way a test's first <c>App.OpenAsync()</c> does (<see cref="App.OpenInitialAsync"/>: the URL the target declares, or the app a
     /// device pins), then observes. A path opens a page by navigating instead. A target with nothing to open says so. Upstream's <c>firstScreen</c>.
     /// </summary>
@@ -1054,6 +1113,9 @@ internal sealed class SessionHost : IDisposable
     {
         var agent = live.Session.Agent;
         var opening = "";
+        var url = path ?? target.App.Url;
+        // What a failure names of the page: its label, which carries no credential, query, or fragment (upstream's `shown`).
+        var shown = Urls.NavigationLabel(url, target.App.Url) is { Length: > 0 } label ? label : "the app";
         if (!testRan && path is not null && live.Capabilities.HasFlag(EngineCapabilities.PinnedApp))
         {
             throw NoNavigate(target);
@@ -1076,9 +1138,14 @@ internal sealed class SessionHost : IDisposable
                 {
                     opening =
                         "Opening "
-                        + path
+                        + shown
                         + " failed: "
-                        + (navigated.Error is null ? navigated.Content : navigated.Code + ": " + navigated.Error)
+                        + ScrubOpening(
+                            navigated.Error is null ? navigated.Content : navigated.Code + ": " + navigated.Error,
+                            url!,
+                            target.App.Url,
+                            shown
+                        )
                         + "\nUse navigate once the app is reachable.\n";
                 }
                 else
@@ -1090,9 +1157,9 @@ internal sealed class SessionHost : IDisposable
             {
                 opening =
                     "Opening "
-                    + path
+                    + shown
                     + " failed: "
-                    + Tools.CodedMessage(cause)
+                    + ScrubOpening(Tools.CodedMessage(cause), url!, target.App.Url, shown)
                     + "\nUse navigate once the app is reachable.\n";
             }
         }
@@ -1110,9 +1177,9 @@ internal sealed class SessionHost : IDisposable
                 opened = false;
                 opening =
                     "Opening "
-                    + target.App.Url
+                    + shown
                     + " failed: "
-                    + Tools.CodedMessage(cause)
+                    + ScrubOpening(Tools.CodedMessage(cause), url!, target.App.Url, shown)
                     + "\nUse navigate once the app is reachable.\n";
             }
             finally

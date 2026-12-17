@@ -106,9 +106,13 @@ public sealed class OpenInitialAppTests
             restart: false,
             openFailure: new EngineException(EngineErrorCodes.AppUnreachable, "failed at /login?token=secret123", false)
         );
-        var error = await Assert.ThrowsAsync<EngineException>(() => unreachable.Screen.NavigateAsync("/login"));
+        var error = await Assert.ThrowsAsync<EngineException>(() =>
+            unreachable.Screen.NavigateAsync("/login?token=secret123#frag")
+        );
         Assert.Equal("APP_UNREACHABLE", error.Code);
+        Assert.Contains("http://127.0.0.1:4599/login", error.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("secret123", error.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("frag", error.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("secret123", error.InnerException?.ToString() ?? "", StringComparison.Ordinal);
         unreachable.Complete();
     }

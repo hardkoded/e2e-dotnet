@@ -973,6 +973,96 @@ public sealed class SessionHostTests : IAsyncLifetime
         await host.CloseAsync("done", id);
     }
 
+    [Fact]
+    public async Task Redacts_URL_credentials_query_strings_and_fragments_when_open_session_fails_to_navigate()
+    {
+        var failing = Host(
+            new FakeEngine
+            {
+                OnNavigate = () =>
+                    throw new InvalidOperationException(
+                        "net::ERR_ABORTED at /login?token=secret123#frag and https://user:hunter2@app.test/login?token=secret123#frag"
+                    ),
+            }
+        );
+        var opened = await failing.OpenAsync(new Mcp.OpenSessionOptions { Path = "/login?token=secret123#frag" });
+        var id = SessionId(opened);
+        try
+        {
+            Assert.Contains("Opening /login failed:", opened, StringComparison.Ordinal);
+            Assert.DoesNotMatch("hunter2|secret123|frag", opened);
+        }
+        finally
+        {
+            await failing.CloseAsync("done", id);
+        }
+
+        var initial = Host(
+            new FakeEngine
+            {
+                OnNavigate = () =>
+                    throw new InvalidOperationException(
+                        "net::ERR_ABORTED at https://app.test/login?token=secret123#frag"
+                    ),
+            },
+            config: """{ "targets": [{ "name": "web", "app": { "url": "https://app.test/login" } }] }"""
+        );
+        var initialOpened = await initial.OpenAsync(new Mcp.OpenSessionOptions());
+        var initialId = SessionId(initialOpened);
+        try
+        {
+            Assert.Contains("Opening https://app.test/login failed:", initialOpened, StringComparison.Ordinal);
+            Assert.DoesNotMatch("secret123|frag", initialOpened);
+        }
+        finally
+        {
+            await initial.CloseAsync("done", initialId);
+        }
+
+        // Redirected URL extending the input query (with & or ;) and bracketed echoes must all be redacted.
+        var redirected = Host(
+            new FakeEngine
+            {
+                OnNavigate = () =>
+                    throw new InvalidOperationException(
+                        "net::ERR_ABORTED at https://app.test/login?token=abc&session=SECRET_SESSION and /login?token=abc;session=SECRET_SEMI and /login?token=abc&filter[x]=1&session=SECRET_BRACKET and (/login?token=abc&next=(a)&session=SECRET_PAREN) and [/login?token=abc]"
+                    ),
+            }
+        );
+        var redirOpened = await redirected.OpenAsync(new Mcp.OpenSessionOptions { Path = "/login?token=abc" });
+        var redirId = SessionId(redirOpened);
+        try
+        {
+            Assert.DoesNotMatch("SECRET_SESSION|SECRET_SEMI|SECRET_BRACKET|SECRET_PAREN|token=abc", redirOpened);
+        }
+        finally
+        {
+            await redirected.CloseAsync("done", redirId);
+        }
+
+        // Without app.url the port refuses a path before the engine runs (INVALID_ARGUMENT, where upstream's engine refuses it as
+        // APP_URL_REQUIRED), and the refusal never echoes the path, so whitespace-padded, spaced, and userinfo paths cannot leak.
+        var noBase = Host(
+            new FakeEngine(),
+            config: """{ "targets": [{ "name": "web", "platform": "web", "app": {} }] }"""
+        );
+        foreach (
+            var badPath in new[]
+            {
+                " /reset?token=secret999#frag ",
+                "/cb?q=a b&token=secret999",
+                " /user:secret999@sso.test/cb?code=xyz ",
+            }
+        )
+        {
+            var refusal = await Assert.ThrowsAsync<ConfigurationException>(() =>
+                noBase.OpenAsync(new Mcp.OpenSessionOptions { Path = badPath })
+            );
+            Assert.Equal("INVALID_ARGUMENT", refusal.Code);
+            Assert.DoesNotMatch("secret999|frag|code=xyz", refusal.Message);
+        }
+    }
+
     /// <summary>.NET-only: no upstream <c>it</c> covers the refusal of <c>open_session {path}</c> on a target that declares no <c>app.url</c>.</summary>
     [Fact]
     public async Task Refuses_an_open_session_path_on_a_target_that_declares_no_app_url()

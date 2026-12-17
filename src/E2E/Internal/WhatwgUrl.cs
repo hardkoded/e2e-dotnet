@@ -45,6 +45,24 @@ internal sealed partial class WhatwgUrl
     /// <summary>The scheme with its colon (<c>URL.protocol</c>).</summary>
     public string Protocol => _scheme + ":";
 
+    /// <summary>The user name (<c>URL.username</c>).</summary>
+    public string Username => _username;
+
+    /// <summary>The password (<c>URL.password</c>).</summary>
+    public string Password => _password;
+
+    /// <summary>The fragment with its <c>#</c>, or empty (<c>URL.hash</c>).</summary>
+    public string Hash => string.IsNullOrEmpty(_fragment) ? "" : "#" + _fragment;
+
+    /// <summary>Clears the user name, password, query and fragment, as setting each of <c>username</c>, <c>password</c>, <c>search</c> and <c>hash</c> to <c>''</c> does.</summary>
+    public void ClearSensitiveParts()
+    {
+        _username = "";
+        _password = "";
+        _query = null;
+        _fragment = null;
+    }
+
     /// <summary>The serialized host (<c>URL.hostname</c>), empty when there is none.</summary>
     public string Hostname => _host ?? "";
 
