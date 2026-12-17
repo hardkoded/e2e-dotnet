@@ -611,13 +611,29 @@ public sealed class ScreenWebMcpTests : IAsyncLifetime
     }
 
     [Fact]
-    public void Launches_Chromium_with_the_features_Playwright_itself_turns_on_next_to_WebMCP()
+    public async Task Launches_Chromium_with_the_features_Playwright_itself_turns_on_next_to_WebMCP()
     {
-        // The engine repeats Playwright's list, which Playwright does not export; the launch of a plain Chromium shows what it is.
-        var launch = E2E.Engine.WebMcp.Launch(BrowserName.Chromium);
-        var features = Assert.Single(launch.Args!).Substring("--enable-features=".Length).Split(',');
-        Assert.Equal([.. E2E.Engine.WebMcp.PlaywrightChromiumFeatures(), "WebMCP"], features);
-        Assert.Equal("WebMCP", features[^1]);
+        // The engine repeats Playwright's list, which Playwright does not export; this fails when a Playwright bump changes it.
+        // Chromium reports its command line only when started with `--enable-automation`.
+        using var playwright = await Playwright.CreateAsync();
+        await using var plain = await playwright.Chromium.LaunchAsync(
+            new BrowserTypeLaunchOptions { Args = ["--enable-automation"] }
+        );
+        var session = await plain.NewBrowserCDPSessionAsync();
+        var commandLine = await session.SendAsync("Browser.getBrowserCommandLine");
+        const string prefix = "--enable-features=";
+        var features = commandLine!
+            .Value.GetProperty("arguments")
+            .EnumerateArray()
+            .Select(argument => argument.GetString()!)
+            .FirstOrDefault(argument => argument.StartsWith(prefix, StringComparison.Ordinal))
+            ?.Substring(prefix.Length)
+            .Split(',')
+            ?? [];
+        Assert.Equal(
+            [E2E.Engine.WebMcp.Launch(BrowserName.Chromium).Args!.Single()],
+            [prefix + string.Join(',', [.. features, "WebMCP"])]
+        );
     }
 
     [Fact]
