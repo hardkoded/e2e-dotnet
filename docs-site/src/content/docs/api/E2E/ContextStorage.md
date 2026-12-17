@@ -20,7 +20,7 @@ public sealed class ContextStorage
 
 
 A context's persisted storage, as one opaque [Blob](/api/E2E.Engine/Blob/) a context of the same engine and app restores.
-Upstream's `ContextStorage` (`types/context.ts`), which only a context `launch()` opened carries.
+Upstream's `ContextStorage` (`types/context.ts`), carried by every context.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 
