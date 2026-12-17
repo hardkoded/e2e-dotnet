@@ -768,7 +768,7 @@ internal static class PageScript
             }
             return parts.join(" > ");
           };
-          if (registry === undefined) return pathTo(el);
+          if (typeof registry === "undefined") return pathTo(el);
           const segments = [];
           let at = el;
           for (let root = at.getRootNode(); root instanceof ShadowRoot; root = at.getRootNode()) {
