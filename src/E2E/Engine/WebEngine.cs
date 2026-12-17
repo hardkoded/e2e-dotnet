@@ -3318,7 +3318,9 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                                     checkpoint();
                                 }
 
-                                await page.Keyboard.TypeAsync(text).ConfigureAwait(false);
+                                await PageTyping
+                                    .TypeTextAsync(page.Keyboard, text, 0, cancellationToken)
+                                    .ConfigureAwait(false);
                             },
                             "keyboard.type",
                             cancellationToken,
@@ -4520,14 +4522,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                         await budget.WithinAsync(reported).ConfigureAwait(false);
                     }
 
-                    files.Add(
-                        new BrowserDownload
-                        {
-                            Path = absolute,
-                            AbsolutePath = absolute,
-                            SuggestedFilename = suggested,
-                        }
-                    );
+                    files.Add(new BrowserDownload { Path = absolute, SuggestedFilename = suggested });
                 }
 
                 finished = true;

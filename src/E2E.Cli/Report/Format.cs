@@ -6,6 +6,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 using E2E.Internal;
+using E2E.Reports;
 
 namespace E2E.Cli.Report;
 
@@ -96,41 +97,11 @@ internal static partial class Format
     /// <summary>Width of the summary's right-aligned title column (<c>Test Files</c>).</summary>
     private const int TitleWidth = 11;
 
-    /// <summary>
-    /// Sanitized and bounded: the one form untrusted text takes on the terminal. Tabs become spaces, since a tab's width depends on
-    /// the column it lands in.
-    /// </summary>
-    public static string Bounded(string text)
-    {
-        var clean = Program.Clean(text);
-        if (Encoding.UTF8.GetByteCount(clean) > MaxFieldBytes)
-        {
-            // Whole characters only, in one pass.
-            int bytes = 0,
-                end = 0;
-            foreach (var rune in clean.EnumerateRunes())
-            {
-                if (bytes + rune.Utf8SequenceLength > MaxFieldBytes)
-                {
-                    break;
-                }
+    /// <summary>Sanitized and bounded: the one form untrusted text takes on the terminal (<see cref="TerminalFormat.Bounded"/>).</summary>
+    public static string Bounded(string text) => TerminalFormat.Bounded(text);
 
-                bytes += rune.Utf8SequenceLength;
-                end += rune.Utf16SequenceLength;
-            }
-
-            clean = clean[..end];
-        }
-
-        return clean.Replace('\t', ' ');
-    }
-
-    /// <summary>
-    /// A failure for stderr, <c>CODE: message</c>: how the CLI prints what stopped a command before its run. The message is redacted
-    /// through <see cref="TextRules.RecordedText"/> before it is cleaned, so a key a terminal escape split is still found. Upstream's <c>failureLine</c> (<c>report/format.ts</c>).
-    /// </summary>
-    public static string FailureLine(string code, string message) =>
-        Bounded(code) + ": " + Bounded(TextRules.RecordedText(message, Secrecy.RedactError)) + "\n";
+    /// <summary>A failure for stderr, <c>CODE: message</c>. Upstream's <c>failureLine</c> (<c>report/format.ts</c>), shared with the run through <see cref="TerminalFormat.FailureLine"/>.</summary>
+    public static string FailureLine(string code, string message) => TerminalFormat.FailureLine(code, message);
 
     /// <summary>
     /// vitest's duration format: whole milliseconds under a second, two decimals from a second up.

@@ -369,7 +369,7 @@ internal sealed class StandaloneHost
         if (prepared is not null)
         {
             // What prepare left is the worker's environment; the run's own variables are never overwritten.
-            _workerEnv = PreparedEngines.MergeWorkerEnv(_env, prepared.Env);
+            _workerEnv = PreparedEngines.MergeWorkerEnv(_env, prepared);
         }
 
         if (_options.EngineHandle is { } initialized)

@@ -685,10 +685,6 @@ public static partial class Program
         return (positional, flags);
     }
 
-    /// <summary>A CSI sequence, a terminated string sequence (OSC, DCS, SOS, PM, APC), or a two-character escape.</summary>
-    [GeneratedRegex(@"\u001b(?:\[[0-?]*[ -/]*[@-~]|[\]PX^_][^\u0007\u001b]*(?:\u0007|\u001b\\)|[@-Z\\-_])")]
-    private static partial Regex EscapeSequence();
-
     /// <summary>Vendor text printed as one line: controls stripped and line breaks folded, so it can't add a line that passes for ours. Upstream's <c>oneLine</c>.</summary>
     internal static string OneLine(string text) => NewlineRuns().Replace(TextRules.SanitizeText(text), " ");
 
@@ -696,19 +692,7 @@ public static partial class Program
     private static partial Regex NewlineRuns();
 
     /// <summary>Vendor text is untrusted: escape sequences are stripped whole, and the other terminal control characters are dropped.</summary>
-    internal static string Clean(string text)
-    {
-        var builder = new StringBuilder(text.Length);
-        foreach (var c in EscapeSequence().Replace(text, string.Empty))
-        {
-            if (!char.IsControl(c) || c is '\n' or '\t')
-            {
-                builder.Append(c);
-            }
-        }
-
-        return builder.ToString();
-    }
+    internal static string Clean(string text) => E2E.Reports.TerminalFormat.Clean(text);
 
     /// <summary>Opens the sign-in URL in the browser. A test seam, as upstream's <c>io.openUrl</c>.</summary>
     internal static Action<string> OpenUrl { get; set; } = OpenBrowser;

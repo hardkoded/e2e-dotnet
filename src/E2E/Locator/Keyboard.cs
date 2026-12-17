@@ -49,6 +49,27 @@ public class Keyboard
     }
 
     /// <summary>
+    /// Refuses a <see cref="Secret"/> with <c>POLICY_DENIED</c>: a secret is filled into a field with
+    /// <see cref="Locator.FillAsync(Secret, ActionOptions?, CancellationToken)"/>, never typed. Upstream's <c>guardKeyboard</c> on
+    /// <c>screen.keyboard.type</c>; the task faults, as an async function that throws does.
+    /// </summary>
+    public virtual Task TypeAsync(
+        Secret secret,
+        ActionOptions? options = null,
+        CancellationToken cancellationToken = default
+    ) => Task.FromException(Keys.KeyboardRefusesSecret("screen", "type"));
+
+    /// <summary>
+    /// Refuses a <see cref="Secret"/> with <c>POLICY_DENIED</c>, as <see cref="TypeAsync(Secret, ActionOptions?, CancellationToken)"/> does.
+    /// Upstream's <c>guardKeyboard</c> on <c>screen.keyboard.press</c>.
+    /// </summary>
+    public virtual Task PressAsync(
+        Secret secret,
+        ActionOptions? options = null,
+        CancellationToken cancellationToken = default
+    ) => Task.FromException(Keys.KeyboardRefusesSecret("screen", "press"));
+
+    /// <summary>
     /// Sends one key or chord: <c>Enter</c>, <c>Escape</c>, <c>Shift+Tab</c>, a character. Throws <c>UNSUPPORTED_CAPABILITY</c> on an engine that
     /// declares no keyboard.
     /// </summary>
@@ -60,7 +81,7 @@ public class Keyboard
     {
         ArgumentNullException.ThrowIfNull(key);
         CheckOptions("keyboard.press", options);
-        return _screen.RunStepAsync(StepKind.Screen, "keyboard.press", key, () =>
+        return _screen.RunStepAsync(StepKind.Screen, "keyboard.press", Keys.KeyLabel(key), () =>
             _screen.Engine.PressKeyAsync(key, options?.Timeout, cancellationToken)
         );
     }

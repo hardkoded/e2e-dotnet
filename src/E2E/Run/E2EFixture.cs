@@ -509,7 +509,7 @@ public abstract class E2EFixture
             : await Prepared
                 .PrepareAsync(engine!, TargetName, 1, prepareScope, cancellationToken, shared: true)
                 .ConfigureAwait(false);
-        var workerEnv = prepared is null ? null : PreparedEngines.MergeWorkerEnv(RunEnvironment, prepared.Env);
+        var workerEnv = prepared is null ? null : PreparedEngines.MergeWorkerEnv(RunEnvironment, prepared);
         EngineSessions? workerSessions = null;
         if (handle is not null)
         {

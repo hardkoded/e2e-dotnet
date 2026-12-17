@@ -522,7 +522,10 @@ internal sealed class EngineSessions
 
         var restoring = plan.State is not null || plan.Session is not null;
         var engineName = engine?.Name ?? handle!.Name;
-        var capabilities = engine?.Capabilities ?? EngineHandleCapabilities.Of(handle!);
+        // The handle's own members are the source when there is no in-tree engine.
+        var hasState = engine?.Capabilities.HasFlag(EngineCapabilities.State) ?? handle!.State is not null;
+        var hasVideo = engine?.Capabilities.HasFlag(EngineCapabilities.Video)
+            ?? handle!.Artifacts?.StartVideo is not null;
 
         // The target's app.basicAuth, resolved before the engine starts: a password provider is user code, bounded like the
         // start it feeds by the launch budget, and its plaintext and base64 forms are registered for redaction under their
@@ -584,7 +587,7 @@ internal sealed class EngineSessions
             if (restoring)
             {
                 // Session restore rides the storage the handle declared; the handle is open by now, so the catch below ends it.
-                if ((capabilities & EngineCapabilities.State) == 0)
+                if (!hasState)
                 {
                     throw new ConfigurationException(
                         "UNSUPPORTED_CAPABILITY",
@@ -618,12 +621,7 @@ internal sealed class EngineSessions
             }
 
             // A video a target or a test set needs a handle that records one; a run-wide or default mode skips a handle that does not.
-            var planned = ExecuteVideo.Supported(
-                plan.Video,
-                (capabilities & EngineCapabilities.Video) != 0,
-                TargetName,
-                engineName
-            );
+            var planned = ExecuteVideo.Supported(plan.Video, hasVideo, TargetName, engineName);
             // A required video's failure fails the launch; a default one's is swallowed.
             var recordings = Recordings.SessionRecordings(target, TargetName);
             var video = await ExecuteVideo

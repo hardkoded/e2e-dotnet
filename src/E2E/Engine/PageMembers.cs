@@ -4,6 +4,7 @@
 
 using System.Text.Json;
 using E2E.Internal;
+using Microsoft.Playwright;
 
 namespace E2E.Engine;
 
@@ -218,4 +219,32 @@ public sealed class WebScreenMembers : PageMembers
     /// <exception cref="TestException"><c>INVALID_LOCATOR</c>: <paramref name="selector"/> is empty.</exception>
     public FrameScreen FrameLocator(string selector) =>
         new(_fixture.Root, [FrameScreen.RequireSelector("screen.frameLocator", selector)]);
+}
+
+/// <summary>Upstream's <c>typeText</c> of <c>web/src/page-members.ts</c>.</summary>
+internal static class PageTyping
+{
+    /// <summary>
+    /// Types <paramref name="text"/>, a character at a time when paced, so a call whose token is cancelled stops between characters instead of
+    /// typing the rest. Playwright's own paced <c>type</c> cannot be cancelled once it starts. Upstream's <c>typeText</c>.
+    /// </summary>
+    public static async Task TypeTextAsync(
+        IKeyboard keyboard,
+        string text,
+        int delay,
+        CancellationToken cancellationToken
+    )
+    {
+        if (delay == 0)
+        {
+            await keyboard.TypeAsync(text).ConfigureAwait(false);
+            return;
+        }
+
+        foreach (var rune in text.EnumerateRunes())
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            await keyboard.TypeAsync(rune.ToString(), new KeyboardTypeOptions { Delay = delay }).ConfigureAwait(false);
+        }
+    }
 }
