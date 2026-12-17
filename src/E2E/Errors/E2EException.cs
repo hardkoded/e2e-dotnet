@@ -92,6 +92,9 @@ public sealed class AgentException : E2EException
     /// <summary>The step's account of what happened. The same text as <see cref="Exception.Message"/>.</summary>
     public string Explanation => Message;
 
+    /// <summary>.NET-only: true when <see cref="AgentError.ToAgentError"/> made this error from a failure that was no e2e error, which stays its cause.</summary>
+    internal bool FromPlainFailure { get; init; }
+
     /// <summary>The executor's summary of a failed or blocked verdict, which <see cref="Exception.Message"/> prefixes with the api and the status. The step keeps it as its explanation, as upstream's <c>settle</c> does.</summary>
     internal string? VerdictSummary { get; init; }
 

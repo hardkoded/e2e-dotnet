@@ -72,6 +72,6 @@ internal static class AgentError
 
         return category == "infrastructure"
             ? new AgentException("APP_UNREACHABLE", message, cause)
-            : new AgentException("ACTION_FAILED", message, cause);
+            : new AgentException("ACTION_FAILED", message, cause) { FromPlainFailure = cause is not E2EException };
     }
 }
