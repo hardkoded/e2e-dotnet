@@ -957,6 +957,13 @@ internal sealed partial class ActTools(
                 )
                 .ConfigureAwait(false);
         }
+        catch (AgentException wrapped)
+            when (!token.IsCancellationRequested && wrapped.InnerException is not null and not E2EException)
+        {
+            var plain = wrapped.InnerException!;
+            // The phase translated a plain failure of the tool onto an agent error; the model reads the tool's own message.
+            return ToolOutcome.Fail(call.Name + " failed: " + plain.Message);
+        }
         catch (E2EException ex) when (!StepExecutors.IsRuntimeHardStop(ex))
         {
             return ToolOutcome.Fail(ex);
