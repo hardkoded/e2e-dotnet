@@ -370,7 +370,11 @@ internal sealed class BidiSurface
     /// Makes the handle's user context and its first tab, for <paramref name="generation"/>: once a newer one took over (the handle closed, or
     /// its state was cleared again), it removes what it made and changes nothing. Upstream's <c>openUserContext</c>.
     /// </summary>
-    private async Task OpenUserContextAsync(int generation, CancellationToken cancellationToken)
+    private async Task OpenUserContextAsync(
+        int generation,
+        CancellationToken cancellationToken,
+        bool openFirstTab = true
+    )
     {
         if (generation != _generation || _closed)
         {
@@ -423,6 +427,12 @@ internal sealed class BidiSurface
             _pendingUserContext = null;
             // From here the context is sized and owned by the surface: whoever takes over removes it.
             _userContext = userContext;
+        }
+
+        // A replacement after storage.clear() or storage.set() leaves no tab open: the next navigation opens the first one.
+        if (!openFirstTab)
+        {
+            return;
         }
 
         var tab = await NewTabAsync(generation, false, null, cancellationToken).ConfigureAwait(false);
@@ -629,7 +639,8 @@ internal sealed class BidiSurface
                     await QuietlyAsync(_worker.RemoveUserContextAsync(old)).ConfigureAwait(false);
                 }
 
-                await OpenUserContextAsync(generation, CancellationToken.None).ConfigureAwait(false);
+                await OpenUserContextAsync(generation, CancellationToken.None, openFirstTab: false)
+                    .ConfigureAwait(false);
             });
             _replacing = work;
         }
