@@ -23,7 +23,7 @@ public sealed class ElectronEngineAdapter : IEngine<ElectronFixtures>, IDoctorEn
 base classes (`ElectronTest`) run, over the same `ElectronSurface` that [Create(ElectronOptions)](/api/E2E.Electron/ElectronEngine/#E2E_Electron_ElectronEngine_Create_E2E_Electron_ElectronOptions_) hands to the
 handle. Upstream has the handle only: its harness calls the surface's methods and the `electron` fixture factory itself. It contributes
 the `Electron` fixture the way the web engine contributes `Browser`. A test launches the app with `app.open()`, on an
-empty user-data directory of its attempt's own; `app.restart()` relaunches it on the same data, `context.storage.clear()` on empty data,
+empty user-data directory of its attempt's own; `app.restart()` relaunches it on the same data, `context.storage.clear()` quits it and empties the data, leaving it closed until the next `app.open()`,
 and every test ends with the app quit. Its windows are the tabs the agent and a window's [ActivateAsync(CancellationToken)](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) switch
 between. The session each attempt gets is [ElectronSession](/api/E2E.Electron/ElectronSession/).
 

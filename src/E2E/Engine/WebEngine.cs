@@ -3607,6 +3607,12 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             Invalidate();
             _page = null;
             ForgetTabs();
+            lock (_pageLock)
+            {
+                // A page open still running belongs to the context being replaced: the next open must not share it.
+                _pendingPage = null;
+            }
+
             if (context is not null)
             {
                 await Within(budget, context.CloseAsync()).ConfigureAwait(false);
