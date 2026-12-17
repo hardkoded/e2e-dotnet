@@ -76,6 +76,28 @@ public sealed class RunErrorsOnStderrTests
         Assert.Contains("INVALID_CONFIG: the filter is wrong\n", stderr.ToString(), StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void Prints_the_error_Failed_emitted_when_no_report_file_exists()
+    {
+        var stderr = new StringWriter();
+        var original = Console.Error;
+        Console.SetError(stderr);
+        try
+        {
+            var config = E2EConfig.Default(Path.GetTempPath());
+            HostRun.Failed(config, new InvalidOperationException("no report here"));
+            HostRun.PrintFailedErrors();
+            HostRun.PrintFailedErrors();
+        }
+        finally
+        {
+            Console.SetError(original);
+        }
+
+        Assert.Contains("no report here", stderr.ToString(), StringComparison.Ordinal);
+        Assert.Single(stderr.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries));
+    }
+
     private sealed class Hiding : Reporter
     {
         public override string Name => "hiding";
