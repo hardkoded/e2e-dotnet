@@ -35,7 +35,8 @@ public sealed class ALaunchWhoseSignalHasAlreadyAbortedTests : IDisposable
         void Record(object? sender, UnobservedTaskExceptionEventArgs e)
         {
             if (
-                e.Exception.Flatten()
+                e
+                    .Exception.Flatten()
                     .InnerExceptions.Any(inner =>
                         inner.ToString().Contains("E2E.Bidi.Launch", StringComparison.Ordinal)
                         || inner.ToString().Contains(_root, StringComparison.Ordinal)
