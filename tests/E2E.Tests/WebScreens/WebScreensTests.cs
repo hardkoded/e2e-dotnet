@@ -572,7 +572,7 @@ public sealed class WebScreensTests : IAsyncLifetime
                 timeout
             );
             Assert.Equal("export.csv", download.SuggestedFilename);
-            Assert.True(File.Exists(download.AbsolutePath));
+            Assert.True(File.Exists(download.Path));
         });
     }
 

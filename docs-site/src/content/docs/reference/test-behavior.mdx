@@ -531,11 +531,11 @@ or that throws, fails the next step (`INVALID_STATE`).
 ```csharp
 var file = await WebContext.WaitForDownloadAsync(() =>
     Screen.GetByRole("link", "Export CSV").TapAsync());
-var csv = await File.ReadAllTextAsync(file.AbsolutePath);
+var csv = await File.ReadAllTextAsync(file.Path);
 ```
 
-The returned file is the test's own: `Path` is its absolute path, the same as
-`AbsolutePath`, it keeps the bytes the app served, and it is deleted when the
+The returned file is the test's own: `Path` is its absolute path (there is no
+`AbsolutePath`), it keeps the bytes the app served, and it is deleted when the
 test's context closes. It works with a hosted browser whose provider serves
 `Downloads` too. The report keeps a copy as a `download` artifact of the step,
 saved as `downloads/NNN.ext` (numbered past the highest already there; only

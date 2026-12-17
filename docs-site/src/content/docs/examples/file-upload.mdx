@@ -110,7 +110,7 @@ public async Task The_download_returns_the_same_bytes()
 
     Assert.That(download.SuggestedFilename, Is.EqualTo("photo.png"));
     Assert.That(
-        await File.ReadAllBytesAsync(download.AbsolutePath),
+        await File.ReadAllBytesAsync(download.Path),
         Is.EqualTo(await File.ReadAllBytesAsync("Files/photo.png")));
 }
 ```
