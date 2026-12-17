@@ -640,7 +640,8 @@ public sealed class WithFileLockTests : IDisposable
     }
 
     /// <summary>How many holders have crashed so far, as the workers' log counts them.</summary>
-    private static int Crashes(string log) => ReadShared(log).Split('\n').Count(line => line.StartsWith('x'));
+    private static int Crashes(string log) =>
+        ReadShared(log).Split('\n').Count(line => !string.IsNullOrEmpty(line) && line.StartsWith('x'));
 
     /// <summary>The text of a file the workers are appending to.</summary>
     private static string ReadShared(string path)
