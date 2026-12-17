@@ -121,9 +121,8 @@ public sealed class VisionDetailsTests
                 Vision = VisionMode.Only,
             }
         );
-        var inconclusive = await Run(Build(model), noPixels);
-        Assert.Equal(StepVerdictStatus.Failed, inconclusive.Status);
-        Assert.Equal("ASSERTION_INCONCLUSIVE", inconclusive.ErrorCode);
+        var denied = await Assert.ThrowsAsync<AgentException>(() => Run(Build(model), noPixels));
+        Assert.Equal("POLICY_DENIED", denied.Code);
     }
 
     [Fact]

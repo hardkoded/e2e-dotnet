@@ -31,6 +31,7 @@ public async Task Opens_the_receipt_in_a_popup()
 | `Target` | The name of the config target the context runs on. |
 | `App`, `Agent` | The context's own, the same objects as the test's `App` and `Agent`. |
 | `Screen` | The first screen of the context, for the whole test: the same object as the test's `Screen`. |
+| `Storage` | The context's persisted storage: `GetAsync()`, `SetAsync(blob)`, and `ClearAsync()`, as [keep a signed-in state](/docs/core/#keep-a-signed-in-state) describes. Upstream's `context.storage`, which a test's own context has too. |
 | [`CreateAsync(options)`](#createasync) | Makes another context of the test, a second user. |
 | [`CloseAsync()`](#closeasync) | Closes a context `CreateAsync` made. |
 
