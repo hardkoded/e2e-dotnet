@@ -38,6 +38,18 @@ internal interface IPageMembers
         OperationContext context,
         CancellationToken cancellationToken
     );
+
+    /// <summary>
+    /// Runs one turn of <c>screen.webMcp</c> on the tab the operation names, within its budget (upstream's <c>WebMcpHost.run</c>): <paramref name="work"/>
+    /// asks the tab's page, and a failure of it is read by <paramref name="translate"/>.
+    /// </summary>
+    Task<T> RunWebMcpAsync<T>(
+        string label,
+        Func<IWebMcpTab, OperationBudget, Task<T>> work,
+        Func<Exception, string, Exception> translate,
+        OperationContext context,
+        CancellationToken cancellationToken
+    );
 }
 
 /// <summary>
@@ -137,7 +149,7 @@ public class PageMembers
     }
 
     /// <summary>Runs one member as a recorded <c>resource</c> step of the attempt; the caller's token and the harness's both end it.</summary>
-    private Task<T> RunAsync<T>(
+    internal Task<T> RunAsync<T>(
         string member,
         string label,
         CancellationToken cancellationToken,
@@ -180,7 +192,11 @@ public sealed class WebScreenMembers : PageMembers
         : base(engine, context, "screen")
     {
         _fixture = context;
+        WebMcp = new WebMcp(engine, this);
     }
+
+    /// <summary>The tools this tab's page registers through WebMCP, listed and called from test code, even when the tab is in the background. Needs a browser with WebMCP: <see cref="WebEngineOptions.WebMcp"/>. Upstream's <c>webMcp</c>.</summary>
+    public WebMcp WebMcp { get; }
 
     /// <summary>
     /// A locator for a CSS or XPath selector in this screen's tab, for a control no role, label, text, or test id names. With

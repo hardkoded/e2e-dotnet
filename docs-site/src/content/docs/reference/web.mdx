@@ -243,6 +243,42 @@ public sealed class HostedBrowsers(string serviceUrl) : IBrowserProvider
 }
 ```
 
+#### WebMCP
+
+[WebMCP](https://github.com/webmachinelearning/webmcp) is an experimental browser API a page registers tools through, on `document.modelContext` (`navigator.modelContext` in Firefox). `screen.Members<WebScreenMembers>().WebMcp` lists the tools registered by this tab's page and calls them from test code, with no model involved, even when the tab is in the background.
+
+```csharp
+var engine = new WebEngine(new WebEngineOptions { WebMcp = true });
+```
+
+```csharp
+var webMcp = screen.Members<WebScreenMembers>().WebMcp;
+var tools = await webMcp.ListToolsAsync();
+Assert.Contains(tools, tool => tool.Name == "add");
+
+var result = await webMcp.CallToolAsync("add", JsonSerializer.SerializeToElement(new { a = 2, b = 40 }));
+// {"content":[{"type":"text","text":"42"}]}
+```
+
+- `WebEngineOptions.WebMcp = true` launches Chromium with `--enable-features=WebMCP`, or Firefox with its `dom.modelcontext` preferences. WebKit has no WebMCP. The option is only for a browser the engine launches: start a browser reached through `Connect` or a provider with that argument yourself.
+- The page has to be a secure context, `https:` or `localhost`, or it has no `document.modelContext` and both calls fail with `UNSUPPORTED_CAPABILITY`. A browser reached through `Connect` or a provider that was started without WebMCP fails the same way.
+- `ListToolsAsync()` returns the tools registered now, each with its `Name`, `Description`, `InputSchema`, and `Annotations` when the page gave them. A page that registers none gives an empty list. The order is the browser's own and differs between Chromium and Firefox.
+- `CallToolAsync(name, input)` resolves with what the tool's `execute` resolved to, usually an object with a `content` array. `input` is a JSON object; left out or `null`, the tool gets an empty object. A result with `isError: true` comes back as it is, and a tool that resolves with nothing gives JSON `null`.
+- An object or array comes back as its JSON, the same in Chromium and Firefox: a property left `undefined` is not in it, and a `Date` inside is a string. A tool that resolves with any other value gives its text, parsed when the text is JSON: `'42'` and `42` both give `42`. An empty string gives `'Operation succeeded'` in Chromium. Resolve with an object to keep the value as it is.
+- A tool that sends the page to another URL ends the call before it answers. The call fails with `ACTION_FAILED` once the new page has loaded, and the message says the tool may have run. A tool still running when the time runs out fails the same way.
+- A listing cut off because the page loaded another document on its own, such as after a tool that answered and then reloaded the page, is read again once the new document has loaded. That covers `ListToolsAsync()` and the listing `CallToolAsync` runs before it calls a tool. A listing that ends before the new document arrives gives the old document's tools, and one that starts after it arrives gives the tools it has registered so far, loaded or not. To wait for the ones you need, poll `ListToolsAsync()` until the tool is there.
+- Both cover the main frame of this tab without activating it, not the frames inside it.
+- Names, descriptions, schemas, and results come from the page, so treat them as untrusted input.
+
+`WebMcpTool` has `Name`, `Description`, `InputSchema` (a `JsonElement`), and `Annotations`. The annotations are `ReadOnly` (the tool changes no state), `UntrustedContent` (its output may carry third-party content), and `Consequential` (it takes a consequential action, such as placing an order). `InputSchema` is the JSON Schema of the tool's input.
+
+| Throws | When |
+| --- | --- |
+| `UNSUPPORTED_CAPABILITY` | The page has no WebMCP: the browser runs without it, or the page is not a secure context. The message says which, and how to fix it. |
+| `ACTION_FAILED` | `CallToolAsync`: the page registers no tool of that name (the message lists the ones it does), the tool threw or resolved with something JSON cannot hold (a `BigInt` inside, a cycle), or the call ended before the tool answered, because the page navigated or the time ran out. Both calls: the tab has closed, or the time ran out while the page was still loading a document it went to on its own. |
+| `INVALID_ARGUMENT` | `CallToolAsync`: `name` is empty, or `input` is not a JSON object. |
+| `INVALID_CONFIG` | `WebMcp = true` with `Connect`, a browser provider, or WebKit. |
+
 ### Kernel
 
 Add the `E2E.Kernel` package, set `Browser = new KernelProvider()` with `Viewport = null`, and put `KERNEL_API_KEY` in the environment that starts the tests. Each worker slot gets its own browser; `new KernelOptions { Scope = BrowserProviderScope.Attempt }` leases one per attempt instead, with the limits of `ReconnectEndpoint`. `KernelOptions` takes Kernel's create-browser body (`Stealth`, `Headless`, `Gpu`, `TimeoutSeconds` default 600, `Profile`, `ProxyId`, `Viewport`, `Tags`, `Extra`), plus `Replay` (the default for an attempt that records video; `false` keeps the screencast) and `ReplayParams`. A sweep at the end of the run deletes the browsers a dead worker left.

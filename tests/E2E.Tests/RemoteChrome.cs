@@ -39,7 +39,7 @@ internal sealed partial class RemoteChrome : IAsyncDisposable
     public bool Running => !_process.HasExited;
 
     /// <summary>Launches the remote host and releases its resources if it never becomes ready.</summary>
-    public static async Task<RemoteChrome> LaunchAsync()
+    public static async Task<RemoteChrome> LaunchAsync(IReadOnlyList<string>? extraArgs = null)
     {
         // The host runs the full Chromium build, which a headless install skips.
         await WebEngine.EnsureChromiumAsync(headed: true, CancellationToken.None);
@@ -81,7 +81,7 @@ internal sealed partial class RemoteChrome : IAsyncDisposable
                 "--disable-dev-shm-usage",
                 "--user-data-dir=" + userDataDir,
                 "about:blank",
-            }
+            }.Concat(extraArgs ?? [])
         )
         {
             info.ArgumentList.Add(argument);

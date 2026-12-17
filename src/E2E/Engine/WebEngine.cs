@@ -235,6 +235,15 @@ public sealed class WebEngineOptions
     public IReadOnlyList<WebInitScript>? InitScripts { get; init; }
 
     /// <summary>
+    /// Launches the browser with WebMCP, the experimental browser API a page registers tools through (<c>--enable-features=WebMCP</c> on
+    /// Chromium, two <c>dom.modelcontext</c> preferences on Firefox), so <see cref="WebMcp"/> can list and call them. Off by default:
+    /// the API is experimental, and a page that finds it may behave differently. A launch setting, so it is refused with
+    /// <see cref="Connect"/> or a <see cref="Browser"/> provider, which start the browser elsewhere (start it with
+    /// <c>--enable-features=WebMCP</c> instead), and on WebKit, which has no WebMCP.
+    /// </summary>
+    public bool WebMcp { get; init; }
+
+    /// <summary>
     /// How the engine's own screencast records an attempt that records video, when the browser provider does not record
     /// it. Which attempts record is the config's <c>video</c>.
     /// </summary>
@@ -759,6 +768,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                                 Headed = !(_headless && !options.Headed),
                                 ChromiumSandbox = _options.ChromiumSandbox
                                     ?? BrowserConnection.DefaultChromiumSandbox(),
+                                Launch = _options.WebMcp ? WebMcp.Launch(_options.BrowserName) : null,
                                 Connect = connect is null
                                     ? null
                                     : async () =>
@@ -1197,6 +1207,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         }
 
         ValidateMedia(options);
+        ValidateWebMcp(options);
         ValidateScreencast(options.Screencast);
 
         for (var index = 0; index < (options.InitScripts?.Count ?? 0); index++)
@@ -1240,6 +1251,40 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                         + " a newly created context"
                 );
             }
+        }
+    }
+
+    /// <summary>
+    /// <c>web({ WebMcp })</c> changes how the browser is launched, so it needs a browser the engine launches, and one that has WebMCP:
+    /// WebKit does not (upstream <c>validateWebMcp</c>).
+    /// </summary>
+    private static void ValidateWebMcp(WebEngineOptions options)
+    {
+        if (!options.WebMcp)
+        {
+            return;
+        }
+
+        var elsewhere =
+            options.Browser is { } provider ? "browser provider \"" + provider.Name + "\""
+            : options.Connect is not null ? "connect"
+            : null;
+        if (elsewhere is not null)
+        {
+            throw new EngineException(
+                "INVALID_CONFIG",
+                "web({ WebMcp }) is a launch setting, and with "
+                    + elsewhere
+                    + " the engine does not launch the browser; start that browser with --enable-features=WebMCP and remove WebMcp"
+            );
+        }
+
+        if (options.BrowserName == BrowserName.Webkit)
+        {
+            throw new EngineException(
+                "INVALID_CONFIG",
+                "web({ WebMcp }) requires the chromium or firefox browser; WebKit does not implement WebMCP"
+            );
         }
     }
 
