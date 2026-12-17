@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Runtime.CompilerServices;
 using E2E.Reports;
 
 namespace E2E.Engine;
@@ -113,6 +114,7 @@ public static class EngineHandleBridge
             Secrets = handle?.Secrets ?? engine?.Secrets,
             Validate = handle?.Validate,
             Doctor = handle?.Doctor,
+            Prepare = ToPrepare(handle, engine, start),
             Start = async options =>
             {
                 if (handle?.Init is { } init)
@@ -180,6 +182,107 @@ public static class EngineHandleBridge
                 };
             },
         };
+    }
+
+    // .NET-only, temporary: the environment an in-tree prepare handed its workers (upstream hands it as worker data), kept beside the result.
+    private static readonly ConditionalWeakTable<
+        EnginePrepareResult<object>,
+        IReadOnlyDictionary<string, string>
+    > PreparedEnv = new();
+
+    /// <summary>The variables an in-tree prepare left for each worker's start, empty when it left none.</summary>
+    internal static IReadOnlyDictionary<string, string> EnvOf(EnginePrepareResult<object>? prepared) =>
+        prepared is not null && PreparedEnv.TryGetValue(prepared, out var env) ? env : new Dictionary<string, string>();
+
+    /// <summary>
+    /// An in-tree engine's prepare hook as <see cref="Engine{TWorkerData}.Prepare"/> (.NET-only, temporary, removed with <see cref="IEngine"/> and
+    /// <see cref="EngineHandle"/>): the result's <c>Dispose</c> is the engine's finish (<see cref="FinishOf"/>), which upstream's v2 contract folds into it.
+    /// Null when the engine declares no prepare.
+    /// </summary>
+    internal static Func<EnginePrepareOptions, Task<EnginePrepareResult<object>>>? ToPrepare(
+        EngineHandle? handle,
+        IEngine? engine,
+        BridgeStart start
+    )
+    {
+        Func<EnginePrepareInfo, Task<EnginePrepareResult?>>? prepare =
+            handle is not null ? handle.Prepare
+            : engine is IPreparableEngine preparable
+                ? async info => await preparable.PrepareAsync(info, info.Signal).ConfigureAwait(false)
+            : null;
+        if (prepare is null)
+        {
+            return null;
+        }
+
+        return async options =>
+        {
+            var result = await prepare(
+                    new EnginePrepareInfo
+                    {
+                        RunId = options.RunId,
+                        TargetName = options.TargetName,
+                        HostId = start.HostId,
+                        ProjectRoot = options.ProjectRoot,
+                        Slots = options.MaxWorkers,
+                        Env = start.Env ?? new Dictionary<string, string?>(),
+                        App = options.App,
+                        Headed = options.Headed,
+                        Log = options.OnNotice,
+                        Signal = options.Signal,
+                    }
+                )
+                .ConfigureAwait(false);
+            var prepared = new EnginePrepareResult<object>
+            {
+                Dispose = FinishOf(handle, engine, start, options.OnNotice),
+            };
+            if (result is { Env.Count: > 0 })
+            {
+                PreparedEnv.Add(prepared, result.Env);
+            }
+
+            return prepared;
+        };
+    }
+
+    /// <summary>
+    /// An in-tree engine's finish hook as the <see cref="EnginePrepareResult{TWorkerData}.Dispose"/> core calls after the last worker is gone
+    /// (.NET-only, temporary): <see cref="EngineDisposeOptions.Timeout"/> is the finish's cleanup budget. Null when the engine declares no finish.
+    /// </summary>
+    internal static Func<EngineDisposeOptions, Task>? FinishOf(
+        EngineHandle? handle,
+        IEngine? engine,
+        BridgeStart start,
+        Action<string> log
+    )
+    {
+        Func<EngineFinishInfo, CancellationToken, Task>? finish = handle is not null
+            ? handle.Finish is { } hook
+                ? (info, _) => hook(info)
+                : null
+            : engine is IPreparableEngine preparable
+                ? preparable.FinishAsync
+                : null;
+        if (finish is null)
+        {
+            return null;
+        }
+
+        return options =>
+            finish(
+                new EngineFinishInfo
+                {
+                    RunId = start.RunId,
+                    TargetName = start.TargetName,
+                    HostId = start.HostId,
+                    Env = start.Env ?? new Dictionary<string, string?>(),
+                    CleanupTimeout = options.Timeout ?? E2EDefaults.CleanupTimeout,
+                    Log = log,
+                    Signal = options.Signal,
+                },
+                options.Signal
+            );
     }
 
     // Starts one attempt on the handle (or on the adapter built over the in-tree engine) the way the in-tree path always did, then
