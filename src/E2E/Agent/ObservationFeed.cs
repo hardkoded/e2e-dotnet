@@ -703,12 +703,12 @@ internal sealed class ObservationFeed(ITargetSession target, TimeProvider time)
     /// <summary>
     /// Arms the change wait the committed action's settle policy asks for, against the newest observation's shape, so
     /// the next settled look reads the screen after the effect rather than before. An action whose effect the tree
-    /// cannot show arms nothing. The newest observation is the one the action was resolved against.
+    /// cannot show, or shows at once (<c>ChangeWaitAfter</c>), arms nothing. The newest observation is the one the action was resolved against.
     /// </summary>
-    public void ArmAfter(RecordedAction action)
+    public void ArmAfter(RecordedAction action, SemanticNode? node = null, bool replaying = false)
     {
         MarkActing();
-        if (_latestLook is not null && SettlePolicy.For(action).ChangeWait is { } wait)
+        if (_latestLook is not null && SettlePolicy.ChangeWaitAfter(action, node, replaying) is { } wait)
         {
             _pending = new PendingChange(AgentObservation.Shape(_latestLook), time.GetUtcNow() + wait);
         }

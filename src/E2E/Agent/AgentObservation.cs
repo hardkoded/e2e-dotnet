@@ -671,7 +671,8 @@ internal static partial class AgentObservation
     /// With <see cref="SettleOptions{T}.ChangedFrom"/>, the loop has two phases: first it waits for the shape to leave
     /// the pre-action one (a navigation committing, a route swapping the body, a submit rendering), then it waits for
     /// the new shape to hold still. A screen that never leaves the pre-action shape is returned as it is once the
-    /// change wait runs out: the caller reports it unchanged rather than guessing. Evidence with no comparable shape
+    /// change wait runs out: the caller reports it unchanged rather than guessing, and the change wait's own captures, a poll apart and
+    /// alike, already proved it holds still. Evidence with no comparable shape
     /// (<paramref name="shapeOf"/> returns null) is returned at once: another capture cannot establish stability while
     /// semantics are unavailable.
     /// </para>
@@ -693,6 +694,8 @@ internal static partial class AgentObservation
             return value;
         }
 
+        // Whether the change wait's last two captures agreed: the proof the stability check would take again, a poll later.
+        var held = false;
         if (options.ChangedFrom is { } changedFrom)
         {
             while (
@@ -702,15 +705,18 @@ internal static partial class AgentObservation
             {
                 await Task.Delay(poll, time, token).ConfigureAwait(false);
                 value = await capture(token).ConfigureAwait(false);
-                shape = shapeOf(value);
-                if (shape is null)
+                var changed = shapeOf(value);
+                if (changed is null)
                 {
                     return value;
                 }
+
+                held = string.Equals(changed, shape, StringComparison.Ordinal) && !transitional(value);
+                shape = changed;
             }
         }
 
-        if (options.SettledWhen?.Invoke(value) == true)
+        if (held || options.SettledWhen?.Invoke(value) == true)
         {
             return value;
         }

@@ -125,7 +125,7 @@ public sealed class SettleObservationTests
     }
 
     [Fact]
-    public async Task Counts_a_slow_first_capture_toward_the_change_window_then_still_checks_stability()
+    public async Task Counts_a_slow_first_capture_toward_the_change_window_and_takes_its_two_unchanged_captures_as_held_still()
     {
         var time = new SteppingTime();
         var started = time.GetUtcNow();
@@ -150,8 +150,25 @@ public sealed class SettleObservationTests
             CancellationToken.None
         );
         Assert.Equal("old", await RunAllTimersAsync(time, pending));
-        Assert.Equal(TimeSpan.FromMilliseconds(1_400), time.GetUtcNow() - started);
-        Assert.Equal(3, captures);
+        Assert.Equal(TimeSpan.FromMilliseconds(900), time.GetUtcNow() - started);
+        Assert.Equal(2, captures);
+    }
+
+    [Fact]
+    public async Task Does_not_take_two_empty_captures_at_the_end_of_the_change_wait_as_held_still()
+    {
+        var time = new SteppingTime();
+        var started = time.GetUtcNow();
+        var source = new Scripted("old", "", "", "", "new", "new");
+        var options = new SettleOptions<string>
+        {
+            ChangedFrom = new PendingChange("old", started + TimeSpan.FromMilliseconds(150)),
+            Transitional = value => value == "",
+            StableWait = TimeSpan.FromSeconds(1),
+            Poll = TimeSpan.FromMilliseconds(100),
+        };
+        Assert.Equal("new", await RunAllTimersAsync(time, SettleAsync(source, time, options)));
+        Assert.Equal(6, source.Calls);
     }
 
     [Fact]

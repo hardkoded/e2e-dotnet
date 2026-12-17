@@ -377,6 +377,8 @@ public sealed class ReplayTraceTests
         Assert.False(outcome.Completed);
         Assert.Equal(0, outcome.Executed);
         Assert.Equal(ReplayHandOffReason.TargetNotFound, outcome.StopReason);
+        // One look, then a retry after each backoff delay until the 15 s relocation deadline.
+        Assert.Equal(33, host.Observations);
     }
 
     [Fact]

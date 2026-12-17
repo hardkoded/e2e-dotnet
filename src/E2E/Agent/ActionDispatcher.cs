@@ -611,7 +611,7 @@ internal sealed partial class ActionDispatcher : IExecutorActions
                     if (repeat > 0)
                     {
                         // Each later repeat reads a settled screen first, and pages the list as that screen shows it.
-                        _feed.ArmAfter(actions[^1]);
+                        _feed.ArmAfter(actions[^1], replaying: _accounting.ReplayingTrace);
                         await _feed.ObserveAsync(SettleMode.HeldStill, "page", token).ConfigureAwait(false);
                     }
 
@@ -1126,7 +1126,8 @@ internal sealed partial class ActionDispatcher : IExecutorActions
                 placement.Position,
                 placement.TwinsWithoutTestId,
                 placement.CountedOnEarlierLook
-            )
+            ),
+            node: node
         );
     }
 
@@ -1202,7 +1203,7 @@ internal sealed partial class ActionDispatcher : IExecutorActions
 
     // A recorded action arms the next look, then goes to the test's hook. Upstream's recordTrace ends the typed run on any action that is
     // not a typed value, a tap, or a Tab press.
-    private Task ArmAndNotifyAsync(RecordedAction recorded, bool typed = false)
+    private Task ArmAndNotifyAsync(RecordedAction recorded, bool typed = false, SemanticNode? node = null)
     {
         if (!typed && !KeepsTypedRun(recorded))
         {
@@ -1211,7 +1212,7 @@ internal sealed partial class ActionDispatcher : IExecutorActions
 
         _committed = recorded;
         _actedFrom = _feed.Latest;
-        _feed.ArmAfter(recorded);
+        _feed.ArmAfter(recorded, node, _accounting.ReplayingTrace);
         return NotifyAsync(recorded, ActionSource.Model);
     }
 
@@ -1349,7 +1350,7 @@ internal sealed partial class ActionDispatcher : IExecutorActions
                     }
                     finally
                     {
-                        _feed.ArmAfter(gap!);
+                        _feed.ArmAfter(gap!, replaying: _accounting.ReplayingTrace);
                     }
                 }
                 else

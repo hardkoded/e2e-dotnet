@@ -740,14 +740,17 @@ internal static class Replay
     /// <summary>The step clock kept back from that wait, so a hand-off still has room to act.</summary>
     private const int EndWaitReserveMs = 20_000;
 
-    /// <summary>Backoff between looks at the screen while it settles.</summary>
-    private static readonly TimeSpan[] RetryDelays =
+    /// <summary>
+    /// Backoff between looks at the screen while it settles; the last delay repeats until the retry timeout. Capped at half a second: a
+    /// capture costs far less than that, and a tail of seconds read a debounced search or a slow fetch seconds after it had rendered.
+    /// </summary>
+    internal static readonly TimeSpan[] RetryDelays =
     [
         TimeSpan.FromMilliseconds(100),
+        TimeSpan.FromMilliseconds(200),
         TimeSpan.FromMilliseconds(300),
-        TimeSpan.FromMilliseconds(600),
-        TimeSpan.FromSeconds(1),
-        TimeSpan.FromSeconds(3),
+        TimeSpan.FromMilliseconds(400),
+        TimeSpan.FromMilliseconds(500),
     ];
 
     /// <summary>
