@@ -304,6 +304,11 @@ public sealed class WithFileLockTests : IDisposable
         var overlaps = new List<string>();
         for (var index = 0; index < lines.Length; index++)
         {
+            if (string.IsNullOrEmpty(lines[index]))
+            {
+                continue;
+            }
+
             var (mark, pid) = (lines[index][0], lines[index][1..]);
             if (mark == '+' && holder is not null)
             {
