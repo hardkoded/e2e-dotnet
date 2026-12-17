@@ -134,14 +134,17 @@ jobs:
       - name: Restore the workloads the app needs
         run: dotnet workload restore apps/MobileBenchmark/MobileBenchmark.csproj
 
-      # The .NET iOS pack for net11.0 targets the iOS 27.2 SDK: building
-      # against an older SDK fails MT180/MT4162 however the linker is set, and
-      # the pack refuses a newer Xcode than the one it was built for ("requires
-      # Xcode 27.2"), so select exactly 27.2. Move it with the pack.
-      - name: Select Xcode 27.2
-        uses: maxim-lobanov/setup-xcode@v1
-        with:
-          xcode-version: "27.2"
+      # The .NET iOS pack for net11.0 targets one iOS SDK, and refuses any other
+      # Xcode ("requires Xcode 27.x"). Workload restore installs whichever pack is
+      # newest, so the pack decides: select the Xcode with the pack's version.
+      # Building against an older SDK fails MT180/MT4162 however the linker is set.
+      - name: Select the Xcode the iOS pack was built for
+        run: |
+          pack="$(ls -d "$HOME"/.dotnet/packs/Microsoft.iOS.Sdk.net11.0_* | sort -V | tail -n 1)"
+          version="${pack##*_}"
+          echo "iOS pack $pack needs Xcode $version"
+          sudo xcode-select -s "/Applications/Xcode_${version}.app"
+          xcodebuild -version
 
       - name: Build the mobile benchmark app (iOS simulator)
         run: dotnet build apps/MobileBenchmark -f net11.0-ios -r iossimulator-arm64 -c Debug
