@@ -515,6 +515,7 @@ An engine throws `EngineException` with one code of a closed set (`EngineErrorCo
 | `CANCELLED` | infrastructure `CANCELLED` | no |
 | `UNSUPPORTED_CAPABILITY` | configuration `UNSUPPORTED_CAPABILITY` | no |
 | `INVALID_STATE` | `APP_NOT_OPEN` | no |
+| `APP_UNREACHABLE` | infrastructure `APP_UNREACHABLE` (the runner attaches the `app.url` / `app.command` hint) | no |
 | `ENGINE_FAILURE`, any other exception | infrastructure `ENGINE_FAILURE` | no |
 
 #### EngineException

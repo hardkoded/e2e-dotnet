@@ -20,15 +20,15 @@ internal interface IExploreAgent
 
 /// <summary>The fixtures the exploration body drives: upstream's <c>agent</c> and <c>app</c>.</summary>
 /// <param name="Agent">The agent that plans and runs the steps.</param>
-/// <param name="OpenAppAsync">Upstream's <c>app.open()</c>.</param>
+/// <param name="OpenAppAsync">Upstream's <c>openInitialApp(app)</c>: opens the target's URL or pinned app, when it has one.</param>
 internal sealed record ExploreFixtures(IExploreAgent Agent, Func<CancellationToken, Task> OpenAppAsync);
 
 /// <summary>What the exploration body is built from.</summary>
 /// <param name="State">The record the body writes.</param>
 /// <param name="StepTimeout">Each step's own deadline, before the run's remaining time caps it.</param>
 /// <param name="OpenApp">
-/// Whether to open the app first: the target's URL, or the pinned app a device launches fresh. A target with neither is explored
-/// where the engine left it.
+/// Whether to open the app first: the target's URL, or the pinned app a device launches fresh. A target with neither has nothing to
+/// open yet and is explored where the engine left it. Upstream's <c>openApp</c>, which unset is <c>openInitialApp</c>.
 /// </param>
 /// <param name="Credentials">
 /// The configured accounts, by name. Each travels with every charter as a step secret, so the explorer can sign in with

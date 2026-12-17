@@ -191,6 +191,12 @@ public static class EngineErrorCodes
 
     public const string InvalidState = "INVALID_STATE";
 
+    /// <summary>
+    /// Nothing answered at the navigation target: a browser's refused connection, an unresolved host, or a timed-out connection. The runner attaches its
+    /// <c>app.url</c> / <c>app.command</c> recovery hint to it, so an engine does not word that hint itself.
+    /// </summary>
+    public const string AppUnreachable = "APP_UNREACHABLE";
+
     /// <summary>Any other engine failure.</summary>
     public const string EngineFailure = "ENGINE_FAILURE";
 
@@ -206,6 +212,7 @@ public static class EngineErrorCodes
         Cancelled,
         UnsupportedCapability,
         InvalidState,
+        AppUnreachable,
         EngineFailure,
     ];
 

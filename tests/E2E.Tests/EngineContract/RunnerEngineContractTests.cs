@@ -199,11 +199,8 @@ public sealed class RunnerEngineContractTests : IDisposable
     [Fact]
     public async Task Names_APP_UNREACHABLE_with_the_URL_when_the_network_refused_the_navigation_PARTIAL_a_session_stands_for_the_run()
     {
-        var refused = Fake(onNavigate: url =>
-            throw new EngineException(
-                "ENGINE_FAILURE",
-                $"navigation failed: page.goto: net::ERR_CONNECTION_REFUSED at {url}"
-            )
+        var refused = Fake(onNavigate: _ =>
+            throw new EngineException(EngineErrorCodes.AppUnreachable, "ERR_CONNECTION_REFUSED")
         );
         var (result, run) = await FailOpeningAsync(refused, "taps a node");
         Assert.Equal(Reports.ResultStatus.Failed, result.Status);
