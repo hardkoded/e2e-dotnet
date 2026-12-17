@@ -51,6 +51,19 @@ internal sealed partial class ElectronSurface
     private readonly DevTools _devtools;
     private readonly Windows _windows;
     private readonly DialogRouter _dialogs;
+
+    /// <summary>Input that waits for a move or wheel event to reach the page on a frame. A click sends its press and release alongside the move. Upstream's <c>FRAME_INPUT</c>.</summary>
+    private static readonly HashSet<string> FrameInput =
+    [
+        "mouse.move",
+        "mouse.wheel",
+        "hover",
+        "longPress",
+        "dragTo",
+        "swipe",
+        "swipeTo",
+    ];
+
     private readonly AppProcess _app;
     private string _projectRoot = Directory.GetCurrentDirectory();
     private EngineAppInfo _appInfo = new();
@@ -1572,11 +1585,37 @@ internal sealed partial class ElectronSurface
     /// </summary>
     private async Task ActAsync(OperationContext operation, string label, AppWindow window, Func<Budget, Task> input)
     {
-        await Budgets
-            .WithBudgetAsync(operation, label, budget =>
-                window.Page.ExclusiveAsync(() => input(budget), budget.Deadline)
-            )
-            .ConfigureAwait(false);
+        var page = window.Page;
+        Action? release = null;
+        try
+        {
+            await Budgets
+                .WithBudgetAsync(operation, label, budget => page.ExclusiveAsync(
+                        async () =>
+                        {
+                            // Hidden X11 windows can go a second between frames. Wake only this window for the gesture.
+                            if (
+                                OperatingSystem.IsLinux()
+                                && FrameInput.Contains(label)
+                                && !await _app.WindowVisibleAsync(page).ConfigureAwait(false)
+                            )
+                            {
+                                budget.Check();
+                                release = page.KeepDrawing();
+                            }
+
+                            await input(budget).ConfigureAwait(false);
+                        },
+                        budget.Deadline
+                    ))
+                .ConfigureAwait(false);
+        }
+        finally
+        {
+            // A renderer that never answers must not keep drawing after the call times out.
+            release?.Invoke();
+        }
+
         if (operation.Origin == OperationOrigin.Agent)
         {
             await Time.Sleep(

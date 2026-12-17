@@ -116,7 +116,7 @@ internal static class PageScript
           const offersAction = memoized((el) => {
             const tabindex = el.getAttribute("tabindex");
             if (tabindex !== null && /^\s*[-+]?\d/.test(tabindex)) return true;
-            if (el.tagName === "A" || el.hasAttribute("onclick")) return true;
+            if (el.tagName === "A" || hasAttribute.call(el, "onclick")) return true;
             return el instanceof HTMLElement && el.onclick !== null;
           });
           // True when an element reads its own line: it has text of its own,

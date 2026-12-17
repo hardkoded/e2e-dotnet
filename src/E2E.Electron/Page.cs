@@ -49,6 +49,8 @@ public sealed class PageTarget : IInputTarget
     private bool _loaded;
     private Task _gestures = Task.CompletedTask;
     private int _captures;
+    private bool _recording;
+    private readonly Dictionary<string, (int? ContextId, Task<string> Handle)> _scripts = [];
 
     /// <summary>Creates the page of <paramref name="targetId"/>.</summary>
     /// <param name="targetId">The DevTools target id.</param>
@@ -92,8 +94,8 @@ public sealed class PageTarget : IInputTarget
     public HeldInput Held { get; }
 
     /// <summary>
-    /// How many documents the page has left behind. A node id carries it, so a node of a document the window no longer shows is told
-    /// from one that left the document it is in.
+    /// A node id carries this generation to reject nodes of an old document. Both context teardown and frame navigation can advance it
+    /// in one load.
     /// </summary>
     public int Generation => Volatile.Read(ref _documents);
 
@@ -109,8 +111,11 @@ public sealed class PageTarget : IInputTarget
     /// <summary>Whether the current document has fired its load event.</summary>
     public bool HasLoaded => Volatile.Read(ref _loaded);
 
-    /// <summary>Set while a recording's screencast runs on the page: a capture then leaves the screencast alone.</summary>
-    public bool Recording { get; set; }
+    /// <summary>Whether a recording's screencast owns the session. .NET-only: upstream's video test reads the field on a hand-made page.</summary>
+    internal bool Recording => Volatile.Read(ref _recording);
+
+    /// <summary>The largest stride CDP accepts. Only the act of capturing matters, not the encoded frames. Upstream's <c>SKIP_FRAMES</c>.</summary>
+    private const int SkipFrames = int.MaxValue;
 
     /// <summary>Replaces what <see cref="BringToFrontAsync"/> does. .NET-only: upstream's integration test assigns <c>page.bringToFront</c> with <c>Object.assign</c>.</summary>
     internal Func<Task>? BringToFrontHook { get; set; }
@@ -233,6 +238,7 @@ public sealed class PageTarget : IInputTarget
         lock (_gate)
         {
             _isolated = null;
+            _scripts.Clear();
         }
 
         Interlocked.Increment(ref _documents);
@@ -287,41 +293,134 @@ public sealed class PageTarget : IInputTarget
         );
 
     /// <summary>
-    /// Runs a capture with the page counted as being captured. Chromium draws nothing of a window that is hidden or minimized, and a
-    /// screenshot of one never returns, unless something captures it: a screencast is the protocol's way to say so. Its frames are not
-    /// read. Upstream's <c>captured</c>.
+    /// Video owns the session's one screencast while it records, even if a gesture or screenshot is in progress. Upstream's
+    /// <c>setRecording</c>.
+    /// </summary>
+    public void SetRecording(bool active)
+    {
+        Volatile.Write(ref _recording, active);
+        if (Volatile.Read(ref _captures) > 0)
+        {
+            DrawForCapture(!active);
+        }
+    }
+
+    /// <summary>
+    /// Keeps frames flowing until the last screenshot or gesture releases the window. Upstream's <c>keepDrawing</c>.
+    /// </summary>
+    public Action KeepDrawing()
+    {
+        if (Interlocked.Increment(ref _captures) == 1 && !Volatile.Read(ref _recording))
+        {
+            DrawForCapture(true);
+        }
+
+        var released = 0;
+        return () =>
+        {
+            if (
+                Interlocked.Exchange(ref released, 1) == 0
+                && Interlocked.Decrement(ref _captures) == 0
+                && !Volatile.Read(ref _recording)
+            )
+            {
+                DrawForCapture(false);
+            }
+        };
+    }
+
+    /// <summary>
+    /// A hidden window may never answer a screenshot request unless something captures it. Chromium draws nothing of a window that is
+    /// hidden or minimized, and a screencast is the protocol's way to say so. Upstream's <c>captured</c>.
     /// </summary>
     public async Task<T> CapturedAsync<T>(Func<Task<T>> capture)
     {
-        var first = Interlocked.Increment(ref _captures) == 1;
-        if (!Recording && first)
-        {
-            await Quietly(
-                    Session.SendAsync(
-                        "Page.startScreencast",
-                        new
-                        {
-                            format = "jpeg",
-                            quality = 1,
-                            maxWidth = 16,
-                            maxHeight = 16,
-                        }
-                    )
-                )
-                .ConfigureAwait(false);
-        }
-
+        var release = KeepDrawing();
         try
         {
             return await capture().ConfigureAwait(false);
         }
         finally
         {
-            if (Interlocked.Decrement(ref _captures) == 0 && !Recording)
-            {
-                await Quietly(Session.SendAsync("Page.stopScreencast")).ConfigureAwait(false);
-            }
+            release();
         }
+    }
+
+    /// <summary>
+    /// A screencast makes Chromium draw a hidden window at its normal frame rate. Skip the frames on the wire. Commands on this session
+    /// go out in order, so the next input need not wait for a reply. Upstream's <c>drawForCapture</c>.
+    /// </summary>
+    private void DrawForCapture(bool active) =>
+        _ = Quietly(
+            active
+                ? Session.SendAsync(
+                    "Page.startScreencast",
+                    new
+                    {
+                        format = "jpeg",
+                        quality = 1,
+                        maxWidth = 16,
+                        maxHeight = 16,
+                        everyNthFrame = SkipFrames,
+                    }
+                )
+                : Session.SendAsync("Page.stopScreencast")
+        );
+
+    /// <summary>
+    /// Keeps a function as a private DevTools handle until Chromium destroys its context. Only constant engine sources belong here, never
+    /// call data. A failed installation leaves the next read free to try again. Upstream's <c>script</c>.
+    /// </summary>
+    public Task<string> ScriptAsync(string source, int? contextId = null)
+    {
+        lock (_gate)
+        {
+            if (_scripts.TryGetValue(source, out var cached) && cached.ContextId == contextId)
+            {
+                return cached.Handle;
+            }
+
+            var installed = InstallScriptAsync(source, contextId);
+            _scripts[source] = (contextId, installed);
+            _ = installed.ContinueWith(
+                _ =>
+                {
+                    lock (_gate)
+                    {
+                        if (_scripts.TryGetValue(source, out var current) && ReferenceEquals(current.Handle, installed))
+                        {
+                            _scripts.Remove(source);
+                        }
+                    }
+                },
+                CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted,
+                TaskScheduler.Default
+            );
+            return installed;
+        }
+    }
+
+    private async Task<string> InstallScriptAsync(string source, int? contextId)
+    {
+        var response = await Session
+            .SendAsync(
+                "Runtime.evaluate",
+                contextId is { } id
+                    ? new Dictionary<string, object> { ["expression"] = $"({source})", ["contextId"] = id }
+                    : new Dictionary<string, object> { ["expression"] = $"({source})" }
+            )
+            .ConfigureAwait(false);
+        if (response.TryGetProperty("exceptionDetails", out var details))
+        {
+            throw new InvalidOperationException(Thrown(details));
+        }
+
+        return
+            response.GetProperty("result").TryGetProperty("objectId", out var objectId)
+            && objectId.GetString() is { } handle
+            ? handle
+            : throw new InvalidOperationException("the window could not install the page function");
     }
 
     /// <summary>The execution context of the engine's isolated world in the page's main frame, made once per document. Upstream's <c>world</c>.</summary>

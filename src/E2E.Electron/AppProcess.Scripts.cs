@@ -53,6 +53,16 @@ internal sealed partial class AppProcess
         "PROGRAMFILES(X86)",
     };
 
+    /// <summary>Runs in the main process: whether the <c>BrowserWindow</c> that shows a DevTools target is visible and not minimized. Upstream's function in <c>windowVisible</c>.</summary>
+    private const string WindowVisibleScript = """
+        ({ BrowserWindow, webContents }, targetId) => {
+          const contents = webContents.fromDevToolsTargetId(targetId);
+          if (contents === undefined) return false;
+          const window = BrowserWindow.fromWebContents(contents);
+          return window !== null && window.isVisible() && !window.isMinimized();
+        }
+        """;
+
     /// <summary>Runs in the main process: the title of the <c>BrowserWindow</c> that shows a DevTools target, undefined for a view. Upstream's <c>osWindowTitle</c>.</summary>
     private const string OsWindowTitle = """
         ({ BrowserWindow, webContents }, targetId) => {

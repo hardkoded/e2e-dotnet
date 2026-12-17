@@ -59,7 +59,8 @@ public sealed class QuitTests : IAsyncDisposable
             $$"""app.whenReady().then(() => { {{Loaded}}; new BrowserWindow({ show: false }).loadURL('data:text/html,<title>Guarded</title><script>onbeforeunload = (event) => event.preventDefault()</script>'); });"""
         );
         await app.LaunchAsync();
-        await PollValueAsync(() => app.Windows.Open().Count, 2);
+        // Launch can finish when the first window loads, before the second installs its guard.
+        await PollValueAsync(() => app.Windows.Open().Count(window => window.Page.HasLoaded), 2);
         var guarded = app
             .Windows.Open()
             .First(window => window.Page.Url().Contains("Guarded", StringComparison.Ordinal));

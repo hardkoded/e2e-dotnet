@@ -29,6 +29,8 @@ internal static class ReadSemantics
         """;
 
     public const string Prelude = """
+          // A named form control can shadow a method on its form (upstream's hasAttribute).
+          const hasAttribute = Element.prototype.hasAttribute;
           // Named as upstream's SKIP_TAGS in read-semantics.ts, which also lists next-route-announcer: Next.js App
           // Router's route announcer echoes the title on a hydration schedule of its own, which an observation must
           // not read as an alert.
@@ -139,7 +141,7 @@ internal static class ReadSemantics
           const foldsBody = memoized((details) => {
             const style = details.ownerDocument.defaultView?.getComputedStyle(details, "::details-content");
             const skip = style?.getPropertyValue("content-visibility") ?? "";
-            return skip === "" ? !details.hasAttribute("open") : skipsContents(details, style);
+            return skip === "" ? !hasAttribute.call(details, "open") : skipsContents(details, style);
           });
           // Upstream's isInClosedDetails: content a closed details folds away: anything under it in the flat tree, slotted and shadow content
           // included, outside its summary. Every details on the way up is asked. Known by name, not instanceof, so one adopted from another
@@ -267,7 +269,7 @@ internal static class ReadSemantics
           // True when the element carries a global ARIA attribute that counts on `role`.
           const hasGlobalAriaAttribute = (el, role) =>
             GLOBAL_ARIA_ATTRIBUTES.some(([name, prohibited]) =>
-              (role === null || prohibited.indexOf(role) === -1) && el.hasAttribute(name));
+              (role === null || prohibited.indexOf(role) === -1) && hasAttribute.call(el, name));
           // True when `tabindex` parses as a number, as Playwright reads it.
           const hasTabIndex = (el) => !Number.isNaN(Number(String(el.getAttribute("tabindex"))));
           // Whether a person can focus the element, as Playwright decides presentational-role conflicts.
@@ -277,7 +279,7 @@ internal static class ReadSemantics
               return false;
             }
             if (hasTabIndex(el) || ["button", "details", "select", "textarea"].indexOf(tag) !== -1) return true;
-            if (tag === "a" || tag === "area") return el.hasAttribute("href");
+            if (tag === "a" || tag === "area") return hasAttribute.call(el, "href");
             return tag === "input" && !el.hidden;
           };
           // WAI-ARIA presentational-role conflict resolution: `presentation` or `none` is ignored on a
@@ -342,7 +344,7 @@ internal static class ReadSemantics
             // Read by name whatever the namespace, as upstream lowercases tagName: an element a page adds in another namespace is still a button.
             const tag = el.tagName.toUpperCase();
             switch (tag) {
-              case "A": return el.hasAttribute("href") ? "link" : null;
+              case "A": return hasAttribute.call(el, "href") ? "link" : null;
               case "BUTTON": return "button";
               case "SELECT": return el.multiple || el.size > 1 ? "listbox" : "combobox";
               case "TEXTAREA": return "textbox";
@@ -608,8 +610,8 @@ internal static class ReadSemantics
               return selected.map((option) => contentNameOf(option, styleOf(option), walk)).join(" ");
             }
             if (role === "progressbar" || role === "scrollbar" || role === "slider" || role === "spinbutton" || role === "meter") {
-              if (el.hasAttribute("aria-valuetext")) return el.getAttribute("aria-valuetext") ?? "";
-              if (el.hasAttribute("aria-valuenow")) return el.getAttribute("aria-valuenow") ?? "";
+              if (hasAttribute.call(el, "aria-valuetext")) return el.getAttribute("aria-valuetext") ?? "";
+              if (hasAttribute.call(el, "aria-valuenow")) return el.getAttribute("aria-valuenow") ?? "";
               return el.getAttribute("value") ?? "";
             }
             return role === "menu" ? "" : null;
@@ -825,7 +827,7 @@ internal static class ReadSemantics
           // editing host (or any element inside one) otherwise never. Null for anything else, which has no read-only state.
           const readOnlyOf = (el, role) => {
             const tag = el.tagName.toLowerCase();
-            if (tag === "input" || tag === "textarea" || tag === "select") return el.hasAttribute("readonly");
+            if (tag === "input" || tag === "textarea" || tag === "select") return hasAttribute.call(el, "readonly");
             const ariaRole = isEditingHost(el) ? ariaRoleOf(el) : role;
             if (ariaRole !== null && ARIA_READONLY_ROLES.indexOf(ariaRole) !== -1) {
               return (el.getAttribute("aria-readonly") || "").toLowerCase() === "true";
@@ -1238,7 +1240,7 @@ internal static class ReadSemantics
               const href = el.getAttribute("href");
               if (href !== null) fields.attributes.href = href;
               // A locator read keeps every attribute, the test id's too, as upstream's all projection does.
-              if (el.hasAttribute(testIdAttribute)) fields.attributes[testIdAttribute] = el.getAttribute(testIdAttribute);
+              if (hasAttribute.call(el, testIdAttribute)) fields.attributes[testIdAttribute] = el.getAttribute(testIdAttribute);
               // A range widget's value as a locator read reports it: an ARIA value, else a native progress or meter's own.
               if (fields.value == null && ["progressbar", "scrollbar", "slider", "spinbutton", "meter"].includes(fields.role)
                 && !["input", "textarea", "select", "option"].includes(el.localName)) {
@@ -1247,7 +1249,7 @@ internal static class ReadSemantics
                   return text === null || text.trim() === "" ? null : text;
                 };
                 let range = filled("aria-valuetext") ?? filled("aria-valuenow");
-                if (range === null && isHtml(el) && (el.localName === "meter" || el.localName === "progress") && el.hasAttribute("value")) {
+                if (range === null && isHtml(el) && (el.localName === "meter" || el.localName === "progress") && hasAttribute.call(el, "value")) {
                   const read = Object.getOwnPropertyDescriptor(el.localName === "progress" ? HTMLProgressElement.prototype : HTMLMeterElement.prototype, "value")?.get;
                   range = read === undefined ? null : String(read.call(el));
                 }
@@ -1259,6 +1261,7 @@ internal static class ReadSemantics
             // reads and the serialization for elements that cannot match the query, and lists only the candidates, each under its
             // nearest listed ancestor. A role query never lists a hidden or aria-hidden element, as the resolver drops them anyway.
             const filter = mode.filter;
+            const countSkipped = mode.countSkipped === true;
             if (filter != null) {
               const wantedRole = filter.kind === "role" ? String(filter.role ?? "").toLowerCase() : null;
               const parentOrHostOf = (el) => {
@@ -1269,7 +1272,7 @@ internal static class ReadSemantics
               const isCheckable = (el) => el instanceof HTMLInputElement && (el.type === "checkbox" || el.type === "radio");
               // What walkAll carries down as `dropped`: this element or one above it drops its whole subtree.
               const isDropped = memoized((el) => {
-                if (hidesSubtree(el, styleOf(el)) || ariaHidden(el) || el.hasAttribute("inert") || styleOf(el).getPropertyValue("interactivity") === "inert") return true;
+                if (hidesSubtree(el, styleOf(el)) || ariaHidden(el) || hasAttribute.call(el, "inert") || styleOf(el).getPropertyValue("interactivity") === "inert") return true;
                 if (slotPathOf(el).dropped) return true;
                 const parent = parentOrHostOf(el);
                 return parent !== null && isDropped(parent);
@@ -1282,11 +1285,11 @@ internal static class ReadSemantics
                     return role !== null && role.toLowerCase() === wantedRole;
                   }
                   case "label":
-                    return listed && (el.hasAttribute("aria-label") || el.hasAttribute("aria-labelledby") || (el.labels?.length ?? 0) > 0);
+                    return listed && (hasAttribute.call(el, "aria-label") || hasAttribute.call(el, "aria-labelledby") || (el.labels?.length ?? 0) > 0);
                   case "testId":
-                    return el.hasAttribute(testIdAttribute);
+                    return hasAttribute.call(el, testIdAttribute);
                   case "placeholder":
-                    return listed && el.hasAttribute("placeholder");
+                    return listed && hasAttribute.call(el, "placeholder");
                   case "keep":
                     return keep?.has(el) === true;
                 }
@@ -1334,9 +1337,11 @@ internal static class ReadSemantics
                 const rootIndex = include(element, -1, placeholderRoot);
                 if (rootAriaHidden) nodes[rootIndex].ariaHidden = true;
               }
-              if (filter.kind === "role" && rootAriaHidden) return observation();
+              // Counting skipped elements rules out stopping at an aria-hidden subtree or the last selector match.
+              let visited = 1;
+              if (!countSkipped && filter.kind === "role" && rootAriaHidden) return observation();
               let remaining = -1;
-              if (filter.kind === "keep") {
+              if (!countSkipped && filter.kind === "keep") {
                 if (keep === undefined || keep.size === 0) return observation();
                 remaining = keep.size - (keep.has(element) ? 1 : 0);
               }
@@ -1346,10 +1351,18 @@ internal static class ReadSemantics
                 const tag = el.tagName.toLowerCase();
                 const unread = aboveUnread || unreadTags.has(el.tagName.toUpperCase());
                 const ariaHiddenNow = aboveAriaHidden || slotPathOf(el).ariaHidden || ariaHidden(el);
-                if (filter.kind === "role" && ariaHiddenNow) return;
-                const listed = !unread || keep?.has(el) === true || el.hasAttribute(testIdAttribute);
+                const skipRole = filter.kind === "role" && ariaHiddenNow;
+                if (skipRole && !countSkipped) return;
+                const listed = !unread || keep?.has(el) === true || hasAttribute.call(el, testIdAttribute);
+                if (countSkipped && listed) {
+                  if (visited >= maxNodes) {
+                    truncated = true;
+                    return;
+                  }
+                  visited += 1;
+                }
                 let index = parent;
-                if (matchesCandidate(el, listed)) {
+                if (!skipRole && matchesCandidate(el, listed)) {
                   const added = includeCandidate(el, parent, tag, ariaHiddenNow);
                   if (added !== undefined) {
                     index = added;
@@ -1378,10 +1391,10 @@ internal static class ReadSemantics
               const style = styleOf(el);
               const slotPath = slotPathOf(el);
               const dropped = above.dropped || slotPath.dropped || hidesSubtree(el, style) || ariaHidden(el)
-                || el.hasAttribute("inert") || style.getPropertyValue("interactivity") === "inert";
+                || hasAttribute.call(el, "inert") || style.getPropertyValue("interactivity") === "inert";
               const ariaHiddenNow = above.ariaHidden || slotPath.ariaHidden || ariaHidden(el);
               let index = parent;
-              if (!unread || keep?.has(el) === true || el.hasAttribute(testIdAttribute)) {
+              if (!unread || keep?.has(el) === true || hasAttribute.call(el, testIdAttribute)) {
                 if (nodes.length >= maxNodes) {
                   truncated = true;
                   return;
@@ -1414,7 +1427,7 @@ internal static class ReadSemantics
             const rootIndex = include(element, -1, fieldsFor(element));
             const root = {
               unread: false,
-              dropped: hidesSubtree(element, rootStyle) || ariaHidden(element) || element.hasAttribute("inert"),
+              dropped: hidesSubtree(element, rootStyle) || ariaHidden(element) || hasAttribute.call(element, "inert"),
               ariaHidden: ariaHidden(element),
             };
             if (root.ariaHidden) nodes[rootIndex].ariaHidden = true;

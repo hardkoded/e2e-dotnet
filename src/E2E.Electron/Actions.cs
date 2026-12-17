@@ -1181,6 +1181,16 @@ internal static class Actions
             _ => (-distance, 0d),
         };
         await budget.SendAsync(() => window.Page.Mouse.MoveAsync(at.X, at.Y)).ConfigureAwait(false);
+        await SendWheelAsync(budget, window, deltaX, deltaY).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// A wheel turn where the pointer is, then a frame. Chromium answers the send once the compositor took the event, and the page gets it
+    /// with its next frame. Wait for that frame even in a <c>show: false</c> window that reports visible. A document that reports hidden
+    /// might never render a frame, so the send alone is enough there. Upstream's <c>sendWheel</c>.
+    /// </summary>
+    public static async Task SendWheelAsync(Budget budget, AppWindow window, double deltaX, double deltaY)
+    {
         await budget.SendAsync(() => window.Page.Mouse.WheelAsync(deltaX, deltaY)).ConfigureAwait(false);
         await window.Page.EvaluateAsync<JsonElement>(NodeOps.NextFrame).ConfigureAwait(false);
     }

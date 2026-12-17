@@ -282,7 +282,7 @@ Electron needs a display server to open windows. On Linux CI, run the tests unde
 xvfb-run --auto-servernum dotnet test
 ```
 
-The engine adds `--no-sandbox` on Linux automatically.
+The engine adds `--no-sandbox` on Linux automatically. Leave Chromium's frame rate limit on: the engine keeps a hidden window drawing during mouse moves, drags, and scrolling, so a `show: false` window needs no switch to stay fast.
 
 ## What differs from the web
 

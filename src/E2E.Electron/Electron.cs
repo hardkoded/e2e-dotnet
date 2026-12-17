@@ -308,7 +308,7 @@ public sealed class ElectronMouse
     {
         Numbers("wheel(deltaX, deltaY)", deltaX, deltaY);
         return RunAsync("mouse.wheel", cancellationToken, (window, budget) =>
-            budget.SendAsync(() => window.Page.Mouse.WheelAsync(deltaX, deltaY))
+            Actions.SendWheelAsync(budget, window, deltaX, deltaY)
         );
     }
 
