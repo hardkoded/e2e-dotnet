@@ -862,7 +862,10 @@ internal sealed class LocatorEngine
                 throw await NotFoundAsync(expression, Clock.GetUtcNow() - started, token).ConfigureAwait(false);
             }
 
-            await Task.Delay(Time.PollDelay(Clock.GetElapsedTime(pollStarted)), Clock, token).ConfigureAwait(false);
+            var now = Clock.GetUtcNow();
+            var pause = Time.PollDelay(Clock.GetElapsedTime(pollStarted));
+            var left = reads.Deadline.Remaining(now);
+            await Task.Delay(left < pause ? left : pause, Clock, token).ConfigureAwait(false);
         }
     }
 
@@ -895,7 +898,10 @@ internal sealed class LocatorEngine
                 throw await NotFoundAsync(expression, Clock.GetElapsedTime(started), token).ConfigureAwait(false);
             }
 
-            await Task.Delay(Time.PollDelay(Clock.GetElapsedTime(pollStarted)), Clock, token).ConfigureAwait(false);
+            var now = Clock.GetUtcNow();
+            var pause = Time.PollDelay(Clock.GetElapsedTime(pollStarted));
+            var left = reads.Deadline.Remaining(now);
+            await Task.Delay(left < pause ? left : pause, Clock, token).ConfigureAwait(false);
         }
     }
 
@@ -1010,7 +1016,10 @@ internal sealed class LocatorEngine
                 throw await NotFoundAsync(expression, Clock.GetUtcNow() - started, token).ConfigureAwait(false);
             }
 
-            await Task.Delay(Time.PollDelay(Clock.GetElapsedTime(pollStarted)), Clock, token).ConfigureAwait(false);
+            var now = Clock.GetUtcNow();
+            var pause = Time.PollDelay(Clock.GetElapsedTime(pollStarted));
+            var left = reads.Deadline.Remaining(now);
+            await Task.Delay(left < pause ? left : pause, Clock, token).ConfigureAwait(false);
         }
     }
 
@@ -1146,7 +1155,10 @@ internal sealed class LocatorEngine
                 throw await NotFoundAsync(expression, Clock.GetElapsedTime(started), token).ConfigureAwait(false);
             }
 
-            await Task.Delay(Time.PollDelay(Clock.GetElapsedTime(pollStarted)), Clock, token).ConfigureAwait(false);
+            var now = Clock.GetUtcNow();
+            var pause = Time.PollDelay(Clock.GetElapsedTime(pollStarted));
+            var left = reads.Deadline.Remaining(now);
+            await Task.Delay(left < pause ? left : pause, Clock, token).ConfigureAwait(false);
         }
     }
 
