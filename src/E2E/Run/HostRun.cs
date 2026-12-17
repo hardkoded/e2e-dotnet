@@ -40,7 +40,11 @@ internal sealed class HostRun : IDisposable
         _reporters = reporters;
         foreach (var reporter in reporters)
         {
-            _subscriptions.Add(RunEvents.Subscribe(new RunEventSubscriber(NameOf(reporter), reporter.OnEvent)));
+            _subscriptions.Add(
+                RunEvents.Subscribe(
+                    new RunEventSubscriber(NameOf(reporter), reporter.OnEvent) { Viewer = ShowsRunOf(reporter) }
+                )
+            );
         }
     }
 
@@ -231,6 +235,7 @@ internal sealed class HostRun : IDisposable
                         Traces = finished.Traces.Count == 0 ? null : finished.Traces,
                     }
                 );
+                PrintRunErrors(finished);
                 if (_reporters.Count == 0)
                 {
                     continue;
@@ -253,6 +258,23 @@ internal sealed class HostRun : IDisposable
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             Console.Error.WriteLine($"e2e: reporters failed: {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// An interactive reporter prints run errors, and a run that stopped before its tests writes no file to read them in, so otherwise they go to stderr
+    /// (upstream's <c>runner.ts</c>, after <c>run-finished</c>). Not ported: <c>quiet</c>, since the port's run has no such option.
+    /// </summary>
+    internal static void PrintRunErrors(FinishedRun finished)
+    {
+        if (RunEvents.ShowsRun)
+        {
+            return;
+        }
+
+        foreach (var error in finished.Report.Run.Errors)
+        {
+            Console.Error.Write(TerminalFormat.FailureLine(error.Code, error.Message));
         }
     }
 
@@ -327,6 +349,21 @@ internal sealed class HostRun : IDisposable
     private static string ModelLabel(AgentConfig agent, string model) => agent.Provider + "/" + model;
 
     // A Name that throws is the reporter's fault; it must not cost the other reporters their events.
+    // Upstream's `showing`: a reporter that is interactive and has an `onEvent`. A getter that throws is no viewer, as `NameOf` keeps a throwing `Name`.
+    private static bool ShowsRunOf(Reporter reporter)
+    {
+        try
+        {
+            // The delegate binds the method that virtual dispatch runs, so a `new OnEvent` that hides the base one is no override.
+            return reporter.Interactive
+                && new Action<RunEvent>(reporter.OnEvent).Method.DeclaringType != typeof(Reporter);
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
     private static string NameOf(Reporter reporter)
     {
         try

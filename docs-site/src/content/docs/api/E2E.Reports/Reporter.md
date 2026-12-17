@@ -38,6 +38,21 @@ builds the reporters when the run starts, so [OnEvent(RunEvent)](#E2E_Reports_Re
 <a id="E2E_Reports_Reporter_Name_"></a>
 <a id="E2E_Reports_Reporter_Name"></a>
 
+### Interactive
+
+<a id="E2E_Reports_Reporter_Interactive_"></a>
+<a id="E2E_Reports_Reporter_Interactive"></a>
+
+```csharp
+public virtual bool Interactive { get; }
+```
+
+
+Whether this reporter shows the run on the terminal (upstream's `interactive`), so the runner prints no run error itself. Only a reporter that
+overrides [OnEvent(RunEvent)](#E2E_Reports_Reporter_OnEvent_E2E_Reports_RunEvent_) can show the run. False by default.
+
+**Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
+
 ### Name
 
 
