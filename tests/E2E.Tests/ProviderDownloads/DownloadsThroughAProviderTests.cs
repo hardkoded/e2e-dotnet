@@ -168,9 +168,8 @@ public sealed class DownloadsThroughAProviderTests : IAsyncLifetime
         {
             var file = files[index];
             Assert.Equal($"report-{index}.txt", file.SuggestedFilename);
-            Assert.True(Path.IsPathRooted(file.AbsolutePath));
-            Assert.Equal(file.Path, file.AbsolutePath);
-            Assert.Equal($"report body {index}", await File.ReadAllTextAsync(file.AbsolutePath));
+            Assert.True(Path.IsPathRooted(file.Path));
+            Assert.Equal($"report body {index}", await File.ReadAllTextAsync(file.Path));
         }
 
         // Each event carries the saved file's bytes; the test keeps the file itself.

@@ -138,8 +138,8 @@ A locator made on one screen is refused on another with `INVALID_LOCATOR` (`belo
 
 | Member | Meaning |
 | --- | --- |
-| `TypeAsync(text, options?)` | Types plain text as keystrokes. A secret goes through `FillAsync(Secret)` on a locator, which never types it. |
-| `PressAsync(key, options?)` | Sends one key or chord: `Enter`, `Escape`, `Shift+Tab`, a character. |
+| `TypeAsync(text, options?)` | Types plain text as keystrokes. A secret goes through `FillAsync(Secret)` on a locator, which never types it: `TypeAsync(Secret)` throws `POLICY_DENIED`. |
+| `PressAsync(key, options?)` | Sends one key or chord: `Enter`, `Escape`, `Shift+Tab`, a character. The step label shows a named key or chord as written and any other text only as its length. `PressAsync(Secret)` throws `POLICY_DENIED`. |
 | `DismissAsync(options?)` | Hides the on-screen keyboard, on an engine that has one (`CanDismiss`). |
 
 Both throw `UNSUPPORTED_CAPABILITY` on an engine that declares no keyboard. A `Locator` has no `Keyboard`: its `PressAsync` and `FillAsync` send keys to its element.

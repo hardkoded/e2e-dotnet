@@ -165,6 +165,31 @@ public sealed class SurfaceLifecycleTests
         Assert.Empty(world.Pressed);
     }
 
+    /// <summary>
+    /// Partial: upstream's "guards deprecated keyboard input and removes credentials from browser.goto labels" also checks the
+    /// <c>browser.goto</c> step labels, which the port records as written (the navigation label is #3727).
+    /// </summary>
+    [Fact]
+    public async Task Partial_Guards_deprecated_keyboard_input()
+    {
+        var browser = new Browser(
+            null,
+            "web",
+            "http://app.test/",
+            Directory.GetCurrentDirectory(),
+            TimeSpan.FromSeconds(30),
+            TimeSpan.FromSeconds(5),
+            () => CancellationToken.None,
+            () => { },
+            new SoftFailures()
+        );
+        var error = await Assert.ThrowsAsync<ConfigurationException>(() =>
+            browser.Keyboard.TypeAsync(Secret.Create("token", "private"))
+        );
+        Assert.Equal("POLICY_DENIED", error.Code);
+        Assert.Contains("browser.keyboard.type cannot take a secret", error.Message);
+    }
+
     [Fact]
     public async Task Partial_Keeps_a_late_dialog_handler_failure_on_the_handle_that_registered_it()
     {
