@@ -81,6 +81,12 @@ public sealed class WebMcp
     /// <summary>The Chromium argument that turns WebMCP on; also named in the error <c>screen.webMcp</c> gives without it.</summary>
     private const string LaunchArgument = "--enable-features=WebMCP";
 
+    /// <summary>
+    /// How deep the JSON of a tool's schema, input, or result may nest. <c>JSON.parse</c> has no depth limit, and <see cref="JsonDocument"/> stops at 64
+    /// by default, which would turn a deeply nested result into text (.NET-only).
+    /// </summary>
+    private static readonly JsonDocumentOptions ParseOptions = new() { MaxDepth = 1024 };
+
     /// <summary>The input of a call that gave none: an empty object.</summary>
     private static readonly JsonElement EmptyInput = JsonSerializer.SerializeToElement(new JsonObject());
 
@@ -310,7 +316,7 @@ public sealed class WebMcp
     /// <summary>The answer of a page with WebMCP; refuses one without it, or one that is no secure context (upstream's <c>webMcpAnswer</c>).</summary>
     internal static WebMcpReadyAnswer WebMcpAnswer(string answer, string label)
     {
-        using var document = JsonDocument.Parse(answer);
+        using var document = JsonDocument.Parse(answer, ParseOptions);
         var root = document.RootElement;
         switch (root.GetProperty("state").GetString())
         {
@@ -371,7 +377,11 @@ public sealed class WebMcp
 
     /// <summary>The JSON text of the call the page is asked to make.</summary>
     internal static string CallJson(WebMcpPageCall call) =>
-        new JsonObject { ["name"] = call.Name, ["input"] = JsonNode.Parse(call.Input.GetRawText()) }.ToJsonString();
+        new JsonObject
+        {
+            ["name"] = call.Name,
+            ["input"] = JsonNode.Parse(call.Input.GetRawText(), documentOptions: ParseOptions),
+        }.ToJsonString();
 
     private static string Quote(string name) => JsonSerializer.Serialize(name);
 
@@ -427,7 +437,7 @@ public sealed class WebMcp
 
         try
         {
-            using var parsed = JsonDocument.Parse(text);
+            using var parsed = JsonDocument.Parse(text, ParseOptions);
             return parsed.RootElement.Clone();
         }
         catch (JsonException)

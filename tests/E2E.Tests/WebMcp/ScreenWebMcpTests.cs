@@ -192,8 +192,16 @@ public sealed class ScreenWebMcpTests : IAsyncLifetime
                 BrowserName = name,
             }
         );
-        await booted.OpenAsync(_origin + "/");
-        return booted;
+        try
+        {
+            await booted.OpenAsync(_origin + "/");
+            return booted;
+        }
+        catch
+        {
+            await booted.DisposeAsync();
+            throw;
+        }
     }
 
     [Theory]
