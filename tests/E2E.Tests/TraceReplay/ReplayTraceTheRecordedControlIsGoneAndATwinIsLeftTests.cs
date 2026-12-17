@@ -206,7 +206,7 @@ public sealed class ReplayTraceTheRecordedControlIsGoneAndATwinIsLeftTests
         Assert.Equal(0, outcome.Executed);
         Assert.Equal(ReplayHandOffReason.TargetAmbiguous, outcome.StopReason);
         Assert.Empty(alone.Calls);
-        Assert.Equal(9, alone.Looks.Count);
+        Assert.Equal(33, alone.Looks.Count);
         // The price of waiting: a twin that renders ahead of the recorded button takes its place, as for two of three.
         var taps = new List<object?>();
         var ahead = Waiting(Collect(taps, "tap"));

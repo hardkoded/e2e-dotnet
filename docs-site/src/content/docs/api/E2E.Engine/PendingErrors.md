@@ -25,7 +25,7 @@ with the reported error, even when its read matched, provided `run` observes the
 `waitForURL` check around the call instead (`PendingFirstAsync`): a report during a blocked read does not end that read at once. Any other waits for the next step that enters the handle, or for the settle: an action that opened a dialog
 (`evaluate('confirm()')`) still answers what the dialog's dismissal gave it. Upstream's `PendingErrors`
 (`engine/pending-errors.ts`). Safe for concurrent use: an engine reports from its own threads. `StepAsync<T>` serves the steps an
-engine's `Extend` builds, which core does not run yet (#3352, #3655); the session's own calls use [ThrowFirst()](#E2E_Engine_PendingErrors_ThrowFirst) and
+engine's `Extend` builds, which the session wraps through `PendingFirst` and `EngineResults.WithScreenSteps`; the session's own calls use [ThrowFirst()](#E2E_Engine_PendingErrors_ThrowFirst) and
 `ThrowOver`.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
@@ -106,6 +106,34 @@ with no such step it waits for the next step or the settle.
 | `error` | [Exception](https://learn.microsoft.com/dotnet/api/system.exception) |  |
 
 <a id="E2E_Engine_PendingErrors_StepAsync_"></a>
+<a id="E2E_Engine_PendingErrors_StepAsync__1_E2E_Engine_EngineCall_System_Func_E2E_Engine_EngineCall_System_Threading_Tasks_Task___0___System_Boolean_"></a>
+
+### `StepAsync<TResult>(EngineCall, Func<EngineCall, Task<TResult>>, bool)`
+
+
+```csharp
+public Task<TResult> StepAsync<TResult>(EngineCall call, Func<EngineCall, Task<TResult>> run, bool verifies)
+```
+
+
+The form of `StepAsync<T>` an engine's own steps take: over the [EngineCall](/api/E2E.Engine/EngineCall/) each hears (upstream's `step` of `PendingErrors` over `call`).
+
+**Type parameters**
+
+| Name | Description |
+| --- | --- |
+| `TResult` |  |
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `call` | [EngineCall](/api/E2E.Engine/EngineCall/) |  |
+| `run` | [Func&lt;EngineCall, Task&lt;TResult&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.func-2) |  |
+| `verifies` | [bool](https://learn.microsoft.com/dotnet/api/system.boolean) |  |
+
+**Returns:** [Task&lt;TResult&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+
 <a id="E2E_Engine_PendingErrors_StepAsync__1_E2E_Engine_OperationContext_System_Func_E2E_Engine_OperationContext_System_Threading_Tasks_Task___0___System_Boolean_"></a>
 
 ### `StepAsync<TResult>(OperationContext, Func<OperationContext, Task<TResult>>, bool)`

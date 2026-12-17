@@ -294,3 +294,22 @@ Initial viewport of every attempt's page; default 1280 by 720. null
 emulates no size: the page fills the browser window, whatever size it has. A side below 1 is `INVALID_CONFIG`.
 
 **Value:** [WebViewport](/api/E2E.Engine/WebViewport/)
+
+<a id="E2E_Engine_WebEngineOptions_WebMcp_"></a>
+<a id="E2E_Engine_WebEngineOptions_WebMcp"></a>
+
+### WebMcp
+
+
+```csharp
+public bool WebMcp { get; init; }
+```
+
+
+Launches the browser with WebMCP, the experimental browser API a page registers tools through (`--enable-features=WebMCP` on
+Chromium, two `dom.modelcontext` preferences on Firefox), so [WebMcp](#E2E_Engine_WebEngineOptions_WebMcp) can list and call them. Off by default:
+the API is experimental, and a page that finds it may behave differently. A launch setting, so it is refused with
+[Connect](#E2E_Engine_WebEngineOptions_Connect) or a [Browser](#E2E_Engine_WebEngineOptions_Browser) provider, which start the browser elsewhere (start it with
+`--enable-features=WebMCP` instead), and on WebKit, which has no WebMCP.
+
+**Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)

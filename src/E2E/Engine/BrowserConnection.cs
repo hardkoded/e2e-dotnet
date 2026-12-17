@@ -33,6 +33,16 @@ public sealed record CdpTarget
     public static implicit operator CdpTarget(string endpoint) => new() { Endpoint = endpoint };
 }
 
+/// <summary>What a feature adds to the launch of a browser (upstream <c>BrowserLaunchOptions</c>).</summary>
+internal sealed record BrowserLaunchOptions
+{
+    /// <summary>Command-line arguments, after the browser's own.</summary>
+    public IReadOnlyList<string>? Args { get; init; }
+
+    /// <summary>Firefox preferences, as <c>about:config</c> names them: a string, a number, or a boolean.</summary>
+    public IReadOnlyDictionary<string, object>? Preferences { get; init; }
+}
+
 /// <summary>What <see cref="BrowserConnection.AcquireAsync"/> launches or attaches to (upstream <c>BrowserAcquireOptions</c>).</summary>
 internal sealed record BrowserAcquireOptions
 {
@@ -44,6 +54,9 @@ internal sealed record BrowserAcquireOptions
 
     /// <summary>Whether a Chromium launch keeps its OS sandbox on; other browsers ignore it.</summary>
     public bool ChromiumSandbox { get; init; }
+
+    /// <summary>What the engine's options add to a launch; a browser <see cref="Connect"/> attaches to was started elsewhere and takes none (upstream <c>launch</c>).</summary>
+    public BrowserLaunchOptions? Launch { get; init; }
 
     /// <summary>Attaches to a remote browser in place of a local launch; it runs again on a relaunch (upstream <c>connect</c>).</summary>
     public Func<Task<IBrowser>>? Connect { get; init; }
@@ -117,6 +130,16 @@ internal sealed class BrowserConnection(
         if (options.Name == BrowserName.Chromium)
         {
             launch.ChromiumSandbox = options.ChromiumSandbox;
+        }
+
+        if (options.Launch?.Args is { } args)
+        {
+            launch.Args = [.. args];
+        }
+
+        if (options.Launch?.Preferences is { } preferences)
+        {
+            launch.FirefoxUserPrefs = new Dictionary<string, object>(preferences);
         }
 
         try

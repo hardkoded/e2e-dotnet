@@ -213,6 +213,49 @@ internal static partial class TargetApps
     }
 
     /// <summary>
+    /// <see cref="CheckTargetApp(TargetConfig, IEngine)"/> for a v2 engine definition, the form upstream's <c>checkTargetApp</c> takes for
+    /// an engine target: the same checks, then the definition's <see cref="IEngineDefinition.Validate"/>, which a definition may leave
+    /// out. Returns the <c>appIdentity</c> it gave, or null when it gave none.
+    /// </summary>
+    public static string? CheckTargetApp(TargetConfig target, IEngineDefinition engine)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        ArgumentNullException.ThrowIfNull(engine);
+        var where = $"target \"{target.Name}\" app";
+        CheckLaunchArgumentsFor(target.App, engine.Name, false, where);
+        CheckAllPermissions(target.App.AllPermissions, engine.Name, false, where);
+        var file = target.App.Url is { } url && Urls.NamesFile(url);
+        CheckBasicAuth(target.App.BasicAuth, target.App.Url, file, where);
+        return Validate(target.Name, engine, target.App);
+    }
+
+    /// <summary><see cref="Validate(string, IEngineDefinition, AppConfig)"/> for a v2 engine definition, whose validate a definition may leave out.</summary>
+    internal static string? Validate(string targetName, IEngineDefinition engine, AppConfig app)
+    {
+        ArgumentNullException.ThrowIfNull(engine);
+        ArgumentNullException.ThrowIfNull(app);
+        var declared = EngineAppDeclarationOf(targetName, app);
+        EngineValidateResult? result;
+        try
+        {
+            result = engine.Validate?.Invoke(
+                declared,
+                new EngineValidateOptions { FileApp = app.Url is { } url && Urls.NamesFile(url) }
+            );
+        }
+        catch (Exception cause)
+        {
+            throw new ConfigurationException(
+                cause is E2EException error ? error.Code : "INVALID_CONFIG",
+                $"target \"{targetName}\": {cause.Message}",
+                cause
+            );
+        }
+
+        return AppIdentityOf(targetName, engine.Name, result);
+    }
+
+    /// <summary>
     /// A <c>file:</c> app URL against the engine that will open it, for a session started with a base URL and no target config: the engine's
     /// own <see cref="IEngine.Validate"/> is told <see cref="EngineValidateOptions.FileApp"/>, and refusing the file is its to say. Any other
     /// URL passes without a validate. Returns the <c>appIdentity</c> the validate gave, or null when the URL is no file or it gave none.

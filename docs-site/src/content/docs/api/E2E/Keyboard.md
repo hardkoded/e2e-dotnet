@@ -15,7 +15,7 @@ Namespace: [E2E](/api/E2E/)
 
 
 ```csharp
-public sealed class Keyboard
+public class Keyboard
 ```
 
 
@@ -27,6 +27,28 @@ and `FillAsync` send keys to that element). Upstream's `Keyboard`
 
 [View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E/Locator/Keyboard.cs)
 
+## Constructors
+
+<a id="E2E_Keyboard__ctor_"></a>
+<a id="E2E_Keyboard__ctor_E2E_Keyboard_"></a>
+
+### Keyboard(Keyboard)
+
+
+```csharp
+protected Keyboard(Keyboard core)
+```
+
+
+A keyboard over the same screen as `core`: what an engine's [Keyboard](/api/E2E.Engine/EngineExtension/#E2E_Engine_EngineExtension_Keyboard) derives to change or add a
+key (upstream spreads the core keyboard, `{ ...core, press }`).
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `core` | [Keyboard](./) |  |
+
 ## Properties
 
 <a id="E2E_Keyboard_CanDismiss_"></a>
@@ -36,7 +58,7 @@ and `FillAsync` send keys to that element). Upstream's `Keyboard`
 
 
 ```csharp
-public bool CanDismiss { get; }
+public virtual bool CanDismiss { get; }
 ```
 
 
@@ -53,7 +75,7 @@ Whether the engine has an on-screen keyboard `DismissAsync` hides. .NET-only: se
 
 
 ```csharp
-public Task DismissAsync(ActionOptions? options = null, CancellationToken cancellationToken = default)
+public virtual Task DismissAsync(ActionOptions? options = null, CancellationToken cancellationToken = default)
 ```
 
 
@@ -76,7 +98,7 @@ Hides the on-screen keyboard. Upstream's `dismiss` exists only where the engine 
 
 
 ```csharp
-public Task PressAsync(string key, ActionOptions? options = null, CancellationToken cancellationToken = default)
+public virtual Task PressAsync(string key, ActionOptions? options = null, CancellationToken cancellationToken = default)
 ```
 
 
@@ -100,7 +122,7 @@ declares no keyboard.
 
 
 ```csharp
-public Task TypeAsync(string text, ActionOptions? options = null, CancellationToken cancellationToken = default)
+public virtual Task TypeAsync(string text, ActionOptions? options = null, CancellationToken cancellationToken = default)
 ```
 
 

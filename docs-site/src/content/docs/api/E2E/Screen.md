@@ -48,6 +48,28 @@ Keys sent to this screen, to whatever holds focus on it. Upstream's `screen.keyb
 
 ## Methods
 
+<a id="E2E_Screen_BackAsync_"></a>
+<a id="E2E_Screen_BackAsync_System_Threading_CancellationToken_"></a>
+
+### BackAsync(CancellationToken)
+
+
+```csharp
+public Task BackAsync(CancellationToken cancellationToken = default)
+```
+
+
+Goes back one entry in the history, using the action timeout. Throws `UNSUPPORTED_CAPABILITY` where the engine has no back, as the desktop
+does. Upstream's `screen.back`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
 <a id="E2E_Screen_DebugAsync_"></a>
 <a id="E2E_Screen_DebugAsync_E2E_ActionOptions_System_Threading_CancellationToken_"></a>
 
@@ -389,6 +411,31 @@ Creates a lazy visible-text query. It answers with the innermost match, such as 
 
 **Returns:** [Locator](/api/E2E/Locator/)
 
+<a id="E2E_Screen_NavigateAsync_"></a>
+<a id="E2E_Screen_NavigateAsync_System_String_System_Threading_CancellationToken_"></a>
+
+### NavigateAsync(string, CancellationToken)
+
+
+```csharp
+public Task NavigateAsync(string url, CancellationToken cancellationToken = default)
+```
+
+
+Opens `url` as written on this screen: the engine's navigate resolves it against the app it drives and enforces its scheme
+policy. After `App.CloseAsync` on the web it opens a fresh tab. Throws `APP_URL_REQUIRED` for a relative URL when the test declares no
+base URL, `POLICY_DENIED` for a malformed URL or a scheme other than `http:` or `https:` (the exact `about:blank` is
+admitted), and `APP_UNREACHABLE` when nothing answers there. Upstream's `screen.navigate`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `url` | [string](https://learn.microsoft.com/dotnet/api/system.string) | The path or URL to open. |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) | Cancels the navigation. |
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
 <a id="E2E_Screen_PauseAsync_"></a>
 <a id="E2E_Screen_PauseAsync_System_Threading_CancellationToken_"></a>
 
@@ -412,11 +459,76 @@ away. Paused time doesn't count toward the test's timeout. Call it with `await` 
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
-**Exceptions**
+<a id="E2E_Screen_ScreenshotAsync_"></a>
+<a id="E2E_Screen_ScreenshotAsync_E2E_AppScreenshotOptions_System_Threading_CancellationToken_"></a>
 
-| Type | Condition |
-| --- | --- |
-| [TestException](/api/E2E/TestException/) | `INVALID_ARGUMENT` on a scoped screen. |
+### ScreenshotAsync(AppScreenshotOptions, CancellationToken)
+
+
+```csharp
+public Task<string> ScreenshotAsync(AppScreenshotOptions options, CancellationToken cancellationToken = default)
+```
+
+
+Captures a redacted evidence screenshot: secure fields are masked at the source. The file is an attempt artifact under
+`screenshots/`, and the returned path is absolute (upstream's `screen.screenshot`). A screenshot taken while the page navigates
+captures the document showing. Throws `UNSUPPORTED_CAPABILITY` on an engine that keeps no screenshots, and `POLICY_DENIED` on iOS
+and Android when a secure field on screen has no bounds to mask.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `options` | [AppScreenshotOptions](/api/E2E/AppScreenshotOptions/) | The part of the screen to keep: the whole page with [FullPage](/api/E2E/AppScreenshotOptions/#E2E_AppScreenshotOptions_FullPage), or the rectangle [Clip](/api/E2E/AppScreenshotOptions/#E2E_AppScreenshotOptions_Clip) names. |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) | Cancels the capture. |
+
+**Returns:** [Task&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+
+<a id="E2E_Screen_ScreenshotAsync_System_String_E2E_AppScreenshotOptions_System_Threading_CancellationToken_"></a>
+
+### ScreenshotAsync(string?, AppScreenshotOptions?, CancellationToken)
+
+
+```csharp
+public Task<string> ScreenshotAsync(string? label = null, AppScreenshotOptions? options = null, CancellationToken cancellationToken = default)
+```
+
+
+Captures a redacted evidence screenshot: secure fields are masked at the source. The file is an attempt artifact under
+`screenshots/`, and the returned path is absolute (upstream's `screen.screenshot`). A screenshot taken while the page navigates
+captures the document showing. Throws `UNSUPPORTED_CAPABILITY` on an engine that keeps no screenshots, and `POLICY_DENIED` on iOS
+and Android when a secure field on screen has no bounds to mask.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `label` | [string](https://learn.microsoft.com/dotnet/api/system.string) | Names the step and joins the file name. |
+| `options` | [AppScreenshotOptions](/api/E2E/AppScreenshotOptions/) | The part of the screen to keep: the whole page with [FullPage](/api/E2E/AppScreenshotOptions/#E2E_AppScreenshotOptions_FullPage), or the rectangle [Clip](/api/E2E/AppScreenshotOptions/#E2E_AppScreenshotOptions_Clip) names. |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) | Cancels the capture. |
+
+**Returns:** [Task&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+
+<a id="E2E_Screen_ScreenshotAsync_System_String_System_Threading_CancellationToken_"></a>
+
+### ScreenshotAsync(string?, CancellationToken)
+
+
+```csharp
+public Task<string> ScreenshotAsync(string? label, CancellationToken cancellationToken)
+```
+
+
+Captures a redacted evidence screenshot of the viewport, as `ScreenshotAsync` does.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `label` | [string](https://learn.microsoft.com/dotnet/api/system.string) | Names the step and joins the file name. |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) | Cancels the capture. |
+
+**Returns:** [Task&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
 
 <a id="E2E_Screen_ScrollToAsync_"></a>
 <a id="E2E_Screen_ScrollToAsync_E2E_Engine_ScrollEdge_E2E_ActionOptions_System_Threading_CancellationToken_"></a>
@@ -480,6 +592,57 @@ action timeout. Upstream's `screen.scrollUntilVisible`.
 | Type | Condition |
 | --- | --- |
 | [TestException](/api/E2E/TestException/) | `LOCATOR_NOT_FOUND` when the target did not become visible in time; `INVALID_LOCATOR` when it belongs to another screen or attempt. |
+
+<a id="E2E_Screen_StartRecordingAsync_"></a>
+<a id="E2E_Screen_StartRecordingAsync_E2E_RecordingOptions_System_Threading_CancellationToken_"></a>
+
+### StartRecordingAsync(RecordingOptions?, CancellationToken)
+
+
+```csharp
+public Task StartRecordingAsync(RecordingOptions? options = null, CancellationToken cancellationToken = default)
+```
+
+
+Starts recording the screen, until [StopRecordingAsync(CancellationToken)](#E2E_Screen_StopRecordingAsync_System_Threading_CancellationToken_). One recording at a time, and none while the test's
+`video` records, since the engine has one recorder: set the test's video to `off`. A recording still running when the
+test ends is stopped and kept. Like the test's video, a recording masks nothing. Upstream's `screen.startRecording`.
+Throws `UNSUPPORTED_CAPABILITY` while the test's video records or when the engine records no video, and
+`INVALID_ARGUMENT` when another recording is running.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `options` | [RecordingOptions](/api/E2E/RecordingOptions/) | Names the file: `recordings/001-<name>.<ext>`. |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) | Cancels the start. |
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
+<a id="E2E_Screen_StopRecordingAsync_"></a>
+<a id="E2E_Screen_StopRecordingAsync_System_Threading_CancellationToken_"></a>
+
+### StopRecordingAsync(CancellationToken)
+
+
+```csharp
+public Task<IReadOnlyList<RecordedVideo>> StopRecordingAsync(CancellationToken cancellationToken = default)
+```
+
+
+Stops the recording and returns its videos, in play order: a file (absolute `Path`) under the attempt's `recordings/`,
+named `001-<name>.<ext>`, or a link when a hosted browser or device keeps the recording. There is one video, except on
+the web when the page was replaced while it recorded: then one per page. The step links each video in the trace. Never empty.
+Upstream's `screen.stopRecording`. Throws `INVALID_ARGUMENT` when no recording is running and `ENGINE_FAILURE` when the
+engine wrote no video.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) | Cancels the stop. |
+
+**Returns:** [Task&lt;IReadOnlyList&lt;RecordedVideo&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
 
 <a id="E2E_Screen_SwipeAsync_"></a>
 <a id="E2E_Screen_SwipeAsync_E2E_SwipeOptions_System_Threading_CancellationToken_"></a>

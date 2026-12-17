@@ -1,6 +1,6 @@
 ---
 title: "ScreenScreenshotOptions"
-description: "Options of Expect.That(screen).ToHaveScreenshotAsync: those of a locator's (ScreenshotOptions, which converts to this type), and the part of the screen App.S..."
+description: "Options of Expect.That(screen).ToHaveScreenshotAsync: those of a locator's (ScreenshotOptions, which converts to this type), and the part of the screen Scree..."
 editUrl: false
 prev: false
 next: false
@@ -20,7 +20,7 @@ public sealed class ScreenScreenshotOptions
 
 
 Options of `Expect.That(screen).ToHaveScreenshotAsync`: those of a locator's ([ScreenshotOptions](/api/E2E/ScreenshotOptions/), which converts to this
-type), and the part of the screen `App.ScreenshotAsync` takes. Upstream's `ScreenScreenshotOptions`.
+type), and the part of the screen `Screen.ScreenshotAsync` takes. Upstream's `ScreenScreenshotOptions`.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 
