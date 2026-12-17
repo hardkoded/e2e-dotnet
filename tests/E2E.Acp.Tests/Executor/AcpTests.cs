@@ -1131,6 +1131,36 @@ public sealed class AcpTests : IDisposable
         Assert.DoesNotContain(key, result, StringComparison.Ordinal);
     }
 
+    // .NET-only (FromPlainFailure): a project tool that throws an explicit agent error keeps its code and message, though it has a plain cause.
+    [Fact]
+    public async Task Keeps_the_code_and_message_of_an_agent_error_an_extension_tool_throws_over_a_plain_cause()
+    {
+        var failing = new AgentTool(
+            "Fails",
+            new JsonObject { ["type"] = "object", ["properties"] = new JsonObject() },
+            mutates: false,
+            (_, _) =>
+                Task.FromException<string>(
+                    new AgentException(
+                        "ACTION_FAILED",
+                        "outer explanation",
+                        new InvalidOperationException("inner explanation")
+                    )
+                )
+        );
+        var agent = Scripted(_directory, Turns([Call("seed"), Pass]));
+        var extended = agent.Executor.Extend(
+            new ExecutorExtension { Tools = new Dictionary<string, AgentTool> { ["seed"] = failing } }
+        )!;
+        await using var session = await StartAsync(extended, new TodoPage().World());
+
+        await session.Agent.ActAsync("add a todo");
+
+        var result = agent.TextOf("seed")!;
+        Assert.Contains("outer explanation", result, StringComparison.Ordinal);
+        Assert.DoesNotContain("inner explanation", result, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task Masks_a_registered_value_in_the_description_of_an_extension_tool_it_lists()
     {
