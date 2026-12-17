@@ -291,7 +291,7 @@ internal static class Anchors
         var groups = new Dictionary<string, Dictionary<string, List<AnchorNode>>>(StringComparer.Ordinal);
 
         // Build each index on demand so a unique value needs no other indexes.
-        IReadOnlyList<AnchorNode> group(string name, string key)
+        Func<string, string, IReadOnlyList<AnchorNode>> group = (name, key) =>
         {
             if (!groups.TryGetValue(name, out var buckets))
             {
@@ -320,7 +320,7 @@ internal static class Anchors
             }
 
             return matched;
-        }
+        };
 
         return anchor =>
         {
