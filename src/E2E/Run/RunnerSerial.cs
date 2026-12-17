@@ -87,6 +87,7 @@ internal static partial class Runner
         BuiltInTarget workerTarget,
         string resultsRoot,
         CancellationToken interrupt,
+        CancellationToken signal,
         Action<ReportResult> emit,
         Action<ReportSerialGroup> emitGroup,
         Action<Report1Document?, ResolvedConfig?, Exception?, IReadOnlyList<Exception>> memberDone
@@ -201,7 +202,7 @@ internal static partial class Runner
                     ),
                     workers,
                     workerTarget,
-                    interrupt
+                    signal
                 )
                 .ConfigureAwait(false);
             memberDone(document, resolved, error, cleanup);
