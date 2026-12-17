@@ -535,7 +535,8 @@ internal sealed class StepTraceSession
 
     // Upstream's captureStart: the start screen, captured before any action and held still, since a baseline and a replay's first
     // relocation both need a settled screen, and it serves the executor's first look.
-    private async Task CaptureStartAsync() => _start = await ProbeAsync(SettleMode.HeldStill, opening: true).ConfigureAwait(false);
+    private async Task CaptureStartAsync() =>
+        _start = await ProbeAsync(SettleMode.HeldStill, opening: true).ConfigureAwait(false);
 
     // Replays one hit: decides it against the start route, runs the recorded actions, then checks the postcondition. Actions
     // that all ran prove the clicks happened; only the postcondition proves the save took. A flow whose destination changed,
