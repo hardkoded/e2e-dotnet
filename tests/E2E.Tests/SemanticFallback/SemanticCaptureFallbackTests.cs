@@ -28,6 +28,9 @@ public sealed class SemanticCaptureFallbackTests
 
     private static readonly TimeSpan Budget = TimeSpan.FromSeconds(1);
 
+    // The stall test measures what is left after a wait that runs on the real clock (upstream fakes the timers), so it gets room a busy machine cannot eat.
+    private static readonly TimeSpan StalledBudget = TimeSpan.FromSeconds(5);
+
     [Fact]
     public async Task Takes_fresh_masked_pixels_after_a_timeout_retires_old_refs_and_reports_unavailable_semantics()
     {
@@ -103,13 +106,13 @@ public sealed class SemanticCaptureFallbackTests
         // The reader waits out its deadline, as one that stalls does.
         setup.Reader = async () =>
         {
-            await Task.Delay(Budget, None);
+            await Task.Delay(StalledBudget, None);
             throw Timeout;
         };
 
         var captured = await setup.Session.ObserveAsync(
             new ObserveOptions { Pixels = true, PixelFallback = true },
-            Budget,
+            StalledBudget,
             None
         );
 

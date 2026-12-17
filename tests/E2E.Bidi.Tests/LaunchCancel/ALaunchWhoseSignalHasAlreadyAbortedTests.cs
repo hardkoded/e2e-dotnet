@@ -31,7 +31,20 @@ public sealed class ALaunchWhoseSignalHasAlreadyAbortedTests : IDisposable
         File.WriteAllText(executable, $"#!/bin/sh\necho $$ > \"{pidFile}\"\nexec sleep {marker}\n");
         File.SetUnixFileMode(executable, (UnixFileMode)0b111_101_101);
         var unhandled = new List<Exception>();
-        void Record(object? sender, UnobservedTaskExceptionEventArgs e) => unhandled.Add(e.Exception);
+        // The event is process-wide, and tests run side by side: a task another test left faulted must not count against this launch.
+        void Record(object? sender, UnobservedTaskExceptionEventArgs e)
+        {
+            if (
+                e.Exception.Flatten()
+                    .InnerExceptions.Any(inner =>
+                        inner.ToString().Contains("E2E.Bidi.Launch", StringComparison.Ordinal)
+                        || inner.ToString().Contains(_root, StringComparison.Ordinal)
+                    )
+            )
+            {
+                unhandled.Add(e.Exception);
+            }
+        }
         TaskScheduler.UnobservedTaskException += Record;
         try
         {

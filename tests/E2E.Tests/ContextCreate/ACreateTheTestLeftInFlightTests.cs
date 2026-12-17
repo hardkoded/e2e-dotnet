@@ -13,6 +13,7 @@ public sealed class ACreateTheTestLeftInFlightTests
     [Fact]
     public async Task Has_closed_what_it_opened_before_the_next_test_starts()
     {
+        var contextOpening = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var engine = new FakeScreensEngine(
             new FakeEngineBehavior
             {
@@ -23,6 +24,7 @@ public sealed class ACreateTheTestLeftInFlightTests
                 {
                     if (index == 1)
                     {
+                        contextOpening.TrySetResult();
                         await Task.Delay(400);
                     }
                 },
@@ -39,8 +41,8 @@ public sealed class ACreateTheTestLeftInFlightTests
                         {
                             await session.App.OpenAsync();
                             _ = session.Context.Context!.CreateAsync(new ContextOptions { Name = "late" });
-                            // Long enough for the context's engine to have begun starting.
-                            await Task.Delay(100);
+                            // Until the context's engine has begun starting: a fixed pause can end first on a busy machine.
+                            await contextOpening.Task.WaitAsync(TimeSpan.FromSeconds(30));
                         }), new InMemoryTest("runs next", session => session.App.OpenAsync())],
                     EngineHandle = engine.Handle,
                     Config = """{ "cleanupTimeout": 5000 }""",

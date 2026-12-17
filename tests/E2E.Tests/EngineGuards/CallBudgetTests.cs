@@ -68,12 +68,13 @@ public sealed class CallBudgetTests
         using var timedOut = new CallBudget(Call(TimeSpan.FromMilliseconds(20)), "tap");
         Assert.Equal(
             EngineErrorCodes.ActionMayHaveCommitted,
-            await CodeOfAsync(timedOut.RunAsync(() => timedOut.SendAsync(() => SleepAsync(200))))
+            await CodeOfAsync(timedOut.RunAsync(() => timedOut.SendAsync(() => new TaskCompletionSource().Task)))
         );
 
         using var controller = new CancellationTokenSource();
         using var cancelled = new CallBudget(Call(TimeSpan.FromSeconds(5), controller.Token), "tap");
-        var sent = cancelled.RunAsync(() => cancelled.SendAsync(() => SleepAsync(200)));
+        // An input that never answers: a timed one could finish on a busy machine before the timeout or the cancel lands.
+        var sent = cancelled.RunAsync(() => cancelled.SendAsync(() => new TaskCompletionSource().Task));
         await controller.CancelAsync();
         Assert.Equal(EngineErrorCodes.ActionMayHaveCommitted, await CodeOfAsync(sent));
     }
