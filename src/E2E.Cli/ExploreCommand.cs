@@ -217,7 +217,7 @@ internal static partial class ExploreCommand
                 }
 
                 reporter.Handle(runEvent.Fact);
-            }));
+            }) { Viewer = true });
 
         var options = new ExploreOptions
         {

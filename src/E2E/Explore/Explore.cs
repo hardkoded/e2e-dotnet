@@ -306,11 +306,13 @@ public static class Explore
         var video = options.Video is { } videoFlag
             ? new ResolvedRecording(videoFlag, RecordingSource.Run)
             : target.Video;
+        var hasVideo = engine?.Capabilities.HasFlag(EngineCapabilities.Video)
+            ?? handle!.Artifacts?.StartVideo is not null;
         foreach (
             var message in RecordingNotices(
                 trace.Mode,
                 video,
-                ((engine?.Capabilities ?? EngineHandleCapabilities.Of(handle!)) & EngineCapabilities.Video) != 0,
+                hasVideo,
                 target.Name,
                 engine?.Platform ?? handle!.Platform
             )

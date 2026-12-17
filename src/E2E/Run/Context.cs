@@ -88,16 +88,14 @@ public class Context : IAsyncDisposable
     public Screen Screen { get; }
 
     /// <summary>
-    /// The context's persisted storage: cookies and local storage on a browser, app data on a device. Only a context
-    /// <c>launch()</c> opened, or one of its siblings made with <c>CreateAsync</c>, has one; a test's own context has none, as upstream's <c>TestContext</c> declares no <c>storage</c>
-    /// member, and reading it here refuses with <c>UNSUPPORTED_CAPABILITY</c>. Upstream's <c>context.storage</c>
-    /// (<c>types/context.ts</c>), which only the launched <c>Context</c> carries; one C# class serves both here.
+    /// The context's persisted storage: cookies and local storage on a browser, app data on a device. A test's own
+    /// context carries it too, as upstream's <c>ContextBase.storage</c> (<c>types/context.ts</c>) does.
     /// </summary>
     public ContextStorage Storage =>
         _storage
         ?? throw new ConfigurationException(
             "UNSUPPORTED_CAPABILITY",
-            "context.storage exists only on a context launch() opened: a test's own context has no storage member"
+            "context.storage is not available on this context"
         );
 
     /// <summary>

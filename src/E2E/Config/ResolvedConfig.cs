@@ -565,17 +565,6 @@ internal sealed record ResolvedConfig
     /// <summary>The capability set of an engine definition: a v2 definition declares no capabilities; they are known from the handles its engine opens.</summary>
     private static IReadOnlySet<string> NoCapabilities() => new HashSet<string>();
 
-    private static HashSet<string> CapabilityNames(EngineCapabilities capabilities) =>
-        [
-            .. Enum.GetValues<EngineCapabilities>()
-                .Where(flag => flag != EngineCapabilities.None && capabilities.HasFlag(flag))
-                .Select(flag =>
-                    flag == EngineCapabilities.ViewportIntersection
-                        ? "viewport-intersection"
-                        : char.ToLowerInvariant(flag.ToString()[0]) + flag.ToString()[1..]
-                ),
-        ];
-
     /// <summary>
     /// Every secret an engine's options hold (a <c>Secrets.Get</c> the config evaluated before any run existed) names a configured secret, so a
     /// typo fails at load with the nearest name, not mid-run (upstream's <c>checkEngineSecrets</c>, <c>config/resolve.ts</c>). A credential's

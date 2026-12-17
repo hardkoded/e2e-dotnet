@@ -7,8 +7,12 @@ using E2E.Reports;
 
 namespace E2E;
 
-/// <summary>One consumer of the run's events (upstream's <c>RunEventSubscriber</c>): a name for the diagnostic and the sink.</summary>
-internal sealed record RunEventSubscriber(string Name, Action<RunEvent> OnEvent);
+/// <summary>One consumer of the run's events (upstream's <c>RunEventSubscriber</c>): a name for the diagnostic and the sink. A <see cref="Viewer"/> shows the run to the terminal.</summary>
+internal sealed record RunEventSubscriber(string Name, Action<RunEvent> OnEvent)
+{
+    /// <summary>Whether this sink shows the run, so the runner prints no run error itself (upstream's <c>viewer</c>).</summary>
+    public bool Viewer { get; init; }
+}
 
 /// <summary>
 /// The single writer of a run's events (upstream's <c>createRunEventEmitter</c>, <c>run/events.ts</c>): it stamps <c>seq</c> and <c>at</c>, and hands each event to
@@ -32,6 +36,18 @@ internal sealed partial class RunEventEmitter
             lock (_gate)
             {
                 return _subscribers.Count > 0;
+            }
+        }
+    }
+
+    /// <summary>Whether a viewer that has not been quarantined is listening (upstream's <c>showsRun</c>).</summary>
+    public bool ShowsRun
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _subscribers.Any(subscriber => subscriber.Viewer && !_quarantined.Contains(subscriber));
             }
         }
     }
@@ -124,6 +140,9 @@ internal static class RunEvents
 
     /// <summary>Whether a sink listens to the process's events.</summary>
     public static bool HasSubscribers => Bus.HasSubscribers;
+
+    /// <summary>Whether a sink that shows the run is listening.</summary>
+    public static bool ShowsRun => Bus.ShowsRun;
 
     /// <summary>Writes a fact to the process's events. A fact nobody listens to costs nothing; a sink that throws is quarantined.</summary>
     public static void Emit(RunEventFact fact) => Bus.Emit(fact);

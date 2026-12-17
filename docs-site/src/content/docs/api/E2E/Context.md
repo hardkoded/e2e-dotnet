@@ -158,10 +158,8 @@ public ContextStorage Storage { get; }
 ```
 
 
-The context's persisted storage: cookies and local storage on a browser, app data on a device. Only a context
-`launch()` opened, or one of its siblings made with `CreateAsync`, has one; a test's own context has none, as upstream's `TestContext` declares no `storage`
-member, and reading it here refuses with `UNSUPPORTED_CAPABILITY`. Upstream's `context.storage`
-(`types/context.ts`), which only the launched `Context` carries; one C# class serves both here.
+The context's persisted storage: cookies and local storage on a browser, app data on a device. A test's own
+context carries it too, as upstream's `ContextBase.storage` (`types/context.ts`) does.
 
 **Value:** [ContextStorage](/api/E2E/ContextStorage/)
 
