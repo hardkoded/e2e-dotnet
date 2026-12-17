@@ -2,6 +2,8 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using E2E.Engine;
+
 namespace E2E;
 
 /// <summary>
@@ -122,5 +124,53 @@ internal static class SettlePolicy
         }
 
         return After.TryGetValue(action.Kind, out var after) ? after : Moves;
+    }
+
+    /// <summary>
+    /// Upstream's <c>changeWaitAfter</c>: the change wait one committed action arms: its kind's (<see cref="For"/>), or none during cached
+    /// replay for a key that only moves the caret (<see cref="MovesCaretOnly"/>). Live steps keep the full wait so a debounced reaction
+    /// (such as a selection toolbar) renders before the model looks again; replay's relocation and end-state polling already wait for any
+    /// delayed control.
+    /// </summary>
+    public static TimeSpan? ChangeWaitAfter(RecordedAction action, SemanticNode? node, bool replaying) =>
+        replaying && MovesCaretOnly(action, node) ? null : For(action).ChangeWait;
+
+    /// <summary>
+    /// Whether an action is a key that only moves the caret or the selection inside the text field that already holds focus
+    /// (<see cref="CaretKeys"/>, select all). It cannot submit, navigate, or open anything by itself, and the key event applies its effect as
+    /// it is handled, so the first capture after it already shows the new selection, or the field as it was when the key had nowhere to go.
+    /// A field that reports an expand state, or is read-only, is left out: a key there may move through a list or a picker. A tap is left
+    /// out too: on a device, a tap on a focused field can bring up the system's edit menu a beat later.
+    /// </summary>
+    private static bool MovesCaretOnly(RecordedAction action, SemanticNode? node) =>
+        action.Kind == "press"
+        && node is { Role: "textbox" or "searchbox", States: { Focused: true, Expanded: null } states }
+        && states.Readonly != true
+        && action.Key is { } key
+        && IsCaretKey(key);
+
+    /// <summary>Keys that move the caret along a line, with or without selecting. Up and down are left out: a field with suggestions moves through them on those.</summary>
+    private static readonly HashSet<string> CaretKeys = new(StringComparer.Ordinal)
+    {
+        "ArrowLeft",
+        "ArrowRight",
+        "Home",
+        "End",
+    };
+
+    /// <summary>A caret key under any modifiers but Alt (a browser's back and forward), or select all (<c>Control+a</c>, <c>Meta+a</c>).</summary>
+    private static bool IsCaretKey(string key)
+    {
+        if (KeyGrammar.ParseKey(key) is not { } parsed || parsed.Modifiers.Contains("Alt"))
+        {
+            return false;
+        }
+
+        if (parsed.Name is { } name)
+        {
+            return CaretKeys.Contains(name);
+        }
+
+        return parsed.Character == "a" && parsed.Modifiers is [var only] && only != "Shift";
     }
 }

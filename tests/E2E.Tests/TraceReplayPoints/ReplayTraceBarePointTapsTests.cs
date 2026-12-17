@@ -372,12 +372,12 @@ public sealed class ReplayTraceBarePointTapsTests
         Assert.True(outcome.Completed);
         Assert.Equal(1, outcome.Executed);
         Assert.Equal(Enumerable.Repeat<object?>((ScrollDirection.Down, (string?)null), 4), targets);
-        // One relocation backoff (the first look and eight raw ones over 14 s), then one settled look before each later repeat.
-        Assert.Equal(TimeSpan.FromSeconds(14), host.Time.GetUtcNow() - started);
+        // One relocation backoff (the first look and 32 raw ones over 15 s), then one settled look before each later repeat.
+        Assert.Equal(TimeSpan.FromSeconds(15), host.Time.GetUtcNow() - started);
         Assert.Equal(
             [
                 SettleMode.HeldStill,
-                .. Enumerable.Repeat(SettleMode.Raw, 8),
+                .. Enumerable.Repeat(SettleMode.Raw, 32),
                 .. Enumerable.Repeat(SettleMode.HeldStill, 3),
             ],
             host.Looks
