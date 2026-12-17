@@ -87,6 +87,9 @@ public sealed class WebMcp
     /// </summary>
     private static readonly JsonDocumentOptions ParseOptions = new() { MaxDepth = 1024 };
 
+    /// <summary>The write limit that matches <see cref="ParseOptions"/>: <c>ToJsonString</c> stops at 1000 by default (.NET-only).</summary>
+    private static readonly JsonSerializerOptions WriteOptions = new() { MaxDepth = 1024 };
+
     /// <summary>The input of a call that gave none: an empty object.</summary>
     private static readonly JsonElement EmptyInput = JsonSerializer.SerializeToElement(new JsonObject());
 
@@ -381,7 +384,7 @@ public sealed class WebMcp
         {
             ["name"] = call.Name,
             ["input"] = JsonNode.Parse(call.Input.GetRawText(), documentOptions: ParseOptions),
-        }.ToJsonString();
+        }.ToJsonString(WriteOptions);
 
     private static string Quote(string name) => JsonSerializer.Serialize(name);
 
