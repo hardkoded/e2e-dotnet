@@ -121,6 +121,9 @@ Cypress, Detox, Maestro, or TesterArmy suite to e2e one slice at a time.
   `WebContext.WaitForResponseAsync`, `WaitForRequestAsync`, and
   `WaitForDownloadAsync` hear every tab (topic `writing-tests`, "Popups and
   windows").
+- **WebMCP:** to list or call the tools a page registers through WebMCP, set
+  `WebEngineOptions.WebMcp = true` and use `screen.Members<WebScreenMembers>().WebMcp`
+  (`ListToolsAsync`, `CallToolAsync`); the page must be a secure context.
 - **Closing launched contexts:** `Launch.LaunchAsync` returns the first context and `CreateAsync` opens siblings on the same worker.
   Close each context you own (`await using` or `CloseAsync()`): closing one never closes the others, and the worker, the
   engine and the temp artifacts end with the last context to close.

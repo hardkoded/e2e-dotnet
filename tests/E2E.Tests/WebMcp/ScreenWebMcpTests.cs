@@ -90,7 +90,21 @@ public sealed class ScreenWebMcpTests : IAsyncLifetime
     public static TheoryData<BrowserName> Browsers()
     {
         var data = new TheoryData<BrowserName> { BrowserName.Chromium };
-        var root = Environment.GetEnvironmentVariable("PLAYWRIGHT_BROWSERS_PATH") ?? "/opt/pw-browsers";
+        var root =
+            Environment.GetEnvironmentVariable("PLAYWRIGHT_BROWSERS_PATH") is { Length: > 0 } configured ? configured
+            : OperatingSystem.IsWindows()
+                ? Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    "ms-playwright"
+                )
+            : OperatingSystem.IsMacOS()
+                ? Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+                    "Library",
+                    "Caches",
+                    "ms-playwright"
+                )
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".cache", "ms-playwright");
         if (Directory.Exists(root) && Directory.EnumerateDirectories(root, "firefox-*").Any())
         {
             data.Add(BrowserName.Firefox);
@@ -158,7 +172,9 @@ public sealed class ScreenWebMcpTests : IAsyncLifetime
     /// error as the cause.
     /// </summary>
     private static string EngineCodeOf(E2EException failure) =>
-        failure is EngineException ? failure.Code : ((EngineException)failure.InnerException!).Code;
+        failure is EngineException
+            ? failure.Code
+            : (failure.InnerException as EngineException)?.Code ?? failure.Code + ": " + failure.Message;
 
     private static string[] Names(IEnumerable<WebMcpTool> tools) => [.. tools.Select(tool => tool.Name)];
 

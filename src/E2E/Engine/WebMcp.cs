@@ -81,6 +81,9 @@ public sealed class WebMcp
     /// <summary>The Chromium argument that turns WebMCP on; also named in the error <c>screen.webMcp</c> gives without it.</summary>
     private const string LaunchArgument = "--enable-features=WebMCP";
 
+    /// <summary>The input of a call that gave none: an empty object.</summary>
+    private static readonly JsonElement EmptyInput = JsonSerializer.SerializeToElement(new JsonObject());
+
     private readonly IPageMembers _engine;
     private readonly PageMembers _owner;
 
@@ -141,7 +144,7 @@ public sealed class WebMcp
 
             var call = new WebMcpPageCall(
                 name,
-                input is { ValueKind: JsonValueKind.Object } given ? given : JsonDocument.Parse("{}").RootElement
+                input is { ValueKind: JsonValueKind.Object } given ? given : EmptyInput
             );
 
             // Only a failure after the call went to the page can have run the tool; one before it is a plain failure.
