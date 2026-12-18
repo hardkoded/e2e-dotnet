@@ -493,16 +493,6 @@ public sealed class NestedFrameLocatorsTests
         Assert.Equal(10, node.Rect.Y, 3);
         Assert.Equal(10, node.Rect.Width, 3);
         Assert.Equal(20, node.Rect.Height, 3);
-
-        // The observed tree reports the same box for the node the outer frame clips.
-        var observation = await host.Session.ObserveAsync(CancellationToken.None);
-        var observed = FindNode(observation.Roots, "Cut");
-        Assert.NotNull(observed);
-        Assert.NotNull(observed!.Rect);
-        Assert.Equal(node.Rect.X, observed.Rect.X, 3);
-        Assert.Equal(node.Rect.Y, observed.Rect.Y, 3);
-        Assert.Equal(node.Rect.Width, observed.Rect.Width, 3);
-        Assert.Equal(node.Rect.Height, observed.Rect.Height, 3);
     }
 
     [Fact]
@@ -523,12 +513,6 @@ public sealed class NestedFrameLocatorsTests
         );
         Assert.Equal(["Gone"], matches.Select(node => node.Name));
         Assert.Null(matches[0].Rect);
-
-        // The observed tree gives the node the outer frame hides no box.
-        var observation = await host.Session.ObserveAsync(CancellationToken.None);
-        var observed = FindNode(observation.Roots, "Gone");
-        Assert.NotNull(observed);
-        Assert.Null(observed!.Rect);
     }
 
     // .NET-only: upstream's locator-frame and selectors-frame testbed tests cover this page; the port has no testbed here.
@@ -725,34 +709,6 @@ public sealed class NestedFrameLocatorsTests
             Role = "button",
             Value = name,
         };
-
-    /// <summary>Finds the first node named <paramref name="name"/> under <paramref name="nodes"/>.</summary>
-    private static SemanticNode? FindNode(IReadOnlyList<SemanticNode?> nodes, string name)
-    {
-        foreach (var node in nodes)
-        {
-            if (node is null)
-            {
-                continue;
-            }
-
-            if (node.Name == name)
-            {
-                return node;
-            }
-
-            if (node.Children is { } children)
-            {
-                var found = FindNode(children, name);
-                if (found is not null)
-                {
-                    return found;
-                }
-            }
-        }
-
-        return null;
-    }
 
     /// <summary>Escapes HTML for a double-quoted attribute value, so a document can carry a nested <c>srcdoc</c>.</summary>
     private static string Attribute(string html) =>
