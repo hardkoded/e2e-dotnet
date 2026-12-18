@@ -144,13 +144,14 @@ public sealed class AppSteeringHooksTests
                     Session = new EngineSessionSpec
                     {
                         // A pinned app opens no URL: its restart launches the app (upstream's launchesPinnedApp).
-                        OpenLink = device && links
-                            ? (url, context) =>
-                            {
-                                calls.Add("navigate " + url);
-                                return Task.CompletedTask;
-                            }
-                            : null,
+                        OpenLink =
+                            device && links
+                                ? (url, context) =>
+                                {
+                                    calls.Add("navigate " + url);
+                                    return Task.CompletedTask;
+                                }
+                                : null,
                         Open = device
                             ? null
                             : (url, context) =>
