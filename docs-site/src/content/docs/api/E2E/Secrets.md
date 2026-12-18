@@ -107,7 +107,8 @@ public Secret Get(string name)
 ```
 
 
-The configured secret (upstream's `secrets.get`, `secrets.ts`). A name the config does not declare throws `SECRET_UNAVAILABLE`,
+The configured secret (upstream's `secrets.get`, `secrets.ts`), a deferred handle for a name the config does not declare:
+filling or passing it fails with `SECRET_UNAVAILABLE` (see [Require(string)](https://learn.microsoft.com/dotnet/api/system.string)),
 naming the `E2E_SECRET_<NAME>` variable and, when the name is a credential or its password handle, that the password is
 `Credentials.User(name).Password` (upstream's `credentialNamed` hint). The message holds names only, never a value.
 The credentials come with the [Secrets](./) the config built.
