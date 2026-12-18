@@ -46,11 +46,24 @@ internal static class McpCommand
         Console.SetError(new McpOutputWriter(output, OutputStream.Stderr));
 
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        using var sigterm = PosixSignalRegistration.Create(PosixSignal.SIGTERM, context =>
+        // The first signal closes every session. Another, while that teardown runs, exits at once, killing the app process trees first as
+        // upstream's last rung does: the default action would leave them running.
+        var signalled = 0;
+        void OnSignal(PosixSignalContext context)
         {
             context.Cancel = true;
-            stop.Cancel();
-        });
+            if (Interlocked.Exchange(ref signalled, 1) == 0)
+            {
+                stop.Cancel();
+                return;
+            }
+
+            ManagedProcess.KillManagedProcessGroups();
+            Environment.Exit(130);
+        }
+
+        using var sigint = PosixSignalRegistration.Create(PosixSignal.SIGINT, OnSignal);
+        using var sigterm = PosixSignalRegistration.Create(PosixSignal.SIGTERM, OnSignal);
 
         // An error nobody caught (an unobserved task of user code) is logged redacted, and held like user output
         // while a config loads, and the server shuts down as on a signal.

@@ -273,13 +273,37 @@ internal sealed class SessionHost : IDisposable
     public async Task<string?> CloseAllAsync(string reason)
     {
         await _shutdown.CancelAsync().ConfigureAwait(false);
-        var summaries = await _sessions
-            .CloseAllAsync(reason, live => TeardownAsync(live, reason))
-            .ConfigureAwait(false);
+        try
+        {
+            // One session that fails to close still leaves the others to close.
+            var summaries = await _sessions
+                .CloseAllAsync(reason, live => TeardownOrReportAsync(live, reason))
+                .ConfigureAwait(false);
+            return summaries.Count == 0 ? null : string.Join('\n', summaries);
+        }
+        finally
+        {
+            // An open the shutdown cancelled leaves its cleanup in the pools, and the process must not exit before that cleanup stops what it started.
+            await RunApps.DrainedAsync().ConfigureAwait(false);
+        }
+    }
 
-        // An open the shutdown cancelled leaves its cleanup in the pools, and the process must not exit before that cleanup stops what it started.
-        await RunApps.DrainedAsync().ConfigureAwait(false);
-        return summaries.Count == 0 ? null : string.Join('\n', summaries);
+    private async Task<string> TeardownOrReportAsync(LiveSession live, string reason)
+    {
+        try
+        {
+            return await TeardownAsync(live, reason).ConfigureAwait(false);
+        }
+#pragma warning disable CA1031 // A server that shuts down reports the failed close in its summary and closes the other sessions.
+        catch (Exception cause)
+#pragma warning restore CA1031
+        {
+            return live.Session.Redactor.Redact(
+                _secrets.Redact(
+                    "Session " + live.Id + " did not close cleanly (" + reason + "): " + Tools.CodedMessage(cause)
+                )
+            );
+        }
     }
 
     /// <summary>The session's catalog, or one tool's full contract.</summary>
