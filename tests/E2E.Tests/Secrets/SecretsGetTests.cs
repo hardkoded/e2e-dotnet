@@ -9,7 +9,7 @@ namespace E2E.Tests.Secrets;
 /// <summary>
 /// Upstream's <c>secrets.get</c> describe (<c>tests/unit/secrets.test.ts</c>). The handle test is partial: a .NET handle is not frozen, so it
 /// checks that the value is never in its text or JSON. The two "before any run exists" tests have no port: the port has no config-evaluation
-/// registry slot, so <c>Secrets.Get</c> never returns a deferred reference.
+/// registry slot. A name the config lacks returns a deferred reference (<c>Secret.IsReference</c>) that throws where it is used.
 /// </summary>
 public sealed class SecretsGetTests
 {
@@ -24,7 +24,7 @@ public sealed class SecretsGetTests
     [Fact]
     public void Throws_SECRET_UNAVAILABLE_for_a_name_the_running_config_does_not_declare()
     {
-        var error = Assert.Throws<TestException>(() => Config.Secrets.Get("missing"));
+        var error = Assert.Throws<TestException>(() => Config.Secrets.Get("missing").Referent());
         Assert.Equal("SECRET_UNAVAILABLE", error.Code);
         Assert.Equal(
             "secret \"missing\" is not configured; add it to config.secrets (launch({ secrets }) in a program) or set E2E_SECRET_MISSING",
@@ -48,7 +48,7 @@ public sealed class SecretsGetTests
     {
         foreach (var name in new[] { "admin", "admin.password" })
         {
-            var error = Assert.Throws<TestException>(() => Config.Secrets.Get(name));
+            var error = Assert.Throws<TestException>(() => Config.Secrets.Get(name).Referent());
             Assert.Equal("SECRET_UNAVAILABLE", error.Code);
             Assert.Contains(
                 "credential \"admin\"'s password is credentials.user(\"admin\").password",

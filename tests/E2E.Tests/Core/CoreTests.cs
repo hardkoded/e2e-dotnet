@@ -913,9 +913,8 @@ public sealed class CoreTests : IAsyncLifetime
         await restoring.CloseAsync();
     }
 
-    // Upstream's `secrets.get('NOPE')` is a deferred handle that fails when filled; the port's Secrets.Get fails at the lookup, with the same code.
     [Fact]
-    public async Task Partial_Hands_secrets_out_by_name_and_redacts_their_values_from_what_the_screen_reads()
+    public async Task Hands_secrets_out_by_name_and_redacts_their_values_from_what_the_screen_reads()
     {
         var fake = new CoreFakeEngine(Password());
         var context = await HostOf(
@@ -928,7 +927,9 @@ public sealed class CoreTests : IAsyncLifetime
         );
         await context.Screen.NavigateAsync("/");
 
-        var nope = Assert.Throws<TestException>(() => context.Secrets.Get("NOPE"));
+        var nope = await Assert.ThrowsAsync<TestException>(() =>
+            context.Screen.GetByRole("textbox", "Password").FillAsync(context.Secrets.Get("NOPE"))
+        );
         Assert.Equal("SECRET_UNAVAILABLE", nope.Code);
         await context.Screen.GetByRole("textbox", "Password").FillAsync(context.Secrets.Get("SHOP_PASSWORD"));
 

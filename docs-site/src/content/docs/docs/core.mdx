@@ -205,7 +205,7 @@ await using var shop = await Launch.LaunchAsync(new WebEngine(), new LaunchOptio
 await shop.Screen.GetByLabel("Password").FillAsync(shop.Secrets.Get("SHOP_PASSWORD"));
 ```
 
-`context.Secrets.Get(name)` returns the secret of that name. A name the launch lacks fails with `SECRET_UNAVAILABLE`, naming `launch({ secrets })`. An entry whose value is `null` reads the `E2E_SECRET_<NAME>` variable of the same name (from `LaunchOptions.Env`, else the process environment), and a value given in code wins over the variable. A secret computed at fill time goes in `LaunchOptions.SecretProviders`, by name; it is asked on every fill, and its value is redacted from then on in every context open beside it until the last one closes. A provider wins over the variable too. Giving one name in both `Secrets` and `SecretProviders` is `INVALID_CONFIG`.
+`context.Secrets.Get(name)` returns the secret of that name. A name the launch lacks returns a deferred handle: filling it (or passing it to `act`) fails with `SECRET_UNAVAILABLE`, naming `launch({ secrets })`. An entry whose value is `null` reads the `E2E_SECRET_<NAME>` variable of the same name (from `LaunchOptions.Env`, else the process environment), and a value given in code wins over the variable. A secret computed at fill time goes in `LaunchOptions.SecretProviders`, by name; it is asked on every fill, and its value is redacted from then on in every context open beside it until the last one closes. A provider wins over the variable too. Giving one name in both `Secrets` and `SecretProviders` is `INVALID_CONFIG`.
 
 ```csharp
 await using var shop = await Launch.LaunchAsync(new WebEngine(), new LaunchOptions

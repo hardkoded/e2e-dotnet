@@ -1246,6 +1246,19 @@ public sealed class Locator
     public Task FillAsync(Secret value, ActionOptions? options = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(value);
+        if (value.IsReference)
+        {
+            // A Secrets.Get handle for a name the config lacks fails here, at the fill, not at the lookup.
+            try
+            {
+                value = value.Referent();
+            }
+            catch (Exception ex) when (ex is TestException or ConfigurationException)
+            {
+                return Task.FromException(ex);
+            }
+        }
+
         if (value.Provider is null)
         {
             _screen.MarkSecretFilled(value);

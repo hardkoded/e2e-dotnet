@@ -234,7 +234,8 @@ internal static class ActParams
         {
             case null:
                 return null;
-            case Secret secret:
+            case Secret handle:
+                var secret = handle.Referent();
                 if (found is not null)
                 {
                     found[(secret.Name, secret.Value)] = secret;
