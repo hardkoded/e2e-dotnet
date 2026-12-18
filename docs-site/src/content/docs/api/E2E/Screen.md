@@ -70,6 +70,28 @@ does. Upstream's `screen.back`.
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
+<a id="E2E_Screen_BackAsync_E2E_ActionOptions_System_Threading_CancellationToken_"></a>
+
+### BackAsync(ActionOptions?, CancellationToken)
+
+
+```csharp
+public Task BackAsync(ActionOptions? options = null, CancellationToken cancellationToken = default)
+```
+
+
+Goes back one entry in the history. Throws `UNSUPPORTED_CAPABILITY` where the engine has no back, as the desktop
+does. Upstream's `screen.back(options)`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `options` | [ActionOptions](/api/E2E/ActionOptions/) | The options of the call: `ActionOptions.Timeout` bounds the call; upstream's options have no key beyond `timeout`. |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) | Cancels the call. |
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
 <a id="E2E_Screen_DebugAsync_"></a>
 <a id="E2E_Screen_DebugAsync_E2E_ActionOptions_System_Threading_CancellationToken_"></a>
 

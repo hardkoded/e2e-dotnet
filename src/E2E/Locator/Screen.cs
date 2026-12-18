@@ -834,7 +834,7 @@ public class Screen
         set => Root._attachArtifact = value;
     }
 
-    /// <summary>The app lifecycle the attempt's first screen runs <see cref="BackAsync"/>, <see cref="ScreenshotAsync(string?, AppScreenshotOptions?, CancellationToken)"/>, and the recording members on; null outside a session (upstream's <c>screenLifecycle</c> input).</summary>
+    /// <summary>The app lifecycle the attempt's first screen runs <see cref="BackAsync(ActionOptions, CancellationToken)"/>, <see cref="ScreenshotAsync(string?, AppScreenshotOptions?, CancellationToken)"/>, and the recording members on; null outside a session (upstream's <c>screenLifecycle</c> input).</summary>
     internal App? Lifecycle
     {
         get => Root._lifecycle;
@@ -850,11 +850,21 @@ public class Screen
         );
 
     /// <summary>
-    /// Goes back one entry in the history, using the action timeout. Throws <c>UNSUPPORTED_CAPABILITY</c> where the engine has no back, as the desktop
-    /// does. Upstream's <c>screen.back</c>.
+    /// Goes back one entry in the history, using the action timeout. Throws <c>UNSUPPORTED_CAPABILITY</c> where the engine has
+    /// no back, as the desktop does. Upstream's <c>screen.back</c>.
     /// </summary>
-    public Task BackAsync(CancellationToken cancellationToken = default) =>
-        LifecycleOf("screen.back").BackAsync(cancellationToken);
+    /// <param name="cancellationToken">Cancels the call.</param>
+    [System.Runtime.CompilerServices.OverloadResolutionPriority(1)]
+    public Task BackAsync(CancellationToken cancellationToken = default) => BackAsync(null, cancellationToken);
+
+    /// <summary>
+    /// Goes back one entry in the history. Throws <c>UNSUPPORTED_CAPABILITY</c> where the engine has no back, as the desktop
+    /// does. Upstream's <c>screen.back(options)</c>.
+    /// </summary>
+    /// <param name="options">The options of the call: <see cref="ActionOptions.Timeout"/> bounds the call; upstream's options have no key beyond <c>timeout</c>.</param>
+    /// <param name="cancellationToken">Cancels the call.</param>
+    public Task BackAsync(ActionOptions? options = null, CancellationToken cancellationToken = default) =>
+        LifecycleOf("screen.back").BackAsync(options, cancellationToken);
 
     /// <summary>
     /// Captures a redacted evidence screenshot: secure fields are masked at the source. The file is an attempt artifact under
