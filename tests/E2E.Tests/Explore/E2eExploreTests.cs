@@ -253,6 +253,24 @@ public sealed class E2eExploreTests
         );
     }
 
+    // The plan schema the planner's structured call is asked to fill: an object with every plan field required and a
+    // decision of step or finish.
+    private static void AssertPlanSchemaShape(JsonElement? schema)
+    {
+        if (schema is not JsonElement element)
+        {
+            throw new InvalidOperationException("no schema");
+        }
+
+        var json = Assert.IsType<JsonObject>(JsonNode.Parse(element.GetRawText()));
+        Assert.Equal("object", json["type"]!.GetValue<string>());
+        var required = ((JsonArray)json["required"]!).Select(node => node!.GetValue<string>()).ToArray();
+        Assert.Equal(["decision", "title", "instruction", "summary"], required);
+        var decision = Assert.IsType<JsonObject>(json["properties"]!["decision"]!);
+        var enumValues = ((JsonArray)decision["enum"]!).Select(node => node!.GetValue<string>()).ToArray();
+        Assert.Equal(["step", "finish"], enumValues);
+    }
+
     /// <summary>A project on its way to a throwaway repository, as upstream's <c>createProject</c> and <c>initRepo</c>: one commit of the README and the ignore file, and a <c>base</c> branch at it.</summary>
     private static string ChangedProject()
     {
@@ -817,25 +835,33 @@ public sealed class E2eExploreTests
                 Answer = (question, _) =>
                 {
                     questions.Add(question.Prompt);
-                    var plan =
-                        questions.Count == 1
-                            ? new
-                            {
-                                decision = "step",
-                                title = "Counter",
-                                instruction = "Look at the counter",
-                                summary = "",
-                            }
-                            : new
-                            {
-                                decision = "finish",
-                                title = "",
-                                instruction = "",
-                                summary = "One defect.",
-                            };
-                    return Task.FromResult(
-                        new ExecutorAnswer { Text = ModelResponses.Extraction(plan).Content!, ModelId = "house-1" }
-                    );
+                    // The first answer is the not-found judgment, the second is the bare plan, and later answers
+                    // are plans wrapped in the former extract envelope.
+                    string text;
+                    if (questions.Count == 1)
+                    {
+                        text = "{\"found\":false,\"value\":null,\"missing\":null}";
+                    }
+                    else if (questions.Count == 2)
+                    {
+                        text =
+                            "{\"decision\":\"step\",\"title\":\"Counter\",\"instruction\":\"Look at the counter\",\"summary\":\"\"}";
+                    }
+                    else
+                    {
+                        text = ModelResponses
+                            .Extraction(
+                                new
+                                {
+                                    decision = "finish",
+                                    title = "",
+                                    instruction = "",
+                                    summary = "One defect.",
+                                }
+                            )
+                            .Content!;
+                    }
+                    return Task.FromResult(new ExecutorAnswer { Text = text, ModelId = "house-1" });
                 },
                 Extension = added =>
                 {
@@ -863,12 +889,65 @@ public sealed class E2eExploreTests
         Assert.Equal([global::E2E.ExploreExecutor.FindingToolName], extension.Tools!.Keys);
 
         // The planner's grammar travels in the question, since no provider enforces it.
+        Assert.Equal(3, questions.Count);
         Assert.Contains("Response schema (JSON Schema):", questions[0], StringComparison.Ordinal);
+        Assert.DoesNotContain("\"found\"", questions[0], StringComparison.Ordinal);
+        Assert.Contains(
+            "previous response: {\"found\":false,\"value\":null,\"missing\":null}",
+            questions[1],
+            StringComparison.Ordinal
+        );
+        Assert.DoesNotContain("say why in \"missing\"", questions[1], StringComparison.Ordinal);
         Assert.Equal(ReportExploreEnded.Finished, outcome.Explore.Ended);
         var finding = Assert.Single(outcome.Explore.Findings);
         Assert.Equal("Counter starts at 0 with no label of what it counts", finding.Title);
         Assert.Equal(1, finding.Step);
         Assert.Equal(["Counter"], outcome.Explore.Steps.Select(step => step.Title));
+    }
+
+    [Fact]
+    public async Task Asks_for_a_plan_before_the_outcome_is_visible_and_repairs_an_invalid_closing_assessment()
+    {
+        var model = Model(
+            instruction =>
+            {
+                if (!instruction.Contains("The run must end now", StringComparison.Ordinal))
+                {
+                    return ExploreModel.Step("Counter", "Check the counter");
+                }
+
+                return ExploreModel.Finish(
+                    instruction.Contains("<previous-attempt-rejected>", StringComparison.Ordinal)
+                        ? "The counter is visible."
+                        : ""
+                );
+            },
+            _ => ExploreModel.Done("passed", "Checked the counter")
+        );
+        var root = TempRoot();
+        var outcome = await Explorer.ExploreAsync(Options(root, model.Model, [], maxSteps: 1));
+
+        // The run ends at the step limit, with the step and the repaired closing assessment as its summary.
+        var record = outcome.Explore;
+        Assert.Equal(ReportExploreEnded.StepLimit, record.Ended);
+        Assert.Equal(["Counter"], record.Steps.Select(step => step.Title));
+        Assert.Equal("The counter is visible.", record.Summary);
+
+        // Three planner model calls: the step plan, the invalid closing, and its repair.
+        var plannerCalls = model.PlannerCalls.ToList();
+        Assert.Equal(3, plannerCalls.Count);
+        foreach (var request in plannerCalls)
+        {
+            Assert.Equal("explore-plan-1", request.SchemaName);
+            AssertPlanSchemaShape(request.Schema);
+            Assert.DoesNotContain("extract structured data", request.System, StringComparison.Ordinal);
+            Assert.DoesNotContain("\"found\"", request.Messages[0].Content ?? "", StringComparison.Ordinal);
+        }
+
+        // The third planner call is the repair of the invalid closing.
+        var prompt = plannerCalls[2].Messages[0].Content ?? "";
+        Assert.Contains("finishing needs an overall assessment", prompt, StringComparison.Ordinal);
+        Assert.Matches("previous response: .*\"decision\":\"finish\"", prompt);
     }
 
     [Fact]

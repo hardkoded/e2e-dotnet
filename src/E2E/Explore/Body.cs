@@ -81,7 +81,7 @@ internal static class ExploreBody
     /// <summary>Below this, not even the closing assessment is asked for.</summary>
     private static readonly TimeSpan MinPlanTimeout = TimeSpan.FromSeconds(30);
 
-    /// <summary>Planner failures that are the model's, not the run's: no plan in the grammar, or a plan the model said it could not find.</summary>
+    /// <summary>An invalid plan after repair, or an executor that reports an inconclusive judgment.</summary>
     private static readonly HashSet<string> PlannerShortcomings = new(
         ["MODEL_OUTPUT_INVALID", "ASSERTION_INCONCLUSIVE"],
         StringComparer.Ordinal
@@ -201,11 +201,9 @@ internal static class ExploreBody
             }
             catch (AgentException cause) when (PlannerShortcomings.Contains(cause.Code))
             {
-                // A model that cannot produce a plan in the grammar, even after the repair round, or answers that the screen shows
-                // none (an extract's not-found), is a model shortcoming, not the end of the world: one failure is covered by a
-                // built-in charter (a survey first, a continuation later); two in a row end the exploration with the record so
-                // far; a failed closing assessment leaves the run to end for the reason it had to, without one. Anything else
-                // (the provider, the clock, a cancellation) is the run's error.
+                // A built-in charter covers one failed plan. Two consecutive failures end exploration. A failed assessment
+                // preserves the original stop reason.
+                // Provider errors, timeouts and cancellations still fail the run.
                 if (stop is not null)
                 {
                     return new Ending(stop.Ended);

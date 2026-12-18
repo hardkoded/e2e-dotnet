@@ -2,7 +2,9 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Text.Json;
 using E2E.Engine;
+using E2E.Internal;
 using E2E.Tests.Agent;
 using E2E.Tests.AgentAct;
 
@@ -42,15 +44,19 @@ internal sealed class ExploreModel
             }
 
             var answer = plan(request.Messages[0].Content ?? "");
-            return ModelResponses.Extraction(
-                new
-                {
-                    decision = answer.Decision,
-                    title = answer.Title,
-                    instruction = answer.Instruction,
-                    summary = answer.Summary,
-                }
-            );
+            return new ModelResponse
+            {
+                Content = JsonSerializer.Serialize(
+                    new
+                    {
+                        decision = answer.Decision,
+                        title = answer.Title,
+                        instruction = answer.Instruction,
+                        summary = answer.Summary,
+                    },
+                    JsonDefaults.Options
+                ),
+            };
         });
     }
 
