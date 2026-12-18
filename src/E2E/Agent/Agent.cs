@@ -1904,8 +1904,10 @@ internal sealed class AttemptScope : ISecretFillRuntime
         error switch
         {
             EngineException engine when AppNotOpen.Is(engine) => engine,
-            AgentException { Code: "APP_NOT_OPEN", InnerException: EngineException engine }
-                when AppNotOpen.Is(engine) => engine,
+            // Only the error a phase translated (it carries the engine's own message), not an explicit one an executor threw.
+            AgentException { Code: "APP_NOT_OPEN", InnerException: EngineException engine } wrapper
+                when AppNotOpen.Is(engine)
+                    && string.Equals(wrapper.Message, engine.Message, StringComparison.Ordinal) => engine,
             _ => null,
         };
 
