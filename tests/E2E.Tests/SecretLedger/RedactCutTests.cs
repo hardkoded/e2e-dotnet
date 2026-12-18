@@ -130,6 +130,25 @@ public sealed class RedactCutTests
     }
 
     [Fact]
+    public void Rewrites_the_part_left_when_the_cut_falls_inside_a_util_inspect_continued_string()
+    {
+        var pem = "-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASC\nxxxxxxxxxxxxxxxxxxxxxxxx\n-----END PRIVATE KEY-----";
+        var ledger = Ledger.Of(("key", pem));
+        foreach (var kept in new[] { 30, 45, 60 })
+        {
+            // util.inspect writes each line feed as: \n' + line feed + indentation + '
+            var printed = "{ pem: '" + pem[..kept].Replace("\n", "\\n' +\n    '");
+            Assert.Equal("{ pem: '<secret:key>", ledger.RedactCut(printed));
+        }
+
+        // A text that stops inside the break itself.
+        foreach (var stop in new[] { "\\", "\\n", "\\n'", "\\n' +", "\\n' +\n   " })
+        {
+            Assert.Equal("{ pem: '<secret:key>", ledger.RedactCut("{ pem: '" + pem[..27] + stop));
+        }
+    }
+
+    [Fact]
     public void Changes_nothing_with_no_value_registered()
     {
         Assert.Equal("anything at all", Ledger.Of().RedactCut("anything at all"));
