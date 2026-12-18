@@ -662,6 +662,9 @@ internal static partial class Runner
                         workers,
                         workerTarget,
                         resultsRoot,
+                        // The serial host's interrupt signal: the run's abort (a model failure) and the failure limit cancel it, so the
+                        // unit stops admitting members and group retries. The member in flight keeps its own step signal.
+                        interrupt.Token,
                         signal,
                         AddSkipped,
                         serialGroups.Add,
