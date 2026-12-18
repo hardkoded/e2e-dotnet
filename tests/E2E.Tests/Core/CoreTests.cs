@@ -567,6 +567,24 @@ public sealed class CoreTests : IAsyncLifetime
         Assert.Equal("INVALID_ARGUMENT", missingHandle.Code);
         Assert.Contains("launch takes an engine", missingHandle.Message, StringComparison.Ordinal);
 
+        var badEnvironment = await Assert.ThrowsAsync<ConfigurationException>(() =>
+            Launch.LaunchAsync(
+                (IEngine)new CoreFakeEngine(),
+                new LaunchOptions
+                {
+                    App = new LaunchApp { Url = FakeApp.Url, Environment = "preview" },
+                    Cwd = _dir,
+                    Env = new Dictionary<string, string?>(),
+                }
+            )
+        );
+        Assert.Equal("INVALID_CONFIG", badEnvironment.Code);
+        Assert.Contains(
+            "app.environment must be one of test, staging, production",
+            badEnvironment.Message,
+            StringComparison.Ordinal
+        );
+
         var opened = await HostOf(new CoreFakeEngine(), new LaunchOptions { App = FakeApp, ArtifactsDir = "shots" });
         var session = opened;
         await session.Screen.NavigateAsync("/");

@@ -33,6 +33,12 @@ public sealed record LaunchApp
     /// <summary>The stable identity a saved state is bound to; see <see cref="AppConfig.Identity"/>.</summary>
     public string? Identity { get; init; }
 
+    /// <summary>
+    /// Separates replay recordings and sessions for the same app: <c>test</c>, <c>staging</c>, or <c>production</c>. Defaults to <c>test</c> for loopback,
+    /// <c>.localhost</c> and <c>.test</c> hosts, a file URL or no URL, and <c>production</c> otherwise. See <see cref="AppConfig.Environment"/>.
+    /// </summary>
+    public string? Environment { get; init; }
+
     /// <summary>Arguments every fresh launch of the app takes, as a list.</summary>
     public IReadOnlyList<string>? LaunchArguments { get; init; }
 
@@ -332,6 +338,7 @@ public static class Launch
         {
             TargetApps.CheckAllPermissions(app?.AllPermissions ?? false, handle!, "target \"" + target + "\" app");
         }
+        TargetApps.CheckEnvironment(target, app?.Environment);
         var declaredApp = new AppConfig
         {
             Url = app?.Url,
@@ -340,6 +347,7 @@ public static class Launch
             AppPath = app?.AppPath,
             LinkBase = app?.LinkBase,
             Identity = app?.Identity,
+            Environment = app?.Environment,
             LaunchArguments = app?.LaunchArguments,
             LaunchArgumentValues = app?.LaunchArgumentValues,
             Permissions = app?.Permissions,
