@@ -1195,6 +1195,7 @@ internal sealed class StepRecorder : IStepReport
                 _pending.Remove(record.Id);
                 _named.Remove(record.Id);
                 _cutsOnClose.Remove(record.Id);
+                _completions.Remove(record.Id);
 
                 // An abandoned step reported its end when the body returned; what it did since is not the test's.
                 wasAbandoned = _abandoned.Remove(record.Id);
