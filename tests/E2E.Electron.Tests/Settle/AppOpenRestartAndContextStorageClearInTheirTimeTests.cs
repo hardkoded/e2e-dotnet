@@ -6,8 +6,8 @@ using E2E.Engine;
 
 namespace E2E.Electron.Tests.Settle;
 
-/// <summary>Ported from <c>describe('app.restart() and app.clearState() in their time')</c> in upstream's <c>packages/electron/tests/unit/settle.test.ts</c>.</summary>
-public sealed class AppRestartAndAppClearStateInTheirTimeTests : IDisposable
+/// <summary>Ported from <c>describe('app.open({ restart: true }) and context.storage.clear() in their time')</c> in upstream's <c>packages/electron/tests/unit/settle.test.ts</c>.</summary>
+public sealed class AppOpenRestartAndContextStorageClearInTheirTimeTests : IDisposable
 {
     private AppProcess? _app;
     private readonly string _data = Directory.CreateTempSubdirectory("e2e-electron-budget-").FullName;
@@ -24,7 +24,7 @@ public sealed class AppRestartAndAppClearStateInTheirTimeTests : IDisposable
             surface.ResetAsync(SettleSupport.Operation(1000, cancelled.Token))
         );
         Assert.Equal(EngineErrorCodes.Cancelled, reset.Code);
-        Assert.StartsWith("app.clearState", reset.Message);
+        Assert.StartsWith("context.storage.clear", reset.Message);
         var restart = await Assert.ThrowsAsync<EngineException>(() =>
             surface.RestartAsync(SettleSupport.Operation(1000, cancelled.Token))
         );
@@ -34,12 +34,12 @@ public sealed class AppRestartAndAppClearStateInTheirTimeTests : IDisposable
     }
 
     [Fact]
-    public async Task Deletes_no_app_data_when_the_quit_took_the_rest_of_clearStates_time()
+    public async Task Deletes_no_app_data_when_the_quit_took_the_rest_of_storage_clears_time()
     {
         var (surface, _, _, file) = SurfaceWith(400);
         var error = await Assert.ThrowsAsync<EngineException>(() => surface.ResetAsync(SettleSupport.Operation(300)));
         Assert.Equal(EngineErrorCodes.OperationTimeout, error.Code);
-        Assert.StartsWith("app.clearState", error.Message);
+        Assert.StartsWith("context.storage.clear", error.Message);
         Assert.True(File.Exists(file));
     }
 
@@ -65,7 +65,7 @@ public sealed class AppRestartAndAppClearStateInTheirTimeTests : IDisposable
     }
 
     [Fact]
-    public async Task Leaves_the_app_data_deleted_when_clearState_waited_behind_the_disposes_quit()
+    public async Task Leaves_the_app_data_deleted_when_storage_clear_waited_behind_the_disposes_quit()
     {
         var (surface, _, _, _) = SurfaceWith(0);
         var directory = surface.DataDirectory();

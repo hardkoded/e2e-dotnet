@@ -215,7 +215,7 @@ Every row works today. For an API that is not here, check [What e2e doesn't have
 | `Page.WaitForURLAsync()` | `WebContext.WaitForURLAsync()`. A string is a URL glob, as in Playwright: `*`, `**`, `{a,b}`, and a literal `?`. A relative one resolves against `app.url`, and a string with no wildcard matches that URL exactly. `Expect.That(Browser).ToHaveURLAsync` compares a string exactly and reads no glob |
 | `Page.SetViewportSizeAsync()` | `WebContext.SetViewportAsync()`, before or after the first navigation |
 | `Page.ScreenshotAsync(new() { FullPage, Clip })` | `Screen.ScreenshotAsync(label, new AppScreenshotOptions { FullPage, Clip })`: redacted, attached to the report; `FullPage` on the web engine only |
-| a fresh `IBrowserContext` per test | every test starts in a fresh context; `App.RestartAsync()` recreates it, `App.ClearStateAsync()` also clears storage. No page opens before the first `App.OpenAsync`, `Screen.NavigateAsync`, or `WebContext.GotoAsync`, where Playwright starts on `about:blank` |
+| a fresh `IBrowserContext` per test | every test starts in a fresh context; `App.RestartAsync()` recreates it, `Context.Storage.ClearAsync()` clears storage and leaves the app closed until the next `App.OpenAsync()`. No page opens before the first `App.OpenAsync`, `Screen.NavigateAsync`, or `WebContext.GotoAsync`, where Playwright starts on `about:blank` |
 
 ### Network and browser
 

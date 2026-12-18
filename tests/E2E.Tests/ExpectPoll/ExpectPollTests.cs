@@ -418,9 +418,13 @@ public sealed class ExpectPollTests
             Console.SetError(previous);
         }
 
+        // Console.Error is process-wide and tests run in parallel: keep only this warning, and still require it exactly once.
         Assert.Equal(
-            "e2e: [warning] expect.poll interval is deprecated. Pass Intervals with one pause." + Environment.NewLine,
-            stderr.ToString()
+            ["e2e: [warning] expect.poll interval is deprecated. Pass Intervals with one pause."],
+            stderr
+                .ToString()
+                .Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries)
+                .Where(line => line.Contains("expect.poll interval is deprecated", StringComparison.Ordinal))
         );
     }
 

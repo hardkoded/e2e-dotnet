@@ -701,25 +701,6 @@ public sealed class E2EMcpTests : IClassFixture<E2EMcpTests.Served>
         Assert.Contains("INVALID_CONFIG", list.Text);
         Assert.Contains("declares app.launchArguments, which describes an installed device app", list.Text);
 
-        var named = await other.InvokeAsync(
-            "open_session",
-            new()
-            {
-                ["engine"] = "@e2e-dev/web",
-                ["app"] = new Dictionary<string, object?>
-                {
-                    ["url"] = _served.App.Url,
-                    ["launchArguments"] = new Dictionary<string, object?> { ["e2e"] = true, ["tags"] = new[] { "a" } },
-                },
-            }
-        );
-        Assert.True(named.IsError);
-        Assert.Contains("INVALID_CONFIG", named.Text);
-        Assert.Contains(
-            "app.launchArguments is an object, and engine \"web\" takes only a list of strings",
-            named.Text
-        );
-
         var nested = await other.InvokeAsync(
             "open_session",
             new()

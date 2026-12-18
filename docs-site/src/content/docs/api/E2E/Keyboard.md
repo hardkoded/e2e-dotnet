@@ -92,6 +92,29 @@ Hides the on-screen keyboard. Upstream's `dismiss` exists only where the engine 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
 <a id="E2E_Keyboard_PressAsync_"></a>
+<a id="E2E_Keyboard_PressAsync_E2E_Secret_E2E_ActionOptions_System_Threading_CancellationToken_"></a>
+
+### PressAsync(Secret, ActionOptions?, CancellationToken)
+
+
+```csharp
+public virtual Task PressAsync(Secret secret, ActionOptions? options = null, CancellationToken cancellationToken = default)
+```
+
+
+Refuses a [Secret](/api/E2E/Secret/) with `POLICY_DENIED`, as `TypeAsync` does.
+Upstream's `guardKeyboard` on `screen.keyboard.press`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `secret` | [Secret](/api/E2E/Secret/) |  |
+| `options` | [ActionOptions](/api/E2E/ActionOptions/) |  |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
 <a id="E2E_Keyboard_PressAsync_System_String_E2E_ActionOptions_System_Threading_CancellationToken_"></a>
 
 ### PressAsync(string, ActionOptions?, CancellationToken)
@@ -116,6 +139,30 @@ declares no keyboard.
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
 <a id="E2E_Keyboard_TypeAsync_"></a>
+<a id="E2E_Keyboard_TypeAsync_E2E_Secret_E2E_ActionOptions_System_Threading_CancellationToken_"></a>
+
+### TypeAsync(Secret, ActionOptions?, CancellationToken)
+
+
+```csharp
+public virtual Task TypeAsync(Secret secret, ActionOptions? options = null, CancellationToken cancellationToken = default)
+```
+
+
+Refuses a [Secret](/api/E2E/Secret/) with `POLICY_DENIED`: a secret is filled into a field with
+`FillAsync`, never typed. Upstream's `guardKeyboard` on
+`screen.keyboard.type`; the task faults, as an async function that throws does.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `secret` | [Secret](/api/E2E/Secret/) |  |
+| `options` | [ActionOptions](/api/E2E/ActionOptions/) |  |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
 <a id="E2E_Keyboard_TypeAsync_System_String_E2E_ActionOptions_System_Threading_CancellationToken_"></a>
 
 ### TypeAsync(string, ActionOptions?, CancellationToken)

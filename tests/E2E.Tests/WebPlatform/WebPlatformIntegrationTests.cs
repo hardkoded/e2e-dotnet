@@ -31,7 +31,9 @@ public sealed class WebPlatformIntegrationTests
     [InlineData("toHaveRole compares the role the tree reads")]
     [InlineData("toBeEmpty reads an input or textarea by value and anything else by text content")]
     [InlineData("toBeEditable reads readonly, aria-readonly, and the disabled state")]
-    [InlineData("routes are attempt-scoped: registered before the first page, kept across restart and clearState")]
+    [InlineData(
+        "routes are attempt-scoped: registered before the first page, kept across restart and clearing storage"
+    )]
     [InlineData("clicks hold the modifiers they name")]
     [InlineData(
         "contenteditable hosts are textboxes: reached by label and by role (an explicit role only), filled, and read as a value"
@@ -766,7 +768,7 @@ public sealed class WebPlatformIntegrationTests
             );
             await Expect.That(flags).ToHaveTextAsync("beta off");
         },
-        ["routes are attempt-scoped: registered before the first page, kept across restart and clearState"] =
+        ["routes are attempt-scoped: registered before the first page, kept across restart and clearing storage"] =
             async session =>
             {
                 var flags = session.Screen.GetByRole("status", "Flags");
@@ -782,7 +784,8 @@ public sealed class WebPlatformIntegrationTests
                 await session.App.RestartAsync();
                 await session.Web().GotoAsync("/flags");
                 await Expect.That(flags).ToHaveTextAsync("beta on");
-                await session.App.ClearStateAsync();
+                await session.Context.Storage.ClearAsync();
+                await session.App.OpenAsync();
                 await session.Web().GotoAsync("/flags");
                 await Expect.That(flags).ToHaveTextAsync("beta on");
             },
@@ -1028,7 +1031,8 @@ public sealed class WebPlatformIntegrationTests
             Assert.Equal(390, await session.Web().EvaluateAsync<int>("() => window.innerWidth"));
             await session.App.RestartAsync();
             Assert.Equal(390, await session.Web().EvaluateAsync<int>("() => window.innerWidth"));
-            await session.App.ClearStateAsync();
+            await session.Context.Storage.ClearAsync();
+            await session.App.OpenAsync();
             await session.App.OpenAsync();
             Assert.Equal(390, await session.Web().EvaluateAsync<int>("() => window.innerWidth"));
         },

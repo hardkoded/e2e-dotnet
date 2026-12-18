@@ -88,8 +88,9 @@ public class Context : IAsyncDisposable
     public Screen Screen { get; }
 
     /// <summary>
-    /// The context's persisted storage: cookies and local storage on a browser, app data on a device. A test's own
-    /// context carries it too, as upstream's <c>ContextBase.storage</c> (<c>types/context.ts</c>) does.
+    /// The context's persisted storage: cookies and local storage on a browser, app data on a device. <see cref="ContextStorage.SetAsync"/> and
+    /// <see cref="ContextStorage.ClearAsync"/> close the app and leave it closed: open it again with <c>App.OpenAsync()</c>. Upstream's
+    /// <c>context.storage</c> (<c>types/context.ts</c>), which a test's own context carries as well as a launched one.
     /// </summary>
     public ContextStorage Storage =>
         _storage
@@ -116,7 +117,7 @@ public class Context : IAsyncDisposable
     internal void SetSecrets(IReadOnlyDictionary<string, Secret> values) =>
         _secrets = new Secrets(values, new Dictionary<string, ResolvedCredential>(StringComparer.Ordinal));
 
-    /// <summary>Sets the storage of a context <c>launch()</c> opened, which the harness builds over its session when it opens.</summary>
+    /// <summary>Sets the storage of the context, which the harness builds over its session when it opens.</summary>
     internal void SetStorage(ContextStorage storage) => _storage = storage;
 
     /// <summary>

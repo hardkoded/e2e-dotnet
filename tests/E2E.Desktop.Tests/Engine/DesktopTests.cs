@@ -28,7 +28,6 @@ public sealed class DesktopTests : SurfaceTestBase
         );
         Assert.NotNull(physical.Keyboard);
         Assert.Equal(1, plain.Workers);
-        Assert.True(plain.LaunchArgumentValues);
     }
 
     [Fact]

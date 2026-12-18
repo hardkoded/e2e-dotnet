@@ -9,13 +9,18 @@ namespace E2E.Tests.FixtureRuntime;
 public sealed class AppSteeringHooksTests
 {
     [Fact]
-    public async Task Restart_and_clearState_run_the_hook_then_reopen_the_app_at_its_base_URL()
+    public async Task Restarts_the_app_and_reopens_it_after_clearing_storage()
     {
         var calls = new List<string>();
         await using var session = await StartAsync(calls, "http://127.0.0.1:4599");
-        await session.App.RestartAsync();
-        await session.App.ClearStateAsync();
+        await session.App.OpenAsync(new AppOpenOptions { Restart = true });
+        await session.Context.Storage.ClearAsync();
+        await session.App.OpenAsync();
         Assert.Equal(["restart", "open http://127.0.0.1:4599/", "reset", "open http://127.0.0.1:4599/"], calls);
+        Assert.Equal(
+            [("app.open", "{ restart: true }"), ("context.storage.clear", ""), ("app.open", "")],
+            session.StepRecords.Select(step => (step.Api, step.Label))
+        );
         session.Complete();
     }
 
@@ -44,13 +49,18 @@ public sealed class AppSteeringHooksTests
     }
 
     [Fact]
-    public async Task Reopen_nothing_on_a_surface_without_an_address()
+    public async Task Opens_nothing_on_a_surface_without_an_address_a_restart_is_APP_URL_REQUIRED_and_opening_after_a_clear_fails_the_same_way()
     {
         var calls = new List<string>();
         await using var session = await StartAsync(calls, baseUrl: null);
-        await session.App.RestartAsync();
-        await session.App.ClearStateAsync();
-        Assert.Equal(["restart", "reset"], calls);
+        var restart = await Assert.ThrowsAsync<TestException>(() =>
+            session.App.OpenAsync(new AppOpenOptions { Restart = true })
+        );
+        Assert.Equal("APP_URL_REQUIRED", restart.Code);
+        await session.Context.Storage.ClearAsync();
+        var open = await Assert.ThrowsAnyAsync<E2EException>(() => session.App.OpenAsync());
+        Assert.Equal("APP_URL_REQUIRED", open.Code);
+        Assert.Equal(["reset"], calls);
         session.Complete();
     }
 
@@ -120,6 +130,14 @@ public sealed class AppSteeringHooksTests
                             ? null
                             : (url, context) =>
                             {
+                                // An engine with no address to open refuses before it does anything, as upstream's does.
+                                if (string.IsNullOrWhiteSpace(url))
+                                {
+                                    return Task.FromException(
+                                        new ConfigurationException("APP_URL_REQUIRED", "no app.url configured")
+                                    );
+                                }
+
                                 calls.Add("open " + url);
                                 return Task.CompletedTask;
                             },

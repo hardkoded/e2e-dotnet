@@ -50,7 +50,7 @@ internal sealed class BidiSurface
     /// <summary>Created user context whose initial <c>setViewport</c> is still in flight; tracked for teardown without exposing an unsized context to <see cref="RequireUserContext"/>.</summary>
     private string? _pendingUserContext;
 
-    /// <summary>User-context replacement currently in flight (<c>clearState</c> / <c>setStorage</c>), so <see cref="ResizeAsync"/> waits for the new context instead of failing mid-swap.</summary>
+    /// <summary>User-context replacement currently in flight (<c>context.storage.clear</c> / <c>context.storage.set</c>), so <see cref="ResizeAsync"/> waits for the new context instead of failing mid-swap.</summary>
     private Task? _replacing;
 
     /// <summary>
@@ -317,11 +317,22 @@ internal sealed class BidiSurface
     // --- the user context and its tabs ---
 
     /// <summary>Creates a top-level context in the handle's user context, holding the created events until it answered so it is not taken for a popup. Upstream's <c>createContext</c>.</summary>
-    private async Task<string> CreateContextAsync(bool background, CancellationToken cancellationToken)
+    private async Task<string> CreateContextAsync(
+        bool background,
+        CancellationToken cancellationToken,
+        int? generation = null
+    )
     {
         string userContext;
         lock (_gate)
         {
+            // The generation a caller chose its context in is checked where the user context is read, so a replacement in between cannot
+            // retarget the tab into the new context: the one it was meant for is removed with its tabs.
+            if (generation is { } expected && expected != _generation)
+            {
+                throw BidiErrors.Superseded();
+            }
+
             userContext = _userContext ?? throw BidiErrors.InvalidState("the browser context has closed");
             _creating += 1;
         }
@@ -370,7 +381,11 @@ internal sealed class BidiSurface
     /// Makes the handle's user context and its first tab, for <paramref name="generation"/>: once a newer one took over (the handle closed, or
     /// its state was cleared again), it removes what it made and changes nothing. Upstream's <c>openUserContext</c>.
     /// </summary>
-    private async Task OpenUserContextAsync(int generation, CancellationToken cancellationToken)
+    private async Task OpenUserContextAsync(
+        int generation,
+        CancellationToken cancellationToken,
+        bool openFirstTab = true
+    )
     {
         if (generation != _generation || _closed)
         {
@@ -423,6 +438,12 @@ internal sealed class BidiSurface
             _pendingUserContext = null;
             // From here the context is sized and owned by the surface: whoever takes over removes it.
             _userContext = userContext;
+        }
+
+        // A replacement after storage.clear() or storage.set() leaves no tab open: the next navigation opens the first one.
+        if (!openFirstTab)
+        {
+            return;
         }
 
         var tab = await NewTabAsync(generation, false, null, cancellationToken).ConfigureAwait(false);
@@ -518,7 +539,7 @@ internal sealed class BidiSurface
             throw BidiErrors.Superseded();
         }
 
-        var context = await CreateContextAsync(background, cancellationToken).ConfigureAwait(false);
+        var context = await CreateContextAsync(background, cancellationToken, generation).ConfigureAwait(false);
         if (generation != _generation)
         {
             throw BidiErrors.Superseded();
@@ -530,7 +551,18 @@ internal sealed class BidiSurface
             atOrigin => _worker.Foreground.NotePointer(atOrigin),
             _worker.Options.Browser == E2E.Bidi.Install.BrowserName.Firefox
         );
-        _tabs.Add(tab, background ? TabOrigin.Blank : TabOrigin.Attempt);
+        // Checked and added under the lock a replacement moves the generation and drops the tabs under: a tab of the old context is never
+        // registered after that drop, so no navigation can select it.
+        lock (_gate)
+        {
+            if (generation != _generation)
+            {
+                throw BidiErrors.Superseded();
+            }
+
+            _tabs.Add(tab, background ? TabOrigin.Blank : TabOrigin.Attempt);
+        }
+
         try
         {
             // Firefox shares one window pointer across tabs, so a tab opened after a pointer move sees a hover where the previous tab left it. Chromium isolates each tab's pointer, and Firefox needs no reset while the pointer is still at `(0, 0)`.
@@ -550,6 +582,7 @@ internal sealed class BidiSurface
         // A teardown while the tab was set up closed it; the handle has moved on.
         if (generation != _generation)
         {
+            _tabs.Drop(tab);
             throw BidiErrors.Superseded();
         }
 
@@ -621,6 +654,8 @@ internal sealed class BidiSurface
             _ownContexts.Clear();
             _userContext = null;
             _pendingUserContext = null;
+            // A navigation still opening its first tab belongs to the context being replaced: the next one opens its own.
+            _pendingTab = null;
             work = Task.Run(async () =>
             {
                 // A removal that fails stays in the worker's list, which the next teardown asks again.
@@ -629,7 +664,8 @@ internal sealed class BidiSurface
                     await QuietlyAsync(_worker.RemoveUserContextAsync(old)).ConfigureAwait(false);
                 }
 
-                await OpenUserContextAsync(generation, CancellationToken.None).ConfigureAwait(false);
+                await OpenUserContextAsync(generation, CancellationToken.None, openFirstTab: false)
+                    .ConfigureAwait(false);
             });
             _replacing = work;
         }
@@ -724,7 +760,7 @@ internal sealed class BidiSurface
     public async Task ResetAsync(OperationContext call)
     {
         await Budgets
-            .WithBudgetAsync(call, "app.clearState", async _ =>
+            .WithBudgetAsync(call, "context.storage.clear", async _ =>
             {
                 await ReplaceUserContextAsync().ConfigureAwait(false);
                 return true;
@@ -1087,10 +1123,12 @@ internal sealed class BidiSurface
             }
             else
             {
+                // The generation this navigation chose its context in: a replacement before the tab opens supersedes it, whatever runs then.
+                var chosen = _generation;
                 var work = Task.Run(async () =>
                 {
                     var tab = await budget
-                        .SendAsync(() => NewTabAsync(_generation, false, budget, call.Signal))
+                        .SendAsync(() => NewTabAsync(chosen, false, budget, call.Signal))
                         .ConfigureAwait(false);
                     _tabs.Show(tab);
                     return tab;

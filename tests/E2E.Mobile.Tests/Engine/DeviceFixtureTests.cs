@@ -52,6 +52,7 @@ public sealed class DeviceFixtureTests
             await device.SetAppearanceAsync(Appearance.Dark);
             await session.StartVideoAsync(CancellationToken.None);
             await session.ClearStateAsync(CancellationToken.None);
+            await session.RestartAsync(CancellationToken.None);
 
             // These read the app the session has open: with a selection, Android would answer for the launcher after a closeApp.
             await device.ForegroundAppAsync();

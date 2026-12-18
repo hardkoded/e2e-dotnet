@@ -182,7 +182,7 @@ internal sealed partial class MobileSurface
     /// <summary>The target and worker slot the attempt runs on.</summary>
     internal (string Target, int Slot) Slot => _slot;
 
-    /// <summary>Whether the target pins an app for <c>app.open()</c>, <c>app.restart()</c>, and <c>app.clearState()</c> to launch.</summary>
+    /// <summary>Whether the target pins an app for <c>app.open()</c>, <c>app.restart()</c>, and <c>context.storage.clear()</c> to launch.</summary>
     private bool ManagesApp => _app.BundleId is not null || _app.AppPath is not null;
 
     /// <summary>
@@ -510,12 +510,12 @@ internal sealed partial class MobileSurface
         await OpenAppAsync(app, new OpenAppOptions { Relaunch = true }, cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>Clears the pinned app's persisted state and relaunches it: the device equivalent of a fresh context.</summary>
+    /// <summary>Clears the pinned app's persisted state and leaves it closed: the device equivalent of a fresh context. The next <c>app.open()</c> launches it fresh. Upstream's <c>reset</c>.</summary>
     public async Task ClearStateAsync(CancellationToken cancellationToken)
     {
         var app = PinnedApp
             ?? throw DeviceSupport.Unsupported(
-                $"app.clearState needs the target's `app.bundleId`, or {UninstalledBuild}"
+                $"context.storage.clear() needs the target's `app.bundleId`, or {UninstalledBuild}"
             );
         try
         {
@@ -535,7 +535,11 @@ internal sealed partial class MobileSurface
         {
             throw DeviceErrors.AppNotInstalled(error, app, _where, "clear app state of");
         }
-        await OpenAppAsync(app, new OpenAppOptions { Relaunch = true }, cancellationToken).ConfigureAwait(false);
+
+        // Cleared state is closed: the next app.open() launches it fresh.
+        _appIdentity = null;
+        _launching = false;
+        ScreenReplaced();
     }
 
     public Task BackAsync(CancellationToken cancellationToken) => BackAsync(DefaultContext, cancellationToken);

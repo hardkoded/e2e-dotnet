@@ -28,7 +28,6 @@ internal static class EngineHandleWrap
             TapModifiers = inner.TapModifiers,
             SelectsDevice = inner.SelectsDevice,
             GrantsAllPermissions = inner.GrantsAllPermissions,
-            LaunchArgumentValues = inner.LaunchArgumentValues,
             Isolation = inner.Isolation,
             PerformAt = inner.PerformAt,
             PointerActions = inner.PointerActions,

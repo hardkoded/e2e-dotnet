@@ -40,6 +40,22 @@ public required AppConfig App { get; init; }
 
 **Value:** [AppConfig](/api/E2E/AppConfig/)
 
+<a id="E2E_TargetConfig_Engine_"></a>
+<a id="E2E_TargetConfig_Engine"></a>
+
+### Engine
+
+
+```csharp
+public IEngineDefinition? Engine { get; init; }
+```
+
+
+The v2 engine this target runs, when it was set in code with `E2EConfig.WithTarget(string, Engine{TWorkerData})`.
+Null for a JSON target, whose engine its platform chooses.
+
+**Value:** [IEngineDefinition](/api/E2E.Engine/IEngineDefinition/)
+
 <a id="E2E_TargetConfig_EngineHandle_"></a>
 <a id="E2E_TargetConfig_EngineHandle"></a>
 

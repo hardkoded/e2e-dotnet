@@ -97,8 +97,8 @@ public int Generation { get; }
 ```
 
 
-How many documents the page has left behind. A node id carries it, so a node of a document the window no longer shows is told
-from one that left the document it is in.
+A node id carries this generation to reject nodes of an old document. Both context teardown and frame navigation can advance it
+in one load.
 
 **Value:** [int](https://learn.microsoft.com/dotnet/api/system.int32)
 
@@ -177,21 +177,6 @@ The window whose page opened this one with `window.open` or a link, when one did
 
 **Value:** [PageTarget](./)
 
-<a id="E2E_Electron_PageTarget_Recording_"></a>
-<a id="E2E_Electron_PageTarget_Recording"></a>
-
-### Recording
-
-
-```csharp
-public bool Recording { get; set; }
-```
-
-
-Set while a recording's screencast runs on the page: a capture then leaves the screencast alone.
-
-**Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
-
 <a id="E2E_Electron_PageTarget_SameDocumentNavigations_"></a>
 <a id="E2E_Electron_PageTarget_SameDocumentNavigations"></a>
 
@@ -265,9 +250,8 @@ public Task<T> CapturedAsync<T>(Func<Task<T>> capture)
 ```
 
 
-Runs a capture with the page counted as being captured. Chromium draws nothing of a window that is hidden or minimized, and a
-screenshot of one never returns, unless something captures it: a screencast is the protocol's way to say so. Its frames are not
-read. Upstream's `captured`.
+A hidden window may never answer a screenshot request unless something captures it. Chromium draws nothing of a window that is
+hidden or minimized, and a screencast is the protocol's way to say so. Upstream's `captured`.
 
 **Type parameters**
 
@@ -454,6 +438,21 @@ Whether the page closed. Upstream's `isClosed`.
 
 **Returns:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
 
+<a id="E2E_Electron_PageTarget_KeepDrawing_"></a>
+<a id="E2E_Electron_PageTarget_KeepDrawing"></a>
+
+### KeepDrawing()
+
+
+```csharp
+public Action KeepDrawing()
+```
+
+
+Keeps frames flowing until the last screenshot or gesture releases the window. Upstream's `keepDrawing`.
+
+**Returns:** [Action](https://learn.microsoft.com/dotnet/api/system.action)
+
 <a id="E2E_Electron_PageTarget_MarkLoaded_"></a>
 <a id="E2E_Electron_PageTarget_MarkLoaded"></a>
 
@@ -591,6 +590,49 @@ Reserves `count` ids for one read's new nodes and returns the first: a read that
 | `count` | [int](https://learn.microsoft.com/dotnet/api/system.int32) |  |
 
 **Returns:** [long](https://learn.microsoft.com/dotnet/api/system.int64)
+
+<a id="E2E_Electron_PageTarget_ScriptAsync_"></a>
+<a id="E2E_Electron_PageTarget_ScriptAsync_System_String_System_Nullable_System_Int32__"></a>
+
+### ScriptAsync(string, int?)
+
+
+```csharp
+public Task<string> ScriptAsync(string source, int? contextId = null)
+```
+
+
+Keeps a function as a private DevTools handle until Chromium destroys its context. Only constant engine sources belong here, never
+call data. A failed installation leaves the next read free to try again. Upstream's `script`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `source` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
+| `contextId` | [int?](https://learn.microsoft.com/dotnet/api/system.int32) |  |
+
+**Returns:** [Task&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+
+<a id="E2E_Electron_PageTarget_SetRecording_"></a>
+<a id="E2E_Electron_PageTarget_SetRecording_System_Boolean_"></a>
+
+### SetRecording(bool)
+
+
+```csharp
+public void SetRecording(bool active)
+```
+
+
+Video owns the session's one screencast while it records, even if a gesture or screenshot is in progress. Upstream's
+`setRecording`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `active` | [bool](https://learn.microsoft.com/dotnet/api/system.boolean) |  |
 
 <a id="E2E_Electron_PageTarget_Thrown_"></a>
 <a id="E2E_Electron_PageTarget_Thrown_System_Text_Json_JsonElement_"></a>

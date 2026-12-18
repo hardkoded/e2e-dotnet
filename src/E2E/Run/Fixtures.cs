@@ -159,15 +159,20 @@ public class App
     {
         if (options?.Restart == true)
         {
-            return RunStepAsync("app.open", "{ restart: true }", () =>
-                string.IsNullOrWhiteSpace(_baseUrl) && _pinnedApp
+            return RunStepAsync("app.open", "{ restart: true }", () => string.IsNullOrWhiteSpace(_baseUrl) && _pinnedApp
                     ? _session.App.RestartAsync(Lifecycle(OperationContext.Test).WithSignal(Token(cancellationToken)))
-                    : SteerAsync(
-                        "app.open",
-                        (context, token) => _session.App.RestartAsync(context.WithSignal(token)),
-                        Token(cancellationToken)
+                : string.IsNullOrWhiteSpace(_baseUrl)
+                    ? Task.FromException(
+                        new TestException(
+                            "APP_URL_REQUIRED",
+                            "app.open({ restart: true }) needs an app URL; the target declares no app.url"
+                        )
                     )
-            );
+                : SteerAsync(
+                    "app.open",
+                    (context, token) => _session.App.RestartAsync(context.WithSignal(token)),
+                    Token(cancellationToken)
+                ));
         }
 
         if (string.IsNullOrWhiteSpace(_baseUrl) && _pinnedApp)
@@ -276,22 +281,6 @@ public class App
     }
 
     /// <summary>
-    /// Discards cookies, storage, and history, and reopens the app at <see cref="BaseUrl"/>. The reopen, which happens when a base URL is set, throws
-    /// <c>APP_UNREACHABLE</c> when nothing answers, as <see cref="OpenAsync"/> does.
-    /// On a device with no <c>app.bundleId</c>, throws <c>UNSUPPORTED_CAPABILITY</c> until the target's build is installed.
-    /// </summary>
-    public Task ClearStateAsync(CancellationToken cancellationToken = default)
-    {
-        return RunStepAsync("app.clearState", "", () =>
-            SteerAsync(
-                "app.clearState",
-                (context, token) => _session.App.ResetAsync(context.WithSignal(token)),
-                Token(cancellationToken)
-            )
-        );
-    }
-
-    /// <summary>
     /// Captures a redacted evidence screenshot: secure fields are masked at the source. The file is an attempt artifact under
     /// <c>screenshots/</c>, and the returned path is absolute (upstream's <c>screen.screenshot</c>, <c>appLifecycle</c> in <c>run/app.ts</c>).
     /// A screenshot taken while the page navigates captures the document showing.
@@ -386,7 +375,7 @@ public class App
     /// <summary>
     /// Stops the recording and returns its videos, in play order: a file (absolute <c>Path</c>) under the attempt's <c>recordings/</c>,
     /// named <c>001-&lt;name&gt;.&lt;ext&gt;</c>, or a link when a hosted browser or device keeps the recording. There is one video, except on
-    /// the web when the page was replaced while it recorded (<c>app.RestartAsync()</c>, <c>app.ClearStateAsync()</c>): then one per page.
+    /// the web when the page was replaced while it recorded (<c>app.RestartAsync()</c>, <c>context.Storage.ClearAsync()</c>): then one per page.
     /// The step links each video in the trace. Never empty. Upstream's <c>screen.stopRecording</c>. Throws <c>INVALID_ARGUMENT</c> when no
     /// recording is running and <c>ENGINE_FAILURE</c> when the engine wrote no video.
     /// </summary>
@@ -693,6 +682,20 @@ public sealed class TestContext
     /// <see cref="WindowContext"/>), its other screens. Upstream's <c>context</c> fixture.
     /// </summary>
     public Context? Context { get; init; }
+
+    /// <summary>
+    /// The test's persisted storage: cookies and local storage on a browser, app data on a device. <see cref="ContextStorage.SetAsync"/> and
+    /// <see cref="ContextStorage.ClearAsync"/> close the app and leave it closed: call <c>App.OpenAsync()</c> to load it. Upstream's
+    /// <c>context.storage</c>, on the test's own context, <see cref="Context"/>.
+    /// </summary>
+    public ContextStorage Storage =>
+        (
+            Context
+            ?? throw new ConfigurationException(
+                "UNSUPPORTED_CAPABILITY",
+                "context.Storage is unavailable: the test has no context"
+            )
+        ).Storage;
 
     /// <summary>
     /// The values the config's services yielded, keyed by name (upstream's <c>services</c> fixture, <c>TestFixtures.services</c>). Empty when the

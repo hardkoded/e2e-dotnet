@@ -75,7 +75,8 @@ public sealed class OnboardingTests : MobileAppTest
     [Category("RealModel")]
     public async Task Asks_for_the_email()
     {
-        await App.ClearStateAsync();
+        await Context.Storage.ClearAsync();
+        await App.OpenAsync();
         await Agent.ActAsync("get started with the email {email}", new ActOptions
         {
             Params = new Dictionary<string, object?> { ["email"] = "ada@example.test" },
@@ -98,7 +99,7 @@ Calls on `Device` run only on a device. Calls on `Screen`, `App`, `Agent`, and `
 | Maestro | e2e |
 | --- | --- |
 | `launchApp` | `MobileAppTest` launches the target's `app.bundleId` fresh before each test; `App.OpenAsync()` launches it again |
-| `clearState`, `launchApp: { clearState: true }` | `App.ClearStateAsync()` |
+| `clearState`, `launchApp: { clearState: true }` | `Context.Storage.ClearAsync()`, then `App.OpenAsync()` |
 | `launchApp: { stopApp: false }` | `MobileContext.OpenAppAsync(id)` without `Relaunch` |
 | `launchApp: { arguments }` | `app.launchArguments` on the target, with the same keys as `LaunchArgumentValues`, or a list of strings for an iOS app that reads `ProcessInfo.processInfo.arguments` (an object is spelled for `UserDefaults`: `NO` for `false`, quotes around `a b` or `-1`); `OpenAppOptions.LaunchArguments` or `LaunchArgumentValues` for one launch |
 | `launchApp: { permissions }`, `setPermissions` | `app.permissions` on the target, or `OpenAppOptions.Permissions` for one launch; `PermissionState.Grant`, `Deny`, `Reset` for `allow`, `deny`, `unset`. `MobileContext.SetPermissionAsync(permission, PermissionState.Grant)` before the app launches, one permission per call. A permission or state outside `DevicePermission` and `PermissionState` (a cast number) throws `INVALID_ARGUMENT` before any device command. A name read from outside the code can go in as a string: `MobileContext.SetPermissionAsync("camera", "grant")` takes the wire names, and a misspelled one is refused with a `did you mean` hint before any device command |

@@ -260,8 +260,7 @@ public sealed class EngineStartOptions
 
     /// <summary>
     /// Arguments every fresh launch passes the app, when the target declared them as an object of argument name to value (upstream's
-    /// <c>EngineAppInfo.launchArgumentValues</c>); the engine spells them for its launch command. Only an engine that declares
-    /// <see cref="IEngine.LaunchArgumentValues"/> receives one.
+    /// <c>EngineAppInfo.launchArgumentValues</c>); the engine spells them for its launch command.
     /// </summary>
     public IReadOnlyDictionary<string, LaunchArgumentValue>? LaunchArgumentValues { get; init; }
 
@@ -493,13 +492,6 @@ public interface IEngine
     /// config can check each against <c>secrets</c>. Upstream's <c>EngineHandle.secrets</c>. The default holds none, so an engine without a secret option keeps compiling.
     /// </summary>
     IReadOnlyList<Secret> Secrets => [];
-
-    /// <summary>
-    /// Whether the engine reads the object form of <c>app.launchArguments</c> from <see cref="EngineAppInfo.LaunchArgumentValues"/> (upstream's
-    /// <c>EngineHandle.launchArgumentValues</c>). Without it the harness refuses an object at config load, and the engine only ever receives a list in
-    /// <see cref="EngineAppInfo.LaunchArguments"/>. The default is false, so an engine that predates the object form keeps compiling.
-    /// </summary>
-    bool LaunchArgumentValues => false;
 
     Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken);
 
@@ -836,8 +828,8 @@ public interface IEngineSession : IAsyncDisposable
     /// </summary>
     Task RestartAsync(OperationContext context, CancellationToken cancellationToken) => RestartAsync(cancellationToken);
 
-    /// <summary>Discards cookies, storage, and history, and opens a blank document.</summary>
-    Task ClearStateAsync(CancellationToken cancellationToken) => Unsupported("app.clearState");
+    /// <summary>Discards cookies, storage, and history and leaves the app closed: the test opens it again with <c>App.OpenAsync()</c>.</summary>
+    Task ClearStateAsync(CancellationToken cancellationToken) => Unsupported("context.storage.clear");
 
     /// <summary>
     /// <see cref="ClearStateAsync(CancellationToken)"/> with <paramref name="context"/>: upstream's <c>session.reset</c>. The default drops the context (.NET-only).

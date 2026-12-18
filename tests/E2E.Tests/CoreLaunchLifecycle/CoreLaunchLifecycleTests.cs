@@ -329,9 +329,8 @@ public sealed class CoreLaunchLifecycleTests : IAsyncLifetime
         Assert.Contains("agents.default", error.Message, StringComparison.Ordinal);
     }
 
-    // Upstream's `secrets.get('MISSING')` is a deferred handle whose fill rejects; `Context.Secrets.Get` throws at the lookup, with the same code and message.
     [Fact]
-    public async Task Partial_TakesASecretProviderPrefersAValueItWasGivenOverE2ESecretNameAndNamesLaunchSecretsForOneItLacks()
+    public async Task TakesASecretProviderPrefersAValueItWasGivenOverE2ESecretNameAndNamesLaunchSecretsForOneItLacks()
     {
         var fields = new[] { "Token", "Key", "Pin" }.Select(name => new SemanticNode(
             new NodeRef(name.ToLowerInvariant(), ""),
@@ -366,7 +365,9 @@ public sealed class CoreLaunchLifecycleTests : IAsyncLifetime
             ["given-in-code", "from-a-provider", "pin-from-the-environment"],
             engine.Performed.Select(call => call.Action).OfType<LocatorAction.Fill>().Select(fill => fill.Value)
         );
-        var missing = Assert.Throws<TestException>(() => context.Secrets.Get("MISSING"));
+        var missing = await Assert.ThrowsAsync<TestException>(() =>
+            context.Screen.GetByRole("textbox", "Token").FillAsync(context.Secrets.Get("MISSING"))
+        );
         Assert.Equal("SECRET_UNAVAILABLE", missing.Code);
         Assert.Contains("launch({ secrets })", missing.Message, StringComparison.Ordinal);
     }

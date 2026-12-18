@@ -261,8 +261,7 @@ public IReadOnlyDictionary<string, LaunchArgumentValue>? LaunchArgumentValues { 
 
 
 Arguments every fresh launch passes the app, when the target declared them as an object of argument name to value (upstream's
-`EngineAppInfo.launchArgumentValues`); the engine spells them for its launch command. Only an engine that declares
-[LaunchArgumentValues](/api/E2E.Engine/IEngine/#E2E_Engine_IEngine_LaunchArgumentValues) receives one.
+`EngineAppInfo.launchArgumentValues`); the engine spells them for its launch command.
 
 **Value:** [IReadOnlyDictionary&lt;string, LaunchArgumentValue&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlydictionary-2)
 

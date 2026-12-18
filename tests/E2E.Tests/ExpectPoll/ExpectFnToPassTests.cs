@@ -154,7 +154,8 @@ public sealed class ExpectFnToPassTests
         );
         Assert.Equal("ASSERTION_FAILED", error.Code);
         Assert.Matches(@"^expect\(\.\.\.\)\.toPass\(\) timed out after 200 ms\n", error.Message);
-        Assert.InRange(DateTimeOffset.UtcNow - started, Ms(195), Ms(400));
+        // Cut at the 200 ms timeout, not after the 500 ms pause: anything under the pause proves it, so a slow runner does not fail it.
+        Assert.InRange(DateTimeOffset.UtcNow - started, Ms(195), Ms(480));
     }
 
     [Fact]

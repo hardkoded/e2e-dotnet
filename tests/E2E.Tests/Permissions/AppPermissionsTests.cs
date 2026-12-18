@@ -27,7 +27,8 @@ public sealed class AppPermissionsTests
                 Assert.Equal("first", await CopyAsync(session, "first"));
                 await session.App.RestartAsync();
                 Assert.Equal("second", await CopyAsync(session, "second"));
-                await session.App.ClearStateAsync();
+                await session.Context.Storage.ClearAsync();
+                await session.App.OpenAsync();
                 Assert.Equal("third", await CopyAsync(session, "third"));
             }
         );

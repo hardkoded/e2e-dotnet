@@ -207,21 +207,6 @@ public EngineKeyboardSpec? Keyboard { get; }
 
 **Value:** [EngineKeyboardSpec](/api/E2E.Engine/EngineKeyboardSpec/)
 
-<a id="E2E_Engine_EngineHandle_LaunchArgumentValues_"></a>
-<a id="E2E_Engine_EngineHandle_LaunchArgumentValues"></a>
-
-### LaunchArgumentValues
-
-
-```csharp
-public bool? LaunchArgumentValues { get; }
-```
-
-
-Whether the engine reads the object form of `app.launchArguments`; null when the spec does not declare it.
-
-**Value:** [bool?](https://learn.microsoft.com/dotnet/api/system.boolean)
-
 <a id="E2E_Engine_EngineHandle_Locate_"></a>
 <a id="E2E_Engine_EngineHandle_Locate"></a>
 

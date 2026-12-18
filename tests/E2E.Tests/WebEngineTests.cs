@@ -239,7 +239,7 @@ public sealed class WebEngineTests
     }
 
     [Fact]
-    public async Task Chromium_restart_keeps_cookies_and_clear_state_drops_them()
+    public async Task Chromium_restart_keeps_cookies_and_storage_clear_drops_them()
     {
         using var site = await TinySite.StartAsync(InputPage);
         var session = await StartAsync(site, UpgradeModel(() => { }), cache: null);
@@ -267,7 +267,9 @@ public sealed class WebEngineTests
             Assert.Contains(await browser.CookiesAsync(), cookie => cookie.Name == "plan" && cookie.Value == "pro");
             Assert.Equal(700, await browser.EvaluateAsync<int>("() => window.innerWidth"));
 
-            await session.App.ClearStateAsync();
+            await session.Context.Storage.ClearAsync();
+
+            await session.App.OpenAsync();
             Assert.Equal(site.Url, await browser.UrlAsync());
             Assert.Empty(await browser.CookiesAsync());
             await Expect.That(session.Screen.GetByRole("textbox")).ToBeVisibleAsync();
