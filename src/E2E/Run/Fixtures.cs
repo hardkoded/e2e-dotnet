@@ -104,6 +104,9 @@ public class App
     /// <summary>The target's <c>app.linkBase</c>, the base a deep link is named against when the target has no <c>app.url</c> (upstream's <c>labelBaseOf</c>).</summary>
     internal string? LinkBase { get; set; }
 
+    /// <summary>The name of the target's engine, which the refusal of a navigate it cannot run names.</summary>
+    internal string? EngineName { get; set; }
+
     /// <summary>What the engine adds to the app, set by the context that made it.</summary>
     internal EngineMembers? EngineMembers { get; set; }
 
@@ -127,6 +130,7 @@ public class App
         _hasAppIdentity = other._hasAppIdentity;
         _target = other._target;
         LinkBase = other.LinkBase;
+        EngineName = other.EngineName;
         PinnedScreen = other.PinnedScreen;
         OperationBudget = other.OperationBudget;
         LifecycleBudget = other.LifecycleBudget;
@@ -216,8 +220,13 @@ public class App
     /// </summary>
     private Task LaunchPinnedAppAsync(string? url, CancellationToken cancellationToken, string? screen = null)
     {
-        return RunStepAsync(screen is null ? "app.open" : "screen.navigate", url ?? "", async () =>
+        return RunStepAsync(url is null && screen is null ? "app.open" : "screen.navigate", url ?? "", async () =>
         {
+            if (url is not null && RefuseWithoutNavigate() is { } refused)
+            {
+                await refused.ConfigureAwait(false);
+            }
+
             var context = Lifecycle(OperationContext.Test);
             if (screen is not null)
             {
@@ -252,9 +261,23 @@ public class App
         }
 
         return RunStepAsync("screen.navigate", Urls.NavigationLabel(url, LabelBase), () =>
-            OpenAtAsync(url, Token(cancellationToken), screen, failedOpen: true)
+            RefuseWithoutNavigate() ?? OpenAtAsync(url, Token(cancellationToken), screen, failedOpen: true)
         );
     }
+
+    /// <summary>
+    /// The refusal of <c>screen.navigate</c> on an engine that opens no URL or link (an Electron, desktop, or mobile target with no <c>app.linkBase</c>):
+    /// it launches the app and takes no path. Null when the engine navigates. Upstream's check of <c>verbs.has('navigate')</c> in <c>navigate</c> (<c>run/app.ts</c>).
+    /// </summary>
+    private Task? RefuseWithoutNavigate() =>
+        _session.Verbs.Contains("navigate")
+            ? null
+            : Task.FromException(
+                new ConfigurationException(
+                    EngineErrorCodes.UnsupportedCapability,
+                    $"screen.navigate() cannot run on target \"{_target}\": engine {EngineName} opens no URL or link, it launches the app and takes no path"
+                )
+            );
 
     /// <summary>Goes back one entry in the history. With no earlier entry it does nothing.</summary>
     internal Task BackAsync(CancellationToken cancellationToken = default)
