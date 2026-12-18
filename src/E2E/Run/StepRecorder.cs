@@ -23,7 +23,7 @@ internal sealed record CapturedAttachment(string? StepId, Action<string> Attach)
 /// Work a step starts is attributed to it through an <see cref="AsyncLocal{T}"/>, so overlapping steps and nested ones keep their
 /// own events and artifacts. Not ported yet: the turns of an agent step.
 /// </summary>
-internal sealed class StepRecorder
+internal sealed class StepRecorder : IStepReport
 {
     /// <summary>Characters of a step label an error message quotes before clipping it.</summary>
     private const int MaxQuotedLabelChars = 80;
@@ -95,6 +95,15 @@ internal sealed class StepRecorder
     // Completes with a step's name when NameRunning reaches it, so a step whose work ignores the cancellation is cut at once.
     private readonly Dictionary<string, TaskCompletionSource<Exception>> _cutsOnClose = [];
 
+    // The steps staged recordings are tracked by, until each step passes (upstream's ActiveStep.completion).
+    private readonly Dictionary<string, TraceStep> _completions = [];
+
+    // Where the steps of this recorder count when a test's record counts them (a made context's), or null when this recorder is the report.
+    private readonly IStepReport? _report;
+
+    // A failure and an action can finish in either order without another step starting between them.
+    private int _completedAgents;
+
     // Highest timeline index among passed verification steps, or -1 when none has.
     private int _lastVerified = -1;
 
@@ -135,6 +144,7 @@ internal sealed class StepRecorder
         _redactThrown = options.RedactThrown;
         _retainSteps = options.RetainSteps;
         _hold = options.Hold;
+        _report = options.Report;
     }
 
     /// <summary>
@@ -181,8 +191,46 @@ internal sealed class StepRecorder
     /// <summary>The step currently executing, when inside <see cref="RunAsync{T}"/>.</summary>
     public string? CurrentStepId => Current()?.Id;
 
-    /// <summary>Timeline index of the currently executing step.</summary>
-    public int? CurrentStepIndex => Current()?.Index;
+    /// <summary>
+    /// A staged trace outlives the step. Until it passes, no check can confirm it. Upstream's <c>trackCompletion</c>. Null when no step is running.
+    /// </summary>
+    public TraceStep? TrackCompletion()
+    {
+        var record = Current();
+        if (record is null)
+        {
+            return null;
+        }
+
+        lock (_gate)
+        {
+            if (!_completions.TryGetValue(record.Id, out var step))
+            {
+                step = new TraceStep { Index = record.Index };
+                _completions[record.Id] = step;
+            }
+
+            return step;
+        }
+    }
+
+    /// <summary>Agent steps that have passed across this report's sessions. Upstream's <c>completedAgentSteps</c>.</summary>
+    public int CompletedAgentSteps => _report?.CompletedAgentSteps ?? Volatile.Read(ref _completedAgents);
+
+    /// <summary>Steps opened so far: the next step's index.</summary>
+    public int Opened
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _opened;
+            }
+        }
+    }
+
+    /// <summary>Counts one more passed agent step, and returns how many have passed.</summary>
+    public int CompleteAgentStep() => Interlocked.Increment(ref _completedAgents);
 
     /// <summary>Highest timeline index among passed verification steps, or -1 when none has.</summary>
     public int LastVerifiedStepIndex => Volatile.Read(ref _lastVerified);
@@ -233,8 +281,6 @@ internal sealed class StepRecorder
     {
         StepRecord record;
         var group = EnclosingGroup();
-        // The test's own call the session's step began inside, such as an `agent.act` whose `onAction` drives the session.
-        var enclosing = Current();
         var ended = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         lock (_gate)
         {
@@ -258,11 +304,7 @@ internal sealed class StepRecorder
             record.Index,
             () =>
             {
-                // As a check nested in one of the test's own calls: it confirms what came before that call, never the call.
-                InterlockedMax(
-                    ref _lastVerified,
-                    enclosing is not null && enclosing.Kind != StepKind.Step ? enclosing.Index : record.Index
-                );
+                InterlockedMax(ref _lastVerified, record.Index);
             },
             artifactId =>
             {
@@ -1032,6 +1074,19 @@ internal sealed class StepRecorder
             }
 
             record.DurationMs = (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+            TraceStep? completion;
+            lock (_gate)
+            {
+                _completions.Remove(record.Id, out completion);
+            }
+
+            if (completion is not null)
+            {
+                var report = _report ?? this;
+                completion.FirstCheck = report.Opened;
+                completion.CompletionOrder = report.CompleteAgentStep();
+            }
+
             if (options.Verifies)
             {
                 InterlockedMax(ref _lastVerified, record.Index);
@@ -1053,6 +1108,12 @@ internal sealed class StepRecorder
                 }
 
                 ExceptionDispatchInfo.Throw(cause);
+            }
+
+            // A failed step never completes, so its tracker is dropped: the failure settles its recording by the step's index.
+            lock (_gate)
+            {
+                _completions.Remove(record.Id);
             }
 
             record.DurationMs = (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds;
@@ -1134,6 +1195,7 @@ internal sealed class StepRecorder
                 _pending.Remove(record.Id);
                 _named.Remove(record.Id);
                 _cutsOnClose.Remove(record.Id);
+                _completions.Remove(record.Id);
 
                 // An abandoned step reported its end when the body returned; what it did since is not the test's.
                 wasAbandoned = _abandoned.Remove(record.Id);

@@ -218,8 +218,9 @@ Full reference: docs/features/assertions.md.
 - Put test data in `Params` and use placeholders, never pasted values.
 - Leave routine waiting, scrolling, and retries to the runner.
 - End the test with a check of the outcome. A passing locator or engine
-  matcher, `AssertAsync`, or wait confirms every `ActAsync` before it, which
-  lets the cache record them; close an arrange block of `ActAsync` goals
+  matcher, `AssertAsync`, or wait confirms every `ActAsync` that finished
+  before the check started, across all clients in the test, which lets the
+  cache record them (await concurrent actions before the final check); close an arrange block of `ActAsync` goals
   with a wait for its state, so a failure later in the test keeps them
   recorded:
 

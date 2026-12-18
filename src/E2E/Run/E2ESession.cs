@@ -661,6 +661,7 @@ public sealed class E2ESession : IAsyncDisposable
                 RerunDir = options.RerunDir,
                 OnProgress = events is null ? options.OnProgress : events.Progress(options.OnProgress),
                 Mirror = options.Mirror,
+                Report = options.Report,
                 OnScreenshot = options.OnScreenshot,
                 OnRecording = options.OnRecording,
                 OnRecordingLink = options.OnRecordingLink,
@@ -3224,6 +3225,9 @@ public sealed record E2ESessionOptions
 
     /// <summary>Takes each progress of the session's steps with the record it is of, for a session whose steps a test's recorder mirrors (<see cref="GuestSteps"/>). Upstream's <c>mirror</c> of <c>StandaloneSessionOptions</c>.</summary>
     internal Action<StepProgress, StepRecord>? Mirror { get; init; }
+
+    /// <summary>The report that counts this session's steps, for a session whose steps a test's recorder mirrors. See <see cref="StepRecorderOptions.Report"/>.</summary>
+    internal IStepReport? Report { get; init; }
 
     /// <summary>Called when a screenshot artifact is registered in this session, while its file is on disk. Upstream's <c>onScreenshot</c> of <c>StandaloneSessionOptions</c>.</summary>
     internal Action<SessionScreenshot>? OnScreenshot { get; init; }

@@ -533,6 +533,7 @@ internal sealed class MadeContexts : IContextMaker
             // No session deadline of its own: the test's ends it, through the seat's signal.
             TestTimeout = Timeout.InfiniteTimeSpan,
             // A check that passed here confirms what the test's other contexts did before it, as one of the test's own does.
+            Report = guest,
             Mirror = (progress, record) =>
             {
                 guest.Mirror(progress, record);
@@ -577,7 +578,7 @@ internal sealed class MadeContexts : IContextMaker
     /// A context's part in the test that made it: the seat it holds in the attempt, and where its steps and files go once the test takes it. Upstream's
     /// <c>OwnedGuest</c> and <c>ownedGuest</c> (<c>run/made-contexts.ts</c>).
     /// </summary>
-    private sealed class OwnedGuest : IClosingHandoff
+    private sealed class OwnedGuest : IClosingHandoff, IStepReport
     {
         private readonly IAttemptGuests _opener;
         private readonly IGuestSeat<IGuestSession, IGuestSteps> _seat;
@@ -644,6 +645,12 @@ internal sealed class MadeContexts : IContextMaker
                 _seat.Release();
             }
         }
+
+        public int Opened => Volatile.Read(ref _steps)?.Opened ?? 0;
+
+        public int CompletedAgentSteps => Volatile.Read(ref _steps)?.CompletedAgentSteps ?? 0;
+
+        public int CompleteAgentStep() => Volatile.Read(ref _steps)?.CompleteAgentStep() ?? 0;
 
         public void Mirror(StepProgress progress, StepRecord record) =>
             Volatile.Read(ref _steps)?.Progress(progress, record);

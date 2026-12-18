@@ -470,9 +470,25 @@ internal sealed record StepRunOptions
     public string? Agent { get; init; }
 }
 
+/// <summary>Where steps are counted: a recorder, or a test's recorder that counts the steps of the sessions it mirrors. Upstream's <c>report</c> of a <c>StepRecorder</c>.</summary>
+internal interface IStepReport
+{
+    /// <summary>Steps opened so far: the next step's index.</summary>
+    int Opened { get; }
+
+    /// <summary>Agent steps that have passed.</summary>
+    int CompletedAgentSteps { get; }
+
+    /// <summary>Counts one more passed agent step, and returns how many have passed.</summary>
+    int CompleteAgentStep();
+}
+
 /// <summary>Options for a <see cref="StepRecorder"/>.</summary>
 internal sealed record StepRecorderOptions
 {
+    /// <summary>The report that counts this recorder's steps, for the recorder of a session whose steps a test's recorder mirrors. Null when the recorder is its own report.</summary>
+    public IStepReport? Report { get; init; }
+
     /// <summary>The report-owning attempt; serial members share their group's attempt identity.</summary>
     public (string Id, int Index)? Attempt { get; init; }
 

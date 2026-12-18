@@ -102,7 +102,7 @@ public sealed class FlushPipelineTests
                     new PendingAct
                     {
                         Key = key,
-                        StepIndex = 0,
+                        Completion = new TraceStep { Index = 0 },
                         Completed = true,
                         Verified = true,
                         Entry = Recording(derived),
@@ -156,7 +156,7 @@ public sealed class FlushPipelineTests
                         new PendingAct
                         {
                             Key = key,
-                            StepIndex = 0,
+                            Completion = new TraceStep { Index = 0 },
                             Completed = true,
                             Verified = true,
                             Entry = recording,

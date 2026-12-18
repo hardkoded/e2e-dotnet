@@ -341,7 +341,7 @@ public sealed class FlushStagedTracesTests
             Completed = true,
             Verified = verified,
             Entry = Trace(summary),
-            StepIndex = stepIndex,
+            Completion = stepIndex is { } index ? new TraceStep { Index = index } : null,
         };
     }
 
@@ -351,7 +351,7 @@ public sealed class FlushStagedTracesTests
         return new PendingAct
         {
             Key = key,
-            StepIndex = stepIndex,
+            Completion = stepIndex is { } index ? new TraceStep { Index = index } : null,
             Completed = true,
             Verified = verified,
             ReadEntry = true,
@@ -368,7 +368,7 @@ public sealed class FlushStagedTracesTests
         return new PendingAct
         {
             Key = key,
-            StepIndex = stepIndex,
+            Completion = stepIndex is { } index ? new TraceStep { Index = index } : null,
             Completed = true,
             Verified = true,
             ReadEntry = true,

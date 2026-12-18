@@ -2212,6 +2212,7 @@ internal sealed class AttemptScope : ISecretFillRuntime
                     Attempt = (AttemptId, Attempt - 1),
                     OnProgress = OnProgress,
                     Mirror = Mirror,
+                    Report = Report,
                     ProjectRoot = ProjectRoot,
                     Redact = text => Redactor.Redact(text),
                     AiTrace = AiTraceScope,
@@ -2234,6 +2235,9 @@ internal sealed class AttemptScope : ISecretFillRuntime
 
     /// <summary>Takes each progress with the record it is of; see <see cref="StepRecorderOptions.Mirror"/>.</summary>
     public Action<StepProgress, StepRecord>? Mirror { get; init; }
+
+    /// <summary>The report that counts the attempt's steps; see <see cref="StepRecorderOptions.Report"/>.</summary>
+    public IStepReport? Report { get; init; }
 
     /// <summary>Called when a screenshot artifact is registered, while its file is on disk; see <see cref="AttemptArtifactsOptions.OnScreenshot"/>.</summary>
     public Action<SessionScreenshot>? OnScreenshot { get; init; }
@@ -2615,8 +2619,14 @@ internal sealed class PendingAct
     /// <summary>The step this act is, as an entry records it. Null only in tests that build an act by hand.</summary>
     public CacheEntry? Step { get; init; }
 
+    /// <summary>
+    /// The step this act is, as the settlement reads when it finished and which check came after (upstream's <c>step</c> of a staged trace; .NET-only name,
+    /// because <see cref="Step"/> is the entry's). Null when no step was running.
+    /// </summary>
+    public TraceStep? Completion { get; init; }
+
     /// <summary>The step's index among the attempt's steps, where the settlement reports what became of its recording. Null when no step was running.</summary>
-    public int? StepIndex { get; init; }
+    public int? StepIndex => Completion?.Index;
 
     /// <summary>What the step itself decided about its recording, which the settlement only reports: an eviction after a repair, or a step that changed nothing.</summary>
     public CacheWrite? Decided { get; set; }

@@ -64,8 +64,8 @@ internal sealed class StepCacheOptions
 
     public required ClaimedKey Claim { get; init; }
 
-    /// <summary>The step's index among the attempt's steps. Null when no step is running.</summary>
-    public int? StepIndex { get; init; }
+    /// <summary>The recorder marks the step complete after the recording is staged. Null when no step is running.</summary>
+    public TraceStep? Step { get; init; }
 
     public required string Instruction { get; init; }
 
@@ -139,7 +139,7 @@ internal sealed class StepTraceSession
             ParamCollision = CacheKeys.TemplatesCollide(projected, templates),
             // Upstream's StepTraceSession claims the whole step and records its provenance itself (recordedProvenance).
             Step = TraceRecorder.RecordedProvenance(options.Claim.Step, host.Redact.Redact),
-            StepIndex = options.StepIndex,
+            Completion = options.Step,
         };
     }
 
