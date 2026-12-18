@@ -213,3 +213,29 @@ Cypress, Detox, Maestro, or TesterArmy suite to e2e one slice at a time.
   `AttemptStartedEvent` and `AttemptFinishedEvent`. An `IArtifactStore` reads
   `StoredArtifact.File` (`Bytes` is deprecated) and has 5 minutes per call
   (topic `running`).
+
+## Choose test cases
+
+Before writing tests, list the cases each requirement needs. Give each behavior
+its own test and setup (topic `writing-tests`, "Cases").
+
+- **Inputs:** try each allowed limit and the first value outside it. Where
+  relevant, try empty, whitespace-only, zero, negative and fractional values.
+- **Uniqueness:** try a duplicate of a record the test just created, even if
+  the app also has seeded records.
+- **Row actions:** repeat each action with each filter, search or sort active.
+  Hide or move an earlier row, act on the second visible row and check which
+  records changed. For filters, also cover groups where all, some or no rows
+  match.
+- **Totals:** use at least three counted items with different values and one
+  excluded item. Check the exact result.
+- **Rejections:** check the error and that the protected state stayed
+  unchanged. In a separate test, retry with valid input immediately after
+  rejection and verify success.
+- **State changes:** test the reverse action from its own starting state.
+  Reload to check persistence. After sign-out, revisit a protected page.
+- **Fixed sets:** check the full set and exercise each member that has its own
+  behavior.
+
+Before finishing, match each planned case to an assertion that would fail if
+the app broke that behavior.
