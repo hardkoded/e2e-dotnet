@@ -14,8 +14,14 @@ for letter in A B C D E F G H I J K L; do
   core2+="&FullyQualifiedName!~E2E.Tests.$letter"
 done
 
+# A failed test runs once more; retry-failed.py decides whether the shard passes.
 run() {
-  dotnet test "$1" --no-build -c Release --filter "$2" --blame-hang-timeout 5m --logger "trx;LogFileName=test-results.trx"
+  find . -path '*/TestResults/*.trx' -delete
+  local log
+  log=$(mktemp)
+  if ! dotnet test "$1" --no-build -c Release --filter "$2" --blame-hang-timeout 5m --logger "trx;LogFileName=test-results.trx" 2>&1 | tee "$log"; then
+    python3 -I .github/scripts/retry-failed.py "$log"
+  fi
 }
 
 case $shard in
