@@ -236,7 +236,8 @@ internal static class EngineSteps
                 case EngineStepBudget.HarnessBudget { Name: "none" }:
                     return null;
                 case EngineStepBudget.HarnessBudget { Name: "test" }:
-                    return Remaining();
+                    // A session with no deadline, such as one launch() opened, would let a wait with no timeout of its own run for weeks.
+                    return engine.BudgetDeadline is null ? engine.ActionTimeout : Remaining();
                 case EngineStepBudget.HarnessBudget { Name: "lifecycle" or "navigation" }:
                     return TimeSpan.FromTicks(
                         Math.Min((engine.LifecycleTimeout ?? lifecycleFallback).Ticks, Remaining().Ticks)
