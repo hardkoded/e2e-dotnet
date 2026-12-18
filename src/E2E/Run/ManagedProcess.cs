@@ -143,8 +143,8 @@ internal sealed partial class ManagedProcess : IAsyncDisposable
     // 1 from readiness until the process exits or stop is requested: an exit in that window is unexpected.
     private int _watching;
 
-    // Hides command.env and inheritEnv values in a quoted startup failure; built at spawn.
-    private Redactor _redact = Redactor.None;
+    // The command.env and inheritEnv values that are redacted from a quoted startup failure, at least RedactedEnvMinLength long; built at spawn.
+    private List<(string Name, string Value)> _envEntries = [];
 
     static ManagedProcess()
     {
@@ -655,11 +655,10 @@ internal sealed partial class ManagedProcess : IAsyncDisposable
         }
 
         var (env, inherited) = ChildEnv(_command, _hooks.Env ?? ProcessEnvironment(), OperatingSystem.IsWindows());
-        _redact = Redactor.For(
-            inherited
-                .Concat((_command.Env ?? new Dictionary<string, string>()).Select(entry => (entry.Key, entry.Value)))
-                .Where(entry => entry.Value.Length >= RedactedEnvMinLength)
-        );
+        _envEntries = inherited
+            .Concat((_command.Env ?? new Dictionary<string, string>()).Select(entry => (entry.Key, entry.Value)))
+            .Where(entry => entry.Value.Length >= RedactedEnvMinLength)
+            .ToList();
 
         var log = OpenLog();
         long? logOffset = log?.Length;
@@ -996,7 +995,7 @@ internal sealed partial class ManagedProcess : IAsyncDisposable
             return new EngineException("APP_UNREACHABLE", message + "\nset log on this command to keep its output");
         }
 
-        var lines = OutputSince(offset).Select(line => _redact.Redact(line)).ToList();
+        var lines = RedactedLines(offset);
         var detail =
             lines.Count == 0
                 ? "no output in " + LogDisplayPath()
@@ -1007,6 +1006,50 @@ internal sealed partial class ManagedProcess : IAsyncDisposable
                     + " started:\n"
                     + string.Join("\n", lines.Select(line => "  " + line));
         return new EngineException("APP_UNREACHABLE", message + "\n" + detail);
+    }
+
+    /// <summary>
+    /// The lines appended to the log past <paramref name="offset"/>, redacted as a whole: the buffer the lines come from is redacted
+    /// before the lines are picked, so a value that spans lines is a marker wherever it shows.
+    /// </summary>
+    private List<string> RedactedLines(long offset)
+    {
+        var lines = OutputSince(offset);
+        if (lines.Count == 0)
+        {
+            return [];
+        }
+
+        // The whole buffer redacted first: the lines joined with their line breaks are redacted as one text, so a value that spans lines is redacted in every line it reached.
+        var redacted = QuoteRedactor().Redact(string.Join("\n", lines));
+        return SplitLines(redacted);
+    }
+
+    /// <summary>The redactor the quote of the log redacts with: the command's env values, and every secret the process knows.</summary>
+    private Redactor QuoteRedactor()
+    {
+        return Redactor.For(_envEntries.Concat(ProcessSecretEntries()), Secrecy.ProviderKeys());
+    }
+
+    /// <summary>Every secret value the process knows: the process ledger's own values, plus the ones the sessions beside it share.</summary>
+    private static IEnumerable<(string Name, string Value)> ProcessSecretEntries()
+    {
+        foreach (var entry in OpenSession.Entries())
+        {
+            yield return entry;
+        }
+
+        foreach (var entry in Secrecy.Beside())
+        {
+            yield return entry;
+        }
+    }
+
+    /// <summary>The non-empty lines of <paramref name="text"/>, terminal controls stripped.</summary>
+    private static List<string> SplitLines(string text)
+    {
+        var parts = LineBreak().Split(ControlSequences().Replace(text, "")).ToList();
+        return parts.Select(line => line.TrimEnd()).Where(line => line.Length > 0).ToList();
     }
 
     /// <summary>
