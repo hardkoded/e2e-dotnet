@@ -103,7 +103,7 @@ public sealed class DeviceTests : BenchmarkTest
     // an always-on display, where the unlock can leave the display off, and on its iOS 26.5 runtime every later fill on
     // that simulator then fails its read-back.
     [Test]
-    public async Task A_lock_and_an_unlock_both_complete_and_leave_the_app_readable()
+    public async Task A_lock_and_an_unlock_both_complete_isLocked_reads_each_state_and_the_app_stays_readable()
     {
         Assume.That(Platform, Is.EqualTo(MobilePlatform.Android), "the iOS simulator's always-on display");
         await OpenScenarioAsync("Sequential Onboarding");

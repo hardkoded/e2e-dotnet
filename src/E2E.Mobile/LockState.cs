@@ -35,7 +35,43 @@ internal static class LockState
                     token
                 )
                 .ConfigureAwait(false);
-            return ReadLocked(result);
+
+            JsonNode? state = null;
+            var hasState = false;
+            if (result is JsonObject { } response && response.TryGetPropertyValue("state", out var reported))
+            {
+                hasState = true;
+                state = reported;
+            }
+
+            if (!hasState)
+            {
+                throw new EngineException(
+                    EngineErrorCodes.EngineFailure,
+                    "context.isLocked failed: agent-device reported no lock state",
+                    retryable: false
+                );
+            }
+
+            if (state is JsonValue { } value && value.TryGetValue<string>(out var text))
+            {
+                return text switch
+                {
+                    "locked" => true,
+                    "unlocked" => false,
+                    _ => throw new EngineException(
+                        EngineErrorCodes.EngineFailure,
+                        $"context.isLocked failed: agent-device reported unexpected lock state {JsonText.Quote(text)}",
+                        retryable: false
+                    ),
+                };
+            }
+
+            throw new EngineException(
+                EngineErrorCodes.EngineFailure,
+                $"context.isLocked failed: agent-device reported unexpected lock state {state?.ToJsonString() ?? "null"}",
+                retryable: false
+            );
         }
         catch (Exception cause) when (IsPreStatusRefusal(cause))
         {
@@ -46,48 +82,6 @@ internal static class LockState
                 cause
             );
         }
-    }
-
-    /// <summary>Reads the <c>state</c> a lock-screen status response reported: <c>locked</c> is locked, <c>unlocked</c> is
-    /// not; anything else, or no state at all, is <c>ENGINE_FAILURE</c>.</summary>
-    private static bool ReadLocked(JsonNode? result)
-    {
-        JsonNode? state = null;
-        var hasState = false;
-        if (result is JsonObject { } response && response.TryGetPropertyValue("state", out var reported))
-        {
-            hasState = true;
-            state = reported;
-        }
-
-        if (!hasState)
-        {
-            throw new EngineException(
-                EngineErrorCodes.EngineFailure,
-                "context.isLocked failed: agent-device reported no lock state",
-                retryable: false
-            );
-        }
-
-        if (state is JsonValue { } value && value.TryGetValue<string>(out var text))
-        {
-            return text switch
-            {
-                "locked" => true,
-                "unlocked" => false,
-                _ => throw new EngineException(
-                    EngineErrorCodes.EngineFailure,
-                    $"context.isLocked failed: agent-device reported unexpected lock state {JsonText.Quote(text)}",
-                    retryable: false
-                ),
-            };
-        }
-
-        throw new EngineException(
-            EngineErrorCodes.EngineFailure,
-            $"context.isLocked failed: agent-device reported unexpected lock state {state?.ToJsonString() ?? "null"}",
-            retryable: false
-        );
     }
 
     /// <summary>True for the refusal of a daemon that has no <c>lock-screen status</c>.</summary>
