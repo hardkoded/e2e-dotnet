@@ -62,16 +62,20 @@ internal static class AgentError
         var (category, code, message, _) = ErrorSerializer.Classify(cause);
         if (StepExecutors.AgentCodes.Contains(code))
         {
-            return new AgentException(code, message, cause);
+            return new AgentException(code, message, cause) { Translated = true };
         }
 
         if (code is "UNSUPPORTED_CAPABILITY" or "INVALID_CONFIG")
         {
-            return new AgentException("POLICY_DENIED", message, blocked: true, cause);
+            return new AgentException("POLICY_DENIED", message, blocked: true, cause) { Translated = true };
         }
 
         return category == "infrastructure"
-            ? new AgentException("APP_UNREACHABLE", message, cause)
-            : new AgentException("ACTION_FAILED", message, cause) { FromPlainFailure = cause is not E2EException };
+            ? new AgentException("APP_UNREACHABLE", message, cause) { Translated = true }
+            : new AgentException("ACTION_FAILED", message, cause)
+            {
+                Translated = true,
+                FromPlainFailure = cause is not E2EException,
+            };
     }
 }
