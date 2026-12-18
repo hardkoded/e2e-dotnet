@@ -224,7 +224,7 @@ internal static class ScrollPagesKit
                     found = string.Join(", ", list.Children.Select(row => row.Text));
                 }
             }
-            catch (TestException exception)
+            catch (E2EException exception)
             {
                 error = exception.Code;
             }

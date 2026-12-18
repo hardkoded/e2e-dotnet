@@ -21,7 +21,7 @@ The agent suite needs a model login (`dotnet run --project src/E2E.Cli -- login 
 | --- | --- |
 | `AppPatterns` | `tests/app-patterns.e2e.ts` (the modal-inertness `it` waits for #3719) |
 | `AuthSetup` | `tests/auth.setup.e2e.ts` |
-| `Components` | `tests/components.e2e.ts` (the srcdoc/dynamic iframe and pointer-drag `it`s wait for #3721 and #3720) |
+| `Components` | `tests/components.e2e.ts` (the pointer-drag `it` waits for #3720) |
 | `Controls` | `tests/controls.e2e.ts` |
 | `CookiesAndSessions` | `tests/cookies-and-sessions.e2e.ts` (`context.create()` is skipped until the harness starts a handle of its own for a second context) |
 | `Dialogs` | `tests/dialogs.e2e.ts` |

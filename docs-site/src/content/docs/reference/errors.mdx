@@ -18,6 +18,8 @@ catch (AgentException error) when (error.Code == "STEP_TIMEOUT")
 }
 ```
 
+An engine failure inside an agent step reaches you as an `AgentException` with the engine's own error as its `InnerException`: a stale node is `LOCATOR_NOT_FOUND`, a node that cannot take the action is `ACTION_FAILED`, and an unsupported capability is `POLICY_DENIED`. Read the cause for the engine code (`NODE_STALE`, `NOT_ACTIONABLE`).
+
 For the usual cause and fix of a code, see [Common errors](#common-errors); [Debugging a run](/features/debugging/) says how to read the trace page that names it.
 
 ## Reference
