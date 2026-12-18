@@ -49,7 +49,16 @@ internal sealed class CheckoutSessions : IAsyncDisposable
     public async Task<Context> Open()
     {
         var session = await _host!.CreateAsync(new ContextOptions { Name = "checkout" });
-        await session.Screen.NavigateAsync("/");
+        try
+        {
+            await session.Screen.NavigateAsync("/");
+        }
+        catch
+        {
+            await session.DisposeAsync();
+            throw;
+        }
+
         return session;
     }
 

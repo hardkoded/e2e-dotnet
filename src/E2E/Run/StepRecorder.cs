@@ -1110,6 +1110,12 @@ internal sealed class StepRecorder : IStepReport
                 ExceptionDispatchInfo.Throw(cause);
             }
 
+            // A failed step never completes, so its tracker is dropped: the failure settles its recording by the step's index.
+            lock (_gate)
+            {
+                _completions.Remove(record.Id);
+            }
+
             record.DurationMs = (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds;
             FreezeLastVerified();
 
