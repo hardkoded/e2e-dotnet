@@ -107,6 +107,7 @@ public sealed class AppSteeringHooksTests
         var back = await Assert.ThrowsAnyAsync<E2EException>(() => session.Screen.BackAsync());
         Assert.Equal("UNSUPPORTED_CAPABILITY", back.Code);
         Assert.Empty(calls);
+        Assert.Equal("screen.navigate", session.StepRecords.First().Api);
         session.Complete();
     }
 

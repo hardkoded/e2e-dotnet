@@ -220,7 +220,7 @@ public class App
     /// </summary>
     private Task LaunchPinnedAppAsync(string? url, CancellationToken cancellationToken, string? screen = null)
     {
-        return RunStepAsync(screen is null ? "app.open" : "screen.navigate", url ?? "", async () =>
+        return RunStepAsync(url is null && screen is null ? "app.open" : "screen.navigate", url ?? "", async () =>
         {
             if (url is not null && RefuseWithoutNavigate() is { } refused)
             {
