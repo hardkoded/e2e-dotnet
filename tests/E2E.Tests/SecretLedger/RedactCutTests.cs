@@ -132,7 +132,8 @@ public sealed class RedactCutTests
     [Fact]
     public void Rewrites_the_part_left_when_the_cut_falls_inside_a_util_inspect_continued_string()
     {
-        var pem = "-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASC\nxxxxxxxxxxxxxxxxxxxxxxxx\n-----END PRIVATE KEY-----";
+        var pem =
+            "-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASC\nxxxxxxxxxxxxxxxxxxxxxxxx\n-----END PRIVATE KEY-----";
         var ledger = Ledger.Of(("key", pem));
         foreach (var kept in new[] { 30, 45, 60 })
         {

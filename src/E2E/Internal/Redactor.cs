@@ -303,21 +303,18 @@ internal sealed class Redactor
         }
 
         builder.Append(text, from, text.Length - from);
-        return (
-            builder.ToString(),
-            index =>
+        return (builder.ToString(), index =>
+        {
+            for (var pair = breaks.Count - 2; pair >= 0; pair -= 2)
             {
-                for (var pair = breaks.Count - 2; pair >= 0; pair -= 2)
+                if (breaks[pair] <= index)
                 {
-                    if (breaks[pair] <= index)
-                    {
-                        return breaks[pair + 1] + index - breaks[pair];
-                    }
+                    return breaks[pair + 1] + index - breaks[pair];
                 }
-
-                return index;
             }
-        );
+
+            return index;
+        });
     }
 
     /// <summary>
