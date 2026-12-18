@@ -22,7 +22,8 @@ public abstract record EngineStepBudget
     /// <summary>The navigation timeout, which is the lifecycle timeout where none is set; capped by the test.</summary>
     public static EngineStepBudget Navigation { get; } = new HarnessBudget("navigation");
 
-    /// <summary>The test's own timeout, for a step whose arguments ask for time on top of the action (a paced <c>keyboard.type</c>).</summary>
+    /// <summary>The test's own timeout, for a step whose arguments ask for time on top of the action (a paced <c>keyboard.type</c>).
+    /// 'test' is the time left in the test, or the action timeout in a session with no deadline, such as one from <c>launch()</c>.</summary>
     public static EngineStepBudget Test { get; } = new HarnessBudget("test");
 
     /// <summary>The step owns its deadline (upstream's <c>false</c>).</summary>
