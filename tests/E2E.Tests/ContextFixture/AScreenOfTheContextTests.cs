@@ -164,7 +164,8 @@ public sealed class AScreenOfTheContextTests
             PathTemplate = "{arg}",
             Title = "popup",
             ResultsDirectory = Path.GetTempPath(),
-            Tolerance = ScreenshotTolerance.Default,
+            Tolerance = ScreenshotTolerance.Default.Tolerance,
+            Scale = ScreenshotScale.Css,
             Observe = (_, _, _) => throw new InvalidOperationException(),
         };
         ScreenshotAssertion.ScreenshotCall Masked(Locator mask) =>

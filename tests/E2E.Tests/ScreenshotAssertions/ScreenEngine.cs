@@ -111,13 +111,17 @@ internal sealed class ScreenEngine
     }
 
     /// <summary>A white page <paramref name="height"/> CSS pixels tall and as wide as the viewport, at one image pixel per CSS pixel, scrolled down by <paramref name="scrollY"/>.</summary>
-    public static EngineScreenshot Page(int height, int scrollY)
+    public static EngineScreenshot Page(int height, int scrollY) => Page(height, scrollY, 1);
+
+    /// <summary>A white page <paramref name="height"/> CSS pixels tall and as wide as the viewport, <paramref name="scale"/> image pixels per CSS pixel, scrolled down by <paramref name="scrollY"/>.</summary>
+    public static EngineScreenshot Page(int height, int scrollY, int scale)
     {
-        var data = new byte[Width * height * 4];
+        var width = Width * scale;
+        var data = new byte[width * height * scale * 4];
         Array.Fill(data, (byte)255);
         return new EngineScreenshot(
-            ImageOps.EncodePng(new RgbaImage(Width, height, data)),
-            1,
+            ImageOps.EncodePng(new RgbaImage(width, height * scale, data)),
+            scale,
             0,
             new Point(0, scrollY)
         );

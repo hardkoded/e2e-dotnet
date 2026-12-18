@@ -323,20 +323,25 @@ public sealed class ResolveConfigTests
     [Fact]
     public void Defaults_each_expect_toHaveScreenshot_tolerance_independently_and_keeps_it_out_of_the_config_digest()
     {
-        static ImageTolerance Resolve(string json) => E2EConfig.Parse(json, Root, Env()).ToHaveScreenshot;
-        var defaults = new ImageTolerance(0.2, null, null);
+        static ScreenshotDefaults Resolve(string json) => E2EConfig.Parse(json, Root, Env()).ToHaveScreenshot;
+        var defaults = new ScreenshotDefaults(new ImageTolerance(0.2, null, null), ScreenshotScale.Css);
         Assert.Equal(defaults, Resolve("{}"));
         Assert.Equal(defaults, Resolve("""{ "expect": { "toHaveScreenshot": {} } }"""));
         Assert.Equal(
             defaults with
             {
-                MaxDiffPixels = 0,
+                Tolerance = defaults.Tolerance with { MaxDiffPixels = 0 },
             },
             Resolve("""{ "expect": { "toHaveScreenshot": { "maxDiffPixels": 0 } } }""")
         );
         const string Loose =
             """{ "expect": { "toHaveScreenshot": { "threshold": 0, "maxDiffPixels": 50, "maxDiffPixelRatio": 1 } } }""";
-        Assert.Equal(new ImageTolerance(0, 50, 1), Resolve(Loose));
+        const string DeviceConfig = """{ "expect": { "toHaveScreenshot": { "scale": "device" } } }""";
+        Assert.Equal(new ScreenshotDefaults(new ImageTolerance(0, 50, 1), ScreenshotScale.Css), Resolve(Loose));
+        Assert.Equal(
+            new ScreenshotDefaults(new ImageTolerance(0.2, null, null), ScreenshotScale.Device),
+            Resolve(DeviceConfig)
+        );
         Assert.Equal(
             ResolvedConfig.ComputeConfigDigest(E2EConfig.Parse("{}", Root, Env())),
             ResolvedConfig.ComputeConfigDigest(E2EConfig.Parse(Loose, Root, Env()))
@@ -352,8 +357,13 @@ public sealed class ResolveConfigTests
     )]
     [InlineData(
         """{ "mask": [] }""",
-        "expect.toHaveScreenshot has unknown key \"mask\"; expected one of threshold, maxDiffPixels, maxDiffPixelRatio"
+        "expect.toHaveScreenshot has unknown key \"mask\"; expected one of threshold, maxDiffPixels, maxDiffPixelRatio, scale"
     )]
+    [InlineData(
+        """{ "scale": "native" }""",
+        "expect.toHaveScreenshot.scale must be \"css\" or \"device\", got \"native\""
+    )]
+    [InlineData("""{ "scale": 1 }""", "expect.toHaveScreenshot.scale must be \"css\" or \"device\", got 1")]
     [InlineData("""{ "threshold": 1.5 }""", "expect.toHaveScreenshot.threshold must be a number from 0 to 1, got 1.5")]
     [InlineData(
         """{ "threshold": "0.1" }""",

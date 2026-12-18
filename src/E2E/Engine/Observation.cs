@@ -222,4 +222,11 @@ public sealed record ObserveOptions
     /// viewport proves nothing below it. An engine that cannot capture beyond the viewport throws <c>UNSUPPORTED_CAPABILITY</c>.
     /// </summary>
     public bool FullPage { get; init; }
+
+    /// <summary>
+    /// With <see cref="Pixels"/>, the preferred pixel density to capture at: <see cref="ScreenshotScale.Css"/> (default) for one image pixel
+    /// per logical pixel, or <see cref="ScreenshotScale.Device"/> for native device pixels. Engines that always capture at native density
+    /// (such as mobile or desktop) may ignore this preference and report the actual ratio via <see cref="EngineScreenshot.Scale"/>.
+    /// </summary>
+    public ScreenshotScale? Scale { get; init; }
 }

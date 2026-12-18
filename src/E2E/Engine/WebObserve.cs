@@ -52,6 +52,7 @@ internal static class WebObserve
         OperationBudget budget,
         ViewportSize viewport,
         bool fullPage = false,
+        ScreenshotScale? scale = null,
         Func<IPage, PageScreenshotOptions, Task<byte[]>>? capture = null
     )
     {
@@ -65,7 +66,10 @@ internal static class WebObserve
         var options = new PageScreenshotOptions
         {
             Type = ScreenshotType.Png,
-            Scale = ScreenshotScale.Css,
+            Scale =
+                scale == ScreenshotScale.Device
+                    ? Microsoft.Playwright.ScreenshotScale.Device
+                    : Microsoft.Playwright.ScreenshotScale.Css,
             Animations = ScreenshotAnimations.Disabled,
             Caret = Microsoft.Playwright.ScreenshotCaret.Initial,
             FullPage = fullPage,
@@ -88,13 +92,15 @@ internal static class WebObserve
         // every coordinate the model reads off it. A whole page has no width measured at the same moment as the capture (Playwright stops
         // animations first), so there the asked-for scale stands.
         var width = E2E.Pixels.ReadPngSize(png)?.Width ?? viewport.Width;
+        // A viewport capture measures the ratio off the image. A whole page has no width measured at the same moment as the capture (Playwright stops
+        // animations first), so a requested device scale stands: the device's pixel ratio.
+        var ratio = scroll is not null || viewport.Width <= 0 ? 1 : (double)width / viewport.Width;
+        if (scroll is not null && scale == ScreenshotScale.Device)
+        {
+            ratio = await DevicePixelRatioAsync(page).ConfigureAwait(false);
+        }
         return new PixelCapture(
-            new EngineScreenshot(
-                png,
-                scroll is not null || viewport.Width <= 0 ? 1 : (double)width / viewport.Width,
-                counts.Sum(count => count ?? 0),
-                scroll
-            ),
+            new EngineScreenshot(png, ratio, counts.Sum(count => count ?? 0), scroll),
             masks.Count > 0 && counts.All(count => count is not null)
         );
     }
@@ -102,6 +108,12 @@ internal static class WebObserve
     /// <summary>How far the page is scrolled, in CSS pixels. Upstream's <c>pageScroll</c>.</summary>
     private static async Task<Point> PageScrollAsync(IPage page) =>
         await page.EvaluateAsync<Point>("() => ({ x: window.scrollX, y: window.scrollY })").ConfigureAwait(false);
+
+    /// <summary>The page's device pixel ratio, for a whole page captured at device scale (upstream's <c>pageGeometry</c> dpr).</summary>
+    private static async Task<double> DevicePixelRatioAsync(IPage page) =>
+        await page.EvaluateAsync<double>(
+            "() => (Number.isFinite(window.devicePixelRatio) && window.devicePixelRatio > 0 ? window.devicePixelRatio : 1)"
+        );
 
     // The regions one mask covers, or null when its frame could not say (upstream's Promise.allSettled).
     private static async Task<int?> CountAsync(ILocator mask)

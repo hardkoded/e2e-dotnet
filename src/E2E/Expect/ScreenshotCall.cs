@@ -26,6 +26,7 @@ internal static partial class ScreenshotAssertion
     internal sealed record ScreenshotCall(
         string Stem,
         ImageTolerance Tolerance,
+        ScreenshotScale Scale,
         IReadOnlyList<Locator> Masks,
         (byte R, byte G, byte B) MaskColor,
         TimeSpan? Timeout,
@@ -69,6 +70,8 @@ internal static partial class ScreenshotAssertion
         Time.CheckStepTimeout(options?.Timeout, api + " option");
 
         var stem = name is null ? UnnamedStem(store) : NamedStem(api, name);
+        // A call's own scale wins, else the config's scale, else 'css'.
+        var scale = options?.Scale ?? store.Scale;
         var maxDiffPixelRatio = Fraction(api, "maxDiffPixelRatio", options?.MaxDiffPixelRatio);
         // The two budgets combine as the smaller, so a call that sets either sets both: the config's other one would cap it.
         var budget =
@@ -98,6 +101,7 @@ internal static partial class ScreenshotAssertion
         return new ScreenshotCall(
             stem,
             tolerance,
+            scale,
             masks,
             color,
             options?.Timeout,

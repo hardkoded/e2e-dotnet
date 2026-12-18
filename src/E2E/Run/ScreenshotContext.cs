@@ -49,7 +49,10 @@ internal sealed class ScreenshotContext
     public bool Ci { get; init; }
 
     /// <summary>The tolerance a call starts from; each of its own options wins (upstream's <c>tolerance</c>).</summary>
-    public ImageTolerance Tolerance { get; init; } = ScreenshotTolerance.Default;
+    public ImageTolerance Tolerance { get; init; } = ScreenshotTolerance.Default.Tolerance;
+
+    /// <summary>The capture scale a call starts from; a call's own <see cref="ScreenshotOptions.Scale"/> wins (upstream's <c>scale</c>).</summary>
+    public ScreenshotScale Scale { get; init; } = ScreenshotScale.Css;
 
     /// <summary>Whether the engine can scroll a node into view before it is captured.</summary>
     public bool ScrollsIntoView { get; init; }

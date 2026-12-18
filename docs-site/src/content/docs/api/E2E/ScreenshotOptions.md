@@ -87,6 +87,21 @@ How many pixels may differ. Default 0, or the config's `expect.toHaveScreenshot.
 
 **Value:** [int?](https://learn.microsoft.com/dotnet/api/system.int32)
 
+<a id="E2E_ScreenshotOptions_Scale_"></a>
+<a id="E2E_ScreenshotOptions_Scale"></a>
+
+### Scale
+
+
+```csharp
+public ScreenshotScale? Scale { get; init; }
+```
+
+
+Pixel density of the captured image: [Css](/api/E2E/ScreenshotScale/#E2E_ScreenshotScale_Css) captures one image pixel per CSS pixel or coordinate unit, [Device](/api/E2E/ScreenshotScale/#E2E_ScreenshotScale_Device) keeps native device pixels without downscaling. Default [Css](/api/E2E/ScreenshotScale/#E2E_ScreenshotScale_Css).
+
+**Value:** `ScreenshotScale?`
+
 <a id="E2E_ScreenshotOptions_Threshold_"></a>
 <a id="E2E_ScreenshotOptions_Threshold"></a>
 
