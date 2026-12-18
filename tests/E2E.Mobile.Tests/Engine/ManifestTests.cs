@@ -50,7 +50,6 @@ public sealed class ManifestTests
             "android",
             Harness.Create(options => options with { Platform = MobilePlatform.Android }).Engine.Platform
         );
-        Assert.True(((IEngine)engine).LaunchArgumentValues);
         Assert.NotEqual("unknown", engine.Version);
     }
 

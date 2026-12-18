@@ -77,8 +77,6 @@ public static partial class DesktopEngine
                 Platform = platform,
                 // One worker per target: two would share one screen and one app.
                 Workers = 1,
-                // The desktop engine reads the object form of `app.launchArguments`, spelling it as Apple user defaults.
-                LaunchArgumentValues = true,
                 Validate = (app, options) => Validate(app, options, platform),
                 Prepare = info =>
                 {

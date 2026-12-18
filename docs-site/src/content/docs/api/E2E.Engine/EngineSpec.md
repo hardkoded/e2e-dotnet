@@ -213,22 +213,6 @@ Input to the focused field; needs [Observe](#E2E_Engine_EngineSpec_Observe).
 
 **Value:** [EngineKeyboardSpec](/api/E2E.Engine/EngineKeyboardSpec/)
 
-<a id="E2E_Engine_EngineSpec_LaunchArgumentValues_"></a>
-<a id="E2E_Engine_EngineSpec_LaunchArgumentValues"></a>
-
-### LaunchArgumentValues
-
-
-```csharp
-public bool? LaunchArgumentValues { get; init; }
-```
-
-
-The engine reads the object form of `app.launchArguments` from `EngineAppInfo.LaunchArgumentValues`. Without it the harness
-refuses an object at config load.
-
-**Value:** [bool?](https://learn.microsoft.com/dotnet/api/system.boolean)
-
 <a id="E2E_Engine_EngineSpec_Locate_"></a>
 <a id="E2E_Engine_EngineSpec_Locate"></a>
 

@@ -2707,7 +2707,6 @@ public sealed class AppConfig
     /// <summary>
     /// Arguments every fresh launch of the app takes, as an object of argument name (no leading dash, the engine adds it) to a string, number, boolean,
     /// or list of strings: <c>NSUserDefaults</c> arguments on iOS, <c>am start</c> extras of each value's type on Android. A null value leaves its entry out.
-    /// Only an engine that declares <see cref="EngineSpec.LaunchArgumentValues"/> takes it: for any other engine the object is <c>INVALID_CONFIG</c> at config load.
     /// The object form of upstream's <c>app.launchArguments</c>; .NET-only property, because C# has no union type.
     /// </summary>
     public IReadOnlyDictionary<string, LaunchArgumentValue?>? LaunchArgumentValues { get; init; }

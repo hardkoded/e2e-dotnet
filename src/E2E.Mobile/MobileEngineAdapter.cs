@@ -251,9 +251,6 @@ public sealed partial class MobileEngineAdapter
         | EngineCapabilities.OpenLink
         | EngineCapabilities.ViewportIntersection;
 
-    /// <summary>The device engine reads the object form of <c>app.launchArguments</c>, spelling it for the platform.</summary>
-    bool IEngine.LaunchArgumentValues => true;
-
     /// <summary>
     /// A device target launches an installed app or a build: one of the bundle id and the build path is required. A URL
     /// (a website in the device's browser) is not supported yet, and a link as the bundle id is a mistake: a test opens

@@ -324,19 +324,12 @@ public static class Launch
             : null;
         var target = engine?.Platform ?? handle!.Platform;
         var app = options.App;
-        var launchArguments = new AppConfig
-        {
-            LaunchArguments = app?.LaunchArguments,
-            LaunchArgumentValues = app?.LaunchArgumentValues,
-        };
         if (engine is not null)
         {
-            TargetApps.CheckLaunchArgumentsFor(launchArguments, engine, "target \"" + target + "\" app");
             TargetApps.CheckAllPermissions(app?.AllPermissions ?? false, engine, "target \"" + target + "\" app");
         }
         else
         {
-            TargetApps.CheckLaunchArgumentsFor(launchArguments, handle!, "target \"" + target + "\" app");
             TargetApps.CheckAllPermissions(app?.AllPermissions ?? false, handle!, "target \"" + target + "\" app");
         }
         var declaredApp = new AppConfig

@@ -20,7 +20,6 @@ public sealed class HandleTests
         Assert.Equal(3, handle.Workers);
         Assert.True(handle.SelectsDevice);
         Assert.True(handle.GrantsAllPermissions);
-        Assert.True(handle.LaunchArgumentValues);
         Assert.Equal(EngineIsolation.Worker, handle.Isolation);
         Assert.Contains(MobileEngine.FixtureName, handle.Fixtures!.Keys);
         Assert.Contains("tap", handle.Actions!);
