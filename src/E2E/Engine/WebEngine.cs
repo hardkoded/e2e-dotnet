@@ -2247,7 +2247,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 // The initial image is independent of the reader. A fallback always takes a fresh one.
                 var pixelCapture =
                     options?.Pixels == true
-                        ? InitialPixelsAsync(page, semantic, options.FullPage)
+                        ? InitialPixelsAsync(page, semantic, options.FullPage, options?.Scale)
                         : Task.FromResult<PixelCapture?>(null);
                 // A cancel that ends the image after the read failed has nobody awaiting it.
                 _ = pixelCapture.ContinueWith(
@@ -2281,7 +2281,14 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     await pixelCapture.ConfigureAwait(false);
                     var viewport = await WebSupport.CurrentViewportAsync(page, budget).ConfigureAwait(false);
                     var pixels = await WebObserve
-                        .CapturePixelsAsync(page, budget, viewport, options?.FullPage == true, _seams.CapturePage)
+                        .CapturePixelsAsync(
+                            page,
+                            budget,
+                            viewport,
+                            options?.FullPage == true,
+                            options?.Scale,
+                            _seams.CapturePage
+                        )
                         .ConfigureAwait(false);
                     if (!pixels.MaskingProven)
                     {
@@ -2319,13 +2326,18 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
 
         // The pixels taken with the semantic read, best effort: a screenshot that cannot be taken costs the observation its image, not the
         // step (upstream's `.catch(() => undefined)`). A cancel is not swallowed: it surfaces when the capture awaits them.
-        private async Task<PixelCapture?> InitialPixelsAsync(IPage page, OperationBudget budget, bool fullPage)
+        private async Task<PixelCapture?> InitialPixelsAsync(
+            IPage page,
+            OperationBudget budget,
+            bool fullPage,
+            ScreenshotScale? scale = null
+        )
         {
             try
             {
                 var viewport = await WebSupport.CurrentViewportAsync(page, budget).ConfigureAwait(false);
                 return await WebObserve
-                    .CapturePixelsAsync(page, budget, viewport, fullPage, _seams.CapturePage)
+                    .CapturePixelsAsync(page, budget, viewport, fullPage, scale, _seams.CapturePage)
                     .ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)

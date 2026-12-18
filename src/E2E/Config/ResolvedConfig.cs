@@ -88,7 +88,7 @@ internal sealed record ResolvedConfig
         new() { Timeout = TimeSpan.Zero, Intervals = ExpectRetry.DefaultIntervals };
 
     /// <summary>The tolerance a <c>ToHaveScreenshotAsync</c> call starts from: the config's <c>expect.toHaveScreenshot</c> over the defaults (upstream's <c>toHaveScreenshot</c>).</summary>
-    internal ImageTolerance ToHaveScreenshot { get; init; } = ScreenshotTolerance.Default;
+    internal ScreenshotDefaults ToHaveScreenshot { get; init; } = ScreenshotTolerance.Default;
 
     public required IReadOnlyList<ResolvedTarget> Targets { get; init; }
 

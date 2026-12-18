@@ -232,7 +232,7 @@ public sealed class E2EConfig
     /// Upstream's <c>expect.toHaveScreenshot</c> resolved (<c>ResolvedConfig.toHaveScreenshot</c>): the tolerance a <c>ToHaveScreenshotAsync</c> call
     /// starts from, 0.2 for <c>threshold</c> and no pixel budget by default. It stays out of <see cref="ResolvedConfig.ComputeConfigDigest"/>.
     /// </summary>
-    internal ImageTolerance ToHaveScreenshot { get; private init; } = ScreenshotTolerance.Default;
+    internal ScreenshotDefaults ToHaveScreenshot { get; private init; } = ScreenshotTolerance.Default;
 
     /// <summary>Engine shutdown timeout. Upstream <c>cleanupTimeout</c>, 30 s by default.</summary>
     public TimeSpan CleanupTimeout { get; private init; } = E2EDefaults.CleanupTimeout;
@@ -2446,7 +2446,7 @@ public sealed class E2EConfig
     /// top-level spellings (<c>assertionTimeout</c> and <c>toPass</c>), with a default set under both spellings refused. The
     /// group's <c>toHaveScreenshot</c> is the tolerance every screenshot call starts from (upstream's <c>resolveExpectConfig</c>, <c>config/expect-group.ts</c>).
     /// </summary>
-    private static (TimeSpan Timeout, PassOptions ToPass, ImageTolerance ToHaveScreenshot) ResolveExpectConfig(
+    private static (TimeSpan Timeout, PassOptions ToPass, ScreenshotDefaults ToHaveScreenshot) ResolveExpectConfig(
         JsonElement root
     )
     {
