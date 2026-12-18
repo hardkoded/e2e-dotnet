@@ -19,7 +19,7 @@ OUTSIDE_TESTS = re.compile(r"Cleanup Failure|OneTimeTearDown|TearDown failed|Cat
 
 
 def results(trx):
-    """Yields (method's fully qualified name, outcome) for every result in a .trx file."""
+    """Yields (method's fully qualified name, case name, outcome) for every result in a .trx file."""
     root = ET.parse(trx).getroot()
     names = {}
     for test in root.iterfind(".//t:UnitTest", NS):
@@ -28,7 +28,7 @@ def results(trx):
         name = method.get("name").split("(")[0]
         names[test.get("id")] = name if name.startswith(owner + ".") else f"{owner}.{name}"
     for result in root.iterfind(".//t:UnitTestResult", NS):
-        yield names[result.get("testId")], result.get("outcome")
+        yield names[result.get("testId")], result.get("testName"), result.get("outcome")
 
 
 def main(log, test_filter):
@@ -41,9 +41,9 @@ def main(log, test_filter):
 
     failed = {}
     for trx in glob.glob("**/TestResults/test-results.trx", recursive=True):
-        names = {name for name, outcome in results(trx) if outcome == "Failed"}
-        if names:
-            failed[trx.split("/TestResults/")[0]] = names
+        cases = {(method, case) for method, case, outcome in results(trx) if outcome == "Failed"}
+        if cases:
+            failed[trx.split("/TestResults/")[0]] = cases
     if not failed:
         sys.exit("Not retrying: the run failed, but no test is reported as failed.")
     # A project that fails with no failed test (or writes no .trx) would be lost behind another project's retry.
@@ -51,9 +51,9 @@ def main(log, test_filter):
         sys.exit("Not retrying: the failed projects do not match the failed tests.")
 
     still_failing = False
-    for project, names in failed.items():
+    for project, cases in failed.items():
         # "~" also matches longer names, so the shard's filter still has to apply.
-        query = "(" + "|".join(f"FullyQualifiedName~{name}" for name in sorted(names)) + f")&{test_filter}"
+        query = "(" + "|".join(f"FullyQualifiedName~{name}" for name in sorted({method for method, _ in cases})) + f")&{test_filter}"
         code = subprocess.run(
             ["dotnet", "test", project, "--no-build", "-c", "Release", "--filter", query,
              "--blame-hang-timeout", "5m", "--logger", "trx;LogFileName=retry.trx"]).returncode
@@ -61,13 +61,14 @@ def main(log, test_filter):
             rerun = list(results(f"{project}/TestResults/retry.trx"))
         except FileNotFoundError:
             rerun = []
-        for name in sorted(names):
-            outcomes = {outcome for ran, outcome in rerun if ran == name}
-            # A method's skipped cases are reported under the same name.
-            if "Passed" in outcomes and outcomes <= {"Passed", "NotExecuted"}:
-                print(f"::warning title=Flaky test::{name} failed, then passed on retry")
+        # Each failed case must itself pass: another case of the same method proves nothing about it.
+        for method, case in sorted(cases):
+            label = case if case.startswith(method) else f"{method}: {case}"
+            outcomes = {outcome for ran_method, ran_case, outcome in rerun if (ran_method, ran_case) == (method, case)}
+            if outcomes == {"Passed"}:
+                print(f"::warning title=Flaky test::{label} failed, then passed on retry")
             else:
-                print(f"::error title=Failed test::{name} did not pass on retry")
+                print(f"::error title=Failed test::{label} did not pass on retry")
                 still_failing = True
         still_failing = still_failing or code != 0
     sys.exit(1 if still_failing else 0)
