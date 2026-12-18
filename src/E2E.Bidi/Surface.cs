@@ -541,6 +541,14 @@ internal sealed class BidiSurface
             _worker.Options.Browser == E2E.Bidi.Install.BrowserName.Firefox
         );
         _tabs.Add(tab, background ? TabOrigin.Blank : TabOrigin.Attempt);
+        // A replacement that ran between the check above and the add has already dropped every tab, this one not among them: the generation
+        // moves before it drops them, so seeing it unchanged here means the drop is still to come and takes this tab too.
+        if (generation != _generation)
+        {
+            _tabs.Drop(tab);
+            throw BidiErrors.Superseded();
+        }
+
         try
         {
             // Firefox shares one window pointer across tabs, so a tab opened after a pointer move sees a hover where the previous tab left it. Chromium isolates each tab's pointer, and Firefox needs no reset while the pointer is still at `(0, 0)`.
@@ -560,6 +568,7 @@ internal sealed class BidiSurface
         // A teardown while the tab was set up closed it; the handle has moved on.
         if (generation != _generation)
         {
+            _tabs.Drop(tab);
             throw BidiErrors.Superseded();
         }
 
