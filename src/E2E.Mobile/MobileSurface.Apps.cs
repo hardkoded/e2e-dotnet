@@ -164,7 +164,8 @@ internal sealed partial class MobileSurface
         var label = $"open {app}";
         var held = Held;
         var clock = _runtime.Clock;
-        var deadline = budget is null ? new Deadline(LaunchReadRetryCap, clock)
+        var deadline =
+            budget is null ? new Deadline(LaunchReadRetryCap, clock)
             : budget.Remaining >= Time.Unbounded ? new Deadline(DateTimeOffset.MaxValue)
             : Timing.WaitDeadline(budget.Remaining, clock);
         var until = deadline;

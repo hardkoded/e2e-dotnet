@@ -1394,7 +1394,10 @@ internal sealed class TrackedClient(IDeviceClient inner, InflightCommands inflig
         var abort = new CancellationTokenSource(Timeout.InfiniteTimeSpan, timeProvider ?? TimeProvider.System);
         var callerLeft = new System.Runtime.CompilerServices.StrongBox<bool>();
         var cancellable =
-            method is DeviceMethods.InteractionsPress or DeviceMethods.CommandHardwareButton or DeviceMethods.CaptureSnapshot;
+            method
+            is DeviceMethods.InteractionsPress
+                or DeviceMethods.CommandHardwareButton
+                or DeviceMethods.CaptureSnapshot;
         var left = cancellationToken.CanBeCanceled
             ? cancellationToken.Register(
                 static state =>

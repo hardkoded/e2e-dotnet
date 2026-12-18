@@ -344,11 +344,7 @@ internal sealed class InputBudget(
         }
 
         using var deadline = new CancellationTokenSource();
-        using var request = CancellationTokenSource.CreateLinkedTokenSource(
-            signal,
-            cancellationToken,
-            deadline.Token
-        );
+        using var request = CancellationTokenSource.CreateLinkedTokenSource(signal, cancellationToken, deadline.Token);
         var pending = dispatch(request.Token);
         track(pending);
         try

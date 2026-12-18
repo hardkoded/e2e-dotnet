@@ -1584,7 +1584,9 @@ public sealed class LifecycleTests
         var h = Harness.Create();
         var session = await h.Boot();
         var calls = 0;
-        h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ => ++calls == 1 ? SparseScreen() : FakeDeviceClient.SettingsSnapshot());
+        h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ =>
+            ++calls == 1 ? SparseScreen() : FakeDeviceClient.SettingsSnapshot()
+        );
         await session.RestartAsync(OpenWithin(TimeSpan.FromSeconds(10)), CancellationToken.None);
         Assert.Equal(2, calls);
 
@@ -1600,14 +1602,12 @@ public sealed class LifecycleTests
 
         // A transient APP_NOT_RUNNING followed by a sparse capture clears the old error so sparse retry proceeds cleanly.
         var mixedCalls = 0;
-        h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ =>
-            ++mixedCalls switch
+        h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ => ++mixedCalls switch
             {
                 1 => throw NotRunning(),
                 2 => SparseScreen(),
                 _ => FakeDeviceClient.SettingsSnapshot(),
-            }
-        );
+            });
         await session.RestartAsync(OpenWithin(TimeSpan.FromSeconds(2)), CancellationToken.None);
         Assert.Equal(3, mixedCalls);
     }
@@ -1676,7 +1676,10 @@ public sealed class LifecycleTests
                 ? throw new AgentDeviceError(
                     "COMMAND_FAILED",
                     "content-poor window",
-                    new Dictionary<string, object?> { ["androidSnapshotHelperFailureReason"] = "content-poor-app-window" }
+                    new Dictionary<string, object?>
+                    {
+                        ["androidSnapshotHelperFailureReason"] = "content-poor-app-window",
+                    }
                 )
                 : FakeDeviceClient.SettingsSnapshot()
         );
@@ -1716,9 +1719,7 @@ public sealed class LifecycleTests
         // Transient error followed by a slow retry reports the startup error before the deadline signal aborts.
         var retryCalls = 0;
         h.Fake.RespondAsync(DeviceMethods.CaptureSnapshot, (_, _) =>
-            ++retryCalls == 1
-                ? throw NotRunning()
-                : new TaskCompletionSource<JsonNode?>().Task
+            ++retryCalls == 1 ? throw NotRunning() : new TaskCompletionSource<JsonNode?>().Task
         );
         using var retryTimeout = new CancellationTokenSource(TimeSpan.FromMilliseconds(350), h.Clock);
         var stuck = session.RestartAsync(
@@ -1733,11 +1734,7 @@ public sealed class LifecycleTests
         await h.Clock.SpendUntil(stuck, TimeSpan.FromMilliseconds(20));
         var second = await Assert.ThrowsAsync<EngineException>(() => stuck);
         Assert.Equal("ENGINE_FAILURE", second.Code);
-        Assert.Contains(
-            "launched the app, but its screen stayed unreadable",
-            second.Message,
-            StringComparison.Ordinal
-        );
+        Assert.Contains("launched the app, but its screen stayed unreadable", second.Message, StringComparison.Ordinal);
     }
 
     [Fact]

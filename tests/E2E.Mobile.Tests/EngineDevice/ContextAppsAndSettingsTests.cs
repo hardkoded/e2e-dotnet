@@ -809,28 +809,28 @@ public sealed class ContextAppsAndSettingsTests
             h.Fake.Calls,
             before,
             [
-            // The permissions name the app, so they go in before the first launch with no open to bind the session.
-            Permission("camera", "grant"),
-            Permission("location", "deny"),
-            ..fresh,
-            Permission("camera", "grant"),
-            Permission("location", "deny"),
-            ..fresh,
-            // A state clear resets the permissions with the data. They are put back before the relaunch.
-            (
-                "settings.update",
-                """{"platform":"ios","setting":"clear-app-state","state":"clear","app":"com.example.app"}"""
-            ),
-            Permission("camera", "grant"),
-            Permission("location", "deny"),
-            ..fresh,
-            // A foreground-only open, and another app, take none of the engine's options.
-            ..Open("\"app\":\"com.example.app\""),
-            ..Open("\"app\":\"com.other\",\"relaunch\":true"),
-            ("apps.close", """{"platform":"ios","app":"com.example.app"}"""),
-            Permission("camera", "grant"),
-            Permission("location", "deny"),
-            ..fresh,
+                // The permissions name the app, so they go in before the first launch with no open to bind the session.
+                Permission("camera", "grant"),
+                Permission("location", "deny"),
+                .. fresh,
+                Permission("camera", "grant"),
+                Permission("location", "deny"),
+                .. fresh,
+                // A state clear resets the permissions with the data. They are put back before the relaunch.
+                (
+                    "settings.update",
+                    """{"platform":"ios","setting":"clear-app-state","state":"clear","app":"com.example.app"}"""
+                ),
+                Permission("camera", "grant"),
+                Permission("location", "deny"),
+                .. fresh,
+                // A foreground-only open, and another app, take none of the engine's options.
+                .. Open("\"app\":\"com.example.app\""),
+                .. Open("\"app\":\"com.other\",\"relaunch\":true"),
+                ("apps.close", """{"platform":"ios","app":"com.example.app"}"""),
+                Permission("camera", "grant"),
+                Permission("location", "deny"),
+                .. fresh,
             ]
         );
     }
@@ -877,16 +877,16 @@ public sealed class ContextAppsAndSettingsTests
             h.Fake.Calls,
             before,
             [
-            All("com.example.app"),
-            ..fresh,
-            (
-                "settings.update",
-                $$"""{"platform":"{{wire}}","setting":"clear-app-state","state":"clear","app":"com.example.app"}"""
-            ),
-            All("com.example.app"),
-            ..fresh,
-            All("com.other"),
-            ..Open("com.other"),
+                All("com.example.app"),
+                .. fresh,
+                (
+                    "settings.update",
+                    $$"""{"platform":"{{wire}}","setting":"clear-app-state","state":"clear","app":"com.example.app"}"""
+                ),
+                All("com.example.app"),
+                .. fresh,
+                All("com.other"),
+                .. Open("com.other"),
             ]
         );
     }
