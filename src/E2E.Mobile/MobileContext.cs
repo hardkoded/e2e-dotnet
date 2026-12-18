@@ -161,6 +161,10 @@ public sealed class MobileContext : Context
     /// <inheritdoc cref="Device.UnlockAsync"/>
     public Task UnlockAsync(CancellationToken cancellationToken = default) => Device.UnlockAsync(cancellationToken);
 
+    /// <inheritdoc cref="Device.IsLockedAsync"/>
+    public Task<bool> IsLockedAsync(CancellationToken cancellationToken = default) =>
+        Device.IsLockedAsync(cancellationToken);
+
     /// <inheritdoc cref="Device.AlertAsync"/>
     public Task AlertAsync(AlertAction action, CancellationToken cancellationToken = default) =>
         Device.AlertAsync(action, cancellationToken);

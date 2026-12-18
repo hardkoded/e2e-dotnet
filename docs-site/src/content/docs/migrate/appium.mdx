@@ -292,6 +292,7 @@ Planned rows are on the roadmap, and Not yet rows have no date. Not planned rows
 | `driver.getLogs('logcat')`, `'syslog'`, `'crashlog'` | Run `adb logcat` or `xcrun simctl spawn <udid> log stream` from a `[SetUp]` with `System.Diagnostics.Process` |
 | `queryAppState(id)` | Partial: `MobileContext.IsAppInstalledAsync(id)` for installed, `MobileContext.ForegroundAppAsync()` for the app in front. Running in the background has no equivalent |
 | `driver.lock()`, `driver.unlock()`, `mobile: lock`, `mobile: unlock` | `MobileContext.LockAsync()`, `MobileContext.UnlockAsync()`; Android 11 or newer, or an iOS simulator. For `lock(seconds)`, wait between the two. `MobileContext.UnlockAsync()` enters no PIN or passcode |
+| `driver.isLocked()`, `mobile: isLocked` | `MobileContext.IsLockedAsync()`; Android phone or tablet, or an iOS simulator |
 | `mobile: pressButton` with `volumeUp` or `volumeDown`, `pressKeyCode` for power or volume | `MobileContext.PressButtonAsync(HardwareButton.VolumeUp)`, `VolumeDown`, `Power`; not on an iOS simulator. See [Press a hardware button](/get-started/mobile/#press-a-hardware-button). Not on TestMu |
 | `driver.openNotifications()`, `mobile: pushNotification` | `Screen.SwipeAsync(new SwipePathOptions { From = ..., To = ... })` from the top edge; `xcrun simctl push` from .NET |
 | `driver.pushFile()`, `pullFile()`, `pullFolder()` | `adb push`, `adb pull`, or `xcrun simctl addmedia` from .NET; local devices only |

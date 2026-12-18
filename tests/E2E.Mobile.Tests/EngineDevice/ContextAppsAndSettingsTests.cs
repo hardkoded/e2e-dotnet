@@ -276,6 +276,12 @@ public sealed class ContextAppsAndSettingsTests
             ["appName"] = "Settings",
             ["appBundleId"] = "com.apple.Preferences",
         });
+        h.Fake.Respond(DeviceMethods.CommandLockScreen, args => new JsonObject
+        {
+            ["action"] = "lock-screen",
+            ["state"] = args?["action"]?.GetValue<string>() == "lock" ? "locked" : "unlocked",
+            ["message"] = "done",
+        });
         h.Fake.Respond(DeviceMethods.CommandClipboard, args =>
             args?["action"]?.GetValue<string>() == "read"
                 ? new JsonObject { ["action"] = "read", ["text"] = "pasted" }
@@ -300,6 +306,7 @@ public sealed class ContextAppsAndSettingsTests
         await device.ShakeAsync();
         await device.LockAsync();
         await device.UnlockAsync();
+        Assert.False(await device.IsLockedAsync());
         await device.AlertAsync(AlertAction.Accept);
         await device.DismissKeyboardAsync();
         Assert.Equal("pasted", await device.ClipboardAsync());
@@ -331,6 +338,7 @@ public sealed class ContextAppsAndSettingsTests
             ("command.shake", """{"platform":"ios"}"""),
             ("command.lockScreen", """{"platform":"ios","action":"lock"}"""),
             ("command.lockScreen", """{"platform":"ios","action":"unlock"}"""),
+            ("command.lockScreen", """{"platform":"ios","action":"status"}"""),
             ("command.alert", """{"platform":"ios","action":"accept"}"""),
             ("command.keyboard", """{"action":"dismiss"}"""),
             ("command.clipboard", """{"platform":"ios","action":"read"}"""),
@@ -1244,6 +1252,160 @@ public sealed class ContextAppsAndSettingsTests
         var failure = await Assert.ThrowsAsync<EngineException>(() => session.Device.LockAsync());
         Assert.Equal("ENGINE_FAILURE", failure.Code);
         Assert.Contains("still reports the keyguard hidden", failure.Message);
+    }
+
+    [Fact]
+    public async Task Reads_the_lock_state_through_lock_screen_status_on_Android_and_iOS()
+    {
+        // Android: the state starts unlocked, then locked.
+        var android = Harness.Create(
+            options => options with { Platform = MobilePlatform.Android, Device = "emulator-5554" },
+            true,
+            app => app with { BundleId = "com.example.app" }
+        );
+        var androidSession = await OpenAttempt(android);
+        var locked = false;
+        android.Fake.Respond(DeviceMethods.CommandLockScreen, _ => new JsonObject
+        {
+            ["action"] = "lock-screen",
+            ["state"] = locked ? "locked" : "unlocked",
+            ["message"] = $"Screen is {locked}",
+        });
+        var androidBefore = android.Fake.Calls.Count;
+        Assert.False(await androidSession.Device.IsLockedAsync());
+        locked = true;
+        Assert.True(await androidSession.Device.IsLockedAsync());
+        JsonAssert.Calls(
+            android.Fake.Calls,
+            androidBefore,
+            ("command.lockScreen", """{"platform":"android","serial":"emulator-5554","action":"status"}"""),
+            ("command.lockScreen", """{"platform":"android","serial":"emulator-5554","action":"status"}""")
+        );
+
+        // iOS: the simulator's state is locked.
+        var ios = Harness.Create(options => options with { Device = "iPhone 16e" });
+        var iosSession = await OpenAttempt(ios);
+        ios.Fake.Respond(DeviceMethods.CommandLockScreen, _ => new JsonObject
+        {
+            ["action"] = "lock-screen",
+            ["state"] = "locked",
+            ["message"] = "Screen is locked",
+        });
+        Assert.True(await iosSession.Device.IsLockedAsync());
+        JsonAssert.Args(
+            """{"platform":"ios","device":"iPhone 16e","action":"status"}""",
+            ios.Fake.LastArgs("command.lockScreen")
+        );
+    }
+
+    [Fact]
+    public async Task Maps_unsupported_devices_and_pre_0_21_47_daemons_on_isLocked_to_UNSUPPORTED_CAPABILITY_and_keeps_missing_sessions_as_INVALID_STATE()
+    {
+        (string Code, string Message, Dictionary<string, object?>? Details)[] unsupported =
+        [
+            (
+                "UNSUPPORTED_OPERATION",
+                "Runtime operation lock-screen status is unavailable",
+                new Dictionary<string, object?>
+                {
+                    ["reason"] = "unsupported-device-kind",
+                    ["hint"] = "lock-screen is supported on iPhone and iPad simulators only.",
+                }
+            ),
+            ("INVALID_ARGS", "lock-screen requires exactly one action: lock, unlock.", null),
+            (
+                "COMMAND_FAILED",
+                "lock-screen has no runtime execution on the generic route",
+                new Dictionary<string, object?> { ["reason"] = "generic-route-runtime-missing" }
+            ),
+        ];
+        foreach (var (code, message, details) in unsupported)
+        {
+            var h = Harness.Create();
+            var session = await OpenAttempt(h);
+            h.Fake.Respond(DeviceMethods.CommandLockScreen, _ => throw new AgentDeviceError(code, message, details));
+            var failure = await Assert.ThrowsAsync<EngineException>(() => session.Device.IsLockedAsync());
+            Assert.Equal("UNSUPPORTED_CAPABILITY", failure.Code);
+            Assert.Contains(message, failure.Message);
+        }
+
+        (string Code, string Message, Dictionary<string, object?>? Details)[] missingSession =
+        [
+            ("SESSION_NOT_FOUND", "No active session \"e2e-ios-0\". Run open with --session e2e-ios-0 first.", null),
+            (
+                "INVALID_ARGS",
+                "lock-screen requires an active session or an explicit device selector.",
+                new Dictionary<string, object?>
+                {
+                    ["reason"] = "session_or_device_selector_required",
+                    ["dispatched"] = "no",
+                }
+            ),
+        ];
+        foreach (var (code, message, details) in missingSession)
+        {
+            var h = Harness.Create();
+            var session = await OpenAttempt(h);
+            h.Fake.Respond(DeviceMethods.CommandLockScreen, _ => throw new AgentDeviceError(code, message, details));
+            var failure = await Assert.ThrowsAsync<EngineException>(() => session.Device.IsLockedAsync());
+            Assert.Equal("INVALID_STATE", failure.Code);
+        }
+    }
+
+    [Fact]
+    public async Task Keeps_other_INVALID_ARGS_refusals_on_isLocked_as_ENGINE_FAILURE_with_their_hint_such_as_a_session_selector_conflict()
+    {
+        var h = Harness.Create();
+        var session = await OpenAttempt(h);
+        var device = session.Device;
+        h.Fake.Respond(DeviceMethods.CommandLockScreen, _ => throw new AgentDeviceError(
+                "INVALID_ARGS",
+                "Session \"e2e-ios-0\" is already bound to iPhone 16e, but this request selected device=iPhone 17 Pro.",
+                new Dictionary<string, object?>
+                {
+                    ["session"] = "e2e-ios-0",
+                    ["conflicts"] = new object[] { "device=iPhone 17 Pro" },
+                    ["hint"] = "To use the selected device, open it with a different --session name.",
+                }
+            ));
+        var conflict = await Assert.ThrowsAsync<EngineException>(() => device.IsLockedAsync());
+        Assert.Equal("ENGINE_FAILURE", conflict.Code);
+        Assert.Contains(
+            "but this request selected device=iPhone 17 Pro. Hint: To use the selected device, open it with a different --session name.",
+            conflict.Message
+        );
+    }
+
+    [Fact]
+    public async Task Reports_unreadable_or_unexpected_lock_screen_status_responses_as_ENGINE_FAILURE()
+    {
+        var h = Android("com.example.app");
+        var session = await OpenAttempt(h);
+        var device = session.Device;
+        h.Fake.Respond(DeviceMethods.CommandLockScreen, _ =>
+            throw new AgentDeviceError(
+                "COMMAND_FAILED",
+                "Unable to read the keyguard state of Pixel 9",
+                new Dictionary<string, object?> { ["reason"] = "lock-screen-state-unreadable", ["dispatched"] = "no" }
+            )
+        );
+        var unreadable = await Assert.ThrowsAsync<EngineException>(() => device.IsLockedAsync());
+        Assert.Equal("ENGINE_FAILURE", unreadable.Code);
+        Assert.Contains("Unable to read the keyguard state", unreadable.Message);
+
+        h.Fake.Respond(DeviceMethods.CommandLockScreen, _ => new JsonObject { ["action"] = "lock-screen" });
+        var noState = await Assert.ThrowsAsync<EngineException>(() => device.IsLockedAsync());
+        Assert.Equal("ENGINE_FAILURE", noState.Code);
+        Assert.Contains("reported no lock state", noState.Message);
+
+        h.Fake.Respond(DeviceMethods.CommandLockScreen, _ => new JsonObject
+        {
+            ["action"] = "lock-screen",
+            ["state"] = "unknown",
+        });
+        var unexpected = await Assert.ThrowsAsync<EngineException>(() => device.IsLockedAsync());
+        Assert.Equal("ENGINE_FAILURE", unexpected.Code);
+        Assert.Contains("unexpected lock state \"unknown\"", unexpected.Message);
     }
 
     [Fact]
