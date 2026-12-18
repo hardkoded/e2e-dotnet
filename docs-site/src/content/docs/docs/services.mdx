@@ -40,7 +40,7 @@ Services start in the order you add them and stop in reverse order. A name set t
 
 ## Start a service for some targets
 
-Pass `autoStart: false` to `Define.DefineService` for a service only some targets use: `Define.DefineService(Start, null, null, false)`. List the service in the `needs` object of a target that uses it; the object's keys are the service names (like `needs: { email }`). A service with `autoStart: false` starts only when a target that runs tests lists it in `needs`, and only the targets that list it see its value.
+Pass `autoStart: false` to `Define.DefineService` for a service only some targets use: `Define.DefineService(Start, null, null, false)`. List the service in the `needs` object of a target that uses it; the object's keys are the service names (like `needs: { email }`). A service with `autoStart: false` starts only when a target lists it in `needs`, and only the targets that list it see its value. The start selection uses all config targets, not the run's selected targets.
 
 ```csharp
 var payments = Define.DefineService(Start, null, null, false);

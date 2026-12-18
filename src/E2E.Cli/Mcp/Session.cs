@@ -763,7 +763,7 @@ internal sealed class SessionHost : IDisposable
                             config.AgentNames[0],
                             config.Agent.Tools,
                             factories,
-                            RunApps.ServicesOf(config)
+                            TargetServiceValues.Of(RunApps.ServicesOf(config), config.ServiceEntries, target)
                         )
                         .Tools
                     : config.Agent.Tools,

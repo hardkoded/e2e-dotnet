@@ -2617,7 +2617,7 @@ public sealed class TargetConfig
 
     public required AppConfig App { get; init; }
 
-    /// <summary>The names of <c>services</c> this target uses (upstream's <c>needs</c>): a service with <c>autoStart: false</c> starts only when a target that runs tests lists its name here, and only this target sees its value.</summary>
+    /// <summary>The names of <c>services</c> this target uses (upstream's <c>needs</c>): a service with <c>autoStart: false</c> starts only when a target lists its name here, and only this target sees its value.</summary>
     public IReadOnlyList<string> Needs { get; init; } = [];
 
     /// <summary>This target with another app: the one resolved on the port its command was started on.</summary>

@@ -367,6 +367,13 @@ public abstract class E2EFixture
             : await RunApps
                 .StartServicesAsync(Config, null, cancellationToken, null, ForceSignal)
                 .ConfigureAwait(false);
+        // A target sees only the services it needs: the ones that start on their own and the ones it lists in needs (upstream's pickServices).
+        // The check below uses that view, so the same ServiceValues instance is the one the launch uses.
+        // A test handed over from a host takes the host's service policy for the app it uses, so the host's values are kept as they are.
+        if (SessionHandover.HostConfig is null)
+        {
+            services = TargetServiceValues.Of(services, Config.ServiceEntries, declared);
+        }
         // The factories of the agents this session runs are called now, before the app command starts, so a factory that
         // throws fails the attempt with no app started (upstream's `checkAgentTools` in `runner.ts`, over the config's agents
         // with the run's own in-memory agents merged over them; here the fixture's agents are that merge). The session
@@ -383,8 +390,6 @@ public abstract class E2EFixture
             },
             services
         );
-        // A target sees only the services it needs: the ones that start on their own and the ones it lists in needs (upstream's pickServices).
-        services = TargetServiceValues.Of(services, Config.ServiceEntries, declared);
         if (
             SessionHandover.HostTarget is null
             && declared.App.Command is not null

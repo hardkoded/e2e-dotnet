@@ -46,12 +46,24 @@ internal static class TargetServiceValues
         ArgumentNullException.ThrowIfNull(values);
         ArgumentNullException.ThrowIfNull(target);
         var visible = new HashSet<string>();
+        var allVisible = true;
         foreach (var entry in entries)
         {
             if (entry.Service.StartsOnItsOwn || target.Needs.Contains(entry.Name))
             {
                 visible.Add(entry.Name);
             }
+            else
+            {
+                allVisible = false;
+            }
+        }
+
+        // When every entry is visible, the target sees the same values as the full set, so the same ServiceValues instance is
+        // kept and tool caches keyed on its identity are not rebuilt.
+        if (allVisible)
+        {
+            return values;
         }
 
         var dict = new Dictionary<string, object>();

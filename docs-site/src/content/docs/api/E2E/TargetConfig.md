@@ -99,7 +99,7 @@ public IReadOnlyList<string> Needs { get; init; }
 ```
 
 
-The names of `services` this target uses (upstream's `needs`): a service with `autoStart: false` starts only when a target that runs tests lists its name here, and only this target sees its value.
+The names of `services` this target uses (upstream's `needs`): a service with `autoStart: false` starts only when a target lists its name here, and only this target sees its value.
 
 **Value:** [IReadOnlyList&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1)
 

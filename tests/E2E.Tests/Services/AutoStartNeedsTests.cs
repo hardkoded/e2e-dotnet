@@ -94,6 +94,17 @@ public sealed class AutoStartNeedsTests
     }
 
     [Fact]
+    public void TargetServiceValues_Returns_the_same_instance_when_all_entries_are_visible()
+    {
+        var alpha = Yielding();
+        var values = new ServiceValues(new Dictionary<string, object> { ["alpha"] = new object() });
+        var entries = new List<(string Name, Service Service)> { ("alpha", alpha) };
+        var target = Target();
+        var seen = TargetServiceValues.Of(values, entries, target);
+        Assert.Same(values, seen);
+    }
+
+    [Fact]
     public void CheckTargetNeeds_Rejects_a_need_that_is_not_a_service()
     {
         var config = E2EConfig
