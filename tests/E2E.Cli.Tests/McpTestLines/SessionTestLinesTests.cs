@@ -528,6 +528,15 @@ public sealed class SessionTestLinesTests
         Assert.Matches(@"^No test lines yet\.", session.Lines.Draft());
     }
 
+    // Partial: upstream also sets platform: 'electron'; the port has no platform label, so only the declared verb is checked.
+    [Fact]
+    public async Task Partial_Drafts_screen_back_by_the_declared_verb_not_by_its_platform_label()
+    {
+        var session = new TestLineHarness([], verbs: [ExecutorVerb.Back]);
+        await session.RunAsync("back");
+        Assert.Contains("await Screen.BackAsync();", session.Lines.Draft(), StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task Records_the_opening_of_the_app_as_App_OpenAsync_and_drafts_the_lines_in_order()
     {
