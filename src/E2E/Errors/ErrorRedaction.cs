@@ -101,12 +101,16 @@ internal static class ErrorRedaction
             {
                 Screenshot = agent.Screenshot,
                 FromActionHook = agent.FromActionHook,
+                Translated = agent.Translated,
+                FromPlainFailure = agent.FromPlainFailure,
                 Details = redactedDetails,
             },
             AgentException agent => new AgentException(agent.Code, message, agent.Blocked, inner)
             {
                 Screenshot = agent.Screenshot,
                 FromActionHook = agent.FromActionHook,
+                Translated = agent.Translated,
+                FromPlainFailure = agent.FromPlainFailure,
                 Details = redactedDetails,
             },
             ConfigurationException config when inner is null => new ConfigurationException(config.Code, message)

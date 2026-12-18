@@ -57,4 +57,21 @@ public sealed class AttemptScopeTrackTests
         Assert.Same(explicitError, thrown);
         Assert.False(thrown.Blocked);
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Reads_a_redacted_translated_agent_error_as_a_blocked_APP_NOT_OPEN(bool generic)
+    {
+        var engine = new EngineException(EngineErrorCodes.InvalidState, "no page is open for tok-123");
+        var redacted = ErrorRedaction.Cause(AgentError.ToAgentError(engine), text =>
+            text.Replace("tok-123", "<secret>")
+        )!;
+
+        var thrown = await ThrownByTrackAsync(redacted, generic);
+
+        Assert.Equal("APP_NOT_OPEN", thrown.Code);
+        Assert.True(thrown.Blocked);
+        Assert.DoesNotContain("tok-123", thrown.Message, StringComparison.Ordinal);
+    }
 }
