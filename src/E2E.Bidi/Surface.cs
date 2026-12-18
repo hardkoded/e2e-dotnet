@@ -1100,10 +1100,12 @@ internal sealed class BidiSurface
             }
             else
             {
+                // The generation this navigation chose its context in: a replacement before the tab opens supersedes it, whatever runs then.
+                var chosen = _generation;
                 var work = Task.Run(async () =>
                 {
                     var tab = await budget
-                        .SendAsync(() => NewTabAsync(_generation, false, budget, call.Signal))
+                        .SendAsync(() => NewTabAsync(chosen, false, budget, call.Signal))
                         .ConfigureAwait(false);
                     _tabs.Show(tab);
                     return tab;
