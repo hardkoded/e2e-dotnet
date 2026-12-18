@@ -50,8 +50,8 @@ internal sealed class TestLineOptions
     /// <summary>What the newest observation lists at a viewport point, through the step's own hit test. Upstream's <c>context.actions.hitTest</c>.</summary>
     public Func<Point, CancellationToken, Task<PointHit>>? HitTest { get; init; }
 
-    /// <summary>The bare-point verbs the session's engine takes (upstream's <c>target.verbs</c> <c>tapAt</c>, <c>hoverAt</c>, <c>dragAt</c>, and <c>swipeAt</c>).</summary>
-    public IReadOnlySet<ExecutorVerb>? BarePointVerbs { get; init; }
+    /// <summary>The verbs the session's engine takes: <c>back</c> and the bare-point verbs <c>tapAt</c>, <c>hoverAt</c>, <c>dragAt</c>, and <c>swipeAt</c> decide which lines a test can have (upstream's <c>target.verbs</c>).</summary>
+    public IReadOnlySet<ExecutorVerb>? Verbs { get; init; }
 
     /// <summary>The app's base URL, which a navigation line is made relative to.</summary>
     public Uri? AppBase { get; init; }
@@ -523,7 +523,9 @@ internal sealed class SessionTestLines(TestLineOptions options)
             case "navigate":
                 return LinePlan.Of(NavigationLine(Field(args, "url") ?? "", _options.AppBase));
             case "back":
-                return LinePlan.Of("await Screen.BackAsync();");
+                return _options.Verbs?.Contains(ExecutorVerb.Back) == true
+                    ? LinePlan.Of("await Screen.BackAsync();")
+                    : LinePlan.None("this engine does not support Screen.BackAsync() in a test");
             case "resize_viewport":
                 return LinePlan.None(
                     "set "
@@ -574,7 +576,7 @@ internal sealed class SessionTestLines(TestLineOptions options)
         }
 
         var tap = name == "tap_at";
-        if (_options.BarePointVerbs?.Contains(tap ? ExecutorVerb.TapAt : ExecutorVerb.HoverAt) == true)
+        if (_options.Verbs?.Contains(tap ? ExecutorVerb.TapAt : ExecutorVerb.HoverAt) == true)
         {
             if (!tap)
             {
@@ -628,7 +630,7 @@ internal sealed class SessionTestLines(TestLineOptions options)
             return null;
         }
 
-        if (_options.BarePointVerbs?.Contains(ExecutorVerb.DragAt) == true)
+        if (_options.Verbs?.Contains(ExecutorVerb.DragAt) == true)
         {
             return LinePlan.None(
                 "a drag between bare points has no screen call; drag a listed node onto another by id for a line"

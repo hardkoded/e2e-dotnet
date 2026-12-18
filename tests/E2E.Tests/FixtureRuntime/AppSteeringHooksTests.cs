@@ -93,17 +93,29 @@ public sealed class AppSteeringHooksTests
         session.Complete();
     }
 
+    // Upstream's engine has back and no navigate; here the engine has no Open hook (a device with no address).
+    [Fact]
+    public async Task Supports_screen_back_on_a_handle_with_history_but_no_navigation_hook()
+    {
+        var calls = new List<string>();
+        await using var session = await StartAsync(calls, baseUrl: null, device: true, back: () => calls.Add("back"));
+        await session.Screen.BackAsync();
+        Assert.Equal(["back"], calls);
+        session.Complete();
+    }
+
     private static Task<E2ESession> StartAsync(
         List<string> calls,
         string? baseUrl,
         bool device = false,
-        Exception? restartFailure = null
+        Exception? restartFailure = null,
+        Action? back = null
     )
     {
         return E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = new SteerableEngine(calls, device, restartFailure).Handle,
+                EngineHandle = new SteerableEngine(calls, device, restartFailure, back).Handle,
                 BaseUrl = baseUrl,
                 TestTitle = "steerable",
                 CacheEnabled = false,
@@ -111,7 +123,7 @@ public sealed class AppSteeringHooksTests
         );
     }
 
-    private sealed class SteerableEngine(List<string> calls, bool device, Exception? restartFailure)
+    private sealed class SteerableEngine(List<string> calls, bool device, Exception? restartFailure, Action? back)
     {
         /// <summary>The handle of this engine.</summary>
         public EngineHandle Handle =>
@@ -142,12 +154,20 @@ public sealed class AppSteeringHooksTests
                                 return Task.CompletedTask;
                             },
                         Back = context =>
-                            Task.FromException(
-                                new EngineException(
-                                    "UNSUPPORTED_CAPABILITY",
-                                    "screen.back is not supported by this engine."
-                                )
-                            ),
+                        {
+                            if (back is null)
+                            {
+                                return Task.FromException(
+                                    new EngineException(
+                                        "UNSUPPORTED_CAPABILITY",
+                                        "screen.back is not supported by this engine."
+                                    )
+                                );
+                            }
+
+                            back();
+                            return Task.CompletedTask;
+                        },
                         Restart = context =>
                         {
                             if (restartFailure is not null)

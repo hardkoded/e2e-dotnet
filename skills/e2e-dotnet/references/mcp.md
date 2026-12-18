@@ -206,7 +206,7 @@ recording into tests, one behavior each with its checks at the end (topic
   a failed action prints none.
 - A fill names `Credentials.User(name).Username`, `.Password`, or
   `Secrets.Get(name)`, never a value. A `navigate` on the app's origin is
-  `Screen.NavigateAsync("/settings")`; `back` is `Screen.BackAsync()`.
+  `Screen.NavigateAsync("/settings")`; `back` is `Screen.BackAsync()` when the engine takes the `back` verb, and has no line when it does not.
 - A point tool prints the line of the listed control under its point:
   `tap_at` and `hover_at` as `TapAsync()` and `HoverAsync()` and `drag_at`
   as `DragToAsync(...)` where the engine cannot take the bare point, and
