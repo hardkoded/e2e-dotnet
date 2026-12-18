@@ -81,6 +81,9 @@ internal sealed partial class DesktopSurface
 
     private Attempt? _attempt;
 
+    /// <summary>How many closes still restore the clipboard or quit the app: an attempt started before they settle could launch the app they then quit. Upstream's <c>closing</c>.</summary>
+    private int _closing;
+
     /// <summary>The window a test made active with <c>window.activate()</c>, which every read and command then uses until it closes or the app quits.</summary>
     private string? _chosenWindow;
 
@@ -233,6 +236,13 @@ internal sealed partial class DesktopSurface
             throw InvalidState("an attempt is already running on this desktop engine");
         }
 
+        if (Volatile.Read(ref _closing) > 0)
+        {
+            throw Unsupported(
+                "the desktop runtime supports one context at a time on this screen, and the last one is still closing. Wait for its close to finish first"
+            );
+        }
+
         _attempt = new Attempt(context.ArtifactsDir, context.Screen);
         _copied = null;
         Forget();
@@ -243,15 +253,25 @@ internal sealed partial class DesktopSurface
 
     /// <summary>
     /// Quits the app the attempt launched, so the next test starts from a closed app as the first one did. A quit that fails is reported, and the
-    /// engine keeps the process as its own, so <see cref="DisposeAsync"/> tries again. Upstream's <c>endAttempt</c>.
+    /// engine keeps the process as its own, so <see cref="DisposeAsync"/> tries again. The attempt stops reaching the app at once, and the
+    /// surface stays taken until the close settles, so a <see cref="StartAttempt"/> before then is refused (<c>UNSUPPORTED_CAPABILITY</c>), whether
+    /// the close succeeds or fails. Upstream's <c>endAttempt</c> (the surface's <c>close</c>, e2e-inc/e2e#3172).
     /// </summary>
     public async Task EndAttemptAsync(CancellationToken signal, int timeoutMs)
     {
         _attempt = null;
         _copied = null;
         Forget();
-        await ReleaseClipboardAsync(signal, timeoutMs).ConfigureAwait(false);
-        await _appProcess.QuitAsync(signal, timeoutMs).ConfigureAwait(false);
+        Interlocked.Increment(ref _closing);
+        try
+        {
+            await ReleaseClipboardAsync(signal, timeoutMs).ConfigureAwait(false);
+            await _appProcess.QuitAsync(signal, timeoutMs).ConfigureAwait(false);
+        }
+        finally
+        {
+            Interlocked.Decrement(ref _closing);
+        }
     }
 
     /// <summary>Upstream's <c>dispose</c>.</summary>

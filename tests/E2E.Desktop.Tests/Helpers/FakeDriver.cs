@@ -153,6 +153,9 @@ internal sealed class FakeDriver : IDesktopDriver
     /// <summary>Whether <c>processesCarrying</c> cannot list the processes.</summary>
     public bool LookupFails { get; set; }
 
+    /// <summary>Holds <c>processesCarrying</c>, the lookup a quit makes before it kills any process, until the task completes.</summary>
+    public Task? HoldProcessesCarrying { get; set; }
+
     /// <summary>Whether <c>processStarted</c> cannot tell when any process started.</summary>
     public bool StartsUnreadable { get; set; }
 
@@ -230,17 +233,20 @@ internal sealed class FakeDriver : IDesktopDriver
         return StartTimes.TryGetValue(pid, out var started) ? started : 1_000_000 + pid;
     }
 
-    public Task<IReadOnlyList<int>?> ProcessesCarryingAsync(string token)
+    public async Task<IReadOnlyList<int>?> ProcessesCarryingAsync(string token)
     {
         Calls.Add(new FakeCall("processesCarrying", [token]));
-        if (LookupFails)
+        if (HoldProcessesCarrying is { } held)
         {
-            return Task.FromResult<IReadOnlyList<int>?>(null);
+            await held;
         }
 
-        return Task.FromResult<IReadOnlyList<int>?>([
-            .. Carriers.Where(pair => pair.Value == token && LaunchOwnership.Alive(pair.Key)).Select(pair => pair.Key),
-        ]);
+        if (LookupFails)
+        {
+            return null;
+        }
+
+        return [.. Carriers.Where(pair => pair.Value == token && LaunchOwnership.Alive(pair.Key)).Select(pair => pair.Key)];
     }
 
     public void ForgetProcess(int pid) => Calls.Add(new FakeCall("forgetProcess", [pid]));

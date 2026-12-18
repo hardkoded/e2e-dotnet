@@ -112,6 +112,17 @@ public abstract class SurfaceTestBase : IAsyncLifetime
         }
     }
 
+    /// <summary>Waits until <paramref name="condition"/> holds. Upstream's <c>vi.waitFor</c>.</summary>
+    internal static async Task WaitFor(Func<bool> condition, int ms = 3_000)
+    {
+        var until = LaunchOwnership.Now() + ms;
+        while (!condition())
+        {
+            Assert.True(LaunchOwnership.Now() < until, "the condition never held");
+            await Task.Delay(20);
+        }
+    }
+
     /// <summary>The operation of a call. Upstream's <c>operation()</c>, whose <c>{ ...operation(), timeoutMs, signal }</c> overrides are the parameters.</summary>
     internal static DesktopOperation Operation(
         OperationOrigin origin = OperationOrigin.Test,
