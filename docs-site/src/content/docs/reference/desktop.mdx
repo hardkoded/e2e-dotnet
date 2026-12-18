@@ -250,7 +250,7 @@ Ends the app at once, with the processes it started, as the end of a test does. 
 
 #### Windows and the active window
 
-`Screen` reads the app's first window for the whole test: the one a launch showed. A window opened later is a screen of the test's [`Context`](/reference/context/), and `ScreensAsync()` lists the windows with the first one first, the rest in the order they opened. A window the first one's close left open is not the first: a call that names the first screen fails with `ACTION_FAILED` until the app has no window and opens one again. A listing that fails while the app runs, or a locked screen's, is never an empty list: it is a retryable `NODE_STALE`.
+`Screen` reads the app's first window for the whole test: the one a launch showed. A window opened later is a screen of the test's [`Context`](/reference/context/), and `ScreensAsync()` lists the windows with the first one first, the rest in the order they opened. If the first window disappears from the list while another stays open, a call that names the first screen fails with `ACTION_FAILED`. It works again when the same window returns; a new window with the same title doesn't take its place. A listing that fails while the app runs, or a locked screen's, is never an empty list: it is a retryable `NODE_STALE`.
 
 `DesktopContext` and the agent act on one active window:
 
