@@ -109,6 +109,140 @@ public sealed class SessionTestLinesTests
     }
 
     [Fact]
+    public async Task Scopes_the_probe_and_the_narrowed_line_to_the_same_nested_document()
+    {
+        string[] framePath = ["#outer", "iframe:nth-child(2)"];
+        var first = Save with { FramePath = framePath };
+        var second = first with { Id = "n3", Y = 80 };
+        var probes = new List<LocatorExpression>();
+        var saveQuery = SessionCatalog.LocateQuery(new LocateArgs { Role = "button", Name = "Save" }).Query.Describe();
+        var session = new TestLineHarness(
+            [Save with { Id = "n1" }, new Fake("doc", Y: 0, FramePath: framePath, Children: [first, second])],
+            resolve: expression =>
+            {
+                probes.Add(expression);
+                if (expression is not { Kind: "custom", Source: { } source })
+                {
+                    return [];
+                }
+
+                return source.Kind == "index" ? [second.ToNode()]
+                    : source.Describe() == saveQuery ? [first.ToNode(), second.ToNode()]
+                    : [];
+            }
+        );
+        var line =
+            "await ((WindowScreen)Screen).Members<WebScreenMembers>().FrameLocator(\"css:light=#outer\").FrameLocator(\"css:light=iframe:nth-child(2)\").GetByRole(\"button\", \"Save\").Nth(1).TapAsync();";
+        Assert.Contains(
+            "Test line: " + line + " // frame selected by position; 2 of 2 matches",
+            NoteOf(await session.RunAsync("tap", """{ "target": "n3" }""")),
+            StringComparison.Ordinal
+        );
+        foreach (var probe in probes)
+        {
+            Assert.Equal("custom", probe.Kind);
+            Assert.Equal("observedTarget", probe.Type);
+            Assert.Equal(
+                ["n3", .. framePath],
+                probe.CustomValue!.Json!.AsArray().Select(part => part!.GetValue<string>())
+            );
+        }
+
+        Assert.Equal(1, probes[^1].Source!.Index);
+        Assert.Contains(line, session.Lines.Draft(), StringComparison.Ordinal);
+        Assert.Contains("add using E2E.Engine;", session.Lines.Draft(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Skips_the_line_when_a_sibling_takes_the_frame_position_during_the_probe()
+    {
+        var button = Save with { FramePath = ["iframe:nth-child(1)"] };
+        var moved = false;
+        var session = new TestLineHarness([button], resolve: _ =>
+        {
+            if (moved)
+            {
+                return [];
+            }
+
+            moved = true;
+            return [button.ToNode()];
+        });
+        var tapped = await session.RunAsync("tap", """{ "target": "n2" }""");
+        Assert.Contains("done #tap", tapped, StringComparison.Ordinal);
+        Assert.Contains("No test line: the frame path or locator changed", tapped, StringComparison.Ordinal);
+        Assert.DoesNotContain(".TapAsync()", session.Lines.Draft(), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("rejects")]
+    [InlineData("ignores")]
+    public async Task Keeps_the_tap_but_omits_its_line_when_the_engine_rejects_or_ignores_the_document_scope(
+        string behavior
+    )
+    {
+        var session = new TestLineHarness([Save with { FramePath = ["#frame"] }], resolve: expression =>
+            behavior == "rejects" && expression.Kind == "custom"
+                ? throw new InvalidOperationException("unsupported locator")
+                : [Save.ToNode()]
+        );
+        var tapped = await session.RunAsync("tap", """{ "target": "n2" }""");
+        Assert.Contains("done #tap", tapped, StringComparison.Ordinal);
+        Assert.Contains("No test line:", tapped, StringComparison.Ordinal);
+        Assert.True(session.Resolves > 0);
+        Assert.DoesNotContain(".TapAsync()", session.Lines.Draft(), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("<secret:apiKey>")]
+    [InlineData("sk-live-0000")]
+    public async Task Declines_a_sensitive_frame_selector_before_probing(string secret)
+    {
+        var session = new TestLineHarness([Save with { FramePath = ["#parent", $"[name=\"{secret}\"]"] }]);
+        Assert.Contains(
+            "No test line: a frame selector contains a secret",
+            await session.RunAsync("tap", """{ "target": "n2" }"""),
+            StringComparison.Ordinal
+        );
+        Assert.DoesNotContain(secret, session.Lines.Draft(), StringComparison.Ordinal);
+        Assert.Equal(0, session.Resolves);
+    }
+
+    [Fact]
+    public async Task Omits_multi_file_uploads_in_nested_frames_before_probing()
+    {
+        var field = new Fake("n42", "button", "Attach", Y: 80, FramePath: ["#outer", "#attachments"]);
+        var session = new TestLineHarness([field]);
+        var result = await session.RunAsync("upload", """{ "target": "n42", "files": ["a.png", "b.png"] }""");
+        Assert.Contains(
+            "No test line: replay cannot verify the destination of an upload inside a frame",
+            result,
+            StringComparison.Ordinal
+        );
+        Assert.Contains("// upload: no test line", session.Lines.Draft(), StringComparison.Ordinal);
+        Assert.DoesNotContain("SetInputFilesAsync", session.Lines.Draft(), StringComparison.Ordinal);
+        Assert.Equal(0, session.Resolves);
+    }
+
+    [Theory]
+    [InlineData("admin.password")]
+    [InlineData("apiKey")]
+    public async Task Omits_a_nested_frame_fill_for_a_secret_before_probing(string name)
+    {
+        var field = new Fake("n41", "textbox", "Password", Y: 80, FramePath: ["#outer", "#login"]);
+        var session = new TestLineHarness([field]);
+        var result = await session.RunAsync("type_secret", $$"""{ "target": "n41", "name": "{{name}}" }""");
+        Assert.Contains(
+            "No test line: replay cannot verify the destination of a secret inside a frame",
+            result,
+            StringComparison.Ordinal
+        );
+        Assert.Contains("// type_secret: no test line", session.Lines.Draft(), StringComparison.Ordinal);
+        Assert.DoesNotContain(".FillAsync(", session.Lines.Draft(), StringComparison.Ordinal);
+        Assert.Equal(0, session.Resolves);
+    }
+
+    [Fact]
     public async Task Answers_an_action_with_its_line_after_the_lead_and_test_lines_collects_it()
     {
         var session = new TestLineHarness([Save]);

@@ -100,6 +100,37 @@ public sealed class PointToolsTests
         );
     }
 
+    [Theory]
+    [InlineData("type")]
+    [InlineData("type_at")]
+    public async Task Records_ordinary_text_but_omits_credential_usernames_in_nested_frames(string tool)
+    {
+        var field = Notes with { FramePath = ["#outer", "#login"] };
+        var session = new TestLineHarness([field], verbs: [], resolve: _ => [field.ToNode()]);
+        await session.RunAsync("screenshot");
+        var target = tool == "type" ? "\"target\": \"n20\"" : "\"x\": 20, \"y\": 220";
+        var result = await session.RunAsync(
+            tool,
+            $$"""{ {{target}}, "text": "ada@example.test", "value": "ada@example.test" }"""
+        );
+        Assert.Contains(
+            "No test line: replay cannot verify the destination of a credential username inside a frame",
+            result,
+            StringComparison.Ordinal
+        );
+        Assert.Equal(0, session.Resolves);
+        Assert.Contains("// " + tool + ": no test line", session.Lines.Draft(), StringComparison.Ordinal);
+        Assert.DoesNotContain("ada@example.test", session.Lines.Draft(), StringComparison.Ordinal);
+        Assert.DoesNotContain("Credentials.User", session.Lines.Draft(), StringComparison.Ordinal);
+        await session.RunAsync("screenshot");
+        var hello = await session.RunAsync(tool, $$"""{ {{target}}, "text": "Hello", "value": "Hello" }""");
+        Assert.Contains(
+            ".GetByRole(\"textbox\", \"Notes\").FillAsync(\"Hello\");",
+            NoteOf(hello),
+            StringComparison.Ordinal
+        );
+    }
+
     [Fact]
     public async Task Says_why_a_point_on_nothing_listed_has_no_line_and_the_draft_keeps_the_step_as_a_comment()
     {

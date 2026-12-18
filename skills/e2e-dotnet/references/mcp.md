@@ -200,7 +200,16 @@ recording into tests, one behavior each with its checks at the end (topic
   the node alone wins. Twins are narrowed to the visible ones
   (`new RoleOptions { Visible = true }`), then under a container
   (`GetByRole("listitem").Filter("Offer B").GetByRole("button", "Reserve")`),
-  then by position (`.Nth(1)`, with a comment).
+  then by position (`.Nth(1)`, with a comment). `locate` searches the main
+  document; a line searches the document of the node it came from.
+- For a control inside an observed web iframe, the line starts with
+  `((WindowScreen)Screen).Members<WebScreenMembers>().FrameLocator(...)`, once per frame.
+  The test file needs `using E2E.Engine;` for `WebScreenMembers`. A comment flags a frame selected by position. If a selector is
+  redacted, an iframe sits in a shadow root, or the engine can't verify the path, the action
+  still runs. MCP reports `No test line` and leaves a comment in the draft.
+- Inside a frame, `type_secret`, `upload`, and typing a configured username with `type` or
+  `type_at` leave only a comment in the draft. The action still runs. On replay, the same
+  frame selector could send credentials, secrets, or files to a different site.
 - When nothing reaches the node alone, the result says `No test line:` and why,
   and the draft shows a `//` comment. A line that would fail is never printed;
   a failed action prints none.
