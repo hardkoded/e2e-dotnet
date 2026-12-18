@@ -147,6 +147,9 @@ CI mode is on when `CI` is set (not `0` or `false`): the replay cache is
 - Install the browser in its own step (`e2e install --with-deps chromium`) so
   the download stays out of the launch timeout, and set
   `E2E_SKIP_BROWSER_INSTALL=1` on the test step.
+- For Electron on Linux CI, run `xvfb-run --auto-servernum dotnet test`. Leave
+  Chromium's frame rate limit on. The engine handles mouse input in hidden
+  windows.
 - Let `app.command` start the app (topic `setup`), pass the provider's API key
   from the CI secrets, and commit `.e2e/cache/` so recorded steps replay with
   no model call. Subscriptions are for local runs.

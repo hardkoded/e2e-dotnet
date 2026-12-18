@@ -135,13 +135,18 @@ public sealed class SupportHelpersTests
     public async Task Preserves_the_acknowledgement_allowance_for_command_at_the_SDK_boundary(string command)
     {
         var delivered = 0;
+        var time = new FakeTimeProvider();
+        var answering = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var fake = new FakeDeviceClient();
         fake.RespondAsync(
             command == "press" ? DeviceMethods.InteractionsPress : DeviceMethods.InteractionsType,
             async (_, token) =>
             {
                 Interlocked.Increment(ref delivered);
-                await Task.Delay(TimeSpan.FromMilliseconds(180), token);
+                // The 180 ms answer runs on the fake clock, so a busy machine cannot push it past the 250 ms allowance.
+                var answer = Task.Delay(TimeSpan.FromMilliseconds(180), time, token);
+                answering.TrySetResult();
+                await answer;
                 return command == "type"
                     ? throw new AgentDeviceError("UNSUPPORTED_OPERATION", "Typing is unavailable")
                     : new JsonObject();
@@ -151,22 +156,25 @@ public sealed class SupportHelpersTests
             command,
             TimeSpan.FromMilliseconds(100),
             static _ => { },
-            new FrozenStartTimeProvider(),
+            time,
             CancellationToken.None
         );
         if (command == "press")
         {
-            Assert.NotNull(await budget.PressAsync(fake, new JsonObject { ["x"] = 20, ["y"] = 20 }));
+            var pressing = budget.PressAsync(fake, new JsonObject { ["x"] = 20, ["y"] = 20 });
+            await answering.Task.WaitAsync(TimeSpan.FromSeconds(30));
+            time.Advance(TimeSpan.FromMilliseconds(180));
+            Assert.NotNull(await pressing.WaitAsync(TimeSpan.FromSeconds(30)));
         }
         else
         {
-            var typing = await Assert.ThrowsAsync<AgentDeviceError>(() =>
-                budget.SendAsync(
-                    token =>
-                        fake.CallAsync(DeviceMethods.InteractionsType, new JsonObject { ["text"] = "hello" }, token),
-                    CancellationToken.None
-                )
+            var sending = budget.SendAsync(
+                token => fake.CallAsync(DeviceMethods.InteractionsType, new JsonObject { ["text"] = "hello" }, token),
+                CancellationToken.None
             );
+            await answering.Task.WaitAsync(TimeSpan.FromSeconds(30));
+            time.Advance(TimeSpan.FromMilliseconds(180));
+            var typing = await Assert.ThrowsAsync<AgentDeviceError>(() => sending.WaitAsync(TimeSpan.FromSeconds(30)));
             Assert.Equal("UNSUPPORTED_OPERATION", typing.Code);
             Assert.Equal("Typing is unavailable", typing.Message);
         }
@@ -289,13 +297,4 @@ public sealed class SupportHelpersTests
         Assert.Equal("artifact", DeviceSupport.SanitizeFilename(""));
         Assert.Equal(64, DeviceSupport.SanitizeFilename(new string('x', 100)).Length);
     }
-}
-
-/// <summary>
-/// .NET-only: real timers with a clock that never advances for <c>InputBudget.Remaining</c>. Upstream's test runs in one JS turn, so the 100 ms budget cannot
-/// lapse between building it and sending; on a slow .NET runner the gap before the first send can exceed it, which would refuse the press unsent.
-/// </summary>
-internal sealed class FrozenStartTimeProvider : TimeProvider
-{
-    public override long GetTimestamp() => 0;
 }

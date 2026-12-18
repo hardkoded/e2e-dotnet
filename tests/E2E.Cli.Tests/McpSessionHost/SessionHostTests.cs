@@ -997,6 +997,28 @@ public sealed class SessionHostTests : IAsyncLifetime
             await failing.CloseAsync("done", id);
         }
 
+        var initial = Host(
+            new FakeEngine
+            {
+                OnNavigate = () =>
+                    throw new InvalidOperationException(
+                        "net::ERR_ABORTED at https://app.test/login?token=secret123#frag"
+                    ),
+            },
+            config: """{ "targets": [{ "name": "web", "app": { "url": "https://app.test/login" } }] }"""
+        );
+        var initialOpened = await initial.OpenAsync(new Mcp.OpenSessionOptions());
+        var initialId = SessionId(initialOpened);
+        try
+        {
+            Assert.Contains("Opening https://app.test/login failed:", initialOpened, StringComparison.Ordinal);
+            Assert.DoesNotMatch("secret123|frag", initialOpened);
+        }
+        finally
+        {
+            await initial.CloseAsync("done", initialId);
+        }
+
         // Redirected URL extending the input query (with & or ;) and bracketed echoes must all be redacted.
         var redirected = Host(
             new FakeEngine

@@ -51,8 +51,14 @@ internal sealed record ResolvedTarget(
     /// <summary>The target's <c>video</c> mode and where it was set (upstream's <c>video</c>).</summary>
     public ResolvedRecording Video { get; init; } = new(RecordingMode.Off, RecordingSource.Default);
 
-    /// <summary>The identity the target engine's <c>validate</c> returned for its app, when the target holds an engine handle; null when it returned none, or the target holds none.</summary>
+    /// <summary>The identity the target engine's <c>validate</c> returned for its app, when the target holds an engine handle or a v2 engine; null when it returned none, or the target holds none.</summary>
     public string? AppIdentity { get; init; }
+
+    /// <summary>
+    /// The v2 engine definition the target runs, when it was set in code with <c>E2EConfig.WithTarget(string, Engine{TWorkerData})</c>.
+    /// Null for a target that holds no v2 engine.
+    /// </summary>
+    public IEngineDefinition? EngineDefinition { get; init; }
 }
 
 /// <summary>
@@ -285,18 +291,36 @@ internal sealed record ResolvedConfig
         new([
             .. targets.Select(target =>
             {
-                // The identity the handle's validate returned folds in, as upstream's digestTargetApp folds its facts: a handle target
+                // The identity the engine's validate returned folds in, as upstream's digestTargetApp folds its facts: an engine target
                 // was already validated at resolve, and validate is a pure check, so reading it again here names the same app.
-                var appIdentity = target.EngineHandle is { } handleForIdentity
-                    ? TargetApps.Validate(target.Name, handleForIdentity, target.App)
-                    : null;
+                string? appIdentity = null;
+                if (target.Engine is { } engineForIdentity)
+                {
+                    appIdentity = TargetApps.Validate(target.Name, engineForIdentity, target.App);
+                }
+                else if (target.EngineHandle is { } handleForIdentity)
+                {
+                    appIdentity = TargetApps.Validate(target.Name, handleForIdentity, target.App);
+                }
+
                 var digest = new JsonObject
                 {
                     ["name"] = target.Name,
                     ["platform"] = target.Platform,
                     ["app"] = TargetApps.DigestTargetApp(target.App, appIdentity),
                 };
-                if (target.EngineHandle is { } handle)
+                if (target.Engine is { } engine)
+                {
+                    var declaration = new JsonObject { ["name"] = engine.Name };
+                    if (!string.IsNullOrEmpty(engine.Version))
+                    {
+                        declaration["version"] = engine.Version;
+                    }
+
+                    declaration["platform"] = engine.Platform;
+                    digest["engine"] = declaration;
+                }
+                else if (target.EngineHandle is { } handle)
                 {
                     var declaration = new JsonObject { ["name"] = handle.Name };
                     if (!string.IsNullOrEmpty(handle.Version))
@@ -497,6 +521,23 @@ internal sealed record ResolvedConfig
     internal static ResolvedTarget ResolveTarget(TargetConfig target)
     {
         ArgumentNullException.ThrowIfNull(target);
+        if (target.Engine is { } engine)
+        {
+            // A v2 engine target: its definition's validate checks the app, and the slice it feeds selection and the secret check reads
+            // carries what the definition declares (its name, version, platform, and secrets).
+            var appIdentity = TargetApps.CheckTargetApp(target, engine);
+            return new ResolvedTarget(
+                target.Name,
+                target.Platform,
+                target.App,
+                new ResolvedEngine(engine.Name, NoCapabilities(), engine.Secrets, null, null)
+            )
+            {
+                AppIdentity = appIdentity,
+                EngineDefinition = engine,
+            };
+        }
+
         if (target.EngineHandle is { } declared)
         {
             var appIdentity = TargetApps.CheckTargetApp(target, declared);
@@ -520,6 +561,9 @@ internal sealed record ResolvedConfig
 
         return new ResolvedTarget(target.Name, target.Platform, target.App, null);
     }
+
+    /// <summary>The capability set of an engine definition: a v2 definition declares no capabilities; they are known from the handles its engine opens.</summary>
+    private static IReadOnlySet<string> NoCapabilities() => new HashSet<string>();
 
     /// <summary>
     /// Every secret an engine's options hold (a <c>Secrets.Get</c> the config evaluated before any run existed) names a configured secret, so a

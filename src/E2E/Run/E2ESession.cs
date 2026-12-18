@@ -790,7 +790,8 @@ public sealed class E2ESession : IAsyncDisposable
                 () => budget.Token,
                 scope.Steps,
                 (options.EngineCapabilities & EngineCapabilities.PinnedApp) != 0,
-                scope.TargetName
+                scope.TargetName,
+                options.BundleId is not null || options.AppPath is not null
             )
             {
                 ArtifactsDir = attemptDir,

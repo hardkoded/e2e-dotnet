@@ -36,6 +36,25 @@ internal static class LaunchTestHelpers
     public static Task PollValueAsync<T>(Func<T> read, T expected, TimeSpan? timeout = null) =>
         PollAsync(() => Task.FromResult(read()), expected, timeout);
 
+    /// <summary>Simulates a packaged binary with the EnableNodeCliInspectArguments fuse off. Upstream's <c>launchWithoutInspector</c>.</summary>
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    internal static async Task LaunchWithoutInspectorAsync(LaunchApp.Launched launched)
+    {
+        // Drops the engine's first switch, --inspect=0, as a binary with the EnableNodeCliInspectArguments fuse off ignores it.
+        var wrapper = Path.Combine(launched.Directory, "no-inspector");
+        File.WriteAllText(wrapper, $"#!/bin/sh\nshift\nexec \"{ElectronBinary.Binary()}\" \"$@\"\n");
+        File.SetUnixFileMode(wrapper, (UnixFileMode)0b111_101_101);
+        var setup = launched.Setup with
+        {
+            Executable = wrapper,
+            ProjectRoot = launched.Directory,
+            App = new EngineAppInfo { AppPath = "." },
+            UserDataDir = Path.Combine(launched.Directory, "data"),
+        };
+        await launched.App.LaunchAsync(setup, Operation(TimeSpan.FromSeconds(20)));
+        Assert.Matches("opened no inspector", string.Join("\n", launched.Logs));
+    }
+
     /// <summary>Upstream's <c>.then(() =&gt; undefined, (error) =&gt; error)</c>: the failure of a call, or null when it succeeded.</summary>
     public static async Task<Exception?> FailureOfAsync(Func<Task> call)
     {

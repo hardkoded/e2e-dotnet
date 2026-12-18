@@ -684,6 +684,29 @@ public sealed class E2EConfig
         );
     }
 
+    /// <summary>
+    /// A copy of the config whose target <c>name</c> runs the v2 engine <paramref name="engine"/>, in place of the target of the same
+    /// name (which keeps its app, trace, and video) or after the others when none has it (upstream's <c>engine</c> of a target, the
+    /// <c>defineEngine(...)</c> result). .NET-only: the config file cannot hold an engine, so code puts one in a target.
+    /// </summary>
+    public E2EConfig WithTarget<TWorkerData>(string name, Engine<TWorkerData> engine)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(name);
+        ArgumentNullException.ThrowIfNull(engine);
+        var existing = Targets.FirstOrDefault(target => string.Equals(target.Name, name, StringComparison.Ordinal));
+        return WithTarget(
+            new TargetConfig
+            {
+                Name = name,
+                Platform = engine.Platform,
+                App = existing?.App ?? new AppConfig(),
+                Trace = existing?.Trace ?? new(RecordingMode.RetainOnFailure, RecordingSource.Default),
+                Video = existing?.Video ?? new(RecordingMode.Off, RecordingSource.Default),
+                Engine = engine,
+            }
+        );
+    }
+
     /// <summary>A copy of the config with <paramref name="target"/> in place of the target of the same name, or after the others when none has it.</summary>
     internal E2EConfig WithTarget(TargetConfig target)
     {
@@ -2575,6 +2598,7 @@ public sealed class TargetConfig
             Trace = Trace,
             Video = Video,
             EngineHandle = EngineHandle,
+            Engine = Engine,
         };
 
     /// <summary>
@@ -2585,6 +2609,12 @@ public sealed class TargetConfig
     /// .NET-only name: <c>Engine</c> is also the namespace of the engine types.
     /// </summary>
     public EngineHandle? EngineHandle { get; init; }
+
+    /// <summary>
+    /// The v2 engine this target runs, when it was set in code with <c>E2EConfig.WithTarget(string, Engine{TWorkerData})</c>.
+    /// Null for a JSON target, whose engine its platform chooses.
+    /// </summary>
+    public IEngineDefinition? Engine { get; init; }
 
     /// <summary>Which attempts write <c>trace.md</c>: <c>E2E_TRACE</c>, else this target's <c>trace</c>, else the config's, else <c>retain-on-failure</c>.</summary>
     public ResolvedRecording Trace { get; init; } = new(RecordingMode.RetainOnFailure, RecordingSource.Default);

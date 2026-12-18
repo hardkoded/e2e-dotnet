@@ -417,11 +417,11 @@ internal sealed class SessionHost : IDisposable
     private static EngineCapabilities CapabilitiesOf(IEngine? engine, EngineHandle? handle) =>
         engine?.Capabilities ?? handle!.CapabilitiesOfMembers();
 
-    /// <summary>Upstream's <c>launchesPinnedApp</c> (<c>config/targets.ts</c>), over the session's engine or its handle.</summary>
-    private static bool LaunchesPinnedApp(TargetConfig target, IEngine? engine, EngineHandle? handle) =>
-        engine is not null
-            ? TargetEngines.LaunchesPinnedApp(target, engine)
-            : TargetEngines.LaunchesPinnedApp(target, handle!);
+    private static ConfigurationException NoNavigate(TargetConfig target) =>
+        new(
+            "INVALID_ARGUMENT",
+            "open_session: path opens a page by navigating, and target \"" + target.Name + "\"'s engine has no navigate"
+        );
 
     private static InvalidOperationException NoVideo() => new("the session's engine declares no video recording");
 
@@ -689,15 +689,20 @@ internal sealed class SessionHost : IDisposable
             // Every configured secret is a step secret: type_secret can fill it, and every output shows its name.
             session.Remember(secrets);
 
-            // A device has no URL for the first screen to navigate to, so its pinned app launches here, as a test's app.open() launches it,
-            // or the first observation finds no app open. The launch is bounded by the session's time limit (App links it) and by abort,
-            // as upstream bounds it by the attempt's timeout and signal.
-            if (ran is null && LaunchesPinnedApp(target, engine, handle))
+            // When opening a path on a target without app.url (a device deep link), launch any pinned app first, as a test's app.open() launches it.
+            // The launch is bounded by the session's time limit (App links it) and by abort, as upstream bounds it by the attempt's timeout and signal.
+            var openedApp = false;
+            if (ran is null && string.IsNullOrEmpty(target.App.Url) && options.Path is not null)
             {
+                if (CapabilitiesOf(engine, handle).HasFlag(EngineCapabilities.PinnedApp))
+                {
+                    throw NoNavigate(target);
+                }
+
                 Volatile.Write(ref openingApp, true);
                 try
                 {
-                    await session.App.OpenAsync(null, abort.Token).ConfigureAwait(false);
+                    openedApp = await session.App.OpenInitialAsync(abort.Token).ConfigureAwait(false);
                 }
                 finally
                 {
@@ -710,6 +715,7 @@ internal sealed class SessionHost : IDisposable
             {
                 TestFailure = ran?.Failure,
                 Opened = opened,
+                OpenedApp = openedApp,
                 CleanupTimeout = config.CleanupTimeout,
                 ScreenshotsDir = Path.Combine(OutputLayout.Of(config.Output).Results, "mcp", id),
             };
@@ -781,7 +787,16 @@ internal sealed class SessionHost : IDisposable
                 target,
                 app,
                 config,
-                await FirstScreenAsync(live, target, ran is not null, options.Path, abort.Token).ConfigureAwait(false)
+                ran is not null,
+                await FirstScreenAsync(
+                        live,
+                        target,
+                        ran is not null,
+                        options.Path,
+                        active => Volatile.Write(ref openingApp, active),
+                        abort.Token
+                    )
+                    .ConfigureAwait(false)
             );
             if (ran is not null)
             {
@@ -1084,14 +1099,15 @@ internal sealed class SessionHost : IDisposable
     }
 
     /// <summary>
-    /// Opens the app URL when the target declares one, then observes; a device's pinned app was launched before. Either opening
-    /// is the test's <c>App.OpenAsync()</c>, the session's first test line.
+    /// Opens the app the way a test's first <c>App.OpenAsync()</c> does (<see cref="App.OpenInitialAsync"/>: the URL the target declares, or the app a
+    /// device pins), then observes. A path opens a page by navigating instead. A target with nothing to open says so. Upstream's <c>firstScreen</c>.
     /// </summary>
     private static async Task<string> FirstScreenAsync(
         LiveSession live,
         TargetConfig target,
         bool testRan,
         string? path,
+        Action<bool> setOpening,
         CancellationToken token
     )
     {
@@ -1102,21 +1118,21 @@ internal sealed class SessionHost : IDisposable
         var shown = Urls.NavigationLabel(url, target.App.Url) is { Length: > 0 } label ? label : "the app";
         if (!testRan && path is not null && live.Capabilities.HasFlag(EngineCapabilities.PinnedApp))
         {
-            throw new ConfigurationException(
-                "INVALID_ARGUMENT",
-                "open_session: path opens a page by navigating, and target \""
-                    + target.Name
-                    + "\"'s engine has no navigate"
-            );
+            throw NoNavigate(target);
         }
 
         // A test that ran opened the app itself, and the session's test lines continue it.
-        if (!testRan && !string.IsNullOrEmpty(target.App.Url))
+        if (!testRan && path is not null)
         {
             try
             {
                 var navigated = await agent
-                    .RunToolAsync("navigate", Parse(JsonSerializer.Serialize(new { url })), token, live.Catalog.Screen)
+                    .RunToolAsync(
+                        "navigate",
+                        Parse(JsonSerializer.Serialize(new { url = path })),
+                        token,
+                        live.Catalog.Screen
+                    )
                     .ConfigureAwait(false);
                 if (!navigated.Succeeded)
                 {
@@ -1147,9 +1163,41 @@ internal sealed class SessionHost : IDisposable
                     + "\nUse navigate once the app is reachable.\n";
             }
         }
-        else if (!testRan && LaunchesPinnedApp(target, live.Engine, live.Handle))
+        else if (!testRan)
         {
-            live.Catalog.Lines.Opened();
+            bool opened;
+            setOpening(true);
+            try
+            {
+                opened = await live.Session.App.OpenInitialAsync(token).ConfigureAwait(false);
+            }
+            catch (E2EException cause) when (!string.IsNullOrEmpty(target.App.Url))
+            {
+                // The app is down: the session still opens, and the agent navigates once it is reachable.
+                opened = false;
+                opening =
+                    "Opening "
+                    + shown
+                    + " failed: "
+                    + ScrubOpening(Tools.CodedMessage(cause), url!, target.App.Url, shown)
+                    + "\nUse navigate once the app is reachable.\n";
+            }
+            finally
+            {
+                setOpening(false);
+            }
+
+            if (opened)
+            {
+                live.OpenedApp = true;
+                live.Catalog.Lines.Opened();
+            }
+            else if (opening.Length == 0)
+            {
+                return "No screen to show: target \""
+                    + target.Name
+                    + "\" has no app.url and its engine launches no pinned app, so nothing is open yet.";
+            }
         }
 
         // The screen a test stopped on is the one to show; a test that failed before it opened the app left none.
@@ -1177,7 +1225,14 @@ internal sealed class SessionHost : IDisposable
             + Tools.FirstScreenLine(live.Catalog.Screen, await agent.ObserveScreenAsync(token).ConfigureAwait(false));
     }
 
-    private string OpeningText(LiveSession live, TargetConfig target, ResolvedApp app, E2EConfig config, string screen)
+    private string OpeningText(
+        LiveSession live,
+        TargetConfig target,
+        ResolvedApp app,
+        E2EConfig config,
+        bool testRan,
+        string screen
+    )
     {
         var lines = new List<string>
         {
@@ -1197,7 +1252,7 @@ internal sealed class SessionHost : IDisposable
         lines.AddRange(
             AppLines.For(
                 app,
-                LaunchesPinnedApp(target, live.Engine, live.Handle),
+                live.OpenedApp || (testRan && live.Capabilities.HasFlag(EngineCapabilities.PinnedApp)),
                 [.. config.Services.Keys],
                 live.Opened
             )
@@ -1460,6 +1515,9 @@ internal sealed class SessionHost : IDisposable
 
         /// <summary>What the engine logged while the session opened its pinned app, such as that it attached to a copy already running.</summary>
         public IReadOnlyList<string> Opened { get; init; } = [];
+
+        /// <summary>Whether the session opened a pinned app (<c>app.open()</c>) on startup.</summary>
+        public bool OpenedApp { get; set; }
 
         /// <summary>The hold on the target's app command, released when the session closes.</summary>
         public IAppProcesses Apps { get; } = apps;

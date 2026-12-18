@@ -79,6 +79,7 @@ public class App
 
     private readonly StepRecorder? _steps;
     private readonly bool _pinnedApp;
+    private readonly bool _hasAppIdentity;
     private readonly string _target;
 
     internal App(
@@ -87,11 +88,13 @@ public class App
         Func<CancellationToken> token,
         StepRecorder? steps,
         bool pinnedApp,
-        string target
+        string target,
+        bool hasAppIdentity = false
     )
     {
         _session = session;
         _pinnedApp = pinnedApp;
+        _hasAppIdentity = hasAppIdentity;
         _target = target;
         _baseUrl = baseUrl;
         _token = token;
@@ -121,6 +124,7 @@ public class App
         _steps = other._steps;
         EngineMembers = other.EngineMembers;
         _pinnedApp = other._pinnedApp;
+        _hasAppIdentity = other._hasAppIdentity;
         _target = other._target;
         LinkBase = other.LinkBase;
         PinnedScreen = other.PinnedScreen;
@@ -183,6 +187,30 @@ public class App
                 )
                 : OpenAtAsync(_baseUrl, Token(cancellationToken), failedOpen: true)
         );
+    }
+
+    /// <summary>
+    /// Opens the configured URL or pinned app before the first observation, and says whether anything opened. A target with no <c>app.url</c> whose engine
+    /// has no app to launch (<c>APP_URL_REQUIRED</c> on a browser, <c>UNSUPPORTED_CAPABILITY</c> on a device with no pinned app) has nothing to open yet.
+    /// Upstream's <c>openInitial</c> of the app lifecycle, behind <c>openInitialApp</c> (<c>run/app.ts</c>).
+    /// </summary>
+    internal async Task<bool> OpenInitialAsync(CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            await OpenAsync(null, cancellationToken).ConfigureAwait(false);
+            return true;
+        }
+        catch (E2EException cause)
+            when (string.IsNullOrWhiteSpace(_baseUrl)
+                && (
+                    cause.Code == "APP_URL_REQUIRED"
+                    || (!_hasAppIdentity && cause.Code == EngineErrorCodes.UnsupportedCapability)
+                )
+            )
+        {
+            return false;
+        }
     }
 
     /// <summary>
@@ -426,33 +454,37 @@ public class App
     }
 
     /// <summary>
-    /// Network-level failures a browser or device reports when nothing is listening where the app should be. Anything else that fails a
-    /// navigation (a certificate, a 500, a crash mid-load) stays an engine failure. Upstream's <c>NOTHING_LISTENING</c>.
-    /// </summary>
-    private static readonly Regex NothingListening = new(
-        "ERR_CONNECTION_REFUSED|ECONNREFUSED|ERR_NAME_NOT_RESOLVED|ENOTFOUND|ERR_ADDRESS_UNREACHABLE|EHOSTUNREACH|ERR_CONNECTION_TIMED_OUT|ETIMEDOUT",
-        RegexOptions.CultureInvariant,
-        TimeSpan.FromSeconds(2)
-    );
-
-    /// <summary>
-    /// A navigation the network refused means the app is down, which is the first thing a new project runs into and the last thing an engine
-    /// failure message suggests. Named by its own code, with the URL and the three ways to fix it. Upstream's <c>unreachableApp</c>.
+    /// A navigation the engine reported as <c>APP_UNREACHABLE</c> means the app is down, which is the first thing a new project runs into and the last thing an
+    /// engine failure message suggests. Named by its own code, with the URL and the three ways to fix it. The engine's message is echoed only as a bare network
+    /// error token, never as free-form text that could carry a query token. Upstream's <c>unreachableApp</c>.
     /// </summary>
     private static EngineException? UnreachableApp(Exception cause, string url)
     {
-        var match = NothingListening.Match(cause.Message);
-        return match.Success
-            ? new EngineException(
-                "APP_UNREACHABLE",
-                $"nothing answered at {url} ({match.Value}); start the app there, point the target's app.url at where it runs, or give the target an app.command so the runner starts it",
-                cause
-            )
-            {
-                Mapped = true,
-            }
-            : null;
+        if (cause is not EngineException { Code: EngineErrorCodes.AppUnreachable } engine)
+        {
+            return null;
+        }
+
+        var reason = engine.Message.Trim();
+        var detail = BareToken.IsMatch(reason) ? reason : "";
+        return new EngineException(
+            EngineErrorCodes.AppUnreachable,
+            detail.Length == 0
+                ? $"nothing answered at {url}; start the app there, point the target's app.url at where it runs, or give the target an app.command so the runner starts it"
+                : $"nothing answered at {url} ({detail}); start the app there, point the target's app.url at where it runs, or give the target an app.command so the runner starts it",
+            // Driver errors and nested causes can echo the original URL.
+            new InvalidOperationException(detail.Length == 0 ? EngineErrorCodes.AppUnreachable : detail)
+        )
+        {
+            Mapped = true,
+        };
     }
+
+    private static readonly Regex BareToken = new(
+        @"^[A-Za-z0-9_.-]{1,64}\z",
+        RegexOptions.CultureInvariant,
+        TimeSpan.FromSeconds(2)
+    );
 
     /// <summary>
     /// Opens <paramref name="url"/> as written through the engine's navigate, which resolves it and enforces its scheme policy; a refused
@@ -481,10 +513,7 @@ public class App
                 )
                 .ConfigureAwait(false);
         }
-        catch (Exception cause)
-            when (cause is not (OperationCanceledException or (E2EException and not EngineException))
-                && UnreachableApp(cause, ShownUrl(url)) is { } unreachable
-            )
+        catch (Exception cause) when (UnreachableApp(cause, Urls.NavigationLabel(ShownUrl(url))) is { } unreachable)
         {
             throw unreachable;
         }

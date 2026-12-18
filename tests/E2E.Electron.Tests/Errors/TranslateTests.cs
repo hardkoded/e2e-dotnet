@@ -37,6 +37,10 @@ public sealed class TranslateTests
             "NODE_STALE",
             Code(new InvalidOperationException("Node is detached: it is no longer in the document"), false)
         );
+        Assert.Equal(
+            "NODE_STALE",
+            Code(new InvalidOperationException("Runtime.callFunctionOn: Could not find object with given id"), false)
+        );
         Assert.Equal("ENGINE_FAILURE", Code(new InvalidOperationException("something else"), false));
     }
 
@@ -47,6 +51,7 @@ public sealed class TranslateTests
         [
             new InvalidOperationException("Target closed"),
             new InvalidOperationException("No node with given id found"),
+            new InvalidOperationException("Runtime.callFunctionOn: Could not find object with given id"),
             new InvalidOperationException("something else"),
             new EngineException(EngineErrorCodes.OperationTimeout, "timed out", false),
             new EngineException(EngineErrorCodes.Cancelled, "cancelled", false),

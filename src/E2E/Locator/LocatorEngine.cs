@@ -698,7 +698,10 @@ internal sealed class LocatorEngine
                 var now = Clock.GetUtcNow();
                 var pause = Time.PollDelay(Clock.GetElapsedTime(pollStarted));
                 var left = reads.Deadline.Remaining(now);
-                await Task.Delay(left < pause ? left : pause, Clock, token).ConfigureAwait(false);
+                var capped = left < pause ? left : pause;
+                // Rounded up to whole milliseconds, which is what Task.Delay waits, so the capped pause never wakes before the deadline.
+                await Task.Delay(TimeSpan.FromMilliseconds(Math.Ceiling(capped.TotalMilliseconds)), Clock, token)
+                    .ConfigureAwait(false);
             }
             catch (EngineException ex) when (!token.IsCancellationRequested)
             {
@@ -862,7 +865,13 @@ internal sealed class LocatorEngine
                 throw await NotFoundAsync(expression, Clock.GetUtcNow() - started, token).ConfigureAwait(false);
             }
 
-            await Task.Delay(Time.PollDelay(Clock.GetElapsedTime(pollStarted)), Clock, token).ConfigureAwait(false);
+            var now = Clock.GetUtcNow();
+            var pause = Time.PollDelay(Clock.GetElapsedTime(pollStarted));
+            var left = reads.Deadline.Remaining(now);
+            var capped = left < pause ? left : pause;
+            // Rounded up to whole milliseconds, which is what Task.Delay waits, so the capped pause never wakes before the deadline.
+            await Task.Delay(TimeSpan.FromMilliseconds(Math.Ceiling(capped.TotalMilliseconds)), Clock, token)
+                .ConfigureAwait(false);
         }
     }
 
@@ -895,7 +904,13 @@ internal sealed class LocatorEngine
                 throw await NotFoundAsync(expression, Clock.GetElapsedTime(started), token).ConfigureAwait(false);
             }
 
-            await Task.Delay(Time.PollDelay(Clock.GetElapsedTime(pollStarted)), Clock, token).ConfigureAwait(false);
+            var now = Clock.GetUtcNow();
+            var pause = Time.PollDelay(Clock.GetElapsedTime(pollStarted));
+            var left = reads.Deadline.Remaining(now);
+            var capped = left < pause ? left : pause;
+            // Rounded up to whole milliseconds, which is what Task.Delay waits, so the capped pause never wakes before the deadline.
+            await Task.Delay(TimeSpan.FromMilliseconds(Math.Ceiling(capped.TotalMilliseconds)), Clock, token)
+                .ConfigureAwait(false);
         }
     }
 
@@ -1010,7 +1025,13 @@ internal sealed class LocatorEngine
                 throw await NotFoundAsync(expression, Clock.GetUtcNow() - started, token).ConfigureAwait(false);
             }
 
-            await Task.Delay(Time.PollDelay(Clock.GetElapsedTime(pollStarted)), Clock, token).ConfigureAwait(false);
+            var now = Clock.GetUtcNow();
+            var pause = Time.PollDelay(Clock.GetElapsedTime(pollStarted));
+            var left = reads.Deadline.Remaining(now);
+            var capped = left < pause ? left : pause;
+            // Rounded up to whole milliseconds, which is what Task.Delay waits, so the capped pause never wakes before the deadline.
+            await Task.Delay(TimeSpan.FromMilliseconds(Math.Ceiling(capped.TotalMilliseconds)), Clock, token)
+                .ConfigureAwait(false);
         }
     }
 
@@ -1146,7 +1167,13 @@ internal sealed class LocatorEngine
                 throw await NotFoundAsync(expression, Clock.GetElapsedTime(started), token).ConfigureAwait(false);
             }
 
-            await Task.Delay(Time.PollDelay(Clock.GetElapsedTime(pollStarted)), Clock, token).ConfigureAwait(false);
+            var now = Clock.GetUtcNow();
+            var pause = Time.PollDelay(Clock.GetElapsedTime(pollStarted));
+            var left = reads.Deadline.Remaining(now);
+            var capped = left < pause ? left : pause;
+            // Rounded up to whole milliseconds, which is what Task.Delay waits, so the capped pause never wakes before the deadline.
+            await Task.Delay(TimeSpan.FromMilliseconds(Math.Ceiling(capped.TotalMilliseconds)), Clock, token)
+                .ConfigureAwait(false);
         }
     }
 

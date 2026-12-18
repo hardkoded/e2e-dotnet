@@ -58,7 +58,7 @@ internal enum ReadMode
 /// <summary>
 /// Reading a window and finding nodes in it: one in-page read of the window's document by the reader the web engines use, built into the
 /// contract's tree by the same projection. <see cref="ReadWindowAsync"/> reads the observation projection; <see cref="LocateInAsync"/>
-/// reads every element with the single-node projection, queries the expression's selectors in the same pass, and resolves the expression
+/// reads candidates with the single-node projection, queries the expression's selectors in the same pass, and resolves the expression
 /// over that tree with the resolver. Port of upstream's <c>locate.ts</c>. .NET-only holder name: C# has no free functions.
 /// </summary>
 internal static class Locate
@@ -82,7 +82,7 @@ internal static class Locate
         ArgumentNullException.ThrowIfNull(context);
         if (mode == ReadMode.All)
         {
-            return (await ReadAllAsync(devtools, window, context, [], false).ConfigureAwait(false)).Read;
+            return (await ReadAllAsync(devtools, window, context, null, false).ConfigureAwait(false)).Read;
         }
 
         var page = window.Page;
@@ -94,8 +94,43 @@ internal static class Locate
         return Built(window, generation, answer, answer, true);
     }
 
+    /// <summary>Only simple queries and their indices can discard unrelated elements before resolution. Upstream's <c>filterFor</c>.</summary>
+    private static AllCandidateFilter? FilterFor(LocatorExpression? expression)
+    {
+        if (expression is null)
+        {
+            return null;
+        }
+
+        var core = expression;
+        while (core.Kind == "index")
+        {
+            core = core.Source!;
+        }
+
+        if (core.Kind == "custom" && core.Type == SelectorType && core.Source is null && core.Parent is null)
+        {
+            return new AllCandidateFilter("keep");
+        }
+
+        // .NET-only: a role query that asks for hidden nodes needs the full tree too.
+        if (core.Parent is not null || expression.IncludeHidden || core.IncludeHidden)
+        {
+            return null;
+        }
+
+        return core.Kind switch
+        {
+            "testid" => new AllCandidateFilter("testId"),
+            "label" => new AllCandidateFilter("label"),
+            "placeholder" => new AllCandidateFilter("placeholder"),
+            "role" when core.Role is { Length: > 0 } role => new AllCandidateFilter("role", role),
+            _ => null,
+        };
+    }
+
     /// <summary>
-    /// Reads every element of the window's document, and queries <paramref name="selectors"/> in the same pass. <paramref name="withScreen"/>
+    /// Reads the window's document, and queries the expression's selectors in the same pass. <paramref name="withScreen"/>
     /// reads the observation too, in the same call: a trace shows the screen a locator resolved on as a model would be shown it, not every
     /// element with the attributes an observation leaves out. Upstream's <c>readAll</c>.
     /// </summary>
@@ -103,10 +138,11 @@ internal static class Locate
         DevTools devtools,
         AppWindow window,
         ReadContext context,
-        IReadOnlyList<string> selectors,
+        LocatorExpression? expression,
         bool withScreen
     )
     {
+        var filter = FilterFor(expression);
         var page = window.Page;
         var generation = page.Generation;
         var answer = await InDocumentAsync(window, generation, () =>
@@ -114,10 +150,16 @@ internal static class Locate
                     page,
                     ReadOptions(
                         context,
-                        new ReadModeOptions("all", MaxLocateNodes, page.ReserveIds(MaxLocateNodes)),
+                        new ReadModeOptions(
+                            "all",
+                            MaxLocateNodes,
+                            page.ReserveIds(MaxLocateNodes),
+                            Filter: filter,
+                            CountSkipped: filter is null ? null : true
+                        ),
                         withScreen ? TreeMode(page) : null
                     ),
-                    selectors
+                    expression is null ? [] : ExpressionSelectors(expression)
                 )
             )
             .ConfigureAwait(false);
@@ -308,7 +350,7 @@ internal static class Locate
     }
 
     /// <summary>
-    /// Resolves a locator expression in a window: every element read once, every selector of the expression queried in the same pass, and
+    /// Resolves a locator expression in a window: candidates read once, every selector of the expression queried in the same pass, and
     /// the resolver answering over that tree. <c>Screen</c> is the observation it resolved on, for the trace, when
     /// <paramref name="withScreen"/> asked for it. Upstream's <c>locateIn</c>.
     /// </summary>
@@ -324,8 +366,7 @@ internal static class Locate
         ArgumentNullException.ThrowIfNull(window);
         ArgumentNullException.ThrowIfNull(expression);
         ArgumentNullException.ThrowIfNull(context);
-        var located = await ReadAllAsync(devtools, window, context, ExpressionSelectors(expression), withScreen)
-            .ConfigureAwait(false);
+        var located = await ReadAllAsync(devtools, window, context, expression, withScreen).ConfigureAwait(false);
         var nodes = ExpressionResolution.ResolveExpression(
             expression,
             [located.Read.Root],

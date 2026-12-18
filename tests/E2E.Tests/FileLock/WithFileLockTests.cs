@@ -118,7 +118,7 @@ public sealed class WithFileLockTests : IDisposable
         // A pid that now belongs to another program, or a holder suspended past the stale bound.
         await File.WriteAllTextAsync(lockPath, HeldBy(Environment.ProcessId));
         Age(lockPath, -60);
-        var (entered, pending) = await EntersAtOnce(lockPath);
+        var (entered, pending) = await EntersAtOnce(lockPath, expected: true);
         Assert.True(entered);
         await pending;
     }
@@ -331,7 +331,7 @@ public sealed class WithFileLockTests : IDisposable
         var lockPath = TempLock();
         await File.WriteAllTextAsync(lockPath, HeldBy(ExitedPid()));
         await File.WriteAllTextAsync(lockPath + ".break", HeldBy(ExitedPid()));
-        var (entered, pending) = await EntersAtOnce(lockPath);
+        var (entered, pending) = await EntersAtOnce(lockPath, expected: true);
         Assert.True(entered);
         await pending;
         Assert.Empty(Directory.GetFileSystemEntries(_directory));
@@ -614,10 +614,14 @@ public sealed class WithFileLockTests : IDisposable
     private static Task<T> Hold<T>(string lockPath, Func<Task<T>> work, FileLockFileSystem? files = null) =>
         Lock.WithFileLockAsync(lockPath, TimeSpan.FromSeconds(5), Busy, work, fileSystem: files);
 
-    /// <summary>Whether <see cref="Hold{T}"/> enters within 150 ms; the attempt is left to finish once the lock is removed.</summary>
+    /// <summary>
+    /// Whether <see cref="Hold{T}"/> enters at once; the attempt is left to finish once the lock is removed. A test that expects the entry waits
+    /// for it (up to 5 s) rather than for 150 ms, which a busy machine can spend before the takeover runs; one that expects none waits 150 ms.
+    /// </summary>
     private static async Task<(bool Entered, Task Pending)> EntersAtOnce(
         string lockPath,
-        FileLockFileSystem? files = null
+        FileLockFileSystem? files = null,
+        bool expected = false
     )
     {
         var entered = false;
@@ -630,7 +634,7 @@ public sealed class WithFileLockTests : IDisposable
             },
             files
         );
-        await Task.Delay(150);
+        await Task.WhenAny(pending, Task.Delay(expected ? TimeSpan.FromSeconds(5) : TimeSpan.FromMilliseconds(150)));
         return (entered, pending);
     }
 

@@ -99,25 +99,12 @@ internal static partial class BidiErrors
     }
 
     /// <summary>
-    /// A navigation failure with the browser's words for nothing listening said the way the runner's hint reads them. Upstream's <c>unreachable</c>.
+    /// Classifies browser connection failures as <c>APP_UNREACHABLE</c>, so the runner attaches its recovery hint. Upstream's <c>unreachable</c>.
     /// </summary>
-    public static Exception Unreachable(Exception cause)
-    {
-        foreach (var (pattern, word) in UnreachableWords)
-        {
-            if (pattern.IsMatch(TextOf(cause)))
-            {
-                return new EngineException(
-                    EngineErrorCodes.EngineFailure,
-                    $"navigation failed: {word} ({FirstLine(TextOf(cause))})",
-                    false,
-                    cause
-                );
-            }
-        }
-
-        return cause;
-    }
+    public static Exception Unreachable(Exception cause) =>
+        E2E.Internal.Unreachable.Reason(TextOf(cause)) is { } reason
+            ? new EngineException(EngineErrorCodes.AppUnreachable, reason, false, cause)
+            : cause;
 
     /// <summary>
     /// The failure of work that outlived its call: the handle closed, or a newer clear of its state replaced its browser context.
@@ -125,15 +112,6 @@ internal static partial class BidiErrors
     /// </summary>
     public static EngineException Superseded() =>
         InvalidState("the browser context closed, or was replaced, while a fresh one opened");
-
-    private static readonly (Regex Pattern, string Word)[] UnreachableWords =
-    [
-        (Timed("NS_ERROR_CONNECTION_REFUSED"), "ERR_CONNECTION_REFUSED"),
-        (Timed("NS_ERROR_UNKNOWN_HOST"), "ERR_NAME_NOT_RESOLVED"),
-        (Timed("NS_ERROR_NET_TIMEOUT"), "ERR_CONNECTION_TIMED_OUT"),
-    ];
-
-    private static Regex Timed(string pattern) => new(pattern, RegexOptions.CultureInvariant, TimeSpan.FromSeconds(2));
 
     /// <summary>
     /// The texts of failures that mean the node, or the document it was in, is gone, read only where no protocol code says it: an

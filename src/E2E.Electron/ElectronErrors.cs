@@ -34,7 +34,7 @@ internal static partial class ElectronErrors
 
     /// <summary>Protocol failures that mean the node, or the document it was in, is gone. Upstream's <c>GONE</c>.</summary>
     [GeneratedRegex(
-        "No node found|Could not find node|Node is detached|No node with given id|Cannot find context with specified id|Execution context was destroyed|Cannot find object with id|Node is not an element|does not belong to the document|frame was detached",
+        "No node found|Could not find node|Node is detached|No node with given id|Cannot find context with specified id|Execution context was destroyed|Cannot find object with id|Could not find object with given id|Node is not an element|does not belong to the document|frame was detached",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
         2000
     )]

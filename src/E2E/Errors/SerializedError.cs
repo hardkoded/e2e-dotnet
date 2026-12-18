@@ -112,7 +112,7 @@ internal static class ErrorSerializer
     /// cause. A stale node is <c>LOCATOR_NOT_FOUND</c>, a missing frame the same, an ambiguous frame is
     /// <c>LOCATOR_AMBIGUOUS</c>, a node that cannot take the action, an action that may have committed, and an operation
     /// that timed out are <c>ACTION_FAILED</c>, and no open app is <c>APP_NOT_OPEN</c>. <c>CANCELLED</c> is an infrastructure failure,
-    /// <c>UNSUPPORTED_CAPABILITY</c> a configuration failure, and <c>ENGINE_FAILURE</c>, any other engine code, and any error that is no
+    /// <c>UNSUPPORTED_CAPABILITY</c> a configuration failure, <c>APP_UNREACHABLE</c> an infrastructure failure the runner adds its hint to, and <c>ENGINE_FAILURE</c>, any other engine code, and any error that is no
     /// e2e error are an infrastructure <c>ENGINE_FAILURE</c>. An e2e error that is no engine error is returned as it is.
     /// </summary>
     /// <param name="cause">What the engine threw.</param>
@@ -161,6 +161,14 @@ internal static class ErrorSerializer
                 engine
             ),
             EngineErrorCodes.InvalidState => new TestException("APP_NOT_OPEN", engine.Message, engine),
+            EngineErrorCodes.AppUnreachable => new EngineException(
+                EngineErrorCodes.AppUnreachable,
+                engine.Message,
+                engine
+            )
+            {
+                Mapped = true,
+            },
             _ => new EngineException(EngineErrorCodes.EngineFailure, engine.Message, engine),
         };
     }
