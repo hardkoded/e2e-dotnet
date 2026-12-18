@@ -57,7 +57,7 @@ internal sealed class TestLineHarness
         bool observed = true,
         string? testRan = null,
         bool hasAgent = false,
-        IReadOnlyCollection<ExecutorVerb>? barePointVerbs = null,
+        IReadOnlyCollection<ExecutorVerb>? verbs = null,
         Func<int?>? tab = null
     )
     {
@@ -100,7 +100,7 @@ internal sealed class TestLineHarness
                         )
                     );
                 },
-                BarePointVerbs = barePointVerbs?.ToHashSet(),
+                Verbs = (verbs ?? Enum.GetValues<ExecutorVerb>()).ToHashSet(),
                 Resolve = () =>
                     (expression, _) =>
                     {
