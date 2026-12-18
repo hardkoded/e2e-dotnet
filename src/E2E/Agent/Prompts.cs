@@ -72,6 +72,12 @@ internal static class Prompts
         + "Write the explanation first and let the verdict follow from it: the two must agree.\n"
         + "Respond with { \"protocolVersion\": \"agent-judgment-2\", \"explanation\": <short reason grounded in the observation>, \"verdict\": \"holds\" | \"fails\" | \"inconclusive\" }.";
 
+    /// <summary>A plan can propose a check whose outcome the current screen cannot show yet.</summary>
+    internal const string PlanRequest =
+        "Choose the next step or conclude the exploration using the goal, the run so far, and the current observation.\n"
+        + "You can plan a check before its outcome is visible. Base any assessment on what was actually observed.\n"
+        + "Return the decision as one JSON object with every field present.";
+
     /// <summary>
     /// Request text for structured extraction. The envelope's <c>found: false</c> is the answer for data the screen does not show, so
     /// a required field is never filled with a placeholder to fit the type. Upstream's <c>EXTRACT_REQUEST</c>.
