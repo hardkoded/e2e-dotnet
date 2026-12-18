@@ -69,6 +69,17 @@ internal sealed class Redactor
         MatchTimeout
     );
 
+    /// <summary>
+    /// A continued-string break (upstream's <c>INSPECT_LINE_BREAK</c>), as written or inside a JSON string, or the start of one a text
+    /// stops inside: the escaped line feed, or its backslash alone, and what of the quote, <c> +</c>, the line break, and the indentation
+    /// follows (upstream's <c>CONTINUATION</c>).
+    /// </summary>
+    private static readonly Regex Continuation = new(
+        @"\\n['""`] \+\n *['""`]|\\\\n(?:'|\\""|`) \+\\n *(?:'|\\""|`)|\\(?:n(?:['""`](?: \+?(?:\n *)?)?)?)?\z",
+        RegexOptions.CultureInvariant,
+        MatchTimeout
+    );
+
     private readonly Regex? _pattern;
     private readonly Lazy<Regex>? _fragmentPattern;
     private readonly Regex? _known;
@@ -224,7 +235,10 @@ internal sealed class Redactor
 
         // Only what follows the last marker can end in a value cut short.
         var tail = text.Contains(MarkerOpen, StringComparison.Ordinal) ? _known.Split(text)[^1] : text;
-        var reading = ReadingKey(tail);
+
+        // A value util.inspect continued across lines reads as the line feeds the breaks stand for, a break the text stops inside too.
+        var read = _continuesStrings ? ContinuationsJoined(tail) : (Text: tail, At: (Func<int, int>)(index => index));
+        var reading = ReadingKey(read.Text);
         var cut = 0;
         var marker = "";
         for (var index = 0; index < _leadingForms.Length; index++)
@@ -246,7 +260,7 @@ internal sealed class Redactor
         }
 
         // An occurrence the whole-value pass would rewrite across the fragment's start joins the fragment.
-        var start = reading.At(reading.Length - cut);
+        var start = read.At(reading.At(reading.Length - cut));
         foreach (Match match in _pattern.Matches(tail))
         {
             if (match.Index >= start)
@@ -262,6 +276,45 @@ internal sealed class Redactor
         }
 
         return Redact(text[..(text.Length - tail.Length + start)]) + marker;
+    }
+
+    /// <summary>
+    /// <paramref name="text"/> with each continued-string break util.inspect writes, or the start of one it ends inside, read as the line
+    /// feed it stands for, and where an index of that text falls in <paramref name="text"/> (upstream's <c>continuationsJoined</c>).
+    /// </summary>
+    private static (string Text, Func<int, int> At) ContinuationsJoined(string text)
+    {
+        var builder = new StringBuilder();
+
+        // Pairs of where a stretch after a break starts, in the joined text and in the text.
+        var breaks = new List<int>();
+        var from = 0;
+        foreach (Match match in Continuation.Matches(text))
+        {
+            builder.Append(text, from, match.Index - from).Append('\n');
+            from = match.Index + match.Length;
+            breaks.Add(builder.Length);
+            breaks.Add(from);
+        }
+
+        if (breaks.Count == 0)
+        {
+            return (text, index => index);
+        }
+
+        builder.Append(text, from, text.Length - from);
+        return (builder.ToString(), index =>
+        {
+            for (var pair = breaks.Count - 2; pair >= 0; pair -= 2)
+            {
+                if (breaks[pair] <= index)
+                {
+                    return breaks[pair + 1] + index - breaks[pair];
+                }
+            }
+
+            return index;
+        });
     }
 
     /// <summary>
