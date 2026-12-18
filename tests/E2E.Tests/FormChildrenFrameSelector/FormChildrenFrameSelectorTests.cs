@@ -28,9 +28,18 @@ public sealed class FormChildrenFrameSelectorTests : IAsyncLifetime
     public async Task InitializeAsync()
     {
         _session = await new WebEngine(headless: true).StartAsync(new EngineStartOptions(), CancellationToken.None);
-        await _session.OpenAsync("about:blank", CancellationToken.None);
-        _page = WebEngine.SurfaceOf(_session)!.Page();
-        await _page.SetContentAsync(Document);
+        try
+        {
+            await _session.OpenAsync("about:blank", CancellationToken.None);
+            _page = WebEngine.SurfaceOf(_session)!.Page();
+            await _page.SetContentAsync(Document);
+        }
+        catch
+        {
+            // xUnit does not call DisposeAsync when InitializeAsync throws.
+            await DisposeAsync();
+            throw;
+        }
     }
 
     public async Task DisposeAsync() => await _session.DisposeAsync();
