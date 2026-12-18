@@ -118,6 +118,8 @@ reads `agent.act failed: <summary>` or `agent.act blocked: <summary>` and whose
 `STEP_NO_CONCLUSION` (the turns ran out without `complete_step`),
 `MODEL_OUTPUT_INVALID` / `MODEL_REFUSED` (the model).
 
+An engine failure inside an agent step (an `AssertAsync`, `WaitForAsync`, or `ExtractAsync` look, or an action) also throws an `AgentException`, with the engine's error as `InnerException`: a stale node is `LOCATOR_NOT_FOUND`, a node that cannot take the action is `ACTION_FAILED`, and an unsupported capability is `POLICY_DENIED`.
+
 `ActOptions`:
 
 - `Params`: values the instruction names as `{placeholders}`. The runner fills

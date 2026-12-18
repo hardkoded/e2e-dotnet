@@ -423,8 +423,12 @@ public sealed class SessionHostTests : IAsyncLifetime
             },
         };
         var flaky = Host(fake);
-        // The engine-to-session adapter reports the engine's plain exception as ENGINE_FAILURE, keeping it as the cause.
-        var failure = await Assert.ThrowsAsync<EngineException>(() => flaky.OpenAsync(new Mcp.OpenSessionOptions()));
+        // The engine-to-session adapter reports the engine's plain exception as ENGINE_FAILURE, keeping it as the cause; the phase hands
+        // it on as an agent error (upstream's toAgentError), the engine error as its cause.
+        var agentFailure = await Assert.ThrowsAsync<AgentException>(() =>
+            flaky.OpenAsync(new Mcp.OpenSessionOptions())
+        );
+        var failure = Assert.IsType<EngineException>(agentFailure.InnerException);
         Assert.Equal("ENGINE_FAILURE", failure.Code);
         Assert.IsType<InvalidOperationException>(failure.InnerException);
         Assert.Contains("screen unavailable", failure.Message, StringComparison.Ordinal);

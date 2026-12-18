@@ -28,9 +28,11 @@ public sealed class InstrumentPhaseTests
                         () => Task.FromException<int>(new EngineException("NOT_ACTIONABLE", "observe: NOT_ACTIONABLE"))
                     );
                 }
-                catch (EngineException ex)
+                catch (AgentException ex)
                 {
-                    Assert.NotNull(ex);
+                    // Upstream's instrumentPhase throws toAgentError(cause): the engine's error is the cause.
+                    Assert.Equal("ACTION_FAILED", ex.Code);
+                    Assert.Equal("NOT_ACTIONABLE", Assert.IsType<EngineException>(ex.InnerException).Code);
                 }
 
                 throw new InvalidOperationException("end the step");
