@@ -18,13 +18,13 @@ public sealed class DesktopSurfaceScreensTests : ScreensTestBase
         var ghost = Win("60", "Ghost");
         ghost["accessible"] = false;
         var (surface, _, app, _) = await LaunchedApp([With(Panel, ("id", "99")), Main, system, ghost]);
-        var main = new EngineScreen("101", "Main", true, true) { Location = "SpikeForm › Main" };
-        var panel = new EngineScreen("99", "Panel", false, false) { Location = "SpikeForm › Panel" };
+        var main = new EngineScreen("101", "Main", true, true);
+        var panel = new EngineScreen("99", "Panel", false, false);
         Assert.Equal([main, panel], await surface.ScreensAsync(OperationOn()));
         // A window that opens later comes last whatever its place in the listing, and the others keep theirs.
         app.Open = [Win("103"), With(Panel, ("id", "99")), Main];
         Assert.Equal(
-            [main, panel, new EngineScreen("103", "", false, false) { Location = "SpikeForm" }],
+            [main, panel, new EngineScreen("103", "", false, false)],
             await surface.ScreensAsync(OperationOn())
         );
     }

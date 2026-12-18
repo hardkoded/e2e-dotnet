@@ -608,6 +608,7 @@ internal sealed partial class DesktopSurface
     {
         var windows = await OwnWindowsAsync(operation).ConfigureAwait(false);
         var active = ActiveWindow(windows)?.Id;
+        // URL filters read the listed location. The app and window label belongs only on observations.
         return
         [
             .. windows.Select(window => new OpenWindow(
@@ -661,10 +662,7 @@ internal sealed partial class DesktopSurface
                 window.Title ?? "",
                 window.Id == active,
                 window.Id == _openWindows.FirstId
-            )
-            {
-                Location = LocationOf(window.Title),
-            }),
+            )),
         ];
     }
 
