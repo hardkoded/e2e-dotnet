@@ -246,7 +246,10 @@ internal sealed class FakeDriver : IDesktopDriver
             return null;
         }
 
-        return [.. Carriers.Where(pair => pair.Value == token && LaunchOwnership.Alive(pair.Key)).Select(pair => pair.Key)];
+        return
+        [
+            .. Carriers.Where(pair => pair.Value == token && LaunchOwnership.Alive(pair.Key)).Select(pair => pair.Key),
+        ];
     }
 
     public void ForgetProcess(int pid) => Calls.Add(new FakeCall("forgetProcess", [pid]));
