@@ -737,6 +737,10 @@ internal static class PageScript
     // from that root down, joined by " >>> ".
     public const string FrameSelector = """
         (el, testIdAttribute) => {
+          // A form answers `children` with its control of that name, so the walks ask the prototype's own getter.
+          const elementChildren = Object.getOwnPropertyDescriptor(Element.prototype, "children")?.get;
+          const childrenOf = (parent) =>
+            Array.from(parent instanceof Element && elementChildren !== undefined ? elementChildren.call(parent) : parent.children);
           const namedSelectorOf = (e) => {
             for (const attribute of [testIdAttribute, "name"]) {
               const value = e.getAttribute(attribute);
@@ -760,7 +764,7 @@ internal static class PageScript
             while (current !== null && current.tagName.toLowerCase() !== "html") {
               const parent = current.parentElement;
               if (parent === null) break;
-              const index = Array.prototype.indexOf.call(parent.children, current) + 1;
+              const index = childrenOf(parent).indexOf(current) + 1;
               parts.unshift(`${current.tagName.toLowerCase()}:nth-child(${index})`);
               const anchor = namedSelectorOf(parent);
               if (anchor !== null) return `${anchor} > ${parts.join(" > ")}`;
@@ -774,8 +778,8 @@ internal static class PageScript
           for (let root = at.getRootNode(); root instanceof ShadowRoot; root = at.getRootNode()) {
             const steps = [];
             for (let current = at; current !== null; current = current.parentElement) {
-              const siblings = current.parentElement?.children ?? root.children;
-              steps.unshift(`${current.tagName.toLowerCase()}:nth-child(${Array.prototype.indexOf.call(siblings, current) + 1})`);
+              const siblings = current.parentElement === null ? childrenOf(root) : childrenOf(current.parentElement);
+              steps.unshift(`${current.tagName.toLowerCase()}:nth-child(${siblings.indexOf(current) + 1})`);
             }
             segments.unshift(steps.join(" > "));
             at = root.host;

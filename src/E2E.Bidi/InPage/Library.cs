@@ -26,6 +26,9 @@ internal static class InPageLibrary
             return found;
           };
           const shadowOf = (el) => el.shadowRoot ?? closedRoots?.get(el) ?? null;
+          // A form answers `children` with its control of that name, so walks ask the prototype's own getter.
+          const elementChildren = typeof Element === 'function' ? Object.getOwnPropertyDescriptor(Element.prototype, 'children')?.get : undefined;
+          const childrenOf = (parent) => elementChildren !== undefined && parent instanceof Element ? elementChildren.call(parent) : parent.children;
           const collectRoots = () => {
             const roots = [document];
             const visit = (root) => {
@@ -70,7 +73,7 @@ internal static class InPageLibrary
               let at = found === null ? null : shadowOf(found);
               for (const step of segment.split(' > ')) {
                 const match = /^(.+):nth-child\((\d+)\)$/.exec(step);
-                const child = at === null || match === null ? undefined : at.children[Number(match[2]) - 1];
+                const child = at === null || match === null ? undefined : childrenOf(at)[Number(match[2]) - 1];
                 at = child !== undefined && child.tagName.toLowerCase() === match[1] ? child : null;
               }
               found = at;

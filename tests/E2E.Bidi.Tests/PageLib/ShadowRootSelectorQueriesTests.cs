@@ -48,4 +48,36 @@ public sealed class ShadowRootSelectorQueriesTests
         );
         Assert.Equal("""["*","span"]""", page.Json("queried"));
     }
+
+    [Fact]
+    public void Finds_an_iframe_in_a_shadow_root_when_a_form_control_shadows_children()
+    {
+        using var page = new JsPage();
+        page.Run(
+            $$"""
+            class Element {
+              constructor(tagName, childNodes = []) {
+                this.tagName = tagName;
+                this.childNodes = childNodes;
+              }
+              get children() { return this.childNodes; }
+            }
+            const input = Object.assign(new Element('INPUT'), { name: 'children' });
+            const frame = Object.assign(new Element('IFRAME'), { clientLeft: 0, clientTop: 0, getBoundingClientRect: () => ({ left: 12, top: 34 }) });
+            const form = new Element('FORM', [input, frame]);
+            Object.defineProperty(form, input.name, { value: input });
+            const host = { shadowRoot: { children: [form] } };
+            globalThis.Element = Element;
+            globalThis.document = { querySelector: (selector) => selector === '#host' ? host : null };
+            globalThis.getComputedStyle = () => ({ paddingLeft: '0px', paddingTop: '0px' });
+            globalThis.call = ({{E2E.Bidi.PageLib.LibraryCall}});
+            """
+        );
+        Assert.Equal(
+            """{"x":12,"y":34,"hit":true}""",
+            page.Settle(
+                "call('frameBox', JSON.stringify(['#host >>> form:nth-child(1) > iframe:nth-child(2)'])).then((box) => JSON.parse(box))"
+            )
+        );
+    }
 }
