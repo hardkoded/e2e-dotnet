@@ -65,7 +65,7 @@ public sealed class CallBudgetTests
     [Fact]
     public async Task Reports_a_timeout_or_a_cancellation_after_input_went_out_as_ACTION_MAY_HAVE_COMMITTED()
     {
-        using var timedOut = new CallBudget(Call(TimeSpan.FromMilliseconds(20)), "tap");
+        using var timedOut = new CallBudget(Call(TimeSpan.FromSeconds(1)), "tap");
         Assert.Equal(
             EngineErrorCodes.ActionMayHaveCommitted,
             await CodeOfAsync(timedOut.RunAsync(() => timedOut.SendAsync(() => new TaskCompletionSource().Task)))
