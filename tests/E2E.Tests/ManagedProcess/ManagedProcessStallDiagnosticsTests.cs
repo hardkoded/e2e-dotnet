@@ -369,6 +369,50 @@ public sealed class ManagedProcessStallDiagnosticsTests : IDisposable
     }
 
     [Fact]
+    public async Task Redacts_a_command_env_value_that_spans_lines_from_the_quoted_output()
+    {
+        var key =
+            "-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7\n-----END PRIVATE KEY-----";
+        var app = new ManagedProcessUnderTest(
+            "service \"compose\"",
+            Stalled(
+                ["print-template", "loading key\n${KEY}\nfatal: bad key"],
+                Log,
+                env: new Dictionary<string, string> { ["KEY"] = key }
+            ),
+            _dir,
+            Readiness.WaitForExit
+        );
+        var failure = await FailureOf(app, "fatal: bad key");
+        Assert.Equal(
+            $"service \"compose\" did not exit within 2000 ms\noutput in {Log} since service \"compose\" started:\n  loading key\n  <secret:KEY>\n  fatal: bad key",
+            failure.Message
+        );
+    }
+
+    [Fact]
+    public async Task Redacts_a_secret_the_run_shares_that_spans_lines()
+    {
+        var key =
+            "-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7\n-----END PRIVATE KEY-----";
+        global::E2E.OpenSession.RegisterStaticSecrets([Secret.Create("deployKey", key)]);
+        var lines = new List<string> { "loading key" };
+        lines.AddRange(key.Split('\n'));
+        lines.Add("fatal: bad key");
+        var app = new ManagedProcessUnderTest(
+            "service \"compose\"",
+            Stalled(Printed(lines), Log),
+            _dir,
+            Readiness.WaitForExit
+        );
+        var failure = await FailureOf(app, "fatal: bad key");
+        Assert.Equal(
+            $"service \"compose\" did not exit within 2000 ms\noutput in {Log} since service \"compose\" started:\n  loading key\n  <secret:deployKey>\n  fatal: bad key",
+            failure.Message
+        );
+    }
+
+    [Fact]
     public async Task Points_at_log_when_the_command_has_none()
     {
         var app = new ManagedProcessUnderTest(

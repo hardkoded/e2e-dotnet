@@ -659,6 +659,15 @@ internal static class OpenSession
         { }
     }
 
+    /// <summary>The values the process ledger holds: the static values a config gave, and the values sessions learned.</summary>
+    internal static IReadOnlyList<(string Name, string Value)> Entries()
+    {
+        lock (Gate)
+        {
+            return [.. Secrets];
+        }
+    }
+
     /// <summary>Replaces the process's known secret values in <paramref name="text"/>. Upstream's <c>processSecrets.redact</c> (<c>run/secrecy.ts</c>).</summary>
     internal static string Redact(string text)
     {
