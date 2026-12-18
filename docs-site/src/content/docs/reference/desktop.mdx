@@ -412,6 +412,7 @@ A row's node id comes from its text, so two rows with the same text and no test 
 - Password fields never expose their value and are painted black in screenshots.
 - If a screenshot can't cover a password field, or the window is deeper than `MaxDepth` or larger than a read takes, it fails with `POLICY_DENIED` instead of saving.
 - Temporary state is cleaned up when the attempt ends. If an app gets killed mid-run, the next desktop run cleans up the leftover app process automatically.
+- The desktop engine serves one context at a time on a screen. Starting a context while the last one still restores the clipboard or quits its app fails with `UNSUPPORTED_CAPABILITY` ("the last one is still closing"). Wait for the close to finish first; the screen is free again once it settles, even when it fails.
 
 ## Types
 
