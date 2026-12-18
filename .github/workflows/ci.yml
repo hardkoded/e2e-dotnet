@@ -33,11 +33,9 @@ jobs:
         run: dotnet csharpier check .
 
   build:
-    name: restore-build-test
-    # Pinned, not ubuntu-latest: the DOM conformance boxes (boxes/linux/web.json, #3456) are recorded under this
-    # image's fonts-dejavu-core, and a new image must not silently change their numbers.
-    runs-on: ubuntu-26.04
-    timeout-minutes: 60
+    name: restore-build-pack
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
@@ -65,28 +63,8 @@ jobs:
           dotnet format style E2E.slnx --verify-no-changes --no-restore
           dotnet format analyzers E2E.slnx --verify-no-changes --no-restore
 
-      # The one font family the DOM conformance boxes are recorded under (tests/E2E.Tests/DomConformance/fonts.conf):
-      # the goldens fixture points Chromium's fontconfig at that file, which sees no other font directory.
-      - name: Install the boxes fonts
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq fonts-dejavu-core
-
       - name: Build
         run: dotnet build E2E.slnx --no-restore -c Release
-
-      # TUnit runs on Microsoft.Testing.Platform, and `dotnet test` on the .NET 10 SDK and later refuses such a
-      # project unless a global.json opts in, which would break the VSTest projects. So `dotnet test` runs a copy
-      # of the solution without the TUnit test projects, and the next step runs those with `dotnet run`.
-      - name: Test
-        run: |
-          cp E2E.slnx E2E.vstest.slnx
-          dotnet sln E2E.vstest.slnx remove tests/E2E.TUnit.Tests/E2E.TUnit.Tests.csproj samples/E2E.TUnit.Sample/E2E.TUnit.Sample.csproj
-          dotnet test E2E.vstest.slnx --no-build -c Release --filter "TestCategory!=RealModel&TestCategory!=AcpAgent" --blame-hang-timeout 5m --logger "trx;LogFileName=test-results.trx"
-
-      - name: Test (TUnit)
-        run: |
-          dotnet run --project tests/E2E.TUnit.Tests --no-build -c Release -- --treenode-filter "/*/*/*/*[Category!=RealModel]" --timeout 15m
 
       - name: Pack
         run: |
@@ -125,6 +103,64 @@ jobs:
           dotnet pack src/E2E.Bidi.NUnit/E2E.Bidi.NUnit.csproj -c Release --no-build -o artifacts --nologo
           dotnet pack src/E2E.Bidi.XUnit.V3/E2E.Bidi.XUnit.V3.csproj -c Release --no-build -o artifacts --nologo
           dotnet pack src/E2E.Bidi.TUnit/E2E.Bidi.TUnit.csproj -c Release --no-build -o artifacts --nologo
+
+  # The tests run in shards. E2E.Tests and E2E.NUnit.Tests take most of the time, so each has shards of its own,
+  # and "rest" runs every other project. Each shard builds the whole solution, because tests use other projects' output.
+  test:
+    name: test (${{ matrix.shard }})
+    # Pinned, not ubuntu-latest: the DOM conformance boxes (boxes/linux/web.json, #3456) are recorded under this
+    # image's fonts-dejavu-core, and a new image must not silently change their numbers.
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [core-1, core-2, nunit, rest]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+
+      - name: Restore
+        run: dotnet restore E2E.slnx
+
+      # The one font family the DOM conformance boxes are recorded under (tests/E2E.Tests/DomConformance/fonts.conf):
+      # the goldens fixture points Chromium's fontconfig at that file, which sees no other font directory.
+      - name: Install the boxes fonts
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq fonts-dejavu-core
+
+      - name: Build
+        run: dotnet build E2E.slnx --no-restore -c Release
+
+      # TUnit runs on Microsoft.Testing.Platform, and `dotnet test` on the .NET 10 SDK and later refuses such a
+      # project unless a global.json opts in, which would break the VSTest projects. So `dotnet test` never gets a
+      # TUnit test project, and the "Test (TUnit)" step runs those with `dotnet run`.
+      - name: Test
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: ./.github/scripts/test-shard.sh "$SHARD"
+
+      - name: Test (TUnit)
+        if: matrix.shard == 'rest'
+        run: |
+          dotnet run --project tests/E2E.TUnit.Tests --no-build -c Release -- --treenode-filter "/*/*/*/*[Category!=RealModel]" --timeout 15m
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results-${{ matrix.shard }}
+          path: "**/TestResults/*.trx"
+          if-no-files-found: ignore
 
   windows:
     name: windows-build-test
