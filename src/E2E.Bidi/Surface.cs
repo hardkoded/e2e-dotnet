@@ -631,6 +631,8 @@ internal sealed class BidiSurface
             _ownContexts.Clear();
             _userContext = null;
             _pendingUserContext = null;
+            // A navigation still opening its first tab belongs to the context being replaced: the next one opens its own.
+            _pendingTab = null;
             work = Task.Run(async () =>
             {
                 // A removal that fails stays in the worker's list, which the next teardown asks again.

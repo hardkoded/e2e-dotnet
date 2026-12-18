@@ -3608,11 +3608,11 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 _context = null;
                 _page = null;
                 _pendingPage = null;
+                ForgetTabs();
             }
 
             // The old context's nodes are gone with it: refs observed there read as stale, not as a closed target.
             Invalidate();
-            ForgetTabs();
 
             if (context is not null)
             {
@@ -3734,9 +3734,8 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 _page = null;
                 _context = candidate;
                 _pendingPage = null;
+                ForgetTabs();
             }
-
-            ForgetTabs();
 
             if (previous is not null)
             {
