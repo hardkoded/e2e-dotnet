@@ -938,6 +938,12 @@ internal sealed class AttemptGuestSessions
 
         public Task RecordingLinkAsync(SessionRecordingLink link) => recordingLink(link);
 
+        public int Opened => mirror.Report.Opened;
+
+        public int CompletedAgentSteps => mirror.Report.CompletedAgentSteps;
+
+        public int CompleteAgentStep() => mirror.Report.CompleteAgentStep();
+
         public void Verified(int index) => mirror.Verified(index);
 
         public int? Placed(int index) => mirror.Placed(index);

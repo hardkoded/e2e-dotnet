@@ -133,7 +133,9 @@ Pass `Cache` to record passing `ActAsync` steps and replay them on future runs w
 
 Pass a value that changes between runs as a param: a value the agent reads off the screen is decided by the model again on each run.
 
-Recordings are saved when the context closes, as long as a check passed after the step, such as `Locator.WaitForAsync()`, `AssertAsync`, or `WaitForAsync`. A failed agent step drops unconfirmed recordings, while a failure in your own locator code (like a timed-out `WaitForAsync`) drops nothing. A step that fails only because no model answered (`MODEL_UNAVAILABLE`, `MODEL_PROVIDER_FAILED`) leaves the recordings as they are. See [Replay cache](/features/caching/) for how replay and self-healing work.
+When you close the context, e2e saves an action only if a passing check such as `Locator.WaitForAsync()`, `AssertAsync`, or `WaitForAsync` started after the action finished.
+
+If you catch an agent failure, it affects only that step and the actions that had finished without confirmation when it failed. Actions still running can be confirmed by a later check. A locator timeout or an unreachable model (`MODEL_UNAVAILABLE`, `MODEL_PROVIDER_FAILED`) leaves existing recordings in place. If you catch a provider outage and then an action fails, e2e still evicts replays that were unconfirmed when the action failed. See [Replay cache](/features/caching/) for how replay and self-healing work.
 
 | Option | Default | Meaning |
 | --- | --- | --- |

@@ -26,7 +26,7 @@ internal interface IGuestSession
 }
 
 /// <summary>Where a joined session's steps and videos go. Upstream's <c>GuestSteps</c> (<c>run/guest-steps.ts</c>).</summary>
-internal interface IGuestSteps
+internal interface IGuestSteps : IStepReport
 {
     /// <summary>Takes one progress notification of the session's own recorder, with its record of the step.</summary>
     void Progress(StepProgress progress, StepRecord record);
@@ -207,6 +207,7 @@ internal sealed class GuestMirror
     private readonly Action _cut;
 
     internal GuestMirror(
+        IStepReport report,
         Action<StepProgress, StepRecord> progress,
         Action<int> verified,
         Func<int, int?> placed,
@@ -214,12 +215,16 @@ internal sealed class GuestMirror
         Action cut
     )
     {
+        Report = report;
         _progress = progress;
         _verified = verified;
         _placed = placed;
         _step = step;
         _cut = cut;
     }
+
+    /// <summary>The report that counts the test's steps, the sessions' too.</summary>
+    public IStepReport Report { get; }
 
     /// <summary>Takes one progress notification of the session's own recorder, with its record of the step.</summary>
     public void Progress(StepProgress progress, StepRecord record) => _progress(progress, record);
@@ -308,6 +313,7 @@ internal static class GuestSteps
         }
 
         return new GuestMirror(
+            steps,
             (progress, record) =>
             {
                 if (progress.Phase == StepProgressPhase.Start)

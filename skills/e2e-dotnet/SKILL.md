@@ -29,6 +29,7 @@ trip. The installed tool prints the same text with `e2e guide <topic>`
 | Writing a test with TUnit | `writing-tests-tunit` | [references/writing-tests-tunit.md](references/writing-tests-tunit.md) |
 | Writing a test with xUnit v3 | `writing-tests-xunit` | [references/writing-tests-xunit.md](references/writing-tests-xunit.md) |
 | Adding `Agent` steps, picking models, budgets, the replay cache, executors, project tools (an engine failure in an agent step is an `AgentException` with the engine error as `InnerException`) | `agent` | [references/agent.md](references/agent.md) |
+| Standalone `Launch.LaunchAsync` and replay after caught failures or provider outages | `agent` | [references/agent.md](references/agent.md) |
 | Running tests, `e2e` CLI flags, CI, reporters, `report.json`, exit codes, filters, `--last-failed` | `running` | [references/running.md](references/running.md) |
 | Fixing a failed run: trace page, error codes, a visible browser, replay misses, every model call | `debugging` | [references/debugging.md](references/debugging.md) |
 | Exploring an app toward a goal without a test file (`e2e explore`) | `explore` | [references/explore.md](references/explore.md) |
@@ -182,7 +183,9 @@ Cypress, Detox, Maestro, or TesterArmy suite to e2e one slice at a time.
 - **Agent flows and replay:** default to `Agent.ActAsync` for UI actions (data
   in `Params`, `Values.Unique(...)` for run-unique values) and end every test
   that runs a goal with a verifying matcher or `Agent.AssertAsync`: a passing
-  one confirms the acts before it for the replay cache (reads, `Expect.Poll`,
+  one confirms the acts that finished before it started, across all clients,
+  for the replay cache (await concurrent `ActAsync` calls before the final
+  check; reads, `Expect.Poll`,
   and plain-value checks confirm nothing). Split `ActAsync` only for a needed
   screen state, the `MaxSteps` or `MaxModelCalls` budget, or a step boundary
   (topic `agent`).

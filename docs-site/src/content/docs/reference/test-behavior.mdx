@@ -133,8 +133,10 @@ Text downloads are redacted only when they are UTF-8 without NUL bytes; other fi
   matcher (`Expect.That(locator)`, which reads at 0, 20, and 50 ms, then every
   100 ms from its start), an engine matcher
   (`Expect.That(Browser).ToHaveURLAsync`), or `Agent.AssertAsync`. A passing
-  one confirms every `ActAsync` before it, so they can be recorded and
-  replayed without model calls, and so do `locator.WaitForAsync`,
+  one confirms only the `ActAsync` calls that finished before the check
+  started, across all clients in the test, so they can be recorded and
+  replayed without model calls (await concurrent actions before the final
+  check), and so do `locator.WaitForAsync`,
   `WebContext.WaitForURLAsync`, and `Agent.WaitForAsync`. Reads,
   `Expect.Poll`, and plain-value checks confirm nothing (topic `agent`,
   "The replay cache").

@@ -371,7 +371,7 @@ public sealed partial class Agent
                                 _scope.Actor
                             )
                         ),
-                        StepIndex = _scope.Steps.CurrentStepIndex,
+                        Step = _scope.Steps.TrackCompletion(),
                         Instruction = instruction,
                         Params = spec.Params,
                         Recorder = budget.Recorder,

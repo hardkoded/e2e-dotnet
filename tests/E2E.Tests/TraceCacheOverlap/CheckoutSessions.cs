@@ -1,0 +1,72 @@
+// Copyright 2026 TesterArmy.
+// Modified by Dario Kondratiuk.
+// SPDX-License-Identifier: Apache-2.0
+
+using E2E.Engine;
+using E2E.Tests.AgentAct;
+using E2E.Tests.Core;
+
+namespace E2E.Tests.TraceCacheOverlap;
+
+/// <summary>
+/// Upstream's <c>checkoutSessions</c> (<c>tests/integration/trace-cache-overlap.test.ts</c>): a shared project and cache across independent launches of the
+/// same checkout.
+/// </summary>
+internal sealed class CheckoutSessions : IAsyncDisposable
+{
+    private static readonly LaunchApp FakeApp = new() { Url = "http://127.0.0.1:4500" };
+
+    private readonly string _dir = Directory.CreateTempSubdirectory("e2e-trace-cache-overlap-").FullName;
+    private Context? _host;
+
+    public string CacheDir => Path.Combine(_dir, "cache");
+
+    /// <summary>Opens the host the sessions launch from; call it once, before <see cref="Open"/>.</summary>
+    public async Task<CheckoutSessions> StartAsync(IStepExecutor executor)
+    {
+        _host = await Launch.LaunchAsync(
+            new DocumentEngineAdapter(ContextAgentTests.Shop()),
+            new LaunchOptions
+            {
+                App = FakeApp,
+                Cwd = _dir,
+                Env = new Dictionary<string, string?>(),
+                Agents = new Dictionary<string, AgentOptions>
+                {
+                    ["default"] = new AgentOptions { Executor = executor },
+                },
+                Cache = new CacheConfig { Mode = CacheMode.ReadWrite, Directory = CacheDir },
+            }
+        );
+        return this;
+    }
+
+    public int Entries =>
+        Directory.Exists(CacheDir)
+            ? Directory.EnumerateFiles(CacheDir, "*.json", SearchOption.AllDirectories).Count()
+            : 0;
+
+    public async Task<Context> Open()
+    {
+        var session = await _host!.CreateAsync(new ContextOptions { Name = "checkout" });
+        await session.Screen.NavigateAsync("/");
+        return session;
+    }
+
+    public async Task Seed()
+    {
+        await using var session = await Open();
+        await session.Agent.ActAsync("checkout");
+        await session.Screen.GetByRole("status", "Paid").WaitForAsync();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_host is not null)
+        {
+            await _host.DisposeAsync();
+        }
+
+        Directory.Delete(_dir, recursive: true);
+    }
+}

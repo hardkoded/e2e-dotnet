@@ -34,6 +34,7 @@ internal sealed class FailureWatch
             _failures.Add(
                 new SurvivedFailure(
                     _steps.LastVerifiedStepIndex,
+                    _steps.CompletedAgentSteps,
                     progress.Identity?.StepIndex ?? int.MaxValue,
                     code is null || !AgentError.ModelUnreachableCodes.Contains(code)
                 )

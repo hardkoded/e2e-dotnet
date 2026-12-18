@@ -227,7 +227,8 @@ is unchanged.
 
 For the replay cache (topic `agent`), a passing locator or engine matcher,
 `locator.WaitForAsync`, `Agent.AssertAsync`, or `Agent.WaitForAsync`
-confirms every `ActAsync` before it; `Expect.Poll` and a plain-value check
+confirms every `ActAsync` that finished before the check started, across all
+clients in the test (await concurrent actions before the final check); `Expect.Poll` and a plain-value check
 confirm nothing, so end with a locator check too. When the test fails,
 every goal after the last passing confirmation runs live again on the next
 run: the arrange block's closing wait keeps the setup goals cached while
