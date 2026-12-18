@@ -28,13 +28,13 @@ Config file helpers (upstream's `config/define.ts`).
 ## Methods
 
 <a id="E2E_Define_DefineService_"></a>
-<a id="E2E_Define_DefineService__1_System_Func_E2E_ServiceStartContext_System_Collections_Generic_IAsyncEnumerable___0___System_Nullable_System_TimeSpan__System_Nullable_System_TimeSpan__"></a>
+<a id="E2E_Define_DefineService__1_System_Func_E2E_ServiceStartContext_System_Collections_Generic_IAsyncEnumerable___0___System_Nullable_System_TimeSpan__System_Nullable_System_TimeSpan__System_Nullable_System_Boolean__"></a>
 
-### `DefineService<TValue>(Func<ServiceStartContext, IAsyncEnumerable<TValue>>, TimeSpan?, TimeSpan?)`
+### `DefineService<TValue>(Func<ServiceStartContext, IAsyncEnumerable<TValue>>, TimeSpan?, TimeSpan?, bool?)`
 
 
 ```csharp
-public static Service DefineService<TValue>(Func<ServiceStartContext, IAsyncEnumerable<TValue>> start, TimeSpan? startupTimeout = null, TimeSpan? shutdownTimeout = null) where TValue : class
+public static Service DefineService<TValue>(Func<ServiceStartContext, IAsyncEnumerable<TValue>> start, TimeSpan? startupTimeout = null, TimeSpan? shutdownTimeout = null, bool? autoStart = null) where TValue : class
 ```
 
 
@@ -55,5 +55,6 @@ it (a `finally` block) stops it. Yield exactly once.
 | `start` | [Func&lt;ServiceStartContext, IAsyncEnumerable&lt;TValue&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.func-2) | The async iterator. |
 | `startupTimeout` | [TimeSpan?](https://learn.microsoft.com/dotnet/api/system.timespan) | How long it gets to yield (default 60 seconds). |
 | `shutdownTimeout` | [TimeSpan?](https://learn.microsoft.com/dotnet/api/system.timespan) | How long the code after the yield gets to finish (default 10 seconds). |
+| `autoStart` | [bool?](https://learn.microsoft.com/dotnet/api/system.boolean) | Whether the service starts on its own (default `true`); `false` means the service starts only for the targets that list its name in `needs`. |
 
 **Returns:** [Service](/api/E2E/Service/)

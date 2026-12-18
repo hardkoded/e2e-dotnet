@@ -647,7 +647,11 @@ internal sealed class SessionHost : IDisposable
                         {
                             Engine = engine,
                             EngineHandle = handle,
-                            Services = RunApps.ServicesOf(config),
+                            Services = TargetServiceValues.Of(
+                                RunApps.ServicesOf(config),
+                                config.ServiceEntries,
+                                target
+                            ),
                             Registry = config.Secrets,
                             Config = HostTestFilters.Resolve(config, [], target: target),
                             BaseUrl = target.App.Url,
@@ -759,7 +763,7 @@ internal sealed class SessionHost : IDisposable
                             config.AgentNames[0],
                             config.Agent.Tools,
                             factories,
-                            RunApps.ServicesOf(config)
+                            TargetServiceValues.Of(RunApps.ServicesOf(config), config.ServiceEntries, target)
                         )
                         .Tools
                     : config.Agent.Tools,

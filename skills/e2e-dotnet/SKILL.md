@@ -200,6 +200,11 @@ Cypress, Detox, Maestro, or TesterArmy suite to e2e one slice at a time.
   app: {url}}` still works (topic `mcp`).
 - **Output:** `.e2e/` is generated (`report.json`, `results/`, `cache/`): read
   it, never edit it. Commit `.e2e/cache/` to share replays.
+- **Service options:** a service can be created with `autoStart: false`
+  (`Define.DefineService(Start, null, null, false)`); it starts only for the
+  targets that list its name in their `needs` (an object of service names in
+  the config file), and only those targets see its value. The start selection
+  uses all config targets, not the run's selected targets.
 - **Run facts:** `report.json` names the checkout in `run.git` and the CI run
   in `run.ci` (`provider`, `runId`, `attempt`, `job`, `url`, `pullRequest`).
   A reporter's `RunStartedEvent` carries them, and each ordinary attempt emits

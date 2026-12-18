@@ -25,13 +25,21 @@ public sealed class Service
     internal Service(
         Func<ServiceStartContext, IAsyncEnumerable<object>> start,
         TimeSpan? startupTimeout,
-        TimeSpan? shutdownTimeout
+        TimeSpan? shutdownTimeout,
+        bool? autoStart = null
     )
     {
         Start = start;
         StartupTimeout = startupTimeout;
         ShutdownTimeout = shutdownTimeout;
+        AutoStart = autoStart;
     }
+
+    /// <summary>Whether the service starts on its own (upstream's <c>autoStart</c>): <c>null</c> means it does (default <c>true</c>). When <c>false</c>, the service starts only for the targets that list its name in <c>needs</c>, and its value is only visible to those targets.</summary>
+    public bool? AutoStart { get; }
+
+    /// <summary>Whether the service starts on its own (<see cref="AutoStart"/> is not <c>false</c>).</summary>
+    public bool StartsOnItsOwn => AutoStart != false;
 
     /// <summary>
     /// How long the service gets to yield (default 60 seconds). When the timeout passes, the service's signal is cancelled and startup fails
@@ -123,15 +131,17 @@ public static class Define
     /// <param name="start">The async iterator.</param>
     /// <param name="startupTimeout">How long it gets to yield (default 60 seconds).</param>
     /// <param name="shutdownTimeout">How long the code after the yield gets to finish (default 10 seconds).</param>
+    /// <param name="autoStart">Whether the service starts on its own (default <c>true</c>); <c>false</c> means the service starts only for the targets that list its name in <c>needs</c>.</param>
     public static Service DefineService<TValue>(
         Func<ServiceStartContext, IAsyncEnumerable<TValue>> start,
         TimeSpan? startupTimeout = null,
-        TimeSpan? shutdownTimeout = null
+        TimeSpan? shutdownTimeout = null,
+        bool? autoStart = null
     )
         where TValue : class
     {
         ArgumentNullException.ThrowIfNull(start);
-        return new Service(context => Widen(start(context)), startupTimeout, shutdownTimeout);
+        return new Service(context => Widen(start(context)), startupTimeout, shutdownTimeout, autoStart);
     }
 
     private static async IAsyncEnumerable<object> Widen<TValue>(IAsyncEnumerable<TValue> source)

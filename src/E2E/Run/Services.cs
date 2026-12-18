@@ -4,6 +4,81 @@
 
 namespace E2E;
 
+/// <summary>
+/// The services to start for the given targets, in config order: every service that starts on its own, and each service with
+/// <see cref="Service.AutoStart"/> set to <c>false</c> that one of the targets lists in <c>needs</c> (upstream's
+/// <c>neededServices</c>, <c>run/services.ts</c>).
+/// </summary>
+internal static class NeededServices
+{
+    /// <summary>Computes the services to start for <paramref name="targets"/>: a service with <c>autoStart: false</c> starts only when a target in <paramref name="targets"/> lists its name in <c>needs</c>.</summary>
+    public static IReadOnlyList<(string Name, Service Service)> Of(
+        IReadOnlyList<(string Name, Service Service)> entries,
+        IReadOnlyList<TargetConfig> targets
+    )
+    {
+        ArgumentNullException.ThrowIfNull(entries);
+        ArgumentNullException.ThrowIfNull(targets);
+        var needed = new HashSet<string>(targets.SelectMany(target => target.Needs), StringComparer.Ordinal);
+        var result = new List<(string Name, Service Service)>();
+        foreach (var entry in entries)
+        {
+            if (entry.Service.StartsOnItsOwn || needed.Contains(entry.Name))
+            {
+                result.Add(entry);
+            }
+        }
+
+        return result;
+    }
+}
+
+/// <summary>The values of the services a target sees: the ones that start on their own, and the ones the target lists in <c>needs</c> (upstream's <c>pickServices</c>, <c>run/services.ts</c>).</summary>
+internal static class TargetServiceValues
+{
+    /// <summary>Keeps the values of the services visible to <paramref name="target"/>; a service the target does not see has no entry.</summary>
+    public static ServiceValues Of(
+        ServiceValues values,
+        IReadOnlyList<(string Name, Service Service)> entries,
+        TargetConfig target
+    )
+    {
+        ArgumentNullException.ThrowIfNull(values);
+        ArgumentNullException.ThrowIfNull(target);
+        var visible = new HashSet<string>();
+        var allVisible = true;
+        foreach (var entry in entries)
+        {
+            if (entry.Service.StartsOnItsOwn || target.Needs.Contains(entry.Name))
+            {
+                visible.Add(entry.Name);
+            }
+            else
+            {
+                allVisible = false;
+            }
+        }
+
+        // When every entry is visible, the target sees the same values as the full set, so the same ServiceValues instance is
+        // kept and tool caches keyed on its identity are not rebuilt.
+        if (allVisible)
+        {
+            return values;
+        }
+
+        var dict = new Dictionary<string, object>();
+        foreach (var name in visible)
+        {
+            if (values.TryGetValue(name, out var value))
+            {
+                dict[name] = value;
+            }
+        }
+
+        return new ServiceValues(dict);
+    }
+}
+
 /// <summary>Lifecycle callbacks fired while starting services (upstream's <c>ServiceHooks</c>, <c>run/services.ts</c>).</summary>
 internal sealed class ServiceHooks
 {

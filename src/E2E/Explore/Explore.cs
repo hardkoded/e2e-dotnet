@@ -339,7 +339,7 @@ public static class Explore
             {
                 Engine = engine,
                 EngineHandle = handle,
-                Services = RunApps.ServicesOf(config),
+                Services = TargetServiceValues.Of(RunApps.ServicesOf(config), config.ServiceEntries, target),
 
                 // The report carries the config's digest as upstream's report does: the agents built in code stand in for the file's, as a fixture's do.
                 Config = HostTestFilters.Resolve(config, [], options.Agents, target),

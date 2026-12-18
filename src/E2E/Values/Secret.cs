@@ -295,7 +295,7 @@ public sealed class Secrets
 
     /// <summary>
     /// The configured secret (upstream's <c>secrets.get</c>, <c>secrets.ts</c>), a deferred handle for a name the config does not declare:
-    /// filling or passing it fails with <c>SECRET_UNAVAILABLE</c> (see <see cref="Require"/>),
+    /// filling or passing it fails with <c>SECRET_UNAVAILABLE</c>,
     /// naming the <c>E2E_SECRET_&lt;NAME&gt;</c> variable and, when the name is a credential or its password handle, that the password is
     /// <c>Credentials.User(name).Password</c> (upstream's <c>credentialNamed</c> hint). The message holds names only, never a value.
     /// The credentials come with the <see cref="Secrets"/> the config built.

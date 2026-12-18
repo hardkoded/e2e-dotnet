@@ -88,6 +88,21 @@ public required string Name { get; init; }
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
+<a id="E2E_TargetConfig_Needs_"></a>
+<a id="E2E_TargetConfig_Needs"></a>
+
+### Needs
+
+
+```csharp
+public IReadOnlyList<string> Needs { get; init; }
+```
+
+
+The names of `services` this target uses (upstream's `needs`): a service with `autoStart: false` starts only when a target lists its name here, and only this target sees its value.
+
+**Value:** [IReadOnlyList&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1)
+
 <a id="E2E_TargetConfig_Platform_"></a>
 <a id="E2E_TargetConfig_Platform"></a>
 

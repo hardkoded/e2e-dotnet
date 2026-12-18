@@ -13,8 +13,11 @@ internal static class CommandEnvs
 {
     private static readonly TimeSpan DefaultStartupTimeout = TimeSpan.FromSeconds(60);
 
-    // One call of an env function per run scope and function (upstream's `calls` map, keyed by the function), shared by every target that names it.
-    private static readonly ConcurrentDictionary<(string Scope, CommandEnv Env), EnvCall> Calls = new();
+    // One call of an env function per run scope and function (upstream's `calls` map, keyed by the function), shared by every
+    // target that names it; the service set the function is called with is part of the key, since targets that share a function
+    // can see different services.
+    private static readonly ConcurrentDictionary<(string Scope, CommandEnv Env, string ServiceSet), EnvCall> Calls =
+        new();
 
     /// <summary>
     /// Calls the env function the config gave <paramref name="targetName"/>, with the services, and returns the variables it returned: checked like a
@@ -46,7 +49,7 @@ internal static class CommandEnvs
 
         // Each distinct function runs once per run, so targets that share a function share its result. The call keeps when it started and when it
         // settled, so every target sharing it is held to its own startupTimeout from the start, whatever order the targets come in.
-        var call = Calls.GetOrAdd((scope, env), _ => StartEnvCall(env, services, label));
+        var call = Calls.GetOrAdd((scope, env, ServiceSetOf(services)), _ => StartEnvCall(env, services, label));
 
         // The function cannot be forced to stop, so the wait is bounded and a result that comes later is ignored.
         IReadOnlyDictionary<string, string?>? returned;
@@ -90,6 +93,11 @@ internal static class CommandEnvs
 
     /// <summary>Forgets every call, when the run ends.</summary>
     public static void ForgetAll() => Calls.Clear();
+
+    // A stable key for the service set an env function is called with: the sorted names, so targets that see the same
+    // services share one call and targets that see different services do not.
+    private static string ServiceSetOf(ServiceValues services) =>
+        string.Join(",", services.Keys.OrderBy(key => key, StringComparer.Ordinal));
 
     private static EngineException Unreachable(string label, TimeSpan timeout) =>
         new(
