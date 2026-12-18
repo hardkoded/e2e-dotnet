@@ -122,7 +122,9 @@ public sealed class ToolLoopDowngradedToolChoiceTests
         // The prose reply was billed; no retry with auto follows it.
         var step = attempt.Steps!.Single(step => step.Api == "agent.act");
         Assert.Equal(maxModelCalls, step.Metrics!.ModelCalls);
-        Assert.DoesNotContain(step.Turns!, turn => turn.Outcome.Contains("retrying with auto", StringComparison.Ordinal));
+        Assert.DoesNotContain(step.Turns!, turn =>
+            turn.Outcome.Contains("retrying with auto", StringComparison.Ordinal)
+        );
     }
 
     [Fact]
