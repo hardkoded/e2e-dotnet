@@ -121,28 +121,29 @@ public sealed class WebAppOpenAndAppCloseTests : IAsyncLifetime
         }
     }
 
-    // Partial: upstream launches two contexts of one prepared browser (`prepare(web())`); the port has no `prepare`, so the second context is a launch of its
-    // own.
     [Fact]
-    public async Task Partial_Evaluates_locator_class_assertions_in_the_tab_or_context_that_created_the_locator()
+    public async Task Evaluates_locator_class_assertions_in_the_tab_or_context_that_created_the_locator()
     {
         var context = await LaunchWebAsync();
-        var other = await LaunchWebAsync();
+        WebContext? other = null;
         try
         {
             var web = Assert.IsType<WebContext>(context);
             await web.App.OpenAsync();
             var popup = await web.NewScreenAsync("/popup");
+            // The second context is made beside the first, on the same worker (upstream's second `launch(browser)` on the prepared browser).
+            other = Assert.IsType<WebContext>(await web.CreateAsync(new ContextOptions()));
             await other.App.OpenAsync();
             await Expect.That(web).ToHaveClassAsync(web.Screen.GetByRole("heading"), "home");
             await Expect.That(web).ToHaveClassAsync(popup.GetByRole("heading"), "popup");
-            await Expect
-                .That(Assert.IsType<WebContext>(other))
-                .ToHaveClassAsync(other.Screen.GetByRole("heading"), "home");
+            await Expect.That(other).ToHaveClassAsync(other.Screen.GetByRole("heading"), "home");
         }
         finally
         {
-            await other.CloseAsync();
+            if (other is not null)
+            {
+                await other.CloseAsync();
+            }
             await context.CloseAsync();
         }
     }
