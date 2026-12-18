@@ -1,6 +1,6 @@
 ---
 title: "ContextStorage"
-description: "A context's persisted storage, as one opaque Blob a context of the same engine and app restores. Upstream's ContextStorage (types/context.ts), carried by every context."
+description: "A context's persisted storage, as one opaque Blob a context of the same engine and app restores. Upstream's ContextStorage (types/context.ts), carried by eve..."
 editUrl: false
 prev: false
 next: false

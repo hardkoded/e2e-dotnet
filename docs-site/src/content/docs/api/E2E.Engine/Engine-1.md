@@ -15,7 +15,7 @@ Namespace: [E2E.Engine](/api/E2E.Engine/)
 
 
 ```csharp
-public sealed record Engine<TWorkerData> : IEquatable<Engine<TWorkerData>>
+public sealed record Engine<TWorkerData> : IEngineDefinition, IEquatable<Engine<TWorkerData>>
 ```
 
 
@@ -30,7 +30,7 @@ The body of one target under contract v2 (upstream's `Engine`, `engine/index.ts`
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 
-**Implements:** [IEquatable&lt;Engine&lt;TWorkerData&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+**Implements:** [IEngineDefinition](/api/E2E.Engine/IEngineDefinition/), [IEquatable&lt;Engine&lt;TWorkerData&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
 
 [View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E/Engine/EngineSessionHandle.cs)
 

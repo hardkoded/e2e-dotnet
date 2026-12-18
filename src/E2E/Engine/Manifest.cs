@@ -166,12 +166,6 @@ public sealed record EngineSpec
     public bool? GrantsAllPermissions { get; init; }
 
     /// <summary>
-    /// The engine reads the object form of <c>app.launchArguments</c> from <c>EngineAppInfo.LaunchArgumentValues</c>. Without it the harness
-    /// refuses an object at config load.
-    /// </summary>
-    public bool? LaunchArgumentValues { get; init; }
-
-    /// <summary>
     /// How long the state behind the engine's fixtures, <c>app</c>, and <c>screen</c> lives: <see cref="EngineIsolation.Attempt"/> (the
     /// default) or <see cref="EngineIsolation.Worker"/>.
     /// </summary>
@@ -301,9 +295,6 @@ public sealed class EngineHandle
 
     /// <summary>Whether the engine grants <c>app.permissions: 'all'</c>; null when the spec does not declare it.</summary>
     public bool? GrantsAllPermissions => Spec.GrantsAllPermissions == true ? true : null;
-
-    /// <summary>Whether the engine reads the object form of <c>app.launchArguments</c>; null when the spec does not declare it.</summary>
-    public bool? LaunchArgumentValues => Spec.LaunchArgumentValues == true ? true : null;
 
     /// <summary><see cref="EngineIsolation.Worker"/> when the engine's fixtures, app, and screen outlive an attempt; null for the default, <see cref="EngineIsolation.Attempt"/>.</summary>
     public string? Isolation => Spec.Isolation == EngineIsolation.Worker ? EngineIsolation.Worker : null;

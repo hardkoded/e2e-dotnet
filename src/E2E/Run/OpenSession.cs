@@ -163,7 +163,6 @@ public sealed class E2EHost : IAsyncDisposable
             }
             else
             {
-                TargetApps.CheckLaunchArgumentsFor(declared.App, engine!, where);
                 TargetApps.CheckAllPermissions(declared.App.AllPermissions, engine!, where);
             }
 

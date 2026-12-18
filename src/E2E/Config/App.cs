@@ -82,7 +82,6 @@ internal static partial class TargetApps
         ArgumentNullException.ThrowIfNull(target);
         ArgumentNullException.ThrowIfNull(engine);
         var where = $"target \"{target.Name}\" app";
-        CheckLaunchArgumentsFor(target.App, engine, where);
         CheckAllPermissions(target.App.AllPermissions, engine, where);
         var file = target.App.Url is { } url && Urls.NamesFile(url);
         CheckBasicAuth(target.App.BasicAuth, target.App.Url, file, where);
@@ -205,7 +204,6 @@ internal static partial class TargetApps
         ArgumentNullException.ThrowIfNull(target);
         ArgumentNullException.ThrowIfNull(engine);
         var where = $"target \"{target.Name}\" app";
-        CheckLaunchArgumentsFor(target.App, engine, where);
         CheckAllPermissions(target.App.AllPermissions, engine, where);
         var file = target.App.Url is { } url && Urls.NamesFile(url);
         CheckBasicAuth(target.App.BasicAuth, target.App.Url, file, where);
@@ -222,7 +220,6 @@ internal static partial class TargetApps
         ArgumentNullException.ThrowIfNull(target);
         ArgumentNullException.ThrowIfNull(engine);
         var where = $"target \"{target.Name}\" app";
-        CheckLaunchArgumentsFor(target.App, engine.Name, false, where);
         CheckAllPermissions(target.App.AllPermissions, engine.Name, false, where);
         var file = target.App.Url is { } url && Urls.NamesFile(url);
         CheckBasicAuth(target.App.BasicAuth, target.App.Url, file, where);
@@ -357,43 +354,6 @@ internal static partial class TargetApps
         }
 
         return trailingSlash && result != "/" ? result + "/" : result;
-    }
-
-    /// <summary>
-    /// Checks that the engine takes the form <c>app.launchArguments</c> was declared in: an object only on an engine that declares
-    /// <see cref="IEngine.LaunchArgumentValues"/>. Upstream's refusal in <c>checkTargetApp</c>.
-    /// </summary>
-    public static void CheckLaunchArgumentsFor(AppConfig? app, IEngine engine, string where)
-    {
-        ArgumentNullException.ThrowIfNull(engine);
-        CheckLaunchArgumentsFor(app, engine.Name, engine.LaunchArgumentValues, where);
-    }
-
-    /// <summary><see cref="CheckLaunchArgumentsFor(AppConfig?, IEngine, string)"/> for an engine handle, which takes the object form when it declares <see cref="EngineHandle.LaunchArgumentValues"/>.</summary>
-    public static void CheckLaunchArgumentsFor(AppConfig? app, EngineHandle engine, string where)
-    {
-        ArgumentNullException.ThrowIfNull(engine);
-        CheckLaunchArgumentsFor(app, engine.Name, engine.LaunchArgumentValues == true, where);
-    }
-
-    private static void CheckLaunchArgumentsFor(AppConfig? app, string engineName, bool takesObject, string where)
-    {
-        ArgumentNullException.ThrowIfNull(where);
-        if (app is null)
-        {
-            return;
-        }
-
-        if (app.LaunchArgumentValues is not null && !takesObject)
-        {
-            throw new ConfigurationException(
-                "INVALID_CONFIG",
-                where
-                    + ".launchArguments is an object, and engine \""
-                    + engineName
-                    + "\" takes only a list of strings: write the arguments as a list, or use an engine version that supports the object syntax"
-            );
-        }
     }
 
     /// <summary>

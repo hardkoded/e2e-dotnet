@@ -260,8 +260,7 @@ public sealed class EngineStartOptions
 
     /// <summary>
     /// Arguments every fresh launch passes the app, when the target declared them as an object of argument name to value (upstream's
-    /// <c>EngineAppInfo.launchArgumentValues</c>); the engine spells them for its launch command. Only an engine that declares
-    /// <see cref="IEngine.LaunchArgumentValues"/> receives one.
+    /// <c>EngineAppInfo.launchArguments</c>); the engine spells them for its launch command.
     /// </summary>
     public IReadOnlyDictionary<string, LaunchArgumentValue>? LaunchArgumentValues { get; init; }
 
@@ -493,13 +492,6 @@ public interface IEngine
     /// config can check each against <c>secrets</c>. Upstream's <c>EngineHandle.secrets</c>. The default holds none, so an engine without a secret option keeps compiling.
     /// </summary>
     IReadOnlyList<Secret> Secrets => [];
-
-    /// <summary>
-    /// Whether the engine reads the object form of <c>app.launchArguments</c> from <see cref="EngineAppInfo.LaunchArgumentValues"/> (upstream's
-    /// <c>EngineHandle.launchArgumentValues</c>). Without it the harness refuses an object at config load, and the engine only ever receives a list in
-    /// <see cref="EngineAppInfo.LaunchArguments"/>. The default is false, so an engine that predates the object form keeps compiling.
-    /// </summary>
-    bool LaunchArgumentValues => false;
 
     Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken);
 
