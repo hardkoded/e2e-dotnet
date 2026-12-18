@@ -91,6 +91,40 @@ public sealed class ToolLoopDowngradedToolChoiceTests
         Assert.Equal(2, result!.ModelCalls);
     }
 
+    [Theory]
+    [InlineData(1, new[] { "tool:complete_step" })]
+    [InlineData(4, new[] { "required", "required", "tool:complete_step", "tool:complete_step" })]
+    public async Task Stops_at_maxModelCalls_when_the_last_forced_turn_answers_in_prose(
+        int maxModelCalls,
+        string[] forced
+    )
+    {
+        var loop = new FakeLoopModel(call =>
+            call.ToolChoice == "auto" ? Done()
+            : maxModelCalls == 1 || call.Turn >= 4 ? new ModelResponse { Content = "Let me look around first." }
+            : ModelResponses.Call("peek", new { })
+        );
+
+        var attempt = await RunAsync(
+            async ctx =>
+            {
+                await ctx.Screen.NavigateAsync("/start");
+                await ctx.Agent.ActAsync("look around", new ActOptions { MaxModelCalls = maxModelCalls });
+            },
+            Page(),
+            loop.Model,
+            agentTools: ToolLoopForcedToolChoiceTests.Peek(),
+            debug: true
+        );
+
+        Assert.Equal("STEP_NO_CONCLUSION", Assert.IsType<AgentException>(attempt.Error).Code);
+        Assert.Equal(forced, loop.Calls.Select(call => call.ToolChoice));
+        // The prose reply was billed; no retry with auto follows it.
+        var step = attempt.Steps!.Single(step => step.Api == "agent.act");
+        Assert.Equal(maxModelCalls, step.Metrics!.ModelCalls);
+        Assert.DoesNotContain(step.Turns!, turn => turn.Outcome.Contains("retrying with auto", StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task Starts_later_steps_on_the_same_model_in_auto()
     {
