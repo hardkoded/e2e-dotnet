@@ -540,13 +540,16 @@ internal sealed class BidiSurface
             atOrigin => _worker.Foreground.NotePointer(atOrigin),
             _worker.Options.Browser == E2E.Bidi.Install.BrowserName.Firefox
         );
-        _tabs.Add(tab, background ? TabOrigin.Blank : TabOrigin.Attempt);
-        // A replacement that ran between the check above and the add has already dropped every tab, this one not among them: the generation
-        // moves before it drops them, so seeing it unchanged here means the drop is still to come and takes this tab too.
-        if (generation != _generation)
+        // Checked and added under the lock a replacement moves the generation and drops the tabs under: a tab of the old context is never
+        // registered after that drop, so no navigation can select it.
+        lock (_gate)
         {
-            _tabs.Drop(tab);
-            throw BidiErrors.Superseded();
+            if (generation != _generation)
+            {
+                throw BidiErrors.Superseded();
+            }
+
+            _tabs.Add(tab, background ? TabOrigin.Blank : TabOrigin.Attempt);
         }
 
         try
