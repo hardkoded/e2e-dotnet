@@ -127,7 +127,8 @@ public class Screen
     /// Opens <paramref name="url"/> as written on this screen: the engine's navigate resolves it against the app it drives and enforces its scheme
     /// policy. After <c>App.CloseAsync</c> on the web it opens a fresh tab. Throws <c>APP_URL_REQUIRED</c> for a relative URL when the test declares no
     /// base URL, <c>POLICY_DENIED</c> for a malformed URL or a scheme other than <c>http:</c> or <c>https:</c> (the exact <c>about:blank</c> is
-    /// admitted), and <c>APP_UNREACHABLE</c> when nothing answers there. Upstream's <c>screen.navigate</c>.
+    /// admitted), and <c>APP_UNREACHABLE</c> when nothing answers there. Throws <c>UNSUPPORTED_CAPABILITY</c> on an engine that opens no URL or link
+    /// (Electron, desktop, or a device target with no <c>app.linkBase</c>): it launches the app and takes no path. Upstream's <c>screen.navigate</c>.
     /// </summary>
     /// <param name="url">The path or URL to open.</param>
     /// <param name="cancellationToken">Cancels the navigation.</param>
@@ -833,7 +834,7 @@ public class Screen
         set => Root._attachArtifact = value;
     }
 
-    /// <summary>The app lifecycle the attempt's first screen runs <see cref="BackAsync"/>, <see cref="ScreenshotAsync(string?, AppScreenshotOptions?, CancellationToken)"/>, and the recording members on; null outside a session (upstream's <c>screenLifecycle</c> input).</summary>
+    /// <summary>The app lifecycle the attempt's first screen runs <see cref="BackAsync(ActionOptions, CancellationToken)"/>, <see cref="ScreenshotAsync(string?, AppScreenshotOptions?, CancellationToken)"/>, and the recording members on; null outside a session (upstream's <c>screenLifecycle</c> input).</summary>
     internal App? Lifecycle
     {
         get => Root._lifecycle;
@@ -849,11 +850,21 @@ public class Screen
         );
 
     /// <summary>
-    /// Goes back one entry in the history, using the action timeout. Throws <c>UNSUPPORTED_CAPABILITY</c> where the engine has no back, as the desktop
-    /// does. Upstream's <c>screen.back</c>.
+    /// Goes back one entry in the history, using the action timeout. Throws <c>UNSUPPORTED_CAPABILITY</c> where the engine has
+    /// no back, as the desktop does. Upstream's <c>screen.back</c>.
     /// </summary>
-    public Task BackAsync(CancellationToken cancellationToken = default) =>
-        LifecycleOf("screen.back").BackAsync(cancellationToken);
+    /// <param name="cancellationToken">Cancels the call.</param>
+    [System.Runtime.CompilerServices.OverloadResolutionPriority(1)]
+    public Task BackAsync(CancellationToken cancellationToken = default) => BackAsync(null, cancellationToken);
+
+    /// <summary>
+    /// Goes back one entry in the history. Throws <c>UNSUPPORTED_CAPABILITY</c> where the engine has no back, as the desktop
+    /// does. Upstream's <c>screen.back(options)</c>.
+    /// </summary>
+    /// <param name="options">The options of the call: <see cref="ActionOptions.Timeout"/> bounds the call; upstream's options have no key beyond <c>timeout</c>.</param>
+    /// <param name="cancellationToken">Cancels the call.</param>
+    public Task BackAsync(ActionOptions? options = null, CancellationToken cancellationToken = default) =>
+        LifecycleOf("screen.back").BackAsync(options, cancellationToken);
 
     /// <summary>
     /// Captures a redacted evidence screenshot: secure fields are masked at the source. The file is an attempt artifact under

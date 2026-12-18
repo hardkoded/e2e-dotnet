@@ -63,10 +63,9 @@ public sealed class FlowsTests : BenchmarkTest
         await OpenScenarioAsync("Bottom Tabs");
         await Expect.That(Screen.GetByTestId("home-tab-content")).ToBeVisibleAsync();
         var home = Screen.GetByTestId("tab-home");
-        var actions = Screen.GetByTestId("tab-actions");
         await Expect.That(home).ToBeVisibleAsync();
         await Expect.That(Screen.GetByTestId("complete-action-button")).ToHaveCountAsync(0);
-        await actions.TapAsync();
+        await TapTabAtPointAsync("tab-actions");
         await Expect.That(Screen.GetByTestId("complete-action-button")).ToBeVisibleAsync();
         await Expect.That(Screen.GetByTestId("home-tab-content")).ToHaveCountAsync(0);
         await Screen.GetByTestId("complete-action-button").TapAsync();
@@ -82,7 +81,7 @@ public sealed class FlowsTests : BenchmarkTest
         await OpenScenarioAsync("Bottom Tabs");
         foreach (var tab in new[] { "home", "feed", "actions" })
         {
-            await Screen.GetByTestId($"tab-{tab}").TapAsync();
+            await TapTabAtPointAsync($"tab-{tab}");
             await MobileContext.BackAsync();
             await Expect.That(Screen.GetByLabel("Bottom Tabs. ", exact: false)).ToBeVisibleAsync();
             await Screen.GetByLabel("Bottom Tabs. ", exact: false).TapAsync();

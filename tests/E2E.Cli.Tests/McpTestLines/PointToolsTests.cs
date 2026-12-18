@@ -28,7 +28,7 @@ public sealed class PointToolsTests
     {
         var session = new TestLineHarness(
             [Save],
-            barePointVerbs: [ExecutorVerb.TapAt, ExecutorVerb.HoverAt, ExecutorVerb.DragAt, ExecutorVerb.SwipeAt]
+            verbs: [ExecutorVerb.TapAt, ExecutorVerb.HoverAt, ExecutorVerb.DragAt, ExecutorVerb.SwipeAt]
         );
         var text = await session.RunAsync("tap_at", """{ "x": 20, "y": 100 }""");
         Assert.DoesNotContain("Test line:", text, StringComparison.Ordinal);
@@ -41,7 +41,7 @@ public sealed class PointToolsTests
     {
         var session = new TestLineHarness(
             [Save],
-            barePointVerbs: [ExecutorVerb.TapAt, ExecutorVerb.HoverAt, ExecutorVerb.DragAt, ExecutorVerb.SwipeAt]
+            verbs: [ExecutorVerb.TapAt, ExecutorVerb.HoverAt, ExecutorVerb.DragAt, ExecutorVerb.SwipeAt]
         );
         await session.RunAsync("screenshot");
         Assert.Equal(
@@ -61,7 +61,7 @@ public sealed class PointToolsTests
     [Fact]
     public async Task Writes_a_bare_swipe_as_Screen_SwipeAsync_between_the_two_points_on_an_engine_with_no_bare_drag()
     {
-        var session = new TestLineHarness([Save], barePointVerbs: [ExecutorVerb.TapAt, ExecutorVerb.SwipeAt]);
+        var session = new TestLineHarness([Save], verbs: [ExecutorVerb.TapAt, ExecutorVerb.SwipeAt]);
         await session.RunAsync("screenshot");
         Assert.Equal(
             "Test line: await Screen.SwipeAsync(new SwipePathOptions { From = new Point(300, 51), To = new Point(20, 51) }); // bare points hold only while the layout does",
@@ -72,7 +72,7 @@ public sealed class PointToolsTests
     [Fact]
     public async Task Writes_the_listed_control_locator_where_the_step_acts_on_it_by_id()
     {
-        var session = new TestLineHarness([Save, Notes, Plan], barePointVerbs: []);
+        var session = new TestLineHarness([Save, Notes, Plan], verbs: []);
         await session.RunAsync("screenshot");
         Assert.Equal(
             "Test line: await Screen.GetByRole(\"button\", \"Save\").TapAsync();",
@@ -103,7 +103,7 @@ public sealed class PointToolsTests
     [Fact]
     public async Task Says_why_a_point_on_nothing_listed_has_no_line_and_the_draft_keeps_the_step_as_a_comment()
     {
-        var session = new TestLineHarness([Save], barePointVerbs: []);
+        var session = new TestLineHarness([Save], verbs: []);
         await session.RunAsync("screenshot");
         Assert.Equal(
             "No test line: no listed control is at the point: it was tapped to focus what is there and the keys went through the keyboard, which no locator line repeats.",

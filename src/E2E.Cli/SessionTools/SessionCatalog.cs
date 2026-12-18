@@ -142,15 +142,7 @@ internal sealed class SessionCatalog
                         ? PointTap.ImagePointToViewport(new Point(x, y), shot, viewport)
                         : null,
                 HitTest = (point, token) => context.Session.Agent.HitTestAsync(point, token),
-                BarePointVerbs = verbs
-                    .Where(verb =>
-                        verb
-                            is ExecutorVerb.TapAt
-                                or ExecutorVerb.HoverAt
-                                or ExecutorVerb.DragAt
-                                or ExecutorVerb.SwipeAt
-                    )
-                    .ToHashSet(),
+                Verbs = verbs.ToHashSet(),
                 AppBase = appBase,
                 Fills = fills ?? new TestLineFills([], secrets),
                 TestRan = testRan,

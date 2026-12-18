@@ -302,7 +302,7 @@ Reread every file as its reviewer and fix what you find.
 
 Members of `E2ETest` in every framework:
 
-- `Screen` also has `BackAsync`, `ScreenshotAsync(label, new AppScreenshotOptions { FullPage, Clip })`, and
+- `Screen` also has `BackAsync` (with an optional `ActionOptions` whose `Timeout` bounds the call), `ScreenshotAsync(label, new AppScreenshotOptions { FullPage, Clip })`, and
   `StartRecordingAsync`/`StopRecordingAsync`, which were on `App` before: their steps are `screen.back`,
   `screen.screenshot`, `screen.startRecording`, and `screen.stopRecording`. A desktop screen refuses `BackAsync`
   (`UNSUPPORTED_CAPABILITY`).
