@@ -3776,13 +3776,13 @@
       "baselinedAt": "2026-12-10T12:01:31.1147726+00:00"
     },
     {
-      "hash": "77dce32dd0d75250",
+      "hash": "989b78fea530ddbd",
       "ruleId": "SW003",
       "filePath": "src/E2E.Mobile/MobileSurface.cs",
-      "lineNumber": 1305,
+      "lineNumber": 1418,
       "codeSnippet": "catch (AggregateException)\n                        {\n                            // A callback of the client's own registration threw; the caller is leaving either way.\n                        }",
       "message": "Empty catch block swallows exceptions without handling",
-      "baselinedAt": "2026-12-10T12:01:31.1147747+00:00"
+      "baselinedAt": "2026-12-18T20:15:14.4309436+00:00"
     },
     {
       "hash": "340c89b8d124deb2",

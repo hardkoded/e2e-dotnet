@@ -6,6 +6,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using E2E.Engine;
+using E2E.Internal;
 
 namespace E2E.Mobile.Tests.Engine;
 
@@ -271,7 +272,7 @@ public sealed class LifecycleTests
         var session = await h.Boot();
         await session.RestartAsync(CancellationToken.None);
         Assert.Equal([Harness.SessionFor("ios-simulator", 0)], h.Sessions);
-        Assert.Equal(["devices.boot", "apps.open"], h.Fake.Methods());
+        Assert.Equal(["devices.boot", "apps.open", "capture.snapshot"], h.Fake.Methods());
         JsonAssert.Args("""{"platform":"ios","pick":"newest"}""", h.Fake.LastArgs("devices.boot"));
         JsonAssert.Args("""{"app":"Settings","platform":"ios","relaunch":true}""", h.Fake.LastArgs("apps.open"));
 
@@ -446,7 +447,7 @@ public sealed class LifecycleTests
         var before = h.Fake.Calls.Count;
         await session.RestartAsync(CancellationToken.None);
         var after = h.Fake.Calls.Skip(before).ToList();
-        Assert.Equal(["settings.update", "apps.open"], after.Select(call => call.Method));
+        Assert.Equal(["settings.update", "apps.open", "capture.snapshot"], after.Select(call => call.Method));
         JsonAssert.Args(
             """{"setting":"permission","permission":"camera","state":"grant","platform":"ios","udid":"U-16E","app":"Settings"}""",
             after[0].Args
@@ -1187,7 +1188,7 @@ public sealed class LifecycleTests
         });
         var session = await h.Boot();
         await session.RestartAsync(CancellationToken.None);
-        Assert.Equal(["devices.boot", "apps.open"], h.Fake.Methods());
+        Assert.Equal(["devices.boot", "apps.open", "capture.snapshot"], h.Fake.Methods());
         await session.Surface.InstallAppAsync();
         JsonAssert.Args(
             """{"platform":"android","device":"Pixel 8","app":"com.example.app","appPath":"/builds/app.apk"}""",
@@ -1487,5 +1488,320 @@ public sealed class LifecycleTests
         // The live handle's own device still drives it.
         await next.Device.HomeAsync();
         Assert.Equal(homes + 1, h.Fake.Methods().Count(method => method == "command.home"));
+    }
+
+    private static AgentDeviceError NotRunning() =>
+        new(
+            "COMMAND_FAILED",
+            "app 'com.apple.Preferences' is not running",
+            new Dictionary<string, object?> { ["runnerErrorCode"] = "APP_NOT_RUNNING" }
+        );
+
+    private static JsonObject SparseScreen() =>
+        new()
+        {
+            ["nodes"] = new JsonArray(new JsonObject { ["ref"] = "@e1", ["type"] = "application" }),
+            ["snapshotQuality"] = new JsonObject { ["state"] = "sparse" },
+        };
+
+    private static OperationContext OpenWithin(TimeSpan timeout, CancellationToken signal = default) =>
+        new(OperationOrigin.Test) { Timeout = timeout, Signal = signal };
+
+    [Fact]
+    public async Task App_open_fails_at_once_on_a_non_transient_readiness_snapshot_error()
+    {
+        var h = Harness.Create();
+        h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ =>
+            throw new AgentDeviceError(
+                "COMMAND_FAILED",
+                "runner unresponsive",
+                new Dictionary<string, object?> { ["runnerErrorCode"] = "RUNNER_WEDGED" }
+            )
+        );
+        var session = await h.Boot();
+        var failure = await Assert.ThrowsAsync<EngineException>(() =>
+            session.RestartAsync(OpenWithin(Time.Unbounded), CancellationToken.None)
+        );
+        Assert.Equal("ENGINE_FAILURE", failure.Code);
+        Assert.Contains("The app is fine", failure.Message, StringComparison.Ordinal);
+        Assert.Equal(["devices.boot", "apps.open", "capture.snapshot"], h.Fake.Methods());
+    }
+
+    [Theory]
+    [InlineData(MobilePlatform.Ios, "ios")]
+    [InlineData(MobilePlatform.Android, "android")]
+    [InlineData(MobilePlatform.Ios, "presentation")]
+    public async Task App_open_retries_transient_startup_snapshot_failures_iOS_APP_NOT_RUNNING_Android_unreadable_presentation_and_clears_launching(
+        MobilePlatform platform,
+        string kind
+    )
+    {
+        Func<AgentDeviceError> retry = kind switch
+        {
+            "ios" => NotRunning,
+            "android" => () =>
+                new AgentDeviceError(
+                    "COMMAND_FAILED",
+                    "empty helper output",
+                    new Dictionary<string, object?> { ["androidSnapshotHelperFailureReason"] = "empty-helper-output" }
+                ),
+            _ => () =>
+                new AgentDeviceError(
+                    "IOS_SNAPSHOT_ENGINE_FAILED",
+                    "invalid viewport",
+                    new Dictionary<string, object?> { ["reason"] = "invalid-viewport" }
+                ),
+        };
+        var h = Harness.Create(options => options with { Platform = platform });
+        var snapshots = 0;
+        h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ =>
+        {
+            snapshots++;
+            return snapshots <= 2 ? throw retry() : FakeDeviceClient.SettingsSnapshot();
+        });
+        var session = await h.Boot();
+        await session.RestartAsync(OpenWithin(TimeSpan.FromSeconds(2)), CancellationToken.None);
+        Assert.Equal(3, snapshots);
+        JsonAssert.Args("""{"interactiveOnly":true}""", h.Fake.LastArgs(DeviceMethods.CaptureSnapshot));
+
+        // Once app.open() confirmed readability, a later APP_NOT_RUNNING is a real exit, not startup.
+        if (kind == "ios")
+        {
+            h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ => throw NotRunning());
+            var about = LocatorExpression.For("text", TextMatch.FromString("About"), new TextMatchOptions(), "value");
+            var exited = await Assert.ThrowsAsync<EngineException>(() =>
+                session.LocateAsync(about, TimeSpan.FromSeconds(5), CancellationToken.None)
+            );
+            Assert.Equal("ENGINE_FAILURE", exited.Code);
+        }
+
+        await session.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task App_open_retries_a_deferred_sparse_snapshot_on_iOS_and_still_opens_a_permanently_sparse_screen()
+    {
+        var h = Harness.Create();
+        var session = await h.Boot();
+        var calls = 0;
+        h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ =>
+            ++calls == 1 ? SparseScreen() : FakeDeviceClient.SettingsSnapshot()
+        );
+        await session.RestartAsync(OpenWithin(TimeSpan.FromSeconds(10)), CancellationToken.None);
+        Assert.Equal(2, calls);
+
+        // Permanently sparse screen retries then returns instead of failing app.open().
+        var sparseCalls = 0;
+        h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ =>
+        {
+            sparseCalls++;
+            return SparseScreen();
+        });
+        await session.RestartAsync(OpenWithin(TimeSpan.FromSeconds(10)), CancellationToken.None);
+        Assert.Equal(3, sparseCalls);
+
+        // A transient APP_NOT_RUNNING followed by a sparse capture clears the old error so sparse retry proceeds cleanly.
+        var mixedCalls = 0;
+        h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ => ++mixedCalls switch
+            {
+                1 => throw NotRunning(),
+                2 => SparseScreen(),
+                _ => FakeDeviceClient.SettingsSnapshot(),
+            });
+        await session.RestartAsync(OpenWithin(TimeSpan.FromSeconds(2)), CancellationToken.None);
+        Assert.Equal(3, mixedCalls);
+    }
+
+    [Fact]
+    public async Task App_open_aborts_the_SDK_request_on_a_stalled_capture_so_the_worker_can_open_a_new_handle_cleanly()
+    {
+        var h = Harness.Create();
+        h.Clock.ManualTimers = true;
+        var aborted = false;
+        h.Fake.RespondAsync(DeviceMethods.CaptureSnapshot, (_, token) =>
+        {
+            var stalled = new TaskCompletionSource<JsonNode?>();
+            token.Register(() =>
+            {
+                aborted = true;
+                stalled.TrySetCanceled(token);
+            });
+            return stalled.Task;
+        });
+        var first = await h.Boot();
+        var stalledOpen = first.RestartAsync(OpenWithin(TimeSpan.FromMilliseconds(350)), CancellationToken.None);
+        await h.Clock.SpendUntil(stalledOpen, TimeSpan.FromMilliseconds(20));
+        var failure = await Assert.ThrowsAsync<EngineException>(() => stalledOpen);
+        Assert.Equal("ENGINE_FAILURE", failure.Code);
+        Assert.Contains(
+            "launched the app, but its screen could not be read before the timeout",
+            failure.Message,
+            StringComparison.Ordinal
+        );
+        Assert.True(aborted);
+        await first.DisposeAsync();
+
+        // Worker reuse succeeds immediately because the timed-out capture left nothing in flight.
+        h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ => FakeDeviceClient.SettingsSnapshot());
+        var second = await h.Boot();
+        await second.RestartAsync(OperationContext.Test, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task App_open_anchors_the_10_s_APP_NOT_RUNNING_cap_at_the_first_failure_and_lets_slow_Android_launch_screens_use_the_full_timeout()
+    {
+        // A slow 9.8 s first capture ending in APP_NOT_RUNNING still gets retries instead of failing immediately.
+        var ios = Harness.Create();
+        var iosCalls = 0;
+        ios.Fake.Respond(DeviceMethods.CaptureSnapshot, _ =>
+        {
+            if (++iosCalls == 1)
+            {
+                ios.Clock.Spend(TimeSpan.FromMilliseconds(9_800));
+                throw NotRunning();
+            }
+
+            return FakeDeviceClient.SettingsSnapshot();
+        });
+        var iosSession = await ios.Boot();
+        await iosSession.RestartAsync(OpenWithin(TimeSpan.FromSeconds(25)), CancellationToken.None);
+        Assert.Equal(2, iosCalls);
+        await iosSession.DisposeAsync();
+
+        // An Android app with content-poor-app-window for 12 s succeeds when app.open({ timeout: 20_000 }) allows it.
+        var android = Harness.Create(options => options with { Platform = MobilePlatform.Android });
+        var start = android.Clock.GetUtcNow();
+        android.Fake.Respond(DeviceMethods.CaptureSnapshot, _ =>
+            android.Clock.GetUtcNow() - start < TimeSpan.FromSeconds(12)
+                ? throw new AgentDeviceError(
+                    "COMMAND_FAILED",
+                    "content-poor window",
+                    new Dictionary<string, object?>
+                    {
+                        ["androidSnapshotHelperFailureReason"] = "content-poor-app-window",
+                    }
+                )
+                : FakeDeviceClient.SettingsSnapshot()
+        );
+        var androidSession = await android.Boot();
+        await androidSession.RestartAsync(OpenWithin(TimeSpan.FromSeconds(20)), CancellationToken.None);
+        await androidSession.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task App_open_bounds_a_stalled_first_capture_and_slow_retry_before_a_deadline_bound_signal_aborts()
+    {
+        var h = Harness.Create();
+        h.Clock.ManualTimers = true;
+
+        // Stalled first capture outlasts app.open({ timeout: 350 }).
+        h.Fake.RespondAsync(DeviceMethods.CaptureSnapshot, (_, _) => new TaskCompletionSource<JsonNode?>().Task);
+        var session = await h.Boot();
+        using var firstTimeout = new CancellationTokenSource(TimeSpan.FromMilliseconds(350), h.Clock);
+        var stalled = session.RestartAsync(
+            new OperationContext(OperationOrigin.Test)
+            {
+                Signal = firstTimeout.Token,
+                TimeoutSignal = firstTimeout.Token,
+                Timeout = TimeSpan.FromMilliseconds(350),
+            },
+            firstTimeout.Token
+        );
+        await h.Clock.SpendUntil(stalled, TimeSpan.FromMilliseconds(20));
+        var first = await Assert.ThrowsAsync<EngineException>(() => stalled);
+        Assert.Equal("ENGINE_FAILURE", first.Code);
+        Assert.Contains(
+            "launched the app, but its screen could not be read before the timeout",
+            first.Message,
+            StringComparison.Ordinal
+        );
+
+        // Transient error followed by a slow retry reports the startup error before the deadline signal aborts.
+        var retryCalls = 0;
+        h.Fake.RespondAsync(DeviceMethods.CaptureSnapshot, (_, _) =>
+            ++retryCalls == 1 ? throw NotRunning() : new TaskCompletionSource<JsonNode?>().Task
+        );
+        using var retryTimeout = new CancellationTokenSource(TimeSpan.FromMilliseconds(350), h.Clock);
+        var stuck = session.RestartAsync(
+            new OperationContext(OperationOrigin.Test)
+            {
+                Signal = retryTimeout.Token,
+                TimeoutSignal = retryTimeout.Token,
+                Timeout = TimeSpan.FromMilliseconds(350),
+            },
+            retryTimeout.Token
+        );
+        await h.Clock.SpendUntil(stuck, TimeSpan.FromMilliseconds(20));
+        var second = await Assert.ThrowsAsync<EngineException>(() => stuck);
+        Assert.Equal("ENGINE_FAILURE", second.Code);
+        Assert.Contains("launched the app, but its screen stayed unreadable", second.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task App_open_caps_transient_startup_retries_at_10_s_instead_of_burning_a_60_s_test_timeout()
+    {
+        var h = Harness.Create();
+        h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ => throw NotRunning());
+        var session = await h.Boot();
+        var started = h.Clock.GetUtcNow();
+        var failure = await Assert.ThrowsAsync<EngineException>(() =>
+            session.RestartAsync(OpenWithin(TimeSpan.FromSeconds(60)), CancellationToken.None)
+        );
+        Assert.Equal("ENGINE_FAILURE", failure.Code);
+        Assert.Contains(
+            "launched the app, but its screen stayed unreadable",
+            failure.Message,
+            StringComparison.Ordinal
+        );
+        Assert.True(h.Clock.GetUtcNow() - started <= TimeSpan.FromSeconds(11));
+    }
+
+    [Fact]
+    public async Task App_open_does_not_dispatch_a_readiness_snapshot_on_a_new_handle_if_disposed_and_reopened_during_retry_sleep()
+    {
+        var h = Harness.Create();
+        var snapshots = 0;
+        h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ =>
+            ++snapshots == 1 ? throw NotRunning() : FakeDeviceClient.SettingsSnapshot()
+        );
+        var sleeping = new TaskCompletionSource();
+        var wake = new TaskCompletionSource();
+        h.Waits.Wait = (_, _) =>
+        {
+            sleeping.TrySetResult();
+            return wake.Task;
+        };
+        var first = await h.Boot();
+        var opening = first.RestartAsync(OpenWithin(TimeSpan.FromSeconds(5)), CancellationToken.None);
+        await sleeping.Task;
+        await first.Surface.CloseAsync(TimeSpan.FromSeconds(5), CancellationToken.None);
+        await h.Boot();
+        wake.SetResult();
+        var failure = await Assert.ThrowsAsync<EngineException>(() => opening);
+        Assert.Equal("INVALID_STATE", failure.Code);
+        Assert.Equal(1, snapshots);
+    }
+
+    [Fact]
+    public async Task App_open_stops_retrying_and_stops_taking_snapshots_on_caller_cancellation()
+    {
+        var h = Harness.Create();
+        var snapshots = 0;
+        h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ =>
+            ++snapshots == 1 ? throw NotRunning() : FakeDeviceClient.SettingsSnapshot()
+        );
+        var sleeping = new TaskCompletionSource();
+        h.Waits.Wait = async (_, token) =>
+        {
+            sleeping.TrySetResult();
+            await Task.Delay(Timeout.Infinite, token);
+        };
+        var session = await h.Boot();
+        using var controller = new CancellationTokenSource();
+        var opening = session.RestartAsync(OpenWithin(TimeSpan.FromSeconds(5), controller.Token), controller.Token);
+        await sleeping.Task;
+        await controller.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => opening);
+        Assert.Equal(1, snapshots);
     }
 }

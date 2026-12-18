@@ -113,7 +113,7 @@ public static class MobileEngine
                 {
                     OpenLink = (url, operation) => Surface().OpenLinkAsync(url, operation, operation.Signal),
                     Back = operation => Surface().BackAsync(operation, operation.Signal),
-                    Restart = operation => Surface().RestartAsync(operation.Signal),
+                    Restart = operation => Surface().RestartAsync(operation, operation.Signal),
                     Reset = operation => Surface().ClearStateAsync(operation.Signal),
                 },
                 Artifacts = new EngineArtifactsSpec

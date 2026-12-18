@@ -62,10 +62,11 @@ public sealed class AScreenAgentDeviceCannotReadYetTests
     }
 
     [Fact]
-    public async Task Locates_nothing_on_an_iOS_app_not_running_yet_after_a_launch_and_fails_on_one_that_exits_later()
+    public async Task Locates_nothing_on_an_iOS_app_not_running_yet_after_screen_navigate_and_fails_on_one_that_exits_later()
     {
         var h = Harness.Create();
         var session = await OpenAttempt(h);
+        await session.Device.OpenLinkAsync("myapp://orders/42");
         Task<IReadOnlyList<SemanticNode>> Locate() =>
             session.LocateAsync(About, TimeSpan.FromSeconds(5), CancellationToken.None);
         AgentDeviceError NotRunning() =>

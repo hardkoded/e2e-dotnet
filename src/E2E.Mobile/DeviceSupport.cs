@@ -153,7 +153,7 @@ public static partial class DeviceSupport
 /// <summary>
 /// One operation's budget, which the harness's token does not enforce: an input's <c>actionTimeout</c>, or the <c>timeout</c> a
 /// locate gets. Every device command the operation sends runs under it: the inputs through <see cref="SendAsync{T}"/>, the
-/// snapshots through <see cref="ReadAsync{T}"/>. Upstream's <c>InputBudget</c> in <c>support.ts</c>.
+/// snapshots through <see cref="ReadAsync{T}(Func{CancellationToken, Task{T}}, CancellationToken)"/>. Upstream's <c>InputBudget</c> in <c>support.ts</c>.
 /// </summary>
 /// <remarks>
 /// <paramref name="track"/> keeps the device command itself in flight, past a timeout that abandons it, until it settles. The
@@ -324,7 +324,17 @@ internal sealed class InputBudget(
     /// <c>OPERATION_TIMEOUT</c>, or <c>ACTION_MAY_HAVE_COMMITTED</c> once an input of this operation went out, so the runner never
     /// repeats that input. Upstream's <c>read</c>.
     /// </summary>
-    public async Task<T> ReadAsync<T>(Func<Task<T>> dispatch, CancellationToken cancellationToken)
+    public Task<T> ReadAsync<T>(Func<Task<T>> dispatch, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(dispatch);
+        return ReadAsync(_ => dispatch(), cancellationToken);
+    }
+
+    /// <summary>
+    /// <see cref="ReadAsync{T}(Func{Task{T}}, CancellationToken)"/> for a command that takes the request's token: it is cancelled with the
+    /// operation, and when this wait expires, so a stalled command is aborted rather than left to hold the session. Upstream's <c>read</c>.
+    /// </summary>
+    public async Task<T> ReadAsync<T>(Func<CancellationToken, Task<T>> dispatch, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(dispatch);
         var remaining = Remaining;
@@ -333,7 +343,9 @@ internal sealed class InputBudget(
             throw Spent();
         }
 
-        var pending = dispatch();
+        using var deadline = new CancellationTokenSource();
+        using var request = CancellationTokenSource.CreateLinkedTokenSource(signal, cancellationToken, deadline.Token);
+        var pending = dispatch(request.Token);
         track(pending);
         try
         {
@@ -363,6 +375,9 @@ internal sealed class InputBudget(
                 TaskContinuationOptions.OnlyOnFaulted,
                 TaskScheduler.Default
             );
+
+            // Aborted before it is let go of, so the stalled request ends (upstream's `deadline.abort()`).
+            await deadline.CancelAsync().ConfigureAwait(false);
             if (ex is TimeoutException)
             {
                 throw _sent
