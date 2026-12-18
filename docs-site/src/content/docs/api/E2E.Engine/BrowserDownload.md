@@ -1,6 +1,6 @@
 ---
 title: "BrowserDownload"
-description: "A download the browser saved: the test's own file, kept until the test's context closes (upstream's waitForDownload result, { path, suggestedFilename }). The report keeps a redacted copy as a download artifact."
+description: "A download the browser saved: the test's own file, kept until the test's context closes (upstream's waitForDownload result, { path, suggestedFilename }). The..."
 editUrl: false
 prev: false
 next: false

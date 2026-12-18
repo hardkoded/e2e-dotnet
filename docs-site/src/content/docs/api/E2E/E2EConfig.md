@@ -831,6 +831,35 @@ handle's, which every engine declares.
 
 **Returns:** [E2EConfig](./)
 
+<a id="E2E_E2EConfig_WithTarget__1_System_String_E2E_Engine_Engine___0__"></a>
+
+### `WithTarget<TWorkerData>(string, Engine<TWorkerData>)`
+
+
+```csharp
+public E2EConfig WithTarget<TWorkerData>(string name, Engine<TWorkerData> engine)
+```
+
+
+A copy of the config whose target `name` runs the v2 engine `engine`, in place of the target of the same
+name (which keeps its app, trace, and video) or after the others when none has it (upstream's `engine` of a target, the
+`defineEngine(...)` result). .NET-only: the config file cannot hold an engine, so code puts one in a target.
+
+**Type parameters**
+
+| Name | Description |
+| --- | --- |
+| `TWorkerData` |  |
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `name` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
+| `engine` | `Engine<TWorkerData>` |  |
+
+**Returns:** [E2EConfig](./)
+
 <a id="E2E_E2EConfig_WithToolFactories_"></a>
 <a id="E2E_E2EConfig_WithToolFactories_System_Collections_Generic_IReadOnlyDictionary_System_String_E2E_AgentToolFactory__System_String_"></a>
 

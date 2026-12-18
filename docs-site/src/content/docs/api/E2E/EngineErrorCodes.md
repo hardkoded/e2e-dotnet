@@ -51,7 +51,8 @@ public const string AppUnreachable = "APP_UNREACHABLE"
 ```
 
 
-Nothing answered at the navigation target: a browser's refused connection, an unresolved host, or a timed-out connection. The runner attaches its `app.url` / `app.command` recovery hint to it, so an engine does not word that hint itself.
+Nothing answered at the navigation target: a browser's refused connection, an unresolved host, or a timed-out connection. The runner attaches its
+`app.url` / `app.command` recovery hint to it, so an engine does not word that hint itself.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
