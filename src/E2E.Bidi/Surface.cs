@@ -317,11 +317,22 @@ internal sealed class BidiSurface
     // --- the user context and its tabs ---
 
     /// <summary>Creates a top-level context in the handle's user context, holding the created events until it answered so it is not taken for a popup. Upstream's <c>createContext</c>.</summary>
-    private async Task<string> CreateContextAsync(bool background, CancellationToken cancellationToken)
+    private async Task<string> CreateContextAsync(
+        bool background,
+        CancellationToken cancellationToken,
+        int? generation = null
+    )
     {
         string userContext;
         lock (_gate)
         {
+            // The generation a caller chose its context in is checked where the user context is read, so a replacement in between cannot
+            // retarget the tab into the new context: the one it was meant for is removed with its tabs.
+            if (generation is { } expected && expected != _generation)
+            {
+                throw BidiErrors.Superseded();
+            }
+
             userContext = _userContext ?? throw BidiErrors.InvalidState("the browser context has closed");
             _creating += 1;
         }
@@ -528,7 +539,7 @@ internal sealed class BidiSurface
             throw BidiErrors.Superseded();
         }
 
-        var context = await CreateContextAsync(background, cancellationToken).ConfigureAwait(false);
+        var context = await CreateContextAsync(background, cancellationToken, generation).ConfigureAwait(false);
         if (generation != _generation)
         {
             throw BidiErrors.Superseded();
