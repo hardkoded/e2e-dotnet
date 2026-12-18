@@ -105,7 +105,7 @@ public sealed class AgentToolPackTests
         var androidSession = await androidHarness.Boot("android");
         Assert.Equal("Opened Clock.", await Run(tools, "open_app", """{"app":"Clock","relaunch":true}"""));
         Assert.Equal("Alert dismissed.", await Run(tools, "alert", """{"action":"dismiss"}"""));
-        Assert.Equal(["devices.boot", "apps.open", "command.alert"], androidHarness.Fake.Methods());
+        Assert.Equal(["devices.boot", "apps.open", "capture.snapshot", "command.alert"], androidHarness.Fake.Methods());
         JsonAssert.Args(
             """{"app":"Clock","platform":"android","serial":"emulator-5554","relaunch":true}""",
             androidHarness.Fake.LastArgs("apps.open")
@@ -282,5 +282,26 @@ public sealed class AgentToolPackTests
         var failure = await Assert.ThrowsAsync<TestException>(() => open("""{"app":null,"relaunch":true}"""));
         Assert.Equal("INVALID_ARGUMENT", failure.Code);
         Assert.Equal(before, h.Fake.Calls.Count);
+    }
+
+    [Fact]
+    public async Task Bounds_readiness_retries_in_open_app_when_the_caller_passes_no_abort_deadline()
+    {
+        var (h, open) = await AttemptTools(app => app with { BundleId = "dev.e2e.benchmark" });
+        h.Fake.Respond(DeviceMethods.AppsOpen, _ => new JsonObject { ["appBundleId"] = "dev.e2e.benchmark" });
+        h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ =>
+            throw new AgentDeviceError(
+                "COMMAND_FAILED",
+                "app 'dev.e2e.benchmark' is not running",
+                new Dictionary<string, object?> { ["runnerErrorCode"] = "APP_NOT_RUNNING" }
+            )
+        );
+        var failure = await Assert.ThrowsAsync<EngineException>(() => open("{}"));
+        Assert.Equal("ENGINE_FAILURE", failure.Code);
+        Assert.Contains(
+            "launched the app, but its screen stayed unreadable",
+            failure.Message,
+            StringComparison.Ordinal
+        );
     }
 }

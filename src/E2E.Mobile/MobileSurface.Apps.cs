@@ -84,7 +84,8 @@ internal sealed partial class MobileSurface
     public async Task OpenAppAsync(
         string app,
         OpenAppOptions? options = null,
-        CancellationToken cancellationToken = default
+        CancellationToken cancellationToken = default,
+        InputBudget? budget = null
     )
     {
         ArgumentNullException.ThrowIfNull(app);
@@ -135,6 +136,108 @@ internal sealed partial class MobileSurface
 
         await TimedAsync("launch", () => LaunchAsync(app, relaunch, launchArguments, cancellationToken))
             .ConfigureAwait(false);
+        await EnsureReadableAsync(app, cancellationToken, budget).ConfigureAwait(false);
+    }
+
+    /// <summary>Pause between readiness snapshot retries after a launch whose snapshot hit a transient startup state.</summary>
+    private static readonly TimeSpan LaunchReadRetry = TimeSpan.FromMilliseconds(200);
+
+    /// <summary>Cap on repeated <c>APP_NOT_RUNNING</c> retries (and the budget of an open that has none).</summary>
+    private static readonly TimeSpan LaunchReadRetryCap = TimeSpan.FromSeconds(10);
+
+    /// <summary>Whether a launch readiness snapshot error is a transient startup state that may clear once the app finishes rendering. Upstream's <c>isTransientLaunchRead</c>.</summary>
+    private static bool IsTransientLaunchRead(Exception error) =>
+        error is not null
+        && (
+            DeviceErrors.IsAppNotRunning(error)
+            || DeviceErrors.IsUnreadableCapture(error)
+            || DeviceErrors.IsSnapshotPresentationFailure(error)
+        );
+
+    /// <summary>
+    /// Reads the launched app's screen before <c>app.open()</c> returns, retrying while the app is still arriving. Repeated
+    /// <c>APP_NOT_RUNNING</c> errors stop after <see cref="LaunchReadRetryCap"/> so a crashing app fails promptly instead of burning
+    /// the full timeout. Upstream's <c>ensureReadable</c>.
+    /// </summary>
+    private async Task EnsureReadableAsync(string app, CancellationToken cancellationToken, InputBudget? budget)
+    {
+        var label = $"open {app}";
+        var held = Held;
+        var clock = _runtime.Clock;
+        var deadline = budget is null ? new Deadline(LaunchReadRetryCap, clock)
+            : budget.Remaining >= Time.Unbounded ? new Deadline(DateTimeOffset.MaxValue)
+            : Timing.WaitDeadline(budget.Remaining, clock);
+        var until = deadline;
+        Exception? last = null;
+        while (!until.Expired(clock.GetUtcNow()))
+        {
+            AssertHandleOpen(held);
+            if (cancellationToken.IsCancellationRequested)
+            {
+                throw DeviceSupport.Cancelled($"{label} cancelled");
+            }
+
+            var left = until.Remaining(clock.GetUtcNow());
+            var reads = InputBudget(label, left >= Time.Unbounded ? Time.Unbounded : left, cancellationToken);
+            try
+            {
+                await SnapshotAsync(true, reads, cancellationToken).ConfigureAwait(false);
+                return;
+            }
+            catch (Exception cause)
+            {
+                if (cancellationToken.IsCancellationRequested)
+                {
+                    throw;
+                }
+
+                if (cause is EngineException { Code: EngineErrorCodes.OperationTimeout })
+                {
+                    break;
+                }
+
+                if (!IsTransientLaunchRead(cause))
+                {
+                    throw;
+                }
+
+                last = cause;
+                if (DeviceErrors.IsAppNotRunning(cause))
+                {
+                    until = Deadline.Min(until, new Deadline(LaunchReadRetryCap, clock));
+                }
+
+                if (until.Remaining(clock.GetUtcNow()) <= LaunchReadRetry)
+                {
+                    break;
+                }
+
+                await _runtime.Delay(LaunchReadRetry, cancellationToken).ConfigureAwait(false);
+            }
+        }
+
+        AssertHandleOpen(held);
+        if (cancellationToken.IsCancellationRequested)
+        {
+            throw DeviceSupport.Cancelled($"{label} cancelled");
+        }
+
+        var detail = last is null ? "could not be read before the timeout" : $"stayed unreadable: {last.Message}";
+        throw new EngineException(
+            EngineErrorCodes.EngineFailure,
+            $"{label} launched the app, but its screen {detail}",
+            retryable: false,
+            last
+        );
+    }
+
+    /// <summary>The <c>INVALID_STATE</c> of a handle that closed under a wait (upstream's <c>this.handle !== handle</c>).</summary>
+    private static void AssertHandleOpen(RevocableHandle<MobileSurface>? held)
+    {
+        if (held is { Current: null })
+        {
+            throw DeviceSupport.InvalidState("the handle has closed");
+        }
     }
 
     /// <summary>One <c>open</c> of an app, remembered as the session's app and as the screen's replacement.</summary>

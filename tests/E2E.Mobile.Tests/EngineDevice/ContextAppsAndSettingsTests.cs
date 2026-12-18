@@ -83,6 +83,7 @@ public sealed class ContextAppsAndSettingsTests
                 "{" + selection + ",\"setting\":\"clear-app-state\",\"state\":\"clear\",\"app\":\"Settings\"}"
             ),
             ("apps.open", "{" + selection + ",\"app\":\"Settings\",\"relaunch\":true}"),
+            ("capture.snapshot", """{"interactiveOnly":true}"""),
             ("command.appState", "{}"),
             ("capture.snapshot", """{"interactiveOnly":false}"""),
             ("sessions.close", "null")
@@ -323,6 +324,7 @@ public sealed class ContextAppsAndSettingsTests
             ("settings.update", """{"platform":"ios","setting":"fingerprint","state":"nonmatch"}"""),
             ("settings.update", """{"platform":"ios","setting":"touchid","state":"enroll"}"""),
             ("apps.open", """{"app":"Reminders","platform":"ios","relaunch":true}"""),
+            ("capture.snapshot", """{"interactiveOnly":true}"""),
             // The close names the app the session observed, so agent-device terminates it before the session ends.
             ("apps.close", """{"platform":"ios","app":"com.apple.Preferences"}"""),
             ("command.appState", "{}"),
@@ -358,6 +360,7 @@ public sealed class ContextAppsAndSettingsTests
                 """{"setting":"permission","permission":"microphone","state":"reset","platform":"ios","device":"iPhone 16e","app":"Settings"}"""
             ),
             ("apps.open", """{"app":"com.other","platform":"ios","device":"iPhone 16e","relaunch":true}"""),
+            ("capture.snapshot", """{"interactiveOnly":true}"""),
             ("apps.close", """{"platform":"ios","device":"iPhone 16e","app":"com.apple.Preferences"}"""),
             (
                 "settings.update",
@@ -636,7 +639,12 @@ public sealed class ContextAppsAndSettingsTests
 
         Assert.Equal(before, h.Fake.Calls.Count);
         await device.OpenAppAsync("com.apple.mobilesafari");
-        JsonAssert.Calls(h.Fake.Calls, before, ("apps.open", """{"app":"com.apple.mobilesafari","platform":"ios"}"""));
+        JsonAssert.Calls(
+            h.Fake.Calls,
+            before,
+            ("apps.open", """{"app":"com.apple.mobilesafari","platform":"ios"}"""),
+            ("capture.snapshot", """{"interactiveOnly":true}""")
+        );
     }
 
     [Theory]
@@ -766,6 +774,14 @@ public sealed class ContextAppsAndSettingsTests
             ["appName"] = "Example",
             ["appBundleId"] = "com.example.app",
         });
+        // The readiness snapshot after each open reports the app it saw, which is the one the session closes.
+        h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ =>
+        {
+            var snapshot = FakeDeviceClient.SettingsSnapshot();
+            snapshot["appName"] = "Example";
+            snapshot["appBundleId"] = "com.example.app";
+            return snapshot;
+        });
         var session = await h.Boot();
         var device = session.Device;
         var before = h.Fake.Calls.Count;
@@ -778,7 +794,11 @@ public sealed class ContextAppsAndSettingsTests
         await device.CloseAppAsync();
         await session.RestartAsync(CancellationToken.None);
 
-        static (string Method, string Args) Open(string extra) => ("apps.open", "{\"platform\":\"ios\"," + extra + "}");
+        static (string Method, string Args)[] Open(string extra) =>
+            [
+                ("apps.open", "{\"platform\":\"ios\"," + extra + "}"),
+                ("capture.snapshot", """{"interactiveOnly":true}"""),
+            ];
         static (string Method, string Args) Permission(string name, string state) =>
             (
                 "settings.update",
@@ -788,13 +808,14 @@ public sealed class ContextAppsAndSettingsTests
         JsonAssert.Calls(
             h.Fake.Calls,
             before,
+            [
             // The permissions name the app, so they go in before the first launch with no open to bind the session.
             Permission("camera", "grant"),
             Permission("location", "deny"),
-            fresh,
+            ..fresh,
             Permission("camera", "grant"),
             Permission("location", "deny"),
-            fresh,
+            ..fresh,
             // A state clear resets the permissions with the data. They are put back before the relaunch.
             (
                 "settings.update",
@@ -802,14 +823,15 @@ public sealed class ContextAppsAndSettingsTests
             ),
             Permission("camera", "grant"),
             Permission("location", "deny"),
-            fresh,
+            ..fresh,
             // A foreground-only open, and another app, take none of the engine's options.
-            Open("\"app\":\"com.example.app\""),
-            Open("\"app\":\"com.other\",\"relaunch\":true"),
+            ..Open("\"app\":\"com.example.app\""),
+            ..Open("\"app\":\"com.other\",\"relaunch\":true"),
             ("apps.close", """{"platform":"ios","app":"com.example.app"}"""),
             Permission("camera", "grant"),
             Permission("location", "deny"),
-            fresh
+            ..fresh,
+            ]
         );
     }
 
@@ -845,20 +867,27 @@ public sealed class ContextAppsAndSettingsTests
                 "settings.update",
                 $$"""{"setting":"permission","permission":"all","state":"grant","platform":"{{wire}}","app":"{{app}}"}"""
             );
-        var fresh = ("apps.open", $$"""{"platform":"{{wire}}","app":"com.example.app","relaunch":true}""");
+        (string Method, string Args)[] Open(string app) =>
+            [
+                ("apps.open", $$"""{"platform":"{{wire}}","app":"{{app}}","relaunch":true}"""),
+                ("capture.snapshot", """{"interactiveOnly":true}"""),
+            ];
+        var fresh = Open("com.example.app");
         JsonAssert.Calls(
             h.Fake.Calls,
             before,
+            [
             All("com.example.app"),
-            fresh,
+            ..fresh,
             (
                 "settings.update",
                 $$"""{"platform":"{{wire}}","setting":"clear-app-state","state":"clear","app":"com.example.app"}"""
             ),
             All("com.example.app"),
-            fresh,
+            ..fresh,
             All("com.other"),
-            ("apps.open", $$"""{"platform":"{{wire}}","app":"com.other","relaunch":true}""")
+            ..Open("com.other"),
+            ]
         );
     }
 
@@ -942,16 +971,20 @@ public sealed class ContextAppsAndSettingsTests
                 "apps.open",
                 """{"platform":"ios","app":"com.other","relaunch":true,"launchArgs":["--reset-onboarding"]}"""
             ),
+            ("capture.snapshot", """{"interactiveOnly":true}"""),
             (
                 "apps.open",
                 """{"platform":"ios","app":"com.other","relaunch":true,"launchArgs":["-AppleLocale","fr_FR","-resetOnboarding","YES"]}"""
             ),
+            ("capture.snapshot", """{"interactiveOnly":true}"""),
             (
                 "settings.update",
                 """{"setting":"permission","permission":"photos","state":"reset","platform":"ios","app":"com.other"}"""
             ),
             ("apps.open", """{"platform":"ios","app":"com.other"}"""),
-            ("apps.open", """{"platform":"ios","app":"com.other"}""")
+            ("capture.snapshot", """{"interactiveOnly":true}"""),
+            ("apps.open", """{"platform":"ios","app":"com.other"}"""),
+            ("capture.snapshot", """{"interactiveOnly":true}""")
         );
     }
 

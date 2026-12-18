@@ -204,11 +204,11 @@ public sealed class ObservationTests
     public async Task Retries_a_sparse_snapshot_device_side_before_returning_it()
     {
         var h = Harness.Create();
+        var session = await OpenAttempt(h);
         var calls = 0;
         h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ =>
             ++calls < 2 ? Sparse() : FakeDeviceClient.SettingsSnapshot()
         );
-        var session = await OpenAttempt(h);
         var snapshot = await session.ObserveAsync(CancellationToken.None);
         Assert.Equal(2, calls);
         Assert.Equal(11, Walk(snapshot.Roots[0]).Count());
@@ -503,10 +503,10 @@ public sealed class ObservationTests
         Assert.Contains("viewport is unknown", unknown.Message, StringComparison.Ordinal);
 
         var pinned = Harness.Create();
+        var pinnedSession = await OpenAttempt(pinned);
         pinned.Fake.Respond(DeviceMethods.CaptureSnapshot, _ =>
             throw new AgentDeviceError("SESSION_NOT_FOUND", "No active app session")
         );
-        var pinnedSession = await OpenAttempt(pinned);
         var fault = await Assert.ThrowsAsync<EngineException>(() => pinnedSession.ObserveAsync(CancellationToken.None));
         Assert.Equal("INVALID_STATE", fault.Code);
     }
@@ -688,8 +688,8 @@ public sealed class ObservationTests
     public async Task Cancels_a_snapshot_when_the_operation_aborts()
     {
         var h = Harness.Create();
-        h.Fake.RespondAsync(DeviceMethods.CaptureSnapshot, (_, _) => new TaskCompletionSource<JsonNode?>().Task);
         var session = await OpenAttempt(h);
+        h.Fake.RespondAsync(DeviceMethods.CaptureSnapshot, (_, _) => new TaskCompletionSource<JsonNode?>().Task);
         using var controller = new CancellationTokenSource();
         var pending = session.ObserveAsync(controller.Token);
         await controller.CancelAsync();

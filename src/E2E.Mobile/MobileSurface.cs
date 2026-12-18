@@ -6,6 +6,7 @@ using System.Runtime.ExceptionServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using E2E.Engine;
+using E2E.Internal;
 
 namespace E2E.Mobile;
 
@@ -500,14 +501,28 @@ internal sealed partial class MobileSurface
         await OpenAppAsync(app, cancellationToken: cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// <c>app.open()</c>: <see cref="RestartAsync(CancellationToken, InputBudget?)"/> under the call's budget, which bounds the launch and
+    /// the initial accessibility snapshot. Upstream's <c>openRequestedApp</c> under <c>operate</c>.
+    /// </summary>
+    public Task RestartAsync(OperationContext operation, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(operation);
+        return RestartAsync(
+            cancellationToken,
+            InputBudget("app.open", operation.Timeout ?? Time.Unbounded, cancellationToken, operation.TimeoutSignal)
+        );
+    }
+
     /// <summary>Launches the pinned app fresh: the device's "recreate the context".</summary>
-    public async Task RestartAsync(CancellationToken cancellationToken)
+    public async Task RestartAsync(CancellationToken cancellationToken, InputBudget? budget = null)
     {
         var app = PinnedApp
             ?? throw DeviceSupport.Unsupported(
                 $"launching the app needs the target's `app.bundleId`, or {UninstalledBuild}"
             );
-        await OpenAppAsync(app, new OpenAppOptions { Relaunch = true }, cancellationToken).ConfigureAwait(false);
+        await OpenAppAsync(app, new OpenAppOptions { Relaunch = true }, cancellationToken, budget)
+            .ConfigureAwait(false);
     }
 
     /// <summary>Clears the pinned app's persisted state and leaves it closed: the device equivalent of a fresh context. The next <c>app.open()</c> launches it fresh. Upstream's <c>reset</c>.</summary>
@@ -1006,6 +1021,7 @@ internal sealed partial class MobileSurface
         CancellationToken cancellationToken
     )
     {
+        var held = Held;
         var last = RawSnapshot.Empty;
         var captured = TimeSpan.Zero;
         foreach (var backoff in SparseRetryBackoffMilliseconds)
@@ -1021,10 +1037,26 @@ internal sealed partial class MobileSurface
                 await _runtime.Delay(TimeSpan.FromMilliseconds(backoff), cancellationToken).ConfigureAwait(false);
             }
 
+            AssertHandleOpen(held);
             cancellationToken.ThrowIfCancellationRequested();
             var startedAt = _runtime.Clock.GetTimestamp();
-            last = await CaptureAsync(interactiveOnly, budget, cancellationToken).ConfigureAwait(false);
+            try
+            {
+                last = await CaptureAsync(interactiveOnly, budget, cancellationToken).ConfigureAwait(false);
+            }
+            catch (EngineException timedOut)
+                when (timedOut.Code == EngineErrorCodes.OperationTimeout
+                    && backoff > 0
+                    && !cancellationToken.IsCancellationRequested
+                )
+            {
+                // A sparse capture is still the screen: a retry that timed out returns it (upstream's catch in `snapshot`).
+                AssertHandleOpen(held);
+                return last;
+            }
+
             captured = _runtime.Clock.GetElapsedTime(startedAt);
+            AssertHandleOpen(held);
             _launching = false;
             if ((last.AppBundleId ?? last.AppName) is { } identity)
             {
@@ -1051,19 +1083,21 @@ internal sealed partial class MobileSurface
         CancellationToken cancellationToken
     )
     {
-        Task<JsonNode?> Command() =>
+        Task<JsonNode?> Command(CancellationToken token) =>
             TimedAsync("snapshot", () =>
                 CommandAsync(
                     "snapshot",
                     DeviceMethods.CaptureSnapshot,
                     DeviceArgs.Of(("interactiveOnly", JsonValue.Create(interactiveOnly))),
-                    cancellationToken
+                    token
                 )
             );
 
         async Task<RawSnapshot> Take() =>
             RawSnapshot.Read(
-                await (budget is null ? Command() : budget.ReadAsync(Command, cancellationToken)).ConfigureAwait(false)
+                await (
+                    budget is null ? Command(cancellationToken) : budget.ReadAsync(Command, cancellationToken)
+                ).ConfigureAwait(false)
             );
 
         try
@@ -1347,7 +1381,7 @@ internal sealed class InflightCommands
 /// stays there until the daemon answers. Once the caller left, the request is given <see cref="E2EDefaults.LaunchTimeout"/> to answer (the
 /// bound of <c>SettleInflightAsync</c> on the next start) and is aborted after that. An abort without a successful answer blocks later
 /// attempts on that device, since daemon completion is unknown. .NET-only: upstream's client has no signal to detach.
-/// A press and a hardware button press are the exception, as in upstream's client, which takes a signal for <c>interactions.press</c> (e2e-inc/e2e#1685) and <c>command.hardwareButton</c> (e2e-inc/e2e#2297): its
+/// A press, a hardware button press and a snapshot are the exception, as in upstream's client, which takes a signal for <c>interactions.press</c> (e2e-inc/e2e#1685), <c>command.hardwareButton</c> (e2e-inc/e2e#2297) and <c>capture.snapshot</c> (e2e-inc/e2e#3230): its
 /// request is aborted as soon as the caller leaves, and that abort does not block later attempts, since agent-device owns the drain of
 /// native work it already accepted.
 /// </summary>
@@ -1359,7 +1393,8 @@ internal sealed class TrackedClient(IDeviceClient inner, InflightCommands inflig
         cancellationToken.ThrowIfCancellationRequested();
         var abort = new CancellationTokenSource(Timeout.InfiniteTimeSpan, timeProvider ?? TimeProvider.System);
         var callerLeft = new System.Runtime.CompilerServices.StrongBox<bool>();
-        var cancellable = method is DeviceMethods.InteractionsPress or DeviceMethods.CommandHardwareButton;
+        var cancellable =
+            method is DeviceMethods.InteractionsPress or DeviceMethods.CommandHardwareButton or DeviceMethods.CaptureSnapshot;
         var left = cancellationToken.CanBeCanceled
             ? cancellationToken.Register(
                 static state =>
