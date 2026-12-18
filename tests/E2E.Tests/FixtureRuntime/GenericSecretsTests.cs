@@ -76,7 +76,7 @@ public sealed class GenericSecretsTests
     {
         var config = E2EConfig.Parse("""{ "secrets": { "known": "known-value" } }""", Root, _ => null);
 
-        var error = Assert.Throws<TestException>(() => config.Secrets.Get("unknown"));
+        var error = Assert.Throws<TestException>(() => config.Secrets.Get("unknown").Referent());
 
         Assert.Equal("SECRET_UNAVAILABLE", error.Code);
         Assert.Contains("\"unknown\" is not configured", error.Message, StringComparison.Ordinal);
