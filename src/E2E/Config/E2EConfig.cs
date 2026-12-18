@@ -1337,23 +1337,13 @@ public sealed class E2EConfig
             throw Invalid(at + " must be an object of services, like needs: { email }, got " + raw.Value.GetRawText());
         }
 
+        // Upstream's resolveNeeds takes the object's keys only; the values are ignored.
         var needs = new List<string>();
         foreach (var key in raw.Value.EnumerateObject())
         {
-            if (key.Value.ValueKind != JsonValueKind.String)
+            if (!needs.Contains(key.Name))
             {
-                throw Invalid(at + " entries must be service names");
-            }
-
-            var entry = key.Value.GetString()!;
-            if (entry.Length == 0)
-            {
-                throw Invalid(at + " cannot contain an empty string");
-            }
-
-            if (!needs.Contains(entry))
-            {
-                needs.Add(entry);
+                needs.Add(key.Name);
             }
         }
 

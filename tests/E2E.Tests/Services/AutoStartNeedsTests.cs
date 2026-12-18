@@ -82,6 +82,18 @@ public sealed class AutoStartNeedsTests
     }
 
     [Fact]
+    public void Needs_IsRead_From_The_Config()
+    {
+        var config = E2EConfig.Parse(
+            """ { "targets": [ { "name": "web", "needs": { "beta": true } } ] } """,
+            Directory.CreateTempSubdirectory("e2e-services-").FullName,
+            _ => null
+        );
+        var target = Assert.Single(config.Targets);
+        Assert.Equal(["beta"], target.Needs);
+    }
+
+    [Fact]
     public void CheckTargetNeeds_Rejects_a_need_that_is_not_a_service()
     {
         var config = E2EConfig
