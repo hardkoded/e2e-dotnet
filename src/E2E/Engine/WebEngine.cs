@@ -2385,9 +2385,16 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             ArgumentNullException.ThrowIfNull(expression);
             try
             {
-                var located = await GuardAsync("locate", cancellationToken, () =>
-                        ReadingTabAsync(() => LocateNowAsync(expression, timeout, cancellationToken), cancellationToken)
-                    )
+                var located = await GuardAsync("locate", cancellationToken, () => ReadingTabAsync(
+                            async () =>
+                            {
+                                var budget = LocateBudget(timeout, cancellationToken);
+                                return FrameProbe.Of(expression) is { } probe
+                                    ? await ProbeObservedAsync(probe, budget, cancellationToken).ConfigureAwait(false)
+                                    : await LocateNowAsync(expression, budget, cancellationToken).ConfigureAwait(false);
+                            },
+                            cancellationToken
+                        ))
                     .ConfigureAwait(false);
                 return [.. located];
             }
@@ -2405,24 +2412,19 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         /// <summary>The body of <see cref="LocateAsync(LocatorExpression, TimeSpan, CancellationToken)"/>, inside its guard (upstream's <c>locateNow</c>).</summary>
         private async Task<IReadOnlyList<SemanticNode>> LocateNowAsync(
             LocatorExpression expression,
-            TimeSpan timeout,
-            CancellationToken cancellationToken
+            OperationBudget budget,
+            CancellationToken cancellationToken,
+            ObservedScope? observed = null
         )
         {
-            var budget = Budget(
-                "locate",
-                cancellationToken,
-                timeout < _actionTimeout
-                    ? TimeSpan.FromMilliseconds(Math.Max(timeout.TotalMilliseconds, MinLocateRead.TotalMilliseconds))
-                    : null
-            );
             // Handles a predicate query pins, disposed on every path that hands none of them out.
             IReadOnlyList<IElementHandle>? handles = null;
             var handed = false;
             try
             {
                 RefuseCaptures(expression);
-                var frame = await FrameOfAsync(WebLocators.FrameSelectors(expression), budget).ConfigureAwait(false);
+                var frame = observed?.Frame
+                    ?? await FrameOfAsync(WebLocators.FrameSelectors(expression), budget).ConfigureAwait(false);
                 var projected = WebLocators.ProjectExpression(
                     Page,
                     expression,
@@ -2436,7 +2438,13 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 // elements by construction.
                 var read = ReadSelector.Create(_testIdAttribute, ReadNode.SecureFieldSelector);
                 var reading = projected.Locator.Locator(read.Selector);
-                if (projected.DisplayValue is not null || projected.Name is not null)
+                if (observed is not null)
+                {
+                    handles = await ObservedFrame
+                        .ProbeMatchesAsync(observed.Target, reading, budget)
+                        .ConfigureAwait(false);
+                }
+                else if (projected.DisplayValue is not null || projected.Name is not null)
                 {
                     handles = await budget.WithinAsync(reading.ElementHandlesAsync()).ConfigureAwait(false);
                 }
@@ -2515,11 +2523,54 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                             projected.Steps,
                             // A filter after a position runs on that one element alone.
                             async (candidate, options) =>
-                                await budget
-                                    .WithinAsync(projected.Locator.Nth(candidate.Index).Filter(options).CountAsync())
-                                    .ConfigureAwait(false) > 0
+                            {
+                                var filtered = projected.Locator.Nth(candidate.Index).Filter(options);
+                                if (observed is null)
+                                {
+                                    return await budget.WithinAsync(filtered.CountAsync()).ConfigureAwait(false) > 0;
+                                }
+
+                                var hits = await ObservedFrame
+                                    .ProbeMatchesAsync(observed.Target, filtered, budget)
+                                    .ConfigureAwait(false);
+                                try
+                                {
+                                    return hits.Count == 1
+                                        && await budget
+                                            .WithinAsync(
+                                                hits[0]
+                                                    .EvaluateAsync<bool>(
+                                                        "(hit, selected) => hit === selected",
+                                                        handles![candidate.Index]
+                                                    )
+                                            )
+                                            .ConfigureAwait(false);
+                                }
+                                finally
+                                {
+                                    foreach (var hit in hits)
+                                    {
+                                        WebSupport.DisposeQuietly(hit);
+                                    }
+                                }
+                            }
                         )
                         .ConfigureAwait(false);
+                if (observed is not null && handles is not null && matches.Count > 0)
+                {
+                    // The probe holds only if the observed element is among the matches; the finally releases every handle otherwise.
+                    var elements = matches.Select(match => handles[match.Index]).ToList();
+                    var found = await budget
+                        .WithinAsync(
+                            observed.Target.EvaluateAsync<bool>("(target, hits) => hits.includes(target)", elements)
+                        )
+                        .ConfigureAwait(false);
+                    if (!found)
+                    {
+                        return [];
+                    }
+                }
+
                 cancellationToken.ThrowIfCancellationRequested();
 
                 if (handles is not null)
@@ -2572,6 +2623,66 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 }
             }
         }
+
+        /// <summary>The budget of one locate: the wait's own time when it is shorter than the action timeout, floored at <see cref="MinLocateRead"/>.</summary>
+        private OperationBudget LocateBudget(TimeSpan timeout, CancellationToken cancellationToken) =>
+            Budget(
+                "locate",
+                cancellationToken,
+                timeout < _actionTimeout
+                    ? TimeSpan.FromMilliseconds(Math.Max(timeout.TotalMilliseconds, MinLocateRead.TotalMilliseconds))
+                    : null
+            );
+
+        /// <summary>
+        /// Runs the query of an <c>observedTarget</c> expression inside the document of the node an observation listed, when the path the
+        /// observation read for it still holds; every other state answers no matches. Each match carries the observed frame path.
+        /// </summary>
+        private async Task<IReadOnlyList<SemanticNode>> ProbeObservedAsync(
+            FrameProbeTarget probe,
+            OperationBudget budget,
+            CancellationToken cancellationToken
+        )
+        {
+            if (probe.Path.Any(selector => selector.Contains(" >>> ", StringComparison.Ordinal)))
+            {
+                return [];
+            }
+
+            var matches = await ObservedFrame
+                .WithAsync<IReadOnlyList<SemanticNode>>(
+                    Page,
+                    Refs,
+                    _seams.FrameUrl,
+                    Site,
+                    probe.Id,
+                    probe.Selectors,
+                    budget,
+                    async (target, frames) =>
+                    {
+                        var hidden = false;
+                        foreach (var frame in frames)
+                        {
+                            hidden |=
+                                await budget
+                                    .WithinAsync(frame.QuerySelectorAsync(ShownSelector.Selector))
+                                    .ConfigureAwait(false)
+                                    is null;
+                        }
+
+                        var content = await ContentBoxAsync(frames[^1], budget).ConfigureAwait(false);
+                        var scope = new ObservedScope(target, new FrameScope(hidden, InFrame: true, content));
+                        var found = await LocateNowAsync(probe.Source, budget, cancellationToken, scope)
+                            .ConfigureAwait(false);
+                        return [.. found.Select(node => node with { FramePath = probe.Path })];
+                    }
+                )
+                .ConfigureAwait(false);
+            return matches ?? [];
+        }
+
+        /// <summary>What a probe reads inside: the observed element, and the frame it sits in, measured through the frame elements pinned for the probe.</summary>
+        private sealed record ObservedScope(IElementHandle Target, FrameScope Frame);
 
         /// <summary>Refuses a <c>selector</c> that captures with <c>*</c>, wherever the expression holds one.</summary>
         private static void RefuseCaptures(LocatorExpression expression)
@@ -2673,24 +2784,10 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 throw NoFrame(frames[^1]);
             }
 
-            WebRect? content = null;
+            WebRect? content;
             try
             {
-                var handle = elements[0];
-                var border = await budget.WithinAsync(handle.BoundingBoxAsync()).ConfigureAwait(false);
-                if (border is not null)
-                {
-                    var inset = await budget
-                        .WithinAsync(handle.EvaluateAsync<WebRect>(PageScript.FrameInset))
-                        .ConfigureAwait(false);
-                    content = new WebRect
-                    {
-                        X = border.X + inset.X,
-                        Y = border.Y + inset.Y,
-                        Width = inset.Width,
-                        Height = inset.Height,
-                    };
-                }
+                content = await ContentBoxAsync(elements[0], budget).ConfigureAwait(false);
             }
             finally
             {
@@ -2701,6 +2798,27 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             }
 
             return new FrameScope(hidden, InFrame: true, content);
+        }
+
+        /// <summary>The content box of one iframe element in the top-level viewport, where its document's viewport starts; null for a frame with no box. Upstream's <c>frameGeometry</c> reads one frame the same way.</summary>
+        private static async Task<WebRect?> ContentBoxAsync(IElementHandle handle, OperationBudget budget)
+        {
+            var border = await budget.WithinAsync(handle.BoundingBoxAsync()).ConfigureAwait(false);
+            if (border is null)
+            {
+                return null;
+            }
+
+            var inset = await budget
+                .WithinAsync(handle.EvaluateAsync<WebRect>(PageScript.FrameInset))
+                .ConfigureAwait(false);
+            return new WebRect
+            {
+                X = border.X + inset.X,
+                Y = border.Y + inset.Y,
+                Width = inset.Width,
+                Height = inset.Height,
+            };
         }
 
         /// <summary>What <see cref="FrameOfAsync"/> found: whether a frame on the way is hidden, and the content box of the innermost one (null for a frame with no box).</summary>

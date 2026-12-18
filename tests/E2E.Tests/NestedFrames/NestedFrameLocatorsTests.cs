@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Text.Json.Nodes;
 using E2E.Engine;
 using Microsoft.Playwright;
 
@@ -126,6 +127,336 @@ public sealed class NestedFrameLocatorsTests
         Assert.False(error.Retryable);
     }
 
+    [Fact]
+    public async Task Rejects_a_positional_path_taken_by_an_inserted_sibling_and_an_ambiguous_path()
+    {
+        await using var host = await HostAsync("<iframe srcdoc=\"<button>Save</button>\"></iframe>");
+        var save = NodeNamed(await RootsAsync(host), "Save")!;
+        var probe = ForObservedTarget(save, ButtonNamed("Save"));
+        Assert.Single(await host.Session.LocateAsync(probe, Timeout, CancellationToken.None));
+        await host.Page.EvaluateAsync(
+            """
+            () => new Promise((resolve) => {
+              const frame = document.querySelector('iframe');
+              const sibling = frame.cloneNode(true);
+              sibling.addEventListener('load', () => resolve(), { once: true });
+              frame.before(sibling);
+            })
+            """
+        );
+        Assert.Empty(await host.Session.LocateAsync(probe, Timeout, CancellationToken.None));
+        Assert.Empty(
+            await host.Session.LocateAsync(
+                ForObservedTarget(save, ButtonNamed("Save"), ["iframe"]),
+                Timeout,
+                CancellationToken.None
+            )
+        );
+    }
+
+    [Fact]
+    public async Task Rejects_matches_from_a_sibling_that_takes_the_observed_frame_position_for_one_probe()
+    {
+        await using var host = await HostAsync(
+            "<iframe srcdoc=\"<button>Save</button><button>Save</button>\"></iframe>"
+        );
+        var save = NodeNamed(await RootsAsync(host), "Save")!;
+        var probe = ForObservedTarget(save, ButtonNamed("Save"));
+        await host.Page.EvaluateAsync(
+            """
+            () => new Promise((resolve) => {
+              const sibling = document.createElement('iframe');
+              sibling.srcdoc = '<button>Save</button>';
+              sibling.addEventListener('load', () => resolve(), { once: true });
+              document.querySelector('iframe').before(sibling);
+            })
+            """
+        );
+        Assert.Empty(await host.Session.LocateAsync(probe, Timeout, CancellationToken.None));
+        await host.Page.EvaluateAsync("() => document.querySelector('iframe').remove()");
+        Assert.Equal(2, (await host.Session.LocateAsync(probe, Timeout, CancellationToken.None)).Count);
+    }
+
+    [Fact]
+    public async Task Rejects_a_unique_match_when_another_button_takes_the_observed_name()
+    {
+        await using var host = await HostAsync(
+            "<iframe srcdoc=\"<button>Save</button><button>Reset</button>\"></iframe>"
+        );
+        var save = NodeNamed(await RootsAsync(host), "Save")!;
+        var probe = ForObservedTarget(save, ButtonNamed("Save"));
+        Assert.Single(await host.Session.LocateAsync(probe, Timeout, CancellationToken.None));
+        await host.Page.EvaluateAsync(
+            """
+            () => {
+              const buttons = document.querySelector('iframe').contentDocument.querySelectorAll('button');
+              buttons[0].textContent = 'Reset';
+              buttons[1].textContent = 'Save';
+            }
+            """
+        );
+        Assert.Single(
+            await host.Session.LocateAsync(
+                WithinFrames(["iframe"], ButtonNamed("Save")),
+                Timeout,
+                CancellationToken.None
+            )
+        );
+        Assert.Empty(await host.Session.LocateAsync(probe, Timeout, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task Keeps_scopes_independent_across_repeated_checks_and_a_shared_ancestor()
+    {
+        await using var host = await HostAsync();
+        var roots = await RootsAsync(host);
+        var inner = NodeNamed(roots, "Inner button")!;
+        var deep = NodeNamed(roots, "Deep button")!;
+        var probe = ForObservedTarget(inner, InnerButton);
+        Assert.Equal(
+            [inner.FramePath],
+            (await host.Session.LocateAsync(probe, Timeout, CancellationToken.None)).Select(node => node.FramePath)
+        );
+        Assert.Equal(
+            [deep.FramePath],
+            (
+                await host.Session.LocateAsync(ForObservedTarget(deep, DeepButton), Timeout, CancellationToken.None)
+            ).Select(node => node.FramePath)
+        );
+        Assert.Equal(
+            [inner.FramePath],
+            (await host.Session.LocateAsync(probe, Timeout, CancellationToken.None)).Select(node => node.FramePath)
+        );
+    }
+
+    [Fact]
+    public async Task Resolves_unions_positions_and_descendant_filters_inside_the_observed_document()
+    {
+        var rows =
+            "<ul><li><button>Save</button><button>Reset</button></li><li aria-label=Single><button>Save</button></li></ul>";
+        await using var host = await HostAsync($"<button>Reset</button><iframe srcdoc=\"{Attribute(rows)}\"></iframe>");
+        var roots = await RootsAsync(host);
+        var save = NodeNamed(roots, "Save")!;
+        var row = NodeNamed(roots, "Single")!;
+        var buttons = new LocatorExpression
+        {
+            Kind = "union",
+            Left = ButtonNamed("Save"),
+            Right = ButtonNamed("Reset"),
+        };
+        var matches = await host.Session.LocateAsync(ForObservedTarget(save, buttons), Timeout, CancellationToken.None);
+        Assert.Equal(["Save", "Reset", "Save"], matches.Select(node => node.Name));
+        var first = await host.Session.LocateAsync(
+            ForObservedTarget(
+                save,
+                new LocatorExpression
+                {
+                    Kind = "index",
+                    Source = buttons,
+                    Index = 0,
+                }
+            ),
+            Timeout,
+            CancellationToken.None
+        );
+        Assert.Equal(["Save"], first.Select(node => node.Name));
+        var rowsWithSave = new LocatorExpression
+        {
+            Kind = "filter",
+            Source = new LocatorExpression { Kind = "role", Role = "listitem" },
+            Has = ButtonNamed("Save"),
+            HasNot = ButtonNamed("Reset"),
+        };
+        Assert.Equal(
+            ["Save"],
+            (
+                await host.Session.LocateAsync(ForObservedTarget(row, rowsWithSave), Timeout, CancellationToken.None)
+            ).Select(node => node.Text)
+        );
+    }
+
+    [Fact]
+    public async Task Checks_a_filter_after_an_indexed_value_match_in_the_observed_frame()
+    {
+        await using var host = await HostAsync(
+            "<input value=\"shared\"><iframe srcdoc=\"<textarea aria-label=Notes>shared</textarea>\"></iframe>"
+        );
+        var notes = NodeNamed(await RootsAsync(host), "Notes")!;
+        var source = new LocatorExpression
+        {
+            Kind = "index",
+            Index = 0,
+            Source = new LocatorExpression { Kind = "displayValue", Value = "shared" },
+        };
+        var matches = await host.Session.LocateAsync(
+            ForObservedTarget(
+                notes,
+                new LocatorExpression
+                {
+                    Kind = "filter",
+                    Source = source,
+                    HasText = "shared",
+                    HasTextExact = true,
+                }
+            ),
+            Timeout,
+            CancellationToken.None
+        );
+        Assert.Equal(["Notes"], matches.Select(node => node.Name));
+        Assert.Empty(
+            await host.Session.LocateAsync(
+                ForObservedTarget(
+                    notes,
+                    new LocatorExpression
+                    {
+                        Kind = "filter",
+                        Source = source,
+                        HasNotText = "shared",
+                        HasNotTextExact = true,
+                    }
+                ),
+                Timeout,
+                CancellationToken.None
+            )
+        );
+    }
+
+    [Fact]
+    public async Task Rejects_frame_traversal_in_any_branch_of_an_observed_query()
+    {
+        await using var host = await HostAsync();
+        var inner = NodeNamed(await RootsAsync(host), "Inner button")!;
+        var nested = WithinFrames(["#deep"], DeepButton);
+        LocatorExpression[] expressions =
+        [
+            new()
+            {
+                Kind = "index",
+                Source = nested,
+                Index = 0,
+            },
+            new()
+            {
+                Kind = "union",
+                Left = nested,
+                Right = InnerButton,
+            },
+            new()
+            {
+                Kind = "union",
+                Left = InnerButton,
+                Right = nested,
+            },
+            new()
+            {
+                Kind = "filter",
+                Source = InnerButton,
+                Has = nested,
+            },
+            new()
+            {
+                Kind = "filter",
+                Source = InnerButton,
+                HasNot = nested,
+            },
+        ];
+        foreach (var expression in expressions)
+        {
+            var error = await Assert.ThrowsAnyAsync<E2EException>(() =>
+                host.Session.LocateAsync(ForObservedTarget(inner, expression), Timeout, CancellationToken.None)
+            );
+            Assert.Equal("INVALID_LOCATOR", error.Code);
+        }
+    }
+
+    [Theory]
+    [InlineData("srcdoc", false)]
+    [InlineData("srcdoc", true)]
+    [InlineData("data", false)]
+    [InlineData("data", true)]
+    public async Task Does_not_read_a_replacement_document(string destination, bool cached)
+    {
+        await using var host = await HostAsync("<iframe srcdoc=\"<button>Save</button>\"></iframe>");
+        var save = NodeNamed(await RootsAsync(host), "Save")!;
+        var probe = ForObservedTarget(save, ButtonNamed("Save"));
+        if (cached)
+        {
+            Assert.Single(await host.Session.LocateAsync(probe, Timeout, CancellationToken.None));
+        }
+
+        await host.Page.EvaluateAsync(
+            """
+            (kind) => new Promise((resolve) => {
+              const frame = document.querySelector('iframe');
+              const html = `<button>Save</button><script>
+                onmessage = () => {
+                  const button = document.querySelector('button');
+                  parent.postMessage(Symbol.for('e2e.locate.reads') in button || Symbol.for('e2e.observation.ref') in button, '*');
+                };
+              <\/script>`;
+              frame.addEventListener('load', () => resolve(), { once: true });
+              if (kind === 'srcdoc') frame.srcdoc = html;
+              else {
+                frame.src = 'data:text/html,' + encodeURIComponent(html);
+                frame.removeAttribute('srcdoc');
+              }
+            })
+            """,
+            destination
+        );
+        Task<bool> WasRead() =>
+            host.Page.EvaluateAsync<bool>(
+                """
+                () => new Promise((resolve) => {
+                  window.addEventListener('message', (event) => resolve(event.data), { once: true });
+                  document.querySelector('iframe').contentWindow.postMessage('check', '*');
+                })
+                """
+            );
+        Assert.Empty(await host.Session.LocateAsync(probe, Timeout, CancellationToken.None));
+        Assert.False(await WasRead());
+        Assert.Single(
+            await host.Session.LocateAsync(
+                WithinFrames(["iframe"], ButtonNamed("Save")),
+                Timeout,
+                CancellationToken.None
+            )
+        );
+        Assert.True(await WasRead());
+    }
+
+    [Theory]
+    [InlineData("open")]
+    [InlineData("closed")]
+    public async Task Distinguishes_same_named_frames_across_a_shadow_root(string mode)
+    {
+        await using var host = await HostAsync(
+            $$"""
+            <iframe name="panel" srcdoc="<button>Light</button>"></iframe>
+            <div></div><script>
+              document.querySelector('div').attachShadow({ mode: '{{mode}}' }).innerHTML =
+                '<iframe role="group" name="panel" srcdoc="<button>Shadow</button>"></iframe>';
+            </script>
+            """
+        );
+        var roots = await RootsAsync(host);
+        var light = NodeNamed(roots, "Light")!;
+        var shadow = NodeNamed(roots, "Shadow")!;
+        Assert.Empty(
+            await host.Session.LocateAsync(
+                ForObservedTarget(shadow, ButtonNamed("Shadow")),
+                Timeout,
+                CancellationToken.None
+            )
+        );
+        var matches = await host.Session.LocateAsync(
+            ForObservedTarget(light, ButtonNamed("Light")),
+            Timeout,
+            CancellationToken.None
+        );
+        Assert.Equal(["Light"], matches.Select(node => node.Name));
+    }
+
     // .NET-only: upstream's locator-frame and selectors-frame testbed tests cover this page; the port has no testbed here.
     [Fact]
     public async Task A_frame_scoped_role_query_stops_at_a_nested_frame()
@@ -223,18 +554,26 @@ public sealed class NestedFrameLocatorsTests
         public ValueTask DisposeAsync() => Session.DisposeAsync();
     }
 
-    private static async Task<Host> HostAsync()
+    private static async Task<Host> HostAsync(string? document = null)
     {
         var session = await WebSemanticsTests.OpenAsync("about:blank", new WebEngineOptions { Headless = true });
         try
         {
             var page = WebEngine.SurfaceOf(session)!.Page();
-            await page.SetContentAsync(HostDocument);
-            await page.FrameLocator("#outer")
-                .FrameLocator("#inner")
-                .FrameLocator("#deep")
-                .GetByRole(AriaRole.Button, new() { Name = "Deep button" })
-                .WaitForAsync();
+            await page.SetContentAsync(document ?? HostDocument);
+            if (document is null)
+            {
+                await page.FrameLocator("#outer")
+                    .FrameLocator("#inner")
+                    .FrameLocator("#deep")
+                    .GetByRole(AriaRole.Button, new() { Name = "Deep button" })
+                    .WaitForAsync();
+            }
+            else
+            {
+                await WaitForFramesAsync(page);
+            }
+
             return new Host(session, page);
         }
         catch
@@ -243,6 +582,55 @@ public sealed class NestedFrameLocatorsTests
             throw;
         }
     }
+
+    /// <summary>Waits until every iframe of the page holds a loaded document, so an observation reads them.</summary>
+    private static Task WaitForFramesAsync(IPage page) =>
+        page.WaitForFunctionAsync(
+            """
+            () => [...document.querySelectorAll('iframe')].every((frame) => frame.contentDocument?.readyState === 'complete')
+            """
+        );
+
+    /// <summary>The roots an observation of the page lists (upstream's <c>handle.observe({}, operation).root</c>).</summary>
+    private static async Task<IReadOnlyList<SemanticNode>> RootsAsync(Host host) =>
+        (await host.Session.ObserveAsync(CancellationToken.None)).Roots;
+
+    /// <summary>The first node named <paramref name="name"/> in the trees under <paramref name="nodes"/> (upstream's <c>nodeNamed</c>).</summary>
+    private static SemanticNode? NodeNamed(IEnumerable<SemanticNode> nodes, string name)
+    {
+        foreach (var node in nodes)
+        {
+            if (node.Name == name)
+            {
+                return node;
+            }
+
+            if (NodeNamed(node.Children ?? [], name) is { } found)
+            {
+                return found;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>A probe for the observed <paramref name="node"/>: <paramref name="source"/> inside its document, along its frame path or <paramref name="path"/> (upstream's <c>forObservedTarget</c>).</summary>
+    private static LocatorExpression ForObservedTarget(
+        SemanticNode node,
+        LocatorExpression source,
+        IReadOnlyList<string>? path = null
+    ) =>
+        new()
+        {
+            Kind = "custom",
+            Type = "observedTarget",
+            CustomValue = new CustomLocatorValue(
+                new JsonArray([
+                    .. new[] { node.Ref.Id }.Concat(path ?? node.FramePath!).Select(part => (JsonNode?)part),
+                ])
+            ),
+            Source = source,
+        };
 
     /// <summary>Wraps <paramref name="source"/> in <c>frame</c> scopes, outermost first, as a <c>browser.frameLocator</c> chain does.</summary>
     private static LocatorExpression WithinFrames(IReadOnlyList<string> selectors, LocatorExpression source)

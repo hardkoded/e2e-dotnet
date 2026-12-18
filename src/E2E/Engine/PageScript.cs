@@ -731,8 +731,9 @@ internal static class PageScript
         }
         """;
 
-    // The selector that re-enters one iframe (upstream's frameSelectorOf over read-semantics.ts pathTo): an anchored path where something
-    // names the element, else positional from body. Takes the test id attribute, which names an element like name does. A selector
+    // The selector of one iframe (upstream's frameSelectorOf over read-semantics.ts pathTo): an anchored path where something
+    // names the element, else positional from body. It can be positional or local to a shadow root, so a recorder must verify it against
+    // the observed frame before using it in a test. Takes the test id attribute, which names an element like name does. A selector
     // stops at a shadow root, so an iframe inside one is found through its host: the host's path in the document, then the positions
     // from that root down, joined by " >>> ".
     public const string FrameSelector = """

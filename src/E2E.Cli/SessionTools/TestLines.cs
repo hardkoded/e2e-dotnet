@@ -4,6 +4,8 @@
 
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using E2E.Engine;
 using E2E.Internal;
 
@@ -78,7 +80,7 @@ internal sealed class TestLineOptions
 /// session keeps the lines in order, and
 /// <c>test_lines</c> returns them as a draft test body or lines that continue a resumed test. Upstream's <c>session-tools/test-lines.ts</c>.
 /// </summary>
-internal sealed class SessionTestLines(TestLineOptions options)
+internal sealed partial class SessionTestLines(TestLineOptions options)
 {
     /// <summary>
     /// Locators tried per target before giving up on a line. Upstream spends one engine resolve on each, a whole snapshot on a
@@ -286,6 +288,11 @@ internal sealed class SessionTestLines(TestLineOptions options)
         }
 
         var body = _entries.Select(entry => entry.Line ?? "// " + entry.Tool + ": no test line: " + entry.Reason);
+        var frameImport = _entries.Any(entry =>
+            entry.Line?.Contains(".FrameLocator(", StringComparison.Ordinal) == true
+        )
+            ? " For ((WindowScreen)Screen).Members<WebScreenMembers>(), add using E2E.Engine;"
+            : "";
         var count =
             "in order ("
             + _entries.Count(entry => entry.Line is not null).ToString(CultureInfo.InvariantCulture)
@@ -301,11 +308,13 @@ internal sealed class SessionTestLines(TestLineOptions options)
             ? (
                 "Test lines from this session's actions after test " + ran + " stopped, " + count,
                 "Put them in that test where it stopped, in place of the line that failed or after its last step. Keep the test's checks together at its end, with one that checks its outcome. See topic writing-tests, Structure."
+                    + frameImport
             )
             : (
                 "Draft test body from this session's actions, " + count,
                 "Split these lines into tests, one behavior each: its arrange lines, the act under test, then its checks together at the end. Every test needs a check of its outcome; add one where none is here. A check of a screen the flow later leaves belongs to its own test. Name a locator a test uses twice."
                     + agentGuidance
+                    + frameImport
                     + " See topic writing-tests, Structure."
             );
         return string.Join('\n', [lead, "", .. body, "", place]);
@@ -444,14 +453,18 @@ internal sealed class SessionTestLines(TestLineOptions options)
 
                 return _options.Redact(text) != text
                     ? LinePlan.None("the text holds a secret value; fill it with type_secret for a line")
-                    : await OnTargetAsync(target, locator => locator + ".FillAsync(" + Typed(text) + ")", token)
-                        .ConfigureAwait(false);
+                    : await TypedAsync(target, text, token).ConfigureAwait(false);
             }
 
             case "type_secret":
             {
                 return SecretExpression(Field(args, "name") ?? "") is { } secret
-                    ? await OnTargetAsync(target, locator => locator + ".FillAsync(" + secret + ")", token)
+                    ? await OnTargetAsync(
+                            target,
+                            locator => locator + ".FillAsync(" + secret + ")",
+                            token,
+                            ReplayInput.Secret
+                        )
                         .ConfigureAwait(false)
                     : LinePlan.None("the secret is neither a credential password nor a config secret");
             }
@@ -506,7 +519,12 @@ internal sealed class SessionTestLines(TestLineOptions options)
                     files.Count == 1
                         ? SessionCatalog.Quote(files[0])
                         : "[" + string.Join(", ", files.Select(SessionCatalog.Quote)) + "]";
-                return await OnTargetAsync(target, locator => locator + ".SetInputFilesAsync(" + paths + ")", token)
+                return await OnTargetAsync(
+                        target,
+                        locator => locator + ".SetInputFilesAsync(" + paths + ")",
+                        token,
+                        ReplayInput.Upload
+                    )
                     .ConfigureAwait(false);
             }
             case "scroll_to":
@@ -714,8 +732,7 @@ internal sealed class SessionTestLines(TestLineOptions options)
                 return LinePlan.None("the text holds a secret value; fill it with type_secret for a line");
             }
 
-            return await OnTargetAsync(hit.ControlId, locator => locator + ".FillAsync(" + Typed(value) + ")", token)
-                .ConfigureAwait(false);
+            return await TypedAsync(hit.ControlId, value, token).ConfigureAwait(false);
         }
 
         if (name == "select_at")
@@ -801,12 +818,27 @@ internal sealed class SessionTestLines(TestLineOptions options)
     }
 
     /// <summary>A typed value as the line spells it: a credential's username by its name, anything else as written (upstream's <c>typed</c>).</summary>
-    private string Typed(string value)
+    private async Task<LinePlan> TypedAsync(string? reference, string value, CancellationToken token)
     {
         var credential = _options.Fills?.Credentials.FirstOrDefault(candidate => candidate.Username == value);
         return credential is null
-            ? SessionCatalog.Quote(value)
-            : "Credentials.User(" + SessionCatalog.Quote(credential.Name) + ").Username";
+            ? await OnTargetAsync(
+                    reference,
+                    locator => locator + ".FillAsync(" + SessionCatalog.Quote(value) + ")",
+                    token
+                )
+                .ConfigureAwait(false)
+            : await OnTargetAsync(
+                    reference,
+                    locator =>
+                        locator
+                        + ".FillAsync(Credentials.User("
+                        + SessionCatalog.Quote(credential.Name)
+                        + ").Username)",
+                    token,
+                    ReplayInput.CredentialUsername
+                )
+                .ConfigureAwait(false);
     }
 
     /// <summary>How a test names a secret <c>type_secret</c> filled: a credential's password, or a config secret (upstream's <c>secretExpression</c>).</summary>
@@ -824,9 +856,14 @@ internal sealed class SessionTestLines(TestLineOptions options)
     }
 
     /// <summary>A line acting on one target, or why there is none.</summary>
-    private async Task<LinePlan> OnTargetAsync(string? reference, Func<string, string> act, CancellationToken token)
+    private async Task<LinePlan> OnTargetAsync(
+        string? reference,
+        Func<string, string> act,
+        CancellationToken token,
+        string? input = null
+    )
     {
-        var found = await LocatorAsync(reference, token).ConfigureAwait(false);
+        var found = await LocatorAsync(reference, token, input).ConfigureAwait(false);
         return found.Reason is { } reason
             ? LinePlan.None(reason)
             : LinePlan.Of("await " + act(found.Code!) + ";" + (found.Comment is null ? "" : " // " + found.Comment));
@@ -837,7 +874,7 @@ internal sealed class SessionTestLines(TestLineOptions options)
     /// query that matched it among its twins, kept to the nodes that render or scoped under a container that tells them apart;
     /// else that query by position, with a comment saying so, when its place among the twins is certain.
     /// </summary>
-    private async Task<Found> LocatorAsync(string? reference, CancellationToken token)
+    private async Task<Found> LocatorAsync(string? reference, CancellationToken token, string? input = null)
     {
         if (reference is null)
         {
@@ -851,6 +888,105 @@ internal sealed class SessionTestLines(TestLineOptions options)
         }
 
         var resolve = _options.Resolve();
+        if (listed.Node.FramePath is not { Count: > 0 } framePath)
+        {
+            return await FindLocatorAsync(resolve, listed, token).ConfigureAwait(false);
+        }
+
+        // A verified frame selector can point to a different site when the test runs.
+        if (input is not null)
+        {
+            return Found.None("replay cannot verify the destination of " + input + " inside a frame");
+        }
+
+        if (
+            framePath.Any(selector =>
+                selector.Contains("<secret:", StringComparison.Ordinal) || _options.Redact(selector) != selector
+            )
+        )
+        {
+            return Found.None("a frame selector contains a secret");
+        }
+
+        if (framePath.Any(selector => selector == "" || selector.Contains(" >>> ", StringComparison.Ordinal)))
+        {
+            return Found.None("the frame path cannot be replayed in the light DOM");
+        }
+
+        var found = await FindLocatorAsync(resolve, listed, token).ConfigureAwait(false);
+        if (found.Located is not { } located)
+        {
+            return found;
+        }
+
+        // A sibling may have taken the frame's position while we narrowed the query.
+        if ((await ResolveAsync(resolve, located.Expression, listed.Node, token).ConfigureAwait(false)).Count != 1)
+        {
+            return Found.None("the frame path or locator changed while checking the target");
+        }
+
+        var root = framePath.Aggregate("((WindowScreen)Screen).Members<WebScreenMembers>()", (code, selector) =>
+            code + ".FrameLocator(" + SessionCatalog.Quote("css:light=" + selector) + ")"
+        );
+        var position = framePath.Any(selector => PositionalFrame().IsMatch(selector))
+            ? "frame selected by position"
+            : null;
+        var comment = string.Join("; ", new[] { position, found.Comment }.Where(part => !string.IsNullOrEmpty(part)));
+        return new Found(
+            located with
+            {
+                Code = root + located.Code["Screen".Length..],
+            },
+            comment == "" ? null : comment,
+            null
+        );
+    }
+
+    /// <summary>A frame selector that ends in a position, which a sibling can take.</summary>
+    [GeneratedRegex(@":nth-child\(\d+\)\z", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex PositionalFrame();
+
+    /// <summary>
+    /// Keeps the observation id in live probes only. Engines that ignore the scope cannot supply a verified path: a match must carry
+    /// the target's own frame path. Upstream's <c>resolve</c>.
+    /// </summary>
+    private static async Task<IReadOnlyList<SemanticNode>> ResolveAsync(
+        Func<LocatorExpression, CancellationToken, Task<IReadOnlyList<SemanticNode>>> resolve,
+        LocatorExpression source,
+        SemanticNode target,
+        CancellationToken token
+    )
+    {
+        if (target.FramePath is not { Count: > 0 } framePath)
+        {
+            return await resolve(source, token).ConfigureAwait(false);
+        }
+
+        var nodes = await resolve(
+                new LocatorExpression
+                {
+                    Kind = "custom",
+                    Type = FrameProbe.Type,
+                    CustomValue = new CustomLocatorValue(
+                        new JsonArray([.. new[] { target.Ref.Id }.Concat(framePath).Select(part => (JsonNode?)part)])
+                    ),
+                    Source = source,
+                },
+                token
+            )
+            .ConfigureAwait(false);
+        return nodes.All(node => node.FramePath is { } path && path.SequenceEqual(framePath, StringComparer.Ordinal))
+            ? nodes
+            : [];
+    }
+
+    /// <summary>Probes each complete candidate inside the target's document, including narrowed queries. Upstream's <c>findLocator</c>.</summary>
+    private async Task<Found> FindLocatorAsync(
+        Func<LocatorExpression, CancellationToken, Task<IReadOnlyList<SemanticNode>>> resolve,
+        ListedNode listed,
+        CancellationToken token
+    )
+    {
         var tries = MaxTries;
         async Task<Probe?> Attempt(LocatorExpression expression, IReadOnlyList<SemanticNode>? within = null)
         {
@@ -987,7 +1123,7 @@ internal sealed class SessionTestLines(TestLineOptions options)
         CancellationToken token
     )
     {
-        var matches = await resolve(expression, token).ConfigureAwait(false);
+        var matches = await ResolveAsync(resolve, expression, listed.Node, token).ConfigureAwait(false);
         var count = matches.Count;
         var target = listed.Node;
         var self = Identity(target, _options.Redact);
@@ -1050,13 +1186,22 @@ internal sealed class SessionTestLines(TestLineOptions options)
             return null;
         }
 
+        // The ancestors stop where the document changes: a node in a frame has its frame's document for a root.
+        var framed = found.FramePath?.Count ?? 0;
         var ancestors = new List<SemanticNode>();
+        var cut = false;
         for (var parent = parents[found]; parent is not null; parent = parents[parent])
         {
+            if ((parent.FramePath?.Count ?? 0) != framed)
+            {
+                cut = true;
+                break;
+            }
+
             ancestors.Add(parent);
         }
 
-        return new ListedNode(found, ancestors, roots);
+        return new ListedNode(found, ancestors, cut ? [ancestors.Count > 0 ? ancestors[^1] : found] : roots);
     }
 
     /// <summary>
@@ -1310,6 +1455,14 @@ internal sealed class SessionTestLines(TestLineOptions options)
             ? value.ToString()
             : "undefined";
 
+    /// <summary>Values a test would read from its own environment at replay time (upstream's <c>ReplayInput</c>).</summary>
+    private static class ReplayInput
+    {
+        public const string CredentialUsername = "a credential username";
+        public const string Secret = "a secret";
+        public const string Upload = "an upload";
+    }
+
     /// <summary>One recorded action: its line, or why it has none.</summary>
     private sealed record Entry(string Tool, string? Line, string? Reason);
 
@@ -1340,7 +1493,7 @@ internal sealed class SessionTestLines(TestLineOptions options)
         public static Found None(string reason) => new(null, null, reason);
     }
 
-    /// <summary>A node the newest observation listed, with its ancestors, nearest first, and the screen's roots.</summary>
+    /// <summary>A node the newest observation listed, with its ancestors, nearest first, and the roots of its document (the screen's roots, or the one document a frame's node is in).</summary>
     private sealed record ListedNode(
         SemanticNode Node,
         IReadOnlyList<SemanticNode> Ancestors,

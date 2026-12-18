@@ -2,6 +2,8 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using Microsoft.Playwright;
+
 namespace E2E.Engine;
 
 /// <summary>An observed node: one position in the element list of the document it was read from (upstream's <c>ListedTarget</c>, <c>web/src/refs.ts</c>).</summary>
@@ -139,6 +141,36 @@ internal sealed class RefRegistry(RefIds? ids = null)
         try
         {
             return (new ElementTarget(await observed.List.AtAsync(observed.Index).ConfigureAwait(false)), pin);
+        }
+        catch
+        {
+            pin.Dispose();
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// The element bound by the latest observation, independent of any locator resolution (upstream's <c>observedElement</c>). The pin keeps
+    /// the list behind it from being released until it is disposed, as <see cref="LookupPinnedAsync"/>'s does (.NET-only).
+    /// </summary>
+    public async Task<(IElementHandle Element, IDisposable Pin)> ObservedElementAsync(string id)
+    {
+        ListedTarget observed;
+        IDisposable pin;
+        lock (_gate)
+        {
+            if (!_observation.TryGetValue(id, out var listed))
+            {
+                throw new EngineException(EngineErrorCodes.NodeStale, $"node reference {id} is stale", retryable: true);
+            }
+
+            observed = listed;
+            pin = observed.List.Pin();
+        }
+
+        try
+        {
+            return (await observed.List.AtAsync(observed.Index).ConfigureAwait(false), pin);
         }
         catch
         {

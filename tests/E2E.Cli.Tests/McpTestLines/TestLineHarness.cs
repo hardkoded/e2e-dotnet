@@ -22,6 +22,7 @@ internal sealed record Fake(
     string? Placeholder = null,
     double Y = 0,
     bool Hidden = false,
+    IReadOnlyList<string>? FramePath = null,
     params Fake[] Children
 )
 {
@@ -34,6 +35,7 @@ internal sealed record Fake(
             TestId: TestId,
             States: new SemanticNodeStates(Hidden: Hidden),
             Rect: new BoundingBox(0, Y, 100, 20),
+            FramePath: FramePath,
             Children: [.. Children.Select(child => child.ToNode())],
             Attributes: Placeholder is null ? null : new Dictionary<string, string> { ["placeholder"] = Placeholder }
         );
@@ -58,7 +60,8 @@ internal sealed class TestLineHarness
         string? testRan = null,
         bool hasAgent = false,
         IReadOnlyCollection<ExecutorVerb>? verbs = null,
-        Func<int?>? tab = null
+        Func<int?>? tab = null,
+        Func<LocatorExpression, IReadOnlyList<SemanticNode>>? resolve = null
     )
     {
         var listed = new Fake("root", "document", "Page", Children: [.. screen]).ToNode();
@@ -105,7 +108,9 @@ internal sealed class TestLineHarness
                     (expression, _) =>
                     {
                         _resolves++;
-                        return Task.FromResult(LocatorResolver.Resolve(seen, expression));
+                        return Task.FromResult(
+                            resolve is null ? LocatorResolver.Resolve(seen, expression) : resolve(expression)
+                        );
                     },
             }
         );

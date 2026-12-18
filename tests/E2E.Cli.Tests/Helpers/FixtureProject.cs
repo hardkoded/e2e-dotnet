@@ -12,7 +12,9 @@ internal sealed class FixtureProject : IDisposable
         Directory = System.IO.Directory.CreateTempSubdirectory("e2e-mcp-").FullName;
         foreach (var (name, content) in files)
         {
-            File.WriteAllText(Path.Combine(Directory, name), content);
+            var path = Path.Combine(Directory, name);
+            System.IO.Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllText(path, content);
         }
     }
 
