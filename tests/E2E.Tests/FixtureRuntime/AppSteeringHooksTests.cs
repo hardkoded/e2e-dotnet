@@ -93,14 +93,34 @@ public sealed class AppSteeringHooksTests
         session.Complete();
     }
 
-    // Upstream's engine has back and no navigate; here the engine has no Open hook (a device with no address).
+    // Upstream's engine has back and no navigate; here the engine has no Open or OpenLink hook.
     [Fact]
     public async Task Supports_screen_back_on_a_handle_with_history_but_no_navigation_hook()
     {
         var calls = new List<string>();
-        await using var session = await StartAsync(calls, baseUrl: null, device: true, back: () => calls.Add("back"));
+        await using var session = await StartAsync(calls, baseUrl: null, device: true, links: false, back: () =>
+            calls.Add("back")
+        );
         await session.Screen.BackAsync();
         Assert.Equal(["back"], calls);
+        session.Complete();
+    }
+
+    // Partial port of upstream's "rejects unsupported navigate, back, and openApp capabilities and preserves engine-supplied reasons": the openApp
+    // refusal is not ported (see the note above), and the engine-supplied reason is App_open_keeps_the_engines_own_reason_it_cannot_launch.
+    [Fact]
+    public async Task Rejects_unsupported_navigate_and_back_capabilities()
+    {
+        var calls = new List<string>();
+        await using var session = await StartAsync(calls, baseUrl: null, device: true, links: false);
+        var refused = await Assert.ThrowsAsync<ConfigurationException>(() => session.Screen.NavigateAsync("/settings"));
+        Assert.Equal("UNSUPPORTED_CAPABILITY", refused.Code);
+        Assert.Contains("takes no path", refused.Message);
+        Assert.DoesNotContain("linkBase", refused.Message);
+        var back = await Assert.ThrowsAnyAsync<E2EException>(() => session.Screen.BackAsync());
+        Assert.Equal("UNSUPPORTED_CAPABILITY", back.Code);
+        Assert.Empty(calls);
+        Assert.Equal("screen.navigate", session.StepRecords.First().Api);
         session.Complete();
     }
 
@@ -109,13 +129,14 @@ public sealed class AppSteeringHooksTests
         string? baseUrl,
         bool device = false,
         Exception? restartFailure = null,
+        bool links = true,
         Action? back = null
     )
     {
         return E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = new SteerableEngine(calls, device, restartFailure, back).Handle,
+                EngineHandle = new SteerableEngine(calls, device, restartFailure, links, back).Handle,
                 BaseUrl = baseUrl,
                 TestTitle = "steerable",
                 CacheEnabled = false,
@@ -123,7 +144,13 @@ public sealed class AppSteeringHooksTests
         );
     }
 
-    private sealed class SteerableEngine(List<string> calls, bool device, Exception? restartFailure, Action? back)
+    private sealed class SteerableEngine(
+        List<string> calls,
+        bool device,
+        Exception? restartFailure,
+        bool links,
+        Action? back
+    )
     {
         /// <summary>The handle of this engine.</summary>
         public EngineHandle Handle =>
@@ -138,6 +165,14 @@ public sealed class AppSteeringHooksTests
                     Session = new EngineSessionSpec
                     {
                         // A pinned app opens no URL: its restart launches the app (upstream's launchesPinnedApp).
+                        OpenLink =
+                            device && links
+                                ? (url, context) =>
+                                {
+                                    calls.Add("navigate " + url);
+                                    return Task.CompletedTask;
+                                }
+                                : null,
                         Open = device
                             ? null
                             : (url, context) =>
