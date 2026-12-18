@@ -551,6 +551,20 @@ To lock the screen for a time, as Appium's `lock(seconds)` does, wait between th
 - With a PIN, pattern, or password and "Power button instantly locks" off, the keyguard waits for "Lock after screen timeout", up to one minute, which outlasts the default action timeout: the step fails with `ACTION_FAILED`.
 - The engine never unlocks the device for you. A test that fails while the screen is locked leaves it locked for the next test, so unlock in a `finally` block or a teardown. Both run on the app session: after `MobileContext.CloseAppAsync()` they fail with `APP_NOT_OPEN` until `OpenAppAsync` opens an app, so unlock before you close the app.
 
+### Read the lock state
+
+`MobileContext.IsLockedAsync()` reads whether the screen is currently locked, without changing anything on it: Android's keyguard state on a phone or tablet, SpringBoard's lock state on an iOS simulator (the same state `LockAsync` and `UnlockAsync` wait for). It returns `false` when no lock screen is up, including an Android device whose screen lock is set to None or an iOS simulator whose display turned off without locking. It changes nothing on the device and does not count as an action for `MobileOptions.TransitionMilliseconds`.
+
+```csharp
+await MobileContext.LockAsync();
+Assert.True(await MobileContext.IsLockedAsync());
+await MobileContext.UnlockAsync();
+Assert.False(await MobileContext.IsLockedAsync());
+```
+
+- A device agent-device cannot lock (a physical iPhone or iPad, an Android TV or Apple TV, or a device a provider drives through a backend with no lock-screen status support), or a daemon older than agent-device 0.21.47, is `UNSUPPORTED_CAPABILITY`; a device that cannot report its lock state, or reports an unexpected state, is `ENGINE_FAILURE`.
+- It runs on the app session: after `MobileContext.CloseAppAsync()` it fails with `APP_NOT_OPEN` until `OpenAppAsync` opens an app.
+
 ## Hosted devices
 
 Set `E2E_MOBILE_PROVIDER=limrun` with `LIMRUN_API_KEY` to run on a hosted Limrun simulator. `E2E.BrowserStack` (see [BrowserStack](/integrations/browserstack/)), `E2E.Revyl.Mobile` (see [Revyl](/integrations/revyl/)), `E2E.TestMu.Mobile` (see [TestMu AI](/integrations/testmu/)), and `E2E.Expo` add other providers. A provider whose service records its devices records the video of an attempt in place of agent-device (`IDeviceProvider.RecordAsync`, whose `ProviderRecording` and related types are in `E2E.Mobile`). A worker keeps its leased device across the attempts that run on it, so a replacement worker resumes the same agent-device session. A worker disposed without reuse permission, or with an unconfirmed agent-device screen recording, closes its session. A provider recording whose stop fails stays with its worker: the next attempt waits for that stop to finish before it records, and a failed stop keeps the attempt from starting. Leased devices warm up in parallel before test timing starts, and the first slot to fail cancels the others. The engine closes its sessions and the provider releases its leases at run end. If `PrepareAsync` fails part-way, it closes the sessions it warmed and releases every lease within 30 seconds, and the error names each lease it could not release and each session whose close did not finish; a session whose close was refused is named only when `ReleaseAsync` failed too (a local pool names it always, with the `npx agent-device close --session <name>` recovery under the default session prefix). The release at run end stops waiting once its cleanup budget ends and names each lease still pending. A `ConfigurationException` thrown by `AcquireAsync` or `ReleaseAsync`, such as a missing API key, fails the run as a configuration error with the provider's code, such as `INVALID_CONFIG` (exit code 2), and the message still names the provider. Any other error is `ENGINE_FAILURE` (exit code 3). Providers must clean up any external recording they leave when they release a lease, since closing an agent-device session cannot guarantee that a cloud recording stopped. See the [mobile sample README](https://github.com/hardkoded/e2e-dotnet/tree/main/samples/MobileApp.E2ETests) for the full variable list.

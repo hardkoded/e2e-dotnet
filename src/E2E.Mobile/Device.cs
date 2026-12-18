@@ -679,6 +679,27 @@ internal sealed class Device
             cancellationToken
         );
 
+    /// <summary>
+    /// Whether the screen is currently locked, read directly from the device without changing anything on it: Android's
+    /// keyguard state on a phone or tablet, SpringBoard's lock state on an iPhone or iPad simulator (the same state
+    /// <see cref="LockAsync"/> and <see cref="UnlockAsync"/> wait for). Reads <c>false</c> when no lock screen is up,
+    /// including an Android device whose screen lock is set to None or an iOS simulator whose display turned off without
+    /// locking. Does not count as an action for the transition budget. <c>UNSUPPORTED_CAPABILITY</c> on a device
+    /// agent-device cannot lock (a physical iPhone or iPad, a TV, a device a provider drives through a backend with no
+    /// lock-screen status support, or a daemon older than agent-device 0.21.47), <c>ENGINE_FAILURE</c> when the device
+    /// cannot report its lock state or reports an unexpected value. Runs on the app session: after
+    /// <see cref="CloseAppAsync"/> it fails with <c>APP_NOT_OPEN</c> until <see cref="OpenAppAsync"/> opens an app.
+    /// </summary>
+    public Task<bool> IsLockedAsync(CancellationToken cancellationToken = default) =>
+        RunAsync("context.isLocked", "", () => IsLockedCoreAsync(cancellationToken));
+
+    private Task<bool> IsLockedCoreAsync(CancellationToken cancellationToken) =>
+        Session.CommandAsync(
+            "context.isLocked",
+            (client, token) => LockState.ReadLockedAsync(client, Session.Selection, token),
+            cancellationToken
+        );
+
     /// <summary>Accepts or dismisses the visible system alert.</summary>
     public Task AlertAsync(AlertAction action, CancellationToken cancellationToken = default) =>
         RunAsync("context.alert", action == AlertAction.Accept ? "accept" : "dismiss", () =>

@@ -120,8 +120,15 @@ public sealed class ContextDeviceMembersTests
             JsonAssert.Args("""{"ref":"@e11"}""", h.Fake.LastArgs("interactions.press"));
         }
 
-        // A read leaves the budget alone: the clipboard changes no screen.
+        // Reads leave the budget alone: clipboard and isLocked change no screen.
+        h.Fake.Respond(DeviceMethods.CommandLockScreen, _ => new JsonObject
+        {
+            ["action"] = "lock-screen",
+            ["state"] = "unlocked",
+            ["message"] = "Screen is unlocked",
+        });
         await device.ClipboardAsync();
+        Assert.False(await device.IsLockedAsync());
         var read = h.Delays.Count;
         await Tap(session, await Observed(session, "Submit"));
         Assert.Equal(read, h.Delays.Count);

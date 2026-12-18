@@ -114,16 +114,19 @@ public sealed class DeviceTests : BenchmarkTest
     // lock and unlock each return only once the device reports the new state, so passing both is the round trip, and the
     // screen read afterwards shows the app reads again. A lock that fails after it took effect still gets an unlock, so
     // the tests after this one do not start locked; the test then fails with the lock's error, and the unlock's own error
-    // stays on its step. Android only: CI's iPhone 17 Pro simulator has an always-on display, where the unlock can leave
-    // the display off, and on its iOS 26.5 runtime every later fill on that simulator then fails its read-back.
+    // stays on its step. isLocked reads each state without changing it. Android only: CI's iPhone 17 Pro simulator has
+    // an always-on display, where the unlock can leave the display off, and on its iOS 26.5 runtime every later fill on
+    // that simulator then fails its read-back.
     [Test]
-    public async Task A_lock_and_an_unlock_both_complete_and_leave_the_app_readable()
+    public async Task A_lock_and_an_unlock_both_complete_isLocked_reads_each_state_and_the_app_stays_readable()
     {
         Assume.That(Platform, Is.EqualTo(MobilePlatform.Android), "the iOS simulator's always-on display");
         await OpenScenarioAsync("Sequential Onboarding");
+        Assert.False(await MobileContext.IsLockedAsync());
         try
         {
             await MobileContext.LockAsync();
+            Assert.True(await MobileContext.IsLockedAsync());
         }
         catch (Exception error)
         {
@@ -133,6 +136,7 @@ public sealed class DeviceTests : BenchmarkTest
         }
 
         await MobileContext.UnlockAsync();
+        Assert.False(await MobileContext.IsLockedAsync());
         await Expect.That(Screen.GetByTestId("email-input")).ToBeVisibleAsync();
     }
 
