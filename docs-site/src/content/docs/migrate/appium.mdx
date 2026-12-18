@@ -41,7 +41,7 @@ Set up a target with the [mobile guide](/get-started/mobile/) and a model with t
 | `appium:bundleId`, `appium:appPackage` | `app.bundleId` on the target, the app `App.OpenAsync()` launches |
 | `appium:processArguments`, `appium:optionalIntentArguments` | `app.launchArguments` on the target, or `OpenAppOptions.LaunchArguments` for one launch, a list of strings, or `LaunchArgumentValues` for an object of argument name to value |
 | `appium:permissions` | `app.permissions` on the target, `{ "camera": "grant" }`, set before every fresh launch. Each `DevicePermission` name takes `grant`, `deny`, or `reset` |
-| `appium:noReset` | `true` is the default, so nothing clears the app's data. For `false`, call `Context.Storage.ClearAsync()` and then `App.OpenAsync()` at the start of the test |
+| `appium:noReset` | `true` is the default, so nothing clears the app's data. For `false`, call `Context.Storage.ClearAsync()` and then `App.OpenAsync()` at the start of the test. agent-device refuses the clear on a physical iPhone (`UNSUPPORTED_CAPABILITY`); simulators, emulators and Android phones take it |
 | `appium:fullReset` | `MobileContext.InstallAppAsync(options: new InstallAppOptions { Reinstall = true })` |
 | `appium:newCommandTimeout`, WebDriverAgent timeouts | Not needed. Actions use `actionTimeout`, assertions `assertionTimeout`, and the test its own timeout |
 | `appium:platformVersion`, `appium:language`, `appium:locale` on a hosted device | `OsVersion`, `Language`, and `Locale` on `BrowserStackDevicesOptions`; `Android.OsVersion` on `LimrunSimulatorsOptions`. `E2E.TestMu.Mobile` has none of them |
@@ -175,7 +175,7 @@ Calls on `MobileContext` run only on a device. Calls on `Screen`, `App`, `Agent`
 | `driver.activateApp(id)` | `MobileContext.OpenAppAsync(id)`; `new OpenAppOptions { Relaunch = true }` restarts it |
 | `driver.terminateApp(id)` on the app under test | `MobileContext.CloseAppAsync()`. It ends the session, so open an app next |
 | `terminateApp`, then `activateApp` | `App.RestartAsync()` |
-| `mobile: clearApp`, `driver.installApp(path)` | `Context.Storage.ClearAsync()` then `App.OpenAsync()`, `MobileContext.InstallAppAsync(path)` |
+| `mobile: clearApp`, `driver.installApp(path)` | `Context.Storage.ClearAsync()` then `App.OpenAsync()` (not on a physical iPhone: agent-device refuses the clear), `MobileContext.InstallAppAsync(path)` |
 | `driver.removeApp(id)`, `driver.isAppInstalled(id)` | `MobileContext.UninstallAppAsync(id)`, `MobileContext.IsAppInstalledAsync(id)`. Both resolve to a `bool` |
 | `driver.background(seconds)` | `MobileContext.HomeAsync()`, `await Task.Delay(TimeSpan.FromSeconds(seconds))` for a positive `seconds`, then `MobileContext.OpenAppAsync(id)` |
 | `driver.url('myapp://x')`, `mobile: deepLink` | `MobileContext.OpenLinkAsync("myapp://x")` |
