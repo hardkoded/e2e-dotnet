@@ -396,7 +396,7 @@ public sealed class ManagedProcessStallDiagnosticsTests : IDisposable
         var key =
             "-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7\n-----END PRIVATE KEY-----";
         global::E2E.OpenSession.RegisterStaticSecrets([Secret.Create("deployKey", key)]);
-        var lines = new List<string> { "loading key" };
+        var lines = new List<string>();
         lines.AddRange(key.Split('\n'));
         lines.Add("fatal: bad key");
         var app = new ManagedProcessUnderTest(
@@ -407,7 +407,7 @@ public sealed class ManagedProcessStallDiagnosticsTests : IDisposable
         );
         var failure = await FailureOf(app, "fatal: bad key");
         Assert.Equal(
-            $"service \"compose\" did not exit within 2000 ms\noutput in {Log} since service \"compose\" started:\n  loading key\n  <secret:deployKey>\n  fatal: bad key",
+            $"service \"compose\" did not exit within 2000 ms\noutput in {Log} since service \"compose\" started:\n  <secret:deployKey>\n  fatal: bad key",
             failure.Message
         );
     }
