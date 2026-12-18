@@ -2,7 +2,9 @@
 """Reruns the tests that failed in a `dotnet test` run, once, and reports the ones that passed the second time.
 
 Exits 0 only when every failed test ran again and passed. A run that failed for any other reason (a crash, a hang,
-a project that did not run) stays failed.
+a cleanup error, a project that did not run) stays failed.
+
+usage: retry-failed.py LOG FILTER
 """
 import glob
 import re
@@ -12,6 +14,8 @@ import xml.etree.ElementTree as ET
 
 NS = {"t": "http://microsoft.com/schemas/VisualStudio/TeamTest/2010"}
 ABORTED = re.compile(r"Test Run Aborted|test run was aborted|error TESTRUN|error MSB|host process crashed", re.IGNORECASE)
+# Errors outside any test. A retry runs only tests, so it cannot show that these went away.
+OUTSIDE_TESTS = re.compile(r"Cleanup Failure|OneTimeTearDown|TearDown failed|Catastrophic failure", re.IGNORECASE)
 
 
 def results(trx):
@@ -27,10 +31,13 @@ def results(trx):
         yield names[result.get("testId")], result.get("outcome")
 
 
-def main(log):
+def main(log, test_filter):
     with open(log, errors="replace") as output:
-        if ABORTED.search(output.read()):
-            sys.exit("Not retrying: the run was aborted, so some tests may not have run.")
+        text = output.read()
+    if ABORTED.search(text):
+        sys.exit("Not retrying: the run was aborted, so some tests may not have run.")
+    if OUTSIDE_TESTS.search(text):
+        sys.exit("Not retrying: the run reported an error outside a test.")
 
     failed = {}
     for trx in glob.glob("**/TestResults/test-results.trx", recursive=True):
@@ -39,10 +46,14 @@ def main(log):
             failed[trx.split("/TestResults/")[0]] = names
     if not failed:
         sys.exit("Not retrying: the run failed, but no test is reported as failed.")
+    # A project that fails with no failed test (or writes no .trx) would be lost behind another project's retry.
+    if len(re.findall(r"^Failed!  - ", text, re.MULTILINE)) != len(failed):
+        sys.exit("Not retrying: the failed projects do not match the failed tests.")
 
     still_failing = False
     for project, names in failed.items():
-        query = "|".join(f"FullyQualifiedName~{name}" for name in sorted(names))
+        # "~" also matches longer names, so the shard's filter still has to apply.
+        query = "(" + "|".join(f"FullyQualifiedName~{name}" for name in sorted(names)) + f")&{test_filter}"
         code = subprocess.run(
             ["dotnet", "test", project, "--no-build", "-c", "Release", "--filter", query,
              "--blame-hang-timeout", "5m", "--logger", "trx;LogFileName=retry.trx"]).returncode
@@ -52,7 +63,8 @@ def main(log):
             rerun = []
         for name in sorted(names):
             outcomes = {outcome for ran, outcome in rerun if ran == name}
-            if outcomes == {"Passed"}:
+            # A method's skipped cases are reported under the same name.
+            if "Passed" in outcomes and outcomes <= {"Passed", "NotExecuted"}:
                 print(f"::warning title=Flaky test::{name} failed, then passed on retry")
             else:
                 print(f"::error title=Failed test::{name} did not pass on retry")
@@ -62,4 +74,4 @@ def main(log):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1])
+    main(sys.argv[1], sys.argv[2])

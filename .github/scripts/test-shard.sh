@@ -20,7 +20,7 @@ run() {
   local log
   log=$(mktemp)
   if ! dotnet test "$1" --no-build -c Release --filter "$2" --blame-hang-timeout 5m --logger "trx;LogFileName=test-results.trx" 2>&1 | tee "$log"; then
-    python3 -I .github/scripts/retry-failed.py "$log"
+    python3 -I .github/scripts/retry-failed.py "$log" "$2"
   fi
 }
 

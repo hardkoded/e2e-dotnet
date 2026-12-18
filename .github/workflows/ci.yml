@@ -141,6 +141,11 @@ jobs:
       - name: Build
         run: dotnet build E2E.slnx --no-restore -c Release
 
+      # Installed here, so a test does not depend on what another test in its shard installed. The Firefox and
+      # WebKit tests pass without running when their browser is missing.
+      - name: Install the browsers
+        run: pwsh tests/E2E.Tests/bin/Release/net10.0/playwright.ps1 install --with-deps chromium firefox webkit
+
       # TUnit runs on Microsoft.Testing.Platform, and `dotnet test` on the .NET 10 SDK and later refuses such a
       # project unless a global.json opts in, which would break the VSTest projects. So `dotnet test` never gets a
       # TUnit test project, and the "Test (TUnit)" step runs those with `dotnet run`.
