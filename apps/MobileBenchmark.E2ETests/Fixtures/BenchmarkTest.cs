@@ -60,4 +60,20 @@ public abstract class BenchmarkTest : MobileAppTest
             await Expect.That(shown).ToBeVisibleAsync(timeout: TimeSpan.FromSeconds(10));
         }
     }
+
+    /// <summary>
+    /// Taps the tab with the given test id at the center of its box. The iOS runner refuses a tap on the tab node,
+    /// whose touch point is covered by its interactive child, so the tap aims at the box's center point instead.
+    /// </summary>
+    protected async Task TapTabAtPointAsync(string testId)
+    {
+        var tab = Screen.GetByTestId(testId);
+        var box = await tab.BoundingBoxAsync();
+        if (box is null)
+        {
+            throw new InvalidOperationException($"tab {testId} has no box");
+        }
+
+        await Screen.TapAtAsync(new ScreenPoint(box.X + box.Width / 2, box.Y + box.Height / 2));
+    }
 }
