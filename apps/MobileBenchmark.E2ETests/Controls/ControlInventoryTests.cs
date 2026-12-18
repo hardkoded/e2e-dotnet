@@ -19,8 +19,7 @@ public sealed class ControlInventoryTests : BenchmarkTest
     public async Task OpenTheInventory() => await OpenScenarioAsync("Control Inventory");
 
     /// <summary>Shows one of the scenario's sections; every control of it fits on screen.</summary>
-    private async Task ShowSectionAsync(string name) =>
-        await Screen.GetByTestId($"tab-{name.ToLowerInvariant()}").TapAsync();
+    private async Task ShowSectionAsync(string name) => await TapTabAtPointAsync($"tab-{name.ToLowerInvariant()}");
 
     // Upstream's note: iOS reports a text input twice, as a host view and the field inside it, both carrying the label; a
     // label query answers with the field, the innermost match, as a text query does.

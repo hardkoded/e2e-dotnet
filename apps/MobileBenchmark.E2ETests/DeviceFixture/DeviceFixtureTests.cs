@@ -92,14 +92,14 @@ public sealed class DeviceFixtureTests : BenchmarkTest
     {
         Assume.That(Platform, Is.EqualTo(MobilePlatform.Ios), "iOS only for now");
         var locale = Screen.GetByTestId("locale");
-        await Screen.GetByTestId("tab-device").TapAsync();
+        await TapTabAtPointAsync("tab-device");
         await Expect.That(locale).ToHaveTextAsync(new Regex("^locale: [a-z]{2,3}(-[A-Za-z0-9]+)*$"));
         s_startingLocale = ((await locale.TextContentAsync()) ?? "").Trim();
         var (target, expected) = s_startingLocale == "locale: en-FR" ? ("de-DE", "en-DE") : ("fr-FR", "en-FR");
         await MobileContext.SetLocaleAsync(target);
         await MobileContext.CloseAppAsync();
         await OpenScenarioAsync("Control Inventory", () => MobileContext.OpenAppAsync(AppId));
-        await Screen.GetByTestId("tab-device").TapAsync();
+        await TapTabAtPointAsync("tab-device");
         await Expect.That(locale).ToHaveTextAsync($"locale: {expected}");
     }
 
@@ -111,7 +111,7 @@ public sealed class DeviceFixtureTests : BenchmarkTest
     {
         Assume.That(Platform, Is.EqualTo(MobilePlatform.Ios), "iOS only for now");
         var locale = Screen.GetByTestId("locale");
-        await Screen.GetByTestId("tab-device").TapAsync();
+        await TapTabAtPointAsync("tab-device");
         if (s_startingLocale is null)
         {
             await Expect.That(locale).Not.ToHaveTextAsync(new Regex("^locale: en-(FR|DE)$"));
@@ -312,7 +312,7 @@ public sealed class DeviceFixtureTests : BenchmarkTest
     {
         Assume.That(Platform, Is.EqualTo(MobilePlatform.Android), "the engine refuses to take an iOS device offline");
         var reconnect = TimeSpan.FromSeconds(30);
-        await Screen.GetByTestId("tab-device").TapAsync();
+        await TapTabAtPointAsync("tab-device");
         var network = Screen.GetByTestId("network-state");
         var type = Screen.GetByTestId("network-type");
         await Expect.That(network).ToHaveTextAsync("network: connected");
@@ -341,7 +341,7 @@ public sealed class DeviceFixtureTests : BenchmarkTest
     [Test]
     public async Task SetLocation_and_clearLocation_change_what_the_app_reads()
     {
-        await Screen.GetByTestId("tab-device").TapAsync();
+        await TapTabAtPointAsync("tab-device");
         // Granted up front, so the read never waits on the system's permission dialog.
         await MobileContext.SetPermissionAsync(DevicePermission.Location, PermissionState.Grant);
         var read = Screen.GetByTestId("read-location");
@@ -397,7 +397,7 @@ public sealed class DeviceFixtureTests : BenchmarkTest
     public async Task EnrollBiometrics_and_setBiometrics_answer_a_biometric_prompt()
     {
         Assume.That(Platform, Is.EqualTo(MobilePlatform.Ios), "only the simulator's Face ID runs");
-        await Screen.GetByTestId("tab-device").TapAsync();
+        await TapTabAtPointAsync("tab-device");
         var status = Screen.GetByTestId("biometrics-status");
         await MobileContext.EnrollBiometricsAsync(BiometricSensor.FaceId, true);
         try
