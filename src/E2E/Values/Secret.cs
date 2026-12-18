@@ -61,7 +61,8 @@ public sealed class Secret
     /// <c>secrets.ts</c>). .NET-only: upstream looks the name up in the installed registry at use; the port's handle carries the
     /// <see cref="Secrets"/> it came from.
     /// </summary>
-    internal static Secret Reference(string name, Secrets owner) => new(name, string.Empty, "generic-secret", null, owner);
+    internal static Secret Reference(string name, Secrets owner) =>
+        new(name, string.Empty, "generic-secret", null, owner);
 
     /// <summary>
     /// What this handle names where it is used: itself, or for a reference the secret its owner holds now. A name the owner still lacks
