@@ -186,7 +186,7 @@ internal sealed class SessionRegistry<TSession>(int limit)
 
     /// <summary>
     /// Closes every session once the opens still running have settled, and admits nothing from then on, so no
-    /// session starts a browser while the server goes away. Returns what each close it ran reported.
+    /// session starts a browser while the server goes away. Returns what each close it ran reported, or throws the first close that failed once every close has settled.
     /// </summary>
     public async Task<IReadOnlyList<string>> CloseAllAsync(string reason, Func<TSession, Task<string>> teardown)
     {
@@ -204,8 +204,8 @@ internal sealed class SessionRegistry<TSession>(int limit)
             live = Live();
         }
 
-        var summaries = await Task.WhenAll(live.Select(session => CloseIfLiveAsync(session, reason, teardown)))
-            .ConfigureAwait(false);
+        var closes = live.Select(session => CloseIfLiveAsync(session, reason, teardown)).ToList();
+        await Task.WhenAll(closes.Select(Settled)).ConfigureAwait(false);
         List<Task<string>> closing;
         lock (_gate)
         {
@@ -216,7 +216,15 @@ internal sealed class SessionRegistry<TSession>(int limit)
         }
 
         await Task.WhenAll(closing.Select(Settled)).ConfigureAwait(false);
-        return [.. summaries.OfType<string>()];
+
+        // Every close has settled; the first that failed is reported, so none stops the others from closing.
+        var failed = closes.FirstOrDefault(close => close.IsFaulted || close.IsCanceled);
+        if (failed is not null)
+        {
+            await failed.ConfigureAwait(false);
+        }
+
+        return [.. closes.Select(close => close.Result).OfType<string>()];
     }
 
     /// <summary>Closes a session, or reports nothing when it finished closing on its own since the caller looked.</summary>

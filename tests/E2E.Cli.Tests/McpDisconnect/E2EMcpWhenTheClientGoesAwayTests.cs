@@ -2,13 +2,16 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Net.Sockets;
+using System.Text.Json;
 using E2E.Cli.Tests.Helpers;
 
 namespace E2E.Cli.Tests.McpDisconnect;
 
 /// <summary>
 /// <c>e2e mcp</c> when its client goes away: the built CLI over raw stdio pipes. A client that closes stdin, or
-/// dies and takes both pipes with it, must leave nothing behind: the server closes its sessions and exits 0.
+/// dies and takes both pipes with it, must leave nothing behind: the server closes its sessions and exits 0. A second
+/// signal while the sessions close kills the app and exits at once.
 /// </summary>
 public sealed class E2EMcpWhenTheClientGoesAwayTests : IAsyncLifetime
 {
@@ -69,6 +72,79 @@ public sealed class E2EMcpWhenTheClientGoesAwayTests : IAsyncLifetime
         // A killed client takes every pipe with it: the answer to the call has nowhere to go.
         _server.Abandon();
         Assert.Equal(0, await _server.ExitWithinAsync(TimeSpan.FromSeconds(20)));
+    }
+
+    [Fact]
+    public async Task Kills_the_app_and_exits_at_once_on_a_second_signal_while_the_sessions_close()
+    {
+        // On Windows a SIGINT ends the server outright, so no handler runs to be interrupted.
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        // An app command that notes SIGTERM and keeps running, so stopping it waits out its shutdownTimeout (the program's serve-hold).
+        var port = FreePort();
+        var executable = Path.Combine(AppContext.BaseDirectory, "E2E.Tests.App");
+        await File.WriteAllTextAsync(
+            Path.Combine(_project.Directory, "e2e.config.json"),
+            $$"""
+            { "targets": [{ "name": "web", "platform": "web", "app": { "url": "http://127.0.0.1:{{port}}",
+              "command": { "executable": {{JsonSerializer.Serialize(executable)}}, "args": ["serve-hold", "{{port}}"],
+                "shutdownTimeout": 60000, "inheritEnv": ["DOTNET_ROOT"] } } }] }
+            """
+        );
+        await OpenSessionAsync();
+        Assert.True(await Answers(port));
+
+        _server.Interrupt();
+
+        // The first signal has the server stopping the app, which waits out its shutdownTimeout.
+        var stopping = Path.Combine(_project.Directory, "stopping");
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        while (!File.Exists(stopping) && DateTime.UtcNow < deadline)
+        {
+            await Task.Delay(50);
+        }
+
+        Assert.True(File.Exists(stopping), _server.Stderr);
+        _server.Interrupt();
+        Assert.Equal(130, await _server.ExitWithinAsync(TimeSpan.FromSeconds(5)));
+        deadline = DateTime.UtcNow.AddSeconds(2);
+        while (await Answers(port) && DateTime.UtcNow < deadline)
+        {
+            await Task.Delay(50);
+        }
+
+        Assert.False(await Answers(port));
+    }
+
+    private static int FreePort()
+    {
+        var listener = new TcpListener(System.Net.IPAddress.Loopback, 0);
+        listener.Start();
+        try
+        {
+            return ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
+        }
+        finally
+        {
+            listener.Stop();
+        }
+    }
+
+    private static async Task<bool> Answers(int port)
+    {
+        using var client = new TcpClient();
+        try
+        {
+            await client.ConnectAsync(System.Net.IPAddress.Loopback, port);
+            return true;
+        }
+        catch (SocketException)
+        {
+            return false;
+        }
     }
 
     private async Task OpenSessionAsync()
