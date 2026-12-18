@@ -925,6 +925,11 @@ internal sealed partial class SessionTestLines(TestLineOptions options)
             return Found.None("the frame path or locator changed while checking the target");
         }
 
+        if (!located.Code.StartsWith("Screen", StringComparison.Ordinal))
+        {
+            return Found.None("the frame path cannot be written onto this locator");
+        }
+
         var root = framePath.Aggregate("((WindowScreen)Screen).Members<WebScreenMembers>()", (code, selector) =>
             code + ".FrameLocator(" + SessionCatalog.Quote("css:light=" + selector) + ")"
         );

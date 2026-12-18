@@ -40,6 +40,11 @@ internal static class ObservedFrame
         {
             return null;
         }
+        catch (Exception ex) when (WebErrors.IsPlaywright(ex))
+        {
+            // The element's document went away under the handle: nothing to probe.
+            return null;
+        }
 
         using var pin = target.Pin;
         var owner = await OwnerFrameAsync(target.Element, budget).ConfigureAwait(false);

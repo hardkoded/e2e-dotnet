@@ -64,9 +64,13 @@ internal static class FrameProbe
     private static bool ProbeQuery(LocatorExpression expression) =>
         expression.Kind switch
         {
-            "index" => ProbeQuery(expression.Source!),
-            "union" => ProbeQuery(expression.Left!) && ProbeQuery(expression.Right!),
-            "filter" => ProbeQuery(expression.Source!)
+            "index" => expression.Source is not null && ProbeQuery(expression.Source),
+            "union" => expression.Left is not null
+                && expression.Right is not null
+                && ProbeQuery(expression.Left)
+                && ProbeQuery(expression.Right),
+            "filter" => expression.Source is not null
+                && ProbeQuery(expression.Source)
                 && (expression.Has is null || ProbeQuery(expression.Has))
                 && (expression.HasNot is null || ProbeQuery(expression.HasNot)),
             "custom" => false,
