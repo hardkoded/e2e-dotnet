@@ -29,6 +29,21 @@ end of the run (upstream's `Service`, `types/services.ts`). One instance is shar
 
 ## Properties
 
+<a id="E2E_Service_AutoStart_"></a>
+<a id="E2E_Service_AutoStart"></a>
+
+### AutoStart
+
+
+```csharp
+public bool? AutoStart { get; }
+```
+
+
+Whether the service starts on its own (upstream's `autoStart`): `null` means it does (default `true`). When `false`, the service starts only for the targets that list its name in `needs`, and its value is only visible to those targets.
+
+**Value:** [bool?](https://learn.microsoft.com/dotnet/api/system.boolean)
+
 <a id="E2E_Service_ShutdownTimeout_"></a>
 <a id="E2E_Service_ShutdownTimeout"></a>
 
@@ -60,6 +75,21 @@ Starts the dependency and stops it when it is no longer needed: an async iterato
 tests receive it. Upstream's `start`, an async generator.
 
 **Value:** [Func&lt;ServiceStartContext, IAsyncEnumerable&lt;object&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.func-2)
+
+<a id="E2E_Service_StartsOnItsOwn_"></a>
+<a id="E2E_Service_StartsOnItsOwn"></a>
+
+### StartsOnItsOwn
+
+
+```csharp
+public bool StartsOnItsOwn { get; }
+```
+
+
+Whether the service starts on its own ([AutoStart](#E2E_Service_AutoStart) is not `false`).
+
+**Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
 
 <a id="E2E_Service_StartupTimeout_"></a>
 <a id="E2E_Service_StartupTimeout"></a>
