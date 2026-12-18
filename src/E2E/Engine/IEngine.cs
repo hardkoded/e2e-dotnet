@@ -260,7 +260,7 @@ public sealed class EngineStartOptions
 
     /// <summary>
     /// Arguments every fresh launch passes the app, when the target declared them as an object of argument name to value (upstream's
-    /// <c>EngineAppInfo.launchArguments</c>); the engine spells them for its launch command.
+    /// <c>EngineAppInfo.launchArgumentValues</c>); the engine spells them for its launch command.
     /// </summary>
     public IReadOnlyDictionary<string, LaunchArgumentValue>? LaunchArgumentValues { get; init; }
 
