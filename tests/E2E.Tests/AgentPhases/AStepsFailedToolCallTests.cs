@@ -29,7 +29,7 @@ public sealed class AStepsFailedToolCallTests
                             )
                     );
                 }
-                catch (InvalidOperationException ex)
+                catch (AgentException ex)
                 {
                     Assert.NotNull(ex);
                 }

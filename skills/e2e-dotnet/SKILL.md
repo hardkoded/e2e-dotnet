@@ -28,7 +28,7 @@ trip. The installed tool prints the same text with `e2e guide <topic>`
 | Writing a test with NUnit | `writing-tests-nunit` | [references/writing-tests-nunit.md](references/writing-tests-nunit.md) |
 | Writing a test with TUnit | `writing-tests-tunit` | [references/writing-tests-tunit.md](references/writing-tests-tunit.md) |
 | Writing a test with xUnit v3 | `writing-tests-xunit` | [references/writing-tests-xunit.md](references/writing-tests-xunit.md) |
-| Adding `Agent` steps, picking models, budgets, the replay cache, executors, project tools | `agent` | [references/agent.md](references/agent.md) |
+| Adding `Agent` steps, picking models, budgets, the replay cache, executors, project tools (an engine failure in an agent step is an `AgentException` with the engine error as `InnerException`) | `agent` | [references/agent.md](references/agent.md) |
 | Running tests, `e2e` CLI flags, CI, reporters, `report.json`, exit codes, filters, `--last-failed` | `running` | [references/running.md](references/running.md) |
 | Fixing a failed run: trace page, error codes, a visible browser, replay misses, every model call | `debugging` | [references/debugging.md](references/debugging.md) |
 | Exploring an app toward a goal without a test file (`e2e explore`) | `explore` | [references/explore.md](references/explore.md) |

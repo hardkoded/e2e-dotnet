@@ -75,7 +75,7 @@ public sealed class AgentObservationTests
         Assert.Empty(previous!.Observation.Text);
 
         (engine.TreeUnavailable, engine.IgnoresPixelFallback) = (true, true);
-        var denied = await Assert.ThrowsAsync<TestException>(() => feed.ObserveAsync(null, CancellationToken.None));
+        var denied = await Assert.ThrowsAsync<AgentException>(() => feed.ObserveAsync(null, CancellationToken.None));
         Assert.Equal("POLICY_DENIED", denied.Code);
     }
 

@@ -41,7 +41,7 @@ public sealed class AgentActionOnAStaleNodeTests
 
         // Upstream's failure (`toMatchObject` there): a LOCATOR_NOT_FOUND with the NODE_STALE as its cause, from the
         // engine-error translation of its agent steps (`translateEngineError`).
-        var translated = Assert.IsType<TestException>(failure);
+        var translated = Assert.IsType<AgentException>(failure);
         Assert.Equal("LOCATOR_NOT_FOUND", translated.Code);
         Assert.Equal("node became stale", translated.Message);
         var cause = Assert.IsType<EngineException>(translated.InnerException);
