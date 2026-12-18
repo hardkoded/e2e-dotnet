@@ -18,6 +18,9 @@ internal sealed class HostRun : IDisposable
 {
     private static string? _rerunDir;
 
+    // The run errors `Failed` emitted, kept for a run that stopped before any report file holds them (.NET-only: upstream's runner reads `run.errors` of the report it builds in every case).
+    private static readonly List<Reports.ReportError> FailedErrors = [];
+
     private static Func<string, string> _redactEngineLine = static line => line;
 
     /// <summary>Redacts the progress lines the process's engines write with the secrets of the config its fixtures run with (CLAUDE.md: provider text is redacted).</summary>
@@ -196,9 +199,13 @@ internal sealed class HostRun : IDisposable
         ArgumentNullException.ThrowIfNull(failure);
         try
         {
-            RunEvents.Emit(
-                new RunErrorEvent(EventWire.Error(failure, config.ProjectRoot, Redactor.For(config.AllSecrets).Redact))
-            );
+            var error = EventWire.Error(failure, config.ProjectRoot, Redactor.For(config.AllSecrets).Redact);
+            lock (FailedErrors)
+            {
+                FailedErrors.Add(error);
+            }
+
+            RunEvents.Emit(new RunErrorEvent(error));
         }
 #pragma warning disable CA1031 // Events are a courtesy: a failure to describe the failure must not hide it.
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -214,7 +221,7 @@ internal sealed class HostRun : IDisposable
     /// </summary>
     public async Task FinishAsync(TimeSpan? timeout = null, CancellationToken force = default)
     {
-        if (_reporters.Count == 0 && !RunEvents.HasSubscribers && _selected is null)
+        if (_reporters.Count == 0 && !RunEvents.HasSubscribers && _selected is null && !HasFailedErrors())
         {
             return;
         }
@@ -259,6 +266,8 @@ internal sealed class HostRun : IDisposable
         {
             Console.Error.WriteLine($"e2e: reporters failed: {ex.Message}");
         }
+
+        PrintFailedErrors();
     }
 
     /// <summary>
@@ -275,6 +284,42 @@ internal sealed class HostRun : IDisposable
         foreach (var error in finished.Report.Run.Errors)
         {
             Console.Error.Write(TerminalFormat.FailureLine(error.Code, error.Message));
+            lock (FailedErrors)
+            {
+                FailedErrors.RemoveAll(kept => kept.Code == error.Code && kept.Message == error.Message);
+            }
+        }
+    }
+
+    /// <summary>
+    /// The run errors <see cref="Failed"/> emitted that no report printed: a failure that stopped the run before any report file exists. Same rule as
+    /// <see cref="PrintRunErrors"/>: nothing prints when a viewer shows the run.
+    /// </summary>
+    internal static void PrintFailedErrors()
+    {
+        Reports.ReportError[] kept;
+        lock (FailedErrors)
+        {
+            kept = [.. FailedErrors];
+            FailedErrors.Clear();
+        }
+
+        if (RunEvents.ShowsRun)
+        {
+            return;
+        }
+
+        foreach (var error in kept)
+        {
+            Console.Error.Write(TerminalFormat.FailureLine(error.Code, error.Message));
+        }
+    }
+
+    private static bool HasFailedErrors()
+    {
+        lock (FailedErrors)
+        {
+            return FailedErrors.Count > 0;
         }
     }
 
