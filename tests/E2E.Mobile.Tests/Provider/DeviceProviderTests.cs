@@ -835,6 +835,12 @@ public sealed class DeviceProviderTests
             abort.Token
         );
         await Eventually(() => cloud.Released.Count == 1);
+        if (!closePending)
+        {
+            // The session close answers at once here: cancel only after it was asked, so a slow runner cannot cut it off.
+            await Eventually(() => h.Fake.Methods().Contains(DeviceMethods.SessionsClose));
+        }
+
         await abort.CancelAsync();
         const string timedOut =
             "device provider \"toy-cloud\" did not release device lease-0 before cleanup was cancelled";

@@ -181,11 +181,7 @@ public class App
         }
 
         return RunStepAsync("app.open", "", () =>
-            string.IsNullOrWhiteSpace(_baseUrl)
-                ? Task.FromException(
-                    new TestException("APP_URL_REQUIRED", "app.open() needs an app URL; the target declares no app.url")
-                )
-                : OpenAtAsync(_baseUrl, Token(cancellationToken), failedOpen: true)
+            OpenAtAsync(_baseUrl ?? "", Token(cancellationToken), failedOpen: !string.IsNullOrWhiteSpace(_baseUrl))
         );
     }
 
