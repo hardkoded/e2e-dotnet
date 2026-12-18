@@ -50,6 +50,49 @@ public sealed class TheStepsOfASessionATestDrivesBesideItsOwnTests
             Reasoning = reasoning,
         };
 
+    // The session's recorder counts its steps in the test's report, and a check that passed on it is told to the test, as a made context does.
+    [Fact]
+    public async Task Lets_a_check_on_any_context_confirm_what_every_context_did_before_it()
+    {
+        var (test, _, mirror, _) = Pair();
+        StepRecorder? opened = null;
+        var session = new StepRecorder(
+            "session-attempt",
+            new StepRecorderOptions
+            {
+                Report = mirror.Report,
+                Mirror = (progress, record) =>
+                {
+                    mirror.Progress(progress, record);
+                    if (progress.Phase == StepProgressPhase.End)
+                    {
+                        mirror.Verified(opened!.LastVerifiedStepIndex);
+                    }
+                },
+            }
+        );
+        opened = session;
+        Func<Task> pass = () => Task.CompletedTask;
+        var verifies = new StepRunOptions { Verifies = true };
+        await test.RunAsync(StepKind.App, "app.open", "/", pass);
+        await session.RunAsync(StepKind.Agent, "agent.act", "post a note", pass);
+        await test.RunAsync(StepKind.Locator, "locator.tap", "Send", pass);
+        Assert.Equal(-1, test.LastVerifiedStepIndex);
+        await session.RunAsync(StepKind.Assertion, "expect.toBeVisible", "note", pass, verifies);
+        // The check is the context's second step and the attempt's fourth: everything before it is confirmed.
+        Assert.Equal([3, 1], [test.LastVerifiedStepIndex, session.LastVerifiedStepIndex]);
+
+        // The nested check passes before the enclosing action finishes.
+        var action = await test.RunAsync(StepKind.Agent, "agent.act", "ask the reviewer", async () =>
+        {
+            var step = test.TrackCompletion();
+            await session.RunAsync(StepKind.Assertion, "expect.toBeVisible", "reply", pass, verifies);
+            return step;
+        });
+        Assert.Equal(5, test.LastVerifiedStepIndex);
+        Assert.True(action!.FirstCheck > test.LastVerifiedStepIndex);
+    }
+
     [Fact]
     public async Task Records_each_under_the_sessions_name_at_the_index_its_start_takes()
     {

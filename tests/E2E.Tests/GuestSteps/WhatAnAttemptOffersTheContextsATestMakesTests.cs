@@ -254,23 +254,6 @@ public sealed class WhatAnAttemptOffersTheContextsATestMakesTests : IDisposable
         Assert.Equal(3, steps.LastVerifiedStepIndex);
         guest.Verified(7);
         Assert.Equal(3, steps.LastVerifiedStepIndex);
-
-        // The nested check passes before the enclosing action finishes.
-        var action = await steps.RunAsync(StepKind.Agent, "agent.act", "ask the reviewer", async () =>
-        {
-            var step = steps.TrackCompletion();
-            await theirs.RunAsync(
-                StepKind.Assertion,
-                "expect.toBeVisible",
-                "reply",
-                () => Task.CompletedTask,
-                new StepRunOptions { Verifies = true }
-            );
-            guest.Verified(theirs.LastVerifiedStepIndex);
-            return step;
-        });
-        Assert.Equal(5, steps.LastVerifiedStepIndex);
-        Assert.True(action!.FirstCheck > steps.LastVerifiedStepIndex);
     }
 
     [Fact]
