@@ -177,8 +177,9 @@ public ContextStorage Storage { get; }
 ```
 
 
-The context's persisted storage: cookies and local storage on a browser, app data on a device. A test's own
-context carries it too, as upstream's `ContextBase.storage` (`types/context.ts`) does.
+The context's persisted storage: cookies and local storage on a browser, app data on a device. `SetAsync` and
+[ClearAsync(CancellationToken)](/api/E2E/ContextStorage/#E2E_ContextStorage_ClearAsync_System_Threading_CancellationToken_) close the app and leave it closed: open it again with `App.OpenAsync()`. Upstream's
+`context.storage` (`types/context.ts`), which a test's own context carries as well as a launched one.
 
 **Value:** [ContextStorage](/api/E2E/ContextStorage/)
 

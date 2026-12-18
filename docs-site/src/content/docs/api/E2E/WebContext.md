@@ -286,7 +286,7 @@ public Task EmulateMediaAsync(WebMedia media, CancellationToken cancellationToke
 
 
 Emulates CSS media features on every open tab and every tab opened after them, the app's own included,
-for the rest of the attempt, through `App.RestartAsync` and `App.ClearStateAsync`: the page's
+for the rest of the attempt, through `App.RestartAsync` and `Context.Storage.ClearAsync`: the page's
 `@media` rules and `matchMedia` both read them. A feature left out keeps its value. It works
 before the first navigation, so the page loads with them.
 

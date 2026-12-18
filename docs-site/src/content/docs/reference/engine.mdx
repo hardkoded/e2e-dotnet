@@ -238,7 +238,7 @@ The scroll verbs, `upload`, `navigate`, and `back` follow `EngineCapabilities` w
 | `App.OpenAsync()` | `OpenAsync`; on a target with no app URL, `RestartAsync` when `PinnedApp` |
 | `Screen.BackAsync()` | `BackAsync` |
 | `App.RestartAsync()` | `RestartAsync` |
-| `App.ClearStateAsync()` | `ClearStateAsync` |
+| `Context.Storage.ClearAsync()` | `ClearStateAsync` |
 
 A call for an undeclared kind, or one with `Modifiers` and no `TapModifiers`, fails with `UNSUPPORTED_CAPABILITY` before it reaches the engine.
 
@@ -489,16 +489,16 @@ Steering hooks behind the universal `App` fixture and the agent's `navigate`, `b
 
 | Hook | Behind |
 | --- | --- |
-| `OpenAsync(url, ct)` | `App.OpenAsync()`, the agent's `navigate`, the reopen after `RestartAsync` and `ClearStateAsync`. The URL is resolved against the base URL and the origin policy. |
+| `OpenAsync(url, ct)` | `App.OpenAsync()`, the agent's `navigate`, the reopen after `RestartAsync`. The URL is resolved against the base URL and the origin policy. |
 | `OpenLinkAsync(url, context, ct)` | `Screen.NavigateAsync(path)` on a target with `app.linkBase`: the joined link, its scheme already checked, opened in the app under test as a deep link or a universal link would be. The device engine opens it in the pinned app, as `MobileContext.OpenLinkAsync` does. |
 | `BackAsync(ct)` | `Screen.BackAsync()`, the agent's `back`. With no earlier entry it does nothing. |
 | `ResizeAsync(size, context, ct)` | the agent's `resize_viewport`; `size` is a `TraceViewport` in CSS pixels and holds for this page and every page the attempt opens after it. |
 | `SwitchTabAsync(index, context, ct)` | the agent's `switch_tab`; `index` is zero-based in the order the tabs opened, as `Observation.Tabs` counts them. An index with no open tab is `ACTION_FAILED`. |
 | `CloseTabAsync(index, context, ct)` | the agent's `close_tab`; `index` counts as for `SwitchTabAsync`. Closing the tab shown shows another, such as the tab that opened it. An index with no open tab, or the last open tab, is `ACTION_FAILED`. |
 | `RestartAsync(ct)` | `App.RestartAsync()`: recreates the execution context, keeping persisted state. |
-| `ClearStateAsync(ct)` | `App.ClearStateAsync()`: clears persisted client state and recreates the execution context. |
+| `ClearStateAsync(ct)` | `Context.Storage.ClearAsync()`: clears persisted client state and leaves the app closed, with no page open. An engine with no reset (no `ClearStateAsync`, and no `Session.Reset` on an `EngineSpec`) makes `Context.Storage.ClearAsync()` fail with `UNSUPPORTED_CAPABILITY`. The adapter registers an `IEngine`'s `ClearStateAsync` as the reset only when the engine declares `History` or `PinnedApp`; declare one of them. |
 
-`RestartAsync` and `ClearStateAsync` open nothing on an addressable surface: they end at a fresh surface with no location shown, and the harness reopens the app through `OpenAsync` when the target has a base URL. A surface therefore never needs to know the app's URL. A surface with no URL (a device with a pinned app) relaunches the app inside `RestartAsync` and `ClearStateAsync` itself, since nothing else will, and declares `PinnedApp`.
+`RestartAsync` opens nothing on an addressable surface: it ends at a fresh surface with no location shown, and the harness reopens the app through `OpenAsync` when the target has a base URL. A surface therefore never needs to know the app's URL. A surface with no URL (a device with a pinned app) relaunches the app inside `RestartAsync` itself, since nothing else will, and declares `PinnedApp`. `ClearStateAsync` leaves the app closed on every surface: the test opens it again with `App.OpenAsync()`.
 
 Upstream makes `open` optional and detects a pinned app from a session with `restart` and no `open`. In the port `OpenAsync` is required, and `PinnedApp` says the engine opens no URL.
 

@@ -415,7 +415,7 @@ public sealed class WebEngineLifecycleTests
         await SettleAsync(WebEngine.SurfaceOf(session)!.Page());
         // A state reset recreates the context; the recording continues in a third.
         await session.ClearStateAsync(CancellationToken.None);
-        Assert.Equal("about:blank", WebEngine.SurfaceOf(session)!.Page().Url);
+        Assert.Empty(WebEngine.SurfaceOf(session)!.Context().Pages);
         await session.OpenAsync(site.Url, CancellationToken.None);
         await SettleAsync(WebEngine.SurfaceOf(session)!.Page());
         var segments = VideoFiles(await session.StopVideoAsync(CancellationToken.None));

@@ -128,7 +128,7 @@ The keyboard, tap modifiers, uploads, and a pinned app are capabilities too, and
 
 Agent and locator actions both reach `PerformAsync` as a `LocatorAction`. When one node can't do a declared action, throw `UNSUPPORTED_CAPABILITY`.
 
-`OpenAsync` receives a URL that the harness already resolved against the base URL and checked against the origin policy. After `RestartAsync` or `ClearStateAsync` on a target with an app URL, the harness opens the configured address again through `OpenAsync`. On a target with no URL, `App.OpenAsync()` calls `RestartAsync` when the engine declares `PinnedApp`; so relaunch the app in `RestartAsync` and `ClearStateAsync` if your engine opens no URL.
+`OpenAsync` receives a URL that the harness already resolved against the base URL and checked against the origin policy. After `RestartAsync` on a target with an app URL, the harness opens the configured address again through `OpenAsync`. On a target with no URL, `App.OpenAsync()` calls `RestartAsync` when the engine declares `PinnedApp`; so relaunch the app in `RestartAsync` if your engine opens no URL. `ClearStateAsync` serves `Context.Storage.ClearAsync()`: clear the persisted state and leave the app closed; the test calls `App.OpenAsync()` afterwards.
 
 ## Lifecycle
 

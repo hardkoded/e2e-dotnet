@@ -1804,7 +1804,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
     }
 
     // A clean context: the viewport the session holds now (setViewport
-    // outlives restart and clearState), or no emulation when there is none.
+    // outlives restart and context.storage.clear), or no emulation when there is none.
     private static BrowserNewContextOptions ContextOptions(
         WebEngineOptions options,
         ViewportSize? viewport,
@@ -1934,7 +1934,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         private readonly AsyncLocal<long?> _operationStart = new();
 
         // Attempt-scoped routes, registered on the context so they cover every page,
-        // and registered again on each context ClearStateAsync opens or a reconnect attaches.
+        // and registered again on each context context.storage.clear replaces or a reconnect attaches.
         private readonly List<(
             Func<string, bool> Matches,
             Func<IRoute, Task> PlaywrightHandler,
@@ -3584,36 +3584,44 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 // A per-attempt lease starts every attempt on a fresh browser already, and worker scope has the reset.
                 var remedy = _persistent.Provider is null
                     ? ""
-                    : "; every attempt already starts on a fresh browser, and scope \"worker\" can clear one mid-test";
+                    : "; every context already starts on a fresh browser, and scope \"worker\" can clear one mid-test";
                 throw new EngineException(
                     EngineErrorCodes.UnsupportedCapability,
-                    $"app.clearState() is unavailable with {PersistentMode(_persistent.Provider)}: it replaces the browser context, and the attempt rides one persistent context{remedy}"
+                    $"context.storage.clear() is unavailable with {PersistentMode(_persistent.Provider)}: it replaces the browser context, and the context rides one persistent context{remedy}"
                 );
             }
 
-            await ReplaceContextAsync(null, Budget("app.clearState", cancellationToken, context.Timeout))
+            await ReplaceContextAsync(null, Budget("context.storage.clear", cancellationToken, context.Timeout))
                 .ConfigureAwait(false);
         }
 
-        // Closes the attempt's context and opens a clean one, seeded with the storage state when there is one. A restore and app.clearState() bound each wait
-        // by its operation budget (upstream's transition budget); app.clearState() takes one too, as upstream's guard does.
+        // Closes the attempt's context and opens a clean one, seeded with the storage state when there is one. A restore and context.storage.clear() bound each wait
+        // by its operation budget (upstream's transition budget); context.storage.clear() takes one too, as upstream's guard does.
         private async Task ReplaceContextAsync(string? storageState, OperationBudget? budget = null)
         {
             await VideoPageClosingAsync().ConfigureAwait(false);
             var context = _context;
-            _context = null;
+            lock (_pageLock)
+            {
+                // Under the lock a page open publishes with: one that finishes after this belongs to the context being replaced,
+                // and the next open must not share it.
+                _context = null;
+                _page = null;
+                _pendingPage = null;
+                ForgetTabs();
+            }
 
             // The old context's nodes are gone with it: refs observed there read as stale, not as a closed target.
             Invalidate();
-            _page = null;
-            ForgetTabs();
+
             if (context is not null)
             {
                 await Within(budget, context.CloseAsync()).ConfigureAwait(false);
             }
 
             await Within(budget, NewContextAsync(storageState)).ConfigureAwait(false);
-            await Within(budget, NewPageAsync(_context!)).ConfigureAwait(false);
+
+            // No page opens until the app does, as upstream's replace leaves `page: null`.
         }
 
         private static Task Within(OperationBudget? budget, Task call) =>
@@ -3720,12 +3728,13 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
 
             // The old context's nodes are gone with it: refs observed there read as stale, not as a closed target.
             Invalidate();
-            _page = null;
-            ForgetTabs();
-            _context = candidate;
             lock (_pageLock)
             {
+                // Swapped under the lock a page open publishes with, so one that finishes after this is refused as a page of the old context.
+                _page = null;
+                _context = candidate;
                 _pendingPage = null;
+                ForgetTabs();
             }
 
             if (previous is not null)
@@ -6115,8 +6124,28 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 throw;
             }
 
-            _page = page;
-            Adopt(page, null, _target, TabOrigin.Attempt).ShownAt = Interlocked.Increment(ref _shownCount);
+            // A context replaced while this page opened (a storage clear or set) leaves the page on a closed context: it must not become the shown one.
+            bool replaced;
+            lock (_pageLock)
+            {
+                replaced = !ReferenceEquals(_context, context);
+                if (!replaced)
+                {
+                    _page = page;
+                    Adopt(page, null, _target, TabOrigin.Attempt).ShownAt = Interlocked.Increment(ref _shownCount);
+                }
+            }
+
+            if (replaced)
+            {
+                await page.CloseAsync().ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                throw new EngineException(
+                    EngineErrorCodes.NodeStale,
+                    "the context was replaced while the page opened",
+                    retryable: true
+                );
+            }
+
             return page;
         }
 

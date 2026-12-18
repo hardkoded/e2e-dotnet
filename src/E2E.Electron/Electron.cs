@@ -483,7 +483,7 @@ internal sealed class Electron
 
     /// <summary>
     /// Launches the app fresh, as <c>app.open()</c> does, with arguments and variables of this test's own added to the target's. They stay for
-    /// the rest of the test: <c>app.open()</c>, <c>app.restart()</c>, and <c>app.clearState()</c> launch with them too. Another launch replaces
+    /// the rest of the test: <c>app.open()</c> and <c>app.restart()</c> launch with them too. Another launch replaces
     /// them; it does not add to them. Upstream's <c>launch</c>.
     /// </summary>
     public Task LaunchAsync(ElectronLaunchOptions? options = null, CancellationToken cancellationToken = default) =>

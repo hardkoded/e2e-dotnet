@@ -391,8 +391,8 @@ needs with `ElectronOptions.Env`. `app.url`, `app.bundleId`, and
 `app.permissions` are refused.
 
 `App.OpenAsync()` launches the app on an empty user-data directory of the
-attempt's own; `App.RestartAsync()` keeps the data, `App.ClearStateAsync()`
-empties it. An Electron target's context is an `ElectronContext` (`E2E.Electron`): the members below are flat on it (`context.LaunchAsync`, `context.EvaluateAsync`, each a `context.<method>` step) except the window calls and `Locator`, which `ScreensAsync`, `WaitForScreenAsync` and `screen.Members<ElectronScreenMembers>().Locator` replace, and `context.Metadata` is `ElectronMetadata` (`Version`, `Chromium`). A desktop target's context is a `DesktopContext` with `CloseAppAsync` and `Keyboard` flat on it and `DesktopMetadata(DriverVersion)`. `ElectronContext` holds `UserDataDir`, `LaunchAsync`,
+attempt's own; `App.RestartAsync()` keeps the data, `Context.Storage.ClearAsync()`
+empties it and leaves the app closed until the next `App.OpenAsync()`. An Electron target's context is an `ElectronContext` (`E2E.Electron`): the members below are flat on it (`context.LaunchAsync`, `context.EvaluateAsync`, each a `context.<method>` step) except the window calls and `Locator`, which `ScreensAsync`, `WaitForScreenAsync` and `screen.Members<ElectronScreenMembers>().Locator` replace, and `context.Metadata` is `ElectronMetadata` (`Version`, `Chromium`). A desktop target's context is a `DesktopContext` with `CloseAppAsync` and `Keyboard` flat on it and `DesktopMetadata(DriverVersion)`. `ElectronContext` holds `UserDataDir`, `LaunchAsync`,
 `EvaluateAsync` (main-process JavaScript), `WaitForDownloadAsync`, `OnDialogAsync`,
 `Keyboard`, `Menu`, `Mouse`, and `WaitForUrlAsync`;
 `ElectronContext.Expect` has `ToHaveUrlAsync`, `ToHaveTitleAsync`, and

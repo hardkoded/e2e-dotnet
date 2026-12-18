@@ -92,7 +92,7 @@ The app is the target's `app`. See [the app under test](/reference/config/).
 - `App.OpenAsync()` quits the copy the engine launched before, then launches the app fresh. It leaves the app in the background unless the run is `--headed` or `PhysicalInput` is on.
 - A copy you opened yourself is left alone, and the engine never reads or drives it, except with [`Attach`](#attach). An app that runs one copy at a time hands the launch to a copy that is already running, so `App.OpenAsync()` fails and names that copy: quit it first, or attach to it from a target with no `launchArguments`.
 - Every test ends with the app quit, and with it the processes the app started that still run, such as a helper tool. An app it opened through LaunchServices (`NSWorkspace`, `open`) on macOS, or through another running process on Windows, is not one of them and keeps running.
-- `App.ClearStateAsync()` and `Screen.BackAsync()` are not supported yet.
+- `Context.Storage.ClearAsync()` (`UNSUPPORTED_CAPABILITY`) and `Screen.BackAsync()` are not supported yet.
 
 | Throws | When |
 | --- | --- |

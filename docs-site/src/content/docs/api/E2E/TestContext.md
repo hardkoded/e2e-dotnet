@@ -126,6 +126,23 @@ config has none. A test runs in the process that started the services, so a valu
 
 **Value:** [ServiceValues](/api/E2E/ServiceValues/)
 
+<a id="E2E_TestContext_Storage_"></a>
+<a id="E2E_TestContext_Storage"></a>
+
+### Storage
+
+
+```csharp
+public ContextStorage Storage { get; }
+```
+
+
+The test's persisted storage: cookies and local storage on a browser, app data on a device. `SetAsync` and
+[ClearAsync(CancellationToken)](/api/E2E/ContextStorage/#E2E_ContextStorage_ClearAsync_System_Threading_CancellationToken_) close the app and leave it closed: call `App.OpenAsync()` to load it. Upstream's
+`context.storage`, on the test's own context, [Context](#E2E_TestContext_Context).
+
+**Value:** [ContextStorage](/api/E2E/ContextStorage/)
+
 ## Methods
 
 <a id="E2E_TestContext_Skip_"></a>

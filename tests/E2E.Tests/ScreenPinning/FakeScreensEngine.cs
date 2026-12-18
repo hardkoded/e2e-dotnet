@@ -593,6 +593,11 @@ internal sealed class FakeScreensEngine
                         Record("session.back", operation);
                         return Task.CompletedTask;
                     },
+                    Reset = operation =>
+                    {
+                        Record("session.reset", operation);
+                        return Task.CompletedTask;
+                    },
                 },
             };
         }

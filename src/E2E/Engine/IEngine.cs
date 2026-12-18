@@ -836,8 +836,8 @@ public interface IEngineSession : IAsyncDisposable
     /// </summary>
     Task RestartAsync(OperationContext context, CancellationToken cancellationToken) => RestartAsync(cancellationToken);
 
-    /// <summary>Discards cookies, storage, and history, and opens a blank document.</summary>
-    Task ClearStateAsync(CancellationToken cancellationToken) => Unsupported("app.clearState");
+    /// <summary>Discards cookies, storage, and history and leaves the app closed: the test opens it again with <c>App.OpenAsync()</c>.</summary>
+    Task ClearStateAsync(CancellationToken cancellationToken) => Unsupported("context.storage.clear");
 
     /// <summary>
     /// <see cref="ClearStateAsync(CancellationToken)"/> with <paramref name="context"/>: upstream's <c>session.reset</c>. The default drops the context (.NET-only).

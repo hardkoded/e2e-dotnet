@@ -4111,7 +4111,7 @@
     {
       "hash": "51dfaa55172e80a0",
       "ruleId": "SW004",
-      "filePath": "tests/E2E.Electron.Tests/Settle/AppRestartAndAppClearStateInTheirTimeTests.cs",
+      "filePath": "tests/E2E.Electron.Tests/Settle/AppOpenRestartAndContextStorageClearInTheirTimeTests.cs",
       "lineNumber": 88,
       "codeSnippet": "Task.Delay(50)",
       "message": "Test uses Task.Delay(50) which may indicate a timing-dependent test",
@@ -4120,7 +4120,7 @@
     {
       "hash": "9a0e0c6128ec90c1",
       "ruleId": "SW004",
-      "filePath": "tests/E2E.Electron.Tests/Settle/AppRestartAndAppClearStateInTheirTimeTests.cs",
+      "filePath": "tests/E2E.Electron.Tests/Settle/AppOpenRestartAndContextStorageClearInTheirTimeTests.cs",
       "lineNumber": 127,
       "codeSnippet": "Task.Delay(quitMs)",
       "message": "Test uses Task.Delay(quitMs) which may indicate a timing-dependent test",

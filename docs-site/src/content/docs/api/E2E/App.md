@@ -49,29 +49,6 @@ resolves a relative URL against `app.url` as declared: a base path that ends in 
 
 ## Methods
 
-<a id="E2E_App_ClearStateAsync_"></a>
-<a id="E2E_App_ClearStateAsync_System_Threading_CancellationToken_"></a>
-
-### ClearStateAsync(CancellationToken)
-
-
-```csharp
-public Task ClearStateAsync(CancellationToken cancellationToken = default)
-```
-
-
-Discards cookies, storage, and history, and reopens the app at [BaseUrl](#E2E_App_BaseUrl). The reopen, which happens when a base URL is set, throws
-`APP_UNREACHABLE` when nothing answers, as `OpenAsync` does.
-On a device with no `app.bundleId`, throws `UNSUPPORTED_CAPABILITY` until the target's build is installed.
-
-**Parameters**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
-
-**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
-
 <a id="E2E_App_Members_"></a>
 <a id="E2E_App_Members__1"></a>
 

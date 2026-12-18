@@ -1467,7 +1467,14 @@ public sealed class E2ESession : IAsyncDisposable
         }
 
         var state = await _scope
-            .Target.CaptureState!(OperationContext.Test with { Signal = linked.Token, TimeoutSignal = timeout.Token })
+            .Target.CaptureState!(
+                OperationContext.Test with
+                {
+                    Screen = OperationContext.FirstScreen,
+                    Signal = linked.Token,
+                    TimeoutSignal = timeout.Token,
+                }
+            )
             .ConfigureAwait(false);
         return new SavedSession(state, Secrecy.CarriedSecrets(_scope, _config?.AllSecrets ?? []));
     }
@@ -1499,7 +1506,15 @@ public sealed class E2ESession : IAsyncDisposable
             linked.CancelAfter(_scope.ActionTimeout);
         }
 
-        await restore(saved.State, OperationContext.Test with { Signal = linked.Token }).ConfigureAwait(false);
+        await restore(
+                saved.State,
+                OperationContext.Test with
+                {
+                    Screen = OperationContext.FirstScreen,
+                    Signal = linked.Token,
+                }
+            )
+            .ConfigureAwait(false);
     }
 
     /// <summary>Discards this session's cookies, storage, and history, without reopening the app. What <c>context.storage.clear()</c> reads.</summary>
@@ -1511,7 +1526,15 @@ public sealed class E2ESession : IAsyncDisposable
             linked.CancelAfter(_scope.ActionTimeout);
         }
 
-        await _scope.Target.App.ResetAsync(OperationContext.Test with { Signal = linked.Token }).ConfigureAwait(false);
+        await _scope
+            .Target.App.ResetAsync(
+                OperationContext.Test with
+                {
+                    Screen = OperationContext.FirstScreen,
+                    Signal = linked.Token,
+                }
+            )
+            .ConfigureAwait(false);
     }
 
     /// <summary>Runs one <c>context.storage.*</c> call as a recorded step of this session, as upstream's <c>steps.run('app', …)</c> does.</summary>

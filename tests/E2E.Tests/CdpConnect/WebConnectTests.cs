@@ -35,7 +35,7 @@ public sealed class WebConnectTests
         var error = await Assert.ThrowsAsync<EngineException>(() => session.ClearStateAsync(CancellationToken.None));
         Assert.Equal("UNSUPPORTED_CAPABILITY", error.Code);
         Assert.Equal(
-            "app.clearState() is unavailable with connect.reconnectEndpoint: it replaces the browser context, and the attempt rides one persistent context",
+            "context.storage.clear() is unavailable with connect.reconnectEndpoint: it replaces the browser context, and the context rides one persistent context",
             error.Message
         );
         await session.RestartAsync(CancellationToken.None);

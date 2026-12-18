@@ -181,11 +181,7 @@ public static class WinAppEngine
                         Require().PressAsync(key, context.Screen, context.Signal, context.Timeout),
                 },
                 // No `Open`: a Windows app has no URL, so the runner serves `app.open()` with `Restart`, the fresh launch of the pinned app.
-                Session = new EngineSessionSpec
-                {
-                    Restart = context => Require().RestartAsync(context.Signal),
-                    Reset = context => Require().ClearStateAsync(context.Signal),
-                },
+                Session = new EngineSessionSpec { Restart = context => Require().RestartAsync(context.Signal) },
                 // No `Open`: only the app opens a window.
                 Screens = new EngineScreensSpec
                 {

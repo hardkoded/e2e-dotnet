@@ -197,7 +197,7 @@ public Task ClearStateAsync(CancellationToken cancellationToken)
 ```
 
 
-Discards cookies, storage, and history, and opens a blank document.
+Discards cookies, storage, and history and leaves the app closed: the test opens it again with `App.OpenAsync()`.
 
 **Parameters**
 

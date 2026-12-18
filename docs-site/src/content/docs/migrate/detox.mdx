@@ -126,7 +126,7 @@ Calls the port lacks are under [What e2e doesn't have yet](#what-e2e-doesnt-have
 | `expect(el).toHaveValue(v)` | `.ToHaveValueAsync(v)` |
 | `expect(el).toHaveLabel(l)` | `.ToHaveAccessibleNameAsync(l)` |
 | `device.launchApp({ newInstance: true })` | `App.RestartAsync()` |
-| `device.launchApp({ delete: true })` | `App.ClearStateAsync()` |
+| `device.launchApp({ delete: true })` | `Context.Storage.ClearAsync()`, then `App.OpenAsync()` |
 | `device.launchApp({ newInstance: false })` | `MobileContext.OpenAppAsync(id)` without `Relaunch` |
 | `device.launchApp({ url })`, `device.openURL({ url })` | `MobileContext.OpenLinkAsync(url)` |
 | `device.uninstallApp()` | `MobileContext.UninstallAppAsync(id)`; without an id, the pinned app |
@@ -171,7 +171,7 @@ Planned is on the roadmap, and Not yet has no date. Not planned is left out on p
 | `.pinch()` | The raw client has no pinch. Keep the test in Detox |
 | `.toBeVisible(50)`, and the 75% default | `.ToBeVisibleAsync()` checks the platform's flag, not the area. Compare `.BoundingBoxAsync()` |
 | `web.element(by.web.cssSelector('x'))` | The WebView's accessibility text and labels, or an `Agent.ActAsync` goal |
-| `device.resetContentAndSettings()` | `App.ClearStateAsync()`, plus `MobileContext.ClearKeychainAsync()` on iOS, which clears the simulator keychain for every app |
+| `device.resetContentAndSettings()` | `Context.Storage.ClearAsync()`, plus `MobileContext.ClearKeychainAsync()` on iOS, which clears the simulator keychain for every app |
 | `device: { type, os }`, `headless`, `bootArgs` | Create and boot the device in a CI step |
 | `device.takeScreenshot()` compared with an image snapshot library | `Expect.That(Screen).ToHaveScreenshotAsync("name.png")` is documented for the web engine only, with no device run. Keep the Detox comparison until you have checked it on your device |
 | `:ios:` / `:android:` in a test name | `Assume.That` on `Platform`, or a separate run per platform. The port has no per-test platform option |
