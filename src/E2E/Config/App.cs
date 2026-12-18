@@ -455,6 +455,18 @@ internal static partial class TargetApps
     /// <summary>The secret a plain-string <c>app.basicAuth.password</c> registers as: <c>web.basicAuth.password</c> on target <c>web</c> (upstream's <c>basicAuthSecretName</c>).</summary>
     internal static string BasicAuthSecretName(string target) => target + ".basicAuth.password";
 
+    /// <summary>Refuses an <c>app.environment</c> that is not <c>test</c>, <c>staging</c>, or <c>production</c> (the check at the top of upstream's <c>checkTargetApp</c>).</summary>
+    internal static void CheckEnvironment(string targetName, string? environment)
+    {
+        if (environment is not null && environment is not ("test" or "staging" or "production"))
+        {
+            throw new ConfigurationException(
+                "INVALID_CONFIG",
+                $"target \"{targetName}\" app.environment must be one of test, staging, production, got \"{environment}\""
+            );
+        }
+    }
+
     /// <summary>
     /// Resolves one target's app from its declaration. <paramref name="port"/> is the free port the run assigned to a URL declared with
     /// port 0: it replaces the 0 in the base URL and the default readiness probe. <c>{port}</c> in the command and its readiness URL

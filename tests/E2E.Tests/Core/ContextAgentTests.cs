@@ -191,6 +191,57 @@ public sealed class ContextAgentTests : IAsyncLifetime
         Assert.Matches("\"targetId\":\\s*\"document\"", File.ReadAllText(entry));
     }
 
+    // Partial: the port has no prepare(), so the preview host passes app.environment to Launch.LaunchAsync instead of prepare() + launch(runtime).
+    [Fact]
+    public async Task Partial_Replays_a_local_checkout_on_a_preview_host_only_in_the_same_app_environment()
+    {
+        var (brain, calls) = Scripted();
+        var cacheDir = Path.Combine(_dir, "cache");
+        var engine = new DocumentEngineAdapter(Shop());
+        var local = await Launch.LaunchAsync(
+            engine,
+            Cached(brain, cacheDir) with
+            {
+                App = new LaunchApp { Url = FakeApp.Url, Identity = "shop" },
+                Cwd = _dir,
+                Env = new Dictionary<string, string?>(),
+            }
+        );
+        _hosts.Add(local);
+        await local.Screen.NavigateAsync("/");
+        await local.Agent.ActAsync("checkout with the coupon");
+        await local.Screen.GetByRole("status", "Paid").WaitForAsync();
+        await local.DisposeAsync();
+
+        var preview = new LaunchApp { Url = "https://preview.example.com", Identity = "shop" };
+        var readOnly = Cached(brain, cacheDir) with
+        {
+            Cache = new CacheConfig
+            {
+                Mode = CacheMode.ReadOnly,
+                Strict = true,
+                Directory = cacheDir,
+            },
+            Cwd = _dir,
+            Env = new Dictionary<string, string?>(),
+        };
+        var session = await Launch.LaunchAsync(engine, readOnly with { App = preview with { Environment = "test" } });
+        _hosts.Add(session);
+        await session.Screen.NavigateAsync("/");
+        Assert.Equal("self-finalized", (await session.Agent.ActAsync("checkout with the coupon")).Cache?.Mode);
+        await session.Screen.GetByRole("status", "Paid").WaitForAsync();
+        Assert.Equal(1, calls());
+
+        var production = await Launch.LaunchAsync(engine, readOnly with { App = preview });
+        _hosts.Add(production);
+        await production.Screen.NavigateAsync("/");
+        var stale = await Assert.ThrowsAsync<AgentException>(() =>
+            production.Agent.ActAsync("checkout with the coupon")
+        );
+        Assert.Equal("REPLAY_STALE", stale.Code);
+        Assert.Contains("environment changed", stale.Message, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task Keeps_a_confirmed_recording_when_the_sibling_closes_after_a_failure_the_program_caught()
     {
