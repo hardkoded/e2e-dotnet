@@ -236,7 +236,7 @@ public sealed class DesktopSurfaceTheScreenACallNamesTests : ScreensTestBase
         );
         var (surface, _, _) = await Launched(fake, new LaunchOptions { Observe = false });
         var screens = await surface.ScreensAsync(OperationOn());
-        Assert.Equal([new EngineScreen("2", "Main", true, true) { Location = "SpikeForm › Main" }], screens);
+        Assert.Equal([new EngineScreen("2", "Main", true, true)], screens);
         await surface.ObserveAsync(OperationOn(OperationContext.FirstScreen), null);
         Assert.Equal("2", ReadOf(fake));
     }
