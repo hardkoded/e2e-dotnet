@@ -383,6 +383,8 @@ public abstract class E2EFixture
             },
             services
         );
+        // A target sees only the services it needs: the ones that start on their own and the ones it lists in needs (upstream's pickServices).
+        services = TargetServiceValues.Of(services, Config.ServiceEntries, declared);
         if (
             SessionHandover.HostTarget is null
             && declared.App.Command is not null

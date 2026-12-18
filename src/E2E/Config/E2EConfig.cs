@@ -86,7 +86,7 @@ public sealed class E2EConfig
     // `timeout`, `toPass`, and `toHaveScreenshot`.
     private static readonly string[] ExpectKeys = ["timeout", "toPass", "toHaveScreenshot"];
 
-    private static readonly string[] TargetKeys = ["name", "platform", "app", "trace", "video"];
+    private static readonly string[] TargetKeys = ["name", "platform", "app", "trace", "video", "needs"];
 
     private static readonly string[] UnsupportedTargetKeys = ["engine"];
 
@@ -679,6 +679,7 @@ public sealed class E2EConfig
                 App = existing?.App ?? new AppConfig(),
                 Trace = existing?.Trace ?? new(RecordingMode.RetainOnFailure, RecordingSource.Default),
                 Video = existing?.Video ?? new(RecordingMode.Off, RecordingSource.Default),
+                Needs = existing?.Needs ?? [],
                 EngineHandle = engine,
             }
         );
@@ -702,6 +703,7 @@ public sealed class E2EConfig
                 App = existing?.App ?? new AppConfig(),
                 Trace = existing?.Trace ?? new(RecordingMode.RetainOnFailure, RecordingSource.Default),
                 Video = existing?.Video ?? new(RecordingMode.Off, RecordingSource.Default),
+                Needs = existing?.Needs ?? [],
                 Engine = engine,
             }
         );
@@ -1318,7 +1320,44 @@ public sealed class E2EConfig
             App = app,
             Trace = trace.For(ownTrace),
             Video = video.For(ownVideo),
+            Needs = ReadNeeds(Property(target, "needs"), at + ".needs"),
         };
+    }
+
+    // Reads a target's `needs`: an object of the service names the target uses (upstream's resolveNeeds). The names are checked against the services once both are known.
+    private static IReadOnlyList<string> ReadNeeds(JsonElement? raw, string at)
+    {
+        if (raw is null)
+        {
+            return [];
+        }
+
+        if (raw.Value.ValueKind != JsonValueKind.Object)
+        {
+            throw Invalid(at + " must be an object of services, like needs: { email }, got " + raw.Value.GetRawText());
+        }
+
+        var needs = new List<string>();
+        foreach (var key in raw.Value.EnumerateObject())
+        {
+            if (key.Value.ValueKind != JsonValueKind.String)
+            {
+                throw Invalid(at + " entries must be service names");
+            }
+
+            var entry = key.Value.GetString()!;
+            if (entry.Length == 0)
+            {
+                throw Invalid(at + " cannot contain an empty string");
+            }
+
+            if (!needs.Contains(entry))
+            {
+                needs.Add(entry);
+            }
+        }
+
+        return needs;
     }
 
     // The run's trace or video mode before any target speaks: the environment variable, the config root, and the default under both.
@@ -2588,6 +2627,9 @@ public sealed class TargetConfig
 
     public required AppConfig App { get; init; }
 
+    /// <summary>The names of <c>services</c> this target uses (upstream's <c>needs</c>): a service with <c>autoStart: false</c> starts only when a target that runs tests lists its name here, and only this target sees its value.</summary>
+    public IReadOnlyList<string> Needs { get; init; } = [];
+
     /// <summary>This target with another app: the one resolved on the port its command was started on.</summary>
     internal TargetConfig WithApp(AppConfig app) =>
         new()
@@ -2597,6 +2639,7 @@ public sealed class TargetConfig
             App = app,
             Trace = Trace,
             Video = Video,
+            Needs = Needs,
             EngineHandle = EngineHandle,
             Engine = Engine,
         };

@@ -38,6 +38,23 @@ var config = E2EConfig.Load("e2e.config.json").WithService("mail", Services.Mail
 
 Services start in the order you add them and stop in reverse order. A name set twice keeps its place and takes the later service. A `null` service starts nothing. A service is not part of the config digest, so adding one keeps the replay cache.
 
+## Start a service for some targets
+
+Pass `autoStart: false` to `Define.DefineService` for a service only some targets use: `Define.DefineService(Start, null, null, false)`. List the service in the `needs` object of a target that uses it, as the config file's `targets` reads `needs` (an object of service names). A service with `autoStart: false` starts only when a target that runs tests lists it in `needs`, and only the targets that list it see its value.
+
+```csharp
+var payments = Define.DefineService(Start, null, null, false);
+var config = E2EConfig.Parse(
+    """
+    { "targets": [ { "name": "shop", "app": { "url": "http://localhost:3000" }, "needs": { "payments": true } } ] }
+    """,
+    dir,
+    _ => null
+).WithService("payments", payments);
+```
+
+A target without the service in its `needs` does not see the service's value. A `needs` name that is not a service fails the config load.
+
 ## Pass the service to the app
 
 `app.command.env` can be a function of the services. A config file holds only an object, so set the function in code with `WithCommandEnv`:

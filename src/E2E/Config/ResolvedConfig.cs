@@ -501,6 +501,7 @@ internal sealed record ResolvedConfig
 
         CheckEngineSecrets(targets, config.Secrets, config.Credentials);
         CheckBasicAuthSecrets(targets, config.Secrets, config.Credentials);
+        CheckTargetNeeds(config);
         return new ResolvedConfig
         {
             ProjectRoot = config.ProjectRoot,
@@ -515,6 +516,34 @@ internal sealed record ResolvedConfig
             ConfigDigest = ComputeConfigDigest(config),
             AllSecrets = [.. config.AllSecrets.Select(secret => (secret.Name, secret.Value))],
         };
+    }
+
+    /// <summary>
+    /// Every target's <c>needs</c> names a service the config defines, so a typo fails at load instead of when the service is started (upstream's
+    /// needs check in <c>config/targets.ts</c>).
+    /// </summary>
+    internal static void CheckTargetNeeds(E2EConfig config)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        var names = new HashSet<string>(config.ServiceEntries.Select(entry => entry.Name), StringComparer.Ordinal);
+        foreach (var target in config.Targets)
+        {
+            foreach (var needed in target.Needs)
+            {
+                if (!names.Contains(needed))
+                {
+                    throw new ConfigurationException(
+                        "INVALID_CONFIG",
+                        "target "
+                            + LocatorExpect.Quote(target.Name)
+                            + " needs "
+                            + LocatorExpect.Quote(needed)
+                            + ", which is not a service; the services are: "
+                            + (names.Count == 0 ? "none" : string.Join(", ", names))
+                    );
+                }
+            }
+        }
     }
 
     /// <summary>The resolved form of one target: its engine, when it holds one, reduced to what selection and the secret check read.</summary>

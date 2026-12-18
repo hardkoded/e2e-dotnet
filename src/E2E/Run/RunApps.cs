@@ -230,7 +230,9 @@ internal static class RunApps
         CancellationToken force = default
     )
     {
-        if (config.ServiceEntries.Count == 0)
+        // Upstream's neededServices: a service with autoStart: false starts only when a target lists it in needs.
+        var services = NeededServices.Of(config.ServiceEntries, config.Targets);
+        if (services.Count == 0)
         {
             return (
                 ServiceValues.Empty,
@@ -270,7 +272,7 @@ internal static class RunApps
                     // abandons a shared start after every waiter gave up.
                     using var interrupted = CancellationTokenSource.CreateLinkedTokenSource(scope, cancellationToken);
                     var started = await RunServices
-                        .StartAsync(config.ServiceEntries, interrupted.Token, force, hooks, config.Secrets)
+                        .StartAsync(services, interrupted.Token, force, hooks, config.Secrets)
                         .ConfigureAwait(false);
                     if (interrupted.IsCancellationRequested)
                     {
@@ -373,8 +375,10 @@ internal static class RunApps
         }
 
         // An env function runs after the services start and before the app command does; its variables replace the function in the command.
+        // The target sees only the services it needs: the ones that start on their own and the ones it lists in needs (upstream's pickServices).
+        var targetServices = TargetServiceValues.Of(services, config.ServiceEntries, target);
         var env = await CommandEnvs
-            .ResolveAsync(config, ServicesKey(config), target.Name, resolved.App, services, cancellationToken)
+            .ResolveAsync(config, ServicesKey(config), target.Name, resolved.App, targetServices, cancellationToken)
             .ConfigureAwait(false);
         var declared = env is null ? resolved.App : resolved.App with { Command = resolved.App.Command!.WithEnv(env) };
 
