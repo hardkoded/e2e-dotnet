@@ -11,6 +11,7 @@ Run `e2e doctor` to check the setup: agent-device, Xcode or the Android SDK, eac
 - A test
 - Roles
 - Visibility
+- Coordinates
 - Device controls
 - Choosing a device
 - Run the app in another language
@@ -174,6 +175,18 @@ A device node is hidden when the platform reports it off screen, or when the sof
 - The keyboard's area is the frame agent-device measures. When a capture has no frame, the area runs from the top of the keyboard in the tree to the bottom of the screen.
 - A container whose centre is under the keyboard stays visible while one of its children shows above it.
 - A node under another view, such as a footer the keyboard lifts, is not hidden. A tap on it fails with `ACTION_FAILED` when agent-device finds the cover, and the message names the cover. A tap under the keyboard fails the same way. Dismiss the cover, or scroll the target clear of it.
+
+## Coordinates
+
+On Android, element boxes (`BoundingBoxAsync`), `MobileContext.ViewportAsync()`, `Screenshot` clips, the points of `Screen.TapAtAsync` and `Screen.SwipeAsync`, `MobileContext.UnstableRaw`, and `MobileTools.UnstableDeviceSession` use density-independent pixels (dp), like points on iOS. `MobileOptions.Coordinates` (`MobileCoordinates.Dp`, the default, or `MobileCoordinates.Px`) sets the unit; it is Android only, and an iOS target that sets it is `INVALID_CONFIG`.
+
+- `Dp` needs an agent-device daemon of 0.21.47 or newer; an older one fails at startup with `UNSUPPORTED_CAPABILITY` naming the upgrade and `Coordinates = MobileCoordinates.Px`. The port's pinned daemon (`AgentDeviceVersion.Pinned`) is older than that, so set `Coordinates = MobileCoordinates.Px` on Android until the pin moves.
+- `Px` keeps the same surfaces in physical pixels: Revyl Android, older daemons, or a suite written in physical pixels.
+- Under `Dp`, a device that reports no display density fails every screen read, locate, screenshot, and point action with `UNSUPPORTED_CAPABILITY` naming `Coordinates = MobileCoordinates.Px`.
+- `ViewportAsync()` is exact points on iOS and whole dp on Android. An Android box is whole physical pixels over the density, so it can differ from the layout's dp value by a fraction (100.19 for 100 dp at density 2.625): compare with a tolerance.
+- A secure field on an Android screenshot is masked at agent-device's density. A screenshot that does not match the screen its bounds describe (a window beside a side navigation bar, a density that changed since the capture) is withheld; the error names `Coordinates = MobileCoordinates.Px`, which masks at physical pixels.
+- A `DeviceLease.Client` may not set `coordinateUnit` or `coordinateDensity`.
+- Adopting `Dp` on a suite: divide hard-coded Android points and `Clip` rectangles by the density (2.625 at 420 dpi), regenerate Android `ToHaveScreenshot` baselines (`Scale = ScreenshotScale.Device` keeps native size), and re-record Android agent steps that tap or swipe at a point.
 
 ## Device controls
 
@@ -354,7 +367,7 @@ With `video` on (see `references/debugging.md`), a local simulator or emulator a
 
 ### Record a transition
 
-`Screen.StartRecordingAsync(new RecordingOptions { Name = "sheet" })` and `Screen.StopRecordingAsync()` record one span of the device screen as an `.mp4` under `recordings/`, and return the videos (`RecordedVideoFile.Path`, or `RecordedVideoLink.Url` for a hosted device's recording). `Locator.BoundingBoxAsync` gives an element's frame in points (physical pixels on Android). Start after `app.OpenAsync()`. A recording started after `MobileContext.CloseAppAsync()` ends the device session when it stops, so open the app again after it. Taps show when `MobileOptions.VideoTouches` is `true`, except in a device provider's own recording. The test's `video` must be off: a start while it records is `UNSUPPORTED_CAPABILITY`.
+`Screen.StartRecordingAsync(new RecordingOptions { Name = "sheet" })` and `Screen.StopRecordingAsync()` record one span of the device screen as an `.mp4` under `recordings/`, and return the videos (`RecordedVideoFile.Path`, or `RecordedVideoLink.Url` for a hosted device's recording). `Locator.BoundingBoxAsync` gives an element's frame in points on iOS and density-independent pixels (dp) by default on Android (see Coordinates). Start after `app.OpenAsync()`. A recording started after `MobileContext.CloseAppAsync()` ends the device session when it stops, so open the app again after it. Taps show when `MobileOptions.VideoTouches` is `true`, except in a device provider's own recording. The test's `video` must be off: a start while it records is `UNSUPPORTED_CAPABILITY`.
 
 ## A MAUI app with DevFlow
 

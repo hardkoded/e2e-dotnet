@@ -6,15 +6,39 @@ using E2E.Internal;
 
 namespace E2E.Mobile;
 
+/// <summary>
+/// How rectangles in logical points map to image pixels: by the image's width over <see cref="ByWidth.PointWidth"/>, by a
+/// <see cref="ByDensity.Density"/> on an image of <see cref="ByDensity.Screen"/> at that density, or as they are on an image at least the size of
+/// the <see cref="Physical.Screen"/>. Upstream's <c>PointScale</c> union of <c>png.ts</c>, as a closed set of records.
+/// </summary>
+public abstract record PointScale
+{
+    private PointScale() { }
+
+    /// <summary>The image's width over <paramref name="PointWidth"/>; without a positive one, the rectangles are in image pixels.</summary>
+    public sealed record ByWidth(double? PointWidth = null) : PointScale;
+
+    /// <summary>The image is <paramref name="Screen"/> at <paramref name="Density"/>, with the screen at its top left.</summary>
+    public sealed record ByDensity(double Density, ViewportSize? Screen) : PointScale;
+
+    /// <summary>The rectangles are in the pixels of <paramref name="Screen"/> already, wherever a system bar puts it in the image.</summary>
+    public sealed record Physical(ViewportSize? Screen) : PointScale;
+}
+
 /// <summary>Screenshot masking policy; PNG parsing and encoding belong to <see cref="ImageOps"/>.</summary>
 public static class ScreenshotMasking
 {
     /// <summary>
-    /// Paints each requested rectangle opaque black, rounding outward and clipping to the image. Returns
-    /// <paramref name="bytes"/> itself when there is nothing to mask. Throws <see cref="InvalidDataException"/>
-    /// when the bytes are not a whole PNG.
+    /// Paints each requested rectangle opaque black, rounding outward and clipping to the image. The rectangles are in logical points; the
+    /// image may be at device scale, so they are scaled by its width over <see cref="PointScale.ByWidth.PointWidth"/>, and without a positive
+    /// one they are in image pixels. At a <see cref="PointScale.ByDensity"/> the image must be the screen's width in whole pixels and at
+    /// least its height, else the result is null (upstream's <c>'size-mismatch'</c>): the width proves the image is at that density, with the
+    /// screen at its top left, which the placement takes for granted. Rows below the screen are a system bar the window leaves out.
+    /// Rectangles in the <see cref="PointScale.Physical"/> screen's pixels are already the image's, wherever a system bar puts the screen in it,
+    /// and an image smaller than that screen is null. Returns <paramref name="bytes"/> itself when there is nothing to mask. Throws
+    /// <see cref="InvalidDataException"/> when the bytes are not a whole PNG.
     /// </summary>
-    public static byte[] MaskPng(byte[] bytes, IReadOnlyList<Rect> rects)
+    public static byte[]? MaskPng(byte[] bytes, IReadOnlyList<Rect> rects, PointScale? scale = null)
     {
         if (rects.Count == 0)
         {
@@ -22,8 +46,40 @@ public static class ScreenshotMasking
         }
 
         var image = ImageOps.DecodePng(bytes);
-        foreach (var rect in rects)
+        var factor = 1.0;
+        switch (scale)
         {
+            case PointScale.ByDensity { Density: var density, Screen: var screen }:
+                if (
+                    screen is not { } size
+                    || Math.Round(size.Width * density, MidpointRounding.AwayFromZero) != image.Width
+                    || image.Height < Math.Round(size.Height * density, MidpointRounding.AwayFromZero)
+                )
+                {
+                    return null;
+                }
+
+                factor = density;
+                break;
+            case PointScale.Physical { Screen: var physical }:
+                if (
+                    physical is not { } screenSize
+                    || image.Width < screenSize.Width
+                    || image.Height < screenSize.Height
+                )
+                {
+                    return null;
+                }
+
+                break;
+            case PointScale.ByWidth { PointWidth: { } width } when double.IsFinite(width) && width > 0:
+                factor = image.Width / width;
+                break;
+        }
+
+        foreach (var points in rects)
+        {
+            var rect = new Rect(points.X * factor, points.Y * factor, points.Width * factor, points.Height * factor);
             // Clamp in double before the cast, so a huge or non-finite rect cannot wrap around to an empty box.
             var x0 = (int)Math.Clamp(Math.Floor(rect.X), 0, image.Width);
             var y0 = (int)Math.Clamp(Math.Floor(rect.Y), 0, image.Height);

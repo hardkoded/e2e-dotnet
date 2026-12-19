@@ -134,4 +134,18 @@ public sealed class ProjectedSnapshot
 
     /// <summary>Whether the capture could not place its window on the screen, so its rects may be window-local.</summary>
     internal bool OriginUnknown { get; set; }
+
+    /// <summary>
+    /// The size the capture is measured against and whether agent-device reported that size, rather than a capture reading it off its nodes
+    /// (<c>learnScreen</c>). Upstream's <c>screen</c> and <c>screenReported</c> of <c>ProjectedScreen</c>.
+    /// </summary>
+    internal ViewportSize? Screen { get; set; }
+
+    internal bool ScreenReported { get; set; }
+
+    /// <summary>
+    /// The physical pixels per dp of an Android capture in dp: the density agent-device divided by. Null for an unlabelled capture
+    /// (<c>Coordinates = Px</c>) and on iOS. Upstream's <c>density</c> of <c>ProjectedScreen</c>.
+    /// </summary>
+    internal double? Density { get; set; }
 }
