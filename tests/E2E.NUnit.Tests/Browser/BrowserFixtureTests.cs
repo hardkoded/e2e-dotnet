@@ -182,4 +182,50 @@ public sealed class BrowserFixtureTests : E2ETest
         );
         Assert.That(await Names(), Is.EqualTo(new[] { "elsewhere", "encrypted", "everywhere", "scoped", "shared" }));
     }
+
+    private static async Task<List<string>> TextsAsync(LogStream<LogEntry> logs) =>
+        [.. (await logs.SnapshotAsync()).Select(entry => entry.Text)];
+
+    [Test]
+    public async Task App_logs_and_app_errors_read_the_console_and_uncaught_errors_and_watch_and_subscribe_what_arrives_after_it_across_a_restart()
+    {
+        await Screen.NavigateAsync(
+            Content(
+                "<script>\nconsole.log('ready');\nconsole.warn('slow');\nconsole.debug('details');\nsetTimeout(() => { throw new TypeError('thrown'); });\n</script>"
+            )
+        );
+
+        await Expect
+            .Poll(async () =>
+                (await App.Errors.SnapshotAsync()).Select(error => $"{error.Name}: {error.Message}").ToList()
+            )
+            .ToEqualAsync(new List<string> { "TypeError: thrown" });
+        Assert.That((await App.Errors.SnapshotAsync())[0].Stack, Does.Contain("TypeError: thrown"));
+        Assert.That(
+            (await App.Logs.SnapshotAsync())
+                .Select(entry => $"{entry.Level.ToString().ToLowerInvariant()} {entry.Text}")
+                .ToList(),
+            Is.EqualTo(new List<string> { "info ready", "warning slow", "debug details" })
+        );
+        var first = (await App.Logs.SnapshotAsync())[0];
+        Assert.That(first.Location, Is.Not.Null);
+        Assert.That(first.Location!.Url, Does.Contain("/content?html="));
+        Assert.That(first.Location.Line, Is.EqualTo(2));
+        Assert.That(first.Location.Column, Is.EqualTo(9));
+
+        var later = App.Logs.Watch();
+        var delivered = new List<string>();
+        using var subscription = later.Subscribe(entry => delivered.Add(entry.Text));
+        await App.RestartAsync();
+        await ((WindowScreen)Screen)
+            .Members<WebScreenMembers>()
+            .EvaluateAsync<object>("() => { console.log('after restart'); return null; }");
+
+        await Expect.Poll(async () => await TextsAsync(later)).ToEqualAsync(new List<string> { "after restart" });
+        Assert.That(delivered, Is.EqualTo(new List<string> { "after restart" }));
+        Assert.That(
+            await TextsAsync(App.Logs),
+            Is.EqualTo(new List<string> { "ready", "slow", "details", "after restart" })
+        );
+    }
 }

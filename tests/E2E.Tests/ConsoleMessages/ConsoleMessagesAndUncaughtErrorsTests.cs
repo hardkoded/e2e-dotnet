@@ -95,7 +95,7 @@ public sealed class ConsoleMessagesAndUncaughtErrorsTests
         ["/nested-console"] = NestedConsole,
     };
 
-    private static Task<TinySite> StartSiteAsync() =>
+    internal static Task<TinySite> StartSiteAsync() =>
         TinySite.StartAsync(async context =>
         {
             if (Pages.TryGetValue(context.Request.Url!.AbsolutePath, out var page))
@@ -108,7 +108,7 @@ public sealed class ConsoleMessagesAndUncaughtErrorsTests
             context.Response.Close();
         });
 
-    private sealed class Opened(TinySite site, IEngineSession session, ConcurrentQueue<AppLogEntry> entries)
+    internal sealed class Opened(TinySite site, IEngineSession session, ConcurrentQueue<AppLogEntry> entries)
         : IAsyncDisposable
     {
         public string Url => site.Url.TrimEnd('/');
@@ -147,13 +147,21 @@ public sealed class ConsoleMessagesAndUncaughtErrorsTests
         }
     }
 
-    private static async Task<Opened> StartAsync(IReadOnlyList<WebInitScript>? initScripts = null)
+    internal static async Task<Opened> StartAsync(
+        IReadOnlyList<WebInitScript>? initScripts = null,
+        BrowserName? browser = null
+    )
     {
         var site = await StartSiteAsync();
         var entries = new ConcurrentQueue<AppLogEntry>();
-        var engine = initScripts is null
-            ? new WebEngine(headless: true)
-            : new WebEngine(new WebEngineOptions { Headless = true, InitScripts = initScripts });
+        var engine = new WebEngine(
+            new WebEngineOptions
+            {
+                Headless = true,
+                InitScripts = initScripts ?? [],
+                BrowserName = browser ?? BrowserName.Chromium,
+            }
+        );
         var session = await engine.StartAsync(
             new EngineStartOptions { BaseUrl = site.Url, AppLog = entries.Enqueue },
             CancellationToken.None
@@ -164,7 +172,7 @@ public sealed class ConsoleMessagesAndUncaughtErrorsTests
     private static (string ScreenId, bool FirstScreen) ScreenOf(AppLogEntry entry) =>
         (entry.ScreenId ?? "", entry.FirstScreen);
 
-    private static async Task PollAsync(Func<bool> condition, int timeoutMs = 5_000)
+    internal static async Task PollAsync(Func<bool> condition, int timeoutMs = 5_000)
     {
         var deadline = DateTime.UtcNow.AddMilliseconds(timeoutMs);
         while (!condition() && DateTime.UtcNow < deadline)
@@ -175,7 +183,7 @@ public sealed class ConsoleMessagesAndUncaughtErrorsTests
         Assert.True(condition(), "the condition did not hold in time");
     }
 
-    private static async Task PollAsync(Func<Task<bool>> condition, int timeoutMs = 5_000)
+    internal static async Task PollAsync(Func<Task<bool>> condition, int timeoutMs = 5_000)
     {
         var deadline = DateTime.UtcNow.AddMilliseconds(timeoutMs);
         while (!await condition() && DateTime.UtcNow < deadline)
@@ -198,7 +206,7 @@ public sealed class ConsoleMessagesAndUncaughtErrorsTests
                 .Order(StringComparer.Ordinal),
         ];
 
-    private static IReadOnlyList<string> Messages(IEnumerable<AppLogEntry> errors) =>
+    internal static IReadOnlyList<string> Messages(IEnumerable<AppLogEntry> errors) =>
         [.. errors.Select(entry => entry.Error?.Message ?? "").Order(StringComparer.Ordinal)];
 
     [Fact]
