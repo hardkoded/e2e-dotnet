@@ -11,11 +11,13 @@ namespace E2E.Engine;
 /// <param name="Navigated">Takes one line saying where the page went.</param>
 /// <param name="OwnNavigation">Whether the engine is navigating the tab the page is open in, shown or not: the step that asked for it already tells it.</param>
 /// <param name="TestPage">The tab the attempt shows; every other page is a tab in the background.</param>
+/// <param name="LeftOut">Whether what a page logs is left out: a tab a persistent browser had open beside its own, or its own tab until the attempt takes it.</param>
 /// <param name="WithScreen">Hands <c>deliver</c> the screen of the tab <paramref name="Navigated"/>'s page is or was, which its console message or error of <c>kind</c> names, once known; never for a page that is no part of the attempt.</param>
 internal sealed record NavigationLog(
     Action<string> Navigated,
     Func<IPage, bool> OwnNavigation,
     Func<IPage?> TestPage,
+    Func<IPage, bool> LeftOut,
     Action<IPage, PageLogKind, long, Action<PageScreen?>> WithScreen
 );
 
@@ -589,6 +591,13 @@ internal static class AppLog
         context.WebError += (_, webError) =>
         {
             var page = webError.Page;
+            // Checked now as well as when the error is reported: a persistent tab that leaves its earlier document meanwhile
+            // would let one that waited through it in.
+            if (page is not null && navigation.LeftOut(page))
+            {
+                return;
+            }
+
             var parts = ErrorParts(webError.Error);
             // Playwright splits the text of a thrown value that is no Error, which Chromium tells with no stack, and right after this event tells the
             // value itself to the page's own session: each error with no stack waits for it. One that never comes, as from a frame in another

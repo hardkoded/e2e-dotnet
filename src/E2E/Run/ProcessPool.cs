@@ -95,6 +95,9 @@ internal sealed class SharedAppProcesses : IProcessPool
                 var abandon = new CancellationTokenSource();
                 existing = new SharedEntry(abandon);
                 var created = existing;
+                // Publish the entry before the start runs: a start that fails synchronously must find and remove its own entry, never leave a
+                // faulted one behind for the next attempt to await.
+                _entries[key] = existing;
                 created.Started = StartAfterAsync(key, created, drained, start);
 
                 // An abandoned start settles without callers; keep the rejection handled.
@@ -112,7 +115,6 @@ internal sealed class SharedAppProcesses : IProcessPool
                     TaskContinuationOptions.ExecuteSynchronously,
                     TaskScheduler.Default
                 );
-                _entries[key] = existing;
             }
 
             shared = existing;

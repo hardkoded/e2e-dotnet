@@ -986,42 +986,24 @@ public sealed class E2ESession : IAsyncDisposable
                 memberSpec?.Context is { } declaredContext
                     ? new EngineMembers("the context", declaredContext, () => MembersContext(unpinnedScreen, null))
                     : EngineMembers.Extended("the context", () => Extension()?.Context);
-            EngineMembers? ScreenMembersOf(WindowScreen windowScreen, EngineScreen info) =>
+            EngineMembers? ScreenMembersOf(Screen own, EngineScreen info) =>
                 memberSpec?.Screen is { } declared
-                    ? new EngineMembers("each screen", declared, () => MembersContext(windowScreen, info.Id))
+                    ? new EngineMembers("each screen", declared, () => MembersContext(own, info.Id))
                     {
-                        KeyboardHook = KeyboardHookOf(windowScreen.Engine, info),
+                        KeyboardHook = KeyboardHookOf(own.Engine, info),
                     }
                     : EngineMembers.Extended(
                         "each screen",
                         () =>
                             Extension()?.Screen is { } build
-                                ? build(
-                                    windowScreen,
-                                    info,
-                                    EngineSteps.Factory(scope.Steps, windowScreen.Engine, lifecycleFallback)
-                                )
+                                ? build(own, info, EngineSteps.Factory(scope.Steps, own.Engine, lifecycleFallback))
                                 : null,
-                        KeyboardHookOf(windowScreen.Engine, info)
+                        KeyboardHookOf(own.Engine, info)
                     );
-            if (
-                addressable
-                && ScreenMembersOf(
-                    (WindowScreen)screen,
-                    new EngineScreen(OperationContext.FirstScreen, "", false, true)
-                )
-                    is { } firstMembers
-            )
-            {
-                ((WindowScreen)screen).EngineMembers = firstMembers;
-            }
-            else if (!addressable)
-            {
-                screen.KeyboardHook = KeyboardHookOf(
-                    locatorEngine,
-                    new EngineScreen(OperationContext.FirstScreen, "", false, true)
-                );
-            }
+            screen.EngineMembers = ScreenMembersOf(
+                screen,
+                new EngineScreen(OperationContext.FirstScreen, "", false, true)
+            );
 
             // The target's fixtures, served from its handle: the browser surface the Browser fixture runs over, and the fixture an engine builds from the
             // attempt's context (upstream's engine `fixtures` factories, run/fixtures.ts).
@@ -3108,18 +3090,20 @@ public sealed class E2ESession : IAsyncDisposable
         // A model outage says nothing about the recording, so it stays, unless a failure on the app implicated it too.
         // Strict mode never reaches here: it writes nothing.
         var preserve = (AttemptScope.KeepsCache(error) || _scope.KeepCache) && !_scope.ImplicatesUnconfirmed;
-        var writes = new Dictionary<int, CacheWrite>(Flush(_scope.Cache, _scope.Acts, preserve));
+        // A failed test confirms only what a check verified before it failed (upstream's lastVerifiedAtFailure), so checks in teardown never confirm.
+        var settlement = new AttemptSettlement(
+            error is null ? _scope.Steps.LastVerifiedStepIndex : _scope.Steps.LastVerifiedAtFailure,
+            !preserve,
+            []
+        );
+
+        // The test's own recordings settle like a made context's: a passing check confirms an action only when it started after the action finished.
+        var writes = new Dictionary<int, CacheWrite>(CacheContexts.SettleStagedTraces(_scope.ActCache()!, settlement));
 
         // What each made context's agent steps recorded settles by the test's record, where every context's steps stand in the order they began: a check
-        // that passed on any context confirms what another did before it. A failed test confirms only what a check verified before it failed (upstream's
-        // lastVerifiedAtFailure), so checks in teardown never confirm.
+        // that passed on any context confirms what another did before it.
         if (_contextRecordings is { } recordings)
         {
-            var settlement = new AttemptSettlement(
-                error is null ? _scope.Steps.LastVerifiedStepIndex : _scope.Steps.LastVerifiedAtFailure,
-                !preserve,
-                []
-            );
             foreach (var (index, write) in recordings.Settle(settlement))
             {
                 writes[index] = write;

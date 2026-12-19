@@ -26,7 +26,7 @@ public sealed record MobilePrepareInfo
 
     public required IReadOnlyDictionary<string, string?> Env { get; init; }
 
-    public required MobileApp App { get; init; }
+    public required MobileAppDeclaration App { get; init; }
 
     public required Action<string> Log { get; init; }
 

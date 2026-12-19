@@ -149,6 +149,122 @@ public sealed class AttemptSessionTests
     }
 
     [Fact]
+    public async Task Leaves_the_persistent_tab_on_its_earlier_document_until_the_attempts_first_page_opens()
+    {
+        var current = Remote("current");
+        var initial = FakeTarget.Create("initial");
+        var calls = new List<string>();
+        initial.PageFake.Members["GotoAsync"] = args =>
+        {
+            calls.Add($"goto {args[0]}");
+            return Task.FromResult<IResponse?>(null);
+        };
+        current.Pages.Add(initial.Page);
+        var recorded = false;
+        current.ContextFake.Members["AddInitScriptAsync"] = _ =>
+        {
+            if (!recorded)
+            {
+                recorded = true;
+                calls.Add("configure");
+            }
+
+            return Task.FromResult(FakeRemote.Registration);
+        };
+        _connections.Add(current.Browser);
+        await using var owner = await Engine().StartAsync(Start(), None);
+        await WebEngine.EnsurePageAsync(owner);
+        Assert.Equal(["configure", "goto about:blank"], calls);
+    }
+
+    [Fact]
+    public async Task Opens_a_fresh_page_instead_of_adopting_a_second_tab_that_kept_its_earlier_document_if_the_initial_tab_closes()
+    {
+        var current = Remote("current");
+        var first = FakeTarget.Create("first");
+        var second = FakeTarget.Create("second");
+        var fresh = FakeTarget.Create("fresh");
+        var firstClosed = false;
+        var secondCalls = new List<string>();
+        first.PageFake.Members["get_IsClosed"] = _ => firstClosed;
+        second.PageFake.Members["GotoAsync"] = args =>
+        {
+            secondCalls.Add($"goto {args[0]}");
+            return Task.FromResult<IResponse?>(null);
+        };
+        current.Pages.Add(first.Page);
+        current.Pages.Add(second.Page);
+        _connections.Add(current.Browser);
+        await using var owner = await Engine().StartAsync(Start(), None);
+        firstClosed = true;
+        current.Pages.Add(fresh.Page);
+        Assert.Same(fresh.Page, await WebEngine.EnsurePageAsync(owner));
+        Assert.Empty(secondCalls);
+    }
+
+    [Fact]
+    public async Task Leaves_the_tabs_documents_alone_when_it_reconnects()
+    {
+        var original = Remote("current");
+        var recovered = Remote("current");
+        var tab = FakeTarget.Create("tab");
+        var calls = new List<string>();
+        tab.PageFake.Members["GotoAsync"] = args =>
+        {
+            calls.Add($"goto {args[0]}");
+            return Task.FromResult<IResponse?>(null);
+        };
+        recovered.Pages.Add(tab.Page);
+        _connections.Add(original.Browser);
+        _connections.Add(recovered.Browser);
+        var originalConfigured = false;
+        original.ContextFake.Members["AddInitScriptAsync"] = _ =>
+        {
+            if (!originalConfigured)
+            {
+                originalConfigured = true;
+                calls.Add("configure");
+            }
+
+            return Task.FromResult(FakeRemote.Registration);
+        };
+        var recoveredConfigured = false;
+        recovered.ContextFake.Members["AddInitScriptAsync"] = _ =>
+        {
+            if (!recoveredConfigured)
+            {
+                recoveredConfigured = true;
+                calls.Add("configure");
+            }
+
+            return Task.FromResult(FakeRemote.Registration);
+        };
+        await using var owner = await Engine().StartAsync(Start(), None);
+        original.Disconnect();
+        await owner.ScreensAsync(OperationContext.Test, None);
+        Assert.Same(recovered.Browser, WebEngine.SurfaceOf(owner)!.Context().Browser);
+        Assert.Equal(["configure", "configure"], calls);
+    }
+
+    [Fact]
+    public async Task Leaves_out_a_popup_of_another_clients_tab_that_the_browser_lists_before_its_opener_when_it_reconnects()
+    {
+        var original = Remote("current");
+        var recovered = Remote("current");
+        var (popup, _) = Closable("popup", "other");
+        var (other, _) = Closable("other");
+        recovered.Pages.Add(popup.Page);
+        recovered.Pages.Add(other.Page);
+        _connections.Add(original.Browser);
+        _connections.Add(recovered.Browser);
+        await using var owner = await Engine().StartAsync(Start(), None);
+        original.Disconnect();
+        await owner.ScreensAsync(OperationContext.Test, None);
+        Assert.True(WebEngine.IsLeftOut(owner, popup.Page));
+        Assert.True(WebEngine.IsLeftOut(owner, other.Page));
+    }
+
+    [Fact]
     public async Task Discards_a_replacement_first_tab_when_its_open_times_out_during_preparation()
     {
         var current = Remote("current");

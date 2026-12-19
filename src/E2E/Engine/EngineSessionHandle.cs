@@ -186,10 +186,10 @@ public sealed record EngineSessionHandle
     public Func<EngineNavigateOptions, EngineCall, Task>? Navigate { get; init; }
 
     /// <summary>
-    /// Launches or foregrounds the app the handle drives, a pinned app (a device or desktop app) that no URL opens. Upstream's <c>openApp</c>, with no
-    /// engine-specific options: the in-tree engines launch one app.
+    /// Launches or foregrounds the app the handle drives, a pinned app (a device or desktop app) that no URL opens. The options object is the
+    /// engine-specific options of <c>App.OpenAsync(options)</c>, as upstream's <c>openApp(options, call)</c> takes.
     /// </summary>
-    public Func<EngineCall, Task>? OpenApp { get; init; }
+    public Func<object?, EngineCall, Task>? OpenApp { get; init; }
 
     /// <summary>Navigates back once in the surface's history.</summary>
     public Func<EngineCall, Task>? Back { get; init; }
@@ -332,6 +332,12 @@ public sealed record EngineSessionHandle
         {
             flags |= EngineCapabilities.ViewportIntersection;
         }
+
+        if (CloseApp is not null)
+        {
+            flags |= EngineCapabilities.CloseApp;
+        }
+
         return flags;
     }
 }

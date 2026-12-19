@@ -108,13 +108,13 @@ public sealed class ControlInventoryTests : BenchmarkTest
     {
         var key = Screen.GetByTestId("key-input");
         await key.TapAsync();
-        await MobileContext.Keyboard.TypeAsync("abc");
+        await Screen.Keyboard.TypeAsync("abc");
         await Expect.That(key).ToHaveValueAsync("abc");
-        await MobileContext.Keyboard.PressAsync("Backspace");
+        await Screen.Keyboard.PressAsync("Backspace");
         await Expect.That(key).ToHaveValueAsync("ab");
         await key.PressAsync("Backspace");
         await Expect.That(key).ToHaveValueAsync("a");
-        await MobileContext.Keyboard.PressAsync("Enter");
+        await Screen.Keyboard.PressAsync("Enter");
         await Expect.That(Screen.GetByTestId("key-status")).ToHaveTextAsync("key: Enter");
     }
 

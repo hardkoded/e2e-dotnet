@@ -369,18 +369,28 @@ public abstract class E2EFixture
         var handle = definition is null ? declared.EngineHandle ?? CreateEngineHandle() : null;
 
         // Services start before the app commands, so the app boots with them ready, and the test reads their values.
-        // A test a host runs (open_session {test}) takes the services the host holds, as upstream's test runs with the host's; it starts none of its own.
-        var services = SessionHandover.HostConfig is { } host
-            ? RunApps.ServicesOf(host)
-            : await RunApps
-                .StartServicesAsync(Config, null, cancellationToken, null, ForceSignal)
-                .ConfigureAwait(false);
-        // A target sees only the services it needs: the ones that start on their own and the ones it lists in needs (upstream's pickServices).
-        // The check below uses that view, so the same ServiceValues instance is the one the launch uses.
-        // A test handed over from a host takes the host's service policy for the app it uses, so the host's values are kept as they are.
-        if (SessionHandover.HostConfig is null)
+        // A test a host runs (open_session {test}) takes the services the host acquired for that open, as upstream's test runs with the
+        // host's; it starts none of its own. A host that carried no view falls back to the running values of its target.
+        var hostConfig = SessionHandover.HostConfig;
+        ServiceValues services;
+        if (hostConfig is { } host)
         {
-            services = TargetServiceValues.Of(services, Config.ServiceEntries, declared);
+            services = SessionHandover.HostServices
+                ?? TargetServiceValues.Of(
+                    RunApps.ServicesOf(host),
+                    host.ServiceEntries,
+                    SessionHandover.HostTarget ?? declared
+                );
+        }
+        else
+        {
+            services = TargetServiceValues.Of(
+                await RunApps
+                    .StartServicesAsync(Config, [declared], null, cancellationToken, null, ForceSignal)
+                    .ConfigureAwait(false),
+                Config.ServiceEntries,
+                declared
+            );
         }
         // The factories of the agents this session runs are called now, before the app command starts, so a factory that
         // throws fails the attempt with no app started (upstream's `checkAgentTools` in `runner.ts`, over the config's agents
@@ -406,7 +416,11 @@ public abstract class E2EFixture
         {
             // A test a host runs uses the app the host started, so no command starts for it.
             // A fixture that points BaseUrl somewhere else does not use the declared app, so the command does not start for it.
-            baseUrl = (await RunApps.StartAsync(Config, declared, null, cancellationToken).ConfigureAwait(false))
+            baseUrl = (
+                await RunApps
+                    .StartAsync(Config, declared, null, cancellationToken, null, services)
+                    .ConfigureAwait(false)
+            )
                 .App
                 .Url;
         }

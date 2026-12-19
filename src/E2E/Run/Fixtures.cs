@@ -183,7 +183,10 @@ public class App
         if (options?.Restart == true)
         {
             return RunStepAsync("app.open", "{ restart: true }", () => string.IsNullOrWhiteSpace(_baseUrl) && _pinnedApp
-                    ? _session.App.RestartAsync(Lifecycle(OperationContext.Test).WithSignal(Token(cancellationToken)))
+                    ? _session.App.OpenAppAsync(
+                        Lifecycle(OperationContext.Test).WithSignal(Token(cancellationToken)),
+                        options
+                    )
                 : string.IsNullOrWhiteSpace(_baseUrl)
                     ? Task.FromException(
                         new TestException(
@@ -200,7 +203,7 @@ public class App
 
         if (string.IsNullOrWhiteSpace(_baseUrl) && _pinnedApp)
         {
-            return LaunchPinnedAppAsync(null, cancellationToken);
+            return LaunchPinnedAppAsync(null, cancellationToken, openOptions: options);
         }
 
         return RunStepAsync("app.open", "", () =>
@@ -241,7 +244,8 @@ public class App
         string? url,
         CancellationToken cancellationToken,
         string? screen = null,
-        ActionOptions? options = null
+        ActionOptions? options = null,
+        AppOpenOptions? openOptions = null
     )
     {
         return RunStepAsync(url is null && screen is null ? "app.open" : "screen.navigate", url ?? "", async () =>
@@ -272,7 +276,9 @@ public class App
                 return;
             }
 
-            await _session.App.RestartAsync(context.WithSignal(Token(cancellationToken))).ConfigureAwait(false);
+            await _session
+                .App.OpenAppAsync(context.WithSignal(Token(cancellationToken)), openOptions)
+                .ConfigureAwait(false);
         });
     }
 
@@ -367,9 +373,10 @@ public class App
     }
 
     /// <summary>
-    /// Closes every tab and keeps the browser context, its cookies, storage, routes, and scripts. Screen reads then fail with <c>APP_NOT_OPEN</c>
-    /// and <see cref="WindowScreen.IsClosedAsync"/> is true until <see cref="OpenAsync"/> opens the app again on the same first screen; on the web,
-    /// <see cref="Screen.NavigateAsync(string, CancellationToken)"/> opens a fresh tab. Upstream's <c>app.close</c>.
+    /// Closes the app and keeps the context: a browser closes every tab while keeping its cookies, storage, routes, and scripts, and a device,
+    /// Electron, or desktop app quits. Storage, cookies, and routes stay, and the next <see cref="OpenAsync"/> starts the app fresh. Screen reads then fail with
+    /// <c>APP_NOT_OPEN</c> and <see cref="WindowScreen.IsClosedAsync"/> is true until <see cref="OpenAsync"/> opens the app again on the same first
+    /// screen; on the web, <see cref="Screen.NavigateAsync(string, CancellationToken)"/> opens a fresh tab. Upstream's <c>app.close</c>.
     /// Throws <c>UNSUPPORTED_CAPABILITY</c> on an engine that cannot close its app.
     /// </summary>
     /// <param name="cancellationToken">Cancels the close.</param>

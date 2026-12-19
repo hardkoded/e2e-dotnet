@@ -1,6 +1,6 @@
 ---
 title: "CommandEnv"
-description: "The function that builds app.command.env from the services (upstream's env function, types.ts CommandConfig). The run calls it once, after the services start..."
+description: "The function that builds app.command.env from the services (upstream's env function, types.ts CommandConfig). The run calls it once for each distinct set of..."
 editUrl: false
 prev: false
 next: false
@@ -20,7 +20,8 @@ public delegate Task<IReadOnlyDictionary<string, string?>> CommandEnv(ServiceVal
 
 
 The function that builds `app.command.env` from the services (upstream's `env` function, `types.ts` `CommandConfig`).
-The run calls it once, after the services start and before any app command starts, and checks what it returns like an `env` object.
+The run calls it once for each distinct set of services its targets see, after the services start and before any app command starts, and
+checks what it returns like an `env` object.
 A null value is dropped, so the app keeps the variable it inherits. `cancellationToken` is cancelled when the run is.
 
 **Parameters**

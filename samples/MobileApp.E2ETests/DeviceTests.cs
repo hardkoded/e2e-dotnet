@@ -31,7 +31,7 @@ public sealed class DeviceTests : MobileAppTest
         await Expect.That(Screen.GetByTestId("counter")).ToHaveTextAsync("Count: 1");
 
         await MobileContext.HomeAsync();
-        await MobileContext.OpenAppAsync(AppId);
+        await App.OpenAsync();
 
         await Expect.That(Screen.GetByTestId("counter")).ToHaveTextAsync("Count: 1");
         Assert.That((await MobileContext.ForegroundAppAsync()).BundleId, Is.EqualTo(AppId));
@@ -43,7 +43,7 @@ public sealed class DeviceTests : MobileAppTest
         Assume.That(!AttachesToRunningApp, "The DevFlow agent runs inside the app and cannot relaunch it yet.");
         await Screen.GetByTestId("increment").TapAsync();
 
-        await MobileContext.OpenAppAsync(AppId, new OpenAppOptions { Relaunch = true });
+        await App.OpenAsync(new MobileAppOpenOptions { Restart = true });
 
         await Expect.That(Screen.GetByTestId("counter")).ToHaveTextAsync("Count: 0");
     }

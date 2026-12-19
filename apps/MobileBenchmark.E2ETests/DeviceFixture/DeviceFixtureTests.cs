@@ -48,7 +48,7 @@ public sealed class DeviceFixtureTests : BenchmarkTest
     {
         var orientation = Screen.GetByTestId("orientation");
         await Expect.That(orientation).ToHaveTextAsync("orientation: portrait");
-        var portrait = await MobileContext.ViewportAsync();
+        var portrait = await Screen.Members<MobileScreenMembers>().ViewportAsync();
         Assert.That(double.IsFinite(portrait.Width), Is.True);
         Assert.That(double.IsFinite(portrait.Height), Is.True);
         Assert.That(portrait.Width, Is.GreaterThan(0));
@@ -58,7 +58,7 @@ public sealed class DeviceFixtureTests : BenchmarkTest
             await MobileContext.SetOrientationAsync(DeviceOrientation.LandscapeLeft);
             await Expect.That(orientation).ToHaveTextAsync("orientation: landscape");
             Assert.That(
-                await MobileContext.ViewportAsync(),
+                await Screen.Members<MobileScreenMembers>().ViewportAsync(),
                 Is.EqualTo(new ViewportSize(portrait.Height, portrait.Width))
             );
         }
@@ -68,7 +68,7 @@ public sealed class DeviceFixtureTests : BenchmarkTest
         }
 
         await Expect.That(orientation).ToHaveTextAsync("orientation: portrait");
-        Assert.That(await MobileContext.ViewportAsync(), Is.EqualTo(portrait));
+        Assert.That(await Screen.Members<MobileScreenMembers>().ViewportAsync(), Is.EqualTo(portrait));
     }
 
     // Android 14 and later ship no shell command for the clipboard service, so agent-device refuses both calls on the
@@ -97,8 +97,8 @@ public sealed class DeviceFixtureTests : BenchmarkTest
         s_startingLocale = ((await locale.TextContentAsync()) ?? "").Trim();
         var (target, expected) = s_startingLocale == "locale: en-FR" ? ("de-DE", "en-DE") : ("fr-FR", "en-FR");
         await MobileContext.SetLocaleAsync(target);
-        await MobileContext.CloseAppAsync();
-        await OpenScenarioAsync("Control Inventory", () => MobileContext.OpenAppAsync(AppId));
+        await App.CloseAsync();
+        await OpenScenarioAsync("Control Inventory", () => App.OpenAsync());
         await TapTabAtPointAsync("tab-device");
         await Expect.That(locale).ToHaveTextAsync($"locale: {expected}");
     }
@@ -127,7 +127,7 @@ public sealed class DeviceFixtureTests : BenchmarkTest
     {
         Assert.That((await MobileContext.ForegroundAppAsync()).BundleId, Is.EqualTo(AppId));
         await MobileContext.HomeAsync();
-        await MobileContext.OpenAppAsync(AppId);
+        await App.OpenAsync();
         Assert.That((await MobileContext.ForegroundAppAsync()).BundleId, Is.EqualTo(AppId));
         await Expect.That(Screen.GetByTestId("inventory-header")).ToBeVisibleAsync();
     }
@@ -147,8 +147,8 @@ public sealed class DeviceFixtureTests : BenchmarkTest
     [Test]
     public async Task CloseApp_then_openApp_relaunches_on_the_home_list()
     {
-        await MobileContext.CloseAppAsync();
-        await MobileContext.OpenAppAsync(AppId);
+        await App.CloseAsync();
+        await App.OpenAsync();
         Assert.That((await MobileContext.ForegroundAppAsync()).BundleId, Is.EqualTo(AppId));
         await Expect.That(Screen.GetByTestId("Login Form")).ToBeVisibleAsync();
         await Expect.That(Screen.GetByTestId("inventory-header")).ToBeHiddenAsync();
@@ -159,7 +159,7 @@ public sealed class DeviceFixtureTests : BenchmarkTest
     [Test]
     public async Task CloseApp_leaves_the_next_commands_on_the_same_device()
     {
-        await MobileContext.CloseAppAsync();
+        await App.CloseAsync();
         if (Platform == MobilePlatform.Ios)
         {
             await MobileContext.ClearKeychainAsync();
@@ -179,7 +179,7 @@ public sealed class DeviceFixtureTests : BenchmarkTest
         // read fails with "appstate requires an active session" instead of
         // reporting the lost session.
         Assume.That(Platform, Is.Not.EqualTo(MobilePlatform.Ios), "the iOS run reports no lost session after closeApp");
-        await MobileContext.CloseAppAsync();
+        await App.CloseAsync();
         var lost = await Assert.ThrowsAsync<TestException>(async () => await MobileContext.ForegroundAppAsync());
         Assert.That(lost?.Code, Is.EqualTo("APP_NOT_OPEN"));
     }
@@ -197,7 +197,7 @@ public sealed class DeviceFixtureTests : BenchmarkTest
             Is.Not.EqualTo(MobilePlatform.Ios),
             "the iOS run never opens the Control Inventory home list"
         );
-        await MobileContext.OpenLinkAsync("e2e-benchmark://login-form");
+        await Screen.NavigateAsync("e2e-benchmark://login-form");
         var prompt = Screen.GetByRole("button", "Open");
         var email = Screen.GetByTestId("email-input");
         await Expect
@@ -235,11 +235,11 @@ public sealed class DeviceFixtureTests : BenchmarkTest
     public async Task OpenApp_hands_named_launch_arguments_to_the_app_as_user_defaults()
     {
         Assume.That(Platform, Is.EqualTo(MobilePlatform.Ios), "named launch arguments are user defaults on iOS");
-        await OpenScenarioAsync("Control Inventory", () => MobileContext.OpenAppAsync(
-                AppId,
-                new OpenAppOptions
+        await OpenScenarioAsync("Control Inventory", () => App.OpenAsync(
+                new MobileAppOpenOptions
                 {
-                    Relaunch = true,
+                    App = AppId,
+                    Restart = true,
                     LaunchArgumentValues = new Dictionary<string, LaunchArgumentValue?>
                     {
                         ["e2eQuoted"] = "(draft)",
@@ -257,10 +257,10 @@ public sealed class DeviceFixtureTests : BenchmarkTest
     [Test]
     public async Task IsAppInstalled_finds_the_app_under_test_and_no_app_that_is_absent()
     {
-        Assert.That(await MobileContext.IsAppInstalledAsync(), Is.True);
-        Assert.That(await MobileContext.IsAppInstalledAsync(AppId), Is.True);
-        Assert.That(await MobileContext.IsAppInstalledAsync(MissingId), Is.False);
-        Assert.That(await MobileContext.UninstallAppAsync(MissingId), Is.False);
+        Assert.That(await App.Members<MobileApp>().IsInstalledAsync(), Is.True);
+        Assert.That(await App.Members<MobileApp>().IsInstalledAsync(AppId), Is.True);
+        Assert.That(await App.Members<MobileApp>().IsInstalledAsync(MissingId), Is.False);
+        Assert.That(await App.Members<MobileApp>().UninstallAsync(MissingId), Is.False);
     }
 
     // Removing the app under test needs its build to put it back, which only a run that names one has (CI always does);
@@ -272,16 +272,16 @@ public sealed class DeviceFixtureTests : BenchmarkTest
         // The reinstall runs whatever fails, so the tests after this one still find the app.
         try
         {
-            Assert.That(await MobileContext.UninstallAppAsync(), Is.True);
-            Assert.That(await MobileContext.IsAppInstalledAsync(), Is.False);
+            Assert.That(await App.Members<MobileApp>().UninstallAsync(), Is.True);
+            Assert.That(await App.Members<MobileApp>().IsInstalledAsync(), Is.False);
         }
         finally
         {
-            await MobileContext.InstallAppAsync();
+            await App.Members<MobileApp>().InstallAsync();
         }
 
-        Assert.That(await MobileContext.IsAppInstalledAsync(), Is.True);
-        await MobileContext.OpenAppAsync(AppId, new OpenAppOptions { Relaunch = true });
+        Assert.That(await App.Members<MobileApp>().IsInstalledAsync(), Is.True);
+        await App.OpenAsync(new AppOpenOptions { Restart = true });
         Assert.That((await MobileContext.ForegroundAppAsync()).BundleId, Is.EqualTo(AppId));
         await Expect.That(Screen.GetByTestId("Login Form")).ToBeVisibleAsync();
     }
@@ -292,7 +292,7 @@ public sealed class DeviceFixtureTests : BenchmarkTest
         // The iOS run of this test fails: there is no in-app back control, so
         // back fails with "in-app back control is not available".
         Assume.That(Platform, Is.Not.EqualTo(MobilePlatform.Ios), "the iOS run has no in-app back control");
-        await MobileContext.BackAsync();
+        await Screen.BackAsync();
         await Expect.That(Screen.GetByTestId("Control Inventory")).ToBeVisibleAsync();
         await Expect.That(Screen.GetByTestId("inventory-header")).ToBeHiddenAsync();
     }

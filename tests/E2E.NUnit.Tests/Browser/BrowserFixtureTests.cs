@@ -46,6 +46,43 @@ public sealed class BrowserFixtureTests : E2ETest
     }
 
     [Test]
+    public async Task A_background_tab_keeps_its_own_screen_logs_and_screen_errors_read_without_showing_it_and_after_it_closes()
+    {
+        var second = await ((WindowContext)Context.Context!).NewScreenAsync();
+        await second.NavigateAsync(
+            Content(
+                "<script>console.warn('second tab'); setTimeout(() => { throw new Error('second tab'); });</script>"
+            )
+        );
+
+        await Expect
+            .Poll(async () => (await second.Errors.SnapshotAsync()).Select(error => error.Message).ToList())
+            .ToEqualAsync(new List<string> { "second tab" });
+        Assert.That(
+            (await second.Logs.SnapshotAsync()).Select(entry => entry.Text).ToList(),
+            Is.EqualTo(new List<string> { "second tab" })
+        );
+        Assert.That(
+            (await App.Logs.SnapshotAsync()).Select(entry => entry.Text).ToList(),
+            Is.EqualTo(new List<string> { "second tab" })
+        );
+        Assert.That(await WebContext.Screen.Logs.SnapshotAsync(), Is.Empty);
+        Assert.That(await WebContext.Screen.Errors.SnapshotAsync(), Is.Empty);
+        await Expect.That(WebContext).ToHaveURLAsync("/browser");
+
+        await second.CloseAsync();
+
+        Assert.That(
+            (await second.Logs.SnapshotAsync()).Select(entry => entry.Text).ToList(),
+            Is.EqualTo(new List<string> { "second tab" })
+        );
+        Assert.That(
+            (await second.Errors.SnapshotAsync()).Select(error => error.Message).ToList(),
+            Is.EqualTo(new List<string> { "second tab" })
+        );
+    }
+
+    [Test]
     public async Task A_negated_matcher_passes_on_the_first_read_that_sees_the_negation()
     {
         // Each save hides the banner and renames the page for 900 ms, then puts both back.
@@ -183,49 +220,66 @@ public sealed class BrowserFixtureTests : E2ETest
         Assert.That(await Names(), Is.EqualTo(new[] { "elsewhere", "encrypted", "everywhere", "scoped", "shared" }));
     }
 
-    private static async Task<List<string>> TextsAsync(LogStream<LogEntry> logs) =>
-        [.. (await logs.SnapshotAsync()).Select(entry => entry.Text)];
-
     [Test]
     public async Task App_logs_and_app_errors_read_the_console_and_uncaught_errors_and_watch_and_subscribe_what_arrives_after_it_across_a_restart()
     {
         await Screen.NavigateAsync(
             Content(
-                "<script>\nconsole.log('ready');\nconsole.warn('slow');\nconsole.debug('details');\nsetTimeout(() => { throw new TypeError('thrown'); });\n</script>"
+                """
+                <script>
+                console.log('ready');
+                console.warn('slow');
+                console.debug('details');
+                setTimeout(() => { throw new TypeError('thrown'); });
+                </script>
+                """
             )
         );
 
         await Expect
             .Poll(async () =>
-                (await App.Errors.SnapshotAsync()).Select(error => $"{error.Name}: {error.Message}").ToList()
+                (await App.Errors.SnapshotAsync()).Select(error => $"{error.Name}: {error.Message}").ToArray()
             )
-            .ToEqualAsync(new List<string> { "TypeError: thrown" });
+            .ToMatchAsync(Is.EqualTo(new[] { "TypeError: thrown" }));
         Assert.That((await App.Errors.SnapshotAsync())[0].Stack, Does.Contain("TypeError: thrown"));
+
+        var snapshot = await App.Logs.SnapshotAsync();
         Assert.That(
-            (await App.Logs.SnapshotAsync())
-                .Select(entry => $"{entry.Level.ToString().ToLowerInvariant()} {entry.Text}")
-                .ToList(),
-            Is.EqualTo(new List<string> { "info ready", "warning slow", "debug details" })
+            snapshot.Select(entry => (entry.Level, entry.Text)).ToArray(),
+            Is.EqualTo(
+                new[]
+                {
+                    (E2E.AppLogLevel.Info, "ready"),
+                    (E2E.AppLogLevel.Warning, "slow"),
+                    (E2E.AppLogLevel.Debug, "details"),
+                }
+            )
         );
-        var first = (await App.Logs.SnapshotAsync())[0];
-        Assert.That(first.Location, Is.Not.Null);
-        Assert.That(first.Location!.Url, Does.Contain("/content?html="));
-        Assert.That(first.Location.Line, Is.EqualTo(2));
-        Assert.That(first.Location.Column, Is.EqualTo(9));
+        Assert.That(snapshot[0].Location, Is.Not.Null);
+        Assert.That(snapshot[0].Location!.Url, Does.Contain("/content?html="));
+        Assert.That(snapshot[0].Location!.Line, Is.EqualTo(2));
+        Assert.That(snapshot[0].Location!.Column, Is.EqualTo(9));
 
         var later = App.Logs.Watch();
         var delivered = new List<string>();
         using var subscription = later.Subscribe(entry => delivered.Add(entry.Text));
         await App.RestartAsync();
-        await ((WindowScreen)Screen)
-            .Members<WebScreenMembers>()
-            .EvaluateAsync<object>("() => { console.log('after restart'); return null; }");
+        await WebContext.EvaluateAsync<object>(
+            """
+            () => {
+              console.log('after restart');
+              return null;
+            }
+            """
+        );
 
-        await Expect.Poll(async () => await TextsAsync(later)).ToEqualAsync(new List<string> { "after restart" });
-        Assert.That(delivered, Is.EqualTo(new List<string> { "after restart" }));
+        await Expect
+            .Poll(async () => (await later.SnapshotAsync()).Select(entry => entry.Text).ToArray())
+            .ToMatchAsync(Is.EqualTo(new[] { "after restart" }));
+        Assert.That(delivered, Is.EqualTo(new[] { "after restart" }));
         Assert.That(
-            await TextsAsync(App.Logs),
-            Is.EqualTo(new List<string> { "ready", "slow", "details", "after restart" })
+            (await App.Logs.SnapshotAsync()).Select(entry => entry.Text).ToArray(),
+            Is.EqualTo(new[] { "ready", "slow", "details", "after restart" })
         );
     }
 }

@@ -4,6 +4,7 @@
 
 using System.Collections.Concurrent;
 using E2E.Engine;
+using Microsoft.Playwright;
 
 namespace E2E.Tests.ConsoleMessages;
 
@@ -11,9 +12,8 @@ namespace E2E.Tests.ConsoleMessages;
 /// Upstream's <c>describe('console messages and uncaught errors')</c> (<c>packages/web/tests/integration/console-messages.test.ts</c>): the console
 /// messages and uncaught errors the web engine reports to core, in a real browser, which <c>app.Logs</c>, <c>app.Errors</c>, and each screen's
 /// <c>Logs</c> and <c>Errors</c> read. Each has its level, its text, where it was logged from (1-based), the parts of an error, and the tab it came
-/// from, frames and dedicated workers included. Not ported: the tests on a persistent browser (the remote Chrome helper and the persistent tabs'
-/// left-out entries, which the port does not report yet, issue #3951), the burst of values a frame in another process throws, and the Firefox and
-/// WebKit ones (their builds are not installed where the tests run).
+/// from, frames and dedicated workers included. On a persistent browser, nothing from before the handle opened, and nothing from another tab it had
+/// open or another client opens, is reported. Not ported: the Firefox and WebKit ones (their builds are not installed where the tests run).
 /// </summary>
 [Collection(BrowserCollection.Name)]
 public sealed class ConsoleMessagesAndUncaughtErrorsTests
@@ -72,6 +72,29 @@ public sealed class ConsoleMessagesAndUncaughtErrorsTests
         </html>
         """;
 
+    private const string ThrownBurst = """
+        <!doctype html>
+        <html>
+        <head><title>Fixture Thrown Burst</title></head>
+        <body><script>
+          for (let index = 0; index <= 100; index += 1) setTimeout(() => { throw 'burst:' + index; });
+        </script></body>
+        </html>
+        """;
+
+    private const string ConsoleTicks = """
+        <!doctype html>
+        <html>
+        <head><title>Fixture Console Ticks</title></head>
+        <body><script>
+          setInterval(() => {
+            console.log('still open');
+            throw new Error('still open');
+          });
+        </script></body>
+        </html>
+        """;
+
     private const string NestedConsole = """
         <!doctype html>
         <html>
@@ -91,29 +114,42 @@ public sealed class ConsoleMessagesAndUncaughtErrorsTests
         ["/console"] = Console,
         ["/page-errors"] = PageErrors,
         ["/thrown-values"] = ThrownValues,
+        ["/thrown-burst"] = ThrownBurst,
         ["/worker-throws"] = WorkerThrows,
+        ["/console-ticks"] = ConsoleTicks,
         ["/nested-console"] = NestedConsole,
     };
 
-    internal static Task<TinySite> StartSiteAsync() =>
-        TinySite.StartAsync(async context =>
-        {
-            if (Pages.TryGetValue(context.Request.Url!.AbsolutePath, out var page))
+    private static Task<TinySite> StartSiteAsync() =>
+        TinySite.StartAsync(
+            async context =>
             {
-                await TinySite.RespondAsync(context, page);
-                return;
-            }
+                if (Pages.TryGetValue(context.Request.Url!.AbsolutePath, out var page))
+                {
+                    await TinySite.RespondAsync(context, page);
+                    return;
+                }
 
-            context.Response.StatusCode = 404;
-            context.Response.Close();
-        });
+                context.Response.StatusCode = 404;
+                context.Response.Close();
+            },
+            extraHosts: ["localhost"]
+        );
 
-    internal sealed class Opened(TinySite site, IEngineSession session, ConcurrentQueue<AppLogEntry> entries)
-        : IAsyncDisposable
+    internal sealed class Opened(
+        TinySite site,
+        IEngineSession session,
+        ConcurrentQueue<AppLogEntry> entries,
+        RemoteChrome? remote = null
+    ) : IAsyncDisposable
     {
         public string Url => site.Url.TrimEnd('/');
 
         public IBrowserSession Session => (IBrowserSession)session;
+
+        public IEngineSession EngineSession => session;
+
+        public RemoteChrome? Remote => remote;
 
         public IReadOnlyList<AppLogEntry> Entries => [.. entries];
 
@@ -144,7 +180,21 @@ public sealed class ConsoleMessagesAndUncaughtErrorsTests
         {
             await session.DisposeAsync();
             site.Dispose();
+            if (remote is not null)
+            {
+                await remote.DisposeAsync();
+            }
         }
+    }
+
+    /// <summary>Counts the uncaught errors a page reports, as Playwright's <c>page.pageErrors()</c> records them (upstream's <c>tab.pageErrors({ filter: 'all' })</c>).</summary>
+    private sealed class PageErrorCounter
+    {
+        private int _count;
+
+        public PageErrorCounter(IPage page) => page.PageError += (_, _) => Interlocked.Increment(ref _count);
+
+        public int Count => Volatile.Read(ref _count);
     }
 
     internal static async Task<Opened> StartAsync(
@@ -168,6 +218,65 @@ public sealed class ConsoleMessagesAndUncaughtErrorsTests
         );
         return new Opened(site, session, entries);
     }
+
+    /// <summary>Opens an attempt on a remote Chrome whose own tab first ran <paramref name="prepare"/> (upstream's <c>startPersistent</c>).</summary>
+    private static async Task<Opened> StartPersistentAsync(
+        Func<IPage, string, Task> prepare,
+        IReadOnlyList<WebInitScript>? initScripts = null
+    )
+    {
+        var site = await StartSiteAsync();
+        var remote = await RemoteChrome.LaunchAsync();
+        try
+        {
+            using (var playwright = await Playwright.CreateAsync())
+            {
+                var host = await playwright.Chromium.ConnectOverCDPAsync(remote.Endpoint);
+                try
+                {
+                    await prepare(host.Contexts[0].Pages[0], site.Url.TrimEnd('/'));
+                }
+                finally
+                {
+                    await host.CloseAsync();
+                }
+            }
+
+            var entries = new ConcurrentQueue<AppLogEntry>();
+            var engine = new WebEngine(
+                new WebEngineOptions
+                {
+                    Headless = true,
+                    Connect = new WebConnectOptions
+                    {
+                        CdpEndpoint = _ => Task.FromResult<CdpTarget>(remote.Endpoint),
+                        ReconnectEndpoint = _ => Task.FromResult<CdpTarget>(remote.Endpoint),
+                    },
+                    InitScripts = initScripts,
+                }
+            );
+            var session = await engine.StartAsync(
+                new EngineStartOptions { BaseUrl = site.Url, AppLog = entries.Enqueue },
+                CancellationToken.None
+            );
+            return new Opened(site, session, entries, remote);
+        }
+        catch
+        {
+            await remote.DisposeAsync();
+            site.Dispose();
+            throw;
+        }
+    }
+
+    private static string[] Paths(Opened opened) =>
+        [
+            .. WebEngine
+                .SurfaceOf(opened.EngineSession)!
+                .Context()
+                .Pages.Select(page => new Uri(page.Url).AbsolutePath)
+                .Order(StringComparer.Ordinal),
+        ];
 
     private static (string ScreenId, bool FirstScreen) ScreenOf(AppLogEntry entry) =>
         (entry.ScreenId ?? "", entry.FirstScreen);
@@ -385,5 +494,234 @@ public sealed class ConsoleMessagesAndUncaughtErrorsTests
         Assert.Equal(["from frame", "from worker"], SortedTexts(From(first.Id)));
         Assert.All(From(first.Id), entry => Assert.True(entry.FirstScreen));
         Assert.Equal([true, false], (await opened.ScreensAsync()).Select(screen => screen.Active));
+    }
+
+    [Fact]
+    public async Task Reports_nothing_from_before_the_attempt_on_a_persistent_browser_while_reporting_init_script_entries()
+    {
+        await using var opened = await StartPersistentAsync(
+            async (tab, url) =>
+            {
+                var errors = new PageErrorCounter(tab);
+                await tab.GotoAsync(url + "/page-errors");
+                await tab.EvaluateAsync("() => { console.log('before the attempt'); return null; }");
+                await PollAsync(() => errors.Count == 2);
+            },
+            initScripts:
+            [
+                WebInitScript.FromSource(
+                    "if (location.protocol === 'http:') { console.log('from init script'); throw new Error('from init script'); }"
+                ),
+            ]
+        );
+        await opened.GotoAsync("/");
+        await opened.Session.EvaluateAsync("(console.log('after'), null)", null, false, CancellationToken.None);
+
+        await PollAsync(() => SortedTexts(opened.Entries).SequenceEqual(["after", "from init script"]));
+        await PollAsync(() => Messages(opened.Errors).SequenceEqual(["from init script"]));
+        Assert.Equal(["after", "from init script"], SortedTexts(opened.Entries));
+        Assert.Equal(["from init script"], Messages(opened.Errors));
+    }
+
+    [Fact]
+    public async Task Reports_nothing_the_persistent_tabs_document_logs_or_throws_until_it_leaves()
+    {
+        await using var opened = await StartPersistentAsync(
+            async (tab, url) =>
+            {
+                var errors = new PageErrorCounter(tab);
+                await tab.GotoAsync(url + "/console-ticks");
+                await PollAsync(() => errors.Count > 0);
+            }
+        );
+        await opened.GotoAsync("/");
+        await opened.Session.EvaluateAsync("(console.log('after'), null)", null, false, CancellationToken.None);
+
+        await PollAsync(() => SortedTexts(opened.Entries).SequenceEqual(["after"]));
+        Assert.Equal(["after"], SortedTexts(opened.Entries));
+        Assert.Empty(opened.Errors);
+    }
+
+    [Fact]
+    public async Task Reports_nothing_from_another_tab_the_persistent_browser_had_open_across_a_reconnect_too()
+    {
+        // Both tabs tick, since the browser does not say which of them it lists first, the one the attempt takes.
+        await using var opened = await StartPersistentAsync(
+            async (tab, url) =>
+            {
+                var other = await tab.Context.NewPageAsync();
+                var pages = new[] { tab, other };
+                var counters = pages.Select(page => new PageErrorCounter(page)).ToArray();
+                for (var index = 0; index < pages.Length; index++)
+                {
+                    await pages[index].GotoAsync(url + "/console-ticks");
+                    await PollAsync(() => counters[index].Count > 0);
+                }
+            }
+        );
+        await opened.GotoAsync("/");
+        await opened.Session.EvaluateAsync("(console.log('after'), null)", null, false, CancellationToken.None);
+        await PollAsync(() => SortedTexts(opened.Entries).SequenceEqual(["after"]));
+
+        await WebEngine.SurfaceOf(opened.EngineSession)!.Context().Browser!.CloseAsync();
+        await opened.Session.EvaluateAsync("(console.log('reconnected'), null)", null, false, CancellationToken.None);
+
+        await PollAsync(() => SortedTexts(opened.Entries).SequenceEqual(["after", "reconnected"]));
+        Assert.Equal(["after", "reconnected"], SortedTexts(opened.Entries));
+        Assert.Empty(opened.Errors);
+        Assert.Equal(["/", "/console-ticks"], Paths(opened));
+    }
+
+    [Fact]
+    public async Task Reports_nothing_from_a_tab_another_client_opens_in_the_persistent_browser_during_the_attempt()
+    {
+        await using var opened = await StartPersistentAsync((_, _) => Task.CompletedTask);
+        await opened.GotoAsync("/");
+        using (var playwright = await Playwright.CreateAsync())
+        {
+            var host = await playwright.Chromium.ConnectOverCDPAsync(opened.Remote!.Endpoint);
+            try
+            {
+                var other = await host.Contexts[0].NewPageAsync();
+                var errors = new PageErrorCounter(other);
+                await other.GotoAsync(opened.Url + "/console-ticks");
+                await PollAsync(() => errors.Count > 0);
+            }
+            finally
+            {
+                await host.CloseAsync();
+            }
+        }
+
+        await opened.Session.EvaluateAsync("(console.log('after'), null)", null, false, CancellationToken.None);
+        await PollAsync(() => SortedTexts(opened.Entries).SequenceEqual(["after"]));
+        Assert.Equal(["after"], SortedTexts(opened.Entries));
+        Assert.Empty(opened.Errors);
+    }
+
+    [Fact]
+    public async Task Opens_a_new_tab_and_reports_what_it_logs_when_the_persistent_browsers_own_tab_closed_and_another_client_opened_one()
+    {
+        await using var opened = await StartPersistentAsync((_, _) => Task.CompletedTask);
+        using (var playwright = await Playwright.CreateAsync())
+        {
+            var host = await playwright.Chromium.ConnectOverCDPAsync(opened.Remote!.Endpoint);
+            try
+            {
+                var context = host.Contexts[0];
+                var own = context.Pages[0];
+                var other = await context.NewPageAsync();
+                var errors = new PageErrorCounter(other);
+                await other.GotoAsync(opened.Url + "/console-ticks");
+                await own.CloseAsync();
+                await PollAsync(() => errors.Count > 0);
+            }
+            finally
+            {
+                await host.CloseAsync();
+            }
+        }
+
+        await PollAsync(() => WebEngine.SurfaceOf(opened.EngineSession)!.Context().Pages.Count == 1);
+        await opened.GotoAsync("/");
+        await opened.Session.EvaluateAsync("(console.log('after'), null)", null, false, CancellationToken.None);
+        await PollAsync(() => SortedTexts(opened.Entries).SequenceEqual(["after"]));
+        Assert.Equal(["after"], SortedTexts(opened.Entries));
+        Assert.Empty(opened.Errors);
+        Assert.Equal(["/", "/console-ticks"], Paths(opened));
+    }
+
+    [Fact]
+    public async Task Reports_nothing_from_a_tab_another_client_opens_in_the_persistent_browser_while_the_connection_is_down()
+    {
+        await using var opened = await StartPersistentAsync((_, _) => Task.CompletedTask);
+        await opened.GotoAsync("/");
+        await WebEngine.SurfaceOf(opened.EngineSession)!.Context().Browser!.CloseAsync();
+        using (var playwright = await Playwright.CreateAsync())
+        {
+            var host = await playwright.Chromium.ConnectOverCDPAsync(opened.Remote!.Endpoint);
+            try
+            {
+                var other = await host.Contexts[0].NewPageAsync();
+                var errors = new PageErrorCounter(other);
+                await other.GotoAsync(opened.Url + "/console-ticks");
+                await PollAsync(() => errors.Count > 0);
+            }
+            finally
+            {
+                await host.CloseAsync();
+            }
+        }
+
+        await opened.Session.EvaluateAsync("(console.log('reconnected'), null)", null, false, CancellationToken.None);
+        await PollAsync(() => SortedTexts(opened.Entries).SequenceEqual(["reconnected"]));
+        Assert.Equal(["reconnected"], SortedTexts(opened.Entries));
+        Assert.Empty(opened.Errors);
+    }
+
+    [Fact]
+    public async Task Reports_nothing_from_a_tab_that_a_tab_of_another_client_opens_in_the_persistent_browser()
+    {
+        await using var opened = await StartPersistentAsync((_, _) => Task.CompletedTask);
+        await opened.GotoAsync("/");
+        using (var playwright = await Playwright.CreateAsync())
+        {
+            var host = await playwright.Chromium.ConnectOverCDPAsync(opened.Remote!.Endpoint);
+            try
+            {
+                var context = host.Contexts[0];
+                var other = await context.NewPageAsync();
+                await other.GotoAsync(opened.Url + "/");
+                var popup = await context.RunAndWaitForPageAsync(() =>
+                    other.EvaluateAsync("url => { window.open(url); return null; }", opened.Url + "/console-ticks")
+                );
+                var errors = new PageErrorCounter(popup);
+                await PollAsync(() => errors.Count > 0);
+            }
+            finally
+            {
+                await host.CloseAsync();
+            }
+        }
+
+        await opened.Session.EvaluateAsync("(console.log('after'), null)", null, false, CancellationToken.None);
+        await PollAsync(() => SortedTexts(opened.Entries).SequenceEqual(["after"]));
+        Assert.Equal(["after"], SortedTexts(opened.Entries));
+        Assert.Empty(opened.Errors);
+    }
+
+    [Fact]
+    public async Task Reports_the_values_a_frame_in_another_process_throws_as_Playwright_split_them_at_once()
+    {
+        // The remote Chrome puts each site in its own process, where the Chromium Playwright launches here does not.
+        await using var opened = await StartPersistentAsync((_, _) => Task.CompletedTask);
+        await opened.GotoAsync("/");
+        var burst = opened.Url.Replace("127.0.0.1", "localhost", StringComparison.Ordinal) + "/thrown-burst";
+        var src = System.Text.Json.JsonSerializer.Serialize(burst);
+        await opened.Session.EvaluateAsync(
+            $"(() => {{ const frame = document.createElement('iframe'); frame.src = {src}; document.body.append(frame); return null; }})()",
+            null,
+            false,
+            CancellationToken.None
+        );
+
+        await PollAsync(() => opened.Errors.Count == 101, 500);
+        Assert.Equal(new ErrorParts("burst", "", ""), opened.Errors[1].Error);
+    }
+
+    [Fact]
+    public async Task Names_the_tabs_screen_on_every_entry_it_logs_while_the_engine_reconnects()
+    {
+        await using var opened = await StartPersistentAsync((_, _) => Task.CompletedTask);
+        await opened.GotoAsync("/console-ticks");
+        var first = (await opened.ScreensAsync())[0];
+        await PollAsync(() => opened.Entries.Count > 0);
+
+        await WebEngine.SurfaceOf(opened.EngineSession)!.Context().Browser!.CloseAsync();
+        var reconnected = opened.Entries.Count;
+        await opened.Session.EvaluateAsync("() => null", null, false, CancellationToken.None);
+
+        await PollAsync(() => opened.Entries.Count > reconnected + 10);
+        Assert.DoesNotContain(opened.Entries, entry => entry.ScreenId != first.Id || !entry.FirstScreen);
     }
 }

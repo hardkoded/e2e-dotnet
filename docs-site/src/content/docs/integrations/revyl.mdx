@@ -43,7 +43,7 @@ var ios = new MobileOptions
             OsVersion = "iOS 27.0",
         }
     ),
-    App = new MobileApp { BundleId = "com.example.app" },
+    App = new MobileAppDeclaration { BundleId = "com.example.app" },
 };
 
 var android = new MobileOptions
@@ -53,13 +53,13 @@ var android = new MobileOptions
     Provider = new RevylDevices(
         new RevylDevicesOptions { App = "https://builds.example.com/app.apk", Device = "Pixel 7" }
     ),
-    App = new MobileApp { BundleId = "com.example.app" },
+    App = new MobileAppDeclaration { BundleId = "com.example.app" },
 };
 ```
 
 Revyl installs `App` when it starts each device, so leave `App.AppPath` off the target. For Android, `BundleId` is the app's package name.
 
-Without `App`, each device starts with no app, and the provider uploads the target's `App.AppPath` to it and installs it there: a zipped iOS simulator `.app` or an Android `.apk`. Do not also call `MobileContext.InstallAppAsync()` for that build, because that uploads it a second time.
+Without `App`, each device starts with no app, and the provider uploads the target's `App.AppPath` to it and installs it there: a zipped iOS simulator `.app` or an Android `.apk`. Do not also call `App.Members<MobileApp>().InstallAsync()` for that build, because that uploads it a second time.
 
 ```csharp
 var local = new MobileOptions
@@ -67,7 +67,7 @@ var local = new MobileOptions
     Platform = MobilePlatform.Android,
     Coordinates = MobileCoordinates.Px,
     Provider = new RevylDevices(new RevylDevicesOptions { Device = "Pixel 7" }),
-    App = new MobileApp { AppPath = "./build/app-debug.apk", BundleId = "com.example.app" },
+    App = new MobileAppDeclaration { AppPath = "./build/app-debug.apk", BundleId = "com.example.app" },
 };
 ```
 
@@ -92,7 +92,7 @@ An invalid option fails at construction with `INVALID_CONFIG`.
 - The app runs on Revyl's network, not yours, and port reverse is not available, so it cannot reach `localhost` or a server on your network. Point it at a server it can reach over `https`.
 - Revyl devices do not record video: an attempt that records one fails with `UNSUPPORTED_CAPABILITY`. Use `Screen.ScreenshotAsync()` for evidence instead.
 - Revyl enters text at a point. Use `Fill`. `PressSequentially` and typing into the focused field fail with `UNSUPPORTED_CAPABILITY`.
-- `PressAsync("Backspace")` and `MobileContext.Keyboard.PressAsync("Backspace")` fail with `UNSUPPORTED_CAPABILITY` on both platforms, since the delete key is typed into the focused field. On Android, the error comes before anything is sent. On iOS, `Locator.PressAsync("Backspace")` first taps an unfocused field, which only focuses it. Use `ClearAsync()` or `FillAsync()`.
+- `PressAsync("Backspace")` and `Screen.Keyboard.PressAsync("Backspace")` fail with `UNSUPPORTED_CAPABILITY` on both platforms, since the delete key is typed into the focused field. On Android, the error comes before anything is sent. On iOS, `Locator.PressAsync("Backspace")` first taps an unfocused field, which only focuses it. Use `ClearAsync()` or `FillAsync()`.
 - Revyl Android reports no display density, so screen reads and point actions fail with `UNSUPPORTED_CAPABILITY` under the default dp mode. Set [`Coordinates = MobileCoordinates.Px`](/get-started/mobile/#coordinates) on the `MobileOptions` of Revyl Android targets.
 - `SetAppearance` and `SetPermission` work on both platforms, but Revyl's iOS simulators refuse the `camera` and `notifications` permissions. `SetOrientation` turns an Android device to all four sides, and an iOS device to `portrait` and `landscape-left` only. `SetLocation` works on iOS, and `ClearKeychain` works on iOS only.
 - These `Device` methods fail with `UNSUPPORTED_CAPABILITY`: `SetNetwork`, `SetAirplaneMode`, `SetLocation` on Android, `ClearLocation`, `SetBiometrics`, `EnrollBiometrics`, `Clipboard`, and `SetClipboard`. `ForegroundApp` fails on Android, and `Back` fails on iOS.

@@ -82,6 +82,31 @@ and after a screen closes hold what was kept. Needs an engine that declares [Log
 
 ## Methods
 
+<a id="E2E_App_CloseAsync_"></a>
+<a id="E2E_App_CloseAsync_System_Threading_CancellationToken_"></a>
+
+### CloseAsync(CancellationToken)
+
+
+```csharp
+public Task CloseAsync(CancellationToken cancellationToken = default)
+```
+
+
+Closes the app and keeps the context: a browser closes every tab while keeping its cookies, storage, routes, and scripts, and a device,
+Electron, or desktop app quits. Storage, cookies, and routes stay, and the next `OpenAsync` starts the app fresh. Screen reads then fail with
+`APP_NOT_OPEN` and [IsClosedAsync(CancellationToken)](/api/E2E/WindowScreen/#E2E_WindowScreen_IsClosedAsync_System_Threading_CancellationToken_) is true until `OpenAsync` opens the app again on the same first
+screen; on the web, `NavigateAsync` opens a fresh tab. Upstream's `app.close`.
+Throws `UNSUPPORTED_CAPABILITY` on an engine that cannot close its app.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) | Cancels the close. |
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
 <a id="E2E_App_Members_"></a>
 <a id="E2E_App_Members__1"></a>
 

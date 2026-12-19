@@ -555,18 +555,26 @@ Calls `handler` at each `pageEvent`; dispose the result to stop. Upstream's `on`
 **Returns:** [IDisposable](https://learn.microsoft.com/dotnet/api/system.idisposable)
 
 <a id="E2E_Electron_PageTarget_ReloadAsync_"></a>
-<a id="E2E_Electron_PageTarget_ReloadAsync"></a>
+<a id="E2E_Electron_PageTarget_ReloadAsync_E2E_Electron_Budget_System_Threading_CancellationToken_"></a>
 
-### ReloadAsync()
+### ReloadAsync(Budget, CancellationToken)
 
 
 ```csharp
-public Task ReloadAsync()
+public Task ReloadAsync(Budget budget, CancellationToken signal = default)
 ```
 
 
 Reloads the page's document and completes once the new one has loaded: a load the document before it was still finishing does not
-count. Throws when the window closes or its renderer crashes instead. Upstream's `reload`.
+count. A reload refused while the page is committing a new document is sent again until `budget` runs out. Throws
+when the window closes or its renderer crashes instead. Upstream's `reload`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `budget` | [Budget](/api/E2E.Electron/Budget/) | The call's budget: it sends the command, and its mark is withdrawn when a send is refused. |
+| `signal` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) | The call's cancellation. |
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
@@ -590,6 +598,39 @@ Reserves `count` ids for one read's new nodes and returns the first: a read that
 | `count` | [int](https://learn.microsoft.com/dotnet/api/system.int32) |  |
 
 **Returns:** [long](https://learn.microsoft.com/dotnet/api/system.int64)
+
+<a id="E2E_Electron_PageTarget_RetryWhileCommittingAsync_"></a>
+<a id="E2E_Electron_PageTarget_RetryWhileCommittingAsync__1_System_Func_System_Threading_Tasks_Task___0___E2E_Internal_Deadline_System_Threading_CancellationToken_System_Action_System_TimeProvider_"></a>
+
+### `RetryWhileCommittingAsync<T>(Func<Task<T>>, Deadline, CancellationToken, Action?, TimeProvider?)`
+
+
+```csharp
+public static Task<T> RetryWhileCommittingAsync<T>(Func<Task<T>> send, Deadline deadline, CancellationToken signal = default, Action? onRefused = null, TimeProvider? clock = null)
+```
+
+
+Retries a CDP `Page.*` command across Chromium's brief RenderDocument commit gap (`-32000: Not attached to an active page`)
+until it succeeds or `deadline` expires. Calls `onRefused` on a committing-page refusal so a caller
+can withdraw an optimistic commit mark before waiting. Upstream's `retryWhileCommitting`.
+
+**Type parameters**
+
+| Name | Description |
+| --- | --- |
+| `T` |  |
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `send` | [Func&lt;Task&lt;T&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.func-1) | One attempt. |
+| `deadline` | [Deadline](/api/E2E.Internal/Deadline/) | When the retries stop. |
+| `signal` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) | Cuts the wait between attempts short. |
+| `onRefused` | [Action](https://learn.microsoft.com/dotnet/api/system.action) | Called on each refusal, before the wait. |
+| `clock` | [TimeProvider](https://learn.microsoft.com/dotnet/api/system.timeprovider) | .NET-only: the clock the deadline and the wait read. Default: the system's. |
+
+**Returns:** [Task&lt;T&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
 
 <a id="E2E_Electron_PageTarget_ScriptAsync_"></a>
 <a id="E2E_Electron_PageTarget_ScriptAsync_System_String_System_Nullable_System_Int32__"></a>

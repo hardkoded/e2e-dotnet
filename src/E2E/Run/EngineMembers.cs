@@ -11,7 +11,7 @@ namespace E2E;
 /// <summary>
 /// What an engine adds to one core object (<see cref="EngineMembersSpec.Context"/> to the <c>context</c>, <see cref="EngineMembersSpec.Screen"/> to a
 /// screen): built from the declared factory on first read, over the attempt, and kept. Upstream's <c>addMembers</c> (<c>run/context.ts</c>) copies the
-/// members onto the core object; a C# object takes none at run time, so <see cref="Context.Members{T}"/> and <see cref="WindowScreen.Members{T}"/> read them as the
+/// members onto the core object; a C# object takes none at run time, so <see cref="Context.Members{T}"/> and <see cref="Screen.Members{T}"/> read them as the
 /// type the engine declares.
 /// </summary>
 internal sealed class EngineMembers(string what, Delegate? factory, Func<EngineFixtureContext> context)

@@ -93,12 +93,12 @@ public static class DevicePermissions
 /// Upstream reads these from the target's <c>app</c>; the port has no target config for a device yet, so
 /// <see cref="MobileOptions.App"/> carries them.
 /// </summary>
-public sealed record MobileApp
+public sealed record MobileAppDeclaration
 {
     /// <summary>The bundle id, package, or display name <c>app.open()</c> launches.</summary>
     public string? BundleId { get; init; }
 
-    /// <summary>The build the suite installs with <c>context.installApp()</c>, relative to the project root.</summary>
+    /// <summary>The build the suite installs with <c>app.install()</c>, relative to the project root.</summary>
     public string? AppPath { get; init; }
 
     /// <summary>Arguments every fresh launch of the app takes: process arguments on iOS, <c>am start</c> arguments on Android.</summary>
@@ -121,7 +121,7 @@ public sealed record MobileApp
 
     /// <summary>
     /// The link base a path <c>navigate</c> opens joins: <c>app.open("/orders/42")</c> opens <c>shopapp://orders/42</c> under <c>shopapp://</c>. Upstream's
-    /// <c>MobileApp.linkBase</c>.
+    /// <c>MobileAppDeclaration.linkBase</c>.
     /// </summary>
     public string? LinkBase { get; init; }
 }
@@ -162,7 +162,7 @@ public sealed record MobileOptions
     public string TargetName { get; init; } = "mobile";
 
     /// <summary>The app under test.</summary>
-    public MobileApp App { get; init; } = new();
+    public MobileAppDeclaration App { get; init; } = new();
 
     public SnapshotMode Snapshot { get; init; } = SnapshotMode.Full;
 

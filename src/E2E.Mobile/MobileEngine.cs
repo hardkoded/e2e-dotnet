@@ -111,6 +111,8 @@ public static class MobileEngine
                 // A pinned-app engine opens no URL: its restart launches the app (upstream's launchesPinnedApp reads restart-without-open).
                 Session = new EngineSessionSpec
                 {
+                    OpenApp = (options, operation) =>
+                        Surface().OpenRequestedAppAsync(options, operation, operation.Signal),
                     OpenLink = (url, operation) => Surface().OpenLinkAsync(url, operation, operation.Signal),
                     Navigate = (navigate, operation) =>
                         Surface()
@@ -123,6 +125,7 @@ public static class MobileEngine
                     Back = operation => Surface().BackAsync(operation, operation.Signal),
                     Restart = operation => Surface().RestartAsync(operation, operation.Signal),
                     Reset = operation => Surface().ClearStateAsync(operation.Signal),
+                    Close = operation => Surface().CloseAppAsync(operation.Signal),
                 },
                 Artifacts = new EngineArtifactsSpec
                 {
@@ -143,6 +146,12 @@ public static class MobileEngine
                 {
                     Context = new Func<EngineFixtureContext, Device>(DeviceOf),
                     ContextFactory = MobileContext.Create,
+                },
+                // The app's builds, the screen's viewport and selector, and the keyboard's isShown, as upstream's handle extend adds them.
+                Extend = (step, screen) =>
+                {
+                    var surface = Surface();
+                    return MobileExtension.Create(step, screen, surface, surface.Held);
                 },
                 Fixtures = new Dictionary<string, Delegate>
                 {

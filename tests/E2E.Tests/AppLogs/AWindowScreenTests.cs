@@ -52,13 +52,15 @@ public sealed class AWindowScreenTests
     }
 
     [Fact]
-    public async Task Keeps_a_closed_screens_entries_and_watches_its_own_screen_only()
+    public async Task Keeps_a_closed_screens_entries_and_watches_and_subscribes_on_its_own_screen_only()
     {
         await using var attempt = await WindowedAttempt.OpenAsync();
         var context = attempt.Context;
         var popupId = attempt.Windows.Add("Popup");
         var popup = Assert.Single(await context.ScreensAsync(new ScreenMatcher { Title = "Popup" }));
         var watched = popup.Logs.Watch();
+        var seen = new List<string>();
+        popup.Logs.Subscribe(entry => seen.Add(entry.Text));
         attempt.Report(new AppLogEntry(AppLogSource.Console, AppLogLevel.Warning, "popup says", ScreenId: popupId));
         attempt.Report(
             new AppLogEntry(
@@ -70,9 +72,11 @@ public sealed class AWindowScreenTests
             )
         );
         await popup.CloseAsync();
+        await attempt.SettleAsync();
         Assert.True(await popup.IsClosedAsync());
         Assert.Equal(["popup says"], AppLogsAttempt.Texts(await popup.Logs.SnapshotAsync()));
         Assert.Equal(["popup says"], AppLogsAttempt.Texts(await watched.SnapshotAsync()));
+        Assert.Equal(["popup says"], seen);
         Assert.Equal(["first says"], AppLogsAttempt.Texts(await context.Screen.Logs.SnapshotAsync()));
     }
 

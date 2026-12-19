@@ -90,26 +90,77 @@ public sealed class ServiceValues : IReadOnlyDictionary<string, object>
     public static ServiceValues Empty { get; } = new(new Dictionary<string, object>());
 
     private readonly Dictionary<string, object> _values;
+    private readonly Action<string>? _onRead;
+    private readonly Action? _onReadAll;
 
     internal ServiceValues(Dictionary<string, object> values) => _values = values;
 
-    /// <inheritdoc />
-    public int Count => _values.Count;
+    private ServiceValues(Dictionary<string, object> values, Action<string>? onRead, Action? onReadAll)
+    {
+        _values = values;
+        _onRead = onRead;
+        _onReadAll = onReadAll;
+    }
+
+    /// <summary>
+    /// The same values, reporting each key read and each listing (upstream's recording <c>Proxy</c> over the service values): an app
+    /// command's <c>env</c> function reads through it so the command holds the services it read.
+    /// </summary>
+    internal static ServiceValues Recording(ServiceValues values, Action<string> onRead, Action onReadAll)
+    {
+        ArgumentNullException.ThrowIfNull(values);
+        ArgumentNullException.ThrowIfNull(onRead);
+        ArgumentNullException.ThrowIfNull(onReadAll);
+        return new ServiceValues(values._values, onRead, onReadAll);
+    }
 
     /// <inheritdoc />
-    public IEnumerable<string> Keys => _values.Keys;
+    public int Count
+    {
+        get
+        {
+            _onReadAll?.Invoke();
+            return _values.Count;
+        }
+    }
 
     /// <inheritdoc />
-    public IEnumerable<object> Values => _values.Values;
+    public IEnumerable<string> Keys
+    {
+        get
+        {
+            _onReadAll?.Invoke();
+            return _values.Keys;
+        }
+    }
 
     /// <inheritdoc />
-    public object this[string key] => _values[key];
+    public IEnumerable<object> Values
+    {
+        get
+        {
+            _onReadAll?.Invoke();
+            return _values.Values;
+        }
+    }
+
+    /// <inheritdoc />
+    public object this[string key]
+    {
+        get
+        {
+            _onRead?.Invoke(key);
+            return _values[key];
+        }
+    }
 
     /// <summary>The value service <paramref name="name"/> yielded, as the type its <c>DefineService</c> yields.</summary>
     /// <exception cref="KeyNotFoundException">No service has that name.</exception>
     public TValue Get<TValue>(string name)
-        where TValue : class =>
-        _values.TryGetValue(name, out var value)
+        where TValue : class
+    {
+        _onRead?.Invoke(name);
+        return _values.TryGetValue(name, out var value)
             ? (TValue)value
             : throw new KeyNotFoundException(
                 "no service named \""
@@ -117,22 +168,36 @@ public sealed class ServiceValues : IReadOnlyDictionary<string, object>
                     + "\"; services: "
                     + (_values.Count == 0 ? "none" : string.Join(", ", _values.Keys))
             );
+    }
 
     /// <inheritdoc />
-    public bool ContainsKey(string key) => _values.ContainsKey(key);
+    public bool ContainsKey(string key)
+    {
+        _onRead?.Invoke(key);
+        return _values.ContainsKey(key);
+    }
 
     /// <inheritdoc />
-    public bool TryGetValue(string key, out object value) => _values.TryGetValue(key, out value!);
+    public bool TryGetValue(string key, out object value)
+    {
+        _onRead?.Invoke(key);
+        return _values.TryGetValue(key, out value!);
+    }
 
     /// <inheritdoc />
-    public IEnumerator<KeyValuePair<string, object>> GetEnumerator() => _values.GetEnumerator();
+    public IEnumerator<KeyValuePair<string, object>> GetEnumerator()
+    {
+        _onReadAll?.Invoke();
+        return _values.GetEnumerator();
+    }
 
     IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
 }
 
 /// <summary>
 /// The function that builds <c>app.command.env</c> from the services (upstream's <c>env</c> function, <c>types.ts</c> <c>CommandConfig</c>).
-/// The run calls it once, after the services start and before any app command starts, and checks what it returns like an <c>env</c> object.
+/// The run calls it once for each distinct set of services its targets see, after the services start and before any app command starts, and
+/// checks what it returns like an <c>env</c> object.
 /// A null value is dropped, so the app keeps the variable it inherits. <paramref name="cancellationToken"/> is cancelled when the run is.
 /// </summary>
 public delegate Task<IReadOnlyDictionary<string, string?>> CommandEnv(

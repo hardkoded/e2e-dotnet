@@ -114,6 +114,12 @@ internal sealed class SessionHostOptions
 
     /// <summary>Logs a line for the operator and the client: <c>info</c>, <c>warning</c>, or <c>error</c>.</summary>
     public Action<string, string> Log { get; init; } = static (_, _) => { };
+
+    /// <summary>
+    /// Test seam (.NET-only): runs when a session's teardown ends, after its engine and app stopped; a throw fails the close,
+    /// as upstream's <c>onSessionEnd</c> hook does. The port sends no telemetry, so it has no usage hook.
+    /// </summary>
+    public Action? OnSessionEnd { get; init; }
 }
 
 /// <summary>
@@ -528,6 +534,7 @@ internal sealed class SessionHost : IDisposable
         IAppProcesses? apps = null;
         IAppProcesses? testHold = null;
         IAppProcesses? releaseTestHold = null;
+        ServiceValues? openedServices = null;
         SessionTests.TestAssembly? loadedTests = null;
         try
         {
@@ -567,12 +574,16 @@ internal sealed class SessionHost : IDisposable
 
                 // The host holds the config's services and the target's app command for the test, as for any session: the test's fixture
                 // takes them instead of starting its own.
-                (var hostTarget, testHold) = await RunApps
+                var testAcquisition = await RunApps
                     .AcquireAsync(config, target, null, abort.Token, AppExited)
                     .ConfigureAwait(false);
+                var hostTarget = testAcquisition.Target;
+                testHold = testAcquisition.Processes;
                 apps = testHold;
                 var started = Stopwatch.StartNew();
-                ran = await runner.RunAsync(tests, testName, abort.Token, config, hostTarget).ConfigureAwait(false)
+                ran = await runner
+                    .RunAsync(tests, testName, abort.Token, config, hostTarget, testAcquisition.Services)
+                    .ConfigureAwait(false)
                     ?? throw new ConfigurationException(
                         "NO_TESTS",
                         "no test named \""
@@ -678,9 +689,12 @@ internal sealed class SessionHost : IDisposable
                 }
 
                 // The target's app command starts before the session opens, and the URL is on the port it was started on.
-                (target, apps) = await RunApps
+                var acquisition = await RunApps
                     .AcquireAsync(config, target, null, abort.Token, AppExited)
                     .ConfigureAwait(false);
+                (target, apps) = acquisition;
+                var sessionServices = acquisition.Services;
+                openedServices = sessionServices;
                 if (releaseTestHold is not null)
                 {
                     await releaseTestHold.StopAsync(_ => { }).ConfigureAwait(false);
@@ -694,11 +708,7 @@ internal sealed class SessionHost : IDisposable
                             Engine = engine,
                             EngineHandle = handle,
                             Definition = definition,
-                            Services = TargetServiceValues.Of(
-                                RunApps.ServicesOf(config),
-                                config.ServiceEntries,
-                                target
-                            ),
+                            Services = sessionServices,
                             Registry = config.Secrets,
                             Config = HostTestFilters.Resolve(config, [], target: target),
                             BaseUrl = target.App.Url,
@@ -829,7 +839,7 @@ internal sealed class SessionHost : IDisposable
                             config.AgentNames[0],
                             config.Agent.Tools,
                             factories,
-                            TargetServiceValues.Of(RunApps.ServicesOf(config), config.ServiceEntries, target)
+                            session.Context.Services
                         )
                         .Tools
                     : config.Agent.Tools,
@@ -857,6 +867,7 @@ internal sealed class SessionHost : IDisposable
                 target,
                 app,
                 config,
+                session.Context.Services,
                 ran is not null,
                 await FirstScreenAsync(
                         live,
@@ -991,60 +1002,67 @@ internal sealed class SessionHost : IDisposable
 
     private async Task<string> TeardownAsync(LiveSession live, string reason)
     {
-        // Cancels the call in flight, if any, so it does not hold the engine the dispose is about to close.
-        await live.Abort.CancelAsync().ConfigureAwait(false);
-        live.StopTimers();
-        var lines = new List<string>
+        try
         {
-            "Session "
-                + live.Id
-                + " closed ("
-                + reason
-                + "); "
-                + live.Calls.ToString(CultureInfo.InvariantCulture)
-                + " tool calls ran.",
-        };
-
-        // A recording still running is saved before the engine goes, and the close says where it went or why it was lost.
-        if (live.Recorder is { } recorder)
-        {
-            try
+            // Cancels the call in flight, if any, so it does not hold the engine the dispose is about to close.
+            await live.Abort.CancelAsync().ConfigureAwait(false);
+            live.StopTimers();
+            var lines = new List<string>
             {
-                using var settle = new CancellationTokenSource(live.CleanupTimeout);
-                if (await recorder.StopAsync(settle.Token).ConfigureAwait(false) is { } recording)
+                "Session "
+                    + live.Id
+                    + " closed ("
+                    + reason
+                    + "); "
+                    + live.Calls.ToString(CultureInfo.InvariantCulture)
+                    + " tool calls ran.",
+            };
+
+            // A recording still running is saved before the engine goes, and the close says where it went or why it was lost.
+            if (live.Recorder is { } recorder)
+            {
+                try
                 {
-                    lines.Add(SessionRecorder.Describe(recording));
+                    using var settle = new CancellationTokenSource(live.CleanupTimeout);
+                    if (await recorder.StopAsync(settle.Token).ConfigureAwait(false) is { } recording)
+                    {
+                        lines.Add(SessionRecorder.Describe(recording));
+                    }
+                }
+#pragma warning disable CA1031 // A recording that cannot be saved is reported to the agent, never thrown past the close.
+                catch (Exception cause)
+#pragma warning restore CA1031
+                {
+                    lines.Add("The running recording could not be saved: " + Tools.CodedMessage(cause));
                 }
             }
-#pragma warning disable CA1031 // A recording that cannot be saved is reported to the agent, never thrown past the close.
+
+            try
+            {
+                live.Session.Complete(live.TestFailure);
+                await live.Attempt.DisposeAsync().ConfigureAwait(false);
+            }
+#pragma warning disable CA1031 // A failed cleanup is reported to the agent, never thrown past the close.
             catch (Exception cause)
 #pragma warning restore CA1031
             {
-                lines.Add("The running recording could not be saved: " + Tools.CodedMessage(cause));
+                lines.Add("Cleanup: " + Tools.CodedMessage(cause));
             }
-        }
 
-        try
+            // The app command stops with the last session that holds it, after the engine is done with it.
+            await live
+                .Apps.StopAsync(failure => lines.Add("Cleanup: " + Tools.CodedMessage(failure)))
+                .ConfigureAwait(false);
+            live.Abort.Dispose();
+            live.Recorder?.Dispose();
+
+            // Redacted here, not only at the tool boundary: CloseAllAsync writes it to stderr.
+            return live.Session.Redactor.Redact(_secrets.Redact(string.Join('\n', lines)));
+        }
+        finally
         {
-            live.Session.Complete(live.TestFailure);
-            await live.Attempt.DisposeAsync().ConfigureAwait(false);
+            _options.OnSessionEnd?.Invoke();
         }
-#pragma warning disable CA1031 // A failed cleanup is reported to the agent, never thrown past the close.
-        catch (Exception cause)
-#pragma warning restore CA1031
-        {
-            lines.Add("Cleanup: " + Tools.CodedMessage(cause));
-        }
-
-        // The app command stops with the last session that holds it, after the engine is done with it.
-        await live
-            .Apps.StopAsync(failure => lines.Add("Cleanup: " + Tools.CodedMessage(failure)))
-            .ConfigureAwait(false);
-        live.Abort.Dispose();
-        live.Recorder?.Dispose();
-
-        // Redacted here, not only at the tool boundary: CloseAllAsync writes it to stderr.
-        return live.Session.Redactor.Redact(_secrets.Redact(string.Join('\n', lines)));
     }
 
     private static async Task DisposeQuietlyAsync(StandaloneAttempt attempt, Action<string> failed)
@@ -1300,6 +1318,7 @@ internal sealed class SessionHost : IDisposable
         TargetConfig target,
         ResolvedApp app,
         E2EConfig config,
+        ServiceValues services,
         bool testRan,
         string screen
     )
@@ -1323,7 +1342,7 @@ internal sealed class SessionHost : IDisposable
             AppLines.For(
                 app,
                 live.OpenedApp || (testRan && live.Capabilities.HasFlag(EngineCapabilities.PinnedApp)),
-                [.. config.Services.Keys],
+                [.. services.Keys],
                 live.Opened
             )
         );

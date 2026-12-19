@@ -213,7 +213,19 @@ public sealed class DispatchLocatorActionTests
         {
             lock (unobserved)
             {
-                unobserved.Add(args.Exception.ToString());
+                // Only this test's own wait ends by its timeout. An earlier upload test's wait left pending ends with its closed page
+                // instead (a target-closed error), so a timeout that names the chooser is the one this test must not leave unobserved.
+                if (
+                    args
+                        .Exception.Flatten()
+                        .InnerExceptions.Any(error =>
+                            error is Microsoft.Playwright.PlaywrightException
+                            && error.Message.Contains("Timeout", StringComparison.Ordinal)
+                        )
+                )
+                {
+                    unobserved.Add(args.Exception.ToString());
+                }
             }
         }
 

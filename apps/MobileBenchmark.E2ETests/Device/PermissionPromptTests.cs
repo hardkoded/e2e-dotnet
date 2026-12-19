@@ -47,7 +47,7 @@ public sealed class PermissionPromptTests : BenchmarkTest
         await MobileContext.AlertAsync(AlertAction.Dismiss);
         await Expect.That(Screen.GetByTestId("denied-banner")).ToBeVisibleAsync();
         await MobileContext.SetPermissionAsync(DevicePermission.Microphone, PermissionState.Grant);
-        await MobileContext.OpenAppAsync("dev.e2e.benchmark", new OpenAppOptions { Relaunch = true });
+        await App.OpenAsync(new MobileAppOpenOptions { App = "dev.e2e.benchmark", Restart = true });
         await OpenScenarioAsync("Permission Prompt");
         await Screen.GetByTestId("request-permission").TapAsync();
         await Expect.That(Screen.GetByTestId("success-message")).ToHaveTextAsync("Microphone enabled");

@@ -128,4 +128,4 @@ dotnet test
 
 ## Not covered here
 
-The upstream repository also denies the prompt, then turns location back on in the Settings app with one `Agent.ActAsync` step, which needs a model. It opens Settings with `MobileContext.OpenAppAsync` and `Relaunch` (`com.apple.Preferences` on iOS, `com.android.settings` on Android).
+The upstream repository also denies the prompt, then turns location back on in the Settings app with one `Agent.ActAsync` step, which needs a model. It opens Settings with `App.OpenAsync` and `Restart` (`com.apple.Preferences` on iOS, `com.android.settings` on Android).

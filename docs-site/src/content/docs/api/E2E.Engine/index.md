@@ -16,7 +16,6 @@ Public types in the `E2E.Engine` namespace.
 | --- | --- |
 | [AppEvent](/api/E2E.Engine/AppEvent/) | What the app did on its own, as the session passes it on: a log line, or where it went. |
 | [AppLogEntry](/api/E2E.Engine/AppLogEntry/) | One line of what the app did on its own, as an engine reports it to AppLog (upstream's AppLogEntry): console output, an exception nothing caught, a failed request. The harness redacts and bounds it. |
-| [AppLogField](/api/E2E.Engine/AppLogField/) | A text field of an app log entry that can be cut at its limit (upstream's AppLogField). |
 | [AppLogEvent](/api/E2E.Engine/AppLogEvent/) | An app log entry the engine reported. |
 | [AppLogRequest](/api/E2E.Engine/AppLogRequest/) | A request that failed or got an error status: the fields of upstream's network engine event. |
 | [AppLogRoute](/api/E2E.Engine/AppLogRoute/) | Upstream's AppLogRoute (engine/session-routes.ts): the route AppLog exposes to engine authors. The engine reports from startAttempt on, before any step records; what arrives before a sink is set waits, up to a bound per kind, and each kind has its own buffer so chatter never crowds out an error. The single implementation is the session's E2E.AppLogRoute, which this class delegates to, so the public route and the one a session routes through hold the same entries (upstream's WAITING_LIMITS of 500 per kind and 50 navigations, and traceOnly). |
@@ -240,6 +239,7 @@ Public types in the `E2E.Engine` namespace.
 
 | Type | Summary |
 | --- | --- |
+| [AppLogField](/api/E2E.Engine/AppLogField/) | A text field of an app log entry that can be cut at its limit (upstream's AppLogField). |
 | [BrowserName](/api/E2E.Engine/BrowserName/) | A browser the engine launches (upstream BrowserName). |
 | [BrowserProtocol](/api/E2E.Engine/BrowserProtocol/) | The protocol a leased browser's endpoint speaks. .NET-only: upstream's lease always carries a CDP endpoint. |
 | [BrowserProviderScope](/api/E2E.Engine/BrowserProviderScope/) | How long a lease lives. Worker (the default) is one browser per worker slot, acquired in prepare and released in finish. Attempt is a fresh browser per attempt, acquired when the attempt starts and released when it ends, reconnected through the lease's ReconnectEndpoint after a transport drop. |

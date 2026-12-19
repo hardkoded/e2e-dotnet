@@ -43,6 +43,17 @@ public sealed class ClassifyActionErrorTests
         Assert.Same(runner, WebErrors.ClassifyAction(runner, Tap));
     }
 
+    [Fact]
+    public void Decides_an_unparsable_selector_before_the_message_shaped_branches_that_would_call_it_stale()
+    {
+        var raw = new PlaywrightException(
+            "locator.click: Unknown engine \"nope\" while parsing selector \"nope=not found\""
+        );
+        var error = Assert.IsType<TestException>(WebErrors.ClassifyAction(raw, Tap));
+        Assert.Equal("INVALID_LOCATOR", error.Code);
+        Assert.Same(raw, error.InnerException);
+    }
+
     [Theory]
     [InlineData("strict mode violation: 2 elements", "NODE_STALE", true)]
     [InlineData(

@@ -392,8 +392,8 @@ internal sealed partial class ElectronSurface
             )
             .ConfigureAwait(false);
 
-    /// <summary>Runs one read of the window an operation goes to, as <see cref="ReadTargetAsync"/> describes. Upstream's <c>inTarget</c>.</summary>
-    private async Task<T?> InTargetAsync<T>(
+    /// <summary>Runs one read of the window an operation goes to, as <see cref="ReadTargetAsync"/> describes. Upstream's <c>inTarget</c>. Internal, not private, as upstream's tests reach it as <c>surface['inTarget']</c>.</summary>
+    internal async Task<T?> InTargetAsync<T>(
         string? screen,
         Deadline deadline,
         Func<AppWindow, Task<T>> readWindow,
@@ -507,7 +507,15 @@ internal sealed partial class ElectronSurface
 
                 var snapshot = Locate.SnapshotOf(raw, ReadContext());
                 return options?.Pixels == true
-                    ? await Capture.WithPixelsAsync(_devtools, raw, snapshot, options.FullPage).ConfigureAwait(false)
+                    ? await Capture
+                        .WithPixelsAsync(
+                            _devtools,
+                            raw,
+                            snapshot,
+                            options.FullPage,
+                            options.Scale ?? ScreenshotScale.Css
+                        )
+                        .ConfigureAwait(false)
                     : snapshot;
             })
             .ConfigureAwait(false);

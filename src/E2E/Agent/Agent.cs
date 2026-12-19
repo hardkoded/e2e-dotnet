@@ -2339,6 +2339,7 @@ internal sealed class AttemptScope : ISecretFillRuntime
                     CancelsOnTestTimeout = CancelsOnTestTimeout,
                     RedactThrown = RedactThrown,
                     RetainSteps = RetainSteps,
+                    TestFailed = TestFailed,
                 }
             ));
 
@@ -2550,6 +2551,8 @@ internal sealed class AttemptScope : ISecretFillRuntime
 
     private Func<string, IReadOnlyDictionary<string, object?>?, CacheAgentIdentity, ClaimedTraceKey>? _claimKey;
 
+    private AgentCacheContext? _actCache;
+
     private Func<string, IReadOnlyDictionary<string, object?>?, CacheAgentIdentity, ClaimedTraceKey> Claimer() =>
         LazyInitializer.EnsureInitialized(ref _claimKey, () =>
             CacheContexts.KeyClaimer(
@@ -2573,16 +2576,17 @@ internal sealed class AttemptScope : ISecretFillRuntime
     internal AgentCacheContext? ActCache() =>
         Actor is not null ? AgentCache
         : CacheEnabled && Cache is { } store
-            ? new AgentCacheContext(
-                CacheWrite ? CacheMode.ReadWrite : CacheMode.ReadOnly,
-                store,
-                ReplayEligible,
-                CacheStrict ? new AgentCacheStrict(StrictAdvice, RecordAdvice) : null
-            )
-            {
-                TestId = TestTitle,
-                ClaimKey = Claimer(),
-            }
+            ? LazyInitializer.EnsureInitialized(ref _actCache, () => new AgentCacheContext(
+                    CacheWrite ? CacheMode.ReadWrite : CacheMode.ReadOnly,
+                    store,
+                    ReplayEligible,
+                    CacheStrict ? new AgentCacheStrict(StrictAdvice, RecordAdvice) : null
+                )
+                {
+                    TestId = TestTitle,
+                    ClaimKey = Claimer(),
+                    Staged = Acts,
+                })
         : null;
 
     /// <summary>

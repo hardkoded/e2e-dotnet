@@ -551,6 +551,12 @@ internal sealed record StepRecorderOptions
     /// Set to wait at held steps and pauses. Without it, a pause returns right away. Upstream's <c>hold</c>.
     /// </summary>
     public RecorderHold? Hold { get; init; }
+
+    /// <summary>
+    /// Whether the test has already failed (<see cref="AttemptScope.TestFailed"/>): verification stops there, so a check passing in teardown proves
+    /// nothing a failed test recorded. .NET-only bridge for a framework that fails the test outside the session's own steps.
+    /// </summary>
+    public Func<bool>? TestFailed { get; init; }
 }
 
 /// <summary>A step's events, safe to append to while another thread reads: a read sees the events as of that moment.</summary>

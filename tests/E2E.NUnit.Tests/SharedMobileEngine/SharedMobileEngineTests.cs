@@ -36,7 +36,7 @@ public sealed class SharedMobileEngineTests
                         Platform = MobilePlatform.Ios,
                         Provider = hosted,
                         TargetName = "mobileapp",
-                        App = new MobileApp { BundleId = "dev.example.app" },
+                        App = new MobileAppDeclaration { BundleId = "dev.example.app" },
                     })
                 )
                 .WaitAsync(TimeSpan.FromSeconds(10));
