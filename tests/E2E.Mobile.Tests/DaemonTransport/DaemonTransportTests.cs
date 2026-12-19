@@ -22,6 +22,7 @@ public sealed class DaemonTransportTests
 
     [Theory]
     [InlineData("http://daemon.example:4310", "http://daemon.example:4310")]
+    [InlineData("http://admin:hunter2@daemon.example:4310", "http://daemon.example:4310")]
     [InlineData("not a url", "an invalid URL")]
     public void Refuses_a_credential_in_cleartext_to_another_host(string url, string origin)
     {
@@ -30,6 +31,7 @@ public sealed class DaemonTransportTests
         Assert.NotNull(refusal);
         Assert.Equal("INVALID_ARGS", refusal.Code);
         Assert.Contains(origin, refusal.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("hunter2", refusal.Message, StringComparison.Ordinal);
         Assert.Equal("insecure_credential_transport", refusal.Details!["reason"]);
     }
 }

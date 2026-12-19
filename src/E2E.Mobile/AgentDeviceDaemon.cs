@@ -288,7 +288,8 @@ public static partial class AgentDeviceDaemon
             return null;
         }
 
-        var origin = parsed is null ? "an invalid URL" : parsed.GetLeftPart(UriPartial.Authority);
+        // Scheme, host and port only, as URL.origin: a userinfo in the URL is a credential too.
+        var origin = parsed is null ? "an invalid URL" : $"{parsed.Scheme}://{parsed.Authority.Split('@')[^1]}";
         return new AgentDeviceError(
             "INVALID_ARGS",
             $"Refusing to send a credential in cleartext to {origin}.",
