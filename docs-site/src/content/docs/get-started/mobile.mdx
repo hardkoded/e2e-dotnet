@@ -116,6 +116,8 @@ Test steps don't settle, except `Screen.BackAsync` and `scrollIntoView` drags. `
 
 `FillAsync` and `ClearAsync` read the field again before typing. A field the fresh capture no longer lists, a changed input purpose or secure, disabled, or hidden state, or an incomplete capture fails with a retryable `NODE_STALE` before anything is typed, and the locator resolves it again. A node that cannot take text fails with `UNSUPPORTED_CAPABILITY`.
 
+On the native iOS runner, pass the digits and let the field format them. For a string of two or more digits (`0` to `9`), `FillAsync` waits 80 ms between digits unless the field is secure or the value is a `Secret`, so a live phone or currency formatter keeps each edit. Check the formatted value the app displays with `Expect(...).ToHaveValueAsync`. A fill whose timeout cannot cover those delays fails with `NOT_ACTIONABLE` before anything is typed. A device leased from BrowserStack, TestMu AI, or Revyl types through the provider and keeps its own pace.
+
 For anything `MobileContext` does not cover, `MobileContext.UnstableRaw` has a raw driver client (the [agent-device](https://github.com/callstack/agent-device) client by default) bound to the test's session, plus the session name, the device's id and name, and a `Selection` to pass into a client call. It is unstable and may change or go away in any release:
 
 ```csharp
