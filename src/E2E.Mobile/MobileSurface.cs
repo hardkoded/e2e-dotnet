@@ -449,12 +449,12 @@ internal sealed partial class MobileSurface
         InputBudget? input,
         Func<Task<T>> dispatch,
         CancellationToken cancellationToken,
-        TimeSpan? hold = null,
+        TimeSpan? minimum = null,
         bool swipe = false
     ) =>
         input is null ? dispatch()
-        : swipe ? input.SwipeAsync(_ => dispatch(), cancellationToken, hold)
-        : input.SendAsync(_ => dispatch(), cancellationToken, hold);
+        : swipe ? input.SwipeAsync(_ => dispatch(), cancellationToken, minimum)
+        : input.SendAsync(_ => dispatch(), cancellationToken, minimum);
 
     public Task<JsonNode?> CommandAsync(
         string label,
