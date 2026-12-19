@@ -462,6 +462,8 @@ internal static class RunApps
                                     {
                                         ServiceValuesByKey.TryRemove(key, out _);
                                         ForgetServicesOf(config);
+                                        // An env call cached for a view that includes this service must not retain its stopped values.
+                                        CommandEnvs.ForgetService(ServicesKey(config), service.Name);
                                     }
 
                                     try

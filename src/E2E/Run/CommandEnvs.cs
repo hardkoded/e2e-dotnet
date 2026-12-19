@@ -99,6 +99,22 @@ internal static class CommandEnvs
         }
     }
 
+    /// <summary>
+    /// Forgets the calls in a run scope whose services include <paramref name="serviceName"/>, when that service stops: a call cached for a
+    /// view containing it must not keep the stopped service's values or be reused by the next command. Views without that service keep theirs.
+    /// </summary>
+    public static void ForgetService(string scope, string serviceName)
+    {
+        foreach (
+            var key in Calls.Keys.Where(key =>
+                string.Equals(key.Scope, scope, StringComparison.Ordinal) && key.Services.ContainsKey(serviceName)
+            )
+        )
+        {
+            Calls.TryRemove(key, out _);
+        }
+    }
+
     /// <summary>Forgets every call, when the run ends.</summary>
     public static void ForgetAll() => Calls.Clear();
 
