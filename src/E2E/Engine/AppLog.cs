@@ -24,17 +24,44 @@ internal static class AppLog
     /// <summary>Documents that are no place the app went: a fresh tab, an inline frame.</summary>
     private static readonly HashSet<string> NoPlace = new(StringComparer.Ordinal) { "about:blank", "about:srcdoc" };
 
+    /// <summary>How long Chromium's error with no stack, as for a thrown value that is no <c>Error</c>, waits for the value's own text before it is reported as it came.</summary>
+    private static readonly TimeSpan ThrownValueWait = TimeSpan.FromSeconds(1);
+
+    /// <summary>Errors a Chromium page holds at most while they wait; past it, the oldest is reported as it came.</summary>
+    private const int MaxHeldThrows = 100;
+
+    /// <summary>A Chromium error with no stack, as for a thrown value that is no <c>Error</c>, waiting for the value's own text.</summary>
+    private sealed class HeldThrow(string name, string message)
+    {
+        public string Name { get; } = name;
+
+        public string Message { get; } = message;
+
+        public bool Released { get; set; }
+
+        public System.Threading.Timer Timer { get; set; } = null!;
+    }
+
+    /// <summary>Playwright's split of the text of a thrown value: at its first colon, dropping the character after it.</summary>
+    private static (string Name, string Message) PlaywrightSplit(string text)
+    {
+        var colon = text.IndexOf(':', StringComparison.Ordinal);
+        var name = colon == -1 ? "" : text[..colon];
+        var message = colon != -1 && colon + 2 <= text.Length ? text[(colon + 2)..] : text;
+        return (name, message);
+    }
+
     /// <summary>Chrome's console echo of a failed load, which the network lines already tell.</summary>
     private const string LoadEcho = "Failed to load resource:";
 
-    /// <summary>Console message types worth a line; <c>debug</c> and the rest are the app talking to itself.</summary>
-    private static AppLogLevel? ConsoleLevel(string type) =>
+    /// <summary>The level of each console message type: <c>info</c> is what the rest (<c>log</c>, <c>dir</c>, <c>table</c>, ...) are.</summary>
+    private static AppLogLevel ConsoleLevel(string type) =>
         type switch
         {
             "error" or "assert" => AppLogLevel.Error,
             "warning" => AppLogLevel.Warning,
-            "log" or "info" => AppLogLevel.Info,
-            _ => null,
+            "debug" or "trace" or "verbose" => AppLogLevel.Debug,
+            _ => AppLogLevel.Info,
         };
 
     /// <summary>Reports the context's console output, uncaught exceptions, failed requests, and navigations to <paramref name="log"/>, from now on.</summary>
@@ -67,13 +94,186 @@ internal static class AppLog
 
         context.Console += (_, message) =>
         {
-            if (ConsoleLevel(message.Type) is { } level && !message.Text.StartsWith(LoadEcho, StringComparison.Ordinal))
+            // The browser logs its echo of a failed load with no arguments, where an app's own console.error("Failed to load resource: ...") has one.
+            if (
+                string.IsNullOrWhiteSpace(message.Text)
+                || (message.Text.StartsWith(LoadEcho, StringComparison.Ordinal) && message.Args.Count == 0)
+            )
             {
-                Report(new AppLogEntry(AppLogSource.Console, level, ConsoleText(message)));
+                return;
+            }
+
+            Report(
+                new AppLogEntry(
+                    AppLogSource.Console,
+                    ConsoleLevel(message.Type),
+                    message.Text,
+                    Location: ConsoleLocation(message)
+                )
+            );
+        };
+        // Chromium pages whose thrown values are read from Chromium itself, and the errors each holds until its value arrives.
+        var thrown = new System.Collections.Concurrent.ConcurrentDictionary<IPage, List<HeldThrow>>();
+        var valueSessions = new System.Collections.Concurrent.ConcurrentDictionary<IPage, ICDPSession>();
+
+        void ReportError(ErrorParts parts) =>
+            Report(
+                new AppLogEntry(
+                    AppLogSource.Error,
+                    AppLogLevel.Error,
+                    global::E2E.AppLogRoute.ErrorLine(parts),
+                    Error: parts
+                )
+            );
+
+        // Reports `held`, with the thrown value's whole text as its message when it arrived.
+        void Release(IPage page, HeldThrow held, string? text)
+        {
+            lock (held)
+            {
+                if (held.Released)
+                {
+                    return;
+                }
+
+                held.Released = true;
+            }
+
+            held.Timer.Dispose();
+            if (thrown.TryGetValue(page, out var list))
+            {
+                lock (list)
+                {
+                    list.Remove(held);
+                }
+            }
+
+            ReportError(text is null ? new ErrorParts(held.Name, held.Message, "") : new ErrorParts("", text, ""));
+        }
+
+        // Reads each value a Chromium page throws or rejects with that is no Error, to give it back whole: Playwright splits the text of such a value
+        // at its first colon and drops the character after it (`pw:hunter2` reads as `pw` and `unter2`), so no redaction finds the secret whole.
+        async Task ReadThrownValuesAsync(IPage page)
+        {
+            // Held from now, not once the session is open: a page throws while its first document loads, and Chromium tells a session the
+            // values thrown before it opened once it enables Runtime.
+            var held = new List<HeldThrow>();
+            thrown[page] = held;
+
+            void StopHolding()
+            {
+                thrown.TryRemove(page, out _);
+                valueSessions.TryRemove(page, out _);
+                HeldThrow[] rest;
+                lock (held)
+                {
+                    rest = [.. held];
+                }
+
+                foreach (var each in rest)
+                {
+                    Release(page, each, null);
+                }
+            }
+
+            page.Close += (_, _) => StopHolding();
+            try
+            {
+                var session = await context.NewCDPSessionAsync(page).ConfigureAwait(false);
+                session.Event("Runtime.exceptionThrown")!.OnEvent += (_, details) =>
+                {
+                    if (
+                        details is not { } json
+                        || !json.TryGetProperty("exceptionDetails", out var exceptionDetails)
+                        || !exceptionDetails.TryGetProperty("exception", out var exception)
+                    )
+                    {
+                        return;
+                    }
+
+                    // Playwright's own text for the value, split the way Playwright split it.
+                    var text =
+                        exception.TryGetProperty("description", out var description)
+                        && description.ValueKind == System.Text.Json.JsonValueKind.String
+                            ? description.GetString()!
+                        : exception.TryGetProperty("value", out var value) ? value.ToString()
+                        : "undefined";
+                    var (name, message) = PlaywrightSplit(text);
+                    HeldThrow? match;
+                    lock (held)
+                    {
+                        match = held.Find(each => each.Name == name && each.Message == message);
+                    }
+
+                    if (match is not null)
+                    {
+                        // An Error with no stack frames waits too, though Playwright split its text right.
+                        var isError =
+                            exception.TryGetProperty("subtype", out var subtype) && subtype.GetString() == "error";
+                        Release(page, match, isError ? null : text);
+                    }
+                };
+                await session.SendAsync("Runtime.enable").ConfigureAwait(false);
+                if (thrown.ContainsKey(page))
+                {
+                    valueSessions[page] = session;
+                }
+            }
+            catch (Exception)
+            {
+                // A tab that closed first throws nothing more, and one Chromium refused a session reports its errors as they come.
+                StopHolding();
+            }
+        }
+
+        context.WebError += (_, webError) =>
+        {
+            var page = webError.Page;
+            var parts = ErrorParts(webError.Error);
+            // Playwright splits the text of a thrown value that is no Error, which Chromium tells with no stack, and right after this event tells the
+            // value itself to the page's own session: each error with no stack waits for it. One that never comes, as from a frame in another
+            // process, is reported as Playwright gave it once that session answers, or the wait ends.
+            if (page is null || parts.Stack.Length > 0 || !thrown.TryGetValue(page, out var list))
+            {
+                ReportError(parts);
+                return;
+            }
+
+            var held = new HeldThrow(parts.Name, parts.Message);
+            HeldThrow? oldest = null;
+            lock (list)
+            {
+                if (list.Count >= MaxHeldThrows)
+                {
+                    oldest = list[0];
+                }
+            }
+
+            if (oldest is not null)
+            {
+                Release(page, oldest, null);
+            }
+
+            held.Timer = new System.Threading.Timer(
+                _ => Release(page, held, null),
+                null,
+                ThrownValueWait,
+                Timeout.InfiniteTimeSpan
+            );
+            lock (list)
+            {
+                list.Add(held);
+            }
+
+            // The page's main thread tells the session the value before it answers a command sent after this event, so a value not told by then
+            // never comes, as one a worker or a frame in another process throws. The wait still ends it while the page is too busy to answer.
+            if (valueSessions.TryGetValue(page, out var session))
+            {
+                _ = session
+                    .SendAsync("Runtime.getIsolateId")
+                    .ContinueWith(_ => Release(page, held, null), TaskScheduler.Default);
             }
         };
-        context.WebError += (_, webError) =>
-            Report(new AppLogEntry(AppLogSource.Error, AppLogLevel.Error, ErrorText(webError.Error)));
         context.RequestFailed += (_, request) =>
         {
             var failure = request.Failure ?? "failed";
@@ -118,6 +318,11 @@ internal static class AppLog
 
         void Watch(IPage page)
         {
+            if (context.Browser?.BrowserType.Name == "chromium")
+            {
+                _ = ReadThrownValuesAsync(page);
+            }
+
             page.FrameNavigated += (_, frame) =>
             {
                 if (ReferenceEquals(frame, page.MainFrame) && unannounced.TryGetValue(page, out _))
@@ -202,26 +407,47 @@ internal static class AppLog
     }
 
     /// <summary>
-    /// <c>RangeError: render loop exceeded at http://app.test/app.js:9:15</c>: the error as the page threw it, and the first frame
-    /// of its stack when the browser says one.
+    /// The parts of an error the page threw, from the text Playwright reports: the header before the first stack frame, split at its first
+    /// <c>: </c> into the error's name and message when the part before it is a name, and the whole text as the stack when it has frames.
     /// </summary>
-    private static string ErrorText(string error)
+    internal static ErrorParts ErrorParts(string error)
     {
         var lines = error.Split('\n');
-        var top = lines
-            .Select(static line => line.Trim())
-            .FirstOrDefault(static line => line.StartsWith("at ", StringComparison.Ordinal));
-        var message = string.Join(
-            ' ',
-            lines
-                .TakeWhile(static line => !line.TrimStart().StartsWith("at ", StringComparison.Ordinal))
-                .Select(static line => line.Trim())
-        );
-        return top is null ? message : message + " " + top;
+        var frames = lines
+            .TakeWhile(static line => !line.TrimStart().StartsWith("at ", StringComparison.Ordinal))
+            .Count();
+        var stack = frames < lines.Length ? error : "";
+        var header = string.Join('\n', lines.Take(frames));
+        if (stack.Length > 0)
+        {
+            header = header.TrimEnd();
+        }
+
+        var colon = header.IndexOf(": ", StringComparison.Ordinal);
+        // With no stack the text is Playwright's own `name: message`, whatever the name holds.
+        if (colon >= 0 && (stack.Length == 0 || (colon > 0 && IsErrorName(header.AsSpan(0, colon)))))
+        {
+            return new ErrorParts(header[..colon], header[(colon + 2)..], stack);
+        }
+
+        return new ErrorParts("", header, stack);
     }
 
-    /// <summary><c>message (at /app.js:12)</c>: the text, and where it was logged from when the browser says.</summary>
-    private static string ConsoleText(IConsoleMessage message)
+    private static bool IsErrorName(ReadOnlySpan<char> name)
+    {
+        foreach (var character in name)
+        {
+            if (!char.IsLetterOrDigit(character) && character is not ('_' or '$' or '.'))
+            {
+                return false;
+            }
+        }
+
+        return !char.IsDigit(name[0]);
+    }
+
+    /// <summary>Where a console message was logged from, 1-based, when the browser says.</summary>
+    private static LogLocation? ConsoleLocation(IConsoleMessage message)
     {
         // The location is URL:line:column, both numbers from zero; an empty one has no URL.
         var location = message.Location;
@@ -237,15 +463,18 @@ internal static class AppLog
             )
         )
         {
-            return message.Text;
+            return location.Length == 0 ? null : new LogLocation(location);
         }
 
-        return message.Text
-            + " (at "
-            + location[..line]
-            + ":"
-            + (lineNumber + 1).ToString(CultureInfo.InvariantCulture)
-            + ")";
+        int? columnNumber = int.TryParse(
+            location.AsSpan(column + 1),
+            NumberStyles.None,
+            CultureInfo.InvariantCulture,
+            out var parsed
+        )
+            ? parsed + 1
+            : null;
+        return new LogLocation(location[..line], lineNumber + 1, columnNumber);
     }
 
     /// <summary>A browser's own request for a site icon the app never served: noise on every page of most apps.</summary>

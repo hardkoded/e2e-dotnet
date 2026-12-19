@@ -110,8 +110,18 @@ internal sealed class StepRecorder : IStepReport
     // Upstream's lastVerifiedAtFailure (run/execute.ts): the index of the last verification when the test first failed, or when its teardown began.
     private int _lastVerifiedAtFailure = int.MinValue;
 
-    // What the app logged this attempt, within AppLogLimits.
+    // What the app logged this attempt, within AppLogLimits: redacted when it arrived, and cut only to KeptAppLogChars, so AppLog() can redact it again before its own cut.
     private readonly List<AppLogRecord> _logged = [];
+
+    /// <summary>What <c>app.Logs</c> and <c>app.Errors</c> read: the console entries and errors, whole, apart from the trace's app log (upstream's <c>appLogs</c>).</summary>
+    public AppLogStore AppLogs { get; }
+
+    /// <summary>
+    /// Characters of an app log line the trace keeps until it is read (upstream's <c>KEPT_APP_LOG_CHARS</c>): far past the cut the report makes,
+    /// so a secret learned later that starts before that cut is still whole when it redacts again, and bounded, so an app that logs megabytes
+    /// holds no more than this per line.
+    /// </summary>
+    private const int KeptAppLogChars = 4_096;
 
     // App log entries of each kind AppLogLimits counts, kept so far: errors and warnings, then info.
     private int _loggedErrorsAndWarnings;
@@ -136,6 +146,7 @@ internal sealed class StepRecorder : IStepReport
         _mirror = options.Mirror;
         _projectRoot = options.ProjectRoot;
         _redact = options.Redact;
+        AppLogs = new AppLogStore(RedactText);
         _cancellation = options.Cancellation;
         _signal = options.Signal;
         _reason = options.Reason;
@@ -1589,8 +1600,20 @@ internal sealed class StepRecorder : IStepReport
                 FileNavigation(target!, went.Line, when);
                 break;
             case AppEvent.Log { Entry: var entry }:
-                // Redacted before it is cut, so no cut leaves the head of a secret behind.
-                var text = TextRules.Bound(RedactText(TextRules.Normalize(entry.Text)), MaxEventDetailChars);
+                AppLogs.Push(entry, when);
+                // The report's app log has no debug level: debug entries are for app.Logs alone.
+                if (entry.Level == AppLogLevel.Debug)
+                {
+                    return;
+                }
+
+                // Redacted now, while a session beside this one still shares its secrets, and cut only to KeptAppLogChars until read.
+                var line = TextRules.Normalize(entry.Text);
+                var raw = entry is { Source: AppLogSource.Console, Location: { Url.Length: > 0 } place }
+                    ? $"{line} (at {place.Url}{(place.Line is { } number ? ":" + number.ToString(CultureInfo.InvariantCulture) : "")})"
+                    : line;
+                Secrecy.RegisterProviderKeys();
+                var text = TextRules.Bound(RedactText(raw), KeptAppLogChars);
                 var info = entry.Level == AppLogLevel.Info;
                 lock (_gate)
                 {
@@ -1618,13 +1641,28 @@ internal sealed class StepRecorder : IStepReport
         }
     }
 
-    /// <summary>What the app logged this attempt, oldest first.</summary>
+    /// <summary>
+    /// What the app logged this attempt, oldest first. Redacted again with what the attempt has learned since each line arrived, before it is
+    /// cut, so no cut leaves the head of a secret behind.
+    /// </summary>
     public IReadOnlyList<AppLogRecord> AppLog()
     {
+        AppLogRecord[] logged;
         lock (_gate)
         {
-            return [.. _logged];
+            logged = [.. _logged];
         }
+
+        Secrecy.RegisterProviderKeys();
+        return
+        [
+            .. logged.Select(record =>
+                record with
+                {
+                    Text = TextRules.Bound(RedactText(record.Text), MaxEventDetailChars),
+                }
+            ),
+        ];
     }
 
     private void FileEarlyNavigations(StepRecord record)

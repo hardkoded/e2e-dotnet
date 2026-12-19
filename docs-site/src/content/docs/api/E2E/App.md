@@ -47,6 +47,39 @@ resolves a relative URL against `app.url` as declared: a base path that ends in 
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
+<a id="E2E_App_Errors_"></a>
+<a id="E2E_App_Errors"></a>
+
+### Errors
+
+
+```csharp
+public LogStream<AppError> Errors { get; }
+```
+
+
+The errors nothing in the app caught during the attempt, on every screen (upstream's `app.errors`). Needs an engine that declares
+[Errors](/api/E2E.Engine/EngineCapabilities/#E2E_Engine_EngineCapabilities_Errors); any other fails with `UNSUPPORTED_CAPABILITY`. See `LogStream<T>`.
+
+**Value:** `LogStream<AppError>`
+
+<a id="E2E_App_Logs_"></a>
+<a id="E2E_App_Logs"></a>
+
+### Logs
+
+
+```csharp
+public LogStream<LogEntry> Logs { get; }
+```
+
+
+What the app wrote to its console during the attempt, on every screen (upstream's `app.logs`). Reads before `OpenAsync`
+and after a screen closes hold what was kept. Needs an engine that declares [Logs](/api/E2E.Engine/EngineCapabilities/#E2E_Engine_EngineCapabilities_Logs); any other fails with
+`UNSUPPORTED_CAPABILITY`. See `LogStream<T>`.
+
+**Value:** `LogStream<LogEntry>`
+
 ## Methods
 
 <a id="E2E_App_Members_"></a>

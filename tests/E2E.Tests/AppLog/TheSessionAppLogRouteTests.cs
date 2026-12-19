@@ -37,10 +37,10 @@ public sealed class TheSessionAppLogRouteTests
     }
 
     [Fact]
-    public void Holds_each_kind_within_its_own_quota_before_a_sink_is_routed_so_chatter_never_crowds_out_an_error()
+    public void Holds_each_kind_within_its_own_quota_before_a_sink_is_routed_dropping_its_oldest_so_chatter_never_crowds_out_an_error()
     {
         var route = new AppLogRoute();
-        for (var index = 0; index < 400; index++)
+        for (var index = 0; index < 600; index++)
         {
             route.Push(new AppLogEntry(AppLogSource.Console, AppLogLevel.Info, $"tick {index}"));
         }
@@ -54,7 +54,9 @@ public sealed class TheSessionAppLogRouteTests
         var heard = new List<AppEvent>();
         route.Route((appEvent, _) => heard.Add(appEvent));
 
-        Assert.Equal(100, heard.Count(appEvent => appEvent is AppEvent.Log { Entry.Level: AppLogLevel.Info }));
+        var info = heard.Where(appEvent => appEvent is AppEvent.Log { Entry.Level: AppLogLevel.Info }).ToArray();
+        Assert.Equal(500, info.Length);
+        Assert.Equal("tick 100", ((AppEvent.Log)info[0]).Entry.Text);
         Assert.Equal(50, heard.Count(appEvent => appEvent is AppEvent.Navigation));
         Assert.Equal(new AppEvent.Log(Error), heard[^1]);
     }

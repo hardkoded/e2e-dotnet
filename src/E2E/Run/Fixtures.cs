@@ -99,7 +99,21 @@ public class App
         _baseUrl = baseUrl;
         _token = token;
         _steps = steps;
+        (Logs, Errors) = (steps?.AppLogs ?? new AppLogStore(text => text)).Streams(steps, session);
     }
+
+    /// <summary>
+    /// What the app wrote to its console during the attempt, on every screen (upstream's <c>app.logs</c>). Reads before <see cref="OpenAsync"/>
+    /// and after a screen closes hold what was kept. Needs an engine that declares <see cref="EngineCapabilities.Logs"/>; any other fails with
+    /// <c>UNSUPPORTED_CAPABILITY</c>. See <see cref="LogStream{T}"/>.
+    /// </summary>
+    public LogStream<LogEntry> Logs { get; }
+
+    /// <summary>
+    /// The errors nothing in the app caught during the attempt, on every screen (upstream's <c>app.errors</c>). Needs an engine that declares
+    /// <see cref="EngineCapabilities.Errors"/>; any other fails with <c>UNSUPPORTED_CAPABILITY</c>. See <see cref="LogStream{T}"/>.
+    /// </summary>
+    public LogStream<AppError> Errors { get; }
 
     /// <summary>The target's <c>app.linkBase</c>, the base a deep link is named against when the target has no <c>app.url</c> (upstream's <c>labelBaseOf</c>).</summary>
     internal string? LinkBase { get; set; }
@@ -125,6 +139,8 @@ public class App
         _baseUrl = other._baseUrl;
         _token = other._token;
         _steps = other._steps;
+        Logs = other.Logs;
+        Errors = other.Errors;
         EngineMembers = other.EngineMembers;
         _pinnedApp = other._pinnedApp;
         _hasAppIdentity = other._hasAppIdentity;

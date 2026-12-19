@@ -185,10 +185,26 @@ internal sealed class BidiHandle(ResolvedBidiOptions options)
             switch (engineEvent)
             {
                 case EngineEvent.Console console:
-                    attempt.AppLog(new AppLogEntry(E2E.AppLogSource.Console, console.Level, console.Text));
+                    attempt.AppLog(
+                        new AppLogEntry(
+                            E2E.AppLogSource.Console,
+                            console.Level,
+                            console.Text,
+                            Location: console.Location,
+                            TraceOnly: console.TraceOnly
+                        )
+                    );
                     break;
                 case EngineEvent.PageError error:
-                    attempt.AppLog(new AppLogEntry(E2E.AppLogSource.Error, AppLogLevel.Error, error.Text));
+                    attempt.AppLog(
+                        new AppLogEntry(
+                            E2E.AppLogSource.Error,
+                            AppLogLevel.Error,
+                            error.Text ?? error.Error?.Message ?? "",
+                            Error: error.Error,
+                            TraceOnly: error.TraceOnly
+                        )
+                    );
                     break;
                 case EngineEvent.Network network:
                     attempt.AppLog(

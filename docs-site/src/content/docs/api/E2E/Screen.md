@@ -49,27 +49,6 @@ Keys sent to this screen, to whatever holds focus on it. Upstream's `screen.keyb
 ## Methods
 
 <a id="E2E_Screen_BackAsync_"></a>
-<a id="E2E_Screen_BackAsync_System_Threading_CancellationToken_"></a>
-
-### BackAsync(CancellationToken)
-
-
-```csharp
-public Task BackAsync(CancellationToken cancellationToken = default)
-```
-
-
-Goes back one entry in the history, using the action timeout. Throws `UNSUPPORTED_CAPABILITY` where the engine has no back, as the desktop
-does. Upstream's `screen.back`.
-
-**Parameters**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
-
-**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
-
 <a id="E2E_Screen_BackAsync_E2E_ActionOptions_System_Threading_CancellationToken_"></a>
 
 ### BackAsync(ActionOptions?, CancellationToken)
@@ -87,7 +66,28 @@ does. Upstream's `screen.back(options)`.
 
 | Name | Type | Description |
 | --- | --- | --- |
-| `options` | [ActionOptions](/api/E2E/ActionOptions/) | The options of the call: `ActionOptions.Timeout` bounds the call; upstream's options have no key beyond `timeout`. |
+| `options` | [ActionOptions](/api/E2E/ActionOptions/) | The options of the call: [Timeout](/api/E2E/ActionOptions/#E2E_ActionOptions_Timeout) bounds the call; upstream's options have no key beyond `timeout`. |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) | Cancels the call. |
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
+<a id="E2E_Screen_BackAsync_System_Threading_CancellationToken_"></a>
+
+### BackAsync(CancellationToken)
+
+
+```csharp
+public Task BackAsync(CancellationToken cancellationToken = default)
+```
+
+
+Goes back one entry in the history, using the action timeout. Throws `UNSUPPORTED_CAPABILITY` where the engine has
+no back, as the desktop does. Upstream's `screen.back`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
 | `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) | Cancels the call. |
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)

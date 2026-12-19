@@ -26,6 +26,12 @@ public interface ITargetSession
     /// <summary>Whether the engine declared tap modifiers, so the tap actions may carry modifier keys.</summary>
     bool TapModifiers { get; }
 
+    /// <summary>Whether the handle declared <c>Logs</c>, so <c>app.Logs</c> reads what it reports. Upstream's <c>reportsLogs</c>.</summary>
+    bool ReportsLogs { get; }
+
+    /// <summary>Whether the handle declared <c>Errors</c>, so <c>app.Errors</c> reads what it reports. Upstream's <c>reportsErrors</c>.</summary>
+    bool ReportsErrors { get; }
+
     /// <summary>Whether the engine implements <see cref="ViewportIntersectionAsync"/>, so <c>ToBeInViewportAsync</c> can refuse before it waits for a match. Upstream's <c>measuresViewport</c>.</summary>
     bool MeasuresViewport { get; }
 

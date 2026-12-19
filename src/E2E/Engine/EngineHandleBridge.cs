@@ -58,6 +58,8 @@ public static class EngineHandleBridge
                 engine.PerformAt is null || engine.PointerActions is not { Count: > 0 } pointer
                     ? null
                     : new EnginePointerActions { Kinds = pointer },
+            Logs = engine.Logs,
+            Errors = engine.Errors,
             MeasureViewportIntersection = engine.ViewportIntersection is { } intersect
                 ? (node, call) => intersect(node, Operation(call))
                 : null,

@@ -439,7 +439,9 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         | EngineCapabilities.CloseTab
         | EngineCapabilities.ViewportIntersection
         | EngineCapabilities.Upload
-        | EngineCapabilities.State;
+        | EngineCapabilities.State
+        | EngineCapabilities.Logs
+        | EngineCapabilities.Errors;
 
     /// <inheritdoc />
     bool IEngine.AddressesScreens => true;

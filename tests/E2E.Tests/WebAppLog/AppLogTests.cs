@@ -104,15 +104,31 @@ public sealed partial class AppLogTests
         var logged = entries.ToArray();
         Assert.Equal(7, logged.Length);
         Assert.Contains(logged, entry =>
-            entry is { Source: AppLogSource.Console, Level: AppLogLevel.Info } && ReadyLine().IsMatch(entry.Text)
+            entry
+            == new AppLogEntry(
+                AppLogSource.Console,
+                AppLogLevel.Info,
+                "ready",
+                Location: new LogLocation($"{url}/", 2, 11)
+            )
         );
         Assert.Contains(logged, entry =>
-            entry is { Source: AppLogSource.Console, Level: AppLogLevel.Warning }
-            && DeprecatedLine().IsMatch(entry.Text)
+            entry
+            == new AppLogEntry(
+                AppLogSource.Console,
+                AppLogLevel.Warning,
+                "deprecated prop",
+                Location: new LogLocation($"{url}/", 3, 11)
+            )
         );
         Assert.Contains(logged, entry =>
-            entry is { Source: AppLogSource.Console, Level: AppLogLevel.Error }
-            && entry.Text.StartsWith("failed to load todos ", StringComparison.Ordinal)
+            entry
+            == new AppLogEntry(
+                AppLogSource.Console,
+                AppLogLevel.Error,
+                "failed to load todos",
+                Location: new LogLocation($"{url}/", 4, 11)
+            )
         );
         Assert.Contains(logged, entry =>
             entry
@@ -133,7 +149,13 @@ public sealed partial class AppLogTests
             )
         );
         Assert.Contains(logged, entry =>
-            entry is { Source: AppLogSource.Error, Level: AppLogLevel.Error }
+            entry
+                is {
+                    Source: AppLogSource.Error,
+                    Level: AppLogLevel.Error,
+                    Error: { Name: "RangeError", Message: "render loop exceeded" } error
+                }
+            && error.Stack.Contains("RangeError: render loop exceeded", StringComparison.Ordinal)
             && entry.Text.StartsWith("RangeError: render loop exceeded", StringComparison.Ordinal)
         );
         Assert.Contains(logged, entry =>
@@ -209,12 +231,6 @@ public sealed partial class AppLogTests
 
     private static IEnumerable<SemanticNode> Flatten(SemanticNode node) =>
         [node, .. node.Children!.SelectMany(Flatten)];
-
-    [GeneratedRegex(@"^ready \(at ")]
-    private static partial Regex ReadyLine();
-
-    [GeneratedRegex(@"^deprecated prop \(at http://127\.0\.0\.1:\d+/:\d+\)$")]
-    private static partial Regex DeprecatedLine();
 
     [GeneratedRegex(@"^chromium \d+\.")]
     private static partial Regex ChromiumVersion();

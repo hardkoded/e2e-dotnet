@@ -491,16 +491,23 @@ public sealed class E2ESession : IAsyncDisposable
         // What a program hears of the app: redacted by the session's ledger once it exists, and by the process's before.
         var hearing = new AttemptScope?[1];
         Action<SessionEvent>? tell = null;
+        // Every secret the session knows by now replaced (upstream's `redacted`): a host may set a provider key after the session opened, and the
+        // app may print it before any step reads the environment.
+        string RedactNow(string text)
+        {
+            Secrecy.RegisterProviderKeys();
+            return Volatile.Read(ref hearing[0]) is { } own
+                ? own.Redactor.Redact(OpenSession.Redact(text))
+                : RedactWithStartupLedger(ledger, text);
+        }
+
+        // An entry redacted before it can wait for a step recorder: a session beside this one takes its secrets back when it closes, so a secret
+        // that session shared is known now, and may no longer be once a recorder takes the entry.
+        void PushRedacted(AppLogEntry entry) => appLog.Push(AppLogRoute.RedactEntry(entry, RedactNow));
+
         if (options.OnEvent is { } hear)
         {
-            tell = heard =>
-                hear(
-                    HeardEvents.Redacted(heard, text =>
-                        Volatile.Read(ref hearing[0]) is { } own
-                            ? own.Redactor.Redact(OpenSession.Redact(text))
-                            : RedactWithStartupLedger(ledger, text)
-                    )
-                );
+            tell = heard => hear(HeardEvents.Redacted(heard, RedactNow));
             appLog.Heard = appEvent =>
             {
                 if (HeardEvents.Of(appEvent) is { } heard)
@@ -573,7 +580,7 @@ public sealed class E2ESession : IAsyncDisposable
                             attemptDir,
                             new EngineAttemptSinks
                             {
-                                AppLog = appLog.Push,
+                                AppLog = PushRedacted,
                                 Navigation = appLog.Navigated,
                                 Environment = environment.Push,
                                 Download = downloads.Push,

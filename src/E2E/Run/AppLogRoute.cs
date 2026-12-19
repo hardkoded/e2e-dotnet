@@ -39,15 +39,39 @@ internal sealed class AppLogRoute
     /// <summary>Navigations held while no step recorder takes them, apart from the log lines so neither crowds out the other.</summary>
     internal const int MaxWaitingNavigations = 50;
 
+    /// <summary>
+    /// Entries of each other kind the session holds while no step recorder takes it, the launch's own, each in a buffer of its own that drops
+    /// its oldest first (upstream's <c>WAITING_LIMITS</c>): uncaught errors and the two kinds of console line hold as many as <c>app.Errors</c>
+    /// and <c>app.Logs</c> keep, and the other lines, such as failed requests and the engine's own <c>TraceOnly</c> lines, wait apart, so none
+    /// of them push out what those read.
+    /// </summary>
+    internal const int MaxWaiting = 500;
+
+    /// <summary>Characters an app log entry's text field holds at most, its cut marker included (upstream's <c>MAX_APP_LOG_FIELD_CHARS</c>).</summary>
+    internal const int MaxAppLogFieldChars = 65_536;
+
+    private enum Waiting
+    {
+        Errors,
+        ConsoleErrorsAndWarnings,
+        ConsoleInfoAndDebug,
+        TraceOnly,
+        Other,
+        Navigation,
+    }
+
     private readonly Lock _gate = new();
-    private readonly List<(AppEvent Event, DateTimeOffset At)> _waiting = [];
+    private readonly List<(AppEvent Event, DateTimeOffset At, long Sequence)>[] _waiting =
+    [
+        .. Enumerable
+            .Range(0, Enum.GetValues<Waiting>().Length)
+            .Select(_ => new List<(AppEvent, DateTimeOffset, long)>()),
+    ];
     private Action<AppEvent, DateTimeOffset>? _sink;
     private Action<AppEvent>? _heard;
     private readonly Lock _hearing = new();
-
-    // How many of each kind wait: errors and warnings, info, navigations.
-    private readonly int[] _held = new int[3];
-    private static readonly int[] Quotas = [AppLogLimits.ErrorsAndWarnings, AppLogLimits.Info, MaxWaitingNavigations];
+    private bool _traceOnly;
+    private long _sequence;
 
     /// <summary>Takes one entry from the engine. A malformed one, such as a blank line, is dropped.</summary>
     public void Push(AppLogEntry? entry)
@@ -56,11 +80,118 @@ internal sealed class AppLogRoute
             entry is { Source: var source, Level: var level, Text: { } text }
             && Enum.IsDefined(source)
             && Enum.IsDefined(level)
+            && (level != AppLogLevel.Debug || source == AppLogSource.Console)
             && !string.IsNullOrWhiteSpace(text)
         )
         {
-            Pass(new AppEvent.Log(entry with { Text = text }));
+            var whole = entry with { Text = text };
+            Pass(new AppEvent.Log(CutEntry(whole)), new AppEvent.Log(whole));
         }
+    }
+
+    /// <summary>
+    /// <paramref name="entry"/> with every text in it redacted, the error's parts and the request's too: the entry as the session takes it
+    /// before it can wait for a step recorder (upstream's <c>redacted</c> in <c>engine/session.ts</c>).
+    /// </summary>
+    internal static AppLogEntry RedactEntry(AppLogEntry entry, Func<string, string> redact)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+        ArgumentNullException.ThrowIfNull(redact);
+        return entry with
+        {
+            Text = redact(entry.Text),
+            Location = entry.Location is null ? null : entry.Location with { Url = redact(entry.Location.Url) },
+            Error = entry.Error is null ? null : RedactErrorParts(entry.Error, redact),
+            Request = entry.Request is null
+                ? null
+                : entry.Request with
+                {
+                    Url = redact(entry.Request.Url),
+                    Error = entry.Request.Error is null ? null : redact(entry.Request.Error),
+                },
+        };
+    }
+
+    /// <summary>
+    /// <paramref name="entry"/> with each text field cut by <see cref="CutField"/>, so a held entry is no larger than the one <c>app.Logs</c>
+    /// keeps (upstream's <c>cutEntry</c>).
+    /// </summary>
+    private static AppLogEntry CutEntry(AppLogEntry entry) =>
+        entry with
+        {
+            Text = CutField(entry.Text),
+            Location = entry.Location is null ? null : entry.Location with { Url = CutField(entry.Location.Url) },
+            Error = entry.Error is null
+                ? null
+                : new ErrorParts(
+                    CutField(entry.Error.Name),
+                    CutField(entry.Error.Message),
+                    CutField(entry.Error.Stack)
+                ),
+        };
+
+    /// <summary>
+    /// <paramref name="text"/> cut to at most <see cref="MaxAppLogFieldChars"/> with a marker saying how much it left out, never inside a
+    /// surrogate pair, so cutting it again leaves it as it is (upstream's <c>cutField</c>).
+    /// </summary>
+    internal static string CutField(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        if (text.Length <= MaxAppLogFieldChars)
+        {
+            return text;
+        }
+
+        // The marker for the whole length is at least as long as the one written, so the result fits.
+        var end = MaxAppLogFieldChars - Marker(text.Length).Length;
+        if (char.IsHighSurrogate(text[end - 1]))
+        {
+            end--;
+        }
+
+        return string.Concat(text.AsSpan(0, end), Marker(text.Length - end));
+    }
+
+    private static string Marker(int count) =>
+        $"…[cut: {count.ToString(System.Globalization.CultureInfo.InvariantCulture)} more characters]";
+
+    /// <summary>
+    /// An error's parts with each redacted, and its name and message also as the <c>name: message</c> header an error prints as: a secret that
+    /// spans the two is found only there (upstream's <c>redactErrorParts</c>). The message is then what follows the name in the redacted header,
+    /// or the whole header, with no name, when the secret took the name's end or the <c>: </c> after it.
+    /// </summary>
+    internal static T RedactErrorParts<T>(T error, Func<string, string> redact)
+        where T : class
+    {
+        ArgumentNullException.ThrowIfNull(error);
+        ArgumentNullException.ThrowIfNull(redact);
+        var (name, message, stack) = error switch
+        {
+            ErrorParts parts => (parts.Name, parts.Message, parts.Stack),
+            AppError app => (app.Name, app.Message, app.Stack),
+            _ => throw new ArgumentException("Not an error's parts.", nameof(error)),
+        };
+        var redactedName = redact(name);
+        var redactedMessage = redact(message);
+        var redactedStack = redact(stack);
+        (string, string) result = (redactedName, redactedMessage);
+        if (name.Length > 0 && message.Length > 0)
+        {
+            var header = redact($"{name}: {message}");
+            if (header != $"{redactedName}: {redactedMessage}")
+            {
+                result = header.StartsWith($"{redactedName}: ", StringComparison.Ordinal)
+                    ? (redactedName, header[(redactedName.Length + 2)..])
+                    : ("", header);
+            }
+        }
+
+        return error switch
+        {
+            AppError app => (T)
+                (object)(app with { Name = result.Item1, Message = result.Item2, Stack = redactedStack }),
+            _ => (T)(object)new ErrorParts(result.Item1, result.Item2, redactedStack),
+        };
     }
 
     /// <summary>
@@ -89,6 +220,74 @@ internal sealed class AppLogRoute
         );
     }
 
+    /// <summary>
+    /// A <c>console</c> event as an app log entry, checked once for both the app log and <c>OnEvent</c>; null when it is malformed: a level
+    /// out of range, a blank line, or a location with a line or column below 1 (upstream's <c>acceptLogEvent</c> and <c>logEventEntry</c>).
+    /// </summary>
+    internal static AppLogEntry? ConsoleEntryOf(EngineEvent.Console console)
+    {
+        ArgumentNullException.ThrowIfNull(console);
+        if (
+            !Enum.IsDefined(console.Level)
+            || string.IsNullOrWhiteSpace(console.Text)
+            || (console.Location is { } location && !IsLocation(location))
+        )
+        {
+            return null;
+        }
+
+        return new AppLogEntry(
+            AppLogSource.Console,
+            console.Level,
+            console.Text,
+            Location: console.Location is { } place ? new LogLocation(place.Url, place.Line, place.Column) : null,
+            TraceOnly: console.TraceOnly
+        );
+    }
+
+    /// <summary>
+    /// A <c>pageError</c> event as an app log entry; null when it is malformed. Its text, when the engine gave none, is its error's
+    /// <c>name: message</c> and the top frame of its stack (upstream's <c>errorLine</c>).
+    /// </summary>
+    internal static AppLogEntry? PageErrorEntryOf(EngineEvent.PageError pageError)
+    {
+        ArgumentNullException.ThrowIfNull(pageError);
+        var text =
+            !string.IsNullOrWhiteSpace(pageError.Text) ? pageError.Text
+            : pageError.Text is null && pageError.Error is { } parts ? ErrorLine(parts)
+            : null;
+        return text is null
+            ? null
+            : new AppLogEntry(
+                AppLogSource.Error,
+                AppLogLevel.Error,
+                text,
+                Error: pageError.Error is { } error
+                    ? new ErrorParts(error.Name ?? "", error.Message ?? "", error.Stack ?? "")
+                    : null,
+                TraceOnly: pageError.TraceOnly
+            );
+    }
+
+    private static bool IsLocation(LogLocation location) =>
+        location.Url is not null && location.Line is null or >= 1 && location.Column is null or >= 1;
+
+    /// <summary>An error's <c>name: message</c> and the top frame of its stack, as one line (upstream's <c>errorLine</c>).</summary>
+    internal static string ErrorLine(ErrorParts error)
+    {
+        var head = string.Join(": ", new[] { error.Name, error.Message }.Where(each => !string.IsNullOrEmpty(each)));
+        if (head.Length == 0)
+        {
+            head = "Uncaught error";
+        }
+
+        var top = (error.Stack ?? "")
+            .Split('\n')
+            .Select(frame => frame.Trim())
+            .FirstOrDefault(frame => frame.StartsWith("at ", StringComparison.Ordinal));
+        return top is null ? head : head + " " + top;
+    }
+
     /// <summary>Takes one line saying where the app went; a blank one is dropped.</summary>
     public void Navigated(string? line)
     {
@@ -107,30 +306,38 @@ internal sealed class AppLogRoute
         set => Volatile.Write(ref _heard, value);
     }
 
-    /// <summary>Sends everything from now on, and everything still waiting, to <paramref name="sink"/>; null holds it again.</summary>
-    public void Route(Action<AppEvent, DateTimeOffset>? sink)
+    /// <summary>
+    /// Sends everything from now on, and everything still waiting, to <paramref name="sink"/>; null holds it again. With
+    /// <paramref name="traceOnly"/>, each log entry held from now on is the trace's alone, as what a serial group's session logs between
+    /// members is.
+    /// </summary>
+    public void Route(Action<AppEvent, DateTimeOffset>? sink, bool traceOnly = false)
     {
         lock (_gate)
         {
             _sink = sink;
+            _traceOnly = sink is null && traceOnly;
             if (sink is null)
             {
                 return;
             }
 
-            foreach (var (waiting, at) in _waiting)
+            var held = _waiting.SelectMany(each => each).OrderBy(each => each.Sequence).ToArray();
+            foreach (var each in _waiting)
+            {
+                each.Clear();
+            }
+
+            foreach (var (waiting, at, _) in held)
             {
                 Deliver(sink, waiting, at);
             }
-
-            _waiting.Clear();
-            Array.Clear(_held);
         }
     }
 
-    private void Pass(AppEvent appEvent)
+    private void Pass(AppEvent appEvent, AppEvent? heard = null)
     {
-        Hear(appEvent);
+        Hear(heard ?? appEvent);
         lock (_gate)
         {
             var at = DateTimeOffset.UtcNow;
@@ -142,17 +349,28 @@ internal sealed class AppLogRoute
 
             var kind = appEvent switch
             {
-                AppEvent.Navigation => 2,
-                AppEvent.Log { Entry.Level: AppLogLevel.Info } => 1,
-                _ => 0,
+                AppEvent.Navigation => Waiting.Navigation,
+                AppEvent.Log { Entry.TraceOnly: true } => Waiting.TraceOnly,
+                AppEvent.Log { Entry.Source: AppLogSource.Error } => Waiting.Errors,
+                AppEvent.Log { Entry.Source: not AppLogSource.Console } => Waiting.Other,
+                AppEvent.Log { Entry.Level: AppLogLevel.Info or AppLogLevel.Debug } => Waiting.ConsoleInfoAndDebug,
+                _ => Waiting.ConsoleErrorsAndWarnings,
             };
-            if (_held[kind] >= Quotas[kind])
+            var held = _waiting[(int)kind];
+            _sequence++;
+            held.Add(
+                (
+                    _traceOnly && appEvent is AppEvent.Log { Entry: var entry }
+                        ? new AppEvent.Log(entry with { TraceOnly = true })
+                        : appEvent,
+                    at,
+                    _sequence
+                )
+            );
+            if (held.Count > (kind == Waiting.Navigation ? MaxWaitingNavigations : MaxWaiting))
             {
-                return;
+                held.RemoveAt(0);
             }
-
-            _held[kind]++;
-            _waiting.Add((appEvent, at));
         }
     }
 

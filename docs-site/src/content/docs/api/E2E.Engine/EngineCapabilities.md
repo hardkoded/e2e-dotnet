@@ -54,6 +54,21 @@ CloseTab = 16384
 
 **Value:** [EngineCapabilities](./)
 
+<a id="E2E_Engine_EngineCapabilities_Errors"></a>
+
+### Errors
+
+
+```csharp
+Errors = 524288
+```
+
+
+The engine reports each error the app did not catch as an [EngineEvent.PageError](/api/E2E.Engine/EngineEvent.PageError/) event with its `Error` parts, for
+[Errors](/api/E2E/App/#E2E_App_Errors). Without it `app.Errors` fails with `UNSUPPORTED_CAPABILITY`. Upstream's `errors` on the handle.
+
+**Value:** [EngineCapabilities](./)
+
 <a id="E2E_Engine_EngineCapabilities_History"></a>
 
 ### History
@@ -89,6 +104,21 @@ Keyboard = 8
 Location = 4
 ```
 
+
+**Value:** [EngineCapabilities](./)
+
+<a id="E2E_Engine_EngineCapabilities_Logs"></a>
+
+### Logs
+
+
+```csharp
+Logs = 262144
+```
+
+
+The engine reports what the app writes to its console as [EngineEvent.Console](/api/E2E.Engine/EngineEvent.Console/) events, for [Logs](/api/E2E/App/#E2E_App_Logs). Without it
+`app.Logs` fails with `UNSUPPORTED_CAPABILITY`. Upstream's `logs` on the handle.
 
 **Value:** [EngineCapabilities](./)
 
