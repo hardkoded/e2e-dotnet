@@ -33,6 +33,43 @@ public sealed class ResolveConfigTests
     }
 
     [Fact]
+    public void Resolves_failOnAppError_per_target_with_precedence_and_validation_keeping_it_out_of_the_digest()
+    {
+        static bool[] Errors(string json) =>
+            [.. E2EConfig.Parse(json, Root, Env()).Targets.Select(target => target.FailOnAppError)];
+
+        Assert.False(E2EConfig.Parse("{}", Root, Env()).FailOnAppError);
+        Assert.True(E2EConfig.Parse("""{ "failOnAppError": true }""", Root, Env()).FailOnAppError);
+        const string targets =
+            """{ "targets": [{ "name": "plain" }, { "name": "on", "failOnAppError": true }, { "name": "off", "failOnAppError": false }] }""";
+        Assert.Equal([false, true, false], Errors(targets));
+        Assert.Equal(
+            [true, true, false],
+            Errors(
+                """{ "failOnAppError": true, "targets": [{ "name": "plain" }, { "name": "on", "failOnAppError": true }, { "name": "off", "failOnAppError": false }] }"""
+            )
+        );
+        Assert.Equal(
+            [false, true, false],
+            Errors(
+                """{ "failOnAppError": false, "targets": [{ "name": "plain" }, { "name": "on", "failOnAppError": true }, { "name": "off", "failOnAppError": false }] }"""
+            )
+        );
+        Assert.Equal(Digest("{}"), Digest("""{ "failOnAppError": true }"""));
+        Assert.Equal(Digest("""{ "targets": [{}] }"""), Digest("""{ "targets": [{ "failOnAppError": true }] }"""));
+        var root = Assert.Throws<ConfigurationException>(() =>
+            E2EConfig.Parse("""{ "failOnAppError": "true" }""", Root, Env())
+        );
+        Assert.Equal("INVALID_CONFIG", root.Code);
+        Assert.Contains("failOnAppError must be a boolean", root.Message, StringComparison.Ordinal);
+        var target = Assert.Throws<ConfigurationException>(() =>
+            E2EConfig.Parse("""{ "targets": [{ "failOnAppError": null }] }""", Root, Env())
+        );
+        Assert.Equal("INVALID_CONFIG", target.Code);
+        Assert.Contains("targets[0].failOnAppError must be a boolean", target.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Resolves_ignoreSnapshots_the_flag_over_the_config_without_invalidating_recordings()
     {
         static bool Resolved(string json, CliOverrides? cli = null) =>

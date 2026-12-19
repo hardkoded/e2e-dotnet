@@ -449,6 +449,11 @@ internal sealed class MadeContexts : IContextMaker
                 )
                 .ConfigureAwait(false);
             var opened = attempt;
+            if (environment.FailOnAppError && !opened.Session.TargetSession.ReportsErrors)
+            {
+                throw AppErrors.ContextReportsNoErrors(name, targetName, environment.EngineName);
+            }
+
             if (!guest.Attach(new GuestSession(environment.ProjectRoot ?? "", opened, Close, Release)))
             {
                 throw new EngineException(
@@ -530,6 +535,9 @@ internal sealed class MadeContexts : IContextMaker
             State = state,
             Shared = null,
             OffersGuests = false,
+            // The context is no test's: it does not fail on the app's uncaught errors itself, and the test checked its handle before attaching it.
+            FailOnAppError = false,
+            FailOnAppErrorFromTest = false,
             HoldSecrets = holdSecrets,
             PublishesAttempt = false,
             LaunchesSerialGroup = false,
@@ -580,6 +588,8 @@ internal sealed class MadeContexts : IContextMaker
         : IGuestSession
     {
         public string Root { get; } = root;
+
+        public AppLogStore AppLogs => attempt.Session.Recorder.AppLogs;
 
         public bool Busy() => attempt.Session.Recorder.Busy;
 

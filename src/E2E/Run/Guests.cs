@@ -88,6 +88,8 @@ internal sealed class AttemptGuestSessions
     // Whether a session may still hand over a video: until the ones Settle closes have.
     private bool _holding = true;
 
+    private Task? _closingAll;
+
     /// <summary>Takes where the attempt registers what it keeps as a function, since the port makes the attempt's artifact directory on first use.</summary>
     public AttemptGuestSessions(StepRecorder steps, Func<IArtifactSink?> sinkOf, AttemptGuestOptions options)
     {
@@ -204,6 +206,50 @@ internal sealed class AttemptGuestSessions
         {
             return [.. captured.OrderBy(each => each.Order).Select(each => each.Error)];
         }
+    }
+
+    /// <summary>What each client the test launched keeps of the app's console and errors, a disposed one's too: what <c>failOnAppError</c> reads beside the test's own (upstream's <c>appLogStores</c>).</summary>
+    public IReadOnlyList<AppLogStore> AppLogStores()
+    {
+        lock (_gate)
+        {
+            return [.. _sessions.Select(session => session.AppLogs)];
+        }
+    }
+
+    /// <summary>Stop accepting contexts and wait for both open and opening ones to close (upstream's <c>closeAll</c>).</summary>
+    public Task CloseAllAsync()
+    {
+        lock (_gate)
+        {
+            return _closingAll ??= CloseAllOnceAsync();
+        }
+    }
+
+    private async Task CloseAllOnceAsync()
+    {
+        List<IGuestSession> sessions;
+        lock (_gate)
+        {
+            _taking = false;
+            sessions = [.. _sessions];
+        }
+
+        CancelOpenings();
+        List<KeyValuePair<Task, string>> unsettled;
+        lock (_gate)
+        {
+            unsettled = [.. _unsettled];
+        }
+
+        await Task.WhenAll(
+                sessions
+                    .Select(CloseAsync)
+                    .Concat(
+                        unsettled.Select(pair => WaitOutAsync(pair.Key, pair.Value, Interlocked.Increment(ref _ticket)))
+                    )
+            )
+            .ConfigureAwait(false);
     }
 
     /// <summary>

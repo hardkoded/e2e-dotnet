@@ -7,6 +7,7 @@ using System.Text.RegularExpressions;
 using E2E.Cli.Mcp;
 using E2E.Engine;
 using E2E.NUnit.Tests.EngineContract;
+using static E2E.NUnit.Tests.Helpers;
 
 namespace E2E.NUnit.Tests.McpTestRun;
 
@@ -307,6 +308,62 @@ public sealed class OpenSessionTestOverE2eMcpTests
         {
             Directory.Delete(dir, recursive: true);
         }
+    }
+
+    [Test]
+    public async Task Partial_Fails_the_test_when_its_body_ends_on_an_app_error_and_passes_a_test_that_opts_out()
+    {
+        var dir = Directory.CreateTempSubdirectory("e2e-fail-on-app-error-").FullName;
+        var sessions = AppErrorsHost(dir);
+        try
+        {
+            var name = typeof(FailOnAppErrorSessionFixture).FullName + ".Throws";
+            var opened = await sessions.OpenAsync(new E2E.Cli.Mcp.OpenSessionOptions { Test = name });
+            Assert.That(
+                opened.Split('\n')[0],
+                Does.Match("^Test \"" + Regex.Escape(name) + "\" failed after \\S+; \\d+ steps? ran\\.$")
+            );
+            Assert.That(
+                opened,
+                Does.Contain(
+                    "\nAPP_ERROR: the app threw an error nothing caught, and failOnAppError is on: \"Error: failed /boom\"."
+                )
+            );
+            await sessions.CloseAsync("done");
+
+            foreach (var (method, title) in new[] { ("Opts_out", "opts out"), ("Stays_quiet", "stays quiet") })
+            {
+                var quietName = typeof(FailOnAppErrorSessionFixture).FullName + "." + method;
+                var quiet = await sessions.OpenAsync(new E2E.Cli.Mcp.OpenSessionOptions { Test = quietName });
+                Assert.That(quiet, Does.StartWith("Test \"" + quietName + "\" ended without failing"));
+                var closed = await sessions.CloseAsync("done");
+                Assert.That(closed, Does.Not.Contain("APP_ERROR"));
+            }
+        }
+        finally
+        {
+            await sessions.CloseAllAsync("done");
+            sessions.Dispose();
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    private static SessionHost AppErrorsHost(string dir)
+    {
+        var config =
+            """{ "testAssembly": """
+            + JsonSerializer.Serialize(typeof(SessionsSideBySideTests).Assembly.Location)
+            + """, "targets": [{ "name": "web", "platform": "web", "app": { "url": """
+            + JsonSerializer.Serialize(E2E.Playground.Testbed.Url)
+            + """ } }] }""";
+        return new SessionHost(
+            new SessionHostOptions
+            {
+                LocateConfig = _ => Path.Combine(dir, "e2e.config.json"),
+                LoadConfig = _ => Task.FromResult(E2EConfig.Parse(config, dir, _ => null)),
+                Log = (_, _) => { },
+            }
+        );
     }
 
     [Test]
@@ -1048,7 +1105,45 @@ public sealed class MarkedHooksFixture : E2ETest
     public async Task Needs_the_database() => await Screen.NavigateAsync("/");
 }
 
-/// <summary>The test <see cref="OpenSessionTestOverE2eMcpTests"/> resumes: it stops on a screen with an Increment button.</summary>
+/// <summary>The test that sees an app error fail its MCP session, and the test that opts out of it.</summary>
+[Explicit("Run by OpenSessionTestOverE2eMcpTests")]
+public sealed class FailOnAppErrorSessionFixture : E2ETest
+{
+    private static readonly E2EConfig FixtureConfig = E2EConfig.Parse(
+        """{ "cache": { "mode": "off" } }""",
+        AppContext.BaseDirectory,
+        _ => null
+    );
+
+    protected override E2EConfig Config => FixtureConfig;
+
+    protected override string? BaseUrl => E2E.Playground.Testbed.Url;
+
+    [Test]
+    [FailOnAppError]
+    public async Task Throws()
+    {
+        await Screen.NavigateAsync(Content("<script>throw new Error('failed /boom');</script>"));
+        await WaitForOneErrorAsync();
+    }
+
+    [Test]
+    [FailOnAppError(false)]
+    public async Task Opts_out()
+    {
+        await Screen.NavigateAsync(Content("<script>throw new Error('opts out');</script>"));
+        await WaitForOneErrorAsync();
+    }
+
+    [Test]
+    [FailOnAppError]
+    public async Task Stays_quiet() => await Screen.NavigateAsync("/browser");
+
+    private Task WaitForOneErrorAsync() =>
+        Expect.That(async () => Expect.That((await App.Errors.SnapshotAsync()).Count).ToBe(1)).ToPassAsync();
+}
+
+/// <summary>The tests <see cref="OpenSessionTestOverE2eMcpTests"/> resumes: it stops on a screen with an Increment button.</summary>
 [Explicit("Run by OpenSessionTestOverE2eMcpTests")]
 public sealed class ResumedCounterFixture : E2ETest
 {

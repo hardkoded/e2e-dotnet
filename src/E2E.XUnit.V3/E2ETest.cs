@@ -250,6 +250,7 @@ public abstract class E2ETest : E2EFixture, IAsyncLifetime
                 AdoptSession(open);
                 HandOverAttempt();
                 open.StartSerialMember(CacheTitle(test), test.TestCase.TestMethodName);
+                RequireAppErrorsForMember(method, CacheTitle(test));
                 Running[test.UniqueID] = this;
                 return default;
             }
@@ -359,6 +360,17 @@ public abstract class E2ETest : E2EFixture, IAsyncLifetime
 
         // A member that failed or errored ends the group: the later members skip, and the session commits as failed. A skip does not.
         var memberError = ErrorForCache(current.TestState, soft, _refused) ?? late;
+        var testMethod = current.Test is { } runningTest ? TestMethodOf(runningTest) : null;
+        if (memberError is null)
+        {
+            if (await AppErrorsAfterTeardownAsync(session, testMethod).ConfigureAwait(false) is { } appErrors)
+            {
+                session.FailurePhase = session.AppErrorAtBody ? "body" : "afterEach";
+                memberError = appErrors;
+                late ??= appErrors;
+            }
+        }
+
         var test = current.Test;
         session.FinishSerialMember(
             test is null ? GetType().FullName! : CacheTitle(test),
@@ -439,6 +451,7 @@ public abstract class E2ETest : E2EFixture, IAsyncLifetime
         try
         {
             await started.ConfigureAwait(false);
+            await RequireAppErrorsForSessionAsync().ConfigureAwait(false);
         }
         catch (SetupFailedException failure)
         {
@@ -559,6 +572,29 @@ public abstract class E2ETest : E2EFixture, IAsyncLifetime
             Look(fixture, late);
             System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(late);
         }
+
+        // The body passed: an uncaught app error it met is noted now, and its screen captured before a derived DisposeAsync navigates away.
+        if (Xunit.TestContext.Current.TestState?.Result == TestResult.Passed)
+        {
+            fixture.NoteAppErrorsAfterBody(TestMethodOf(test));
+        }
+    }
+
+    private static MethodInfo? TestMethodOf(IXunitTest test) => (test.TestCase as IXunitTestCase)?.TestMethod?.Method;
+
+    private static MethodInfo? TestMethodOf(ITest test) => (test.TestCase as IXunitTestCase)?.TestMethod?.Method;
+
+    internal void NoteAppErrorsAfterBody(MethodInfo? method)
+    {
+        try
+        {
+            AppErrorsAfterBodyAsync(method).GetAwaiter().GetResult();
+        }
+        catch (OperationCanceledException cancelled)
+        {
+            // Capturing the screen is a courtesy; the final check still reports the app error.
+            System.Diagnostics.Debug.WriteLine(cancelled.Message);
+        }
     }
 
     private static void Look(E2ETest fixture, Exception failure)
@@ -649,6 +685,17 @@ public abstract class E2ETest : E2EFixture, IAsyncLifetime
 #pragma warning restore CA1031
             {
                 late = ex;
+            }
+        }
+
+        // An app error the test passed with is found once the teardown is over, a derived DisposeAsync included (upstream's final check).
+        if ((ErrorForCache(current.TestState, soft, _refused) ?? late) is null)
+        {
+            var method = current.Test is { } test ? TestMethodOf(test) : null;
+            if (await AppErrorsAfterTeardownAsync(session, method).ConfigureAwait(false) is { } appErrors)
+            {
+                session.FailurePhase = session.AppErrorAtBody ? "body" : "afterEach";
+                late ??= appErrors;
             }
         }
 

@@ -74,6 +74,18 @@ public async Task TwoUsers() { /* ... */ }
 | `COLLECTION_ERROR` | The list is empty, repeats a name, or names a target that the config does not declare. |
 | `COLLECTION_ERROR` | A test or a class inside a `[Serial]` class sets either attribute. Set it on the serial class, or one around it. |
 
+## Failing on app errors
+
+`[FailOnAppError]` and `[FailOnAppError(false)]` on a test method or class are upstream's test and group `failOnAppError` option: with it on, a test that passed otherwise fails with `APP_ERROR` when the app threw an error nothing caught. Set the default for a run with `failOnAppError` in `e2e.config.json` at the root or on a target (see [Config and app details](/reference/config/#failing-on-app-errors)). The closest layer wins: the method, then the class, then an enclosing or base class, then the target, then the config. Each member of a `[Serial]` class keeps its own value. A test that turns it on for a target whose engine reports no errors fails with `UNSUPPORTED_CAPABILITY` as its session opens; a test with it off runs.
+
+```csharp
+[FailOnAppError]
+public async Task ShowsAPageThatThrows() { /* fails with APP_ERROR */ }
+
+[FailOnAppError(false)]
+public async Task ExpectsTheAppToThrow() { /* does not fail on the app's error */ }
+```
+
 ## JUnit reports
 
 e2e-dotnet has no `junit` reporter, and it does not need one. Your test framework already writes the test results, so use its own logger or report: for example the `junit` logger of the [JunitXml.TestLogger](https://github.com/spekt/junit.testlogger) package with `dotnet test --logger "junit;LogFilePath=.e2e/junit.xml"`.

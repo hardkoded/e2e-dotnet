@@ -54,6 +54,32 @@ public sealed class MeasureSinceLastRunTests : TempDirTests
     }
 
     [Fact]
+    public async Task Runs_every_test_again_once_failOnAppError_turns_on_for_its_target_though_a_run_with_it_off_passed_them()
+    {
+        var dir = TempDir();
+        GitRepo.InitRepo(dir);
+        static ResolvedTarget Target(string name, bool failOnAppError) =>
+            new(name, "web", new AppConfig()) { FailOnAppError = failOnAppError };
+        async Task<string> DigestFor(params ResolvedTarget[] targets) =>
+            (
+                await SinceLastRunRecord.MeasureSinceLastRunAsync(
+                    ConfigOf(dir, targets: targets),
+                    CancellationToken.None
+                )
+            ).ConfigDigest;
+
+        var baseline = await DigestFor(Target("fake", false));
+        Assert.Equal(baseline, await DigestFor(Target("fake", false)));
+        var strict = await DigestFor(Target("fake", true));
+        Assert.NotEqual(baseline, strict);
+        Assert.Equal(strict, await DigestFor(Target("fake", true)));
+        // A config that turns it on for the same target computes to the same digest as the target's own.
+        var twoTargets = await DigestFor(Target("plain", false), Target("strict", true));
+        Assert.NotEqual(baseline, twoTargets);
+        Assert.NotEqual(strict, twoTargets);
+    }
+
+    [Fact]
     public async Task Records_an_edit_of_the_same_size_made_in_the_second_the_index_was_written()
     {
         var dir = TempDir();

@@ -88,6 +88,8 @@ public sealed class WhatAnAttemptOffersTheContextsATestMakesTests : IDisposable
 
         public string Root => GuestRoot;
 
+        public AppLogStore AppLogs { get; } = new(text => text);
+
         public bool Busy() => busy && Volatile.Read(ref Closed) == 0;
 
         public Exception? AbandonRunning()

@@ -55,6 +55,12 @@ internal sealed class LooksBeforeTeardownAttribute : Attribute, IWrapTestMethod
                 return result;
             }
 
+            // The body passed: an uncaught app error it met is noted now, and its screen captured before a derived [TearDown] navigates away.
+            if (late is null && result.ResultState.Status == TestStatus.Passed)
+            {
+                (context.TestObject as E2ETest)?.NoteAppErrorsAfterBody();
+            }
+
             Look(context, null);
             return result;
         }

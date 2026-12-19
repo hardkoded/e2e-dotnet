@@ -135,6 +135,7 @@ public abstract partial class E2ETest : E2EFixture
     {
         _bodyDone = false;
         var current = global::NUnit.Framework.TestContext.CurrentContext;
+        var method = TestExecutionContext.CurrentContext.CurrentTest.Method?.MethodInfo;
         if (RunSelection.ReasonFor(GetType(), current.Test.MethodName) is { } leftOut)
         {
             Assert.Ignore(leftOut);
@@ -181,11 +182,20 @@ public abstract partial class E2ETest : E2EFixture
             {
                 HandOverAttempt();
                 CurrentSession?.StartSerialMember(CacheTitle(current.Test), current.Test.MethodName);
+                try
+                {
+                    RequireAppErrorsForMember(method, CacheTitle(current.Test));
+                }
+                catch (ConfigurationException refused)
+                {
+                    RecordSetupFailure(refused);
+                    throw;
+                }
+
                 return Task.CompletedTask;
             }
         }
 
-        var method = TestExecutionContext.CurrentContext.CurrentTest.Method?.MethodInfo;
         if (method?.GetCustomAttribute<FixmeAttribute>(true) is { } fixme)
         {
             return SkipFixmeWithoutSessionAsync(method, fixme);
@@ -208,6 +218,7 @@ public abstract partial class E2ETest : E2EFixture
         try
         {
             await started.ConfigureAwait(false);
+            await RequireAppErrorsForSessionAsync().ConfigureAwait(false);
         }
         catch (SetupFailedException failure)
         {
@@ -225,7 +236,19 @@ public abstract partial class E2ETest : E2EFixture
 
             Assert.Ignore(E2E.Units.SetupFailedSkip(failure.Session, failure.SetupTestId).Reason);
         }
+        catch (ConfigurationException refused)
+        {
+            // A refusal once the handle opened (failOnAppError on an engine that reports no errors): the MCP runner rethrows it as the open's error.
+            RecordSetupFailure(refused);
+            throw;
+        }
     }
+
+    /// <summary>The NUnit test property that keeps a configuration refusal from set-up for <c>e2e mcp</c>'s <c>open_session {test}</c>.</summary>
+    internal const string SetupFailureProperty = "E2E.SetupFailure";
+
+    private static void RecordSetupFailure(ConfigurationException refused) =>
+        TestExecutionContext.CurrentContext.CurrentTest.Properties.Set(SetupFailureProperty, refused);
 
     // A test registered with [Fixme] that the run fixture did not collect (an [Explicit] fixture runs alone) is reported here, and skips before its session starts.
     private async Task SkipFixmeWithoutSessionAsync(MethodInfo method, FixmeAttribute fixme)
@@ -318,6 +341,16 @@ public abstract partial class E2ETest : E2EFixture
 
         // A host that asked for this test (e2e mcp's open_session {test}) keeps the session open: it completes and disposes it at close.
         // A fixture that built an engine handle hands that over in place of an engine, as it ran the test on it.
+        // An app error the test passed with is found once the teardown is over, a derived [TearDown] included (upstream's final check).
+        if ((ErrorForCache(current.Result) ?? late) is null)
+        {
+            if (await AppErrorsAfterTeardownAsync(session, CurrentMethod).ConfigureAwait(false) is { } appErrors)
+            {
+                session.FailurePhase = session.AppErrorAtBody ? "body" : "afterEach";
+                late ??= appErrors;
+            }
+        }
+
         if (
             (EngineInUse is not null || EngineHandleInUse is not null)
             && SessionHandover.TryOffer(
@@ -389,6 +422,35 @@ public abstract partial class E2ETest : E2EFixture
 
     internal Task SettleLate() => SettleAttemptAsync();
 
+    /// <summary>The method of the NUnit test running now, for its <c>failOnAppError</c> option and refusal.</summary>
+    internal MethodInfo? CurrentMethod =>
+        TestExecutionContext.CurrentContext.CurrentTest.Method?.MethodInfo
+        ?? ByName(TestExecutionContext.CurrentContext.CurrentTest.MethodName);
+
+    private MethodInfo? ByName(string? name) =>
+        name is null
+            ? null
+            : GetType()
+                .GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static)
+                .FirstOrDefault(method => string.Equals(method.Name, name, StringComparison.Ordinal));
+
+    /// <summary>
+    /// Snapshots what the app threw while the test body ran, before a derived <c>[TearDown]</c> navigates away: the evidence of the failure is
+    /// captured now, and the failure stays pending until the teardown is over (upstream's body check before <c>enter('afterEach')</c>).
+    /// </summary>
+    internal void NoteAppErrorsAfterBody()
+    {
+        try
+        {
+            AppErrorsAfterBodyAsync(CurrentMethod).GetAwaiter().GetResult();
+        }
+        catch (OperationCanceledException cancelled)
+        {
+            // The evidence is a courtesy; the final check still reports the app error.
+            System.Diagnostics.Debug.WriteLine(cancelled.Message);
+        }
+    }
+
     private Exception? _serialFailure;
 
     internal override bool InSerialGroup => IsSerial;
@@ -428,6 +490,17 @@ public abstract partial class E2ETest : E2EFixture
 
         // A member that failed or errored ends the group: the later members skip, and the session commits as failed. A skip does not.
         var memberError = ErrorForCache(current.Result) ?? late;
+
+        // An app error the member passed with is found once its teardown is over (upstream's final check per serial member).
+        if (memberError is null && CurrentSession is { } serialSession)
+        {
+            if (await AppErrorsAfterTeardownAsync(serialSession, CurrentMethod).ConfigureAwait(false) is { } appErrors)
+            {
+                serialSession.FailurePhase = serialSession.AppErrorAtBody ? "body" : "afterEach";
+                memberError = appErrors;
+                late ??= appErrors;
+            }
+        }
 
         // The member's own record in the group's attempt: its steps, app log, error, and skip. A member skipped for a failed predecessor never ran.
         CurrentSession?.FinishSerialMember(

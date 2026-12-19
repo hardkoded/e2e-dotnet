@@ -465,7 +465,8 @@ public sealed class E2ESession : IAsyncDisposable
             RecordingModes.AttemptKeep(options.Trace.Mode, options.Attempt - 1) is not null
         );
         var environment = new EnvironmentFacts();
-        var appLog = new AppLogRoute();
+        // A member of an in-memory serial group hears the app through the route its group launched with, so each member checks its own errors.
+        var appLog = options.Shared?.Session.AppLogRoute ?? new AppLogRoute();
         var unsettled = new System.Collections.Concurrent.ConcurrentQueue<Exception>();
         var pending = new PendingErrors();
         // A download reported before the scope exists waits here; one that cannot be kept fails the attempt when it settles.
@@ -608,6 +609,11 @@ public sealed class E2ESession : IAsyncDisposable
             timeout.Dispose();
             WriteDebug(debug, options.DebugOutput);
             throw;
+        }
+
+        if (options.Shared is null)
+        {
+            launched.AppLogRoute = appLog;
         }
 
         AttemptScope? created = null;
@@ -1212,6 +1218,8 @@ public sealed class E2ESession : IAsyncDisposable
                     _attemptTimeout = attemptTimeout,
                     _newAttemptTimeout = NewAttemptTimeout,
                     _openToken = cancellationToken,
+                    _failOnAppError = options.FailOnAppError,
+                    _failOnAppErrorFromTest = options.FailOnAppErrorFromTest,
                 };
                 // The test's own context carries storage too (upstream's ContextBase.storage); a launched context's is set again when it opens.
                 context.Context!.SetStorage(
@@ -1364,7 +1372,13 @@ public sealed class E2ESession : IAsyncDisposable
         );
 
     /// <summary>A later member of a serial group began executing on this shared session (<c>test-started</c>, with the group's <c>SerialId</c>).</summary>
-    internal void StartSerialMember(string title, string? method) => _events?.MemberStarted(title, method);
+    internal void StartSerialMember(string title, string? method)
+    {
+        // Each member of a serial group is checked on its own uncaught errors (upstream's per-member app log store).
+        _scope.Steps.AppLogs.ResetUncaught();
+        AppErrorAtBody = false;
+        _events?.MemberStarted(title, method);
+    }
 
     /// <summary>
     /// Names this session's attempt in the flow of the caller, for a later test of a serial group that shares the session: its setup does not start
@@ -1664,6 +1678,68 @@ public sealed class E2ESession : IAsyncDisposable
     /// Upstream's <c>guests.quiesce()</c> after the body (<c>run/execute.ts</c>).
     /// </summary>
     internal Task QuiesceGuestsAsync() => _guests?.QuiesceAsync() ?? Task.CompletedTask;
+
+    /// <summary>Stored at launch for <see cref="RequireFailOnAppError"/>, which runs once the session exists and its handle reports errors.</summary>
+    private bool _failOnAppError;
+
+    private bool _failOnAppErrorFromTest;
+
+    /// <summary>Whether this session's target session reports the app's uncaught errors, for an adapter that checks a serial member's own option.</summary>
+    internal bool ReportsErrors => _launched.Target.ReportsErrors;
+
+    /// <summary>
+    /// Refuses an attempt that fails on the app's uncaught errors when its session reports none, once the handle opened; a test would otherwise
+    /// pass whatever the app threw (upstream's <c>requireAppErrors</c>).
+    /// </summary>
+    internal void RequireFailOnAppError() =>
+        AppErrors.RequireAppErrors(
+            _scope.TargetName,
+            _scope.EngineName,
+            _failOnAppError,
+            _failOnAppErrorFromTest,
+            TestTitle,
+            TestFile,
+            ReportsErrors
+        );
+
+    /// <summary>The name of the engine this session's target runs.</summary>
+    internal string EngineName => _scope.EngineName;
+
+    /// <summary>The test's title, as the session reports it.</summary>
+    internal string TestTitle => _scope.TestTitle;
+
+    /// <summary>The file the test is reported in, or null.</summary>
+    internal string? TestFile => _scope.TestFile;
+
+    /// <summary>Whether an uncaught app error was found when this attempt's body ended; its final app error reports the phase <c>body</c>.</summary>
+    internal bool AppErrorAtBody { get; private set; }
+
+    /// <summary>
+    /// Notes that an uncaught app error was found when this attempt's body ended: the app error implicates the unconfirmed recordings, and
+    /// passing checks later (in teardown) confirm nothing (upstream's <c>verifiedAtAppError</c> and <c>implicatesUnconfirmed</c>).
+    /// </summary>
+    internal void NoteAppErrorAtBody()
+    {
+        AppErrorAtBody = true;
+        _scope.NoteAppError();
+        _scope.Implicate();
+        _scope.Steps.FreezeLastVerified();
+    }
+
+    /// <summary>The failure of a test <c>failOnAppError</c> fails, over the test's own app log and every context it made (upstream's <c>uncaughtAppErrorFailure</c>).</summary>
+    internal TestException? UncaughtAppErrorFailure()
+    {
+        var stores = new List<AppLogStore> { _scope.Steps.AppLogs };
+        if (_guests is { } guests)
+        {
+            stores.AddRange(guests.AppLogStores());
+        }
+
+        return AppErrors.UncaughtAppErrorFailure(stores);
+    }
+
+    /// <summary>Closes the contexts the test made and left open, before the final <c>failOnAppError</c> check, so an error one reports as it closes counts.</summary>
+    internal Task CloseGuestsAsync() => _guests?.CloseAllAsync() ?? Task.CompletedTask;
 
     /// <summary>
     /// Collects a failure the engine holds from a path no step awaited (a route or dialog handler), within the cleanup budget, and
@@ -3275,6 +3351,12 @@ public sealed record E2ESessionOptions
 
     /// <summary>The video this session records, in place of what the target's mode says. Upstream's <c>video</c> of <c>StandaloneSessionOptions</c>.</summary>
     internal VideoRecording? VideoRecording { get; init; }
+
+    /// <summary>Whether this attempt fails on the app's uncaught errors, and its session reports none: only a session's handle knows, so the check runs after it opens (upstream's <c>failOnAppError</c>).</summary>
+    internal bool FailOnAppError { get; init; }
+
+    /// <summary>Whether the test's or its group's own option turned <see cref="FailOnAppError"/> on, so the refusal names that layer (upstream's <c>pair.options.failOnAppError === true</c>).</summary>
+    internal bool FailOnAppErrorFromTest { get; init; }
 
     /// <summary>
     /// Whether the session takes in the contexts its test makes beside it with <see cref="Context.CreateAsync"/> (<see cref="AttemptGuestSessions"/>), and

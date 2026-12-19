@@ -95,6 +95,23 @@ The defaults of the matchers live under one `expect` key:
   and capabilities enter the config digest.
 - Every engine declares a `Platform` (`EngineSpec.Platform`), and a target's platform comes from its engine. `EngineManifest.DefineEngine` refuses a spec without one, and `WithTarget(name, handle)` takes it as the target's. A JSON target keeps its `platform` key, which picks the engine the port builds for it (see [COMPATIBILITY.md](/compatibility/)); upstream's config holds the engine, so upstream has no such key.
 
+## Failing on app errors
+
+`failOnAppError` (default `false`) fails a test with `APP_ERROR` when the app threw an error nothing caught while the test ran and it passed otherwise. Set it at the config root or on an individual target; in code the target property is `TargetConfig.FailOnAppError`, and the config root property is `E2EConfig.FailOnAppError`. A test or class overrides it with `[FailOnAppError]` or `[FailOnAppError(false)]` (see [Testing frameworks](/testing-frameworks/#failing-on-app-errors)).
+
+```json
+{ "failOnAppError": true }
+```
+
+- It counts what [`App.Errors`](/reference/context/#app-logs-and-errors) reads, in the test's context and every context it created with [`CreateAsync`](/reference/context/#createasync). A `console.error` does not count.
+- e2e checks after the body, `afterEach` hooks, and teardown, and closes the clients the test left open first. An error that arrives after that check does not count, so end a test whose last step starts async work with an assertion that waits for its result. A test that already failed, skipped, timed out, or was interrupted keeps that result. When the app threw during the body, the failure screenshot shows the screen as the body ended, before teardown.
+- The message gives the count of errors and quotes the first three, secrets redacted. The code is `APP_ERROR`; it retries as any test failure, and a framework's expected-failure mark covers it.
+- Each member of a `[Serial]` class is checked on its own errors.
+- A target's `failOnAppError` wins over the config's, and a test's or class's `[FailOnAppError]` wins over both.
+- On a target whose engine does not report errors, a test with it on fails with `UNSUPPORTED_CAPABILITY` as its session opens, naming the test and the target. So does `Context.CreateAsync` there when the test has it on.
+- The `--since-last-run` record mixes in which targets have it on, so turning it on or off runs those tests again, though the config digest leaves it out.
+- `e2e mcp`'s `open_session { test }` applies it too. See [Running a test](/reference/mcp/#running-a-test).
+
 ## Output, reporters, and the artifact store
 
 - `run.exitCode` in `report.json` is the worst exit code of the results. An attempt marked `cleanup: "failed"` adds its cleanup error's code, usually 3, even when the test passed. A test that failed or timed out and whose retry was interrupted keeps that verdict (`failed` or `timed-out`), and the run still reads `interrupted` with exit code 130: any attempt a user cancel ended sets the run's interrupt flag, as upstream's `interruptController.signal.aborted` does; the xUnit and NUnit adapters pass the cancellation of a cancelled test on, so the flag is set under them too.

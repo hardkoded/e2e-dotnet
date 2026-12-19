@@ -54,6 +54,12 @@ public abstract class E2EFixture
     /// <summary>Whether the session launches a serial group's engine session and runs no test of its own (<see cref="E2ESessionOptions.LaunchesSerialGroup"/>).</summary>
     internal virtual bool LaunchesSerialGroup => false;
 
+    /// <summary>
+    /// Whether this fixture starts an attempt that is a test's own, checked for <c>failOnAppError</c> as the session opens: false for a serial group's
+    /// launching session and a suite hook's short attempt, which run no test (.NET-only).
+    /// </summary>
+    internal virtual bool RunsTestAttempt => true;
+
     /// <summary>The discovered <c>e2e.config.json</c>, or the defaults when there is none. Loaded once per test run.</summary>
     protected virtual E2EConfig Config => DiscoveredConfig.Value;
 
@@ -176,6 +182,117 @@ public abstract class E2EFixture
     /// <summary><c>agents.default.providerOptions</c>.</summary>
     protected virtual IReadOnlyDictionary<string, System.Text.Json.JsonElement>? ProviderOptions =>
         HostedConfig.Agent.ProviderOptions;
+
+    /// <summary>The test's own <c>failOnAppError</c> option, over the target's (upstream's <c>failOnAppError</c> of a test or group); null leaves it to the target.</summary>
+    internal virtual bool? FailOnAppErrorOption(System.Reflection.MethodBase? testMethod) =>
+        TestTargetOptions.FailOnAppErrorOf(GetType(), testMethod);
+
+    /// <summary>Whether the attempt of <paramref name="testMethod"/> fails on the app's uncaught errors: the test's or group's option, else its target's (upstream's <c>failsOnAppError</c>).</summary>
+    internal bool FailsOnAppError(System.Reflection.MethodBase? testMethod) =>
+        FailOnAppErrorOption(testMethod) ?? DeclaredTarget.FailOnAppError;
+
+    /// <summary>
+    /// Checks the app's uncaught errors when the test body ended, before teardown: notes what was verified and captures the screen the app threw on
+    /// there, so teardown that navigates away cannot replace it (upstream's <c>failOnAppError</c> check before <c>enter('afterEach')</c>). The
+    /// returned failure stays pending until the teardown is over, since a teardown failure comes first.
+    /// </summary>
+    internal Task<TestException?> AppErrorsAfterBodyAsync(System.Reflection.MethodBase? testMethod) =>
+        AppErrorsAfterBodyAsync(CurrentSession, testMethod);
+
+    /// <inheritdoc cref="AppErrorsAfterBodyAsync(System.Reflection.MethodBase?)"/>
+    internal async Task<TestException?> AppErrorsAfterBodyAsync(
+        E2ESession? session,
+        System.Reflection.MethodBase? testMethod
+    )
+    {
+        if (!FailsOnAppError(testMethod) || session is null)
+        {
+            return null;
+        }
+
+        var failure = session.UncaughtAppErrorFailure();
+        if (failure is null)
+        {
+            return null;
+        }
+
+        session.NoteAppErrorAtBody();
+        await session.CaptureFailureEvidenceAsync(failure).ConfigureAwait(false);
+        return failure;
+    }
+
+    /// <summary>
+    /// Checks the app's uncaught errors once the hooks and teardown settled: closes the clients the test left open first, so an error one reports
+    /// while it closes counts (upstream's <c>guests.closeAll()</c> and final <c>failOnAppError</c> check). Null when none did.
+    /// </summary>
+    internal async Task<TestException?> AppErrorsAfterTeardownAsync(System.Reflection.MethodBase? testMethod) =>
+        await AppErrorsAfterTeardownAsync(CurrentSession, testMethod).ConfigureAwait(false);
+
+    /// <inheritdoc cref="AppErrorsAfterTeardownAsync(System.Reflection.MethodBase?)"/>
+    internal async Task<TestException?> AppErrorsAfterTeardownAsync(
+        E2ESession? session,
+        System.Reflection.MethodBase? testMethod
+    )
+    {
+        if (!FailsOnAppError(testMethod) || session is null)
+        {
+            return null;
+        }
+
+        await session.CloseGuestsAsync().ConfigureAwait(false);
+        if (session.UncaughtAppErrorFailure() is not { } failure)
+        {
+            return null;
+        }
+
+        // The body's check already captured the screen it threw on; one thrown in teardown captures where the teardown left it.
+        await session.CaptureFailureEvidenceAsync(failure).ConfigureAwait(false);
+        return failure;
+    }
+
+    /// <summary>
+    /// Checks the session's <c>failOnAppError</c> once it started, and favours the refusal by disposing the session first: an adapter's setup hook
+    /// fails the test, and a test that never ran its teardown must not leak the session.
+    /// </summary>
+    internal async Task RequireAppErrorsForSessionAsync()
+    {
+        try
+        {
+            CurrentSession?.RequireFailOnAppError();
+        }
+        catch
+        {
+            if (TakeSession() is { } refused)
+            {
+                await refused.DisposeAsync().ConfigureAwait(false);
+            }
+
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Refuses a serial group member whose own or group's <c>failOnAppError</c> asks for errors that the shared session reports none of
+    /// (upstream's <c>requireAppErrors</c> per member, once the handle opens).
+    /// </summary>
+    internal void RequireAppErrorsForMember(System.Reflection.MethodBase? testMethod, string? title = null)
+    {
+        if (CurrentSession is not { } session)
+        {
+            return;
+        }
+
+        var option = FailOnAppErrorOption(testMethod);
+        AppErrors.RequireAppErrors(
+            TargetName,
+            session.EngineName,
+            option ?? DeclaredTarget.FailOnAppError,
+            option == true,
+            title ?? session.TestTitle,
+            session.TestFile,
+            session.ReportsErrors
+        );
+    }
 
     /// <summary>The target this fixture runs on: <see cref="TargetName"/>, which needs overriding when the config declares several.</summary>
     private TargetConfig DeclaredTarget =>
@@ -478,6 +595,8 @@ public abstract class E2EFixture
 
         var defaultModel = CreateModel();
         var defaultJudge = CreateJudge();
+        var failOnAppErrorOption = FailOnAppErrorOption(testMethod);
+        var failOnAppError = RunsTestAttempt && (failOnAppErrorOption ?? DeclaredTarget.FailOnAppError);
         // Upstream's prepare runs once per run and target, before any worker starts: what it leaves is the worker's environment, under the run's own.
         HostRun.RedactEngineLinesWith(Config);
         // What a handle's hooks are told about the app: the one running (a free port is assigned by now) with the fixture's own permissions.
@@ -551,6 +670,8 @@ public abstract class E2EFixture
                     HookApp = hookApp,
                     Services = services,
                     OffersGuests = true,
+                    FailOnAppError = failOnAppError,
+                    FailOnAppErrorFromTest = failOnAppErrorOption == true,
                     Registry = Config.Secrets,
                     Config = ResolvedConfigOf(defaultModel, defaultJudge, agents, agentTools, agentToolFactories),
                     AppIdentity = identity,
