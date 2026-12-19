@@ -26,10 +26,10 @@ public interface ITargetSession
     /// <summary>Whether the engine declared tap modifiers, so the tap actions may carry modifier keys.</summary>
     bool TapModifiers { get; }
 
-    /// <summary>Whether the handle declared <c>Logs</c>, so <c>app.Logs</c> reads what it reports. Upstream's <c>reportsLogs</c>.</summary>
+    /// <summary>Whether the handle declared <c>Logs</c>, so <see cref="App.Logs"/> and <see cref="WindowScreen.Logs"/> read what it reports. Upstream's <c>reportsLogs</c>.</summary>
     bool ReportsLogs { get; }
 
-    /// <summary>Whether the handle declared <c>Errors</c>, so <c>app.Errors</c> reads what it reports. Upstream's <c>reportsErrors</c>.</summary>
+    /// <summary>Whether the handle declared <c>Errors</c>, so <see cref="App.Errors"/> and <see cref="WindowScreen.Errors"/> read what it reports. Upstream's <c>reportsErrors</c>.</summary>
     bool ReportsErrors { get; }
 
     /// <summary>Whether the engine implements <see cref="ViewportIntersectionAsync"/>, so <c>ToBeInViewportAsync</c> can refuse before it waits for a match. Upstream's <c>measuresViewport</c>.</summary>
@@ -47,15 +47,11 @@ public interface ITargetSession
     /// <summary>Performs exactly one action on a located or observed node.</summary>
     Task PerformAsync(NodeRef reference, LocatorAction action, OperationContext operation);
 
-    /// <summary>Performs a viewport swipe: <c>perform(root, swipe)</c>, observing first when no observation has named the root yet.</summary>
-    Task SwipeAsync(ScrollDirection direction, Momentum? momentum, OperationContext operation);
-
     /// <summary>
-    /// <see cref="SwipeAsync(ScrollDirection, Momentum?, OperationContext)"/> with upstream's <c>continuation</c> hint: a further swipe of the same
-    /// <c>Screen.ScrollUntilVisibleAsync</c> search, which an engine may pace more tightly (<see cref="LocatorAction.Swipe.Continuation"/>).
+    /// Performs a viewport swipe: <c>perform(root, swipe)</c>, observing first when no observation has named the root yet. Upstream's
+    /// <c>swipe(action: SwipeAction, operation)</c>.
     /// </summary>
-    Task SwipeAsync(ScrollDirection direction, Momentum? momentum, OperationContext operation, bool continuation) =>
-        SwipeAsync(direction, momentum, operation);
+    Task SwipeAsync(LocatorAction.Swipe swipe, OperationContext operation);
 
     /// <summary>
     /// The observation root's ref, which a screen-wide action such as <see cref="LocatorAction.ScrollTo"/> is performed on; observes first when no

@@ -9,11 +9,13 @@
 - Fixtures
 - Locators
 - Expect
+- API tests
 - Sign-in
 - Start near the screen under test
 - Popups and windows
 - The web context
 - Scope a test to targets
+- App and screen logs
 - Habits
 
 ## Pick your framework
@@ -501,6 +503,14 @@ options. You can reuse an `Expect.StringMatching(...)` across fields and
 
 More: docs/reference/test-behavior.mdx, "Expect details".
 
+## API tests
+
+`Request` on an `E2ETest` (or `Context.Request`) is the HTTP fixture: a path resolves against the target's `app.url`, an absolute `http`/`https` URL goes where it names, and each call is a `resource` step bounded by `actionTimeout` and the test or hook budget. `GetAsync`, `PostAsync`, `PutAsync`, `PatchAsync`, `DeleteAsync`, `HeadAsync`, and `FetchAsync` return a `WebResponse` with `Status`, `Ok`, `StatusText`, `Url`, `Headers`, `BodyAsync()`, `TextAsync()`, and `JsonAsync<T>()`. Check a 2xx with `Expect.That(response).ToBeOK()`. It sends no browser cookies and keeps none between calls: pass a token or cookie in `Headers`.
+
+`APIRequestOptions` has `Json` (JSON-safe objects, with `content-type: application/json`), `Body` (an `HttpContent`: `StringContent`, `FormUrlEncodedContent`, `MultipartFormDataContent`, or `ByteArrayContent`; a stream is refused), `Headers` (a dictionary or ordered list of pairs; values are `RequestHeaderValue` — strings, integers, booleans, `null`, or default for `undefined`; repeats join with `, ` or `; ` for cookie), `Params` (entries of `RequestParamValue`) or `Query` (a raw query string), `Timeout` (`TimeSpan`; zero means no own timeout), `Redirect` (`RequestRedirect.Follow`, `Manual`, or `Error`), and, on `FetchAsync`, `Method`. The optional `CancellationToken` is upstream's `signal`; cancelling it drops the connection and fails the call with `ACTION_FAILED`.
+
+`Request` is a test fixture: test bodies and `beforeEach`/`afterEach` get it, `beforeAll`/`afterAll` and worker fixtures do not. Full reference: docs/reference/request.mdx and docs/api-testing.mdx.
+
 ## Sign-in
 
 There is no `test.setup` or saved `session` in a test body. Sign in inside each
@@ -621,6 +631,19 @@ public async Task TwoUsers() { /* ... */ }
 `COLLECTION_ERROR`: an empty list, a repeated name, a name the config does not
 declare, or either attribute on a test or a class inside a `[Serial]` class (set
 it on the serial class, or one around it).
+
+## App and screen logs
+
+`App.Logs` collects what the app wrote to its console during the attempt across
+every tab or window, and `App.Errors` the uncaught errors, oldest first. On an
+engine with screens (the web engine), each `WindowScreen` has its own
+`Logs` and `Errors` for one tab or window. Both are a `LogStream<T>`:
+`SnapshotAsync()` returns the entries so far, and `Watch()` returns a stream of
+the entries arriving after the call. Entries are redacted and cut past 65,536
+characters, and each attempt, retry, and `context.CreateAsync()` context starts
+with none. The web engine declares `EngineCapabilities.Logs` and `Errors`;
+other engines fail the read with `UNSUPPORTED_CAPABILITY`. Full reference:
+docs/reference/context.mdx.
 
 ## Habits
 

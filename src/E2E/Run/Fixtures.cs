@@ -99,7 +99,9 @@ public class App
         _baseUrl = baseUrl;
         _token = token;
         _steps = steps;
-        (Logs, Errors) = (steps?.AppLogs ?? new AppLogStore(text => text)).Streams(steps, session);
+        (Logs, Errors) = (steps?.AppLogs ?? new AppLogStore(text => text)).Streams(
+            new LogViewParts("app", null, steps, session)
+        );
     }
 
     /// <summary>
@@ -132,8 +134,8 @@ public class App
     public T Members<T>()
         where T : class => (EngineMembers ?? E2E.EngineMembers.None("the app")).Get<T>("app.Members");
 
-    /// <summary>Copies an app, which <see cref="WebApp"/> extends (upstream's <c>WebApp extends App</c>).</summary>
-    private protected App(App other)
+    /// <summary>Copies an app onto one screen (<see cref="OnScreen"/>).</summary>
+    private App(App other)
     {
         _session = other._session;
         _baseUrl = other._baseUrl;
@@ -783,6 +785,12 @@ public sealed class TestContext
     public required Agent Agent { get; init; }
 
     public required Screen Screen { get; init; }
+
+    /// <summary>
+    /// The <c>request</c> fixture: HTTP calls from the test, each one a step bounded by the attempt's budget (upstream's <c>request</c>
+    /// fixture, <c>run/fixtures.ts</c>). A path resolves against the target's app URL.
+    /// </summary>
+    public required APIRequest Request { get; init; }
 
     /// <summary>
     /// The test's own context: its <see cref="App"/>, <see cref="Screen"/>, and <see cref="Agent"/>, and on an engine with tabs or windows (a

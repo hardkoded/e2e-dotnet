@@ -67,7 +67,10 @@ public abstract class BenchmarkTest : WinAppTest
                 return;
             }
 
-            await Session.SwipeAsync(ScrollDirection.Down, CancellationToken.None);
+            await Session.SwipeAsync(
+                new LocatorAction.Swipe(ScrollDirection.Down, 0.5, TimeSpan.FromMilliseconds(400)),
+                CancellationToken.None
+            );
         }
 
         Assert.Fail($"{target} did not become visible after {maxSwipes} swipes");

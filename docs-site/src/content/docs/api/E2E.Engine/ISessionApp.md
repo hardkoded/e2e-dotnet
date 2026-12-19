@@ -69,17 +69,17 @@ Closes the open tab at a zero-based index, in the order the tabs opened.
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
 <a id="E2E_Engine_ISessionApp_OpenAsync_"></a>
-<a id="E2E_Engine_ISessionApp_OpenAsync_System_String_E2E_Engine_OperationContext_"></a>
+<a id="E2E_Engine_ISessionApp_OpenAsync_System_String_E2E_Engine_OperationContext_System_Object_"></a>
 
-### OpenAsync(string, OperationContext)
+### OpenAsync(string, OperationContext, object?)
 
 
 ```csharp
-Task OpenAsync(string url, OperationContext operation)
+Task OpenAsync(string url, OperationContext operation, object? options = null)
 ```
 
 
-Opens the app at one resolved URL.
+Opens the app at one resolved URL. `options` are the engine-specific options of `Screen.NavigateAsync(url, options)`.
 
 **Parameters**
 
@@ -87,21 +87,22 @@ Opens the app at one resolved URL.
 | --- | --- | --- |
 | `url` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
 | `operation` | [OperationContext](/api/E2E.Engine/OperationContext/) |  |
+| `options` | [object](https://learn.microsoft.com/dotnet/api/system.object) |  |
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
 <a id="E2E_Engine_ISessionApp_OpenLinkAsync_"></a>
-<a id="E2E_Engine_ISessionApp_OpenLinkAsync_System_String_E2E_Engine_OperationContext_"></a>
+<a id="E2E_Engine_ISessionApp_OpenLinkAsync_System_String_E2E_Engine_OperationContext_System_Object_"></a>
 
-### OpenLinkAsync(string, OperationContext)
+### OpenLinkAsync(string, OperationContext, object?)
 
 
 ```csharp
-Task OpenLinkAsync(string url, OperationContext operation)
+Task OpenLinkAsync(string url, OperationContext operation, object? options = null)
 ```
 
 
-Opens one checked link in the app under test.
+Opens one checked link in the app under test. `options` are the engine-specific options of `Screen.NavigateAsync(url, options)`.
 
 **Parameters**
 
@@ -109,6 +110,7 @@ Opens one checked link in the app under test.
 | --- | --- | --- |
 | `url` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
 | `operation` | [OperationContext](/api/E2E.Engine/OperationContext/) |  |
+| `options` | [object](https://learn.microsoft.com/dotnet/api/system.object) |  |
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 

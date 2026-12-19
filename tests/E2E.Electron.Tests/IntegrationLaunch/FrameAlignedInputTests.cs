@@ -51,7 +51,7 @@ public sealed class FrameAlignedInputTests : IAsyncDisposable
             new PointerAction.Hover(),
             new PointerAction.LongPress(TimeSpan.FromMilliseconds(10)),
             new PointerAction.DragTo(target),
-            new PointerAction.Swipe(ScrollDirection.Down),
+            new PointerAction.Swipe(ScrollDirection.Down, 0.5, TimeSpan.FromMilliseconds(400)),
             new PointerAction.SwipeTo(target, TimeSpan.FromMilliseconds(20)),
         ];
         var expected = 1;

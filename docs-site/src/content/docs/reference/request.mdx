@@ -1,0 +1,188 @@
+---
+title: request
+description: "API reference for the request fixture, which sends HTTP calls from a test, each one a step in the report, with URLs, timeouts, and cookies."
+---
+
+The `request` fixture sends HTTP requests from a test (`APIRequest`, exposed as `Request` on `E2ETest` and as `Context.Request`). A path resolves against the target's app URL. Each call is a step in the report, and it ends when the whole response body is read.
+
+```csharp title="tests/orders.e2e.cs"
+[Test]
+public async Task creates_an_order()
+{
+    var created = await Request.PostAsync(
+        "/api/orders",
+        new APIRequestOptions { Json = new { sku = "A1" } }
+    );
+    Expect.That(created.Status).ToBe(201);
+    Expect.That(created).ToBeOK();
+    Expect.That((await created.JsonAsync<Order>())!.Sku).ToBe("A1");
+}
+```
+
+## Reference
+
+| Method | Returns |
+| --- | --- |
+| [`FetchAsync`](#fetchasync) | `Task<WebResponse>` |
+| [`GetAsync`](#shorthands) | `Task<WebResponse>` |
+| [`PostAsync`](#shorthands) | `Task<WebResponse>` |
+| [`PutAsync`](#shorthands) | `Task<WebResponse>` |
+| [`PatchAsync`](#shorthands) | `Task<WebResponse>` |
+| [`DeleteAsync`](#shorthands) | `Task<WebResponse>` |
+| [`HeadAsync`](#shorthands) | `Task<WebResponse>` |
+
+Every method takes a URL, optional options, and a `CancellationToken` (upstream's `signal`), and returns a [`WebResponse`](#webresponse).
+
+### `FetchAsync`
+
+Sends a request with the method in `options.Method`, `GET` by default.
+
+```csharp
+var removed = await Request.FetchAsync(
+    "/api/orders/7",
+    new APIRequestFetchOptions { Method = "DELETE" }
+);
+```
+
+The method is any HTTP method name but `CONNECT`, `TRACE`, and `TRACK`. The call sends it upper-cased.
+
+### Shorthands
+
+`GetAsync`, `PostAsync`, `PutAsync`, `PatchAsync`, `DeleteAsync`, and `HeadAsync` send a request with their method.
+
+```csharp
+var found = await Request.GetAsync("/api/orders?reference=r1");
+```
+
+A `GET` or `HEAD` request takes no body.
+
+### Options
+
+`APIRequestOptions` holds what a call sends. `APIRequestFetchOptions` adds `Method`.
+
+| Option | Type | Default |
+| --- | --- | --- |
+| `Headers` | `IEnumerable<KeyValuePair<string, RequestHeaderValue?>>` | - |
+| `Params` | `IEnumerable<KeyValuePair<string, RequestParamValue>>` | - |
+| `Query` | `string` | - |
+| `Json` | `object?` | - |
+| `Body` | `HttpContent?` | - |
+| `Timeout` | `TimeSpan?` | `actionTimeout` |
+| `Redirect` | `RequestRedirect` | `Follow` |
+| `Method` | `string` | `"GET"` (on `APIRequestFetchOptions` only) |
+
+- `Headers` takes a dictionary or an ordered list of pairs, such as an array of headers with a repeated name. Values become strings through `RequestHeaderValue`: strings, integers, booleans, `null` (sends `null`), and `default(RequestHeaderValue)` (sends `undefined`). Omit a key to leave it out. A `Secret` cannot be a header value: the typed API refuses it at compile time. Header names are case-insensitive. `request` joins repeated values in order, just like `fetch`. For example, `{ "X-Tag": "a", "x-tag": "b" }` sends `X-Tag: a, b`. Cookies use `; ` instead of `, `.
+- `Params` adds query parameters after the query the URL already has. That query is not encoded again. It takes names mapped to string, finite number, or boolean values (`RequestParamValue`), and an ordered list of pairs when a name repeats. `Query` takes a query string such as `"page=2&q=shoes"`, whose one leading `?` is dropped. Tabs and line breaks alone add no separator. `Params` encodes its values and adds `Query` as text: `%20` and `+` stay as they are. A space, a `#`, or a non-ASCII character is still percent-encoded. Give one of `Params` and `Query`, not both.
+- `Json` is sent as JSON, with `content-type: application/json` unless `Headers` sets a content type. It takes JSON-safe values only: plain objects, arrays, strings, finite numbers, booleans, and `null`. A `Date` and a `secrets.get()` handle are refused (`POLICY_DENIED`). In C#, a `null` value of `Json` means no JSON body; send the text `null` as a `StringContent` when the API needs it.
+- `Body` is sent as is. Pass `Json` or `Body`, not both. Its content type sets the request's, unless `Headers` sets one:
+
+  | `Body` | `content-type` |
+  | --- | --- |
+  | `StringContent` | `text/plain;charset=UTF-8` unless its `Headers.ContentType` sets one |
+  | `FormUrlEncodedContent` | `application/x-www-form-urlencoded;charset=UTF-8` |
+  | `MultipartFormDataContent` | `multipart/form-data` with its boundary |
+  | `ByteArrayContent` | Its `Headers.ContentType`, or none |
+  | Any other `HttpContent` | Refused; a stream is not supported |
+
+  With a `MultipartFormDataContent` body, a `content-type` in `Headers` is refused: only the multipart content knows the boundary. A form or bytes are read when you make the call, so a later change to them changes nothing.
+- `Timeout` defaults to `actionTimeout`. `TimeSpan.Zero` sets no timeout of its own, so only the running test's or hook's budget bounds the call. A negative `TimeSpan` is `INVALID_ARGUMENT`; the largest timeout is 2,147,483,647 ms.
+- `Redirect` sets how redirects are handled. `RequestRedirect.Follow` follows them; `RequestRedirect.Manual` returns the 3xx response as is, with its `location` and `set-cookie` headers; `RequestRedirect.Error` fails the call with `ACTION_FAILED` when the server redirects.
+- The optional `CancellationToken` parameter ends the call when it is cancelled. e2e drops the connection, and the call fails with `ACTION_FAILED`. A token already cancelled sends nothing. The call's `Timeout` and the budget of the test or hook still apply.
+
+### `WebResponse`
+
+The HTTP response returned by `request`. The web engine's `Route.FetchAsync()` returns the same type. `WebContext.WaitForResponseAsync` returns a `PageResponse`, which extends `WebResponse` with `Request`.
+
+| Member | Type |
+| --- | --- |
+| `Status` | `int` |
+| `Ok` | `bool` |
+| `StatusText` | `string` |
+| `Url` | `string` |
+| `Headers` | `IReadOnlyDictionary<string, string>` |
+| `BodyAsync()` | `Task<byte[]>` |
+| `TextAsync()` | `Task<string>` |
+| `JsonAsync<T>()` | `Task<T?>` |
+
+- `Ok` is `true` for a 2xx status, from 200 to 299: the statuses [`ToBeOK`](/features/assertions/#value-checks) passes on.
+- `StatusText` is the text the server sent with the status, such as `Not Found`. It is empty when the server sent none, as over HTTP/2.
+- `Url` is the URL after redirects when `Redirect` is `Follow`, or the requested URL when `Redirect` is `Manual`. The fragment is never sent to the server.
+- `Headers` has lower-cased names. Several `set-cookie` values are joined with `\n`. `WebContext.WaitForResponseAsync` leaves cookie headers out.
+- If the body cannot be read, the `request` call itself fails with `ACTION_FAILED`. If `Route.FetchAsync()` or `WebContext.WaitForResponseAsync` returns a response whose body cannot be read, its `BodyAsync`, `TextAsync`, and `JsonAsync` methods fail with `ACTION_FAILED`. `WebContext.WaitForResponseAsync` can return before the body finishes, so these methods may still have to wait for it.
+- `TextAsync` decodes the body as UTF-8. `JsonAsync<T>()` throws `JsonException` if the body is not valid JSON; for a response the `request` fixture returned, the error names the call (`the response body of GET /api/ok is not valid JSON`) and quotes nothing. Nothing checks the parsed type: use `ToMatchSchema` or the value matchers to check it.
+- Check a 2xx status with `ToBeOK`, or an exact one with the value matchers: `Expect.That(response.Status).ToBe(201)`.
+
+## URLs
+
+A path resolves against the target's `app.url` the way `Screen.NavigateAsync` resolves one. An absolute `http` or `https` URL goes where it names, on any target.
+
+- A leading `/` starts at the origin. With `app.url` set to `https://example.com/shop`, `/api/orders` goes to `https://example.com/api/orders`. To keep the base path, write `Request.GetAsync($"{App.BaseUrl}/api/orders")`.
+- The call runs in the test process, on the machine's network. An app the machine cannot reach, such as one inside a virtual machine the browser only drives, is out of reach for `Request` too.
+- The web engine's `Headers` and the app's `BasicAuth` apply to the browser only. Pass the same values in a call's `Headers`.
+
+| Throws | When |
+| --- | --- |
+| `APP_URL_REQUIRED` | The URL is a path and the target declares no `app.url`. |
+| `POLICY_DENIED` | The URL is malformed, or has a scheme other than `http` or `https`, `about:blank` included. Also a `Secret` in `Json`. |
+| `INVALID_ARGUMENT` | The URL is empty or has credentials (`https://user:pass@...`), a header name or value is invalid, the header is `content-length`, `host`, `sec-fetch-mode`, `expect`, `keep-alive`, `transfer-encoding`, or `upgrade`, a `connection` header other than `close` or `keep-alive`, `accept-encoding` combined with `range`, a `content-type` header with a `MultipartFormDataContent` body, a param is not a finite number, a string, or a boolean, `Json` and `Body` are both set, `Json` is not JSON-safe, `Body` is not one of its types or its bytes cannot be read, a `GET` or `HEAD` request has a body, `Timeout` is negative or over 2,147,483,647 ms, or the method is not an HTTP method name or is `CONNECT`, `TRACE`, or `TRACK`. Unknown options and invalid `Redirect` values do not compile in C#. |
+
+## Steps and timeouts
+
+Each call is a step of kind `resource`, labeled with the method and the path: `POST /api/orders`. The label leaves out the query string, `Params` included. A path on another origin shows the origin too.
+
+A call these checks refuse is still a failed step, and its task faults; the method never throws synchronously. When the method or the URL is what was refused, the step has no label, and no error message quotes the URL or a header value.
+
+A call is bounded by its `Timeout`, `actionTimeout` (default 30000 ms) by default, and by the budget of the code that makes it: the test timeout in a test body, the cleanup timeout in an `afterEach` hook. When either runs out, e2e aborts the request. A test that runs out of time fails with its usual timeout error.
+
+| Throws | When |
+| --- | --- |
+| `ACTION_FAILED` | The call ran past its `Timeout`, its `CancellationToken` was cancelled, the server redirected with `Redirect = RequestRedirect.Error`, or the network failed, including when the server refused the connection, the host did not resolve, or the response body could not be read. |
+
+e2e does not retry a call. To retry a read, wrap it in [`Expect.Poll`](/features/assertions/).
+
+## Cookies and scope
+
+`Request` does not send the browser's cookies, and it keeps no cookies between calls. Pass a token or your app's session cookie in `Headers`, as [Signed-in requests](/api-testing#signed-in-requests) shows.
+
+`Request` is a test fixture. Test bodies, `beforeEach`, and `afterEach` get it. `beforeAll`, `afterAll`, and worker fixtures do not.
+
+## Types
+
+```csharp
+public interface APIRequest
+{
+    Task<WebResponse> FetchAsync(string url, APIRequestFetchOptions? options = null, CancellationToken cancellationToken = default);
+    Task<WebResponse> GetAsync(string url, APIRequestOptions? options = null, CancellationToken cancellationToken = default);
+    Task<WebResponse> PostAsync(string url, APIRequestOptions? options = null, CancellationToken cancellationToken = default);
+    Task<WebResponse> PutAsync(string url, APIRequestOptions? options = null, CancellationToken cancellationToken = default);
+    Task<WebResponse> PatchAsync(string url, APIRequestOptions? options = null, CancellationToken cancellationToken = default);
+    Task<WebResponse> DeleteAsync(string url, APIRequestOptions? options = null, CancellationToken cancellationToken = default);
+    Task<WebResponse> HeadAsync(string url, APIRequestOptions? options = null, CancellationToken cancellationToken = default);
+}
+
+public readonly record struct RequestHeaderValue
+public readonly record struct RequestParamValue
+
+public enum RequestRedirect { Follow, Manual, Error }
+
+public record APIRequestOptions
+{
+    public IEnumerable<KeyValuePair<string, RequestHeaderValue?>>? Headers { get; init; }
+    public IEnumerable<KeyValuePair<string, RequestParamValue>>? Params { get; init; }
+    public string? Query { get; init; }
+    public object? Json { get; init; }
+    public HttpContent? Body { get; init; }
+    public TimeSpan? Timeout { get; init; }
+    public RequestRedirect Redirect { get; init; } = RequestRedirect.Follow;
+}
+
+public sealed record APIRequestFetchOptions : APIRequestOptions
+{
+    public string? Method { get; init; }
+}
+```
+
+## Related
+
+- [API testing](/api-testing/): write API tests in the same files and run them with UI tests.
+- [Assertions](/features/assertions/): value matchers for a response's fields and body.

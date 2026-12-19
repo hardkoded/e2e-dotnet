@@ -207,8 +207,8 @@ public sealed partial class WindowSession : IEngineSession
         await SettleAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    public Task SwipeAsync(ScrollDirection direction, CancellationToken cancellationToken) =>
-        _engine.Actions.SwipeAsync(this, direction, cancellationToken);
+    public Task SwipeAsync(LocatorAction.Swipe swipe, CancellationToken cancellationToken) =>
+        _engine.Actions.SwipeAsync(this, swipe, cancellationToken);
 
     public Task<EngineScreenshot> ScreenshotAsync(CancellationToken cancellationToken) =>
         _engine.Actions.ScreenshotAsync(this, cancellationToken);

@@ -69,7 +69,7 @@ On macOS and Windows, Chromium launches with its OS sandbox on, which helps cont
 
 ## Navigation
 
-Navigation is `POLICY_DENIED` for any scheme but `http:` and `https:`, other than the exact `about:blank`. `data:`, `javascript:`, and wrappers such as `view-source:file:` would load local or inline content, so the rule is an allowlist.
+Navigation is `POLICY_DENIED` for any scheme but `http:` and `https:`, other than the exact `about:blank`. `data:`, `javascript:`, and wrappers such as `view-source:file:` would load local or inline content, so the rule is an allowlist. The [`request`](/reference/request) fixture is likewise `POLICY_DENIED` for any scheme but `http:` and `https:`, `about:blank` included, and refuses credentials in a URL.
 
 A target whose `app.url` is a `file:` URL has two more rules, because the agent names navigation URLs and a page can tell it to. Without them it could open any file you can read and carry it to an http(s) address.
 

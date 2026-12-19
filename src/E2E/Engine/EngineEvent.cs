@@ -18,24 +18,40 @@ public abstract record EngineEvent
     public sealed record Notice(string Message) : EngineEvent;
 
     /// <summary>
-    /// A line of the app's console. It is what <see cref="App.Logs"/> reads on a handle that declares <see cref="EngineCapabilities.Logs"/>,
-    /// unless it is <paramref name="TraceOnly"/>. A malformed one is dropped whole. Upstream's <c>{ type: 'console' }</c>.
+    /// A line of the app's console. It is what <see cref="App.Logs"/> and <see cref="WindowScreen.Logs"/> read on a handle that declares
+    /// <see cref="EngineCapabilities.Logs"/>, unless it is <paramref name="TraceOnly"/>. A malformed one is dropped whole. Upstream's <c>{ type: 'console' }</c>.
     /// </summary>
     /// <param name="Level"><see cref="AppLogLevel.Debug"/> reaches <see cref="App.Logs"/> only: the trace page leaves it out.</param>
     /// <param name="Text">The whole line, such as <c>TypeError: x is undefined</c>. The trace clips it; <see cref="App.Logs"/> cuts it past 65,536 characters.</param>
     /// <param name="Location">Where in the app's code it came from.</param>
+    /// <param name="ScreenId">The id of the screen it came from, for <see cref="WindowScreen.Logs"/>; without it, only <see cref="App.Logs"/> holds it. An event that uses <see cref="OperationContext.FirstScreen"/> here is dropped.</param>
+    /// <param name="FirstScreen">It came from the screen <see cref="OperationContext.FirstScreen"/> names, for the test's own <c>screen</c>. Set it beside <see cref="ScreenId"/> on every event of that screen; without <see cref="ScreenId"/>, the event is dropped. Provisional: it may change in a later release.</param>
     /// <param name="TraceOnly">It is for the trace page alone, such as a notice of the engine's own: <see cref="App.Logs"/> never holds it.</param>
-    public sealed record Console(AppLogLevel Level, string Text, LogLocation? Location = null, bool TraceOnly = false)
-        : EngineEvent;
+    public sealed record Console(
+        AppLogLevel Level,
+        string Text,
+        LogLocation? Location = null,
+        string? ScreenId = null,
+        bool FirstScreen = false,
+        bool TraceOnly = false
+    ) : EngineEvent;
 
     /// <summary>
-    /// An error nothing in the app caught. It is what <see cref="App.Errors"/> reads on a handle that declares
-    /// <see cref="EngineCapabilities.Errors"/>, unless it is <paramref name="TraceOnly"/>. A malformed one is dropped whole. Upstream's <c>{ type: 'pageError' }</c>.
+    /// An error nothing in the app caught. It is what <see cref="App.Errors"/> and <see cref="WindowScreen.Errors"/> read on a handle that
+    /// declares <see cref="EngineCapabilities.Errors"/>, unless it is <paramref name="TraceOnly"/>. A malformed one is dropped whole. Upstream's <c>{ type: 'pageError' }</c>.
     /// </summary>
     /// <param name="Text">One line for the trace. With <paramref name="Error"/>, it may be left out: the trace then shows the error's <c>name: message</c> and the top frame of its stack.</param>
     /// <param name="Error">The error's parts, which <see cref="App.Errors"/> returns; without them its message is <paramref name="Text"/>, and its name and stack are empty.</param>
+    /// <param name="ScreenId">See <see cref="Console.ScreenId"/>.</param>
+    /// <param name="FirstScreen">See <see cref="Console.FirstScreen"/>.</param>
     /// <param name="TraceOnly">It is for the trace page alone: <see cref="App.Errors"/> never holds it.</param>
-    public sealed record PageError(string? Text = null, ErrorParts? Error = null, bool TraceOnly = false) : EngineEvent;
+    public sealed record PageError(
+        string? Text = null,
+        ErrorParts? Error = null,
+        string? ScreenId = null,
+        bool FirstScreen = false,
+        bool TraceOnly = false
+    ) : EngineEvent;
 
     /// <summary>A request: failed, or answered with an error status. Upstream's <c>{ type: 'network' }</c>.</summary>
     /// <param name="Method">The request's method.</param>

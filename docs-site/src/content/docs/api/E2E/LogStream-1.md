@@ -46,8 +46,8 @@ public Task<IReadOnlyList<T>> SnapshotAsync(CancellationToken cancellationToken 
 ```
 
 
-Every entry this view holds now, as a new list. Runs as the step `app.logs.snapshot` or `app.errors.snapshot`. Throws
-`UNSUPPORTED_CAPABILITY` when the engine does not declare it.
+Every entry this view holds now, as a new list. Runs as the step `app.logs.snapshot` or `app.errors.snapshot`, or the screen's
+`screen.logs.snapshot` or `screen.errors.snapshot`. Throws `UNSUPPORTED_CAPABILITY` when the engine does not declare it.
 
 **Parameters**
 
@@ -56,6 +56,34 @@ Every entry this view holds now, as a new list. Runs as the step `app.logs.snaps
 | `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) | Cancels the read. |
 
 **Returns:** [Task&lt;IReadOnlyList&lt;T&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+
+<a id="E2E_LogStream_1_Subscribe_"></a>
+<a id="E2E_LogStream_1_Subscribe_System_Action__0__System_Threading_CancellationToken_"></a>
+
+### `Subscribe(Action<T>, CancellationToken)`
+
+
+```csharp
+public IDisposable Subscribe(Action<T> listener, CancellationToken cancellationToken = default)
+```
+
+
+Calls `listener` with each entry this view holds, oldest first, then with each one that arrives, until the returned
+[IDisposable](https://learn.microsoft.com/dotnet/api/system.idisposable) is disposed, `cancellationToken` is canceled, or the attempt ends (upstream's
+`subscribe(listener, { signal })`). The existing entries arrive just after `Subscribe` returns, so the listener can dispose
+what it returned from its first entry. Every listener receives entries in the order the stream holds them, even when a listener logs.
+Call `Watch().Subscribe(...)` to receive only new entries. A listener runs inside the engine's notification, so what it throws
+is ignored: a failing listener neither blocks later entries nor fails the attempt. Throws `UNSUPPORTED_CAPABILITY` when the
+engine does not declare it.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `listener` | [Action&lt;T&gt;](https://learn.microsoft.com/dotnet/api/system.action-1) | Called with each entry, one at a time, after the secrets of the attempt are redacted from it. |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) | Upstream's `signal`: stops the subscription when it is canceled. |
+
+**Returns:** [IDisposable](https://learn.microsoft.com/dotnet/api/system.idisposable) — Stops the subscription when disposed; disposing it again does nothing.
 
 <a id="E2E_LogStream_1_Watch_"></a>
 <a id="E2E_LogStream_1_Watch"></a>

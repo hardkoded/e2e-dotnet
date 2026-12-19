@@ -130,6 +130,7 @@ Cypress, Detox, Maestro, or TesterArmy suite to e2e one slice at a time.
   engine and the temp artifacts end with the last context to close.
 - **Storage:** `Context.Context!.Storage` (`GetAsync()`, `SetAsync(blob)`, `ClearAsync()`) reads, restores, or clears the context's cookies and
   local storage, on a test's own context too. `SetAsync` and `ClearAsync` leave the app closed: call `App.OpenAsync()` next.
+- **API tests:** `Request` (`Context.Request`) sends HTTP calls from a test, each a `resource` step: `GetAsync`, `PostAsync`, and the other shorthands take a path or absolute URL and `APIRequestOptions` (`Json`, `Body` as an `HttpContent`, `Headers`, `Params` or `Query`, `Timeout`, `Redirect`), plus an optional `CancellationToken`. It returns a `WebResponse` (`Status`, `Ok`, `StatusText`, `Url`, `Headers`, `BodyAsync`, `TextAsync`, `JsonAsync<T>`); check it with `Expect.That(response).ToBeOK()`. `beforeAll`/`afterAll` and worker fixtures cannot name `Request` (topic `writing-tests`, "API tests").
 - **A second user:** `await Context.Context!.CreateAsync(new ContextOptions { Name = "reviewer", Session = "reviewer" })` (`Name` is optional: an unnamed context is `context-1`, `context-2`, ...)
   makes another context of the test: its own cookies, `App`, `Screen`, and
   `Agent`. List a saved `Session` with `[E2ESessions("reviewer")]`, else
@@ -206,6 +207,14 @@ Cypress, Detox, Maestro, or TesterArmy suite to e2e one slice at a time.
   targets that list its name in their `needs` (an object of service names in
   the config file), and only those targets see its value. The start selection
   uses all config targets, not the run's selected targets.
+- **Services that need services:** pass `needs` (a dictionary of the services,
+  keyed by their config names, each the same object the config has) to
+  `Define.DefineService`. They start first, even with `autoStart: false`, and
+  stop after the service; its `start` reads their values with
+  `context.Services.Get<T>(name)`. A service with `autoStart: false` also
+  starts when a service that starts needs it. A key that is not the service's
+  name, a value that is not the config's object, and a cycle are
+  `INVALID_CONFIG` before any service starts.
 - **Unreachable apps:** when a navigation fails with `APP_UNREACHABLE`, the error message's hint follows the target's `app.command`: without `reuseExisting` it says to check the target's `app.command` output and `app.url` (set `app.command.log` if output is not captured); with `reuseExisting` it says the process serving the target's `app.url` still needs to run, and `app.command.log` captures only a command the runner started. A target with a base but no command keeps the no-command hint (start the app there, point the target's app.url at where it runs, or give the target an app.command so the runner starts it).
 - **Run facts:** `report.json` names the checkout in `run.git` and the CI run
   in `run.ci` (`provider`, `runId`, `attempt`, `job`, `url`, `pullRequest`).

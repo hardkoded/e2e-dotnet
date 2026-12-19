@@ -99,7 +99,14 @@ public sealed class CdpSessionRecoveryTests
             );
             Assert.Equal(
                 "NODE_STALE",
-                (await Assert.ThrowsAsync<EngineException>(() => session.SwipeAsync(ScrollDirection.Down, None))).Code
+                (
+                    await Assert.ThrowsAsync<EngineException>(() =>
+                        session.SwipeAsync(
+                            new LocatorAction.Swipe(ScrollDirection.Down, 0.5, TimeSpan.FromMilliseconds(400)),
+                            CancellationToken.None
+                        )
+                    )
+                ).Code
             );
             Assert.Equal(
                 "NODE_STALE",

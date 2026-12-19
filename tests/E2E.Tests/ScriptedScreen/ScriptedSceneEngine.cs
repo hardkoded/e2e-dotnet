@@ -55,7 +55,7 @@ internal sealed class ScriptedSceneEngine(ScriptedScene scene) : IEngine
                 E2E.LocatorResolver.Resolve(scene.Observe(), expression, expression.IncludeHidden)
             );
 
-        public Task SwipeAsync(ScrollDirection direction, CancellationToken cancellationToken)
+        public Task SwipeAsync(LocatorAction.Swipe swipe, CancellationToken cancellationToken)
         {
             scene.Swipe();
             return Task.CompletedTask;

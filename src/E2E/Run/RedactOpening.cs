@@ -23,18 +23,48 @@ internal static class OpeningRedaction
 
     /// <summary>
     /// The error as it may leave the host: classified, redacted of every secret the process knows, and stripped of its cause. Upstream's
-    /// <c>serializeError(classifyError(cause), { redact: processSecrets.redact })</c>, which <c>redactOpening</c> and the host's <c>close</c> both apply.
+    /// <c>redactOpeningError</c>.
     /// </summary>
-    /// <remarks>.NET-only: upstream returns a <c>SerializedError</c>, and a .NET host returns exceptions, so this builds the exception for it.</remarks>
-    internal static E2EException Sanitize(Exception cause)
+    internal static E2EException Sanitize(Exception cause) => RedactedCopy(cause, OpenSession.Redact);
+
+    /// <summary>
+    /// Rebuilds <paramref name="cause"/> from sanitized fields, because an engine error can carry secrets in arbitrary properties: classified, its text and
+    /// screenshot path redacted, a custom code that holds a secret replaced by the generic code of its category, and no inner exception. Upstream's <c>redactedCopy</c>.
+    /// </summary>
+    /// <remarks>
+    /// Upstream also deletes the stack the new error captured, so a stackless source stays stackless. A .NET exception has no stack until it is thrown, and the
+    /// runtime owns the one it gets then, so the copy carries none to delete.
+    /// </remarks>
+    internal static E2EException RedactedCopy(Exception cause, Func<string, string> redact)
     {
         // Arbitrary engine causes can carry non-text secret data; only the sanitized record crosses out. The stack and the inner exception stay behind.
-        var safe = ErrorSerializer.Serialize(cause, null, OpenSession.Redact);
+        var safe = ErrorSerializer.Serialize(cause, null, redact);
+        if (cause is AgentException agent)
+        {
+            return new AgentException(agent.Code, safe.Message, agent.Blocked)
+            {
+                Screenshot = agent.Screenshot is null ? null : redact(agent.Screenshot),
+                FromActionHook = agent.FromActionHook,
+                Translated = agent.Translated,
+                FromPlainFailure = agent.FromPlainFailure,
+                Details = safe.Details,
+            };
+        }
+
+        var code = string.Equals(redact(safe.Code), safe.Code, StringComparison.Ordinal)
+            ? safe.Code
+            : safe.Category switch
+            {
+                "configuration" => "INVALID_CONFIG",
+                "infrastructure" => "ENGINE_FAILURE",
+                _ => "ERROR",
+            };
         return safe.Category switch
         {
-            "configuration" => new ConfigurationException(safe.Code, safe.Message),
-            "infrastructure" => new EngineException(safe.Code, safe.Message, safe.Retryable),
-            _ => new E2EException(safe.Code, safe.Message) { Details = safe.Details },
+            "configuration" => new ConfigurationException(code, safe.Message) { Details = safe.Details },
+            "infrastructure" => new EngineException(code, safe.Message, safe.Retryable) { Details = safe.Details },
+            "test" => new TestException(code, safe.Message) { Details = safe.Details },
+            _ => new E2EException(code, safe.Message) { Details = safe.Details },
         };
     }
 }

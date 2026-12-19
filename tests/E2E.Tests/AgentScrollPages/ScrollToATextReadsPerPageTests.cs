@@ -26,6 +26,13 @@ public sealed class ScrollToATextReadsPerPageTests
     }
 
     [Fact]
+    public async Task Pages_in_the_steps_scrollUntilVisible_takes_0_65_of_the_list_over_800_ms_each()
+    {
+        var result = await ScrollToAsync("Row 13", Turning.Now);
+        Assert.Equal(Enumerable.Repeat((0.65, 800d), 4), result.Gestures);
+    }
+
+    [Fact]
     public async Task Keeps_reading_a_page_that_turns_after_the_stability_poll_instead_of_ending_the_list()
     {
         var result = await ScrollToAsync("Row 7", Turning.Deferred);

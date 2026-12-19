@@ -44,6 +44,9 @@ public abstract class E2EFixture
 
     protected Screen Screen => Session.Screen;
 
+    /// <summary>The <c>request</c> fixture: HTTP calls from the test, each one a step in the report (upstream's <c>request</c> fixture).</summary>
+    protected APIRequest Request => Session.Context.Request;
+
     protected TestContext Context => Session.Context;
 
     /// <summary>The browser object of the session, for the tests of the engine contract that run on an engine without a web context. .NET-only.</summary>

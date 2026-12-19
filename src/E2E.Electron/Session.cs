@@ -239,25 +239,12 @@ public sealed class ElectronSession : IEngineSession, IEngineFixtureHost
     ) => _surface.LocateAsync(expression, Operation(context, timeout, cancellationToken));
 
     /// <inheritdoc />
-    public Task SwipeAsync(ScrollDirection direction, CancellationToken cancellationToken) =>
-        SwipeAsync(direction, null, OperationContext.Agent, cancellationToken);
-
-    /// <inheritdoc />
-    public Task SwipeAsync(ScrollDirection direction, Momentum? momentum, CancellationToken cancellationToken) =>
-        SwipeAsync(direction, momentum, OperationContext.Agent, cancellationToken);
+    public Task SwipeAsync(LocatorAction.Swipe swipe, CancellationToken cancellationToken) =>
+        SwipeAsync(swipe, OperationContext.Agent, cancellationToken);
 
     /// <summary>The window's swipe: upstream swipes the window root through <c>perform(root, swipe, operation)</c>.</summary>
-    public Task SwipeAsync(
-        ScrollDirection direction,
-        Momentum? momentum,
-        OperationContext context,
-        CancellationToken cancellationToken
-    ) =>
-        _surface.PerformAsync(
-            new NodeRef(Windows.RootId, ""),
-            new LocatorAction.Swipe(direction, momentum),
-            Operation(context, cancellationToken)
-        );
+    public Task SwipeAsync(LocatorAction.Swipe swipe, OperationContext context, CancellationToken cancellationToken) =>
+        _surface.PerformAsync(new NodeRef(Windows.RootId, ""), swipe, Operation(context, cancellationToken));
 
     /// <inheritdoc />
     public Task BackAsync(CancellationToken cancellationToken) => BackAsync(OperationContext.Agent, cancellationToken);

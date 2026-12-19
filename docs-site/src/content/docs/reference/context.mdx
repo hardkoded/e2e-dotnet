@@ -130,8 +130,25 @@ Every call goes to this screen, whichever one is active.
 | `IsClosedAsync()`, `IsActiveAsync()` | Whether the screen has closed, and whether it is the active one (`false` once it has closed). |
 | `ActivateAsync()` | Makes this the active screen, the one the agent and an engine fixture act on. Whether it also comes to the front is the engine's. |
 | `CloseAsync()` | Closes the screen. Idempotent: a screen that has closed stays as it is. |
+| `Logs`, `Errors` | Console messages and uncaught errors from this tab or window during the attempt. See [Screen logs and errors](#screen-logs-and-errors). |
 
 A locator made on one screen is refused on another with `INVALID_LOCATOR` (`belongs to another screen`), in `DragToAsync`, `Or`, `ScrollUntilVisibleAsync`, `Filter`, and a screenshot `Mask`. A locator an engine fixture makes goes with any screen.
+
+### Screen logs and errors
+
+`WindowScreen.Logs` and `WindowScreen.Errors` collect the console messages and uncaught errors from this tab or window during the test attempt, oldest first (upstream's `screen.logs` and `screen.errors`, `docs/reference/context.mdx`). Both streams share the same `SnapshotAsync()` and `Watch()` methods, entry limits, and secret redaction as [`App.Logs` and `App.Errors`](#app-logs-and-errors), which collect entries across every screen.
+
+```csharp
+var popup = await Context.WaitForScreenAsync(() => Screen.GetByRole("link", "Receipt").TapAsync());
+await Expect.That(popup.GetByText("Paid")).ToBeVisibleAsync();
+Assert.That(await popup.Errors.SnapshotAsync(), Is.Empty);
+```
+
+- Reads in the background without switching the active screen.
+- Keeps recorded entries after the tab or window closes.
+- Includes entries from the tab's iframes and dedicated workers. A service worker runs outside any single tab, so its console messages appear only in `App.Logs`.
+- Each call records a `screen.logs.snapshot` or `screen.errors.snapshot` step.
+- Throws `UNSUPPORTED_CAPABILITY` on engines that do not declare `EngineCapabilities.Logs` or `Errors`, such as Electron and desktop.
 
 ### Screen.Keyboard
 
@@ -147,7 +164,7 @@ Both throw `UNSUPPORTED_CAPABILITY` on an engine that declares no keyboard. A `L
 
 ### App logs and errors
 
-`App.Logs` collects what the app wrote to its console during the attempt, across every tab or window, oldest first, and `App.Errors` the errors nothing in the app caught. Both are a `LogStream<T>` (upstream's `app.logs` and `app.errors`, `docs/reference/app.mdx`).
+`App.Logs` collects what the app wrote to its console during the attempt, across every tab or window, oldest first, and `App.Errors` the errors nothing in the app caught. Both are a `LogStream<T>` (upstream's `app.logs` and `app.errors`, `docs/reference/app.mdx`). For a single tab or window, use [`WindowScreen.Logs` and `WindowScreen.Errors`](#screen-logs-and-errors).
 
 ```csharp
 await Screen.NavigateAsync("/checkout");
@@ -188,7 +205,7 @@ Assert.That(warnings, Is.Empty);
 | `LogLocation` | `Url` (a URL, a file path, or a runtime name such as `node:...`), and the 1-based `Line` and `Column` when the engine knows them |
 | `AppError` | `At`, `Name` (empty when the engine reports none), `Message`, `Stack` (empty when the engine reports none) |
 
-- Entries come from every tab and window of the context, closed ones included, across navigations, `App.OpenAsync(new AppOpenOptions { Restart = true })`, and `App.CloseAsync`. Before `App.OpenAsync`, `SnapshotAsync()` returns an empty list.
+- Entries come from every tab and window of the context, closed ones included, across navigations, `App.OpenAsync(new AppOpenOptions { Restart = true })`, and `App.CloseAsync`. Before `App.OpenAsync`, `SnapshotAsync()` returns an empty list. For a single tab or window, use [`WindowScreen.Logs`](#screen-logs-and-errors).
 - Each stream keeps 500 errors (`App.Errors`), 500 `Error` and `Warning` console entries, and 500 `Info` and `Debug` ones (`App.Logs`). Past a cap, the oldest of its group is dropped, so chatter never pushes out an error.
 - The harness redacts `Text` and `Location.Url` with the attempt's secrets when an entry arrives and on each `SnapshotAsync()`, and before it passes an entry to a `Subscribe()` listener, so a secret the test learns later is covered. It cuts a field longer than 65,536 characters after the first redaction, so it ends in `…[cut: <n> more characters]`. `App.Errors` redacts and cuts `Name`, `Message`, and `Stack` the same way.
 - Entries arrive asynchronously. Wait for the expected UI change, or poll, before `SnapshotAsync()`.

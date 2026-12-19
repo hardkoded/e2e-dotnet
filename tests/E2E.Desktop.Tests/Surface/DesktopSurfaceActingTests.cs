@@ -604,10 +604,11 @@ public sealed class DesktopSurfaceActingTests : SurfaceTestBase
     public async Task Reports_an_action_still_running_when_its_budget_ran_out_as_possibly_committed_and_a_cancelled_one_as_cancelled()
     {
         var (surface, _, byTestId) = await Launched(new Scenario { ["act"] = [Ok(null) with { SleepMs = 3_000 }] });
-        await Rejects(
+        var committed = await Rejects(
             surface.PerformAsync(byTestId("sign-in"), new LocatorAction.Tap(), Operation(timeoutMs: 600)),
             "ACTION_MAY_HAVE_COMMITTED"
         );
+        Assert.Equal("OPERATION_TIMEOUT", Assert.IsType<EngineException>(committed.InnerException).Code);
         using var controller = new CancellationTokenSource(200);
         await Rejects(
             surface.PerformAsync(byTestId("sign-in"), new LocatorAction.Tap(), Operation(signal: controller.Token)),
@@ -752,7 +753,7 @@ public sealed class DesktopSurfaceActingTests : SurfaceTestBase
     }
 
     [Fact]
-    public async Task Scrolls_the_window_on_a_root_swipe_right_after_a_restart_by_its_momentum()
+    public async Task Scrolls_the_window_on_a_root_swipe_right_after_a_restart_by_its_distance_in_pages()
     {
         var scrollable = Screen(
             "w-mine",
@@ -776,15 +777,27 @@ public sealed class DesktopSurfaceActingTests : SurfaceTestBase
             new LaunchOptions { Observe = false }
         );
         await surface.RestartAsync(Operation());
-        await surface.PerformAsync("root", new LocatorAction.Swipe(ScrollDirection.Down), Operation());
+        await surface.PerformAsync(
+            "root",
+            new LocatorAction.Swipe(ScrollDirection.Down, 0.5, TimeSpan.FromMilliseconds(400)),
+            Operation()
+        );
         var down = Last<ActRequest>(fake, "act")!;
         Assert.Equal(("@s9:e1", "scroll", "down", 0.5), (down.Ref, down.Action, down.Direction, down.Pages));
-        await surface.PerformAsync("root", new LocatorAction.Swipe(ScrollDirection.Up, Momentum.Fast), Operation());
+        await surface.PerformAsync(
+            "root",
+            new LocatorAction.Swipe(ScrollDirection.Up, 1, TimeSpan.FromMilliseconds(400)),
+            Operation()
+        );
         var up = Last<ActRequest>(fake, "act")!;
-        Assert.Equal(("up", 1.5), (up.Direction, up.Pages));
-        await surface.PerformAsync("root", new LocatorAction.Swipe(ScrollDirection.Left, Momentum.Slow), Operation());
+        Assert.Equal(("up", 1.0), (up.Direction, up.Pages));
+        await surface.PerformAsync(
+            "root",
+            new LocatorAction.Swipe(ScrollDirection.Left, 0.25, TimeSpan.FromMilliseconds(400)),
+            Operation()
+        );
         var left = Last<ActRequest>(fake, "act")!;
-        Assert.Equal(("left", 0.75), (left.Direction, left.Pages));
+        Assert.Equal(("left", 0.25), (left.Direction, left.Pages));
     }
 
     [Fact]
@@ -831,7 +844,11 @@ public sealed class DesktopSurfaceActingTests : SurfaceTestBase
             }
         )
         {
-            await surface.PerformAsync("root", new LocatorAction.Swipe(direction), Operation());
+            await surface.PerformAsync(
+                "root",
+                new LocatorAction.Swipe(direction, 0.5, TimeSpan.FromMilliseconds(400)),
+                Operation()
+            );
             var act = Last<ActRequest>(fake, "act")!;
             Assert.Equal((reference, "scroll", name), (act.Ref, act.Action, act.Direction));
         }
@@ -860,7 +877,11 @@ public sealed class DesktopSurfaceActingTests : SurfaceTestBase
                 }
             );
         var (surface, fake, _) = await Launched(new Scenario { ["snapshot"] = [Read("s1"), Read("s1"), Read("s2")] });
-        await surface.PerformAsync("root", new LocatorAction.Swipe(ScrollDirection.Down), Operation());
+        await surface.PerformAsync(
+            "root",
+            new LocatorAction.Swipe(ScrollDirection.Down, 0.5, TimeSpan.FromMilliseconds(400)),
+            Operation()
+        );
         var act = Last<ActRequest>(fake, "act")!;
         Assert.Equal(("@s2:e1", "scroll"), (act.Ref, act.Action));
     }

@@ -1,6 +1,6 @@
 ---
 title: "LocatorAction.Swipe"
-description: "Scrolls a scrollable node about three quarters of its height or width. The viewport swipe is SwipeAsync. Continuation marks a further viewport swipe in the s..."
+description: "Scrolls a box Distance along Direction: the node's own box, or the scroll container under the viewport's center for the root. Distance is a fraction above 0..."
 editUrl: false
 prev: false
 next: false
@@ -19,10 +19,12 @@ public sealed record LocatorAction.Swipe : LocatorAction, IEquatable<LocatorActi
 ```
 
 
-Scrolls a scrollable node about three quarters of its height or width. The viewport swipe is `SwipeAsync`.
-`Continuation` marks a further viewport swipe in the same `Screen.ScrollUntilVisibleAsync` search, after a fresh check of the
-target: an engine can use it to shorten the wait between swipes. The first swipe, standalone swipes, and agent replay leave it false
-(upstream's `continuation?: true`).
+Scrolls a box `Distance` along `Direction`: the node's own box, or the scroll container under the
+viewport's center for the root. `Distance` is a fraction above 0 and up to 1; touch engines may split a long
+distance into multiple drags. `Duration` is the length of each touch drag, which wheel engines ignore.
+`Continuation` marks a further viewport swipe in the same `Screen.ScrollUntilVisibleAsync` search, after a fresh
+check of the target: an engine can use it to shorten the wait between swipes. The first swipe, standalone swipes, and agent replay leave
+it false (upstream's `continuation?: true`).
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object) → [LocatorAction](/api/E2E.Engine/LocatorAction/)
 
@@ -33,27 +35,30 @@ target: an engine can use it to shorten the wait between swipes. The first swipe
 ## Constructors
 
 <a id="E2E_Engine_LocatorAction_Swipe__ctor_"></a>
-<a id="E2E_Engine_LocatorAction_Swipe__ctor_E2E_Engine_ScrollDirection_System_Nullable_E2E_Engine_Momentum__System_Boolean_"></a>
+<a id="E2E_Engine_LocatorAction_Swipe__ctor_E2E_Engine_ScrollDirection_System_Double_System_TimeSpan_System_Boolean_"></a>
 
-### Swipe(ScrollDirection, Momentum?, bool)
+### Swipe(ScrollDirection, double, TimeSpan, bool)
 
 
 ```csharp
-public Swipe(ScrollDirection Direction, Momentum? Momentum = null, bool Continuation = false)
+public Swipe(ScrollDirection Direction, double Distance, TimeSpan Duration, bool Continuation = false)
 ```
 
 
-Scrolls a scrollable node about three quarters of its height or width. The viewport swipe is `SwipeAsync`.
-`Continuation` marks a further viewport swipe in the same `Screen.ScrollUntilVisibleAsync` search, after a fresh check of the
-target: an engine can use it to shorten the wait between swipes. The first swipe, standalone swipes, and agent replay leave it false
-(upstream's `continuation?: true`).
+Scrolls a box `Distance` along `Direction`: the node's own box, or the scroll container under the
+viewport's center for the root. `Distance` is a fraction above 0 and up to 1; touch engines may split a long
+distance into multiple drags. `Duration` is the length of each touch drag, which wheel engines ignore.
+`Continuation` marks a further viewport swipe in the same `Screen.ScrollUntilVisibleAsync` search, after a fresh
+check of the target: an engine can use it to shorten the wait between swipes. The first swipe, standalone swipes, and agent replay leave
+it false (upstream's `continuation?: true`).
 
 **Parameters**
 
 | Name | Type | Description |
 | --- | --- | --- |
 | `Direction` | [ScrollDirection](/api/E2E.Engine/ScrollDirection/) |  |
-| `Momentum` | `Momentum?` |  |
+| `Distance` | [double](https://learn.microsoft.com/dotnet/api/system.double) |  |
+| `Duration` | [TimeSpan](https://learn.microsoft.com/dotnet/api/system.timespan) |  |
 | `Continuation` | [bool](https://learn.microsoft.com/dotnet/api/system.boolean) |  |
 
 ## Properties
@@ -84,15 +89,28 @@ public ScrollDirection Direction { get; init; }
 
 **Value:** [ScrollDirection](/api/E2E.Engine/ScrollDirection/)
 
-<a id="E2E_Engine_LocatorAction_Swipe_Momentum_"></a>
-<a id="E2E_Engine_LocatorAction_Swipe_Momentum"></a>
+<a id="E2E_Engine_LocatorAction_Swipe_Distance_"></a>
+<a id="E2E_Engine_LocatorAction_Swipe_Distance"></a>
 
-### Momentum
+### Distance
 
 
 ```csharp
-public Momentum? Momentum { get; init; }
+public double Distance { get; init; }
 ```
 
 
-**Value:** `Momentum?`
+**Value:** [double](https://learn.microsoft.com/dotnet/api/system.double)
+
+<a id="E2E_Engine_LocatorAction_Swipe_Duration_"></a>
+<a id="E2E_Engine_LocatorAction_Swipe_Duration"></a>
+
+### Duration
+
+
+```csharp
+public TimeSpan Duration { get; init; }
+```
+
+
+**Value:** [TimeSpan](https://learn.microsoft.com/dotnet/api/system.timespan)

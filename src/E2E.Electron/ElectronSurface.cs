@@ -895,7 +895,7 @@ internal sealed partial class ElectronSurface
         }
 
         await Budgets
-            .WithBudgetAsync(operation, api, budget => budget.SendAsync(() => window.Page.ReloadAsync()))
+            .WithBudgetAsync(operation, api, budget => window.Page.ReloadAsync(budget, operation.Signal))
             .ConfigureAwait(false);
     }
 
@@ -1092,25 +1092,37 @@ internal sealed partial class ElectronSurface
         await ActAsync(operation, "back", window, async budget =>
             {
                 var page = window.Page;
-                var history = await page.Session.SendAsync("Page.getNavigationHistory").ConfigureAwait(false);
-                var currentIndex = history.GetProperty("currentIndex").GetInt32();
-                var entries = history.GetProperty("entries");
-                if (currentIndex < 1 || currentIndex - 1 >= entries.GetArrayLength())
-                {
-                    throw ElectronErrors.NotActionable("the window has no page to go back to");
-                }
+                var session = page.Session;
+                var (previousUrl, (document, withinDocument, inChildFrames)) = await PageTarget
+                    .RetryWhileCommittingAsync(
+                        async () =>
+                        {
+                            var history = await session.SendAsync("Page.getNavigationHistory").ConfigureAwait(false);
+                            var currentIndex = history.GetProperty("currentIndex").GetInt32();
+                            var entries = history.GetProperty("entries");
+                            if (currentIndex < 1 || currentIndex - 1 >= entries.GetArrayLength())
+                            {
+                                throw ElectronErrors.NotActionable("the window has no page to go back to");
+                            }
 
-                var previous = entries[currentIndex - 1];
-                var previousId = previous.GetProperty("id").GetInt32();
-                var previousUrl = previous.GetProperty("url").GetString();
-                var (document, withinDocument, inChildFrames) = (
-                    page.Generation,
-                    page.SameDocumentNavigations,
-                    page.ChildFrameNavigations
-                );
-                await budget
-                    .SendAsync(() =>
-                        page.Session.SendAsync("Page.navigateToHistoryEntry", new { entryId = previousId })
+                            var entry = entries[currentIndex - 1];
+                            var entryId = entry.GetProperty("id").GetInt32();
+                            var snapshot = (page.Generation, page.SameDocumentNavigations, page.ChildFrameNavigations);
+                            await budget
+                                .SendAsync(() => session.SendAsync("Page.navigateToHistoryEntry", new { entryId }))
+                                .ConfigureAwait(false);
+                            return (entry.GetProperty("url").GetString(), snapshot);
+                        },
+                        budget.Waits,
+                        operation.Signal,
+                        () =>
+                        {
+                            if (budget.Sent)
+                            {
+                                budget.Withdraw();
+                            }
+                        },
+                        budget.Clock
                     )
                     .ConfigureAwait(false);
                 // The command answers as the navigation starts: the step ends once the window shows the entry, a document that

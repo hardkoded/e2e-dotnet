@@ -427,18 +427,24 @@ public sealed class ControlInventoryTests : BenchmarkTest
         await Expect.That(Screen.GetByTestId("tap-count")).ToContainTextAsync("3 taps");
     }
 
-    // Android bounds and points are the screen's physical pixels: agent-device 0.21.15 reports the emulator's display density in its
-    // snapshot metadata, but rects and points stay physical pixels and the engine does not scale them yet, so the pad's 240 by 100
-    // reads as 630 by 263 on a 2.625x emulator.
     [Test]
     public async Task Pointer_verbs_land_at_the_point_asked_for()
     {
-        Assume.That(Platform, Is.EqualTo(MobilePlatform.Ios), "Android points are physical pixels.");
         await ShowSectionAsync("Gestures");
         var pad = Screen.GetByLabel("Tap pad");
         var box = await pad.BoundingBoxAsync() ?? throw new InvalidOperationException("pad has no box");
-        Assert.That(box.Width, Is.EqualTo(240));
-        Assert.That(box.Height, Is.EqualTo(100));
+        if (Platform == MobilePlatform.Android)
+        {
+            // An Android box is whole physical pixels divided by density, so it can differ from its layout dp value by a fraction of a dp.
+            // At density 2.625, the 240 by 100 dp pad reads 240 by 100.19.
+            Assert.That(box.Width, Is.EqualTo(240).Within(0.5));
+            Assert.That(box.Height, Is.EqualTo(100).Within(0.5));
+        }
+        else
+        {
+            Assert.That(box.Width, Is.EqualTo(240));
+            Assert.That(box.Height, Is.EqualTo(100));
+        }
 
         await Screen.TapAtAsync(new ScreenPoint(box.X + 40, box.Y + 30));
         await Expect.That(Screen.GetByTestId("pad-status")).ToHaveTextAsync("pad: 40,30");
@@ -453,7 +459,8 @@ public sealed class ControlInventoryTests : BenchmarkTest
         var swipeBox = await swipePad.BoundingBoxAsync() ?? throw new InvalidOperationException("swipe pad has no box");
         // A left-to-right fling anywhere on the screen pops it (the stack's back gesture, wherever it starts), so the path runs
         // right to left. The finger goes down exactly at `from`; agent-device swipes as a fling that lifts about 10 pt short of
-        // `to` (111 for 100 here), hence the tolerance.
+        // `to` (111 for 100 here), hence the tolerance. On Android the fling can run past `to` (84 for 100 on API 36 emulators at 420
+        // and 480 dpi), so the tolerance there is 20.
         await Screen.SwipeAsync(
             new SwipePathOptions
             {
@@ -465,7 +472,10 @@ public sealed class ControlInventoryTests : BenchmarkTest
         await Expect.That(swipeStatus).ToContainTextAsync("swipe: 300,40 to ");
         var path = Regex.Match((await swipeStatus.TextContentAsync()) ?? "", @"^swipe: 300,40 to (\d+),40\z");
         Assert.That(path.Success, Is.True, "swipe status has no path");
-        Assert.That(Math.Abs(double.Parse(path.Groups[1].Value) - 100), Is.LessThanOrEqualTo(15));
+        Assert.That(
+            Math.Abs(double.Parse(path.Groups[1].Value) - 100),
+            Is.LessThanOrEqualTo(Platform == MobilePlatform.Android ? 20 : 15)
+        );
 
         // `direction` is the scroll direction: content to the right comes into view when the finger moves left, so the end
         // lands left of the start.

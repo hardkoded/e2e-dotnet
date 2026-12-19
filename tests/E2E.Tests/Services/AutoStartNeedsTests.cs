@@ -30,20 +30,18 @@ public sealed class AutoStartNeedsTests
         };
 
     [Fact]
-    public void NeededServices_Starts_only_the_services_a_target_needs()
+    public void ServicesToStart_Starts_only_the_services_a_target_needs()
     {
         var entries = new List<(string Name, Service Service)> { ("alpha", Yielding()), ("beta", NotAutoStarting()) };
-        var targets = new List<TargetConfig> { Target() };
-        var needed = NeededServices.Of(entries, targets);
+        var needed = ResolvedServices.ToStart(ResolvedServices.Resolve(entries), []);
         Assert.Equal(["alpha"], needed.Select(entry => entry.Name));
     }
 
     [Fact]
-    public void NeededServices_Starts_a_service_a_target_needs_even_when_it_does_not_start_on_its_own()
+    public void ServicesToStart_Starts_a_service_a_target_needs_even_when_it_does_not_start_on_its_own()
     {
         var entries = new List<(string Name, Service Service)> { ("alpha", Yielding()), ("beta", NotAutoStarting()) };
-        var targets = new List<TargetConfig> { Target("beta") };
-        var needed = NeededServices.Of(entries, targets);
+        var needed = ResolvedServices.ToStart(ResolvedServices.Resolve(entries), ["beta"]);
         Assert.Equal(["alpha", "beta"], needed.Select(entry => entry.Name));
     }
 

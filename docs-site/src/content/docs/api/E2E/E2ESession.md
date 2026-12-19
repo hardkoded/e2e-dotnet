@@ -194,6 +194,21 @@ public int Replayed { get; }
 
 **Value:** [int](https://learn.microsoft.com/dotnet/api/system.int32)
 
+<a id="E2E_E2ESession_Request_"></a>
+<a id="E2E_E2ESession_Request"></a>
+
+### Request
+
+
+```csharp
+public APIRequest Request { get; }
+```
+
+
+The `request` fixture of this attempt, the same as `Context.Request` (upstream's `request` fixture).
+
+**Value:** [APIRequest](/api/E2E/APIRequest/)
+
 <a id="E2E_E2ESession_RunId_"></a>
 <a id="E2E_E2ESession_RunId"></a>
 

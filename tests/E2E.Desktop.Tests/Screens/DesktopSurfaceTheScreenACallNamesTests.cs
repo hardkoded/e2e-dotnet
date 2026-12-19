@@ -53,7 +53,11 @@ public sealed class DesktopSurfaceTheScreenACallNamesTests : ScreensTestBase
         // The form has nothing that scrolls: the swipe still read the window it was sent to.
         await surface.ObserveAsync(OperationOn(), null);
         await Rejects(
-            surface.PerformAsync(Root.Id, new LocatorAction.Swipe(ScrollDirection.Down, null), OperationOn("102")),
+            surface.PerformAsync(
+                Root.Id,
+                new LocatorAction.Swipe(ScrollDirection.Down, 0.5, TimeSpan.FromMilliseconds(400)),
+                OperationOn("102")
+            ),
             "NOT_ACTIONABLE",
             "nothing that scrolls"
         );
@@ -140,7 +144,11 @@ public sealed class DesktopSurfaceTheScreenACallNamesTests : ScreensTestBase
             Closed
         );
         await Rejects(
-            surface.PerformAsync(Root.Id, new LocatorAction.Swipe(ScrollDirection.Down, null), OperationOn("102")),
+            surface.PerformAsync(
+                Root.Id,
+                new LocatorAction.Swipe(ScrollDirection.Down, 0.5, TimeSpan.FromMilliseconds(400)),
+                OperationOn("102")
+            ),
             "ACTION_FAILED",
             Closed
         );

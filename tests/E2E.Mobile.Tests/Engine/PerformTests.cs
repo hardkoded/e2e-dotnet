@@ -38,8 +38,15 @@ public sealed class PerformTests
         await session.PerformAsync(search, new LocatorAction.Press("Enter"), CancellationToken.None);
         await session.PerformAsync(search, new LocatorAction.Press("a"), CancellationToken.None);
         await session.PerformAsync(search, new LocatorAction.Press("Space"), CancellationToken.None);
-        await session.PerformAsync(scroller, new LocatorAction.Swipe(ScrollDirection.Down), CancellationToken.None);
-        await session.Surface.SwipeAsync(root, ScrollDirection.Up, Momentum.Fast);
+        await session.PerformAsync(
+            scroller,
+            new LocatorAction.Swipe(ScrollDirection.Down, 0.5, TimeSpan.FromMilliseconds(400)),
+            CancellationToken.None
+        );
+        await session.Surface.SwipeAsync(
+            root,
+            new LocatorAction.Swipe(ScrollDirection.Up, 0.65, TimeSpan.FromMilliseconds(150))
+        );
         await session.Surface.DragToAsync(about, back);
         JsonAssert.Calls(
             h.Fake.Calls,
@@ -68,11 +75,16 @@ public sealed class PerformTests
             ("interactions.type", """{"text":" "}"""),
             // The node swipe re-reads the screen for the keyboard-aware region.
             ("capture.snapshot", """{"interactiveOnly":false}"""),
-            ("interactions.swipe", """{"from":{"x":195,"y":620},"to":{"x":195,"y":420}}"""),
-            // The root swipe is the viewport swipe: agent-device's whole-screen scroll at its default amount, a test's step carries no settle wait.
-            ("interactions.scroll", """{"direction":"up","postGestureStabilization":false}"""),
-            // The swipe left the stabilization wait to the next action, so the drag first reads its control again.
+            (
+                "interactions.pan",
+                """{"x":195,"y":620,"dx":0,"dy":-200,"durationMs":400,"settle":true,"settleQuietMs":150}"""
+            ),
+            // The root swipe drags the screen, since no scroll container sits under its center, settled like a tap.
             ("capture.snapshot", """{"interactiveOnly":false}"""),
+            (
+                "interactions.pan",
+                """{"x":195,"y":211,"dx":0,"dy":548.6,"durationMs":150,"settle":true,"settleQuietMs":150}"""
+            ),
             ("interactions.drag", """{"source":"@e4","destination":"@e3"}""")
         );
         JsonAssert.PressesCarryASignal(h.Fake);
@@ -538,7 +550,6 @@ public sealed class PerformTests
             new LocatorAction.Select("x"),
             new LocatorAction.SetInputFiles(["/tmp/x"]),
             new LocatorAction.SetInputFilePayloads([new FilePayload("x", "text/plain", "x"u8.ToArray())]),
-            new LocatorAction.ScrollIntoView(),
             // Named keys other than Enter, Space, and Backspace, and every modifier, have no soft-keyboard equivalent.
             new LocatorAction.Press("Escape"),
             new LocatorAction.Press("Tab"),

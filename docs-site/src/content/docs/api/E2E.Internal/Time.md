@@ -116,6 +116,29 @@ A budget as a message names it, exactly, in the largest unit that divides it: `5
 
 **Returns:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
+<a id="E2E_Internal_Time_IsInputBudgetTimeout_"></a>
+<a id="E2E_Internal_Time_IsInputBudgetTimeout_System_Exception_"></a>
+
+### IsInputBudgetTimeout(Exception)
+
+
+```csharp
+public static bool IsInputBudgetTimeout(Exception cause)
+```
+
+
+Reports whether `cause` is a timeout where the engine refused or cut off input for lack of time, such as a device
+swipe's drags. Matches a bare or wrapped `OPERATION_TIMEOUT` or `ACTION_MAY_HAVE_COMMITTED` that has an
+`OPERATION_TIMEOUT` cause. Upstream's `isInputBudgetTimeout`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `cause` | [Exception](https://learn.microsoft.com/dotnet/api/system.exception) |  |
+
+**Returns:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
+
 <a id="E2E_Internal_Time_IsOperationTimeout_"></a>
 <a id="E2E_Internal_Time_IsOperationTimeout_System_Exception_"></a>
 

@@ -25,9 +25,6 @@ internal sealed partial class ActionDispatcher : IExecutorActions
     // A scroll to a text gives up after this many pages, or once the screen stops moving.
     private const int MaxScrollUntilScreens = 800;
 
-    // One relocation covers a re-render between the look and the action. The second covers a render landing between the
-    // fresh look and the action itself. A control that vanishes faster than that is reported as gone.
-    private const int MaxStaleRelocations = 2;
     private const int ScrollUntilStillPages = 3;
     private const int ScrollUntilWrongListPages = 2;
 
@@ -621,8 +618,7 @@ internal sealed partial class ActionDispatcher : IExecutorActions
                     {
                         await _scope
                             .Target.SwipeAsync(
-                                direction,
-                                null,
+                                new LocatorAction.Swipe(direction, Swipe.DefaultDistance, Swipe.DefaultDuration),
                                 _accounting.ActionOperation(OperationContext.Agent, _scope.ActionTimeout, token)
                             )
                             .ConfigureAwait(false);
@@ -634,7 +630,7 @@ internal sealed partial class ActionDispatcher : IExecutorActions
                     await _scope
                         .Target.PerformAsync(
                             node.Ref,
-                            new LocatorAction.Swipe(direction),
+                            new LocatorAction.Swipe(direction, Swipe.DefaultDistance, Swipe.DefaultDuration),
                             _accounting.ActionOperation(OperationContext.Agent, _scope.ActionTimeout, token)
                         )
                         .ConfigureAwait(false);
@@ -896,36 +892,104 @@ internal sealed partial class ActionDispatcher : IExecutorActions
         PageReading? previous = null;
         (SemanticNode? Node, double? Spans) paged = (null, null);
         var still = 0;
-        for (var screens = 0; ; screens++)
+        var stale = 0;
+        // After scrollIntoView gives up, such as on a moving row, fall back to checking and paging as on engines without scrollIntoView.
+        var intoViewGaveUp = false;
+        var screens = 0;
+        // Only the list being paged is read while it is on screen; once it is gone the whole screen is, as the paging itself falls back
+        // to the viewport. The list is re-found as paging re-finds it, `#` prefix, renumbered tree, and renamed scroll view included, so
+        // the two read one node.
+        SemanticNode? ReadFound(SessionObservation seen)
         {
-            // A page at least a third (two lines at least) of whose lines are new, and no sparser, has landed and is read once.
-            // Anything else is read until it holds. A screen that still matches the one before the swipe is not done holding
-            // after two polls: a list that appends when it reaches the end does so after that, and those polls would call the
-            // list ended. It is re-read for the held-still beat.
-            var observation =
-                screens == 0
-                    ? await _feed.ObserveAsync(SettleMode.Raw, "page", null, token).ConfigureAwait(false)
-                    : await ReadScrolledPageAsync(previous, token).ConfigureAwait(false);
-            if (screens == 0)
-            {
-                _feed.MarkActing();
-            }
+            var scope = list is null ? null : ScrollTargetOrLost(list)?.Node;
+            return Reading.NodeReading(seen, text, _scope.Redactor, scope);
+        }
 
-            // Only the list being paged is read while it is on screen; once it is gone the whole screen is.
-            // The list is re-found as paging re-finds it, `#` prefix, renumbered tree, and renamed scroll view included, so the
-            // two read one node.
-            var within = list is null ? null : ScrollTargetOrLost(list)?.Node;
-            var found = Reading.NodeReading(observation, text, _scope.Redactor, within);
+        // A page at least a third (two lines at least) of whose lines are new, and no sparser, has landed and is read once.
+        // Anything else is read until it holds. A screen that still matches the one before the swipe is not done holding
+        // after two polls: a list that appends when it reaches the end does so after that, and those polls would call the
+        // list ended. It is re-read for the held-still beat.
+        var observation = await _feed.ObserveAsync(SettleMode.Raw, "page", null, token).ConfigureAwait(false);
+        _feed.MarkActing();
+        for (; ; )
+        {
+            var found = ReadFound(observation);
             if (found is not null)
             {
-                await _scope
-                    .Target.PerformAsync(
-                        found.Ref,
-                        new LocatorAction.ScrollIntoView(),
-                        _accounting.ActionOperation(OperationContext.Agent, _scope.ActionTimeout, token)
-                    )
-                    .ConfigureAwait(false);
-                return (paged.Node, paged.Spans, screens);
+                // An engine that can bring a node in does, whatever the box says: a windowed list renders a row a little before it is
+                // visible. Without `scrollIntoView`, page once more if the row is still past the edge.
+                if (!_scope.Target.Verbs.Contains("scrollTo") || intoViewGaveUp)
+                {
+                    if (IsInViewport(found.Rect, observation.Viewport))
+                    {
+                        return (paged.Node, paged.Spans, screens);
+                    }
+                }
+                else
+                {
+                    var operation = _accounting.ActionOperation(OperationContext.Agent, _scope.ActionTimeout, token);
+                    var timeout = operation.Timeout is { } given
+                        ? TimeSpan.FromTicks(Math.Min(given.Ticks, Swipe.ScrollIntoViewLimit.Ticks))
+                        : Swipe.ScrollIntoViewLimit;
+                    try
+                    {
+                        await _scope
+                            .Target.PerformAsync(
+                                found.Ref,
+                                new LocatorAction.ScrollIntoView(),
+                                operation with
+                                {
+                                    Timeout = timeout,
+                                }
+                            )
+                            .ConfigureAwait(false);
+                    }
+                    catch (Exception cause)
+                    {
+                        // A cancelled or expired step ends here, whatever the scroll reports.
+                        _accounting.Checkpoint(cause);
+                        // Re-read the screen when a windowed list remounted the row, or when scrollIntoView timed out or rejected a
+                        // moving row, since the row may have left the screen since the last read.
+                        if (
+                            cause is EngineException { Code: EngineErrorCodes.NodeStale, Retryable: true }
+                            && stale < ErrorSerializer.MaxStaleRelocations
+                        )
+                        {
+                            stale += 1;
+                            observation = await _feed
+                                .ObserveAsync(SettleMode.Raw, "page", null, token)
+                                .ConfigureAwait(false);
+                            continue;
+                        }
+
+                        if (!Swipe.ScrollIntoViewGaveUp(cause))
+                        {
+                            throw;
+                        }
+
+                        intoViewGaveUp = true;
+                        observation = await _feed
+                            .ObserveAsync(SettleMode.Raw, "page", null, token)
+                            .ConfigureAwait(false);
+                        // The step may have ended or been cancelled during the look.
+                        _accounting.Checkpoint();
+                        continue;
+                    }
+
+                    if (IsInViewport(found.Rect, observation.Viewport))
+                    {
+                        return (paged.Node, paged.Spans, screens);
+                    }
+
+                    // Browsers scroll an off-edge row into view, but a device leaves a row alone when it can't find a scroll container
+                    // for it. Re-read the row and page once more if it's still past the edge.
+                    observation = await _feed.ObserveAsync(SettleMode.Raw, "page", null, token).ConfigureAwait(false);
+                    var again = ReadFound(observation);
+                    if (again is not null && IsInViewport(again.Rect, observation.Viewport))
+                    {
+                        return (paged.Node, paged.Spans, screens);
+                    }
+                }
             }
 
             if (screens >= MaxScrollUntilScreens)
@@ -957,7 +1021,7 @@ internal sealed partial class ActionDispatcher : IExecutorActions
                 );
             }
 
-            if (still >= ScrollUntilWrongListPages && within is not null)
+            if (still >= ScrollUntilWrongListPages && list is not null)
             {
                 list = null;
                 still = 0;
@@ -967,6 +1031,12 @@ internal sealed partial class ActionDispatcher : IExecutorActions
             var turned = await PageAsync(direction, list, token).ConfigureAwait(false);
             paged = turned.Paged;
             list = turned.Within;
+            // A page at least a third (two lines at least) of whose lines are new, and no sparser, has landed and is read once.
+            // Anything else is read until it holds. A screen that still matches the one before the swipe is not done holding
+            // after two polls: a list that appends when it reaches the end does so after that, and those polls would call the
+            // list ended. It is re-read for the held-still beat.
+            observation = await ReadScrolledPageAsync(previous, token).ConfigureAwait(false);
+            screens += 1;
         }
     }
 
@@ -1017,8 +1087,7 @@ internal sealed partial class ActionDispatcher : IExecutorActions
         {
             await _scope
                 .Target.SwipeAsync(
-                    direction,
-                    null,
+                    new LocatorAction.Swipe(direction, ScrollStep.Distance, ScrollStep.Duration),
                     _accounting.ActionOperation(OperationContext.Agent, _scope.ActionTimeout, token)
                 )
                 .ConfigureAwait(false);
@@ -1028,7 +1097,7 @@ internal sealed partial class ActionDispatcher : IExecutorActions
         await _scope
             .Target.PerformAsync(
                 resolved.Node.Ref,
-                new LocatorAction.Swipe(direction),
+                new LocatorAction.Swipe(direction, ScrollStep.Distance, ScrollStep.Duration),
                 _accounting.ActionOperation(OperationContext.Agent, _scope.ActionTimeout, token)
             )
             .ConfigureAwait(false);
@@ -1051,6 +1120,12 @@ internal sealed partial class ActionDispatcher : IExecutorActions
     // The share of the viewport a list covered, or null when the engine measured no box or no viewport.
     private static double? SpansOf(SemanticNode? list, TraceViewport? viewport) =>
         list?.Rect is { } box && viewport is not null ? Geometry.ViewportShare(box, viewport) : null;
+
+    // Whether a box lies at least partly inside the viewport; a node without a box counts as shown. Upstream's isInViewport.
+    private static bool IsInViewport(BoundingBox? rect, ViewportSize? viewport) =>
+        rect is not { } box
+        || viewport is null
+        || (box.X < viewport.Width && box.Y < viewport.Height && box.X + box.Width > 0 && box.Y + box.Height > 0);
 
     private static SemanticNode? Single(List<SemanticNode> matches)
     {
@@ -1568,7 +1643,7 @@ internal sealed partial class ActionDispatcher : IExecutorActions
     /// <summary>
     /// Upstream's <c>targeted</c> loop: performs one action on a node. A node the engine reports stale is found again
     /// by its description in a fresh look (<see cref="ObservationFeed.Relocate"/>) and the action retried,
-    /// <see cref="MaxStaleRelocations"/> times: a list that remounts its rows between the look and the action keeps the
+    /// <see cref="ErrorSerializer.MaxStaleRelocations"/> times: a list that remounts its rows between the look and the action keeps the
     /// control on screen under a dead ref. A description that matches nothing, or several nodes, fails the action.
     /// Returns the node the action reached, which is what the trace records.
     /// </summary>
@@ -1640,7 +1715,7 @@ internal sealed partial class ActionDispatcher : IExecutorActions
                     ? !sawGlobalAmbiguity
                     : !otherNodeTestIds.Contains(targetTestId);
                 var relocated =
-                    relocations < MaxStaleRelocations
+                    relocations < ErrorSerializer.MaxStaleRelocations
                         ? await _feed
                             .Relocate(node, observation, _scope.Redactor, token, retryPlacement, allowGlobalStrict)
                             .ConfigureAwait(false)

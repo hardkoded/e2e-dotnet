@@ -75,12 +75,14 @@ public abstract record LocatorAction
     public sealed record ScrollIntoView : LocatorAction;
 
     /// <summary>
-    /// Scrolls a scrollable node about three quarters of its height or width. The viewport swipe is <see cref="IEngineSession.SwipeAsync(ScrollDirection, CancellationToken)"/>.
-    /// <paramref name="Continuation"/> marks a further viewport swipe in the same <c>Screen.ScrollUntilVisibleAsync</c> search, after a fresh check of the
-    /// target: an engine can use it to shorten the wait between swipes. The first swipe, standalone swipes, and agent replay leave it <see langword="false"/>
-    /// (upstream's <c>continuation?: true</c>).
+    /// Scrolls a box <paramref name="Distance"/> along <paramref name="Direction"/>: the node's own box, or the scroll container under the
+    /// viewport's center for the root. <paramref name="Distance"/> is a fraction above 0 and up to 1; touch engines may split a long
+    /// distance into multiple drags. <paramref name="Duration"/> is the length of each touch drag, which wheel engines ignore.
+    /// <paramref name="Continuation"/> marks a further viewport swipe in the same <c>Screen.ScrollUntilVisibleAsync</c> search, after a fresh
+    /// check of the target: an engine can use it to shorten the wait between swipes. The first swipe, standalone swipes, and agent replay leave
+    /// it <see langword="false"/> (upstream's <c>continuation?: true</c>).
     /// </summary>
-    public sealed record Swipe(ScrollDirection Direction, Momentum? Momentum = null, bool Continuation = false)
+    public sealed record Swipe(ScrollDirection Direction, double Distance, TimeSpan Duration, bool Continuation = false)
         : LocatorAction;
 
     /// <summary>
@@ -111,15 +113,15 @@ public enum ScrollDirection
     Right,
 }
 
-/// <summary>Fling strength of a swipe: how far the gesture travels. Upstream's <c>Momentum</c> (<c>none</c>, <c>slow</c>, <c>fast</c>).</summary>
-public enum Momentum
+/// <summary>
+/// Default step for <c>screen.scrollUntilVisible</c> and the agent's <c>scroll_to</c>: each step scrolls <see cref="Distance"/> of the
+/// container, which fits in one device drag, and <see cref="Duration"/> limits coasting after the finger lifts. Upstream's <c>SCROLL_STEP</c>.
+/// </summary>
+public static class ScrollStep
 {
-    /// <summary>No fling: half an extent on the web, half a node on a device.</summary>
-    None,
+    /// <summary>The fraction of the container each step scrolls.</summary>
+    public const double Distance = 0.65;
 
-    /// <summary>A short stride. The engine decides how far: a node swipe on a device is a quarter of the node, on the web three quarters of its extent.</summary>
-    Slow,
-
-    /// <summary>A long stride: four fifths of a node on a device, one and a half extents on the web.</summary>
-    Fast,
+    /// <summary>The length of each touch drag: 800 ms.</summary>
+    public static readonly TimeSpan Duration = TimeSpan.FromMilliseconds(800);
 }

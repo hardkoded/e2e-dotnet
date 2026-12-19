@@ -70,7 +70,7 @@ internal sealed class LocatorEngineOptions
 
     /// <summary>
     /// <see cref="LocatorAction.ScrollTo"/> on the screen: upstream's <c>session.perform(root, scrollTo)</c>, which the port's engines take as one call, after
-    /// <see cref="LocatorEngine"/> observed for the root inside the step's budget (upstream's <c>session.rootRef</c>) (as <see cref="IEngineSession.SwipeAsync(ScrollDirection, Momentum?, OperationContext, CancellationToken)"/>
+    /// <see cref="LocatorEngine"/> observed for the root inside the step's budget (upstream's <c>session.rootRef</c>) (as <see cref="IEngineSession.SwipeAsync(LocatorAction.Swipe, OperationContext, CancellationToken)"/>
     /// does for the viewport swipe). Null when the engine has no such action.
     /// </summary>
     public Func<ScrollEdge, OperationContext, CancellationToken, Task>? ScrollTo { get; init; }
@@ -91,10 +91,13 @@ internal sealed class LocatorEngineOptions
     public Func<OperationContext, CancellationToken, Task>? DismissKeyboard { get; init; }
 
     /// <summary>The viewport swipe (upstream's <c>session.swipe</c>); null when a screen is given its own at construction.</summary>
-    public Func<ScrollDirection, Momentum?, bool, CancellationToken, Task>? Swipe { get; init; }
+    public Func<LocatorAction.Swipe, OperationContext, CancellationToken, Task>? Swipe { get; init; }
 
     /// <summary>The session's tabs or windows (upstream's <c>session.windows</c>); null for an engine built over bare functions.</summary>
     public ISessionWindows? Windows { get; init; }
+
+    /// <summary>The attempt's target session (upstream's <c>TargetSession</c>, which the engine holds), for the screen's own logs and errors; null for an engine built over bare functions.</summary>
+    public ITargetSession? Session { get; init; }
 
     /// <summary>
     /// These options with every call naming a screen (<see cref="OperationContext.Screen"/>): what <see cref="LocatorEngine.OnScreen(string)"/>
@@ -174,10 +177,13 @@ internal sealed class LocatorEngine
     internal string? Screen { get; }
 
     /// <summary>The viewport swipe of this engine's screen; null when the engine was given none.</summary>
-    internal Func<ScrollDirection, Momentum?, bool, CancellationToken, Task>? Swipe => _options.Swipe;
+    internal Func<LocatorAction.Swipe, OperationContext, CancellationToken, Task>? Swipe => _options.Swipe;
 
     /// <summary>The session's tabs or windows; null when the engine has no session to list them from (a screen built over bare functions).</summary>
     internal ISessionWindows? Windows => _options.Windows;
+
+    /// <summary>The attempt's target session (upstream's <c>TargetSession</c>), for a window screen's <c>Logs</c> and <c>Errors</c>; null for an engine built over bare functions.</summary>
+    internal ITargetSession? Session => _options.Session;
 
     /// <summary>
     /// This engine over the same session, budget, and timeouts, with every operation naming <paramref name="screen"/> (<see cref="OperationContext.Screen"/>).

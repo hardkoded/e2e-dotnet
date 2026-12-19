@@ -131,7 +131,10 @@ internal sealed partial class AppProcess
     public IReadOnlyDictionary<string, string>? Versions { get; private set; }
 
     /// <summary>Whether an app is running.</summary>
-    public bool Running => App is not null;
+    public bool Running => RunningOverride ?? App is not null;
+
+    /// <summary>.NET-only: what a test reports as running instead of the launched app. Upstream's tests spy on <c>app.running</c>.</summary>
+    internal bool? RunningOverride { get; set; }
 
     /// <summary>The directory the running app's own pages are in, once it launched; see <see cref="FileBound.AppDirectory"/>.</summary>
     public string? AppDirectory

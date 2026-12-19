@@ -1,0 +1,14 @@
+{
+  "targets": [
+    {
+      "name": "ios",
+      "platform": "ios",
+      "app": {
+        "bundleId": "dev.e2e.examples.swiftui",
+        "appPath": "build/Build/Products/Debug-iphonesimulator/HelloApp.app"
+      }
+    }
+  ],
+  "actionTimeout": 15000,
+  "assertionTimeout": 10000
+}

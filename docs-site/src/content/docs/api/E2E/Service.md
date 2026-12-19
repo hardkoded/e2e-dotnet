@@ -44,6 +44,23 @@ Whether the service starts on its own (upstream's `autoStart`): `null` means it 
 
 **Value:** [bool?](https://learn.microsoft.com/dotnet/api/system.boolean)
 
+<a id="E2E_Service_Needs_"></a>
+<a id="E2E_Service_Needs"></a>
+
+### Needs
+
+
+```csharp
+public IReadOnlyDictionary<string, Service> Needs { get; }
+```
+
+
+The services this service uses (upstream's `needs`), keyed by the names they have in the config's `services`. Each value is the
+same object the config has under that name. They start before this service, even with `autoStart: false`, and stop after it;
+[Start](#E2E_Service_Start) gets their values in [Services](/api/E2E/ServiceStartContext/#E2E_ServiceStartContext_Services).
+
+**Value:** [IReadOnlyDictionary&lt;string, Service&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlydictionary-2)
+
 <a id="E2E_Service_ShutdownTimeout_"></a>
 <a id="E2E_Service_ShutdownTimeout"></a>
 

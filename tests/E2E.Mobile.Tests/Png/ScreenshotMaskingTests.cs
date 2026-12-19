@@ -8,17 +8,19 @@ namespace E2E.Mobile.Tests.Png;
 
 public sealed class ScreenshotMaskingTests
 {
+    /// <summary>The image <c>MaskPng</c> returns, decoded; fails the test on a size mismatch (upstream's <c>masking</c> helper).</summary>
+    private static DecodedPng Masking(byte[] bytes, IReadOnlyList<Rect> rects, PointScale? scale = null) =>
+        Decode(
+            ScreenshotMasking.MaskPng(bytes, rects, scale)
+                ?? throw new Xunit.Sdk.XunitException("the image does not match the screen")
+        );
+
     [Theory]
     [InlineData(0)]
     [InlineData(4)]
     public void Masks_and_clips_RGBA_screenshots_encoded_with_filter(int filter)
     {
-        var masked = Decode(
-            ScreenshotMasking.MaskPng(
-                Encode(Solid(10, 10, 4, 255), filter),
-                [new Rect(2, 2, 3, 2), new Rect(8, 8, 50, 50)]
-            )
-        );
+        var masked = Masking(Encode(Solid(10, 10, 4, 255), filter), [new Rect(2, 2, 3, 2), new Rect(8, 8, 50, 50)]);
         byte[] At(int x, int y) => masked.Pixels[(((y * 10) + x) * 4)..(((y * 10) + x) * 4 + 4)];
 
         Assert.Equal([0, 0, 0, 255], At(2, 2));
@@ -27,6 +29,34 @@ public sealed class ScreenshotMaskingTests
         Assert.Equal([255, 255, 255, 200], At(1, 2));
         Assert.Equal([0, 0, 0, 255], At(9, 9));
         Assert.Equal([255, 255, 255, 200], At(7, 7));
+    }
+
+    [Fact]
+    public void Scales_logical_points_to_a_device_scale_screenshot_by_its_width_over_the_screen_width()
+    {
+        var masked = Masking(Encode(Solid(10, 10, 4, 255)), [new Rect(1, 1, 1, 1)], new PointScale.ByWidth(5));
+        byte[] At(int x, int y) => masked.Pixels[(((y * 10) + x) * 4)..(((y * 10) + x) * 4 + 4)];
+
+        Assert.Equal([0, 0, 0, 255], At(2, 2));
+        Assert.Equal([0, 0, 0, 255], At(3, 3));
+        Assert.Equal([255, 255, 255, 200], At(1, 1));
+        Assert.Equal([255, 255, 255, 200], At(4, 4));
+    }
+
+    [Fact]
+    public void Scales_logical_points_by_a_density_on_a_screenshot_of_the_screen_at_that_density_system_bar_rows_below_it_included()
+    {
+        var masked = Masking(
+            Encode(Solid(10, 12, 4, 255)),
+            [new Rect(1, 1, 1, 1)],
+            new PointScale.ByDensity(2.5, new ViewportSize(4, 4))
+        );
+        byte[] At(int x, int y) => masked.Pixels[(((y * 10) + x) * 4)..(((y * 10) + x) * 4 + 4)];
+
+        Assert.Equal([0, 0, 0, 255], At(2, 2));
+        Assert.Equal([0, 0, 0, 255], At(4, 4));
+        Assert.Equal([255, 255, 255, 200], At(1, 1));
+        Assert.Equal([255, 255, 255, 200], At(5, 5));
     }
 
     /// <summary>A 4 by 4 screenshot whose every pixel has the same <paramref name="samples"/>, as the color type and bit depth pack them.</summary>
@@ -56,7 +86,7 @@ public sealed class ScreenshotMaskingTests
     [MemberData(nameof(ColorTypes))]
     public void Masks_a_screenshot_and_writes_the_rest_of_it_as_RGBA(string label, byte[] bytes, byte[] color)
     {
-        var masked = Decode(ScreenshotMasking.MaskPng(bytes, [new Rect(0, 0, 2, 2)]));
+        var masked = Masking(bytes, [new Rect(0, 0, 2, 2)]);
         byte[] At(int x, int y) => masked.Pixels[(((y * 4) + x) * 4)..(((y * 4) + x) * 4 + 4)];
 
         byte[] black = [0, 0, 0, 255];
@@ -88,7 +118,7 @@ public sealed class ScreenshotMaskingTests
             "not a PNG",
             Assert.ThrowsAny<Exception>(() => ScreenshotMasking.MaskPng(jpeg.ToArray(), rects)).Message
         );
-        var masked = Decode(ScreenshotMasking.MaskPng(bytes, rects));
+        var masked = Masking(bytes, rects);
         Assert.Equal([0, 0, 0, 255], masked.Pixels[..4]);
         Assert.Equal([9, 9, 9, 255], masked.Pixels[4..8]);
     }

@@ -400,7 +400,7 @@ public EngineHandle? EngineHandle { get; init; }
 
 
 The engine handle the session drives (upstream's `engine` of a target when it is an `EngineHandle`), served as it is: every call crosses the
-handle's own hooks. Set this or `Engine`.
+handle's own hooks. Set this, `Engine` or `Definition`.
 
 **Value:** [EngineHandle](/api/E2E.Engine/EngineHandle/)
 

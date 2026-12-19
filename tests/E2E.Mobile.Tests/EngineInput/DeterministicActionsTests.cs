@@ -449,7 +449,7 @@ public sealed class DeterministicActionsTests
     {
         var h = Harness.Create();
         var session = await OpenAttempt(h);
-        Func<JsonNode?> Refuse(int width, int height, int x, int y) =>
+        Func<JsonNode?> Refuse(double width, int height, int x, int y) =>
             () =>
                 throw new AgentDeviceError(
                     "INVALID_ARGS",
@@ -511,6 +511,8 @@ public sealed class DeterministicActionsTests
         await RefusedWith(Refuse(390, 500, 603, 1800), null, ownHint);
         await RefusedWith(Refuse(390, 844, 201, 5000), null, ownHint);
         await RefusedWith(Refuse(844, 390, 201, 610), null, ownHint);
+        // A viewport under a point narrower than the screen is another screen in points.
+        await RefusedWith(Refuse(389.5, 500, 201, 610), null, ownHint);
     }
 
     // .NET-only: upstream's operation always carries an origin. A caller of the members that take no context (the ones IEngineSession had
@@ -584,13 +586,16 @@ public sealed class DeterministicActionsTests
         await TapsAtOnce(h, session, await Observed(session, "Save"), """{"ref":"@e11"}""");
     }
 
-    private static LocatorAction Swipe(ScrollDirection direction = ScrollDirection.Down, bool continuation = false) =>
-        new LocatorAction.Swipe(direction, Continuation: continuation);
+    private static LocatorAction Swipe(
+        ScrollDirection direction = ScrollDirection.Down,
+        bool continuation = false,
+        double distance = 0.5
+    ) => new LocatorAction.Swipe(direction, distance, TimeSpan.FromMilliseconds(400), Continuation: continuation);
 
     /// <summary>The screen root as a swipe names it, without a look: a swipe of the screen needs only its ref.</summary>
     private static SemanticNode ScreenRoot() => new SemanticNode(new NodeRef(SnapshotProjection.RootId, ""));
 
-    private static int Scrolls(Harness h) => h.Fake.Calls.Count(call => call.Method == "interactions.scroll");
+    private static int Scrolls(Harness h) => h.Fake.Calls.Count(call => call.Method == "interactions.pan");
 
     [Fact]
     public async Task Reports_mobile_debug_phases_without_device_arguments_counting_only_actual_waits_and_dispatches()
@@ -628,7 +633,7 @@ public sealed class DeterministicActionsTests
             throw new InvalidOperationException("diagnostic failure");
         });
         var root = await RootOf(session);
-        h.Fake.Respond(DeviceMethods.InteractionsScroll, _ => throw new InvalidOperationException("scroll failed"));
+        h.Fake.Respond(DeviceMethods.InteractionsPan, _ => throw new InvalidOperationException("scroll failed"));
 
         var failure = await Record.ExceptionAsync(() =>
             session.PerformAsync(root, Swipe(), OperationContext.Test, CancellationToken.None)
@@ -651,8 +656,8 @@ public sealed class DeterministicActionsTests
 
         Assert.Equal(startedAt, h.Clock.GetUtcNow());
         JsonAssert.Args(
-            """{"direction":"down","settle":true,"settleQuietMs":150}""",
-            h.Fake.LastArgs("interactions.scroll")
+            """{"x":195,"y":633,"dx":0,"dy":-422,"durationMs":400,"settle":true,"settleQuietMs":150}""",
+            h.Fake.LastArgs("interactions.pan")
         );
     }
 
@@ -674,7 +679,9 @@ public sealed class DeterministicActionsTests
 
         await session.PerformAsync(nextScreen, Swipe(), OperationContext.Test, CancellationToken.None);
 
-        Assert.Equal(TimeSpan.FromMilliseconds(120), h.Clock.GetUtcNow() - firstSwipeAt);
+        // The 50 ms read counts toward the 120 ms transition. The screen can
+        // change during the rest of the wait, so the swipe reads it again.
+        Assert.Equal(TimeSpan.FromMilliseconds(170), h.Clock.GetUtcNow() - firstSwipeAt);
         Assert.Equal(2, Scrolls(h));
     }
 
@@ -714,18 +721,24 @@ public sealed class DeterministicActionsTests
         Assert.Equal(TimeSpan.FromMilliseconds(transition), h.Clock.GetUtcNow() - startedAt);
     }
 
-    // The action budget of a screen swipe is the session's action timeout here, not a per-call timeout, so the first swipe is an
-    // agent swipe (no wait) and the repeat swipe runs under a 200 ms budget that cannot fit its 500 ms interval.
     [Fact]
     public async Task Does_not_dispatch_a_repeat_swipe_when_the_remaining_deadline_cannot_fit_the_interval()
     {
         var h = WithTransition(1_500);
-        var session = await OpenAttempt(h, actionTimeout: TimeSpan.FromMilliseconds(200));
+        var session = await OpenAttempt(h);
         var screen = await RootOf(session);
-        await session.PerformAsync(screen, Swipe(), OperationContext.Agent, CancellationToken.None);
+        await session.PerformAsync(screen, Swipe(), OperationContext.Test, CancellationToken.None);
 
         var timeout = await Assert.ThrowsAsync<EngineException>(() =>
-            session.PerformAsync(screen, Swipe(continuation: true), OperationContext.Test, CancellationToken.None)
+            session.PerformAsync(
+                screen,
+                Swipe(continuation: true),
+                OperationContext.Test with
+                {
+                    Timeout = TimeSpan.FromMilliseconds(200),
+                },
+                CancellationToken.None
+            )
         );
 
         Assert.Equal("OPERATION_TIMEOUT", timeout.Code);
@@ -747,7 +760,7 @@ public sealed class DeterministicActionsTests
         );
 
         Assert.Equal("CANCELLED", cancelled.Code);
-        Assert.DoesNotContain("interactions.scroll", h.Fake.Methods());
+        Assert.DoesNotContain("interactions.pan", h.Fake.Methods());
     }
 
     [Fact]
@@ -766,7 +779,7 @@ public sealed class DeterministicActionsTests
 
         Assert.Equal("CANCELLED", cancelled.Code);
         Assert.Equal(startedAt, h.Clock.GetUtcNow());
-        Assert.DoesNotContain("interactions.scroll", h.Fake.Methods());
+        Assert.DoesNotContain("interactions.pan", h.Fake.Methods());
     }
 
     [Fact]
@@ -783,7 +796,7 @@ public sealed class DeterministicActionsTests
 
         Assert.Equal("OPERATION_TIMEOUT", timeout.Code);
         Assert.Equal(TimeSpan.FromMilliseconds(20), h.Clock.GetUtcNow() - startedAt);
-        Assert.DoesNotContain("interactions.scroll", h.Fake.Methods());
+        Assert.DoesNotContain("interactions.pan", h.Fake.Methods());
     }
 
     // Partial: upstream's `it` also has the timer wake a sub-millisecond early against a lagging Date.now. The fake clock
@@ -807,7 +820,7 @@ public sealed class DeterministicActionsTests
         Assert.Equal("OPERATION_TIMEOUT", timeout.Code);
         Assert.False(timeout.Retryable);
         Assert.True(h.Clock.GetUtcNow() - startedAt <= TimeSpan.FromMilliseconds(timeoutMs));
-        Assert.DoesNotContain("interactions.scroll", h.Fake.Methods());
+        Assert.DoesNotContain("interactions.pan", h.Fake.Methods());
     }
 
     [Fact]
@@ -818,7 +831,12 @@ public sealed class DeterministicActionsTests
         var screen = await RootOf(session);
         var startedAt = h.Clock.GetUtcNow();
 
-        await session.PerformAsync(screen, Swipe(), OperationContext.Test, CancellationToken.None);
+        await session.PerformAsync(
+            screen,
+            new LocatorAction.Swipe(ScrollDirection.Down, 0.5, TimeSpan.FromMilliseconds(20)),
+            OperationContext.Test,
+            CancellationToken.None
+        );
 
         Assert.Equal(TimeSpan.FromMilliseconds(160), h.Clock.GetUtcNow() - startedAt);
         Assert.Equal(1, Scrolls(h));
@@ -839,7 +857,7 @@ public sealed class DeterministicActionsTests
         );
 
         Assert.Equal("CANCELLED", cancelled.Code);
-        Assert.DoesNotContain("interactions.scroll", h.Fake.Methods());
+        Assert.DoesNotContain("interactions.pan", h.Fake.Methods());
     }
 
     [Fact]
@@ -871,30 +889,35 @@ public sealed class DeterministicActionsTests
         new(node.Rect!.Value.X, y, node.Rect.Value.Width, node.Rect.Value.Height);
 
     [Fact]
-    public async Task Skips_the_post_gesture_stabilization_wait_for_a_test_swipe_and_scroll_and_keeps_it_for_the_agent()
+    public async Task Sends_a_screen_or_node_swipe_as_one_timed_drag_for_a_test_and_for_the_agent()
     {
         var h = Resting();
         var session = await OpenAttempt(h);
         var root = await RootOf(session);
         var scroller = Named(root, "Scroller");
 
+        static void AssertDrag(JsonNode? args)
+        {
+            Assert.NotNull(args);
+            Assert.NotNull(args["x"]);
+            Assert.NotNull(args["y"]);
+            Assert.Equal(0, args["dx"]!.GetValue<double>());
+            Assert.True(args["dy"]!.GetValue<double>() != 0);
+            Assert.Equal(400, args["durationMs"]!.GetValue<double>());
+            Assert.Null(args["settle"]);
+        }
+
         await session.PerformAsync(root, Swipe(), OperationContext.Test, CancellationToken.None);
-        JsonAssert.Args(
-            """{"direction":"down","postGestureStabilization":false}""",
-            h.Fake.LastArgs("interactions.scroll")
-        );
+        AssertDrag(h.Fake.LastArgs("interactions.pan"));
         await session.PerformAsync(scroller, Swipe(), OperationContext.Test, CancellationToken.None);
-        var swipe = h.Fake.LastArgs("interactions.swipe");
-        Assert.False(swipe!["postGestureStabilization"]!.GetValue<bool>());
-        Assert.NotNull(swipe["from"]);
-        Assert.NotNull(swipe["to"]);
+        AssertDrag(h.Fake.LastArgs("interactions.pan"));
 
         await session.PerformAsync(root, Swipe(), OperationContext.Agent, CancellationToken.None);
-        JsonAssert.Args("""{"direction":"down"}""", h.Fake.LastArgs("interactions.scroll"));
+        AssertDrag(h.Fake.LastArgs("interactions.pan"));
         await session.PerformAsync(scroller, Swipe(), OperationContext.Agent, CancellationToken.None);
-        var agentSwipe = h.Fake.LastArgs("interactions.swipe");
-        Assert.Null(agentSwipe!["postGestureStabilization"]);
-        Assert.NotNull(agentSwipe["from"]);
+        AssertDrag(h.Fake.LastArgs("interactions.pan"));
+        Assert.DoesNotContain("interactions.scroll", h.Fake.Methods());
+        Assert.DoesNotContain("interactions.swipe", h.Fake.Methods());
     }
 
     [Fact]
@@ -921,6 +944,46 @@ public sealed class DeterministicActionsTests
         reads = 10;
         await Tap(session, about);
         Assert.Equal(10, reads);
+    }
+
+    [Fact]
+    public async Task Re_reads_a_control_until_it_rests_after_a_split_swipe_that_failed_once_its_first_drag_went_out()
+    {
+        var h = Resting();
+        var session = await OpenAttempt(h);
+        var root = await RootOf(session);
+        var about = await Observed(session, "About");
+
+        // The first drag is acknowledged late, so too little of the budget is left for the second.
+        h.Fake.RespondAsync(DeviceMethods.InteractionsPan, (_, _) =>
+        {
+            h.Clock.Spend(TimeSpan.FromMilliseconds(700));
+            return Task.FromResult<JsonNode?>(new JsonObject());
+        });
+        var failure = await Assert.ThrowsAsync<EngineException>(() =>
+            session.PerformAsync(
+                root,
+                Swipe(distance: 1),
+                OperationContext.Test with
+                {
+                    Timeout = TimeSpan.FromMilliseconds(1_000),
+                },
+                CancellationToken.None
+            )
+        );
+        Assert.Equal(EngineErrorCodes.ActionMayHaveCommitted, failure.Code);
+
+        var reads = 0;
+        h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ =>
+        {
+            reads += 1;
+            var y = reads == 1 ? 150 : 180;
+            return Snapshot("@e4", node => node with { Rect = MovedTo(node, y) });
+        });
+        await Tap(session, about);
+        // One read that sees the control moved, two more to see it rest.
+        Assert.Equal(3, reads);
+        Assert.Equal(["capture.snapshot", "interactions.press"], h.Fake.Methods().TakeLast(2));
     }
 
     [Fact]
@@ -959,7 +1022,7 @@ public sealed class DeterministicActionsTests
         var h = Resting();
         // The budget's waits end only when the test spends time, not in real time: a slow runner cannot cut a read short.
         h.Clock.ManualTimers = true;
-        var session = await OpenAttempt(h, actionTimeout: TimeSpan.FromMilliseconds(150));
+        var session = await OpenAttempt(h);
         // The poll's pause spends the action's budget, as a real wait does.
         h.Waits.Wait = (span, _) =>
         {
@@ -976,7 +1039,17 @@ public sealed class DeterministicActionsTests
         });
 
         await session.PerformAsync(root, Swipe(), OperationContext.Test, CancellationToken.None);
-        var timeout = await Assert.ThrowsAsync<EngineException>(() => Tap(session, about));
+        var timeout = await Assert.ThrowsAsync<EngineException>(() =>
+            session.PerformAsync(
+                about,
+                new LocatorAction.Tap(),
+                OperationContext.Test with
+                {
+                    Timeout = TimeSpan.FromMilliseconds(150),
+                },
+                CancellationToken.None
+            )
+        );
 
         Assert.Equal("OPERATION_TIMEOUT", timeout.Code);
         Assert.DoesNotContain("interactions.press", h.Fake.Methods());
@@ -1002,7 +1075,7 @@ public sealed class DeterministicActionsTests
         // The control moved from y 320 to 350 after the gesture, then rested; the
         // third read is the swipe's own read of the keyboard-aware region.
         Assert.Equal(3, reads);
-        Assert.True(h.Fake.LastArgs("interactions.swipe")!["from"]!["y"]!.GetValue<double>() > 320);
+        JsonAssert.Args("""{"x":195,"y":650,"dx":0,"dy":-200,"durationMs":400}""", h.Fake.LastArgs("interactions.pan"));
     }
 
     private static JsonObject KeyboardSnapshot(JsonNode keyboard) =>
@@ -1035,13 +1108,12 @@ public sealed class DeterministicActionsTests
 
         await session.PerformAsync(scroller, Swipe(), OperationContext.Test, CancellationToken.None);
 
-        // The swipe runs in the box cut off at the keyboard, y 320..583: both ends of the gesture stay above it.
-        var sent = h.Fake.LastArgs("interactions.swipe")!;
-        Assert.Equal(195, sent["from"]!["x"]!.GetValue<double>());
-        Assert.Equal(517.25, sent["from"]!["y"]!.GetValue<double>());
-        Assert.Equal(195, sent["to"]!["x"]!.GetValue<double>());
-        Assert.Equal(385.75, sent["to"]!["y"]!.GetValue<double>());
-        Assert.False(sent["postGestureStabilization"]!.GetValue<bool>());
+        // The swipe runs in the box cut off at the keyboard, y 320..583: both
+        // ends of the drag stay above it.
+        JsonAssert.Args(
+            """{"x":195,"y":517.25,"dx":0,"dy":-131.5,"durationMs":400}""",
+            h.Fake.LastArgs("interactions.pan")
+        );
     }
 
     public static TheoryData<string, string, string> KeyboardSwipeRefusals =>
@@ -1111,14 +1183,16 @@ public sealed class DeterministicActionsTests
 
     private static void SwipedWithin(Harness h, SemanticNode node, ScrollDirection direction)
     {
-        var (from, to) = DeviceSupport.SwipeWithin(
+        var drag = DeviceSupport.SwipeDrags(
             new Rect(node.Rect!.X, node.Rect.Y, node.Rect.Width, node.Rect.Height),
             direction,
-            null
-        );
-        var sent = h.Fake.LastArgs("interactions.swipe")!;
-        Assert.Equal(MobileSurface.PointNode(from).ToJsonString(), sent["from"]!.ToJsonString());
-        Assert.Equal(MobileSurface.PointNode(to).ToJsonString(), sent["to"]!.ToJsonString());
+            0.5
+        )[0];
+        var sent = h.Fake.LastArgs("interactions.pan")!;
+        Assert.Equal(drag.X, sent["x"]!.GetValue<double>());
+        Assert.Equal(drag.Y, sent["y"]!.GetValue<double>());
+        Assert.Equal(drag.Dx, sent["dx"]!.GetValue<double>());
+        Assert.Equal(drag.Dy, sent["dy"]!.GetValue<double>());
     }
 
     [Fact]
@@ -1130,12 +1204,12 @@ public sealed class DeterministicActionsTests
         var scroller = await Observed(session, "Scroller");
 
         await RefusesNodeSwipe(session, scroller, OperationContext.Test);
-        // The swipe shape a locator-scoped scrollUntilVisible sends (momentum: 'slow').
+        // The swipe shape a locator-scoped scrollUntilVisible sends.
         await RefusesNodeSwipe(
             session,
             scroller,
             OperationContext.Test,
-            new LocatorAction.Swipe(ScrollDirection.Down, Momentum.Slow)
+            new LocatorAction.Swipe(ScrollDirection.Down, 0.65, TimeSpan.FromMilliseconds(800))
         );
         Assert.DoesNotContain("interactions.swipe", h.Fake.Methods());
     }
@@ -1216,7 +1290,10 @@ public sealed class DeterministicActionsTests
         var about = Named(root, "About");
 
         await session.PerformAsync(root, Swipe(), OperationContext.Agent, CancellationToken.None);
-        JsonAssert.Args("""{"direction":"down"}""", h.Fake.LastArgs("interactions.scroll"));
+        var pan = h.Fake.LastArgs("interactions.pan");
+        Assert.NotNull(pan);
+        Assert.Equal(0, pan["dx"]!.GetValue<double>());
+        Assert.Equal(400, pan["durationMs"]!.GetValue<double>());
         await session.PerformAsync(about, new LocatorAction.Tap(), OperationContext.Agent, CancellationToken.None);
         Assert.Equal("@e4", h.Fake.LastArgs("interactions.press")!["ref"]!.GetValue<string>());
         Assert.DoesNotContain("interactions.swipe", h.Fake.Methods());

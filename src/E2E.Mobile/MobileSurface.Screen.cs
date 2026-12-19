@@ -75,6 +75,19 @@ internal sealed partial class MobileSurface
     /// <summary>The newest projected screen, whose capture generation the refs of an action must come from.</summary>
     private ProjectedSnapshot? _latestScreen;
 
+    /// <summary>
+    /// Latest capture taken before any further input, reused by screen swipes to read the scroll container and keyboard bounds without
+    /// re-capturing. Upstream's <c>unchangedCapture</c>.
+    /// </summary>
+    private (RawSnapshot Raw, ProjectedSnapshot Projected, DateTimeOffset At)? _unchangedCapture;
+
+    /// <summary>
+    /// How long a screen swipe reuses the latest capture to locate its scroll container. Older captures are discarded because the app can
+    /// update on its own, such as loading a list or showing a banner. Kept separate from <c>transition</c> because tests can set
+    /// <c>transition: 0</c> while <c>scrollUntilVisible</c> still swipes right after each read. Upstream's <c>CAPTURE_REUSE_MS</c>.
+    /// </summary>
+    private static readonly TimeSpan CaptureReuse = TimeSpan.FromMilliseconds(500);
+
     /// <summary>The screen as last projected before the last action, with its keyboard state, to tell controls that were already there from ones that came with it.</summary>
     private ProjectedSnapshot? _screenBeforeAction;
 
@@ -123,6 +136,8 @@ internal sealed partial class MobileSurface
     )
     {
         var before = _latestScreen;
+        // The screen can change even when the command fails.
+        _unchangedCapture = null;
         var result = await CommandAsync(label, run, cancellationToken).ConfigureAwait(false);
         MarkAction(before);
         return result;
@@ -136,6 +151,7 @@ internal sealed partial class MobileSurface
     {
         _screenBeforeAction = before;
         _lastActionAt = _runtime.Clock.GetUtcNow();
+        _unchangedCapture = null;
     }
 
     /// <summary>
@@ -226,10 +242,12 @@ internal sealed partial class MobileSurface
     /// </summary>
     private void TraceScreen(RawSnapshot raw, ProjectedSnapshot projected)
     {
-        if (_screenSink is not { } sink || _knownViewport is not { } viewport)
+        if (_screenSink is not { } sink || _knownViewport is not { } known)
         {
             return;
         }
+
+        var viewport = ShownViewport(known);
 
         try
         {
@@ -241,6 +259,7 @@ internal sealed partial class MobileSurface
                         SnapshotProjection.ScreenTitle(projected)
                     ) ?? "",
                     Roots = [SnapshotProjection.ScreenRoot(projected.Roots, viewport)],
+                    Viewport = new TraceViewport((int)Math.Round(viewport.Width), (int)Math.Round(viewport.Height)),
                     Truncated = raw.Truncated || raw.Sparse,
                 }
             );
@@ -415,7 +434,7 @@ internal sealed partial class MobileSurface
             SnapshotProjection.MayTakeText(entry.Node),
             snapshot.KeyboardVisible,
             snapshot.OriginUnknown,
-            snapshot.Viewport
+            snapshot.Screen
         );
 
     /// <summary>The same control in the newest capture: the binding itself when it came from that capture, else found there again where it was.</summary>
@@ -658,6 +677,9 @@ internal sealed partial class MobileSurface
             return;
         }
 
+        // The screen can change during the wait, so a capture from before it isn't reused.
+        _unchangedCapture = null;
+
         var available = input?.Remaining ?? remaining;
         if (available > TimeSpan.Zero)
         {
@@ -786,7 +808,8 @@ internal sealed partial class MobileSurface
         // A capture that leaves nodes out never reads as unchanged, so it never ends the scroll.
         string? Signature((RawSnapshot Raw, ProjectedSnapshot Projected) capture) =>
             IsTruncated(capture.Raw) ? null : ScrollTo.RegionSignature(capture.Projected.Index, region);
-        var (from, to) = DeviceSupport.SwipeWithin(region, ScrollTo.EdgeDirection(edge), null);
+        var drag = DeviceSupport.DragWithin(region, ScrollTo.EdgeDirection(edge), 0.5);
+        var (from, to) = (new Point(drag.X, drag.Y), new Point(drag.X + drag.Dx, drag.Y + drag.Dy));
         await ScrollTo
             .DragToEdgeAsync(
                 new EdgeDevice(
@@ -835,6 +858,153 @@ internal sealed partial class MobileSurface
     }
 
     /// <summary>
+    /// Returns the cached capture if it is within <see cref="CaptureReuse"/>, otherwise takes a fresh full snapshot. Interactive-only snapshots
+    /// can omit scroll containers, so this always captures the full tree in that mode. Upstream's <c>fullCapture</c>.
+    /// </summary>
+    internal async Task<(RawSnapshot Raw, ProjectedSnapshot Projected)> FullCaptureAsync(
+        InputBudget? input,
+        CancellationToken cancellationToken
+    )
+    {
+        var latest = Options.Snapshot == SnapshotMode.Interactive ? null : _unchangedCapture;
+        if (latest is { } cached && _runtime.Clock.GetUtcNow() - cached.At <= CaptureReuse)
+        {
+            return (cached.Raw, cached.Projected);
+        }
+
+        var raw = await SnapshotOrEmptyAsync(false, input, cancellationToken).ConfigureAwait(false);
+        return (raw, Project(raw));
+    }
+
+    /// <summary>
+    /// <see cref="LocatorAction.ScrollIntoView"/> on a device: drags a node clipped at the top or bottom edge of its nearest scroll container
+    /// toward the middle of the part of the container on screen and above the soft keyboard. A node already inside its container stays put,
+    /// and one with no scroll container on screen or under an unknown-origin capture is left alone. Returns whether it sent any drag, so the
+    /// caller records an action only when it moved. Upstream's <c>scrollIntoView</c> case of <c>perform</c>.
+    /// </summary>
+    internal async Task<bool> ScrollIntoViewAsync(
+        IDeviceClient client,
+        NodeBinding target,
+        InputBudget input,
+        CancellationToken cancellationToken
+    )
+    {
+        // A device only lists on-screen nodes, so the target is already at least partly visible. Drag it toward the middle when clipped at a
+        // container edge, and leave it alone if it has no scroll container on screen or sits under a keyboard with unknown bounds.
+        if (target.OriginUnknown)
+        {
+            return false;
+        }
+
+        var (raw, projected) = await FullCaptureAsync(input, cancellationToken).ConfigureAwait(false);
+        var found = Refind(target, projected.Index)
+            ?? throw new EngineException(
+                EngineErrorCodes.NodeStale,
+                $"node {target.Id} is gone from the screen; re-resolve",
+                retryable: true
+            );
+        var container = SnapshotProjection.ScrollBoxOf(found.Parent);
+        var rect = found.Node.Rect;
+        if (container is not { } box || rect is not { } node || projected.OriginUnknown)
+        {
+            return false;
+        }
+
+        // Keep drags on screen and above the soft keyboard, matching scrollRegion. Any edge clipped by the screen or keyboard has hidden
+        // content past it.
+        var viewport = _knownViewport ?? projected.Viewport;
+        var region = AboveKeyboard(viewport is { } known ? ScrollTo.ClipTo(box.Rect, known) : box.Rect, raw, viewport);
+        if (region is not { Width: >= 1, Height: >= 1 } visibleRegion)
+        {
+            return false;
+        }
+
+        var visible = visibleRegion.WithHidden(
+            box.HiddenAbove || visibleRegion.Y > box.Y + 1,
+            box.HiddenBelow || visibleRegion.Y + visibleRegion.Height < box.Y + box.Height - 1
+        );
+        var unit = Options.Platform == MobilePlatform.Ios ? BoxUnit.Points : BoxUnit.Dp;
+        var drags = DeviceSupport.CentringDrags(new Rect(node.X, node.Y, node.Width, node.Height), visible, unit);
+        if (drags.Count == 0)
+        {
+            return false;
+        }
+
+        // Settle even in deterministic tests because a follow-up positioned tap reads the node's box once and taps a bare coordinate,
+        // skipping the moving-list check that node actions perform.
+        await PanAsync(client, drags, ScrollStep.Duration, SettleArgs(), input, cancellationToken)
+            .ConfigureAwait(false);
+        return true;
+    }
+
+    /// <summary>
+    /// Dispatches <paramref name="drags"/> sequentially for <paramref name="duration"/> each, applying <paramref name="settle"/> only on the
+    /// last drag. Throws <c>OPERATION_TIMEOUT</c> up front when the remaining budget can't fit all drags, or
+    /// <c>ACTION_MAY_HAVE_COMMITTED</c> if a later drag runs out of time. Both carry an <c>OPERATION_TIMEOUT</c> cause so
+    /// <c>scrollUntilVisible</c> treats them as a timeout. Stops before the next drag if <paramref name="signal"/> aborts. Upstream's
+    /// <c>pan</c>.
+    /// </summary>
+    internal async Task PanAsync(
+        IDeviceClient client,
+        IReadOnlyList<Drag> drags,
+        TimeSpan duration,
+        JsonObject settle,
+        InputBudget input,
+        CancellationToken signal
+    )
+    {
+        var needed = duration * drags.Count;
+        var remaining = input.Remaining;
+        if (needed >= remaining)
+        {
+            var shortSpan = new EngineException(
+                EngineErrorCodes.OperationTimeout,
+                $"the swipe's drags take {(long)needed.TotalMilliseconds} ms, but only {Math.Max(0, Math.Floor(remaining.TotalMilliseconds))} ms of its timeout remain",
+                retryable: false
+            );
+            throw new EngineException(
+                EngineErrorCodes.OperationTimeout,
+                $"{shortSpan.Message}. Nothing was sent.",
+                retryable: false,
+                shortSpan
+            );
+        }
+
+        for (var index = 0; index < drags.Count; index++)
+        {
+            if (signal.IsCancellationRequested)
+            {
+                throw new EngineException(EngineErrorCodes.Cancelled, "swipe cancelled", retryable: false);
+            }
+
+            var drag = drags[index];
+            var last = index == drags.Count - 1;
+            var args = DeviceArgs.Of(
+                ("x", JsonValue.Create(drag.X)),
+                ("y", JsonValue.Create(drag.Y)),
+                ("dx", JsonValue.Create(drag.Dx)),
+                ("dy", JsonValue.Create(drag.Dy)),
+                ("durationMs", JsonValue.Create(duration.TotalMilliseconds))
+            );
+            if (last)
+            {
+                foreach (var (key, value) in settle)
+                {
+                    args[key] = value?.DeepClone();
+                }
+            }
+
+            await input
+                .SwipeAsync(
+                    token => client.CallAsync(DeviceMethods.InteractionsPan, args, token),
+                    CancellationToken.None,
+                    duration
+                )
+                .ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
     /// Where a node swipe runs: the region <c>scrollTo</c> drags, read from a fresh capture. A capture that lost the window origin is
     /// refused with the swipe's own message. .NET-only helper: upstream reads this inline in the <c>swipe</c> case of <c>perform</c>, but the capture and projection members are private here.
     /// </summary>
@@ -860,17 +1030,33 @@ internal sealed partial class MobileSurface
     }
 
     /// <summary>
-    /// Where <c>scrollTo</c> drags: the node's box, or the screen for the root, clipped to the screen and cut off above the soft keyboard.
-    /// Refuses, with nothing sent, a node whose bounds may be window-local, a region with no area, and a keyboard that is up with bounds the
-    /// capture does not give. Upstream's <c>scrollRegion</c>.
+    /// Returns the drag region for <c>scrollTo</c> and <c>swipe</c>: the node's bounds, or the screen for the root, clipped to the screen and
+    /// cut off above the soft keyboard. When <paramref name="swipeDirection"/> is set on the root, prefers the scroll container under the
+    /// screen's centre that scrolls that way. Refuses, with nothing sent, a node whose bounds may be window-local, a region with no area, and a
+    /// keyboard that is up with bounds the capture does not give. Upstream's <c>scrollRegion</c>.
     /// </summary>
-    private Rect ScrollRegion(NodeBinding? entry, RawSnapshot raw, ProjectedSnapshot projected)
+    internal Rect ScrollRegion(
+        NodeBinding? entry,
+        RawSnapshot raw,
+        ProjectedSnapshot projected,
+        ScrollDirection? swipeDirection = null
+    )
     {
-        var viewport = projected.Viewport ?? _knownViewport;
+        var viewport = projected.Screen ?? _knownViewport;
         Rect? rect;
         if (entry is null)
         {
-            rect = viewport is { } screen ? new Rect(0, 0, screen.Width, screen.Height) : null;
+            var screen = viewport is { } known ? new Rect(0, 0, known.Width, known.Height) : (Rect?)null;
+            // Ignore containers when the capture couldn't place the window on screen, because their bounds are in a different coordinate space.
+            var container =
+                screen is { } whole && swipeDirection is { } direction && !projected.OriginUnknown
+                    ? SnapshotProjection.ScrollBoxAt(
+                        projected.Index,
+                        new Point(whole.Width / 2, whole.Height / 2),
+                        direction
+                    )
+                    : null;
+            rect = container?.Rect ?? screen;
         }
         else
         {
@@ -901,18 +1087,32 @@ internal sealed partial class MobileSurface
             throw DeviceSupport.NotActionable($"{target} has no bounds on screen to scroll within");
         }
 
-        var keyboard = viewport is { } known ? KeyboardTop(raw, known) : null;
-        if (keyboard is null && KeyboardShowing(raw))
+        var region = AboveKeyboard(area, raw, viewport);
+        if (region is null)
         {
             throw DeviceSupport.NotActionable(
                 "the soft keyboard is up and its bounds are unknown, so a drag could land on it; dismiss it first"
             );
         }
 
-        var region = ScrollTo.Above(area, keyboard);
-        return region.Height < 1
+        return region.Value.Height < 1
             ? throw DeviceSupport.NotActionable($"the soft keyboard covers {target}; dismiss it first")
-            : region;
+            : region.Value;
+    }
+
+    /// <summary>
+    /// Clips <paramref name="rect"/> to the area above the soft keyboard so drags never start on a key. Returns null when the keyboard is up
+    /// without known bounds. Upstream's <c>aboveKeyboard</c>.
+    /// </summary>
+    private static Rect? AboveKeyboard(Rect rect, RawSnapshot raw, ViewportSize? viewport)
+    {
+        var keyboard = viewport is { } known ? KeyboardTop(raw, known) : null;
+        if (keyboard is null && KeyboardShowing(raw))
+        {
+            return null;
+        }
+
+        return ScrollTo.Above(rect, keyboard);
     }
 
     // --- the keyboard ---
@@ -993,6 +1193,8 @@ internal sealed partial class MobileSurface
 
             var startedAt = _runtime.Clock.GetTimestamp();
             var raw = await SnapshotAsync(false, input, cancellationToken).ConfigureAwait(false);
+            // Drop the cached capture since this raw snapshot supersedes it without being projected.
+            _unchangedCapture = null;
             captured = _runtime.Clock.GetElapsedTime(startedAt);
             reading = (raw, Keyboard.KeyboardShownIn(raw, IsTruncated(raw)));
             if (reading.Value.Answer.Unknown is not { Settling: true })
@@ -1081,7 +1283,12 @@ internal sealed partial class MobileSurface
         {
             var raw = reading.Raw;
             var projected = SnapshotProjection.ProjectSnapshot(raw.Nodes, () => "keyboard", raw.Viewport);
-            var viewport = await ViewportForAsync(projected.Viewport, input, cancellationToken).ConfigureAwait(false);
+            var viewport = await ViewportForAsync(
+                    LearnScreen(projected.Viewport, raw.Viewport is not null).Screen,
+                    input,
+                    cancellationToken
+                )
+                .ConfigureAwait(false);
             var top = KeyboardTop(raw, viewport)
                 ?? throw new EngineException(
                     EngineErrorCodes.UnsupportedCapability,
@@ -1202,6 +1409,11 @@ internal sealed partial class MobileSurface
                                     token
                                 )
                                 .ConfigureAwait(false);
+                            if (InDp() && Text(shot?["coordinates"]?["unit"]) == "px")
+                            {
+                                throw DeviceErrors.DensityUnknown("screenshot");
+                            }
+
                             return await read(
                                     new RawScreenshotResult
                                     {
@@ -1211,6 +1423,9 @@ internal sealed partial class MobileSurface
                                         LogicalWidth = Number(shot?["logicalWidth"]),
                                         LogicalHeight = Number(shot?["logicalHeight"]),
                                         PixelDensity = Number(shot?["pixelDensity"]),
+                                        Coordinates = Text(shot?["coordinates"]?["unit"]) is { } unit
+                                            ? new CoordinateLabel(unit, Number(shot?["coordinates"]?["pixelDensity"]))
+                                            : null,
                                     },
                                     file
                                 )
@@ -1222,9 +1437,10 @@ internal sealed partial class MobileSurface
                             {
                                 directory.Delete(recursive: true);
                             }
-                            catch (IOException)
+                            catch (IOException cause)
                             {
                                 // The capture is best effort and so is its cleanup.
+                                System.Diagnostics.Debug.WriteLine(cause.Message);
                             }
                         }
                     },
@@ -1251,39 +1467,88 @@ internal sealed partial class MobileSurface
         CancellationToken cancellationToken
     )
     {
-        var secure = SecureBounds(
-            Project(await SnapshotOrEmptyAsync(false, budget, cancellationToken).ConfigureAwait(false))
-        )
+        var projected = Project(await SnapshotOrEmptyAsync(false, budget, cancellationToken).ConfigureAwait(false));
+        var secure = SecureBounds(projected)
             ?? throw new ConfigurationException(
                 "POLICY_DENIED",
                 "a secure field on screen has no bounds to mask, so the screenshot is withheld"
             );
-        var data = await CaptureScreenshotAsync(
-                async (shot, file) =>
-                    await File.ReadAllBytesAsync(shot.Path ?? file, cancellationToken).ConfigureAwait(false),
-                normalizeStatusBar,
-                budget,
-                cancellationToken
-            )
+        var (data, density) = await RawScreenshotAsync(normalizeStatusBar, budget, cancellationToken)
             .ConfigureAwait(false);
+        if (secure.Count > 0 && DensityChanged(projected, density))
+        {
+            throw new EngineException(
+                EngineErrorCodes.EngineFailure,
+                "the display density changed between the screen capture and the screenshot, so the secure fields on it can't be placed to mask them; screenshot withheld",
+                retryable: false
+            );
+        }
+
         var viewport = _knownViewport;
-        var (masked, regions) = RedactSecure(data, secure, viewport)
+        var redacted = RedactSecure(data, secure, MaskScale(projected, viewport))
             ?? throw new EngineException(
                 EngineErrorCodes.EngineFailure,
                 "the screenshot could not be read to mask the secure fields on screen; screenshot withheld",
                 retryable: false
             );
-        var scale =
-            viewport is { Width: > 0 } known && DeviceSupport.ReadPngSize(masked) is { } size
-                ? size.Width / known.Width
-                : 1;
-        return new EngineScreenshot(masked, scale, regions);
+        if (redacted.SizeMismatch)
+        {
+            var remedy = InDp()
+                ? $". If the app window sits beside a side navigation bar, {DeviceErrors.PixelsOption} masks it"
+                : "";
+            throw new EngineException(
+                EngineErrorCodes.EngineFailure,
+                $"the screenshot's size doesn't match the screen, so the secure fields on it can't be placed to mask them; screenshot withheld{remedy}",
+                retryable: false
+            );
+        }
+
+        var masked = redacted.Data!;
+        var scale = PixelScale(projected)
+            ?? (
+                viewport is { Width: > 0 } known && DeviceSupport.ReadPngSize(masked) is { } size
+                    ? size.Width / known.Width
+                    : 1
+            );
+        return new EngineScreenshot(masked, scale, redacted.Masked);
     }
 
     /// <summary>
+    /// Raw device pixels, and the display density agent-device labelled them with under dp. Upstream's <c>rawScreenshot</c>. A screenshot
+    /// agent-device labels <c>px</c> under dp read no display density, which no retry changes.
+    /// </summary>
+    private Task<(byte[] Data, double? Density)> RawScreenshotAsync(
+        bool normalizeStatusBar,
+        InputBudget budget,
+        CancellationToken cancellationToken
+    ) =>
+        CaptureScreenshotAsync(
+            async (shot, file) =>
+            {
+                return (
+                    await File.ReadAllBytesAsync(shot.Path ?? file, cancellationToken).ConfigureAwait(false),
+                    shot.Coordinates is { Unit: "dp" } label ? label.PixelDensity : null
+                );
+            },
+            normalizeStatusBar,
+            budget,
+            cancellationToken
+        );
+
+    /// <summary>
+    /// The image pixels per viewport unit an Android capture is at: 1 under <see cref="MobileCoordinates.Px"/>, whatever the viewport measures,
+    /// and the density agent-device divided by under dp, since a window beside a side navigation bar is narrower than the whole-display image.
+    /// Null elsewhere, where the scale is the image's width over the viewport's.
+    /// </summary>
+    private double? PixelScale(ProjectedSnapshot projected) =>
+        Options.Coordinates == MobileCoordinates.Px ? 1 : projected.Density;
+
+    /// <summary>
     /// The viewport's pixels for an observation (upstream's <c>capturePixels</c>). Best effort: a screenshot that cannot be taken, or whose
-    /// secure fields cannot be proven covered, costs the observation its image, not the step, unless the operation's budget ran out. A screen
-    /// with a secure field that has no bounds to mask takes none and reports no regions masked, so the harness knows the pixels were withheld.
+    /// secure fields cannot be proven covered, costs the observation its image, not the step, unless the operation's budget ran out or an
+    /// Android screenshot under dp has no display density, which no retry changes. A screen with a secure field that has no bounds to mask
+    /// takes none and reports no regions masked, so the harness knows the pixels were withheld, and so does one whose image is not the size of
+    /// the screen its labelled bounds describe or whose display density changed since the capture.
     /// </summary>
     private async Task<(EngineScreenshot? Pixels, int? MaskedRegionCount)> CapturePixelsAsync(
         ProjectedSnapshot projected,
@@ -1300,18 +1565,13 @@ internal sealed partial class MobileSurface
         }
 
         byte[] data;
+        double? density;
         try
         {
-            data = await CaptureScreenshotAsync(
-                    async (shot, file) =>
-                        await File.ReadAllBytesAsync(shot.Path ?? file, cancellationToken).ConfigureAwait(false),
-                    comparable,
-                    budget,
-                    cancellationToken
-                )
-                .ConfigureAwait(false);
+            (data, density) = await RawScreenshotAsync(comparable, budget, cancellationToken).ConfigureAwait(false);
         }
-        catch (EngineException cause) when (cause.Code == EngineErrorCodes.OperationTimeout)
+        catch (EngineException cause)
+            when (cause.Code == EngineErrorCodes.OperationTimeout || DeviceErrors.IsDensityUnknown(cause))
         {
             throw;
         }
@@ -1320,19 +1580,61 @@ internal sealed partial class MobileSurface
             return (null, null);
         }
 
-        if (
-            RedactSecure(data, secure, viewport) is not { } redacted
-            || DeviceSupport.ReadPngSize(redacted.Data) is not { } size
-        )
+        if (secure.Count > 0 && DensityChanged(projected, density))
+        {
+            return (null, 0);
+        }
+
+        if (RedactSecure(data, secure, MaskScale(projected, viewport)) is not { } redacted)
+        {
+            return (null, null);
+        }
+
+        if (redacted.SizeMismatch)
+        {
+            return (null, 0);
+        }
+
+        if (DeviceSupport.ReadPngSize(redacted.Data!) is not { } size)
         {
             return (null, null);
         }
 
         return (
-            new EngineScreenshot(redacted.Data, viewport.Width > 0 ? size.Width / viewport.Width : 1, redacted.Masked),
+            new EngineScreenshot(
+                redacted.Data!,
+                PixelScale(projected) ?? (viewport.Width > 0 ? size.Width / viewport.Width : 1),
+                redacted.Masked
+            ),
             null
         );
     }
+
+    /// <summary>
+    /// How <see cref="RedactSecure"/> places secure bounds on a screenshot: as they are on Android under <see cref="MobileCoordinates.Px"/>, at
+    /// the capture's density under dp, and by the image's width over <paramref name="viewport"/>'s otherwise. Under
+    /// <see cref="MobileCoordinates.Px"/> the image is checked against the capture's screen, reported or read off its nodes. Under dp it is
+    /// checked against the screen only when agent-device reported it, and withheld otherwise (see <see cref="LearnScreen"/>). Upstream's <c>maskScale</c>.
+    /// </summary>
+    private PointScale MaskScale(ProjectedSnapshot projected, ViewportSize? viewport)
+    {
+        if (Options.Coordinates == MobileCoordinates.Px)
+        {
+            return new PointScale.Physical(projected.Screen);
+        }
+
+        var screen = projected.ScreenReported ? projected.Screen : null;
+        return projected.Density is { } density
+            ? new PointScale.ByDensity(density, screen)
+            : new PointScale.ByWidth(viewport?.Width);
+    }
+
+    /// <summary>
+    /// Whether a dp screenshot is labelled with a display density other than the capture's: the density changed between the two, so the
+    /// capture's bounds no longer place its secure fields on the image. Upstream's <c>densityChanged</c>.
+    /// </summary>
+    private static bool DensityChanged(ProjectedSnapshot projected, double? density) =>
+        density is not null && density != projected.Density;
 
     /// <summary>
     /// The bounds of every secure node on the screen, in logical points, or null when one has none: no screenshot of that screen can be
@@ -1359,35 +1661,28 @@ internal sealed partial class MobileSurface
         return bounds;
     }
 
+    /// <summary>What <see cref="RedactSecure"/> made of an image: the masked bytes, or a size mismatch with the screen <see cref="PointScale"/> names.</summary>
+    private readonly record struct Redaction(byte[]? Data, int Masked, bool SizeMismatch);
+
     /// <summary>
-    /// Paints the secure bounds black on a screenshot of the same screen. Returns the masked bytes and how many regions it painted, or null
-    /// when the image cannot be read or edited: the caller then withholds the image rather than ship one it could not prove redacted.
-    /// Bounds are in logical points. The image may be at device scale, so they are scaled by the image-to-viewport ratio.
+    /// Paints the secure bounds black on a screenshot of the same screen, placed by <paramref name="scale"/>. Returns the masked bytes and how many
+    /// regions it painted, or null when the image cannot be read or edited: the caller then withholds the image rather than ship one it could not
+    /// prove redacted. An image that is not the screen <paramref name="scale"/> names is a size mismatch (see <see cref="ScreenshotMasking.MaskPng"/>).
+    /// Upstream's <c>redactSecure</c>.
     /// </summary>
-    private static (byte[] Data, int Masked)? RedactSecure(
-        byte[] data,
-        IReadOnlyList<BoundingBox> secure,
-        ViewportSize? viewport
-    )
+    private static Redaction? RedactSecure(byte[] data, IReadOnlyList<BoundingBox> secure, PointScale scale)
     {
         if (secure.Count == 0)
         {
-            return (data, 0);
+            return new Redaction(data, 0, false);
         }
 
-        if (DeviceSupport.ReadPngSize(data) is not { } size)
-        {
-            return null;
-        }
-
-        var scale = viewport is { Width: > 0 } known ? size.Width / known.Width : 1;
-        var rects = secure
-            .Select(rect => new Rect(rect.X * scale, rect.Y * scale, rect.Width * scale, rect.Height * scale))
-            .ToList();
-
+        var rects = secure.Select(rect => new Rect(rect.X, rect.Y, rect.Width, rect.Height)).ToList();
         try
         {
-            return (ScreenshotMasking.MaskPng(data, rects), rects.Count);
+            return ScreenshotMasking.MaskPng(data, rects, scale) is { } masked
+                ? new Redaction(masked, rects.Count, false)
+                : new Redaction(null, 0, true);
         }
         catch (Exception cause) when (cause is InvalidDataException or InvalidOperationException)
         {

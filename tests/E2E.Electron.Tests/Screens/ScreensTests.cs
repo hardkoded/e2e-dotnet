@@ -221,7 +221,7 @@ public sealed class ScreensTests : IAsyncDisposable
         // The root is every window's: its swipe scrolls the one the operation names.
         await app.Surface.PerformAsync(
             new NodeRef("window", ""),
-            new LocatorAction.Swipe(ScrollDirection.Down),
+            new LocatorAction.Swipe(ScrollDirection.Down, 0.5, TimeSpan.FromMilliseconds(400)),
             Call(third.Id)
         );
         await WindowReading.PollAsync(
@@ -296,7 +296,11 @@ public sealed class ScreensTests : IAsyncDisposable
         await Fails(() => app.Surface.ObserveAsync(closed, null));
         await Fails(() => app.Surface.PerformAsync(button.Ref, new LocatorAction.Tap(), closed));
         await Fails(() =>
-            app.Surface.PerformAsync(new NodeRef("window", ""), new LocatorAction.Swipe(ScrollDirection.Down), closed)
+            app.Surface.PerformAsync(
+                new NodeRef("window", ""),
+                new LocatorAction.Swipe(ScrollDirection.Down, 0.5, TimeSpan.FromMilliseconds(400)),
+                closed
+            )
         );
         await Fails(() => app.Surface.PerformAtAsync(new Point(10, 10), new PointerAction.Tap(), closed));
         await Fails(() => app.Surface.PressKeyAsync("a", closed));

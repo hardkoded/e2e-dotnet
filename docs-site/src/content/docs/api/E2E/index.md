@@ -36,6 +36,8 @@ The core. Agent, Screen, Expect, the engines, model clients, config, and the rep
 | [AgentTools](/api/E2E/AgentTools/) | The built-in agent's tool vocabulary (upstream's agent/primitives.ts). CreateGrammarTools and CreateVerdictTool are public, for a tool loop or an executor that keeps the built-in actions and verdicts. |
 | [AnthropicModel](/api/E2E/AnthropicModel/) | Anthropic Messages API client. The system prompt and the newest message carry cache breakpoints, as upstream marks them, so each turn of a tool loop reads the previous turn's prefix from the cache. |
 | [AnthropicModelOptions](/api/E2E/AnthropicModelOptions/) |  |
+| [APIRequestFetchOptions](/api/E2E/APIRequestFetchOptions/) | FetchAsync options: the method beside the rest (upstream's APIRequestFetchOptions). |
+| [APIRequestOptions](/api/E2E/APIRequestOptions/) | What one APIRequest call sends beside its URL (upstream's APIRequestOptions, core/types.ts). |
 | [App](/api/E2E/App/) | Opens and resets the app under test. A relative URL is resolved against BaseUrl; no URL opens the base URL. |
 | [AppConfig](/api/E2E/AppConfig/) |  |
 | [AppError](/api/E2E/AppError/) | One error nothing in the app caught, secrets redacted (upstream's AppError). |
@@ -192,7 +194,7 @@ The core. Agent, Screen, Expect, the engines, model clients, config, and the rep
 | [ScreenshotClip](/api/E2E/ScreenshotClip/) | A rectangle of a screenshot to keep, in CSS pixels from its top-left corner. Upstream's ScreenshotClip. |
 | [ScreenshotOptions](/api/E2E/ScreenshotOptions/) | Options of ToHaveScreenshotAsync. |
 | [ScriptedModel](/api/E2E/ScriptedModel/) | Returns whatever the callback decides for each request. Records every request. A callback that serves both the act loop and the judge may answer a judgment (a request with a Schema) with Done: passed reads as holds, a failed without the code ASSERTION_INCONCLUSIVE as fails, and a blocked or inconclusive one as inconclusive. Judgment answers it directly. A tool call that names its node by role and name (or testId) reaches the agent as a target id, the one the screens in the request list for it. |
-| [ScrollUntilVisibleOptions](/api/E2E/ScrollUntilVisibleOptions/) | Options for Screen.ScrollUntilVisibleAsync and Locator.ScrollUntilVisibleAsync. |
+| [ScrollUntilVisibleOptions](/api/E2E/ScrollUntilVisibleOptions/) | Options for Screen.ScrollUntilVisibleAsync and Locator.ScrollUntilVisibleAsync. Upstream's ScrollUntilVisibleOptions. |
 | [Secret](/api/E2E/Secret/) | A value the model must not see. Prompts, transcripts, reports, and the names and test ids an act records in its replay cache entry receive &lt;secret:name&gt;. The agent fills the real value itself. |
 | [Secrets](/api/E2E/Secrets/) | The secrets declared in e2e.config.json. Each value comes from E2E_SECRET_{NAME} when it is set, else from the config. The name is uppercased and every character other than A-Z and 0-9 becomes an underscore. |
 | [SelectOption](/api/E2E/SelectOption/) | One option of a select-like control, named by exactly one of its Label, its Value, or its Index. Upstream's SelectOption object forms { label }, { value }, and { index }; the plain string form is SelectOptionAsync. A select takes one option per call. |
@@ -200,12 +202,12 @@ The core. Agent, Screen, Expect, the engines, model clients, config, and the rep
 | [ServiceStartContext](/api/E2E/ServiceStartContext/) | Context passed to a service's Start function (upstream's ServiceStartContext, types/services.ts). |
 | [ServiceValues](/api/E2E/ServiceValues/) | The values the configured services yielded, keyed by name (upstream's ServiceValues, types/services.ts): what the services fixture holds and what an app.command.env function receives. A service the config sets to nothing has no entry. |
 | [SessionEvent](/api/E2E/SessionEvent/) | What happened outside operations, on a host or any session of it, as OnEvent hears it. Upstream's SessionEvent (engine/session.ts), the engine events other than a download or a snapshot: SessionEvent.Notice, SessionEvent.Console, SessionEvent.PageError, SessionEvent.Network, SessionEvent.System, SessionEvent.Navigation, and SessionEvent.Failure. |
-| [SessionEvent.Console](/api/E2E/SessionEvent.Console/) | A line of the app's console. Upstream's { type: 'console', level, text, location?, traceOnly? }. |
+| [SessionEvent.Console](/api/E2E/SessionEvent.Console/) | A line of the app's console. Upstream's { type: 'console', level, text, location?, screenId?, firstScreen?, traceOnly? }. |
 | [SessionEvent.Failure](/api/E2E/SessionEvent.Failure/) | A failure on a path no call awaited, such as a throwing route handler; the session's close fails with it. Upstream's { type: 'error', error }. |
 | [SessionEvent.Navigation](/api/E2E/SessionEvent.Navigation/) | Where the app went on its own, as one line: navigated to /login. Upstream's { type: 'navigation', line }. |
 | [SessionEvent.Network](/api/E2E/SessionEvent.Network/) | A request that failed, or was answered with an error status. Upstream's { type: 'network', method, url, status?, error? }. |
 | [SessionEvent.Notice](/api/E2E/SessionEvent.Notice/) | Progress such as provisioning, downloads, and device leases. Upstream's { type: 'notice', message }. |
-| [SessionEvent.PageError](/api/E2E/SessionEvent.PageError/) | An error nothing in the app caught. Upstream's { type: 'pageError', text, error?, traceOnly? }. |
+| [SessionEvent.PageError](/api/E2E/SessionEvent.PageError/) | An error nothing in the app caught. Upstream's { type: 'pageError', text, error?, screenId?, firstScreen?, traceOnly? }. |
 | [SessionEvent.System](/api/E2E/SessionEvent.System/) | The system the app runs on: a crash, an OS log. Upstream's { type: 'system', level, text }. |
 | [SkipException](/api/E2E/SkipException/) | Thrown by Skip when a test stops early and is reported skipped. |
 | [SoftBrowserExpect](/api/E2E/SoftBrowserExpect/) | The browser matchers of BrowserExpect, but an ASSERTION_FAILED is kept on the session instead of thrown, as SoftLocatorExpect does. |
@@ -250,7 +252,7 @@ The core. Agent, Screen, Expect, the engines, model clients, config, and the rep
 | [WaitForOptions](/api/E2E/WaitForOptions/) | agent.waitFor: a judgment on each screen change, at most once per Interval while it keeps changing, until Timeout. |
 | [WebContext](/api/E2E/WebContext/) | The context of a web target: one browser context, its tabs as screens, and what the browser does, flat on it: GotoAsync, CookiesAsync(CancellationToken), Expect.That(context).ToHaveURLAsync(...). Metadata names the browser and its version. Upstream's WebContext (web/fixtures.ts). |
 | [WebMetadata](/api/E2E/WebMetadata/) | What Metadata names about the browser a web context runs on. Upstream's WebMetadata (web/browser.ts). |
-| [WebResponse](/api/E2E/WebResponse/) | An HTTP response: what WaitForResponseAsync and a route's FetchAsync return. A body reader fails with ACTION_FAILED if the body cannot be read. WaitForResponseAsync can return before the body finishes, so its readers may wait for it. |
+| [WebResponse](/api/E2E/WebResponse/) | An HTTP response: what the request fixture, WaitForResponseAsync, and a route's FetchAsync return. A body reader fails with ACTION_FAILED if the body cannot be read. WaitForResponseAsync can return before the body finishes, so its readers may wait for it. |
 | [WebRoute](/api/E2E/WebRoute/) | One request a RouteAsync handler intercepted. Take exactly one decision. Each validates its options before it decides, so a rejected option leaves the request undecided, and the request is aborted. |
 | [WindowContext](/api/E2E/WindowContext/) | The context of an engine with more than one screen: the web, Electron, and the desktop. Upstream's WindowContext. |
 | [WindowScreen](/api/E2E/WindowScreen/) | A screen of an engine that has more than one: a tab on the web, a window on Electron and the desktop. Every call goes to this screen, whichever one is active. Upstream's WindowScreen (types.ts), the asWindowScreen of run/context.ts. |
@@ -260,6 +262,8 @@ The core. Agent, Screen, Expect, the engines, model clients, config, and the rep
 | Type | Summary |
 | --- | --- |
 | [LaunchArgumentValue](/api/E2E/LaunchArgumentValue/) | One value in the object form of app.launchArguments (upstream's LaunchArgumentValue, string \| number \| boolean \| string[]). On iOS a value is spelled as NSUserDefaults reads it: YES or NO for a boolean, a plist array for a list. On Android each value is the am start extra of its type (--ez boolean, --ei or --el integer, --ef float, --es string, --esa list). .NET-only holder: C# has no union type, so the four forms are one struct with an implicit conversion from each. |
+| [RequestHeaderValue](/api/E2E/RequestHeaderValue/) | One request header value (upstream's RequestHeaderValue, core/types.ts). Values become strings, as Fetch converts them; null as a value sends null and the default value (default(RequestHeaderValue)) sends undefined. |
+| [RequestParamValue](/api/E2E/RequestParamValue/) | One query parameter value of Params: a string, a finite number, or a boolean (upstream's param value of params, core/types.ts). |
 | [ScreenCoordinate](/api/E2E/ScreenCoordinate/) | Upstream's ScreenCoordinate: CSS pixels, or a percentage of the viewport's width (x) or height (y), '0%' through '100%'. A double converts to pixels and a string such as "50%" to a percentage, which is checked when the call runs, as upstream does. |
 | [StepVerdict](/api/E2E/StepVerdict/) | Upstream's StepVerdict: how an executor ended the step. Failed means the app did not behave as the step required. Blocked means the environment, the credentials, or the executor's own budget prevented a verdict about the app, and it always carries a blockable code. |
 | [ToolLoopResult](/api/E2E/ToolLoopResult/) | What a tool call answered: the text the model reads, whether the call failed, which the loop counts toward its failure streak, and the screenshot that goes with the text, when there is one (upstream's tool result with a file part). The loop hands the image to the model in a user turn right after the turn's tool results, since a tool message carries text only on every provider the port sends to. |
@@ -268,6 +272,7 @@ The core. Agent, Screen, Expect, the engines, model clients, config, and the rep
 
 | Type | Summary |
 | --- | --- |
+| [APIRequest](/api/E2E/APIRequest/) | The request fixture: HTTP calls from a test, each one a step in the report bounded by the test's budget (upstream's APIRequest, core/types.ts). A path resolves against the target's app URL; an absolute http or https URL goes where it names. Each call returns once the whole response body is read. |
 | [IAgentModel](/api/E2E/IAgentModel/) | One turn of the agent model. Tool calls are executed by the agent, never by the model itself. |
 | [IArtifactStore](/api/E2E/IArtifactStore/) | Where artifacts go (upstream's ArtifactStore, artifacts.store). The default keeps them under the artifacts directory, and the report records their paths. A host-supplied store (object storage, an API) receives each artifact an attempt registers (a download, a video, an attached screenshot or log) as it is produced, not after the run, and returns its own reference, which the report records as the artifact's ref beside the local path. The cloud seam for evidence, the way IStepCache is for the replay cache. A failed PutAsync never fails the run: the record simply carries no ref. Like every live value, a store never crosses a process boundary. Set it with ArtifactStore, or override E2EFixture.ArtifactStore. |
 | [IExecutorActions](/api/E2E/IExecutorActions/) | Upstream's ExecutorActions, with the verbs the port's engines support. Every verb bottoms out in the runtime, which enforces the deadline and the action budget and records the action for the step's cache entry. A ref is only valid against the newest observation: a stale one fails the action rather than acting on the wrong node. Actions and observations run in call order. An engine failure is thrown as an E2EException, and a hard stop of the step as an AgentException with a runtime code. ClearAsync is a verb the port's grammar has and upstream's does not (upstream clears with type). |
@@ -300,6 +305,7 @@ The core. Agent, Screen, Expect, the engines, model clients, config, and the rep
 | [ReportExploreFindingKind](/api/E2E/ReportExploreFindingKind/) | Whether a finding fails the exploration. |
 | [ReportExploreStepStatus](/api/E2E/ReportExploreStepStatus/) | How an exploration step ended. |
 | [ReportRunStatus](/api/E2E/ReportRunStatus/) | How a run ended (upstream's BuildReportOptions['status'] \| 'blocked'). |
+| [RequestRedirect](/api/E2E/RequestRedirect/) | How a APIRequest call handles a redirect (upstream's redirect option). |
 | [RunStatus](/api/E2E/RunStatus/) | How a run ended. Upstream's RunStatus, with the values a single run in the port can have. |
 | [ScreenshotScale](/api/E2E/ScreenshotScale/) | Pixel density of a ToHaveScreenshotAsync capture: Css for one image pixel per CSS pixel or coordinate unit, Device for native device pixels. |
 | [StepVerdictStatus](/api/E2E/StepVerdictStatus/) | Upstream's StepVerdict.status. |

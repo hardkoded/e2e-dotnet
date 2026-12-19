@@ -182,7 +182,7 @@ Calls on `MobileContext` run only on a device. Calls on `Screen`, `App`, `Agent`
 | `driver.back()`, `driver.hideKeyboard()`, `pressKeyCode` for Home | `Screen.BackAsync()`, `MobileContext.DismissKeyboardAsync()`, `MobileContext.HomeAsync()` |
 | `driver.isKeyboardShown()` | `MobileContext.IsKeyboardShownAsync()`. It reads the screen as it is now: after an action that opens or closes the keyboard, poll it with `Expect.Poll` |
 | `driver.getPageSource()` | `Screen.TreeAsync()`, or `Screen.DebugAsync()` to print it |
-| `driver.getWindowSize()` | `MobileContext.ViewportAsync()`, `ViewportSize(Width, Height)` in CSS pixels |
+| `driver.getWindowSize()` | `MobileContext.ViewportAsync()`, `ViewportSize(Width, Height)` in points on iOS and [density-independent pixels (dp)](/get-started/mobile/#coordinates) by default on Android |
 | `driver.takeScreenshot()` | `Screen.ScreenshotAsync("label")`, secure fields masked |
 | `startRecordingScreen()`, `stopRecordingScreen()` | `Screen.StartRecordingAsync()`, `Screen.StopRecordingAsync()`, or `E2E_VIDEO=on dotnet test` |
 | `mobile: setPermission`, `mobile: changePermissions` | `MobileContext.SetPermissionAsync(DevicePermission.Camera, PermissionState.Grant)`, one per call, on the target's app, which need not be running; call it before the app launches |

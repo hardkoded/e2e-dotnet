@@ -554,6 +554,69 @@ internal static class PageScript
         }
         """;
 
+    /// <summary>
+    /// Returns the client size along the swipe axis of the container a wheel event at <c>at</c> will scroll (upstream's
+    /// <c>scrollExtent</c> in <c>web/src/support.ts</c>). Walks up from the hit element to the nearest overflowing ancestor that scrolls on that
+    /// axis, skipping containers within 1 px of their end in the direction so fractional zoomed offsets don't block wheel chaining unless
+    /// <c>overscroll-behavior</c> stops the chain. Pierces open and closed shadow roots and walks across slots and shadow hosts, matching
+    /// <c>scrollTo</c>; falls back to the viewport size when nothing scrolls or when the target is inside an iframe.
+    /// </summary>
+    public const string ScrollExtent = """
+        ({ direction, at, closedRootsKey }) => {
+          const vertical = direction === "up" || direction === "down";
+          const axis = vertical ? "overflowY" : "overflowX";
+          const closedRoots = globalThis[Symbol.for(closedRootsKey)];
+          let node = document.elementFromPoint(at.x, at.y);
+          while (node !== null) {
+            const root = node.shadowRoot ?? closedRoots?.get(node);
+            const inner = root?.elementFromPoint(at.x, at.y) ?? null;
+            if (inner === null || inner === node) break;
+            node = inner;
+          }
+
+          // The root element scrolls the viewport, and `body` does too unless the root sets non-`visible` overflow on either axis
+          // (CSS Overflow 3, section 3.3) or either element has containment, which makes `body` scroll on its own. Any `containerType`
+          // other than `normal` or `scroll-state` implies containment without appearing in `contain`, and older browsers lack
+          // `containerType`.
+          const contained = (style) =>
+            style.contain !== "none" || (style.containerType ?? "normal").split(" ").some((type) => type !== "normal" && type !== "scroll-state");
+          const rootStyle = getComputedStyle(document.documentElement);
+          const bodyScrollsViewport = document.body !== null && rootStyle.overflowX === "visible" && rootStyle.overflowY === "visible"
+            && !contained(rootStyle) && !contained(getComputedStyle(document.body));
+
+          // Closed shadow roots hide slots from `assignedSlot`, so look them up in the closed-roots registry.
+          const slotOf = (element) => {
+            if (element.assignedSlot !== null) return element.assignedSlot;
+            const root = element.parentElement === null ? undefined : closedRoots?.get(element.parentElement);
+            return root === undefined ? null : [...root.querySelectorAll("slot")].find((slot) => slot.assignedNodes().includes(element)) ?? null;
+          };
+          const parentOf = (element) => {
+            const slot = slotOf(element);
+            if (slot !== null) return slot;
+            if (element.parentElement !== null) return element.parentElement;
+            const parent = element.parentNode;
+            // Check nodeType instead of `instanceof ShadowRoot` because pages can overwrite the global.
+            return parent !== null && parent.nodeType === 11 && "host" in parent ? parent.host : null;
+          };
+
+          while (node !== null && node !== document.documentElement) {
+            const clientExtent = vertical ? node.clientHeight : node.clientWidth;
+            const scrollSize = vertical ? node.scrollHeight : node.scrollWidth;
+            const style = getComputedStyle(node);
+            const scrolls = !(node === document.body && bodyScrollsViewport) && /auto|scroll|overlay/.test(style[axis]);
+            if (scrollSize > clientExtent && scrolls && clientExtent > 0) {
+              // A right-to-left container's `scrollLeft` runs from 0 at its right edge to negative values, so its end is to the left.
+              const offset = Math.abs(vertical ? node.scrollTop : node.scrollLeft);
+              const towardEnd = (direction === "down" || direction === "right") !== (!vertical && style.direction === "rtl");
+              const room = towardEnd ? scrollSize - clientExtent - offset : offset;
+              if (room > 1 || style[vertical ? "overscrollBehaviorY" : "overscrollBehaviorX"] !== "auto") return clientExtent;
+            }
+            node = parentOf(node);
+          }
+          return vertical ? window.innerHeight : window.innerWidth;
+        }
+        """;
+
     // Which kind of radio a checkable element is, if any (upstream's radioKind). A native radio can be selected but never cleared by a click.
     // An ARIA radio is clicked like any control, as Playwright does: its script decides what a click does.
     public const string RadioKind = """

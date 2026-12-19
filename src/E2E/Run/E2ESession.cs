@@ -161,6 +161,9 @@ public sealed class E2ESession : IAsyncDisposable
     /// </summary>
     public TestContext Fixtures => Context;
 
+    /// <summary>The <c>request</c> fixture of this attempt, the same as <c>Context.Request</c> (upstream's <c>request</c> fixture).</summary>
+    public APIRequest Request => Context.Request;
+
     /// <summary>The records of the artifacts the attempt kept, settled once the session has closed. .NET-only: upstream reads them from the report.</summary>
     internal IReadOnlyList<Reports.ArtifactRecord> Artifacts => _scope.Attached;
 
@@ -801,25 +804,38 @@ public sealed class E2ESession : IAsyncDisposable
                 }
             }
 
-            var app = new App(
-                target,
-                baseUrl,
-                () => budget.Token,
-                scope.Steps,
-                (engineCapabilities & EngineCapabilities.PinnedApp) != 0,
-                scope.TargetName,
-                options.BundleId is not null || options.AppPath is not null
-            )
-            {
-                ArtifactsDir = attemptDir,
-                LinkBase = options.LinkBase,
-                EngineName = scope.EngineName,
-                Redact = text => scope.Redactor.Redact(text),
-                Attach = scope.AttachArtifact,
-                Recordings = recordings,
-                SinkOf = () => scope.Artifacts?.Sink,
-                UnreachableHint = unreachableHint,
-            };
+            var pinnedApp = (engineCapabilities & EngineCapabilities.PinnedApp) != 0;
+            var hasAppIdentity = options.BundleId is not null || options.AppPath is not null;
+            // A web target is one WebApp (upstream's `WebApp extends App`, which adds only `baseUrl`), the app of both the `app` fixture and
+            // `context.app`; any other target gets a plain App.
+            var app =
+                options.EnginePlatform == "web" && baseUrl is not null
+                    ? new WebApp(
+                        target,
+                        baseUrl,
+                        () => budget.Token,
+                        scope.Steps,
+                        pinnedApp,
+                        scope.TargetName,
+                        hasAppIdentity
+                    )
+                    : new App(
+                        target,
+                        baseUrl,
+                        () => budget.Token,
+                        scope.Steps,
+                        pinnedApp,
+                        scope.TargetName,
+                        hasAppIdentity
+                    );
+            app.ArtifactsDir = attemptDir;
+            app.LinkBase = options.LinkBase;
+            app.EngineName = scope.EngineName;
+            app.Redact = text => scope.Redactor.Redact(text);
+            app.Attach = scope.AttachArtifact;
+            app.Recordings = recordings;
+            app.SinkOf = () => scope.Artifacts?.Sink;
+            app.UnreachableHint = unreachableHint;
             var agent = new Agent(scope);
             // The calls of one engine over the attempt's session: `screen` is the screen they name, null for the active one (`OperationContext.Screen`).
             LocatorEngineOptions OptionsFor(string? screenId) =>
@@ -859,9 +875,10 @@ public sealed class E2ESession : IAsyncDisposable
                     DismissKeyboard = target.Verbs.Contains("dismissKeyboard")
                         ? (operation, token) => TargetLocatorCalls.DismissKeyboardAsync(target, operation, token)
                         : null,
-                    Swipe = (direction, momentum, continuation, token) =>
-                        TargetLocatorCalls.SwipeAsync(target, direction, momentum, token, screenId, continuation),
+                    Swipe = (swipe, operation, token) =>
+                        TargetLocatorCalls.SwipeAsync(target, swipe, operation, token, screenId),
                     Windows = target.Windows,
+                    Session = target,
                     ForScreen = OptionsFor,
                     Cancellation = () => budget.Token,
                     ActionTimeout = options.ActionTimeout,
@@ -1082,12 +1099,16 @@ public sealed class E2ESession : IAsyncDisposable
                 ObserveScreen = (named, observeOptions, budget, token) =>
                     TargetLocatorCalls.ObserveAsync(target, observeOptions, budget, token, named),
             };
+            var request = new RequestFixture(
+                new RequestWiring(scope.Steps, budget, Urls.BaseOf(baseUrl), options.ActionTimeout)
+            );
             var context = new TestContext
             {
                 App = app,
                 Platform = options.EnginePlatform,
                 Agent = agent,
                 Screen = screen,
+                Request = request,
                 Context = (
                     addressable
                         ? (
