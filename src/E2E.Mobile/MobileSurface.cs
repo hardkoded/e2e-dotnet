@@ -1304,6 +1304,7 @@ internal sealed partial class MobileSurface
         projected.ScreenReported = reported;
         projected.Density = raw.Coordinates is { Unit: "dp" } label ? label.PixelDensity : null;
         _latestScreen = projected;
+        _observedSinceAction = true;
         _unchangedCapture = (raw, projected, _runtime.Clock.GetUtcNow());
 
         return projected;

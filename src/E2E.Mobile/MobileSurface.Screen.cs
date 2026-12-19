@@ -94,6 +94,9 @@ internal sealed partial class MobileSurface
     /// <summary>When this session last acted on the device (an input or an app launch). The screen may be in transition for a while after.</summary>
     private DateTimeOffset _lastActionAt = DateTimeOffset.MinValue;
 
+    /// <summary>Whether the screen was projected since the last action, so a point placed from it is current (upstream's <c>observedSinceAction</c>).</summary>
+    private bool _observedSinceAction;
+
     /// <summary>When a test's swipe or scroll last went out without agent-device's stabilization wait; <see cref="DateTimeOffset.MinValue"/> when nothing is pending.</summary>
     private DateTimeOffset _skippedStabilizationAt = DateTimeOffset.MinValue;
 
@@ -151,8 +154,18 @@ internal sealed partial class MobileSurface
     {
         _screenBeforeAction = before;
         _lastActionAt = _runtime.Clock.GetUtcNow();
+        _observedSinceAction = false;
         _unchangedCapture = null;
     }
+
+    /// <summary>
+    /// The transition wait of a test's point action, only for a point placed blind: with nothing read since the last action, the test
+    /// chose the point without seeing what the action did. A point placed from a read after it (a percentage resolved on the viewport, a
+    /// <c>position</c> inside a control's box, a replayed <c>tap_at</c>) is current, and waiting would send it late. Upstream's
+    /// <c>waitOutTransitionAtPoint</c>.
+    /// </summary>
+    private Task WaitOutTransitionAtPointAsync(InputBudget input, CancellationToken cancellationToken) =>
+        _observedSinceAction ? Task.CompletedTask : WaitOutTransitionAsync(input, cancellationToken);
 
     /// <summary>
     /// Forgets the screen after a launch or a close. There is no screen before it worth matching against: every

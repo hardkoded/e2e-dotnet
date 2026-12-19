@@ -27,7 +27,20 @@ internal sealed partial class MobileSurface
         ArgumentNullException.ThrowIfNull(action);
         ArgumentNullException.ThrowIfNull(context);
         RequireApp();
-        var input = InputBudget(PointerLabel(action), cancellationToken, context.TimeoutSignal);
+        var input = InputBudget(
+            PointerLabel(action),
+            context.Timeout ?? ActionTimeout,
+            cancellationToken,
+            context.TimeoutSignal
+        );
+
+        // A test's point has no control to check for movement, so it waits out the remaining transition budget, as a screen swipe does:
+        // the point may belong to a modal still sliding in.
+        if (context.Origin == OperationOrigin.Test)
+        {
+            await WaitOutTransitionAtPointAsync(input, cancellationToken).ConfigureAwait(false);
+        }
+
         var before = _latestScreen;
         await CommandAsync(
                 $"{PointerLabel(action)} at point",
