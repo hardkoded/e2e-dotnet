@@ -535,7 +535,8 @@ internal sealed class EngineSessions
         // The handle's own members are the source when there is no in-tree engine; an engine of contract v2 declares them on the session handle it
         // opens, read once it is open.
         var hasState = engine?.Capabilities.HasFlag(EngineCapabilities.State) ?? handle?.State is not null;
-        var hasVideo = engine?.Capabilities.HasFlag(EngineCapabilities.Video) ?? handle?.Artifacts?.StartVideo is not null;
+        var hasVideo = engine?.Capabilities.HasFlag(EngineCapabilities.Video)
+            ?? handle?.Artifacts?.StartVideo is not null;
 
         // The target's app.basicAuth, resolved before the engine starts: a password provider is user code, bounded like the
         // start it feeds by the launch budget, and its plaintext and base64 forms are registered for redaction under their
@@ -641,7 +642,15 @@ internal sealed class EngineSessions
             var video = await ExecuteVideo
                 .StartAsync(planned, recordings, artifactsDir, _options.LaunchTimeout, signal)
                 .ConfigureAwait(false);
-            return new LaunchedSession(opening.Starter, target, started, sessionHandle, recordings, video, sinks.Pending);
+            return new LaunchedSession(
+                opening.Starter,
+                target,
+                started,
+                sessionHandle,
+                recordings,
+                video,
+                sinks.Pending
+            );
         }
         catch
         {
@@ -700,11 +709,7 @@ internal sealed class EngineSessions
     {
         Exception? flushed = null;
         // The target's own handle flushes when it carries the settle; the starter's does when the handle is bound to the started session.
-        if (
-            launched.Handle.Flush is null
-            && launched.Starter?.SettleAttempt is { } settle
-            && !launched.Pending.Waiting
-        )
+        if (launched.Handle.Flush is null && launched.Starter?.SettleAttempt is { } settle && !launched.Pending.Waiting)
         {
             try
             {
@@ -776,9 +781,7 @@ internal sealed class EngineSessions
                         cleanup.CancelAfter(_options.CleanupTimeout);
                     }
 
-                    await disposeHandle(
-                            new EngineDisposeOptions { Signal = cleanup.Token, Timeout = BoundedOrNull() }
-                        )
+                    await disposeHandle(new EngineDisposeOptions { Signal = cleanup.Token, Timeout = BoundedOrNull() })
                         .ConfigureAwait(false);
                 }
             }
@@ -980,8 +983,10 @@ internal sealed class EngineSessions
     )
     {
         var engineName = EngineName;
-        IReadOnlyList<Secret> declaredSecrets =
-            _options.Definition?.Secrets ?? _options.Engine?.Secrets ?? _options.Handle?.Secrets ?? [];
+        IReadOnlyList<Secret> declaredSecrets = _options.Definition?.Secrets
+            ?? _options.Engine?.Secrets
+            ?? _options.Handle?.Secrets
+            ?? [];
         if (
             secret is null
             || !declaredSecrets.Any(declared => string.Equals(declared.Name, secret.Name, StringComparison.Ordinal))
