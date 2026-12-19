@@ -46,7 +46,28 @@ public sealed class BillingTests : E2ETest
 }
 ```
 
-`E2ETest` starts a `WebEngine` session for each `[Test]`. Override `CreateEngine` with a `DocumentEngine` when the test should not open a browser, or with a `WebEngine` whose `Connect` attaches to a remote Chromium over CDP (see [Recovering a CDP transport](#recovering-a-cdp-transport)), or whose `Browser` leases hosted browsers (see [Hosted browsers](#hosted-browsers)). An `act` that a later `assert`, `waitFor`, or locator `Expect` verifies is recorded. The next run replays those actions with no model calls until the screen no longer matches. See [Self-healing tests](#self-healing-tests). In `read-write` mode, when the test ends, verified acts are written and unverified acts that recorded or replayed are evicted, whether it passed, failed, or was skipped. A model outage leaves existing entries in place, unless a failure on the app implicated them too, and an `E2ETest` run whose cancellation token was cancelled writes and evicts nothing. A `Standalone` attempt that is disposed without completion still writes and evicts, even when its token was cancelled. `read-only` and `cache.strict` never write or evict. `[Retry]` runs the later attempts live, and they still record. Tests that never call the agent need no model. A judgment (`AssertAsync`, `WaitForAsync`, `ExtractAsync`) reads the text snapshot of the screen. Pass `Vision = VisionMode.On` to show it a masked screenshot too, or `VisionMode.Only` for the screenshot alone, when the answer is in pixels. After a test fills a `Secret`, no pixels reach a model. Screenshots kept as artifacts stay on and mask secure fields only.
+`E2ETest` starts a `WebEngine` session for each `[Test]`. Override `CreateEngine` with a `DocumentEngine` when the test should not open a browser, or with a `WebEngine` whose `Connect` attaches to a remote Chromium over CDP (see [Attach to a running Chromium](#attach-to-a-running-chromium)), or whose `Browser` leases hosted browsers (see [Hosted browsers](#hosted-browsers)). An `act` that a later `assert`, `waitFor`, or locator `Expect` verifies is recorded. The next run replays those actions with no model calls until the screen no longer matches. See [Self-healing tests](#self-healing-tests). In `read-write` mode, when the test ends, verified acts are written and unverified acts that recorded or replayed are evicted, whether it passed, failed, or was skipped. A model outage leaves existing entries in place, unless a failure on the app implicated them too, and an `E2ETest` run whose cancellation token was cancelled writes and evicts nothing. A `Standalone` attempt that is disposed without completion still writes and evicts, even when its token was cancelled. `read-only` and `cache.strict` never write or evict. `[Retry]` runs the later attempts live, and they still record. Tests that never call the agent need no model. A judgment (`AssertAsync`, `WaitForAsync`, `ExtractAsync`) reads the text snapshot of the screen. Pass `Vision = VisionMode.On` to show it a masked screenshot too, or `VisionMode.Only` for the screenshot alone, when the answer is in pixels. After a test fills a `Secret`, no pixels reach a model. Screenshots kept as artifacts stay on and mask secure fields only.
+
+### Attach to a running Chromium
+
+Use `Connect` when another process or service already owns the browser. For a browser-level WebSocket URL, pass the complete endpoint, including any path or signed query. For example, the [Cloudbrowser connection guide](https://cloudbrowser.tv/docs/connections) shows how to issue a browser-scoped CDP link. Keep an authenticated URL in a secret environment variable.
+
+```csharp
+var endpoint = Environment.GetEnvironmentVariable("BROWSER_CDP_URL")
+    ?? throw new InvalidOperationException("Set BROWSER_CDP_URL to the browser's CDP endpoint.");
+
+await using var engine = new WebEngine(new WebEngineOptions
+{
+    Connect = new WebConnectOptions
+    {
+        CdpEndpoint = _ => Task.FromResult<CdpTarget>(endpoint),
+    },
+});
+```
+
+If the endpoint requires headers, return a `CdpTarget` with its `Endpoint` and `Headers`. These headers authenticate the CDP connection. `WebEngineOptions.Headers` configures page requests.
+
+Without a reconnect resolver, each attempt creates an isolated context inside the attached Chromium. Disposing the session closes that context. The browser owner still handles browser shutdown and any connection-link revocation. For an attempt that must keep its tab across a transport dropout, use [CDP recovery](#recovering-a-cdp-transport).
 
 ### Recovering a CDP transport
 
