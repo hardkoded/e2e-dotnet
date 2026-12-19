@@ -75,6 +75,18 @@ internal static class FixtureApp
         </html>
         """;
 
+    // One unhandled rejection and one error thrown from a timer, as upstream's PAGE_ERRORS.
+    private const string PageErrors = """
+        <!doctype html>
+        <html>
+        <head><title>Fixture Page Errors</title></head>
+        <body><script>
+          Promise.reject(new Error('rejected'));
+          setTimeout(() => { throw new TypeError('thrown'); });
+        </script></body>
+        </html>
+        """;
+
     private const int ScrollRows = 300;
 
     private const int ScrollRowHeight = 60;
@@ -144,7 +156,7 @@ internal static class FixtureApp
             """;
     }
 
-    /// <summary>Starts the fixture app: <c>/login</c>, <c>/form</c>, <c>/media</c>, <c>/clock</c>, and <c>/smooth-scroll</c>.</summary>
+    /// <summary>Starts the fixture app: <c>/login</c>, <c>/form</c>, <c>/page-errors</c>, <c>/media</c>, <c>/clock</c>, and <c>/smooth-scroll</c>.</summary>
     public static Task<TinySite> StartAsync()
     {
         return TinySite.StartAsync(context =>
@@ -153,6 +165,7 @@ internal static class FixtureApp
                 context.Request.Url!.AbsolutePath switch
                 {
                     "/form" => Form,
+                    "/page-errors" => PageErrors,
                     "/media" => Media,
                     "/clock" => Clock,
                     "/smooth-scroll" => SmoothScroll(context.Request.Url!),

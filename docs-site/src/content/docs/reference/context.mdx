@@ -219,5 +219,5 @@ Assert.That(warnings, Is.Empty);
 | Upstream | Where |
 | --- | --- |
 | Members an engine adds to `context` and each screen (`url`, `goto`, `newPage`) copied onto them | A C# object takes none at run time: read them with `Members<T>()`. On a web target the context's is `PageMembers` (`UrlAsync`, `GotoAsync`, `EvaluateAsync<T>`, on the tab shown) and each screen's is `WebScreenMembers`, which adds `Locator(selector, { Within })` and `FrameLocator(selector)`: `context.Members<PageMembers>()`, `screen.Members<WebScreenMembers>()`. A screen's members stay on its own tab whichever tab is active. |
-| A serial group member that reads only its own `App.Logs` and `App.Errors`, the session's logs between members kept for the trace alone, and a persistent browser that leaves out what its earlier and foreign tabs log | [#3950](https://github.com/hardkoded/e2e-dotnet/issues/3950), [#3951](https://github.com/hardkoded/e2e-dotnet/issues/3951) |
+| A serial group member that reads only its own `App.Logs` and `App.Errors`, and the session's logs between members kept for the trace alone | [#3950](https://github.com/hardkoded/e2e-dotnet/issues/3950) |
 | The deprecated `Browser.Tabs`, `Electron.Windows`, and `Desktop.Windows` | Removed, not deprecated: see [The typed context of a test class](#the-typed-context-of-a-test-class). |
