@@ -381,20 +381,20 @@ public sealed class E2ESession : IAsyncDisposable
                 Permissions = options.Permissions,
                 AllPermissions = options.AllPermissions,
             };
-            var fileTarget = string.IsNullOrWhiteSpace(options.TargetName)
+            var declaredTarget = string.IsNullOrWhiteSpace(options.TargetName)
                 ? options.EnginePlatform
                 : options.TargetName;
             if (options.Definition is { } definition)
             {
-                TargetApps.CheckFileAppUrl(declaration, definition, fileTarget);
+                TargetApps.CheckFileAppUrl(declaration, definition, declaredTarget);
             }
-            else if (options.EngineHandle is not null)
+            else if (options.EngineHandle is { } declared)
             {
-                TargetApps.CheckFileAppUrl(declaration, options.EngineHandle!, fileTarget);
+                TargetApps.CheckFileAppUrl(declaration, declared, declaredTarget);
             }
             else
             {
-                TargetApps.CheckFileAppUrl(declaration, options.Engine!, fileTarget);
+                TargetApps.CheckFileAppUrl(declaration, options.Engine!, declaredTarget);
             }
         }
 
@@ -543,6 +543,7 @@ public sealed class E2ESession : IAsyncDisposable
                     Engine = options.Engine,
                     Handle = options.EngineHandle,
                     Definition = options.Definition,
+                    WorkerData = options.WorkerData,
                     TargetName = targetName,
                     RunId = AttemptReport.RunId,
                     LaunchTimeout = options.LaunchTimeout,
@@ -613,6 +614,10 @@ public sealed class E2ESession : IAsyncDisposable
             throw;
         }
 
+        // A v2 engine declares what it can do on the handle it opened, so the capabilities are read from it now.
+        var engineCapabilities = options.Definition is not null
+            ? launched.Handle.CapabilitiesOfMembers()
+            : options.EngineCapabilities;
         AttemptScope? created = null;
         try
         {
@@ -629,10 +634,6 @@ public sealed class E2ESession : IAsyncDisposable
             // The attempt's target session, its recordings and its video came up with the engine (EngineSessions.LaunchSessionAsync).
             var target = launched.Target;
             var recordings = launched.Recordings;
-            // A v2 engine declares what the target can do on the session handle it opened; the in-tree engines declare it up front.
-            var capabilities = options.Definition is null
-                ? options.EngineCapabilities
-                : launched.Handle.CapabilitiesOfMembers();
             // A shared session's video is the group's: its host starts it and keeps it.
             var video = options.Shared is null ? launched.Video : null;
 
@@ -729,7 +730,7 @@ public sealed class E2ESession : IAsyncDisposable
                 EnginePlatform = options.EnginePlatform,
                 EngineName = options.EngineName,
                 EngineVersion = options.EngineVersion,
-                EngineCapabilities = capabilities,
+                EngineCapabilities = engineCapabilities,
                 ActionKinds = target.Actions,
                 Attempt = options.Attempt,
                 ActionTimeout = options.ActionTimeout,
@@ -803,7 +804,7 @@ public sealed class E2ESession : IAsyncDisposable
                 }
             }
 
-            var pinnedApp = (capabilities & EngineCapabilities.PinnedApp) != 0;
+            var pinnedApp = (engineCapabilities & EngineCapabilities.PinnedApp) != 0;
             var hasAppIdentity = options.BundleId is not null || options.AppPath is not null;
             // A web target is one WebApp (upstream's `WebApp extends App`, which adds only `baseUrl`), the app of both the `app` fixture and
             // `context.app`; any other target gets a plain App.
@@ -1037,7 +1038,7 @@ public sealed class E2ESession : IAsyncDisposable
             browser.Attach = scope.AttachArtifact;
             browser.Context = fixtureContext;
             screen.Steps = scope.Steps;
-            screen.Capabilities = capabilities;
+            screen.Capabilities = engineCapabilities;
             screen.ActionKinds = target.Actions;
             screen.PointerActionKinds = target.PointerActions;
             screen.BudgetDeadline = budgetDeadline;
@@ -1072,7 +1073,7 @@ public sealed class E2ESession : IAsyncDisposable
                 // A handle's swipe does not scroll a node into view: only the declared action does.
                 ScrollsIntoView =
                     options.EngineHandle is null && options.Definition is null
-                        ? (capabilities & EngineCapabilities.Scroll) != 0
+                        ? (engineCapabilities & EngineCapabilities.Scroll) != 0
                         : target.Actions.Contains("scrollIntoView"),
                 TestFileOf = options.SnapshotTestFileOf,
                 Observe = (observeOptions, budget, token) =>
@@ -3209,11 +3210,13 @@ public sealed record E2ESessionOptions
     internal IEngine? Engine { get; init; }
 
     /// <summary>
-    /// The v2 engine (<c>Engine&lt;TWorkerData&gt;</c>, contract v2) the session drives, started and opened as it is, with no bridge: upstream's
-    /// <c>target.engine</c> when it is a v2 engine. Set this, <see cref="Engine"/> or <see cref="EngineHandle"/>. .NET-only name, as in
-    /// <see cref="EngineSessionsOptions.Definition"/>: a context <c>context.create()</c> makes reads its <see cref="Engine{TWorkerData}.Sibling"/>.
+    /// The engine the session drives when it is an <see cref="Engine{TWorkerData}"/> (contract v2, <see cref="Engine{TWorkerData}.AsDefinition"/>): core
+    /// starts and opens it as it is. Set this, <see cref="EngineHandle"/> or <see cref="Engine"/>. .NET-only name: upstream's <c>target.engine</c> is always this.
     /// </summary>
     internal Engine<object>? Definition { get; init; }
+
+    /// <summary>The worker entry <see cref="Definition"/>'s <c>Prepare</c> handed this session's worker (upstream's <c>EngineStartOptions.worker</c>).</summary>
+    internal object? WorkerData { get; init; }
 
     internal string EnginePlatform => Definition?.Platform ?? Engine?.Platform ?? EngineHandle!.Platform;
 
@@ -3221,12 +3224,11 @@ public sealed record E2ESessionOptions
 
     internal string EngineVersion => Definition?.Version ?? Engine?.Version ?? EngineHandle!.Version;
 
-    /// <summary>
-    /// The engine's capabilities known before it opens: the in-tree engine's own, or the handle's members. A v2 engine declares them on the session handle
-    /// it opens, read through <see cref="EngineSessionHandle.CapabilitiesOfMembers"/> once the attempt's launch opened it.
-    /// </summary>
+    // A v2 engine declares what it can do on the session handle it opens, so what is known before the open is nothing; the session reads the open handle's.
     internal EngineCapabilities EngineCapabilities =>
-        Engine?.Capabilities ?? EngineHandle?.CapabilitiesOfMembers() ?? EngineCapabilities.None;
+        Definition is not null
+            ? EngineCapabilities.None
+            : Engine?.Capabilities ?? EngineHandle!.CapabilitiesOfMembers();
 
     internal IReadOnlyList<Secret> EngineSecrets =>
         Definition?.Secrets ?? Engine?.Secrets ?? EngineHandle?.Secrets ?? [];
