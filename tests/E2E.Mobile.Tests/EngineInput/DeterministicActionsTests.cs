@@ -693,7 +693,7 @@ public sealed class DeterministicActionsTests
     }
 
     [Fact]
-    public async Task Sends_no_point_tap_when_its_timeout_covers_only_the_rest_of_the_transition()
+    public async Task Partial_Sends_no_point_tap_when_its_timeout_covers_only_the_rest_of_the_transition()
     {
         var h = WithTransition(120);
         var session = await OpenAttempt(h);

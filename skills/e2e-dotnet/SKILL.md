@@ -250,3 +250,5 @@ its own test and setup (topic `writing-tests`, "Cases").
 
 Before finishing, match each planned case to an assertion that would fail if
 the app broke that behavior.
+
+Mobile details (keyboard dismissal, iOS digit fills, point-action transition waits, `App.Identity` in replay locations) are in [references/mobile.md](references/mobile.md).
