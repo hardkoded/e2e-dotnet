@@ -76,7 +76,10 @@ public class WindowScreen : Screen
         };
 
     /// <summary>The title as a user reads it: the document's, or the window's title bar. Throws <c>ACTION_FAILED</c> once the screen has closed, and <c>APP_NOT_OPEN</c> for the first screen while no app page is open.</summary>
-    public async Task<string> TitleAsync(CancellationToken cancellationToken = default)
+    public Task<string> TitleAsync(CancellationToken cancellationToken = default) =>
+        UnrecordedAsync(() => ReadTitleAsync(cancellationToken));
+
+    private async Task<string> ReadTitleAsync(CancellationToken cancellationToken)
     {
         var listed = await Windows.ListAsync(Operation(cancellationToken)).ConfigureAwait(false);
         var found = listed.FirstOrDefault(each => _id == OperationContext.FirstScreen ? each.First : each.Id == _id);
@@ -89,12 +92,12 @@ public class WindowScreen : Screen
     }
 
     /// <summary>Whether the screen has closed.</summary>
-    public async Task<bool> IsClosedAsync(CancellationToken cancellationToken = default) =>
-        await FindAsync(cancellationToken).ConfigureAwait(false) is null;
+    public Task<bool> IsClosedAsync(CancellationToken cancellationToken = default) =>
+        UnrecordedAsync(async () => await FindAsync(cancellationToken).ConfigureAwait(false) is null);
 
     /// <summary>Whether this is the active screen, the one an engine fixture and the agent act on. <see langword="false"/> once it has closed.</summary>
-    public async Task<bool> IsActiveAsync(CancellationToken cancellationToken = default) =>
-        (await FindAsync(cancellationToken).ConfigureAwait(false))?.Active == true;
+    public Task<bool> IsActiveAsync(CancellationToken cancellationToken = default) =>
+        UnrecordedAsync(async () => (await FindAsync(cancellationToken).ConfigureAwait(false))?.Active == true);
 
     /// <summary>
     /// Makes this the active screen, the one an engine fixture and the agent act on. Whether it also comes to the front is the engine's: Electron brings

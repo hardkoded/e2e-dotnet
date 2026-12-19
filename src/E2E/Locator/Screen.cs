@@ -807,6 +807,9 @@ public class Screen
         set => Engine.Steps = value;
     }
 
+    /// <summary>Runs a read that leaves no step record, redacting its failure as a step's is. Upstream's <c>steps.unrecorded</c>.</summary>
+    internal Task<T> UnrecordedAsync<T>(Func<Task<T>> read) => Steps is null ? read() : Steps.UnrecordedAsync(read);
+
     /// <summary>Runs one call that touches the app as a recorded step of the attempt, or as it is without a timeline.</summary>
     internal Task RunStepAsync(StepKind kind, string api, string label, Func<Task> body, bool verifies = false) =>
         Steps is null ? body() : Steps.RunAsync(kind, api, label, body, new StepRunOptions { Verifies = verifies });
