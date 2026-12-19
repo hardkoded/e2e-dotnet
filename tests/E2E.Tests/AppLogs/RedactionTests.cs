@@ -65,6 +65,11 @@ public sealed class RedactionTests
             [new AppError(AppLogsAttempt.At, "[secret]Error", "bad [secret]", "at [secret] (app.js)")],
             await attempt.App.Errors.SnapshotAsync()
         );
+        var replayed = new List<string>();
+        using var logs = attempt.App.Logs.Subscribe(entry => replayed.Add(entry.Text));
+        using var errors = attempt.App.Errors.Subscribe(error => replayed.Add($"{error.Name} {error.Message}"));
+        await attempt.Steps.AppLogs.SettleAsync();
+        Assert.Equal(["token [secret]", "[secret]Error bad [secret]"], replayed);
         Assert.Equal(
             ["token [secret] (at https://shop.test/?t=[secret]:1)", "x"],
             attempt.Steps.AppLog().Select(record => record.Text)
@@ -120,6 +125,20 @@ public sealed class RedactionTests
     }
 
     [Fact]
+    public async Task Redacts_an_entry_it_delivers_live_with_what_the_attempt_knows_by_then()
+    {
+        var known = new HashSet<string>();
+        var attempt = AppLogsAttempt.Open(redact: AppLogsAttempt.Redactor(known));
+        var delivered = new List<string>();
+        using var subscription = attempt.App.Logs.Subscribe(entry => delivered.Add(entry.Text));
+        await attempt.Steps.AppLogs.SettleAsync();
+        attempt.Report(new AppLogEntry(AppLogSource.Console, AppLogLevel.Info, "token hunter2"));
+        known.Add("hunter2");
+        attempt.Report(new AppLogEntry(AppLogSource.Console, AppLogLevel.Info, "again hunter2"));
+        Assert.Equal(["token hunter2", "again [secret]"], delivered);
+    }
+
+    [Fact]
     public async Task Redacts_a_provider_key_a_test_sets_after_an_entry_arrived()
     {
         var key = "sk-late-" + new string('k', 24);
@@ -130,6 +149,11 @@ public sealed class RedactionTests
         {
             var entry = (await attempt.App.Logs.SnapshotAsync())[0];
             Assert.DoesNotContain(key, entry.Text, StringComparison.Ordinal);
+            var replayed = new List<string>();
+            using var subscription = attempt.App.Logs.Subscribe(each => replayed.Add(each.Text));
+            await attempt.Steps.AppLogs.SettleAsync();
+            var only = Assert.Single(replayed);
+            Assert.DoesNotContain(key, only, StringComparison.Ordinal);
         }
         finally
         {
