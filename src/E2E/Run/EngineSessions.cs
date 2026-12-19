@@ -195,7 +195,11 @@ internal sealed record LaunchedSession(
     SessionRecordings Recordings,
     ExecuteVideo? Video,
     PendingErrors Pending
-);
+)
+{
+    /// <summary>The app-log route of the session that launched it, reused by the members of an in-memory serial group (.NET-only).</summary>
+    internal AppLogRoute? AppLogRoute { get; set; }
+}
 
 /// <summary>
 /// The engine side of one worker: the engine's init and dispose, and each attempt's session from launch to close. Upstream's <c>EngineSessions</c>

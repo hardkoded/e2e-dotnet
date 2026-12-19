@@ -27,6 +27,12 @@ internal sealed record InMemoryTest(string Title, Func<E2ESession, Task> Body)
     /// <summary>The test's own <c>video</c> option (<c>TestOptions.video</c>), in place of the config's.</summary>
     public RecordingMode? Video { get; init; }
 
+    /// <summary>The test's own <c>failOnAppError</c> option (upstream's <c>failOnAppError</c> of a test), in place of the target's; null leaves it to the target.</summary>
+    public bool? FailOnAppError { get; init; }
+
+    /// <summary>The reason the test is marked expected to fail (upstream's <c>fail</c> test option) (.NET-only: the test harness's shape of <c>test.fail</c>).</summary>
+    public string? ExpectedFailure { get; init; }
+
     /// <summary>The worker fixtures the test names (<c>RegisteredTest.names</c> of <c>scope: 'worker'</c> fixtures): set up inside the first test that names them.</summary>
     public IReadOnlyList<FixtureDefinition> WorkerFixtures { get; init; } = [];
 
@@ -73,6 +79,12 @@ internal sealed record InMemoryScope(
 
     /// <summary>The scope's <c>afterEach</c> hooks, in declaration order (upstream's <c>TestHook</c> of kind <c>afterEach</c>); <see cref="RealmManager.HooksFor"/> returns them in reverse.</summary>
     public IReadOnlyList<TestHook> AfterEach { get; init; } = [];
+
+    /// <summary>The describe's own <c>failOnAppError</c> option (upstream's <c>failOnAppError</c> of <c>describe</c>), or null to leave it to a scope around it.</summary>
+    public bool? FailOnAppError { get; init; }
+
+    /// <summary>The describe's own <c>fail</c> option (upstream's <c>fail</c> of <c>describe</c>), or null to leave it to a scope around it.</summary>
+    public string? ExpectedFailure { get; init; }
 }
 
 /// <summary>
@@ -82,6 +94,38 @@ internal sealed record InMemoryScope(
 /// </summary>
 internal static class InMemoryRegistration
 {
+    /// <summary>The <c>failOnAppError</c> option of <paramref name="test"/>: its own, else the innermost scope that sets one, else null (upstream's <c>resolveOptions</c> layers).</summary>
+    public static bool? FailOnAppErrorOptionOf(InMemoryTest test)
+    {
+        ArgumentNullException.ThrowIfNull(test);
+        bool? value = null;
+        foreach (var scope in test.Scopes)
+        {
+            if (scope.FailOnAppError is { } scopeValue)
+            {
+                value = scopeValue;
+            }
+        }
+
+        return test.FailOnAppError ?? value;
+    }
+
+    /// <summary>The <c>fail</c> option of <paramref name="test"/>: its own, else the innermost scope that sets one, else null (upstream's <c>resolveOptions</c> layers).</summary>
+    public static string? ExpectedFailureOptionOf(InMemoryTest test)
+    {
+        ArgumentNullException.ThrowIfNull(test);
+        string? value = null;
+        foreach (var scope in test.Scopes)
+        {
+            if (scope.ExpectedFailure is { } scopeValue)
+            {
+                value = scopeValue;
+            }
+        }
+
+        return test.ExpectedFailure ?? value;
+    }
+
     /// <summary>The registration of <paramref name="tests"/> and, by position, the <see cref="RegisteredTest"/> of each.</summary>
     public static (ModuleRegistration Registration, IReadOnlyList<RegisteredTest> Tests) Build(
         IReadOnlyList<InMemoryTest> tests
@@ -534,6 +578,7 @@ internal static partial class Runner
             {
                 Trace = declaredTarget.Trace,
                 Video = declaredTarget.Video,
+                FailOnAppError = declaredTarget.FailOnAppError,
             }
             : new ResolvedTarget(workerTarget.Name, workerTarget.Platform, new AppConfig());
         var serialUnits = SerialUnits(config, options, serialTarget, registeredTests);
@@ -1433,6 +1478,12 @@ internal static partial class Runner
 
         internal override bool LaunchesSerialGroup => Launcher;
 
+        /// <summary>A serial group's launching session and a suite hook's short attempt run no test, so <c>failOnAppError</c> is not checked for them.</summary>
+        internal override bool RunsTestAttempt => !LaunchesSerialGroup && !ReferenceEquals(registered, SuiteHooks);
+
+        internal override bool? FailOnAppErrorOption(System.Reflection.MethodBase? testMethod) =>
+            InMemoryRegistration.FailOnAppErrorOptionOf(registered);
+
         internal override SharedSerialSession? Shared => SharedSession;
 
         internal override VideoRecording? GivenVideo => PlannedVideo;
@@ -1666,6 +1717,10 @@ internal static partial class Runner
                 await StartSessionAsync(test.Title, attempt, null, () => false, cancellationToken)
                     .ConfigureAwait(false);
                 current = TakeSession();
+                // An expected-failure mark the in-memory test sets is settled with the verdict, as an adapter sets its framework's mark.
+                current!.ExpectedFailure = ExpectedFailureMarks.ExpectedFailureOption(
+                    InMemoryRegistration.ExpectedFailureOptionOf(test)
+                );
                 // The attempt's signal, which its timeout aborts too: setup stops there (upstream's `attemptAbort.signal`).
                 attemptFixtures = plan.Open(
                     AttemptBuiltIns(workerTarget, "this test's fixtures", current),
@@ -1688,6 +1743,8 @@ internal static partial class Runner
             {
                 try
                 {
+                    // A test that fails on the app's uncaught errors needs a session that reports them; the refusal is the attempt's failure.
+                    session.RequireFailOnAppError();
                     // The fixtures the test names are set up, then its beforeEach hooks and body run, under the test's own timeout.
                     using var leave = attemptFixtures.Enter() is var restore ? new Leaving(restore) : null;
                     Task MainWork() =>
@@ -1737,6 +1794,17 @@ internal static partial class Runner
                     await session
                         .Scope.Steps.WaitForRunningAsync(TimeSpan.FromSeconds(5), named: false)
                         .ConfigureAwait(false);
+                }
+
+                // An error the app threw during the body fails the test only once teardown is over, since one thrown there counts too and a teardown
+                // failure comes first. The screen it threw on is the one to look at, so the evidence is taken now, before a teardown navigates away.
+                if (error is null && !cancellationToken.IsCancellationRequested && FailsOnAppError(null))
+                {
+                    if (session.UncaughtAppErrorFailure() is { } appErrors)
+                    {
+                        session.NoteAppErrorAtBody();
+                        await session.CaptureFailureEvidenceAsync(appErrors).ConfigureAwait(false);
+                    }
                 }
 
                 // The body's phase is over: what it left running reads an ended budget from here, in this attempt's teardown too.
@@ -1815,6 +1883,26 @@ internal static partial class Runner
                         .ConfigureAwait(false);
                 }
 
+                // Soft failures fail the attempt once the body and hooks settled, before an app error can take the verdict from the failed assertion.
+                if (error is null)
+                {
+                    error = session.CloseSoftFailures();
+                }
+
+                // Read once every hook and teardown settled, so an error the app threw during an `afterEach` counts too. The failure that came first, a
+                // skip, or an interrupt stays the verdict. The clients the test launched and left open close first, so an error one reports while it
+                // closes counts as it would have had the test disposed of it.
+                if (error is null && !cancellationToken.IsCancellationRequested && FailsOnAppError(null))
+                {
+                    await session.CloseGuestsAsync().ConfigureAwait(false);
+                    if (session.UncaughtAppErrorFailure() is { } appErrors)
+                    {
+                        await session.CaptureFailureEvidenceAsync(appErrors).ConfigureAwait(false);
+                        error = appErrors;
+                        session.FailurePhase = session.AppErrorAtBody ? "body" : "afterEach";
+                    }
+                }
+
                 // A step the beforeEach hooks, the fixtures, or the body left running fails the test at its call, named by the code that started it, and is cancelled when the session closes.
                 if (session.Scope.Steps.AbandonRunning() is { } notAwaited)
                 {
@@ -1852,7 +1940,7 @@ internal static partial class Runner
                 session.AttemptDocument(),
                 session.AttemptNode(),
                 session.ResolvedConfig(),
-                error,
+                session.SettledError,
                 cleanup
             );
         }

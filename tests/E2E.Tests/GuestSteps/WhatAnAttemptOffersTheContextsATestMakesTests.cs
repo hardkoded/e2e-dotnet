@@ -88,6 +88,8 @@ public sealed class WhatAnAttemptOffersTheContextsATestMakesTests : IDisposable
 
         public string Root => GuestRoot;
 
+        public AppLogStore AppLogs { get; } = new(text => text);
+
         public bool Busy() => busy && Volatile.Read(ref Closed) == 0;
 
         public Exception? AbandonRunning()
@@ -110,6 +112,26 @@ public sealed class WhatAnAttemptOffersTheContextsATestMakesTests : IDisposable
     }
 
     private static MadeGuest Made(string name, string? key = null) => new(name, key ?? name);
+
+    [Fact]
+    public async Task Gives_a_later_serial_member_contexts_again_and_counts_only_its_own_guest_errors()
+    {
+        var (_, guests) = Attempt();
+        var first = new FakeSession();
+        Assert.NotNull(guests.Offer.Session(Made("first")).Take(first));
+        Assert.Equal([first.AppLogs], guests.AppLogStores());
+
+        await guests.CloseAllAsync();
+        Assert.Equal(1, first.Closed);
+        var refused = new FakeSession();
+        Assert.Null(guests.Offer.Session(Made("refused")).Take(refused));
+        Assert.Equal([first.AppLogs], guests.AppLogStores());
+
+        guests.BeginSerialMember();
+        var second = new FakeSession();
+        Assert.NotNull(guests.Offer.Session(Made("second")).Take(second));
+        Assert.Equal([second.AppLogs], guests.AppLogStores());
+    }
 
     [Fact]
     public async Task Closes_the_contexts_the_test_made_once_each_and_releases_their_secrets_only_at_the_attempts_own_end()

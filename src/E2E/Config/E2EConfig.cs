@@ -62,6 +62,7 @@ public sealed class E2EConfig
         "cleanupTimeout",
         "retries",
         "failOnSkippedFailure",
+        "failOnAppError",
         "maxDuration",
         "agents",
         "cache",
@@ -86,7 +87,16 @@ public sealed class E2EConfig
     // `timeout`, `toPass`, and `toHaveScreenshot`.
     private static readonly string[] ExpectKeys = ["timeout", "toPass", "toHaveScreenshot"];
 
-    private static readonly string[] TargetKeys = ["name", "platform", "app", "trace", "video", "needs"];
+    private static readonly string[] TargetKeys =
+    [
+        "name",
+        "platform",
+        "app",
+        "trace",
+        "video",
+        "failOnAppError",
+        "needs",
+    ];
 
     private static readonly string[] UnsupportedTargetKeys = ["engine"];
 
@@ -242,6 +252,14 @@ public sealed class E2EConfig
     /// (upstream's runner decides the exit code from it). It stays out of <see cref="ResolvedConfig.ComputeConfigDigest"/>.
     /// </summary>
     public bool FailOnSkippedFailure { get; private init; }
+
+    /// <summary>
+    /// Upstream <c>failOnAppError</c>: fails a test with <c>APP_ERROR</c> when the app threw an error nothing caught during it and the test passed
+    /// otherwise; false by default. A target's <c>failOnAppError</c> wins over it, and a test's or a group's own over both. It stays out of
+    /// <see cref="ResolvedConfig.ComputeConfigDigest"/>; the <c>--since-last-run</c> record mixes in which targets have it on, so turning it on or
+    /// off runs the tests again.
+    /// </summary>
+    public bool FailOnAppError { get; private init; }
 
     /// <summary>
     /// Upstream <c>ignoreSnapshots</c> (<c>ResolvedConfig.ignoreSnapshots</c>): every <c>ToHaveScreenshotAsync</c> passes without reading the screen or a
@@ -679,6 +697,7 @@ public sealed class E2EConfig
                 App = existing?.App ?? new AppConfig(),
                 Trace = existing?.Trace ?? new(RecordingMode.RetainOnFailure, RecordingSource.Default),
                 Video = existing?.Video ?? new(RecordingMode.Off, RecordingSource.Default),
+                FailOnAppError = existing?.FailOnAppError ?? FailOnAppError,
                 Needs = existing?.Needs ?? [],
                 EngineHandle = engine,
             }
@@ -703,6 +722,7 @@ public sealed class E2EConfig
                 App = existing?.App ?? new AppConfig(),
                 Trace = existing?.Trace ?? new(RecordingMode.RetainOnFailure, RecordingSource.Default),
                 Video = existing?.Video ?? new(RecordingMode.Off, RecordingSource.Default),
+                FailOnAppError = existing?.FailOnAppError ?? FailOnAppError,
                 Needs = existing?.Needs ?? [],
                 Engine = engine,
             }
@@ -1016,7 +1036,8 @@ public sealed class E2EConfig
             Property(root, "targets"),
             Environment.CurrentDirectory,
             ReadRun(root, RecordingKind.Trace, environment, null),
-            ReadRun(root, RecordingKind.Video, environment, null)
+            ReadRun(root, RecordingKind.Video, environment, null),
+            ReadFailOnAppError(Property(root, "failOnAppError"))
         );
         return new E2EConfig
         {
@@ -1048,6 +1069,7 @@ public sealed class E2EConfig
             var ci = IsCi(environment);
             var trace = ReadRun(root, RecordingKind.Trace, environment, cli.Trace);
             var video = ReadRun(root, RecordingKind.Video, environment, cli.Video);
+            var failOnAppError = ReadFailOnAppError(Property(root, "failOnAppError"));
             var credentials = ReadCredentials(
                 Property(root, "credentials"),
                 environment,
@@ -1072,7 +1094,7 @@ public sealed class E2EConfig
                 ProjectRoot = projectRoot,
                 Ci = ci,
                 SelectedTarget = environment("E2E_TARGET")?.Trim() is { Length: > 0 } target ? target : null,
-                Targets = ReadTargets(Property(root, "targets"), projectRoot, trace, video),
+                Targets = ReadTargets(Property(root, "targets"), projectRoot, trace, video, failOnAppError),
                 Timeout = Milliseconds(root, "timeout", E2EDefaults.TestTimeout),
                 LaunchTimeout = Milliseconds(root, "launchTimeout", E2EDefaults.LaunchTimeout),
                 ActionTimeout = actionTimeout,
@@ -1081,6 +1103,7 @@ public sealed class E2EConfig
                 ToHaveScreenshot = expect.ToHaveScreenshot,
                 CleanupTimeout = Milliseconds(root, "cleanupTimeout", E2EDefaults.CleanupTimeout),
                 FailOnSkippedFailure = ReadFailOnSkippedFailure(Property(root, "failOnSkippedFailure")),
+                FailOnAppError = failOnAppError,
                 IgnoreSnapshots =
                     cli.IgnoreSnapshots || environment("E2E_IGNORE_SNAPSHOTS")?.Trim() == "1" || configIgnoreSnapshots,
                 MaxDuration = Command.PositiveMs(Property(root, "maxDuration"), "maxDuration"),
@@ -1173,7 +1196,8 @@ public sealed class E2EConfig
         JsonElement? raw,
         string projectRoot,
         RunRecording trace,
-        RunRecording video
+        RunRecording video,
+        bool failOnAppError
     )
     {
         if (raw is null)
@@ -1187,6 +1211,7 @@ public sealed class E2EConfig
                     App = new AppConfig(),
                     Trace = trace.For(null),
                     Video = video.For(null),
+                    FailOnAppError = failOnAppError,
                 },
             ];
         }
@@ -1202,7 +1227,7 @@ public sealed class E2EConfig
         var index = 0;
         foreach (var target in raw.Value.EnumerateArray())
         {
-            targets.Add(ReadTarget(target, index++, projectRoot, trace, video, seen, defaulted));
+            targets.Add(ReadTarget(target, index++, projectRoot, trace, video, failOnAppError, seen, defaulted));
         }
 
         return targets;
@@ -1214,6 +1239,7 @@ public sealed class E2EConfig
         string projectRoot,
         RunRecording trace,
         RunRecording video,
+        bool failOnAppError,
         HashSet<string> seen,
         HashSet<string> defaulted
     )
@@ -1261,6 +1287,7 @@ public sealed class E2EConfig
 
         var ownTrace = ReadMode(Property(target, "trace"), at + ".trace", RecordingKind.Trace);
         var ownVideo = ReadMode(Property(target, "video"), at + ".video", RecordingKind.Video);
+        var ownFailOnAppError = ReadOptionalBoolean(Property(target, "failOnAppError"), at + ".failOnAppError");
         var app = new AppConfig();
         if (Property(target, "app") is { } rawApp)
         {
@@ -1320,6 +1347,7 @@ public sealed class E2EConfig
             App = app,
             Trace = trace.For(ownTrace),
             Video = video.For(ownVideo),
+            FailOnAppError = ownFailOnAppError ?? failOnAppError,
             Needs = ReadNeeds(Property(target, "needs"), at + ".needs"),
         };
     }
@@ -2347,6 +2375,13 @@ public sealed class E2EConfig
             : throw Invalid("failOnSkippedFailure must be a boolean");
     }
 
+    private static bool ReadFailOnAppError(JsonElement? value) => ReadOptionalBoolean(value, "failOnAppError") ?? false;
+
+    private static bool? ReadOptionalBoolean(JsonElement? value, string where) =>
+        value is not { } raw ? null
+        : raw.ValueKind is JsonValueKind.True or JsonValueKind.False ? raw.GetBoolean()
+        : throw Invalid(where + " must be a boolean");
+
     private static bool ReadIgnoreSnapshots(JsonElement? value)
     {
         return value is not { } raw ? false
@@ -2629,6 +2664,7 @@ public sealed class TargetConfig
             App = app,
             Trace = Trace,
             Video = Video,
+            FailOnAppError = FailOnAppError,
             Needs = Needs,
             EngineHandle = EngineHandle,
             Engine = Engine,
@@ -2654,6 +2690,12 @@ public sealed class TargetConfig
 
     /// <summary>Which attempts record a video: <c>E2E_VIDEO</c>, else this target's <c>video</c>, else the config's, else <c>off</c>.</summary>
     public ResolvedRecording Video { get; init; } = new(RecordingMode.Off, RecordingSource.Default);
+
+    /// <summary>
+    /// Whether a test on this target fails when the app threw an error nothing caught (upstream's <c>failOnAppError</c> resolved): the target's
+    /// own, else the config's, else false. A test's or group's own wins over it.
+    /// </summary>
+    public bool FailOnAppError { get; init; }
 }
 
 /// <summary>One kind's modes before any target speaks: the environment variable, the config root, and the default under both.</summary>

@@ -18,10 +18,17 @@ internal sealed class AppLogStore(Func<string, string> redact)
     /// <summary>Entries each buffer keeps, its oldest dropped first (upstream's <c>LOG_STREAM_LIMIT</c>).</summary>
     internal const int LogStreamLimit = 500;
 
+    /// <summary>Uncaught errors kept from the first, whatever the cap drops: the ones a <c>failOnAppError</c> failure quotes (upstream's <c>FIRST_UNCAUGHT</c>).</summary>
+    internal const int FirstUncaught = 3;
+
     private readonly Lock _gate = new();
     private readonly List<(int Index, LogEntry Value)> _errorsAndWarnings = [];
     private readonly List<(int Index, LogEntry Value)> _infoAndDebug = [];
     private readonly List<(int Index, AppError Value)> _uncaught = [];
+
+    // How many errors nothing caught arrived, the ones the cap dropped among them.
+    private int _uncaughtCount;
+    private readonly List<AppError> _firstUncaught = [];
     private int _last;
 
     /// <summary>Keeps a <c>console</c> entry as a log and an <c>error</c> entry as an error. A <c>TraceOnly</c> entry, and any other source, are the trace's alone.</summary>
@@ -70,7 +77,37 @@ internal sealed class AppLogStore(Func<string, string> redact)
         lock (_gate)
         {
             _last++;
+            _uncaughtCount++;
+            if (_firstUncaught.Count < FirstUncaught)
+            {
+                _firstUncaught.Add(error);
+            }
+
             Keep(_uncaught, (_last, error));
+        }
+    }
+
+    /// <summary>
+    /// How many errors nothing caught arrived before the store closed, and the first few, redacted with what the attempt knows now
+    /// (upstream's <c>uncaughtErrors</c>).
+    /// </summary>
+    public (int Count, IReadOnlyList<AppError> First) UncaughtErrors()
+    {
+        // A test may set a provider key after the error arrived, as before a step.
+        Secrecy.RegisterProviderKeys();
+        lock (_gate)
+        {
+            return (_uncaughtCount, [.. _firstUncaught.Select(error => AppLogRoute.RedactErrorParts(error, redact))]);
+        }
+    }
+
+    /// <summary>Forgets the uncaught errors counted so far, for a serial group member that checks its own (upstream's per-member store).</summary>
+    internal void ResetUncaught()
+    {
+        lock (_gate)
+        {
+            _uncaughtCount = 0;
+            _firstUncaught.Clear();
         }
     }
 

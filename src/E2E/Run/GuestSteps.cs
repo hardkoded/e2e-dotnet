@@ -12,6 +12,9 @@ internal interface IGuestSession
     /// <summary>The directory the session's step sources are relative to.</summary>
     string Root { get; }
 
+    /// <summary>What the session keeps of the app's console and errors, a closed one's too: what <c>failOnAppError</c> reads beside the test's own.</summary>
+    AppLogStore AppLogs { get; }
+
     /// <summary>Whether a step of the session is still running.</summary>
     bool Busy();
 

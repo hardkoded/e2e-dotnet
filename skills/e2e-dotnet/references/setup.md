@@ -179,6 +179,20 @@ framework owns both).
   that cannot. The port writes no trace page yet.
 - `output` (default `.e2e`) must be a directory inside the project, not the
   project root, and apart from the cache directory.
+- `failOnAppError` (default `false`) fails a test with `APP_ERROR` when the app
+  threw an error nothing caught and the test passed otherwise. Set it at the
+  config root or on a target; it counts the errors `app.errors` reads in the
+  test's context and every context it created with `Context.CreateAsync`
+  (`console.error` does not count). Config root `failOnAppError` is inherited
+  by targets whose own `failOnAppError` is unset; a test or class overrides it
+  with `[FailOnAppError]` or `[FailOnAppError(false)]` (see the framework
+  topics). Each member of a `[Serial]` class is checked on its own. It runs
+  after the body, hooks, and teardown, closes the contexts the test left open
+  first, and quotes the first three errors with secrets redacted. A test that
+  already failed, skipped, timed out, or was interrupted keeps that result; a
+  failure during the body captures the failure screen before teardown. A test
+  that turns it on for a target whose engine reports no errors (or creates a
+  context there) fails with `UNSUPPORTED_CAPABILITY` once the handle opens.
 - `failOnSkippedFailure` and `maxDuration` are checked and carried but not
   used: the port has no runner to act on them.
 - Tests that run in parallel share the app's server data: give each test

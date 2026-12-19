@@ -1,7 +1,7 @@
 {
   "version": 2,
   "createdAt": "2026-11-18T15:41:48.2126131+00:00",
-  "updatedAt": "2026-12-17T00:53:55.3085343+00:00",
+  "updatedAt": "2026-12-19T11:12:43.449021+00:00",
   "description": "Initial baseline created by 'slopwatch init' on 2026-11-18 15:41:48 UTC",
   "entries": [
     {
@@ -3695,15 +3695,6 @@
       "baselinedAt": "2026-12-12T13:13:08.355499+00:00"
     },
     {
-      "hash": "099cf3dd978b5c58",
-      "ruleId": "SW003",
-      "filePath": "src/E2E.XUnit.V3/E2ETest.cs",
-      "lineNumber": 636,
-      "codeSnippet": "catch (OperationCanceledException)\n            {\n                // The run was cancelled: the test's own result stands.\n            }",
-      "message": "Empty catch block swallows exceptions without handling",
-      "baselinedAt": "2026-12-04T19:29:46.1853527+00:00"
-    },
-    {
       "hash": "3980ae25644e725b",
       "ruleId": "SW003",
       "filePath": "src/E2E.Mobile/MobileSurface.Screen.cs",
@@ -3891,15 +3882,6 @@
       "codeSnippet": "catch (Exception)\n                    {\n                        // The app is going away either way.\n                    }",
       "message": "Empty catch block swallows exceptions without handling",
       "baselinedAt": "2026-12-10T19:56:11.2751071+00:00"
-    },
-    {
-      "hash": "54cd0ff710d86d48",
-      "ruleId": "SW003",
-      "filePath": "src/E2E.NUnit/E2ETest.cs",
-      "lineNumber": 298,
-      "codeSnippet": "catch (OperationCanceledException)\n            {\n                // The run was cancelled: the test's own result stands.\n            }",
-      "message": "Empty catch block swallows exceptions without handling",
-      "baselinedAt": "2026-12-11T13:34:25.6859127+00:00"
     },
     {
       "hash": "ac3a8e05426565f7",
@@ -6393,6 +6375,24 @@
       "codeSnippet": "Task.Delay(300)",
       "message": "Test uses Task.Delay(300) which may indicate a timing-dependent test",
       "baselinedAt": "2026-12-17T00:53:55.3067556+00:00"
+    },
+    {
+      "hash": "20e928ddc4c33418",
+      "ruleId": "SW003",
+      "filePath": "src/E2E.NUnit/E2ETest.cs",
+      "lineNumber": 350,
+      "codeSnippet": "catch (OperationCanceledException)\n            {\n                // The run was cancelled: the test's own result stands.\n            }",
+      "message": "Empty catch block swallows exceptions without handling",
+      "baselinedAt": "2026-12-19T11:12:15.191809+00:00"
+    },
+    {
+      "hash": "f26dc5e03f971fa9",
+      "ruleId": "SW003",
+      "filePath": "src/E2E.XUnit.V3/E2ETest.cs",
+      "lineNumber": 699,
+      "codeSnippet": "catch (OperationCanceledException)\n            {\n                // The run was cancelled: the test's own result stands.\n            }",
+      "message": "Empty catch block swallows exceptions without handling",
+      "baselinedAt": "2026-12-19T11:12:43.449013+00:00"
     }
   ]
 }

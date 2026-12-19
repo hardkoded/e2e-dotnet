@@ -26,6 +26,8 @@ internal sealed record Decl(string Title)
 
     public string[]? Targets { get; init; }
 
+    public bool? FailOnAppError { get; init; }
+
     public string[] Requires { get; init; } = [];
 
     public bool Skip { get; init; }
@@ -93,7 +95,8 @@ internal static class SelectKit
                 decl.Session,
                 decl.Agents,
                 decl.Skip ? "skipped" : null,
-                decl.Serial is not null
+                decl.Serial is not null,
+                FailOnAppError: decl.FailOnAppError
             )
             {
                 Sessions = decl.ContextSessions,
