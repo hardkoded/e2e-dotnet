@@ -51,6 +51,9 @@ internal static class Ffmpeg
         }
     }
 
+    /// <summary>How long one download may take. Upstream's <c>DOWNLOAD_TIMEOUT_MS</c>. A settable seam: upstream's test mocks <c>AbortSignal.timeout</c>.</summary>
+    internal static TimeSpan DownloadTimeout { get; set; } = TimeSpan.FromMilliseconds(300_000);
+
     /// <summary>The handler downloads go through. .NET-only seam: upstream's test stubs <c>fetch</c>.</summary>
     internal static HttpMessageHandler? DownloadHandler { get; set; }
 
@@ -241,25 +244,32 @@ internal static class Ffmpeg
                 : new("ELECTRON_INSTALL_FAILED", message, cause);
         }
 
+        // The shared transfer's own deadline: no caller's token reaches it, so a stalled one must fail and clear the shared download.
+        var timeout = DownloadTimeout;
+        using var deadline = new CancellationTokenSource(timeout);
         byte[] archive;
         try
         {
             using var client = DownloadHandler is { } handler
                 ? new HttpClient(handler, disposeHandler: false)
                 : new HttpClient();
-            client.Timeout = TimeSpan.FromMinutes(5);
-            using var response = await client.GetAsync(new Uri(url), cancellationToken).ConfigureAwait(false);
+            client.Timeout = Timeout.InfiniteTimeSpan;
+            using var response = await client.GetAsync(new Uri(url), deadline.Token).ConfigureAwait(false);
             if (!response.IsSuccessStatusCode)
             {
                 throw new HttpRequestException($"HTTP {(int)response.StatusCode}");
             }
 
-            archive = await response.Content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false);
+            archive = await response.Content.ReadAsByteArrayAsync(deadline.Token).ConfigureAwait(false);
         }
-        catch (Exception cause)
-            when (cause is HttpRequestException or TaskCanceledException && !cancellationToken.IsCancellationRequested)
+        catch (Exception cause) when (cause is HttpRequestException or OperationCanceledException)
         {
-            throw Failed(cause.Message, cause);
+            throw Failed(
+                deadline.IsCancellationRequested
+                    ? $"it took longer than {(timeout.TotalMilliseconds / 1000).ToString(CultureInfo.InvariantCulture)} seconds"
+                    : cause.Message,
+                cause
+            );
         }
 
         var actual = Convert.ToHexString(SHA256.HashData(archive)).ToLowerInvariant();
