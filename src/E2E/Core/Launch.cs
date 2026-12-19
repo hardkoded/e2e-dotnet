@@ -147,7 +147,7 @@ public static class Launch
         IEngine engine,
         LaunchOptions? options = null,
         CancellationToken cancellationToken = default
-    ) => LaunchFamilyAsync(engine, null, options, cancellationToken, null);
+    ) => LaunchFamilyAsync(engine, null, null, options, cancellationToken, null);
 
     /// <summary>
     /// Launches an engine handle (<see cref="EngineManifest.DefineEngine"/>), as upstream's <c>launch</c> takes the handle <c>defineEngine</c>
@@ -169,7 +169,31 @@ public static class Launch
             );
         }
 
-        return LaunchFamilyAsync(null, engine, options, cancellationToken, null);
+        return LaunchFamilyAsync(null, engine, null, options, cancellationToken, null);
+    }
+
+    /// <summary>
+    /// Launches a v2 engine (<see cref="Engine{TWorkerData}"/>), as upstream's <c>launch</c> takes the <c>Engine</c> a target declares: see
+    /// <see cref="LaunchAsync(IEngine, LaunchOptions, CancellationToken)"/>. Its <c>Prepare</c> runs first, its <c>Start</c> opens one worker for the
+    /// contexts, and each context is a handle that worker opens.
+    /// </summary>
+    public static Task<Context> LaunchAsync<TWorkerData>(
+        Engine<TWorkerData> engine,
+        LaunchOptions? options = null,
+        CancellationToken cancellationToken = default
+    )
+    {
+        if (engine is null)
+        {
+            return Task.FromException<Context>(
+                new TestException(
+                    "INVALID_ARGUMENT",
+                    "launch takes an engine as its first argument and got null: pass an Engine<TWorkerData>"
+                )
+            );
+        }
+
+        return LaunchFamilyAsync(null, null, EngineDefinitions.Of(engine), options, cancellationToken, null);
     }
 
     /// <summary>
@@ -182,7 +206,7 @@ public static class Launch
         CancellationToken cancellationToken = default
     )
         where TFixtures : class =>
-        LaunchFamilyAsync(engine, null, options, cancellationToken, (session, controls) =>
+        LaunchFamilyAsync(engine, null, null, options, cancellationToken, (session, controls) =>
             engine.CreateFixtures(session, controls)
         );
 
@@ -190,12 +214,13 @@ public static class Launch
     private static async Task<Context> LaunchFamilyAsync(
         IEngine? engine,
         EngineHandle? handle,
+        Engine<object>? definition,
         LaunchOptions? options,
         CancellationToken cancellationToken,
         Func<IEngineSession, Context, object?>? fixtures
     )
     {
-        if (engine is null && handle is null)
+        if (engine is null && handle is null && definition is null)
         {
             throw new TestException(
                 "INVALID_ARGUMENT",
@@ -246,6 +271,7 @@ public static class Launch
                         var worker = await OpenWorkerAsync(
                                 engine,
                                 handle,
+                                definition,
                                 options,
                                 projectRoot,
                                 secrets,
@@ -258,6 +284,7 @@ public static class Launch
                             worker.Worker,
                             engine,
                             handle,
+                            definition,
                             worker.Target,
                             projectRoot,
                             output,
@@ -305,6 +332,7 @@ public static class Launch
     private static async Task<OpenedWorker> OpenWorkerAsync(
         IEngine? engine,
         EngineHandle? handle,
+        Engine<object>? definition,
         LaunchOptions options,
         string projectRoot,
         IReadOnlyDictionary<string, Secret> secrets,
@@ -328,11 +356,20 @@ public static class Launch
                 }
             )
             : null;
-        var target = engine?.Platform ?? handle!.Platform;
+        var target = definition?.Platform ?? engine?.Platform ?? handle!.Platform;
         var app = options.App;
         if (engine is not null)
         {
             TargetApps.CheckAllPermissions(app?.AllPermissions ?? false, engine, "target \"" + target + "\" app");
+        }
+        else if (definition is not null)
+        {
+            TargetApps.CheckAllPermissions(
+                app?.AllPermissions ?? false,
+                definition.Name,
+                false,
+                "target \"" + target + "\" app"
+            );
         }
         else
         {
@@ -353,12 +390,14 @@ public static class Launch
             Permissions = app?.Permissions,
             AllPermissions = app?.AllPermissions ?? false,
         };
-        var appIdentity = engine is not null
-            ? TargetApps.Validate(target, engine, declaredApp)
+        var appIdentity =
+            engine is not null ? TargetApps.Validate(target, engine, declaredApp)
+            : definition is not null ? TargetApps.Validate(target, definition, declaredApp)
             : TargetApps.Validate(target, handle!, declaredApp);
         var resolved = TargetApps.ResolveTargetApp(target, declaredApp, projectRoot, appIdentity: appIdentity);
-        var targetIdentity = engine is not null
-            ? Sessions.TargetIdentity(target, target, engine, resolved)
+        var targetIdentity =
+            engine is not null ? Sessions.TargetIdentity(target, target, engine, resolved)
+            : definition is not null ? Sessions.TargetIdentity(target, target, definition, resolved)
             : Sessions.TargetIdentity(target, target, handle!, resolved);
         var storageIdentity = Sessions.StorageIdentity(targetIdentity);
         // Checked before the engine prepares, and again as it restores: an expired or mismatched Blob downloads no browser and leases no device.
@@ -379,6 +418,7 @@ public static class Launch
                 {
                     Engine = engine,
                     EngineHandle = handle,
+                    Definition = definition,
                     TargetName = target,
                     HostId = hostId,
                     ProjectRoot = projectRoot,
@@ -492,6 +532,7 @@ internal sealed class LaunchFamily
     private readonly StandaloneHost _host;
     private readonly IEngine? _engine;
     private readonly EngineHandle? _handle;
+    private readonly Engine<object>? _definition;
     private readonly string _target;
     private readonly string _projectRoot;
     private readonly HostOutput _output;
@@ -524,6 +565,7 @@ internal sealed class LaunchFamily
         StandaloneHost host,
         IEngine? engine,
         EngineHandle? handle,
+        Engine<object>? definition,
         string target,
         string projectRoot,
         HostOutput output,
@@ -546,12 +588,13 @@ internal sealed class LaunchFamily
         _host = host;
         _engine = engine;
         _handle = handle;
+        _definition = definition;
         _target = target;
         _projectRoot = projectRoot;
         _output = output;
         _secrets = secrets;
         _appIdentity = appIdentity;
-        _engineName = engine?.Name ?? handle!.Name;
+        _engineName = definition?.Name ?? engine?.Name ?? handle!.Name;
         _cacheConfig = cacheConfig;
         _storageIdentity = storageIdentity;
         _fixtures = fixtures;
@@ -1037,6 +1080,8 @@ internal sealed class LaunchFamily
             Clock = _options.Clock,
             Engine = _engine,
             EngineHandle = _handle,
+            Definition = _definition,
+            WorkerData = _host.WorkerData,
             TargetName = _target,
             ProjectRoot = _projectRoot,
             ResultsDirectory = _output.Dir,
