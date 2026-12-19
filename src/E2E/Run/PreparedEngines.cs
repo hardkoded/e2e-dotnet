@@ -485,7 +485,7 @@ internal sealed class PreparedEngines
     /// <see cref="PrepareAsync(EngineHandle, string, int, PrepareScope, EngineAppInfo?, CancellationToken, bool)"/> for a v2 engine: its
     /// <see cref="Engine{TWorkerData}.Prepare"/> hook, once per engine, and the registration that owes the worker it starts its end. The engine is
     /// registered even when it declares no hook, so the worker its <see cref="Engine{TWorkerData}.Start"/> started is disposed at the run's end.
-    /// Upstream's <c>prepareEngine</c> (<c>run/provision.ts</c>).
+    /// Upstream's <c>PreparedEngines.prepare</c> (<c>run/provision.ts</c>).
     /// </summary>
     public Task<EnginePrepareResult<object>?> PrepareAsync(
         Engine<object> engine,
@@ -582,7 +582,7 @@ internal sealed class PreparedEngines
     /// <see cref="StartWorkerOnceAsync(EngineHandle, string, PrepareScope, IReadOnlyDictionary{string, string?}, EngineAppInfo?, TimeSpan, TimeSpan, CancellationToken)"/>
     /// for a v2 engine: its worker is started once through <see cref="EngineSessions.StartWorkerOnceAsync"/>, and a later call waits for the first
     /// call's result, failure included. An engine with no <see cref="Engine{TWorkerData}.Start"/> starts the empty worker, as upstream's
-    /// <c>startEmpty</c> does.
+    /// <c>startEmpty</c> does. Upstream's <c>startWorkerOnce</c> (<c>run/engine-sessions.ts</c>).
     /// </summary>
     public Task StartWorkerOnceAsync(
         Engine<object> engine,
