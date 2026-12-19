@@ -1230,6 +1230,7 @@ public class WebResponse
     {
         Url = response.Url;
         Status = response.Status;
+        StatusText = response.StatusText;
         Headers = response.Headers;
         _body = response.Body;
         _bytes = response.BodyBytes;
@@ -1243,6 +1244,12 @@ public class WebResponse
 
     /// <summary>HTTP status.</summary>
     public int Status { get; }
+
+    /// <summary>Whether the status is 2xx (200 to 299).</summary>
+    public bool Ok => Status is >= 200 and <= 299;
+
+    /// <summary>The status text the server sent, or an empty string if it sent none.</summary>
+    public string StatusText { get; }
 
     /// <summary>Response headers, with lower-cased names.</summary>
     public IReadOnlyDictionary<string, string> Headers { get; }
