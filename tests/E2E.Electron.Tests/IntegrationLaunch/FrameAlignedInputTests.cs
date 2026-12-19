@@ -11,7 +11,7 @@ namespace E2E.Electron.Tests.IntegrationLaunch;
 
 /// <summary>
 /// Ported from <c>describe.skipIf(process.platform !== 'linux')('frame-aligned input')</c> in upstream's
-/// <c>packages/electron/tests/integration/launch.test.ts</c>. Each test is skipped off Linux.
+/// <c>packages/electron/tests/integration/input.test.ts</c>. Each test is skipped off Linux.
 /// </summary>
 [Trait("TestCategory", "RealModel")]
 [Trait("TestCategory", "Electron")]

@@ -6,7 +6,7 @@ using System.Text.Json;
 
 namespace E2E.Electron.Tests.IntegrationLaunch;
 
-/// <summary>Ported from <c>describe('console')</c> in upstream's <c>packages/electron/tests/integration/launch.test.ts</c>.</summary>
+/// <summary>Ported from <c>describe('the app log')</c> in upstream's <c>packages/electron/tests/integration/app-logs.test.ts</c>.</summary>
 [Trait("TestCategory", "RealModel")]
 [Trait("TestCategory", "Electron")]
 public sealed class ConsoleTests : IAsyncDisposable

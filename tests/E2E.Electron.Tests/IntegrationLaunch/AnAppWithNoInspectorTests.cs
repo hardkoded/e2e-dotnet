@@ -7,7 +7,7 @@ using E2E.Engine;
 
 namespace E2E.Electron.Tests.IntegrationLaunch;
 
-/// <summary>Upstream's <c>describe('an app with no inspector')</c> of <c>tests/integration/launch.test.ts</c>. Each test is skipped on Windows, as upstream's <c>it.skipIf(process.platform === 'win32')</c> skips it.</summary>
+/// <summary>Upstream's <c>describe('an app with no inspector')</c> of <c>packages/electron/tests/integration/no-inspector.test.ts</c>. Each test is skipped on Windows, as upstream's <c>it.skipIf(process.platform === 'win32')</c> skips it.</summary>
 [Trait("TestCategory", "RealModel")]
 [Trait("TestCategory", "Electron")]
 public sealed class AnAppWithNoInspectorTests : IAsyncDisposable

@@ -8,7 +8,7 @@ using E2E.Engine;
 namespace E2E.Electron.Tests.IntegrationLaunch;
 
 /// <summary>
-/// What the <c>describe</c>s of upstream's <c>tests/integration/launch.test.ts</c> use of vitest and of the engine's contexts: <c>expect.poll</c>, the
+/// What the <c>describe</c>s of upstream's <c>packages/electron/tests/integration/global-setup.ts</c> use of vitest and of the engine's contexts: <c>expect.poll</c>, the
 /// operation context a test builds by hand, and the failure of a promise (<c>.then(() =&gt; undefined, (error) =&gt; error)</c>). .NET-only.
 /// </summary>
 internal static class LaunchTestHelpers

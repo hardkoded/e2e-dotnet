@@ -10,7 +10,7 @@ using AppWindows = E2E.Electron.Windows;
 namespace E2E.Electron.Tests;
 
 /// <summary>
-/// The helpers at the top of upstream's <c>tests/integration/launch.test.ts</c>: <c>appWith</c>, <c>processesOf</c>, <c>gone</c>, the
+/// The helpers at the top of upstream's <c>packages/electron/tests/integration/global-setup.ts</c>: <c>appWith</c>, <c>processesOf</c>, <c>gone</c>, the
 /// <c>LOADED</c>, <c>SHOWN</c> and <c>SHOWN_MS</c> constants, and the <c>afterEach</c> that quits every app and removes every directory. A test class
 /// holds one <see cref="LaunchApp"/> and disposes it, which is what xunit does with an <see cref="IDisposable"/> test class.
 /// </summary>

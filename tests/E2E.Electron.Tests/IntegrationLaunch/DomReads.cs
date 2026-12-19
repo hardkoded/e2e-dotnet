@@ -9,7 +9,7 @@ using ElectronLocate = E2E.Electron.Locate;
 namespace E2E.Electron.Tests.IntegrationLaunch;
 
 /// <summary>
-/// What the <c>describe</c>s of upstream's <c>tests/integration/launch.test.ts</c> that read a window's DOM repeat inline: the data URL a page is
+/// What the <c>describe</c>s of upstream's <c>packages/electron/tests/integration/dom-reads.test.ts</c> that read a window's DOM repeat inline: the data URL a page is
 /// loaded from, the walk of a read's tree, and a poll like vitest's <c>expect.poll</c>. .NET-only: C# has no inline closures shared across test files.
 /// </summary>
 internal static class DomReads
