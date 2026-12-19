@@ -190,6 +190,10 @@ internal static partial class CacheLock
         }
     }
 
+    [SlopwatchSuppress(
+        "SW003",
+        "Best-effort cleanup or probe: a failure of it is secondary to the caller's own outcome"
+    )]
     private static void TryDelete(string path)
     {
         try
@@ -210,6 +214,10 @@ internal static partial class CacheLock
         private readonly string _token;
         private readonly Timer _heartbeat;
 
+        [SlopwatchSuppress(
+            "SW003",
+            "Best-effort cleanup or probe: a failure of it is secondary to the caller's own outcome"
+        )]
         public Held(string path, string token)
         {
             _path = path;

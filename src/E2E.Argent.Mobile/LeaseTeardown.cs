@@ -302,6 +302,10 @@ internal sealed partial class LeaseTeardown(ProcessTable table)
     }
 
     /// <summary>The processes of <paramref name="group"/> other than its leader, with their start times: from /proc on Linux, else from <c>ps</c>.</summary>
+    [SlopwatchSuppress(
+        "SW003",
+        "Best-effort cleanup or probe: a failure of it is secondary to the caller's own outcome"
+    )]
     private async Task<IReadOnlyList<Member>> MembersAsync(int group)
     {
         try

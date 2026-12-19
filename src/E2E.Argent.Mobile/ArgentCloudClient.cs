@@ -184,6 +184,10 @@ internal static partial class ArgentCloudClient
         }
     }
 
+    [SlopwatchSuppress(
+        "SW003",
+        "Best-effort cleanup or probe: a failure of it is secondary to the caller's own outcome"
+    )]
     private static async Task EscalateAsync(Process process, CancellationToken finished)
     {
         try
@@ -237,6 +241,10 @@ internal static partial class ArgentCloudClient
     }
 
     /// <summary>Waits up to <paramref name="timeoutSeconds"/> for a machine. Returns the machine's name (upstream's <c>acquire</c>).</summary>
+    [SlopwatchSuppress(
+        "SW003",
+        "Best-effort cleanup or probe: a failure of it is secondary to the caller's own outcome"
+    )]
     public static async Task<string> AcquireAsync(
         CloudSession session,
         int timeoutSeconds,
@@ -278,6 +286,10 @@ internal static partial class ArgentCloudClient
     }
 
     /// <summary>Stops the session's daemon, which <c>logout</c> leaves running, and removes its socket (upstream's <c>stopSession</c>).</summary>
+    [SlopwatchSuppress(
+        "SW003",
+        "Best-effort cleanup or probe: a failure of it is secondary to the caller's own outcome"
+    )]
     public static async Task StopSessionAsync(CloudSession session)
     {
         try

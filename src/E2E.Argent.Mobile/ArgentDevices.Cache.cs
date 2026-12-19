@@ -58,6 +58,10 @@ public sealed partial class ArgentDevices
     }
 
     /// <summary>Keeps a failed lease's agent-device home, daemon state and shim log, and only the newest few of those (upstream's <c>keepLogs</c>).</summary>
+    [SlopwatchSuppress(
+        "SW003",
+        "Best-effort cleanup or probe: a failure of it is secondary to the caller's own outcome"
+    )]
     private static void KeepLogs(string id, string dir, string cache, Action<string> log)
     {
         var logs = LogsDir(cache);

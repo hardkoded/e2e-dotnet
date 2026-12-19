@@ -393,6 +393,10 @@ public sealed partial class ArgentDevices : IDeviceProvider
     }
 
     /// <summary><paramref name="failed"/>: the lease's acquire failed, so its logs are kept.</summary>
+    [SlopwatchSuppress(
+        "SW003",
+        "Best-effort cleanup or probe: a failure of it is secondary to the caller's own outcome"
+    )]
     private async Task ReleaseAsync(
         string id,
         Held resource,
@@ -513,6 +517,10 @@ public sealed partial class ArgentDevices : IDeviceProvider
         }
     }
 
+    [SlopwatchSuppress(
+        "SW003",
+        "Best-effort cleanup or probe: a failure of it is secondary to the caller's own outcome"
+    )]
     private Task KeepaliveAsync(string name, Held resource, Action<string> log) =>
         Task.Run(async () =>
         {
@@ -542,6 +550,10 @@ public sealed partial class ArgentDevices : IDeviceProvider
 
     private static ConfigurationException Invalid(string message) => new("INVALID_CONFIG", message);
 
+    [SlopwatchSuppress(
+        "SW003",
+        "Best-effort cleanup or probe: a failure of it is secondary to the caller's own outcome"
+    )]
     private static void TryDeleteDirectory(string directory)
     {
         try

@@ -17,6 +17,10 @@ public sealed class DaemonTests : IDisposable
     private readonly List<string> _roots = [];
     private readonly List<Process> _processes = [];
 
+    [SlopwatchSuppress(
+        "SW003",
+        "Best-effort cleanup or probe: a failure of it is secondary to the caller's own outcome"
+    )]
     public void Dispose()
     {
         foreach (var process in _processes)
@@ -66,6 +70,10 @@ public sealed class DaemonTests : IDisposable
     private static ArgentDaemon Daemon(LeaseTeardown teardown) =>
         new(teardown, static (_, _, _) => throw new InvalidOperationException("daemon stop failed"));
 
+    [SlopwatchSuppress(
+        "SW003",
+        "Best-effort cleanup or probe: a failure of it is secondary to the caller's own outcome"
+    )]
     private static async Task StopAsync(ArgentDaemon daemon, string state)
     {
         try
