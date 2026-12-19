@@ -168,8 +168,7 @@ public sealed partial class WebEngine
         {
             if (openPage && (screen is null || screen == OperationContext.FirstScreen))
             {
-                await EnsurePageAsync(screen == OperationContext.FirstScreen, cancellationToken)
-                    .ConfigureAwait(false);
+                await EnsurePageAsync(screen == OperationContext.FirstScreen, cancellationToken).ConfigureAwait(false);
             }
 
             var (target, ready) = Resolved(screen);
