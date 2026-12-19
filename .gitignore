@@ -4,6 +4,8 @@ obj/
 [Bb]uild/
 [Ll]og/
 [Ll]ogs/
+# The Electron testbed's tests of app logs (upstream's `logs.e2e.ts`) are source.
+!apps/ElectronTestbed/Logs/
 artifacts/
 TestResults/
 *.user

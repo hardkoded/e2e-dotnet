@@ -60,8 +60,11 @@ public sealed partial class Windows
 
     private int _nextSerial = 1;
 
-    /// <summary>The window <see cref="OperationContext.FirstScreen"/> names, open or closed: replaced only by a launch, or by a window that opens while none is open.</summary>
-    private AppWindow? _firstWindow;
+    /// <summary>
+    /// The serial of the window <see cref="OperationContext.FirstScreen"/> names, open or closed: replaced only by a launch, or by a window that
+    /// opens while none is open. The serial, not the window, is kept, so a closed window can be collected.
+    /// </summary>
+    private int? _firstSerial;
 
     /// <summary>Told each time another window, or none, becomes the shown one.</summary>
     public Action<AppWindow?>? OnShown { get; set; }
@@ -120,7 +123,7 @@ public sealed partial class Windows
             var window = new AppWindow(page, _nextSerial++);
             if (Open().Count == 0)
             {
-                _firstWindow = window;
+                _firstSerial = window.Serial;
             }
 
             _byPage[page] = window;
@@ -174,7 +177,7 @@ public sealed partial class Windows
         }
     }
 
-    /// <summary>Forgets every window: the app quit.</summary>
+    /// <summary>Forgets every window: the app quit. The first one's serial is kept, so what it logs as it closes still names it, until a launch replaces it.</summary>
     public void Clear()
     {
         lock (_gate)
@@ -183,7 +186,6 @@ public sealed partial class Windows
             _byPage.Clear();
             Shown = null;
             _history = [];
-            _firstWindow = null;
         }
     }
 
@@ -244,7 +246,17 @@ public sealed partial class Windows
         ArgumentNullException.ThrowIfNull(window);
         lock (_gate)
         {
-            _firstWindow = window;
+            _firstSerial = window.Serial;
+        }
+    }
+
+    /// <summary>Whether <paramref name="window"/> is the one <see cref="OperationContext.FirstScreen"/> names, open or closed. Upstream's <c>isFirst</c>.</summary>
+    public bool IsFirst(AppWindow window)
+    {
+        ArgumentNullException.ThrowIfNull(window);
+        lock (_gate)
+        {
+            return _firstSerial == window.Serial;
         }
     }
 
@@ -253,7 +265,7 @@ public sealed partial class Windows
     {
         lock (_gate)
         {
-            return _firstWindow is not null && Includes(_firstWindow) ? _firstWindow : null;
+            return Open().FirstOrDefault(window => window.Serial == _firstSerial);
         }
     }
 

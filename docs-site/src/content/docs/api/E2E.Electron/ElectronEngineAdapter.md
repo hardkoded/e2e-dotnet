@@ -128,8 +128,8 @@ public EngineCapabilities Capabilities { get; }
 
 
 The capabilities of a Chromium window driven over the DevTools protocol: observation, actions, location, a keyboard, the window swipe,
-history, screenshots and video, tap modifiers, a pinned app (a launch, no URL), upload, viewport intersection, and windows
-as tabs.
+history, screenshots and video, tap modifiers, a pinned app (a launch, no URL), upload, viewport intersection, windows
+as tabs, and the logs and errors of the windows and the main process.
 
 **Value:** [EngineCapabilities](/api/E2E.Engine/EngineCapabilities/)
 
