@@ -131,10 +131,9 @@ public sealed class ElectronScreenMembers
                     : null;
             var operation = inherited with
             {
-                Timeout =
-                    budget is EngineStepBudget.HarnessBudget { Name: "navigation" }
-                        ? _context?.Root.Engine.LifecycleTimeout ?? E2EDefaults.TestTimeout
-                        : inherited.Timeout ?? E2EDefaults.ActionTimeout,
+                Timeout = budget is EngineStepBudget.HarnessBudget { Name: "navigation" }
+                    ? _context?.Root.Engine.LifecycleTimeout ?? E2EDefaults.TestTimeout
+                    : inherited.Timeout ?? E2EDefaults.ActionTimeout,
                 Signal = linked?.Token ?? (cancellationToken.CanBeCanceled ? cancellationToken : inherited.Signal),
             };
             return await body(operation).ConfigureAwait(false);
@@ -143,7 +142,14 @@ public sealed class ElectronScreenMembers
         return _context is null
             ? await Run().ConfigureAwait(false)
             : await _context
-                .RunOperationAsync(StepKind.Resource, $"screen.{member}", "", Run, null, budget ?? EngineStepBudget.None)
+                .RunOperationAsync(
+                    StepKind.Resource,
+                    $"screen.{member}",
+                    "",
+                    Run,
+                    null,
+                    budget ?? EngineStepBudget.None
+                )
                 .ConfigureAwait(false);
     }
 }

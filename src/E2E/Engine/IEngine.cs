@@ -174,8 +174,8 @@ public sealed class EngineFixtureContext
         {
             EngineStepBudget.HarnessBudget { Name: "action" } => _screen.Engine.ActionTimeout,
             EngineStepBudget.HarnessBudget { Name: "assertion" } => _screen.Engine.AssertionTimeout,
-            EngineStepBudget.HarnessBudget { Name: "lifecycle" or "navigation" } =>
-                _screen.Engine.LifecycleTimeout ?? E2EDefaults.TestTimeout,
+            EngineStepBudget.HarnessBudget { Name: "lifecycle" or "navigation" } => _screen.Engine.LifecycleTimeout
+                ?? E2EDefaults.TestTimeout,
             EngineStepBudget.FixedBudget fixedBudget => fixedBudget.Timeout,
             _ => null,
         };
