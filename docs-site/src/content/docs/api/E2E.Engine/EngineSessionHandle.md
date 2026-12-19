@@ -78,6 +78,21 @@ Navigates back once in the surface's history.
 
 **Value:** [Func&lt;EngineCall, Task&gt;](https://learn.microsoft.com/dotnet/api/system.func-2)
 
+<a id="E2E_Engine_EngineSessionHandle_CloseApp_"></a>
+<a id="E2E_Engine_EngineSessionHandle_CloseApp"></a>
+
+### CloseApp
+
+
+```csharp
+public Func<EngineCall, Task>? CloseApp { get; init; }
+```
+
+
+Closes every tab and keeps the context, its storage, routes, and scripts with it: the next navigation opens a fresh first tab (upstream's `closeApp`).
+
+**Value:** [Func&lt;EngineCall, Task&gt;](https://learn.microsoft.com/dotnet/api/system.func-2)
+
 <a id="E2E_Engine_EngineSessionHandle_Dispose_"></a>
 <a id="E2E_Engine_EngineSessionHandle_Dispose"></a>
 
@@ -259,14 +274,14 @@ One fresh semantic snapshot of the surface.
 
 
 ```csharp
-public Func<EngineCall, Task>? OpenApp { get; init; }
+public Func<object?, EngineCall, Task>? OpenApp { get; init; }
 ```
 
 
-Launches or foregrounds the app the handle drives, a pinned app (a device or desktop app) that no URL opens. Upstream's `openApp`, with no
-engine-specific options: the in-tree engines launch one app.
+Launches or foregrounds the app the handle drives, a pinned app (a device or desktop app) that no URL opens. The options object is the
+engine-specific options of `App.OpenAsync(options)`, as upstream's `openApp(options, call)` takes.
 
-**Value:** [Func&lt;EngineCall, Task&gt;](https://learn.microsoft.com/dotnet/api/system.func-2)
+**Value:** [Func&lt;object, EngineCall, Task&gt;](https://learn.microsoft.com/dotnet/api/system.func-3)
 
 <a id="E2E_Engine_EngineSessionHandle_Perform_"></a>
 <a id="E2E_Engine_EngineSessionHandle_Perform"></a>

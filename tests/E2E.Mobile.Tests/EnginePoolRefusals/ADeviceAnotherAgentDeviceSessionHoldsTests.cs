@@ -144,7 +144,7 @@ public sealed class ADeviceAnotherAgentDeviceSessionHoldsTests
     {
         private readonly List<(string Session, FakeDeviceClient Fake)> _clients = [];
         private readonly MobileEngineAdapter _engine;
-        private readonly MobileApp _app = new() { BundleId = "Settings" };
+        private readonly MobileAppDeclaration _app = new() { BundleId = "Settings" };
 
         public Pool(Action<FakeDeviceClient, string> script, Func<MobileOptions, MobileOptions>? configure = null)
         {

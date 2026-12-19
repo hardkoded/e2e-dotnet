@@ -47,7 +47,7 @@ public sealed class AndroidCoordinatesTests : IDisposable
                 {
                     Platform = MobilePlatform.Android,
                     TargetName = "android",
-                    App = new MobileApp { BundleId = AndroidAppPackage },
+                    App = new MobileAppDeclaration { BundleId = AndroidAppPackage },
                 };
                 if (still)
                 {
@@ -56,7 +56,7 @@ public sealed class AndroidCoordinatesTests : IDisposable
 
                 return configure?.Invoke(options) ?? options;
             },
-            app: _ => new MobileApp { BundleId = AndroidAppPackage }
+            app: _ => new MobileAppDeclaration { BundleId = AndroidAppPackage }
         );
         h.Fake.Respond(DeviceMethods.AppsOpen, _ => new JsonObject
         {

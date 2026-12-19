@@ -1369,6 +1369,15 @@ public static class EngineSessionFactory
 
         private sealed class SessionApp(EngineSession session) : ISessionApp
         {
+            public Task OpenAppAsync(OperationContext operation, object? options = null) =>
+                session.Call(
+                    operation,
+                    "opening the app",
+                    session.Live?.OpenApp is { } openApp ? () => openApp(options, Of(operation))
+                        : session.Live?.Restart is { } restart ? () => restart(Of(operation))
+                        : null
+                );
+
             public Task OpenAsync(string url, OperationContext operation, object? options = null) =>
                 session.Call(
                     operation,

@@ -96,6 +96,12 @@ public enum EngineCapabilities
     /// <see cref="App.Errors"/> and <see cref="WindowScreen.Errors"/>. Without it those fail with <c>UNSUPPORTED_CAPABILITY</c>. Upstream's <c>errors</c> on the handle.
     /// </summary>
     Errors = 524288,
+
+    /// <summary>
+    /// <see cref="IEngineSession.CloseAppAsync(OperationContext, CancellationToken)"/>, which <c>app.close()</c> needs: the engine closes
+    /// the app and keeps the context. Upstream's optional <c>engine.closeApp</c>.
+    /// </summary>
+    CloseApp = 1048576,
 }
 
 /// <summary>
@@ -489,6 +495,18 @@ public interface IEngine
     /// as a mobile engine's <c>MobileContext</c>. .NET-only and transitional, removed with <see cref="IEngine"/> (#2341). The default builds the core context.
     /// </summary>
     Func<ContextInit, Context>? ContextFactory => null;
+
+    /// <summary>
+    /// What this engine adds over an attempt (<see cref="EngineSpec.Extend"/>), given the started session as well because the in-tree adapter knows it only
+    /// once the attempt starts. .NET-only and transitional, removed with <see cref="IEngine"/> (#2341). The default adds none.
+    /// </summary>
+    Func<IEngineSession, EngineStepFactory, Screen, EngineExtension>? Extend => null;
+
+    /// <summary>
+    /// Launches or foregrounds the pinned app for <c>App.OpenAsync(options)</c> (<see cref="EngineSessionSpec.OpenApp"/>), given the started session as
+    /// the in-tree adapter knows it only then. .NET-only and transitional, removed with <see cref="IEngine"/> (#2341). The default adds none.
+    /// </summary>
+    Func<IEngineSession, object?, OperationContext, Task>? OpenApp => null;
 
     /// <summary>
     /// The name of the fixture this engine's sessions contribute (<c>browser</c> on a web engine, <c>device</c> on a mobile one), known before a session

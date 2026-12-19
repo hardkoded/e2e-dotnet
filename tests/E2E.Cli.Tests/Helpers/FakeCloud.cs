@@ -44,7 +44,7 @@ internal sealed class FakeCloud : IDeviceProvider, IDeviceClientSource
             {
                 Platform = MobilePlatform.Ios,
                 TargetName = target.Name,
-                App = new MobileApp { BundleId = target.App.BundleId },
+                App = new MobileAppDeclaration { BundleId = target.App.BundleId },
                 Provider = this,
             }
         );

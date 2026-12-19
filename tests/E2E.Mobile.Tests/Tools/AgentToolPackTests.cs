@@ -192,7 +192,7 @@ public sealed class AgentToolPackTests
                 Run(tools, "open_app", $$"""{"app":"{{link}}"}""")
             );
             Assert.Equal("INVALID_ARGUMENT", failure.Code);
-            Assert.Contains("context.openLink", failure.Message, StringComparison.Ordinal);
+            Assert.Contains("screen.navigate", failure.Message, StringComparison.Ordinal);
         }
 
         Assert.Equal(before, h.Fake.Calls.Count);
@@ -205,7 +205,7 @@ public sealed class AgentToolPackTests
     }
 
     private static async Task<(Harness Harness, Func<string, Task<string>> Open)> AttemptTools(
-        Func<MobileApp, MobileApp>? app = null,
+        Func<MobileAppDeclaration, MobileAppDeclaration>? app = null,
         bool pinned = true
     )
     {

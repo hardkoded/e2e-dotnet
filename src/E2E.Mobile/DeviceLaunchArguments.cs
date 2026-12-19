@@ -71,7 +71,7 @@ public static partial class DeviceLaunchArguments
         "an array of strings or an object of argument name to string, number, boolean, or array of strings";
 
     /// <summary>
-    /// The launch arguments of one <c>context.openApp</c>: checked as declared, and against the platform. A test's own launch fails with
+    /// The launch arguments of one <c>app.open</c>: checked as declared, and against the platform. A test's own launch fails with
     /// <c>INVALID_ARGUMENT</c>. Upstream's <c>launchArgumentsForOpen</c>.
     /// </summary>
     public static ResolvedLaunchArguments? LaunchArgumentsForOpen(
@@ -80,7 +80,7 @@ public static partial class DeviceLaunchArguments
         IReadOnlyDictionary<string, LaunchArgumentValue?>? values
     )
     {
-        const string label = "context.openApp({ launchArguments })";
+        const string label = "app.open({ launchArguments })";
         var launchArguments = CheckLaunchArguments(label, list, values, "INVALID_ARGUMENT");
         AssertLaunchArgumentsFor(platform, label, launchArguments, "INVALID_ARGUMENT");
         return launchArguments;

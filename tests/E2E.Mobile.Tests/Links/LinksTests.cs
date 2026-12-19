@@ -94,7 +94,11 @@ public sealed class LinksTests
         {
             var refused = Assert.Throws<TestException>(() => DeviceLinks.LinkTarget(link));
             Assert.Equal("INVALID_ARGUMENT", refused.Code);
-            Assert.Contains("openLink needs an absolute URL", refused.Message, StringComparison.Ordinal);
+            Assert.Contains(
+                "screen.navigate needs a path or an absolute URL",
+                refused.Message,
+                StringComparison.Ordinal
+            );
             Assert.DoesNotContain("s3cret", refused.Message, StringComparison.Ordinal);
         }
     }

@@ -16,7 +16,7 @@ var options = new MobileOptions
 {
     Platform = MobilePlatform.Android,
     Provider = new RevylDevices(new RevylDevicesOptions { App = "https://builds.example.com/app.apk", Device = "Pixel 7" }),
-    App = new MobileApp { BundleId = "com.example.app" },
+    App = new MobileAppDeclaration { BundleId = "com.example.app" },
 };
 ```
 

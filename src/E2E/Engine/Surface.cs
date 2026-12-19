@@ -124,6 +124,9 @@ public interface ISessionKeyboard
 /// <summary>Upstream's <c>SessionApp</c>: the app's session hooks, each failing with <c>UNSUPPORTED_CAPABILITY</c> when the engine lacks it.</summary>
 public interface ISessionApp
 {
+    /// <summary>Opens the pinned app for <c>App.OpenAsync(options)</c>: <paramref name="options"/> is the test's options object, or null.</summary>
+    Task OpenAppAsync(OperationContext operation, object? options = null);
+
     /// <summary>Opens the app at one resolved URL. <paramref name="options"/> are the engine-specific options of <c>Screen.NavigateAsync(url, options)</c>.</summary>
     Task OpenAsync(string url, OperationContext operation, object? options = null);
 

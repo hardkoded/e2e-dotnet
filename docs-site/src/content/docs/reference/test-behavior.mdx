@@ -417,7 +417,7 @@ public async Task Renames_a_project()
 On a device there are no cookies and `App.OpenAsync()` takes no path, unless the
 target declares `app.linkBase` (`"linkBase": "myapp://"` makes
 `Screen.NavigateAsync("/projects/42")` open `myapp://projects/42`; the agent's `navigate` tool takes the same links):
-`MobileContext.OpenLinkAsync("myapp://projects/42")` opens a route, or a sign-in
+`Screen.NavigateAsync("myapp://projects/42")` opens a route, or a sign-in
 link, in the app.
 
 Grow a test that spans several screens one screen at a time when you have

@@ -986,42 +986,24 @@ public sealed class E2ESession : IAsyncDisposable
                 memberSpec?.Context is { } declaredContext
                     ? new EngineMembers("the context", declaredContext, () => MembersContext(unpinnedScreen, null))
                     : EngineMembers.Extended("the context", () => Extension()?.Context);
-            EngineMembers? ScreenMembersOf(WindowScreen windowScreen, EngineScreen info) =>
+            EngineMembers? ScreenMembersOf(Screen own, EngineScreen info) =>
                 memberSpec?.Screen is { } declared
-                    ? new EngineMembers("each screen", declared, () => MembersContext(windowScreen, info.Id))
+                    ? new EngineMembers("each screen", declared, () => MembersContext(own, info.Id))
                     {
-                        KeyboardHook = KeyboardHookOf(windowScreen.Engine, info),
+                        KeyboardHook = KeyboardHookOf(own.Engine, info),
                     }
                     : EngineMembers.Extended(
                         "each screen",
                         () =>
                             Extension()?.Screen is { } build
-                                ? build(
-                                    windowScreen,
-                                    info,
-                                    EngineSteps.Factory(scope.Steps, windowScreen.Engine, lifecycleFallback)
-                                )
+                                ? build(own, info, EngineSteps.Factory(scope.Steps, own.Engine, lifecycleFallback))
                                 : null,
-                        KeyboardHookOf(windowScreen.Engine, info)
+                        KeyboardHookOf(own.Engine, info)
                     );
-            if (
-                addressable
-                && ScreenMembersOf(
-                    (WindowScreen)screen,
-                    new EngineScreen(OperationContext.FirstScreen, "", false, true)
-                )
-                    is { } firstMembers
-            )
-            {
-                ((WindowScreen)screen).EngineMembers = firstMembers;
-            }
-            else if (!addressable)
-            {
-                screen.KeyboardHook = KeyboardHookOf(
-                    locatorEngine,
-                    new EngineScreen(OperationContext.FirstScreen, "", false, true)
-                );
-            }
+            screen.EngineMembers = ScreenMembersOf(
+                screen,
+                new EngineScreen(OperationContext.FirstScreen, "", false, true)
+            );
 
             // The target's fixtures, served from its handle: the browser surface the Browser fixture runs over, and the fixture an engine builds from the
             // attempt's context (upstream's engine `fixtures` factories, run/fixtures.ts).

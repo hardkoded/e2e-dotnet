@@ -361,6 +361,26 @@ public class Screen
     /// <summary>What the engine does to this screen's keyboard (<see cref="EngineExtension.Keyboard"/>), set by the context that made the screen.</summary>
     internal Func<Keyboard, Keyboard>? KeyboardHook { get; set; }
 
+    /// <summary>What the engine adds to this screen, set by the context that made the screen.</summary>
+    internal EngineMembers? EngineMembers
+    {
+        get;
+        set
+        {
+            field = value;
+            KeyboardHook = value?.KeyboardHook;
+        }
+    }
+
+    /// <summary>
+    /// What the engine adds to this screen (<see cref="EngineMembersSpec.Screen"/> or <see cref="EngineExtension.Screen"/>) as <typeparamref name="T"/>,
+    /// the type it declares: the mobile engine's <c>viewport</c> and <c>locator</c>, the web and Electron engines' <c>url</c>, <c>locator</c>, and <c>evaluate</c>.
+    /// Built on first read and kept. Throws <c>UNSUPPORTED_CAPABILITY</c> when the engine adds none. Upstream's <c>addMembers</c> copies them onto the
+    /// screen; a C# object takes no members at run time.
+    /// </summary>
+    public T Members<T>()
+        where T : class => (EngineMembers ?? E2E.EngineMembers.None("each screen")).Get<T>("screen.Members");
+
     /// <summary>
     /// Prints <see cref="TreeAsync"/> to <see cref="Console.Out"/>, which NUnit and xUnit v2 capture into the test's output.
     /// xUnit v3 shows it only when the test assembly has <c>[assembly: CaptureConsole]</c>.
