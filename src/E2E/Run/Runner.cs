@@ -1450,6 +1450,7 @@ internal static partial class Runner
         protected override ResolvedRecording Trace =>
             // The plan already holds the attempt's decision (`PairRecordings` of the group's attempt): the launching session takes the screens whenever it says traced, on any attempt.
             Launcher ? new ResolvedRecording(Traced ? RecordingMode.On : RecordingMode.Off, RecordingSource.Test)
+            : InGroup ? base.Trace
             : registered.Trace is { } mode ? new ResolvedRecording(mode, RecordingSource.Test)
             : base.Trace;
 

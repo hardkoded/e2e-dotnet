@@ -203,7 +203,10 @@ internal static partial class ArtifactPaths
                     )
                     .ConfigureAwait(false);
             }
-            catch (IOException) when (File.Exists(Path.Combine(sink.Dir, relative)))
+            catch (IOException)
+                when (File.Exists(Path.Combine(sink.Dir, relative))
+                    || Directory.Exists(Path.Combine(sink.Dir, relative))
+                )
             {
                 continue;
             }

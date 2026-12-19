@@ -2386,6 +2386,9 @@ internal sealed class AttemptScope : ISecretFillRuntime
     /// </summary>
     public string? ArtifactsAttemptId { get; init; }
 
+    /// <summary>The attempt a store files the artifacts under when it is not <see cref="AttemptId"/>: the group attempt a serial member is the part of.</summary>
+    public string? StoreAttemptId { get; init; }
+
     private AttemptArtifacts? _artifacts;
 
     /// <summary>
@@ -2424,7 +2427,11 @@ internal sealed class AttemptScope : ISecretFillRuntime
                         OnDownload = OnDownload,
                         Store = ArtifactStore,
                         Ledger = () => Redactor,
-                        Identity = new ArtifactIdentity(AttemptReport.RunId, Ids.TestId(TestFile ?? "", [TestTitle])),
+                        Identity = new ArtifactIdentity(
+                            AttemptReport.RunId,
+                            Ids.TestId(TestFile ?? "", [TestTitle]),
+                            StoreAttemptId
+                        ),
                     }
                 );
             });

@@ -669,6 +669,7 @@ public sealed class E2ESession : IAsyncDisposable
                 Models = options.Models ?? new WorkerModels(),
                 AttemptId = attemptId,
                 ArtifactsAttemptId = options.MemberId,
+                StoreAttemptId = options.Shared?.AttemptId,
                 ArtifactsDir = attemptDir,
                 RerunDir = options.RerunDir,
                 OnProgress = events is null ? options.OnProgress : events.Progress(options.OnProgress),
@@ -2319,61 +2320,69 @@ public sealed class E2ESession : IAsyncDisposable
 
             // The recording the test left running and the attempt's own video are collected, and the engine goes, in EngineSessions.CloseSessionAsync.
             // What the test opened and left open ends before the engine goes, its videos among the attempt's own.
-            await _scope
-                .Debug.Time("session.close", async () =>
-                {
-                    var record = new ClosingRecord { Status = _status };
-                    try
+            try
+            {
+                await _scope
+                    .Debug.Time("session.close", async () =>
                     {
-                        if (_sharesLaunch)
+                        var record = new ClosingRecord { Status = _status };
+                        try
                         {
-                            // The group's host closes the session the members shared; what this member opened beside it ends with the member.
-                            if (_guests is { } own)
+                            if (_sharesLaunch)
                             {
-                                foreach (var cause in await own.SettleAsync(_status).ConfigureAwait(false))
+                                // The group's host closes the session the members shared; what this member opened beside it ends with the member.
+                                if (_guests is { } own)
                                 {
-                                    _cleanupErrors.Add(cause);
-                                    CleanupFailed = true;
-                                }
-                            }
-
-                            return;
-                        }
-
-                        videoFailure = await _engineSessions
-                            .CloseSessionAsync(
-                                _launched,
-                                new SessionClose(_scope.AttemptId, _video),
-                                record,
-                                _scope.Artifacts?.Sink,
-                                _cleanupErrors,
-                                async () =>
-                                {
-                                    if (_guests is { } guests)
+                                    foreach (var cause in await own.SettleAsync(_status).ConfigureAwait(false))
                                     {
-                                        foreach (var cause in await guests.SettleAsync(_status).ConfigureAwait(false))
-                                        {
-                                            _cleanupErrors.Add(cause);
-                                            CleanupFailed = true;
-                                        }
+                                        _cleanupErrors.Add(cause);
+                                        CleanupFailed = true;
                                     }
                                 }
-                            )
-                            .ConfigureAwait(false);
-                    }
-                    finally
-                    {
-                        CleanupFailed |= record.CleanupFailed;
-                        if (_video is not null)
-                        {
-                            Videos = _video.Kept;
-                        }
-                    }
-                })
-                .ConfigureAwait(false);
 
-            // Read with the ledger as the attempt ends, before the contexts stop sharing their secrets with it, and after theirs are written.
-            logFailure = await WriteAppLogFileAsync().ConfigureAwait(false);
+                                return;
+                            }
+
+                            videoFailure = await _engineSessions
+                                .CloseSessionAsync(
+                                    _launched,
+                                    new SessionClose(_scope.AttemptId, _video),
+                                    record,
+                                    _scope.Artifacts?.Sink,
+                                    _cleanupErrors,
+                                    async () =>
+                                    {
+                                        if (_guests is { } guests)
+                                        {
+                                            foreach (
+                                                var cause in await guests.SettleAsync(_status).ConfigureAwait(false)
+                                            )
+                                            {
+                                                _cleanupErrors.Add(cause);
+                                                CleanupFailed = true;
+                                            }
+                                        }
+                                    }
+                                )
+                                .ConfigureAwait(false);
+                        }
+                        finally
+                        {
+                            CleanupFailed |= record.CleanupFailed;
+                            if (_video is not null)
+                            {
+                                Videos = _video.Kept;
+                            }
+                        }
+                    })
+                    .ConfigureAwait(false);
+            }
+            finally
+            {
+                // Read with the ledger as the attempt ends, before the contexts stop sharing their secrets with it, after theirs are written, and
+                // also when the engine could not close: the failure of the close stays the one that surfaces.
+                logFailure = await WriteAppLogFileAsync().ConfigureAwait(false);
+            }
         }
         finally
         {

@@ -1,6 +1,6 @@
 ---
 title: "WebResponse"
-description: "An HTTP response: what WaitForResponseAsync and a route's FetchAsync return. A body reader fails with ACTION_FAILED if the body cannot be read. WaitForRespon..."
+description: "An HTTP response: what the request fixture, WaitForResponseAsync, and a route's FetchAsync return. A body reader fails with ACTION_FAILED if the body cannot..."
 editUrl: false
 prev: false
 next: false
@@ -19,7 +19,7 @@ public class WebResponse
 ```
 
 
-An HTTP response: what `WaitForResponseAsync` and a route's `FetchAsync` return.
+An HTTP response: what the `request` fixture, `WaitForResponseAsync`, and a route's `FetchAsync` return.
 A body reader fails with `ACTION_FAILED` if the body cannot be read. `WaitForResponseAsync` can return before the body
 finishes, so its readers may wait for it.
 
@@ -57,7 +57,7 @@ public bool Ok { get; }
 ```
 
 
-Whether the status is 2xx (200 to 299).
+Whether [Status](#E2E_WebResponse_Status) is 2xx, 200 to 299: the statuses `toBeOK` passes on, from the `request` fixture or the web engine.
 
 **Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
 
@@ -87,7 +87,7 @@ public string StatusText { get; }
 ```
 
 
-The status text the server sent, or an empty string if it sent none.
+The status text the server sent, such as `Not Found`; empty when it sent none, as over HTTP/2.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
