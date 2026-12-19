@@ -352,7 +352,6 @@ public static class EngineHandleBridge
 
         var bound = handle is null ? EngineHandleAdapter.ToHandle(engine!, started!, opening.ArtifactsDir) : starter;
         opening.Started = started;
-        opening.Bound = bound;
         return ToSessionHandle(bound, runId, attemptId);
     }
 
@@ -470,7 +469,4 @@ internal sealed class AttemptOpening
 
     /// <summary>The engine session the attempt started, for an in-tree engine.</summary>
     public IEngineSession? Started { get; set; }
-
-    /// <summary>The handle bound to <see cref="Started"/>, which the target drives.</summary>
-    public EngineHandle? Bound { get; set; }
 }

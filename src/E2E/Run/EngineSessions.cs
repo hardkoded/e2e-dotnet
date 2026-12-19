@@ -24,6 +24,12 @@ internal sealed record EngineSessionsOptions
     /// </summary>
     public EngineHandle? Handle { get; init; }
 
+    /// <summary>
+    /// The target's engine when it is an <see cref="Engine{TWorkerData}"/> (contract v2), which core starts and opens as it is, with no bridge.
+    /// Set this, <see cref="Engine"/> or <see cref="Handle"/>. .NET-only name: upstream's <c>target.engine</c> is always this one.
+    /// </summary>
+    public Engine<object>? Definition { get; init; }
+
     /// <summary>The target's name. Upstream's <c>target.name</c>.</summary>
     public required string TargetName { get; init; }
 
@@ -168,16 +174,17 @@ internal sealed record EngineAttemptSinks
 }
 
 /// <summary>
-/// What <see cref="EngineSessions.LaunchSessionAsync"/> opens. <see cref="Target"/> is upstream's <c>TargetSession</c>; <see cref="Starter"/> and
-/// <see cref="Engine"/> are .NET-only (#2341): the handle whose <c>StartAttempt</c>, <c>SettleAttempt</c> and <c>EndAttempt</c> own the attempt (the
-/// target's handle is bound to the started session, which declares its own pointer actions and keyboard dismissal), and the engine session the
-/// port's harness still drives beside the target.
+/// What <see cref="EngineSessions.LaunchSessionAsync"/> opens. <see cref="Target"/> is upstream's <c>TargetSession</c>; <see cref="Handle"/> is the
+/// <see cref="EngineSessionHandle"/> the target drives (upstream's <c>HandleSession</c> holds it), which declares the engine's pointer actions,
+/// keyboard dismissal and <see cref="EngineSessionHandle.Extend"/>. <see cref="Starter"/> and <see cref="Engine"/> are .NET-only (#2341) and null for
+/// an <see cref="Engine{TWorkerData}"/>: the in-tree handle whose <c>StartAttempt</c>, <c>SettleAttempt</c>, <c>EndAttempt</c>, <c>Members</c> and
+/// <c>Fixtures</c> own the attempt, and the engine session the port's harness still drives beside the target.
 /// </summary>
 internal sealed record LaunchedSession(
-    EngineHandle Starter,
+    EngineHandle? Starter,
     ITargetSession Target,
     IEngineSession? Engine,
-    EngineHandle Handle,
+    EngineSessionHandle Handle,
     SessionRecordings Recordings,
     ExecuteVideo? Video,
     PendingErrors Pending
@@ -240,7 +247,7 @@ internal sealed class EngineSessions
         {
             if (_worker is null)
             {
-                var engine = _engine ??= Bridge();
+                var engine = _engine ??= _options.Definition ?? Bridge();
                 _worker = StartAsync(engine);
                 _ = _worker.ContinueWith(
                     _ => Volatile.Write(ref _workerFailed, true),
@@ -253,6 +260,8 @@ internal sealed class EngineSessions
             return _worker;
         }
     }
+
+    private string EngineName => _options.Definition?.Name ?? _options.Engine?.Name ?? _options.Handle!.Name;
 
     // .NET-only, temporary: the in-tree engine as the Engine<object> core starts (see EngineHandleBridge.ToEngine).
     private Engine<object> Bridge() =>
@@ -515,17 +524,18 @@ internal sealed class EngineSessions
         ArgumentNullException.ThrowIfNull(sinks);
         var engine = _options.Engine;
         var handle = _options.Handle;
-        if ((engine is null) == (handle is null))
+        var definition = _options.Definition;
+        if (new object?[] { engine, handle, definition }.Count(set => set is not null) != 1)
         {
-            throw new ArgumentException("Set exactly one of Engine and Handle.", nameof(_options));
+            throw new ArgumentException("Set exactly one of Engine, Handle and Definition.", nameof(_options));
         }
 
         var restoring = plan.State is not null || plan.Session is not null;
-        var engineName = engine?.Name ?? handle!.Name;
-        // The handle's own members are the source when there is no in-tree engine.
-        var hasState = engine?.Capabilities.HasFlag(EngineCapabilities.State) ?? handle!.State is not null;
-        var hasVideo = engine?.Capabilities.HasFlag(EngineCapabilities.Video)
-            ?? handle!.Artifacts?.StartVideo is not null;
+        var engineName = EngineName;
+        // The handle's own members are the source when there is no in-tree engine; an engine of contract v2 declares them on the session handle it
+        // opens, read once it is open.
+        var hasState = engine?.Capabilities.HasFlag(EngineCapabilities.State) ?? handle?.State is not null;
+        var hasVideo = engine?.Capabilities.HasFlag(EngineCapabilities.Video) ?? handle?.Artifacts?.StartVideo is not null;
 
         // The target's app.basicAuth, resolved before the engine starts: a password provider is user code, bounded like the
         // start it feeds by the launch budget, and its plaintext and base64 forms are registered for redaction under their
@@ -552,11 +562,12 @@ internal sealed class EngineSessions
         };
         _openings[attemptId] = opening;
         ITargetSession? target = null;
+        EngineSessionHandle? sessionHandle = null;
         opening.Screen = snapshot => target?.Screens.Push(snapshot);
         try
         {
             var worker = await StartWorkerOnceAsync().ConfigureAwait(false);
-            var sessionHandle = await Launch("opening a session on engine " + engineName, signal, launchSignal =>
+            sessionHandle = await Launch("opening a session on engine " + engineName, signal, launchSignal =>
                     worker.Open(
                         new EngineOpenOptions
                         {
@@ -569,9 +580,12 @@ internal sealed class EngineSessions
                     )
                 )
                 .ConfigureAwait(false);
-            var starter = opening.Starter!;
             var started = opening.Started;
-            var bound = opening.Bound!;
+            if (definition is not null)
+            {
+                hasState = sessionHandle.Storage is { Get: not null, Set: not null };
+                hasVideo = sessionHandle.Artifacts?.StartVideo is not null;
+            }
             target = EngineSessionFactory.CreateEngineSession(
                 new EngineSessionOptions
                 {
@@ -627,7 +641,7 @@ internal sealed class EngineSessions
             var video = await ExecuteVideo
                 .StartAsync(planned, recordings, artifactsDir, _options.LaunchTimeout, signal)
                 .ConfigureAwait(false);
-            return new LaunchedSession(starter, target, started, bound, recordings, video, sinks.Pending);
+            return new LaunchedSession(opening.Starter, target, started, sessionHandle, recordings, video, sinks.Pending);
         }
         catch
         {
@@ -635,9 +649,9 @@ internal sealed class EngineSessions
             // second one.
             try
             {
-                if (opening.Starter is { } opened)
+                if (opening.Starter is not null || sessionHandle is not null)
                 {
-                    await EndAttemptAsync(opened, target, attemptId).ConfigureAwait(false);
+                    await EndAttemptAsync(opening.Starter, target, attemptId, sessionHandle).ConfigureAwait(false);
                 }
             }
 #pragma warning disable CA1031 // Reported to the host, which retires itself; the launch's own error is the one thrown.
@@ -687,8 +701,8 @@ internal sealed class EngineSessions
         Exception? flushed = null;
         // The target's own handle flushes when it carries the settle; the starter's does when the handle is bound to the started session.
         if (
-            launched.Handle.SettleAttempt is null
-            && launched.Starter.SettleAttempt is { } settle
+            launched.Handle.Flush is null
+            && launched.Starter?.SettleAttempt is { } settle
             && !launched.Pending.Waiting
         )
         {
@@ -720,10 +734,15 @@ internal sealed class EngineSessions
     public Task EndAttemptAsync(LaunchedSession launched, string attemptId)
     {
         ArgumentNullException.ThrowIfNull(launched);
-        return EndAttemptAsync(launched.Starter, launched.Target, attemptId);
+        return EndAttemptAsync(launched.Starter, launched.Target, attemptId, launched.Handle);
     }
 
-    private async Task EndAttemptAsync(EngineHandle starter, ITargetSession? session, string attemptId)
+    private async Task EndAttemptAsync(
+        EngineHandle? starter,
+        ITargetSession? session,
+        string attemptId,
+        EngineSessionHandle? opened = null
+    )
     {
         // The engine's end runs whatever the target's close did, so one throw never leaves the engine running.
         Exception? failure = null;
@@ -746,7 +765,24 @@ internal sealed class EngineSessions
         try
         {
             // The target session's close ends its own engine once; the worker ends only what that close did not.
-            if (!EngineSessionFactory.ClosingEnds(session, starter) && starter.EndAttempt is { } end)
+            if (starter is null)
+            {
+                // An engine of contract v2 has no starter: a handle no target session closed is disposed here, once.
+                if (session is null && opened?.Dispose is { } disposeHandle)
+                {
+                    using var cleanup = new CancellationTokenSource();
+                    if (Bounded(_options.CleanupTimeout))
+                    {
+                        cleanup.CancelAfter(_options.CleanupTimeout);
+                    }
+
+                    await disposeHandle(
+                            new EngineDisposeOptions { Signal = cleanup.Token, Timeout = BoundedOrNull() }
+                        )
+                        .ConfigureAwait(false);
+                }
+            }
+            else if (!EngineSessionFactory.ClosingEnds(session, starter) && starter.EndAttempt is { } end)
             {
                 await end(new EngineCleanupContext(CancellationToken.None, CleanupBudget()) { AttemptId = attemptId })
                     .ConfigureAwait(false);
@@ -943,9 +979,9 @@ internal sealed class EngineSessions
         CancellationToken cancellationToken
     )
     {
-        var engine = _options.Engine;
-        var engineName = engine?.Name ?? _options.Handle!.Name;
-        IReadOnlyList<Secret> declaredSecrets = engine?.Secrets ?? _options.Handle!.Secrets ?? [];
+        var engineName = EngineName;
+        IReadOnlyList<Secret> declaredSecrets =
+            _options.Definition?.Secrets ?? _options.Engine?.Secrets ?? _options.Handle?.Secrets ?? [];
         if (
             secret is null
             || !declaredSecrets.Any(declared => string.Equals(declared.Name, secret.Name, StringComparison.Ordinal))
