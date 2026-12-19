@@ -144,6 +144,23 @@ internal sealed class AppLogStore
     }
 
     /// <summary>
+    /// Ends the entries of the serial group member that ran before and starts the store empty for the next one: upstream gives each member an
+    /// <c>AppLogStore</c> of its own, so the next member's <c>app.Logs</c> and <c>app.Errors</c> start with none of the member before.
+    /// </summary>
+    public void Reset()
+    {
+        Close();
+        lock (_gate)
+        {
+            _errorsAndWarnings.Clear();
+            _infoAndDebug.Clear();
+            _uncaught.Clear();
+            _last = 0;
+            _ended = false;
+        }
+    }
+
+    /// <summary>
     /// <c>logs</c> and <c>errors</c> of <c>app</c>, or of one window screen (upstream's <c>streams</c>): <see cref="LogViewParts.Steps"/> records
     /// each <c>snapshot</c> as a step, and <see cref="LogViewParts.Session"/> says whether the engine reports them.
     /// </summary>

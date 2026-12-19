@@ -36,6 +36,8 @@ public sealed class E2ESession : IAsyncDisposable
     private LaunchedSession _launched = null!;
     private bool _sharesLaunch;
     private TraceOutput? _trace;
+    private AppLogRoute? _appLog;
+    private AppLogRoute? _sharedAppLog;
     private AttemptSessions? _sessions;
     private int _evidenceTried;
     private FailureEvidence? _evidence;
@@ -614,6 +616,9 @@ public sealed class E2ESession : IAsyncDisposable
             throw;
         }
 
+        // A group's members take the session's app log in turn: the session that launched it holds the route.
+        var sharedAppLog = options.Shared is not null ? launched.AppLog : null;
+        launched.AppLog ??= appLog;
         // A v2 engine declares what it can do on the handle it opened, so the capabilities are read from it now.
         var engineCapabilities = options.Definition is not null
             ? launched.Handle.CapabilitiesOfMembers()
@@ -786,8 +791,12 @@ public sealed class E2ESession : IAsyncDisposable
                 )
             );
 
-            // What the app did on its own while the engine launched waits here, and goes under the step it happened in.
-            appLog.Route((appEvent, at) => scope.Steps.RecordAppEvent(appEvent, at));
+            // What the app did on its own while the engine launched waits here, and goes under the step it happened in. A serial group's
+            // launcher has no attempt of its own, so what the app logs waits for its first member.
+            if (!options.LaunchesSerialGroup)
+            {
+                (sharedAppLog ?? appLog).Route((appEvent, at) => scope.Steps.RecordAppEvent(appEvent, at));
+            }
             // What the engine downloaded while it launched waits here too, and is kept in the order it arrived.
             downloads.Route(download => KeepEngineDownloadAsync(scope, download));
 
@@ -1225,6 +1234,8 @@ public sealed class E2ESession : IAsyncDisposable
                     _launched = launched,
                     _sharesLaunch = options.Shared is not null,
                     _trace = trace,
+                    _appLog = appLog,
+                    _sharedAppLog = sharedAppLog,
                     _sessions = options.Sessions,
                     _credentials = hold,
                     _holdSecrets = options.HoldSecrets,
@@ -1386,7 +1397,13 @@ public sealed class E2ESession : IAsyncDisposable
         );
 
     /// <summary>A later member of a serial group began executing on this shared session (<c>test-started</c>, with the group's <c>SerialId</c>).</summary>
-    internal void StartSerialMember(string title, string? method) => _events?.MemberStarted(title, method);
+    internal void StartSerialMember(string title, string? method)
+    {
+        // A member's app.logs and app.errors start empty; what the app logged since the member before waits as the trace's alone.
+        _scope.Steps.AppLogs.Reset();
+        _appLog?.Route((appEvent, at) => _scope.Steps.RecordAppEvent(appEvent, at));
+        _events?.MemberStarted(title, method);
+    }
 
     /// <summary>
     /// Names this session's attempt in the flow of the caller, for a later test of a serial group that shares the session: its setup does not start
@@ -1818,6 +1835,10 @@ public sealed class E2ESession : IAsyncDisposable
         var index = _serialMembers.Count;
         var startedAt = _memberStartedAt ?? _scope.StartedAt;
         var now = DateTimeOffset.UtcNow;
+        // What a shared session's app logs from here waits for the next member, as the trace's alone: this member's app.logs is done, and the next
+        // member's starts empty.
+        _appLog?.Route(null, traceOnly: true);
+        _scope.Steps.AppLogs.Close();
         var verdict = predecessorFailed ? null : VerdictOf(error, cancellationToken);
         var status = predecessorFailed ? AttemptStatus.Skipped : StatusOf(error, cancellationToken);
         var failed = status is not (AttemptStatus.Passed or AttemptStatus.Skipped);
@@ -2146,6 +2167,8 @@ public sealed class E2ESession : IAsyncDisposable
         var stepFailure =
             _hostedClose is not null && (timedOut ?? soft ?? abandoned ?? interrupted) is null ? Verdict() : null;
         // What the engine reports from here belongs to no attempt: nothing more is kept for app.Logs, and its subscriptions end.
+        _appLog?.Route(null, traceOnly: true);
+        _sharedAppLog?.Route(null, traceOnly: true);
         _scope.Steps.AppLogs.Close();
         // Every download the engine reported is on disk, or among the failures, before the verdict reads them and the engine deletes its copies.
         Exception? unkept = null;
