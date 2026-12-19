@@ -291,6 +291,17 @@ Add the `E2E.TestMu` package, set `Browser = new TestMuBrowsers()` with `Viewpor
 
 None of these calls was checked against a live account.
 
+## Console logs and errors
+
+`WebEngine` declares `EngineCapabilities.Logs` and `Errors`: it collects console messages and uncaught errors from every tab, frame, and worker of the context, and `App.Logs` and `App.Errors` read them (see [App logs and errors](/reference/context/#app-logs-and-errors)). A service worker's uncaught errors are not collected.
+
+- Console methods map to log levels: `console.error()` and `console.assert()` produce `AppLogLevel.Error`, `console.warn()` produces `Warning`, `console.debug()`, `console.trace()`, and Chrome's verbose messages produce `Debug`, and every other method produces `Info`.
+- The engine skips the browser's own `Failed to load resource:` message for a failed request, because the trace already records the request. It keeps an app's own `console.error('Failed to load resource: ...')` call, which has an argument.
+- It keeps the other messages the browser makes, such as Chrome's deprecation and Content Security Policy notices.
+- A `LogEntry.Location` holds the URL and the 1-based line and column of the call.
+- When code throws a value that is not an `Error`, such as a string, `AppError.Message` holds its whole text, and `Name` and `Stack` are empty. Playwright splits such a text at its first colon and drops the character after it (`'token:hunter2'` reads as `token` and `unter2`), so in Chromium the engine reads the value itself from the page through a CDP session and waits up to a second for it. A value that never arrives, as one a frame in another process throws, is reported as Playwright split it.
+- `console` events that `LaunchOptions.OnEvent` hears now carry the location in `SessionEvent.Console.Location`, not at the end of `Text`, and include `console.debug()` and `console.trace()` messages with the `Debug` level, so a handler that switches over every `AppLogLevel` needs a case for it.
+
 ## Inert content
 
 The agent doesn't see inert content, so it never aims at a control that takes no input:

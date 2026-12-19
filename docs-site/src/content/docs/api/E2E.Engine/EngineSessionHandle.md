@@ -93,6 +93,22 @@ Releases what the handle holds. Required: a handle without it can never be close
 
 **Value:** [Func&lt;EngineDisposeOptions, Task&gt;](https://learn.microsoft.com/dotnet/api/system.func-2)
 
+<a id="E2E_Engine_EngineSessionHandle_Errors_"></a>
+<a id="E2E_Engine_EngineSessionHandle_Errors"></a>
+
+### Errors
+
+
+```csharp
+public bool? Errors { get; init; }
+```
+
+
+The handle reports each error the app did not catch as an [EngineEvent.PageError](/api/E2E.Engine/EngineEvent.PageError/) event with its `Error` parts, for
+`app.Errors`. Without it `app.Errors` fails with `UNSUPPORTED_CAPABILITY`.
+
+**Value:** [bool?](https://learn.microsoft.com/dotnet/api/system.boolean)
+
 <a id="E2E_Engine_EngineSessionHandle_Extend_"></a>
 <a id="E2E_Engine_EngineSessionHandle_Extend"></a>
 
@@ -173,6 +189,22 @@ Requires [Observe](#E2E_Engine_EngineSessionHandle_Observe). Resolves one expres
 strictness, and staleness.
 
 **Value:** [Func&lt;LocatorExpression, EngineCall, Task&lt;IReadOnlyList&lt;SemanticNode&gt;&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.func-3)
+
+<a id="E2E_Engine_EngineSessionHandle_Logs_"></a>
+<a id="E2E_Engine_EngineSessionHandle_Logs"></a>
+
+### Logs
+
+
+```csharp
+public bool? Logs { get; init; }
+```
+
+
+The handle reports what the app writes to its console as [EngineEvent.Console](/api/E2E.Engine/EngineEvent.Console/) events, for `app.Logs`. Without it
+`app.Logs` fails with `UNSUPPORTED_CAPABILITY`.
+
+**Value:** [bool?](https://learn.microsoft.com/dotnet/api/system.boolean)
 
 <a id="E2E_Engine_EngineSessionHandle_MeasureViewportIntersection_"></a>
 <a id="E2E_Engine_EngineSessionHandle_MeasureViewportIntersection"></a>

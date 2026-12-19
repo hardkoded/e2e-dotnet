@@ -406,6 +406,10 @@ public static class EngineSessionFactory
 
         public bool TapModifiers { get; }
 
+        public bool ReportsLogs => _engine?.Logs == true;
+
+        public bool ReportsErrors => _engine?.Errors == true;
+
         public bool MeasuresViewport => _engine?.MeasureViewportIntersection is not null;
 
         /// <summary>

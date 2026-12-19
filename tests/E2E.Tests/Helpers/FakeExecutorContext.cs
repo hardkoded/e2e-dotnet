@@ -166,6 +166,10 @@ internal sealed class FakeExecutorContext
 
         public bool TapModifiers => false;
 
+        public bool ReportsLogs => false;
+
+        public bool ReportsErrors => false;
+
         public bool MeasuresViewport => false;
 
         public ISessionKeyboard Keyboard => throw new NotSupportedException();

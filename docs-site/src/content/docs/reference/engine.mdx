@@ -141,6 +141,8 @@ public enum OperationOrigin { Test, Agent }
 | Flag | Needs | Unlocks |
 | --- | --- | --- |
 | `Observation` | `ObserveAsync` | The judgment tier, prompt snapshots, trace replay. |
+| `Logs` | the handle reports the app's console as `EngineEvent.Console` events | [`App.Logs`](/reference/context/#app-logs-and-errors). Upstream's `logs: true` on the handle. |
+| `Errors` | the handle reports each error the app did not catch as `EngineEvent.PageError` events with their `Error` parts | [`App.Errors`](/reference/context/#app-logs-and-errors). Upstream's `errors: true` on the handle. |
 | `ViewportIntersection` | `MeasuresViewport`, `ViewportIntersectionAsync` | `Expect.That(locator).ToBeInViewportAsync()`. Named `viewport-intersection` in `requires`. |
 | `Actions` | `PerformAsync`, `ActionKinds` | Node actions of the declared kinds. |
 | `Location` | `LocateAsync` | Locator resolution by the engine. Core always resolves queries through it. |
@@ -329,9 +331,9 @@ public async Task<IEngineSession> StartAsync(EngineStartOptions options, Cancell
 | `ArtifactsDir` | `artifactsDir` | Where a recording is written, under `video`. |
 | `Screen` | `screen` | Takes the screen an action left, for the trace. Null when the attempt keeps no trace. A read after an action is on the action's path: bound it. It never fails the action. |
 | `Environment` | `environment` | Takes facts such as the browser and its user agent for the trace page. |
-| `AppLog` | `appLog` | Takes an `AppLogEntry(Source, Level, Text)`: a console line, an uncaught exception, a failed request, or a system log. The harness redacts and bounds it. |
+| `AppLog` | `appLog` | Takes an `AppLogEntry(Source, Level, Text)`: a console line, an uncaught exception, a failed request, or a system log. The harness redacts and bounds it. A `Console` entry may carry its `Location`, and an `Error` entry its `Error` parts (`ErrorParts(Name, Message, Stack)`), which `App.Logs` and `App.Errors` return; `AppLogLevel.Debug` reaches `App.Logs` only, and `TraceOnly` keeps an entry on the trace page alone. The trace keeps 200 errors and warnings and 100 `Info` lines; `App.Logs` and `App.Errors` keep their own 500 per buffer. |
 | `Navigation` | `navigation` | Takes one line saying where the app went on its own. |
-| `OnEvent` | `onEvent` | Takes an `EngineEvent`, as `EngineOpenOptions.OnEvent` does on a handle: `Notice(Message)` for progress after the engine started, `Failure(Cause)` for a failure on a path no call awaited (a throwing route handler; the next step fails with it, or the settle), and the app's `Console`, `PageError`, `Network`, `System`, `Navigation`, `Download`, and `Snapshot` events. The harness redacts every text before a program's `LaunchOptions.OnEvent` hears it. A sink that throws never fails the attempt. |
+| `OnEvent` | `onEvent` | Takes an `EngineEvent`, as `EngineOpenOptions.OnEvent` does on a handle: `Notice(Message)` for progress after the engine started, `Failure(Cause)` for a failure on a path no call awaited (a throwing route handler; the next step fails with it, or the settle), and the app's `Console(Level, Text, Location, TraceOnly)`, `PageError(Text, Error, TraceOnly)`, `Network`, `System`, `Navigation`, `Download`, and `Snapshot` events. A `PageError` with `Error` parts may leave out `Text`: core builds it from the error's `Name: Message` and the top frame of its stack. A malformed `Console` or `PageError` (an unknown level, a blank line, a line or column below 1) is dropped whole. The harness redacts every text before a program's `LaunchOptions.OnEvent` hears it. A sink that throws never fails the attempt. |
 | `OnTiming` | `onTiming` | With `E2E_DEBUG=1`, records one completed phase in milliseconds. Use a fixed name such as `mobile.snapshot`. Keep arguments and app content out of phase names. Null without debugging. |
 
 `ResolveSecret` is `internal`: see [Not in the port](#not-in-the-port). `EngineInitInfo` (`RunId`, `TargetName`, `HostId`, `WorkerSlot`, `Env`, `Headed`, `Log`) exists for the web engine's browser provider leases and the desktop engine's `Attach`; no engine hook receives it.

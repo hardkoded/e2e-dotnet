@@ -1142,7 +1142,7 @@ internal sealed class EngineSessions
     /// that throws never fails what reported. An <c>error</c> is kept, never thrown here: the attempt fails with it when it settles. Upstream's
     /// <c>route</c> in <c>HandleSession</c> (<c>engine/session.ts</c>).
     /// </summary>
-    private static Action<EngineEvent> Route(EngineAttemptSinks sinks, AttemptOpening opening, bool traced) =>
+    internal static Action<EngineEvent> Route(EngineAttemptSinks sinks, AttemptOpening opening, bool traced) =>
         engineEvent =>
         {
             if (engineEvent is null)
@@ -1163,10 +1163,19 @@ internal sealed class EngineSessions
                         sinks.Failure?.Invoke(error.Cause);
                         break;
                     case EngineEvent.Console console:
-                        sinks.AppLog(new AppLogEntry(AppLogSource.Console, console.Level, console.Text));
+                        // A malformed one is dropped whole.
+                        if (AppLogRoute.ConsoleEntryOf(console) is { } consoleEntry)
+                        {
+                            sinks.AppLog(consoleEntry);
+                        }
+
                         break;
                     case EngineEvent.PageError pageError:
-                        sinks.AppLog(new AppLogEntry(AppLogSource.Error, AppLogLevel.Error, pageError.Text));
+                        if (AppLogRoute.PageErrorEntryOf(pageError) is { } errorEntry)
+                        {
+                            sinks.AppLog(errorEntry);
+                        }
+
                         break;
                     case EngineEvent.Network network:
                         sinks.AppLog(AppLogRoute.AppLogEntryOf(network));

@@ -83,6 +83,18 @@ public enum EngineCapabilities
     /// node is inside the viewport, which <c>ToBeInViewportAsync</c> needs. Upstream's <c>viewport-intersection</c> capability.
     /// </summary>
     ViewportIntersection = 131072,
+
+    /// <summary>
+    /// The engine reports what the app writes to its console as <see cref="EngineEvent.Console"/> events, for <see cref="App.Logs"/>. Without it
+    /// <c>app.Logs</c> fails with <c>UNSUPPORTED_CAPABILITY</c>. Upstream's <c>logs</c> on the handle.
+    /// </summary>
+    Logs = 262144,
+
+    /// <summary>
+    /// The engine reports each error the app did not catch as an <see cref="EngineEvent.PageError"/> event with its <c>Error</c> parts, for
+    /// <see cref="App.Errors"/>. Without it <c>app.Errors</c> fails with <c>UNSUPPORTED_CAPABILITY</c>. Upstream's <c>errors</c> on the handle.
+    /// </summary>
+    Errors = 524288,
 }
 
 /// <summary>

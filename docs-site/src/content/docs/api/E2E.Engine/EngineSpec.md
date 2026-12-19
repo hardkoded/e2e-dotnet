@@ -105,6 +105,21 @@ Ends an attempt's isolation, within the cleanup budget.
 
 **Value:** [Func&lt;EngineCleanupContext, Task&gt;](https://learn.microsoft.com/dotnet/api/system.func-2)
 
+<a id="E2E_Engine_EngineSpec_Errors_"></a>
+<a id="E2E_Engine_EngineSpec_Errors"></a>
+
+### Errors
+
+
+```csharp
+public bool? Errors { get; init; }
+```
+
+
+Whether the handle reports each error the app did not catch as a `pageError` event, which `app.Errors` reads.
+
+**Value:** [bool?](https://learn.microsoft.com/dotnet/api/system.boolean)
+
 <a id="E2E_Engine_EngineSpec_Extend_"></a>
 <a id="E2E_Engine_EngineSpec_Extend"></a>
 
@@ -227,6 +242,21 @@ public Func<LocatorExpression, OperationContext, Task<IReadOnlyList<SemanticNode
 Resolves a query against the surface, returning the nodes it matches.
 
 **Value:** [Func&lt;LocatorExpression, OperationContext, Task&lt;IReadOnlyList&lt;SemanticNode&gt;&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.func-3)
+
+<a id="E2E_Engine_EngineSpec_Logs_"></a>
+<a id="E2E_Engine_EngineSpec_Logs"></a>
+
+### Logs
+
+
+```csharp
+public bool? Logs { get; init; }
+```
+
+
+Whether the handle reports the app's console as `console` events, which `app.Logs` reads.
+
+**Value:** [bool?](https://learn.microsoft.com/dotnet/api/system.boolean)
 
 <a id="E2E_Engine_EngineSpec_Members_"></a>
 <a id="E2E_Engine_EngineSpec_Members"></a>

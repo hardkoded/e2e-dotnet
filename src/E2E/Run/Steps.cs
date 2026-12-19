@@ -204,12 +204,15 @@ public enum AppLogSource
     System,
 }
 
-/// <summary>How bad a line the app logged was.</summary>
+/// <summary>How bad a line the app logged was (upstream's <c>LogLevel</c>).</summary>
 public enum AppLogLevel
 {
     Info,
     Warning,
     Error,
+
+    /// <summary>Reaches <see cref="App.Logs"/> only: the trace page leaves it out.</summary>
+    Debug,
 }
 
 /// <summary>One line the app logged during an attempt, redacted and bounded, with the index of the step that was running (upstream's <c>AppLogRecord</c>).</summary>

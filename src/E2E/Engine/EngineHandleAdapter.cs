@@ -196,6 +196,8 @@ public static class EngineHandleAdapter
             Perform = actionKinds.Length == 0 ? null : holder.PerformAsync,
             Actions = actionKinds.Length == 0 ? null : [.. actionKinds],
             TapModifiers = capabilities.HasFlag(EngineCapabilities.TapModifiers) ? true : null,
+            Logs = capabilities.HasFlag(EngineCapabilities.Logs) ? true : null,
+            Errors = capabilities.HasFlag(EngineCapabilities.Errors) ? true : null,
             ViewportIntersection = capabilities.HasFlag(EngineCapabilities.ViewportIntersection)
                 ? holder.ViewportIntersectionAsync
                 : null,

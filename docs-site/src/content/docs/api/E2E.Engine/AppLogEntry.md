@@ -31,13 +31,13 @@ One line of what the app did on its own, as an engine reports it to [AppLog](/ap
 ## Constructors
 
 <a id="E2E_Engine_AppLogEntry__ctor_"></a>
-<a id="E2E_Engine_AppLogEntry__ctor_E2E_AppLogSource_E2E_AppLogLevel_System_String_E2E_Engine_AppLogRequest_"></a>
+<a id="E2E_Engine_AppLogEntry__ctor_E2E_AppLogSource_E2E_AppLogLevel_System_String_E2E_Engine_AppLogRequest_E2E_LogLocation_E2E_Engine_ErrorParts_System_Boolean_"></a>
 
-### AppLogEntry(AppLogSource, AppLogLevel, string, AppLogRequest?)
+### AppLogEntry(AppLogSource, AppLogLevel, string, AppLogRequest?, LogLocation?, ErrorParts?, bool)
 
 
 ```csharp
-public AppLogEntry(AppLogSource Source, AppLogLevel Level, string Text, AppLogRequest? Request = null)
+public AppLogEntry(AppLogSource Source, AppLogLevel Level, string Text, AppLogRequest? Request = null, LogLocation? Location = null, ErrorParts? Error = null, bool TraceOnly = false)
 ```
 
 
@@ -52,8 +52,26 @@ One line of what the app did on its own, as an engine reports it to [AppLog](/ap
 | `Level` | [AppLogLevel](/api/E2E/AppLogLevel/) | How bad it was. |
 | `Text` | [string](https://learn.microsoft.com/dotnet/api/system.string) | The line. A blank one is dropped. |
 | `Request` | [AppLogRequest](/api/E2E.Engine/AppLogRequest/) | The request a [Network](/api/E2E/AppLogSource/#E2E_AppLogSource_Network) line is about, when the engine knows it; `launch`'s `OnEvent` hears it as a [SessionEvent.Network](/api/E2E/SessionEvent.Network/). |
+| `Location` | [LogLocation](/api/E2E/LogLocation/) | Where in the app's code a [Console](/api/E2E/AppLogSource/#E2E_AppLogSource_Console) entry came from. |
+| `Error` | [ErrorParts](/api/E2E.Engine/ErrorParts/) | The parts of an [Error](/api/E2E/AppLogSource/#E2E_AppLogSource_Error) entry, which [Errors](/api/E2E/App/#E2E_App_Errors) returns. |
+| `TraceOnly` | [bool](https://learn.microsoft.com/dotnet/api/system.boolean) | For the trace page alone: [Logs](/api/E2E/App/#E2E_App_Logs) and [Errors](/api/E2E/App/#E2E_App_Errors) never hold it. |
 
 ## Properties
+
+<a id="E2E_Engine_AppLogEntry_Error_"></a>
+<a id="E2E_Engine_AppLogEntry_Error"></a>
+
+### Error
+
+
+```csharp
+public ErrorParts? Error { get; init; }
+```
+
+
+The parts of an [Error](/api/E2E/AppLogSource/#E2E_AppLogSource_Error) entry, which [Errors](/api/E2E/App/#E2E_App_Errors) returns.
+
+**Value:** [ErrorParts](/api/E2E.Engine/ErrorParts/)
 
 <a id="E2E_Engine_AppLogEntry_Level_"></a>
 <a id="E2E_Engine_AppLogEntry_Level"></a>
@@ -69,6 +87,21 @@ public AppLogLevel Level { get; init; }
 How bad it was.
 
 **Value:** [AppLogLevel](/api/E2E/AppLogLevel/)
+
+<a id="E2E_Engine_AppLogEntry_Location_"></a>
+<a id="E2E_Engine_AppLogEntry_Location"></a>
+
+### Location
+
+
+```csharp
+public LogLocation? Location { get; init; }
+```
+
+
+Where in the app's code a [Console](/api/E2E/AppLogSource/#E2E_AppLogSource_Console) entry came from.
+
+**Value:** [LogLocation](/api/E2E/LogLocation/)
 
 <a id="E2E_Engine_AppLogEntry_Request_"></a>
 <a id="E2E_Engine_AppLogEntry_Request"></a>
@@ -114,3 +147,18 @@ public string Text { get; init; }
 The line. A blank one is dropped.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
+
+<a id="E2E_Engine_AppLogEntry_TraceOnly_"></a>
+<a id="E2E_Engine_AppLogEntry_TraceOnly"></a>
+
+### TraceOnly
+
+
+```csharp
+public bool TraceOnly { get; init; }
+```
+
+
+For the trace page alone: [Logs](/api/E2E/App/#E2E_App_Logs) and [Errors](/api/E2E/App/#E2E_App_Errors) never hold it.
+
+**Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)

@@ -154,6 +154,18 @@ public sealed record EngineSessionHandle
     /// <summary>What <see cref="PerformAt"/> honors. Required with it.</summary>
     public EnginePointerActions? PointerActions { get; init; }
 
+    /// <summary>
+    /// The handle reports what the app writes to its console as <see cref="EngineEvent.Console"/> events, for <c>app.Logs</c>. Without it
+    /// <c>app.Logs</c> fails with <c>UNSUPPORTED_CAPABILITY</c>.
+    /// </summary>
+    public bool? Logs { get; init; }
+
+    /// <summary>
+    /// The handle reports each error the app did not catch as an <see cref="EngineEvent.PageError"/> event with its <c>Error</c> parts, for
+    /// <c>app.Errors</c>. Without it <c>app.Errors</c> fails with <c>UNSUPPORTED_CAPABILITY</c>.
+    /// </summary>
+    public bool? Errors { get; init; }
+
     /// <summary>Requires <see cref="Locate"/>. How much of a node <see cref="Locate"/> returned is inside the viewport, without scrolling.</summary>
     public Func<NodeRef, EngineCall, Task<ViewportIntersection>>? MeasureViewportIntersection { get; init; }
 
