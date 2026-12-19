@@ -214,7 +214,7 @@ public interface IEngineFixtureHost
 }
 
 /// <summary>
-/// An engine that contributes fixtures to the contexts opened on it, which <see cref="Launch.LaunchAsync{TFixtures}"/> reads back as <c>context.Members&lt;TFixtures&gt;()</c>; the launched context itself is a plain <c>Context</c>.
+/// An engine that contributes fixtures to the contexts opened on it, which <see cref="Launch.LaunchAsync{TFixtures}(IEngine{TFixtures}, LaunchOptions, CancellationToken)"/> reads back as <c>context.Members&lt;TFixtures&gt;()</c>; the launched context itself is a plain <c>Context</c>.
 /// Upstream's <c>EngineHandle&lt;Fixtures&gt;</c> (<c>defineEngine&lt;Fixtures&gt;</c>).
 /// </summary>
 /// <typeparam name="TFixtures">What a session on this engine holds beside <c>Screen</c> and <c>App</c>, such as <c>Device</c> on a mobile engine.</typeparam>

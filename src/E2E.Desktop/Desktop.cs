@@ -338,7 +338,7 @@ internal sealed class Desktop
 
 /// <summary>
 /// What a context on a <see cref="DesktopEngineAdapter"/> holds beside <c>Screen</c> and <c>App</c>: nothing of its own, since the app's members are flat on <see cref="DesktopContext"/>. Read it from
-/// <c>context.Members&lt;DesktopFixtures&gt;()</c> after a typed <see cref="Launch.LaunchAsync{TFixtures}"/>. Upstream's
+/// <c>context.Members&lt;DesktopFixtures&gt;()</c> after a typed <see cref="Launch.LaunchAsync{TFixtures}(IEngine{TFixtures}, LaunchOptions, CancellationToken)"/>. Upstream's
 /// <c>DesktopFixtures</c> (<c>fixtures.ts</c>).
 /// </summary>
 public sealed class DesktopFixtures

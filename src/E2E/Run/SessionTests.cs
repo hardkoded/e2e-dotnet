@@ -53,7 +53,7 @@ internal enum RunPhase
 /// A test run for a session: its live session and engine, the test's name, and its failure, null when it passed (upstream's
 /// <c>StandaloneTestOutcome</c>). <see cref="Phase"/> is where the failure landed. A test whose <c>beforeAll</c> failed never started a session:
 /// <see cref="Session"/>, <see cref="Engine"/>, and <see cref="Handle"/> are null, and the host opens a fresh one. Exactly one of
-/// <see cref="Engine"/> and <see cref="Handle"/> is set when a session was handed over: the engine the fixture built, or the handle it built
+/// <see cref="Engine"/>, <see cref="Handle"/> and <see cref="Definition"/> is set when a session was handed over: the engine the fixture built, or the handle it built
 /// instead (.NET-only seam: upstream's test runs on the host's engine, so its outcome names no engine). <see cref="Secondary"/> are the failures
 /// that landed after the first, such as another promise the test left rejected. <see cref="Run"/> is the run the host ends at
 /// <c>close_session</c>, null when the test had no session. <see cref="ExpectedFailure"/> is the reason the test is marked as expected to fail
@@ -69,7 +69,8 @@ internal sealed record SessionTestOutcome(
     IReadOnlyList<Exception>? Secondary = null,
     LiveRun? Run = null,
     string? ExpectedFailure = null,
-    EngineHandle? Handle = null
+    EngineHandle? Handle = null,
+    Engine<object>? Definition = null
 ) : IAsyncDisposable
 {
     /// <summary>Closes what the test left: ends its run, then disposes its session. A host that reports the close's failures does both itself.</summary>
@@ -634,10 +635,11 @@ internal static class SessionHandover
         E2ESession session,
         IEngine? engine,
         EngineHandle? handle,
-        Exception? failure
+        Exception? failure,
+        Engine<object>? definition = null
     )
     {
-        if (engine is null && handle is null)
+        if (engine is null && handle is null && definition is null)
         {
             return false;
         }
@@ -664,7 +666,8 @@ internal static class SessionHandover
                     RunPhase.Body,
                     null,
                     StrayRejections.Keep(testName),
-                    Handle: handle
+                    Handle: handle,
+                    Definition: definition
                 )
             );
         }

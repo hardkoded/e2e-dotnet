@@ -176,6 +176,19 @@ internal static partial class TargetApps
         }
     }
 
+    /// <summary><see cref="ValidateIdentity(string, IEngine, AppConfig)"/> for a v2 engine definition.</summary>
+    internal static string? ValidateIdentity(string targetName, IEngineDefinition engine, AppConfig app)
+    {
+        try
+        {
+            return Validate(targetName, engine, app);
+        }
+        catch (ConfigurationException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>
     /// The <c>appIdentity</c> a validate result carries, refused when it is present but empty (upstream's <c>validateApp</c> in
     /// <c>config/app.ts</c>): a result that returns none, or no result at all, gives null.
@@ -310,6 +323,33 @@ internal static partial class TargetApps
         return AppIdentityOf(targetName, engine.Name, result);
     }
 
+    /// <summary><see cref="CheckFileAppUrl(EngineAppDeclaration, IEngine, string)"/> for a v2 engine definition, whose validate it may leave out.</summary>
+    public static string? CheckFileAppUrl(EngineAppDeclaration app, IEngineDefinition engine, string targetName)
+    {
+        ArgumentNullException.ThrowIfNull(app);
+        ArgumentNullException.ThrowIfNull(engine);
+        if (app.Url is not { } url || !Urls.NamesFile(url))
+        {
+            return null;
+        }
+
+        EngineValidateResult? result;
+        try
+        {
+            result = engine.Validate?.Invoke(app, new EngineValidateOptions { FileApp = true });
+        }
+        catch (Exception cause)
+        {
+            throw new ConfigurationException(
+                cause is E2EException error ? error.Code : "INVALID_CONFIG",
+                $"target \"{targetName}\": {cause.Message}",
+                cause
+            );
+        }
+
+        return AppIdentityOf(targetName, engine.Name, result);
+    }
+
     /// <summary>
     /// A declared build path as an app identity: relative and with <c>/</c> separators on every OS, so the same build names the same app
     /// on every machine (upstream's <c>path.posix.normalize(appPath.split(path.sep).join('/'))</c> in each engine's validate, kept as the
@@ -373,7 +413,7 @@ internal static partial class TargetApps
         CheckAllPermissions(allPermissions, engine.Name, engine.GrantsAllPermissions == true, where);
     }
 
-    private static void CheckAllPermissions(bool allPermissions, string engineName, bool grants, string where)
+    internal static void CheckAllPermissions(bool allPermissions, string engineName, bool grants, string where)
     {
         if (allPermissions && !grants)
         {

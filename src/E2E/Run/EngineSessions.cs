@@ -30,6 +30,12 @@ internal sealed record EngineSessionsOptions
     /// </summary>
     public Engine<object>? Definition { get; init; }
 
+    /// <summary>
+    /// This worker's entry of <see cref="EnginePrepareResult{TWorkerData}.Workers"/> for a <see cref="Definition"/>, handed to its start as
+    /// <see cref="EngineStartOptions{TWorkerData}.Worker"/>. Null when <c>Prepare</c> returned none.
+    /// </summary>
+    public object? WorkerData { get; init; }
+
     /// <summary>The target's name. Upstream's <c>target.name</c>.</summary>
     public required string TargetName { get; init; }
 
@@ -295,18 +301,20 @@ internal sealed class EngineSessions
                         _options.InterruptSignal,
                         async signal =>
                         {
-                            var started = await engine
-                                .Start!(
-                                    new EngineStartOptions<object>
-                                    {
-                                        App = _options.App,
-                                        ProjectRoot = _options.ProjectRoot,
-                                        Headed = _options.Headed,
-                                        Signal = signal,
-                                        OnNotice = line => _options.OnNotice?.Invoke(line),
-                                    }
-                                )
-                                .ConfigureAwait(false);
+                            var startOptions = new EngineStartOptions<object>
+                            {
+                                App = _options.App,
+                                ProjectRoot = _options.ProjectRoot,
+                                Worker = _options.WorkerData,
+                                Headed = _options.Headed,
+                                Signal = signal,
+                                OnNotice = line => _options.OnNotice?.Invoke(line),
+                            };
+                            var started = await (
+                                engine.Start is { } start
+                                    ? start(startOptions)
+                                    : Task.FromResult(EngineManifest.StartEmpty())
+                            ).ConfigureAwait(false);
                             ownership.Retain(started);
 
                             // A start that outlived its budget or an interrupt: the lifecycle already failed, and no one else disposes it.
