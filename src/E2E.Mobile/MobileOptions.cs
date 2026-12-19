@@ -124,6 +124,9 @@ public sealed record MobileAppDeclaration
     /// <c>MobileAppDeclaration.linkBase</c>.
     /// </summary>
     public string? LinkBase { get; init; }
+
+    /// <summary>The declared <c>identity</c>, which names the pinned app in a screen's location in place of its bundle id. Upstream's <c>MobileAppDeclaration.identity</c>.</summary>
+    public string? Identity { get; init; }
 }
 
 /// <summary>

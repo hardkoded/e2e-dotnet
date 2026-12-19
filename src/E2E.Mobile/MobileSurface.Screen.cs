@@ -255,7 +255,7 @@ internal sealed partial class MobileSurface
                 new Observation
                 {
                     Route = DeviceSupport.ScreenLocation(
-                        raw.AppBundleId ?? raw.AppName ?? _appIdentity,
+                        LocationApp(raw),
                         SnapshotProjection.ScreenTitle(projected)
                     ) ?? "",
                     Roots = [SnapshotProjection.ScreenRoot(projected.Roots, viewport)],

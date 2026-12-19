@@ -201,6 +201,68 @@ public sealed class ObservationTests
     }
 
     [Fact]
+    public async Task Names_the_pinned_app_by_the_declared_identity_in_the_location_and_any_other_app_by_its_own_id()
+    {
+        // The device reports the pinned app as `com.apple.Preferences`, the id a build flavor would change.
+        var h = Harness.Create(app: app => app with { BundleId = "Settings", Identity = "settings:app" });
+        var session = await OpenAttempt(h);
+
+        // Colon-free, so the location never parses as a URL.
+        Assert.Equal("settings app / General", (await session.ObserveAsync(CancellationToken.None)).Route);
+
+        h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ =>
+        {
+            var snapshot = FakeDeviceClient.SettingsSnapshot();
+            snapshot["appName"] = "Safari";
+            snapshot["appBundleId"] = "com.apple.mobilesafari";
+            return snapshot;
+        });
+        Assert.Equal("com.apple.mobilesafari / General", (await session.ObserveAsync(CancellationToken.None)).Route);
+
+        // A different app that reports the identity as its own id, as a store build would beside a flavor.
+        h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ =>
+        {
+            var snapshot = FakeDeviceClient.SettingsSnapshot();
+            snapshot["appName"] = "Store build";
+            snapshot["appBundleId"] = "settings app";
+            return snapshot;
+        });
+        Assert.Equal(
+            "settings app (another app) / General",
+            (await session.ObserveAsync(CancellationToken.None)).Route
+        );
+    }
+
+    [Fact]
+    public async Task Keeps_the_declared_identity_on_the_pinned_build_when_another_build_takes_over_its_display_name()
+    {
+        var h = Harness.Create(app: app => app with { BundleId = "Example", Identity = "stable" });
+        var session = await h.Boot();
+        h.Fake.Respond(DeviceMethods.AppsOpen, _ => new JsonObject { ["appName"] = "Example", ["appBundleId"] = "com.example.pr" });
+        await session.RestartAsync(CancellationToken.None);
+
+        JsonObject Snapshot(string name, string id)
+        {
+            var snapshot = FakeDeviceClient.SettingsSnapshot();
+            snapshot["appName"] = name;
+            snapshot["appBundleId"] = id;
+            return snapshot;
+        }
+
+        // An app whose bundle id is the target's display name is still another app.
+        h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ => Snapshot("Other", "Example"));
+        Assert.Equal("Example / General", (await session.ObserveAsync(CancellationToken.None)).Route);
+
+        h.Fake.Respond(DeviceMethods.AppsOpen, _ => new JsonObject { ["appName"] = "Example", ["appBundleId"] = "com.example.store" });
+        await session.Surface.OpenAppAsync("com.example.store");
+
+        h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ => Snapshot("Example", "com.example.store"));
+        Assert.Equal("com.example.store / General", (await session.ObserveAsync(CancellationToken.None)).Route);
+        h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ => Snapshot("Example", "com.example.pr"));
+        Assert.Equal("stable / General", (await session.ObserveAsync(CancellationToken.None)).Route);
+    }
+
+    [Fact]
     public async Task Retries_a_sparse_snapshot_device_side_before_returning_it()
     {
         var h = Harness.Create();
