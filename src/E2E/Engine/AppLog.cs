@@ -39,7 +39,7 @@ internal static class AppLog
 
         public bool Released { get; set; }
 
-        public System.Threading.Timer Timer { get; set; } = null!;
+        public System.Threading.Timer? Timer { get; set; }
     }
 
     /// <summary>Playwright's split of the text of a thrown value: at its first colon, dropping the character after it.</summary>
@@ -139,7 +139,7 @@ internal static class AppLog
                 held.Released = true;
             }
 
-            held.Timer.Dispose();
+            held.Timer?.Dispose();
             if (thrown.TryGetValue(page, out var list))
             {
                 lock (list)
@@ -235,6 +235,21 @@ internal static class AppLog
             // process, is reported as Playwright gave it once that session answers, or the wait ends.
             if (page is null || parts.Stack.Length > 0 || !thrown.TryGetValue(page, out var list))
             {
+                // Arrival order: an error with a stack never passes one still waiting before it.
+                if (page is not null && thrown.TryGetValue(page, out var waiting))
+                {
+                    HeldThrow[] older;
+                    lock (waiting)
+                    {
+                        older = [.. waiting];
+                    }
+
+                    foreach (var each in older)
+                    {
+                        Release(page, each, null);
+                    }
+                }
+
                 ReportError(parts);
                 return;
             }
@@ -254,16 +269,17 @@ internal static class AppLog
                 Release(page, oldest, null);
             }
 
+            lock (list)
+            {
+                list.Add(held);
+            }
+
             held.Timer = new System.Threading.Timer(
                 _ => Release(page, held, null),
                 null,
                 ThrownValueWait,
                 Timeout.InfiniteTimeSpan
             );
-            lock (list)
-            {
-                list.Add(held);
-            }
 
             // The page's main thread tells the session the value before it answers a command sent after this event, so a value not told by then
             // never comes, as one a worker or a frame in another process throws. The wait still ends it while the page is too busy to answer.
@@ -318,7 +334,8 @@ internal static class AppLog
 
         void Watch(IPage page)
         {
-            if (context.Browser?.BrowserType.Name == "chromium")
+            // A persistent context has no browser of its own to name: a browser that refuses the session reports its errors as they come.
+            if (context.Browser is null || context.Browser.BrowserType.Name == "chromium")
             {
                 _ = ReadThrownValuesAsync(page);
             }
