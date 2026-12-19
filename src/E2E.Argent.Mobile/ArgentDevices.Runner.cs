@@ -36,18 +36,21 @@ public sealed partial class ArgentDevices
 
         // Not bound to the first lease's token, which would fail the others when it alone is stopped.
         var pending = RunnerDownloads.GetOrAdd(key, _ => new Lazy<Task<string>>(() =>
-            ReleaseRunnerAsync(version, cache)
+            PublishRunnerAsync(key, version, cache)
         ));
+        return await pending.Value.WaitAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>The download, forgotten once it settles whoever still waits, so a failed one is not kept for the next lease.</summary>
+    private async Task<string> PublishRunnerAsync(string key, string version, string cache)
+    {
         try
         {
-            return await pending.Value.WaitAsync(cancellationToken).ConfigureAwait(false);
+            return await ReleaseRunnerAsync(version, cache).ConfigureAwait(false);
         }
         finally
         {
-            if (pending.Value.IsCompleted)
-            {
-                RunnerDownloads.TryRemove(new KeyValuePair<string, Lazy<Task<string>>>(key, pending));
-            }
+            RunnerDownloads.TryRemove(key, out _);
         }
     }
 
@@ -119,7 +122,7 @@ public sealed partial class ArgentDevices
         }
         finally
         {
-            Directory.Delete(staging, recursive: true);
+            TryDeleteDirectory(staging);
         }
     }
 

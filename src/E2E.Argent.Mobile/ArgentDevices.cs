@@ -407,6 +407,8 @@ public sealed partial class ArgentDevices : IDeviceProvider
             await resource.Keepalive.ConfigureAwait(false);
         }
 
+        resource.KeepaliveAbort.Dispose();
+
         var errors = new List<Exception>();
         if (resource.DaemonStarted)
         {
@@ -417,7 +419,6 @@ public sealed partial class ArgentDevices : IDeviceProvider
                     .ConfigureAwait(false);
             }
             catch (Exception error)
-                when (error is not OperationCanceledException || cancellationToken.IsCancellationRequested)
             {
                 errors.Add(error);
             }

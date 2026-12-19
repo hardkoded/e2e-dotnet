@@ -25,7 +25,8 @@ internal static class ArgentCloudPackage
         var package = PlatformPackage();
         var root = Path.Combine(cache, $"argent-cloud-{Version}");
         var binary = Path.Combine(root, "node_modules", package, "bin", "argent-cloud");
-        if (File.Exists(binary))
+        var marker = Path.Combine(root, ".installed");
+        if (File.Exists(marker) && File.Exists(binary))
         {
             return binary;
         }
@@ -33,9 +34,15 @@ internal static class ArgentCloudPackage
         await Installing.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            if (!File.Exists(binary))
+            // Other e2e processes may share the cache: one install at a time, and a finished one is marked.
+            Directory.CreateDirectory(cache);
+            using (await CacheLock.HoldAsync($"{root}.lock", cancellationToken).ConfigureAwait(false))
             {
-                await InstallAsync(cache, root, cancellationToken).ConfigureAwait(false);
+                if (!File.Exists(marker) || !File.Exists(binary))
+                {
+                    await InstallAsync(cache, root, cancellationToken).ConfigureAwait(false);
+                    await File.WriteAllTextAsync(marker, "", cancellationToken).ConfigureAwait(false);
+                }
             }
         }
         finally
