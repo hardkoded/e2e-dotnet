@@ -2,6 +2,9 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
+
 namespace E2E;
 
 /// <summary>A configured service, with the names of the services it needs (upstream's <c>ResolvedService</c>, <c>run/services.ts</c>).</summary>
@@ -196,6 +199,11 @@ internal static class ResolvedServices
 /// <summary>The values of the services a target sees: the ones that start on their own, and the ones the target lists in <c>needs</c> (upstream's <c>pickServices</c>, <c>run/services.ts</c>).</summary>
 internal static class TargetServiceValues
 {
+    // One view per (services, visible names): a target's view is the same instance every time it is asked for from the same values, so
+    // tool caches keyed on the view do not build again.
+    private static readonly ConditionalWeakTable<ServiceValues, ConcurrentDictionary<string, ServiceValues>> Views =
+        new();
+
     /// <summary>Keeps the values of the services visible to <paramref name="target"/>; a service the target does not see has no entry.</summary>
     public static ServiceValues Of(
         ServiceValues values,
@@ -205,37 +213,52 @@ internal static class TargetServiceValues
     {
         ArgumentNullException.ThrowIfNull(values);
         ArgumentNullException.ThrowIfNull(target);
-        var visible = new HashSet<string>();
-        var allVisible = true;
+        var visible = new List<string>();
+        var needed = new HashSet<string>(target.Needs, StringComparer.Ordinal);
         foreach (var entry in entries)
         {
-            if (entry.Service.StartsOnItsOwn || target.Needs.Contains(entry.Name))
+            if (entry.Service.StartsOnItsOwn || needed.Contains(entry.Name))
             {
                 visible.Add(entry.Name);
             }
-            else
-            {
-                allVisible = false;
-            }
         }
 
-        // When every entry is visible, the target sees the same values as the full set, so the same ServiceValues instance is
-        // kept and tool caches keyed on its identity are not rebuilt.
-        if (allVisible)
+        // No service is visible: the target sees none (upstream's `names.length === 0` returns NO_SERVICES).
+        if (visible.Count == 0)
+        {
+            return ServiceValues.Empty;
+        }
+
+        // When every value present is visible, the target sees the same values as the full set, so the same ServiceValues instance is
+        // kept and tool caches keyed on its identity are not rebuilt (upstream's `every` check over the values' own keys).
+        var visibleSet = new HashSet<string>(visible, StringComparer.Ordinal);
+        if (values.Keys.All(visibleSet.Contains))
         {
             return values;
         }
 
-        var dict = new Dictionary<string, object>();
-        foreach (var name in visible)
+        var key = string.Join("\0", visible.Where(name => values.ContainsKey(name)));
+        var byKey = Views.GetOrCreateValue(values);
+        lock (byKey)
         {
-            if (values.TryGetValue(name, out var value))
+            if (byKey.TryGetValue(key, out var cached))
             {
-                dict[name] = value;
+                return cached;
             }
-        }
 
-        return new ServiceValues(dict);
+            var dict = new Dictionary<string, object>(StringComparer.Ordinal);
+            foreach (var name in visible)
+            {
+                if (values.TryGetValue(name, out var value))
+                {
+                    dict[name] = value;
+                }
+            }
+
+            var view = new ServiceValues(dict);
+            byKey[key] = view;
+            return view;
+        }
     }
 }
 
@@ -260,6 +283,7 @@ internal sealed class RunServices : IAppProcesses
 
     private readonly List<StartedService> _started;
     private readonly Secrets? _registry;
+    private StartedService[] _stopping = [];
 
     internal RunServices(List<StartedService> started, Dictionary<string, object> values, Secrets? registry = null)
     {
@@ -274,6 +298,28 @@ internal sealed class RunServices : IAppProcesses
     /// <inheritdoc />
     public bool Running => true;
 
+    /// <summary>Cancels every service's signal, including services whose stop is in progress (.NET-only: a pooled stop releases several services).</summary>
+    internal void CancelAll()
+    {
+        StartedService[] active;
+        StartedService[] stopping;
+        lock (_started)
+        {
+            active = [.. _started];
+            stopping = _stopping;
+        }
+
+        foreach (var service in active)
+        {
+            service.Cancel();
+        }
+
+        foreach (var service in stopping)
+        {
+            service.Cancel();
+        }
+    }
+
     /// <summary>
     /// Stops all started services in reverse order. Any failure is passed to <paramref name="onFailure"/> without preventing the remaining
     /// services from stopping. Without a forced stop, the shutdown timeouts bound each wait.
@@ -287,6 +333,7 @@ internal sealed class RunServices : IAppProcesses
         {
             stopping = [.. _started];
             _started.Clear();
+            _stopping = stopping;
         }
 
         Array.Reverse(stopping);
@@ -321,6 +368,11 @@ internal sealed class RunServices : IAppProcesses
             {
                 service.Dispose();
             }
+        }
+
+        lock (_started)
+        {
+            _stopping = [];
         }
     }
 

@@ -325,9 +325,8 @@ public static class Explore
         await HostRun.StartedAsync(config, [target.Name], agentName).ConfigureAwait(false);
 
         // The target's app command starts before the session opens, and the URL is on the port it was started on.
-        var (appTarget, appProcesses) = await RunApps
-            .AcquireAsync(config, target, notice, cancellationToken)
-            .ConfigureAwait(false);
+        var acquisition = await RunApps.AcquireAsync(config, target, notice, cancellationToken).ConfigureAwait(false);
+        var (appTarget, appProcesses) = acquisition;
         target = appTarget;
         RunEvents.Emit(new PlanEvent(1, [(ExploreFile, target.Name, 1)]));
         var appFailures = new List<Exception>();
@@ -339,7 +338,7 @@ public static class Explore
             {
                 Engine = engine,
                 EngineHandle = handle,
-                Services = TargetServiceValues.Of(RunApps.ServicesOf(config), config.ServiceEntries, target),
+                Services = acquisition.Services,
 
                 // The report carries the config's digest as upstream's report does: the agents built in code stand in for the file's, as a fixture's do.
                 Config = HostTestFilters.Resolve(config, [], options.Agents, target),

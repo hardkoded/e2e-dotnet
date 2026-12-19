@@ -31,7 +31,8 @@ internal static class CommandEnvs
         string targetName,
         ResolvedApp app,
         ServiceValues services,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        ServiceValues? envServices = null
     )
     {
         if (
@@ -49,7 +50,9 @@ internal static class CommandEnvs
 
         // Each distinct function runs once per run, so targets that share a function share its result. The call keeps when it started and when it
         // settled, so every target sharing it is held to its own startupTimeout from the start, whatever order the targets come in.
-        var call = Calls.GetOrAdd((scope, env, ServiceSetOf(services)), _ => StartEnvCall(env, services, label));
+        var call = Calls.GetOrAdd((scope, env, ServiceSetOf(services)), _ =>
+            StartEnvCall(env, envServices ?? services, label)
+        );
 
         // The function cannot be forced to stop, so the wait is bounded and a result that comes later is ignored.
         IReadOnlyDictionary<string, string?>? returned;

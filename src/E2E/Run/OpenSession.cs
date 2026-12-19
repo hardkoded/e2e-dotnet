@@ -84,6 +84,7 @@ public sealed class E2EHost : IAsyncDisposable
     private readonly IEngine? _engine;
     private readonly EngineHandle? _handle;
     private readonly IAppProcesses _apps;
+    private readonly ServiceValues _services;
     private readonly Action _release;
     private readonly TimeProvider _clock;
     private readonly Lazy<Task<IReadOnlyList<Exception>>> _closing;
@@ -96,6 +97,7 @@ public sealed class E2EHost : IAsyncDisposable
         IEngine? engine,
         EngineHandle? handle,
         IAppProcesses apps,
+        ServiceValues services,
         Action release,
         TimeProvider clock
     )
@@ -108,6 +110,7 @@ public sealed class E2EHost : IAsyncDisposable
         _engine = engine;
         _handle = handle;
         _apps = apps;
+        _services = services;
         _release = release;
         _closing = new Lazy<Task<IReadOnlyList<Exception>>>(CloseOnceAsync);
     }
@@ -171,9 +174,10 @@ public sealed class E2EHost : IAsyncDisposable
                 : null;
 
             // The target's app command starts before the host opens, and the URL is on the port it was started on.
-            var (target, processes) = await RunApps
+            var acquisition = await RunApps
                 .AcquireAsync(config, declared, notice, cancellationToken)
                 .ConfigureAwait(false);
+            var (target, processes) = acquisition;
             apps = processes;
             var host = await Standalone
                 .OpenWorkerAsync(
@@ -200,7 +204,18 @@ public sealed class E2EHost : IAsyncDisposable
                     }
                 )
                 .ConfigureAwait(false);
-            return new E2EHost(host, config, declared, target, engine, handle, apps, release, options.Clock);
+            return new E2EHost(
+                host,
+                config,
+                declared,
+                target,
+                engine,
+                handle,
+                apps,
+                acquisition.Services,
+                release,
+                options.Clock
+            );
         }
         catch
         {
@@ -376,7 +391,7 @@ public sealed class E2EHost : IAsyncDisposable
         {
             Engine = _engine,
             EngineHandle = _handle,
-            Services = TargetServiceValues.Of(RunApps.ServicesOf(_config), _config.ServiceEntries, _target),
+            Services = _services,
             SnapshotPathTemplate = _config.SnapshotPathTemplate,
             Registry = _config.Secrets,
             Config = HostTestFilters.Resolve(_config, [], target: _target),

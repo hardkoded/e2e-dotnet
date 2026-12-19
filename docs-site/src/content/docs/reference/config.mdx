@@ -45,7 +45,7 @@ absolute or relative to the working directory of that process; a missing file
 is `CONFIG_NOT_FOUND`, naming the resolved path and, for a relative path, the
 working directory it resolved against.
 `open_session` ends with one line that names the first screen (revision, path, node count, "not listed") instead of listing it: `observe` lists the nodes, and action results report changes against that screen. It names the app URL, the port a free-port `url` was assigned, the
-services the config declares (every session on that config file shares them), and the
+services the session sees (sessions on that config file share each service they use), and the
 app command (its executable, readiness URL, and `env` and `inheritEnv` names; no
 `args`, no `env` values). The config reads the MCP server's environment, not
 

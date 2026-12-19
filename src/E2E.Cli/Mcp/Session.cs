@@ -524,6 +524,7 @@ internal sealed class SessionHost : IDisposable
         IAppProcesses? apps = null;
         IAppProcesses? testHold = null;
         IAppProcesses? releaseTestHold = null;
+        ServiceValues? openedServices = null;
         SessionTests.TestAssembly? loadedTests = null;
         try
         {
@@ -656,9 +657,12 @@ internal sealed class SessionHost : IDisposable
                 }
 
                 // The target's app command starts before the session opens, and the URL is on the port it was started on.
-                (target, apps) = await RunApps
+                var acquisition = await RunApps
                     .AcquireAsync(config, target, null, abort.Token, AppExited)
                     .ConfigureAwait(false);
+                (target, apps) = acquisition;
+                var sessionServices = acquisition.Services;
+                openedServices = sessionServices;
                 if (releaseTestHold is not null)
                 {
                     await releaseTestHold.StopAsync(_ => { }).ConfigureAwait(false);
@@ -671,11 +675,7 @@ internal sealed class SessionHost : IDisposable
                         {
                             Engine = engine,
                             EngineHandle = handle,
-                            Services = TargetServiceValues.Of(
-                                RunApps.ServicesOf(config),
-                                config.ServiceEntries,
-                                target
-                            ),
+                            Services = sessionServices,
                             Registry = config.Secrets,
                             Config = HostTestFilters.Resolve(config, [], target: target),
                             BaseUrl = target.App.Url,
@@ -787,7 +787,7 @@ internal sealed class SessionHost : IDisposable
                             config.AgentNames[0],
                             config.Agent.Tools,
                             factories,
-                            TargetServiceValues.Of(RunApps.ServicesOf(config), config.ServiceEntries, target)
+                            session.Context.Services
                         )
                         .Tools
                     : config.Agent.Tools,
@@ -815,6 +815,7 @@ internal sealed class SessionHost : IDisposable
                 target,
                 app,
                 config,
+                session.Context.Services,
                 ran is not null,
                 await FirstScreenAsync(
                         live,
@@ -1258,6 +1259,7 @@ internal sealed class SessionHost : IDisposable
         TargetConfig target,
         ResolvedApp app,
         E2EConfig config,
+        ServiceValues services,
         bool testRan,
         string screen
     )
@@ -1281,7 +1283,7 @@ internal sealed class SessionHost : IDisposable
             AppLines.For(
                 app,
                 live.OpenedApp || (testRan && live.Capabilities.HasFlag(EngineCapabilities.PinnedApp)),
-                [.. config.Services.Keys],
+                [.. services.Keys],
                 live.Opened
             )
         );
