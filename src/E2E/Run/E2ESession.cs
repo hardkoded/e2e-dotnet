@@ -785,6 +785,19 @@ public sealed class E2ESession : IAsyncDisposable
             // What the engine downloaded while it launched waits here too, and is kept in the order it arrived.
             downloads.Route(download => KeepEngineDownloadAsync(scope, download));
 
+            // The hint an APP_UNREACHABLE error words: the target's app unreachable hint, from its command (upstream's unreachableHint).
+            string? unreachableHint = null;
+            if (options.Config is { } config)
+            {
+                var targetConfig = config.Targets.FirstOrDefault(candidate =>
+                    string.Equals(candidate.Name, scope.TargetName, StringComparison.Ordinal)
+                );
+                if (targetConfig?.App.Command is { } command)
+                {
+                    unreachableHint = TargetApps.UnreachableHintOf(command);
+                }
+            }
+
             var app = new App(
                 target,
                 baseUrl,
@@ -802,6 +815,7 @@ public sealed class E2ESession : IAsyncDisposable
                 Attach = scope.AttachArtifact,
                 Recordings = recordings,
                 SinkOf = () => scope.Artifacts?.Sink,
+                UnreachableHint = unreachableHint,
             };
             var agent = new Agent(scope);
             // The calls of one engine over the attempt's session: `screen` is the screen they name, null for the active one (`OperationContext.Screen`).
