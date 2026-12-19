@@ -1468,6 +1468,17 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
     /// <summary>The tabs of a web session (upstream's <c>AttemptSession.tabs</c>), for tests.</summary>
     internal static TabSet TabsOf(IEngineSession session) => ((WebSession)EngineSession.Unwrap(session)).TabSet;
 
+    /// <summary>Sets the recording a web session reports its pages to (upstream's tests spy <c>VideoRecorder.prototype.pageOpened</c>); for tests.</summary>
+    internal static void SetVideo(IEngineSession session, IAttemptVideo video) =>
+        ((WebSession)EngineSession.Unwrap(session)).SetVideo(video);
+
+    /// <summary>Opens the active page of a web session (upstream's <c>AttemptSession.ensurePage(first, signal)</c>); for tests.</summary>
+    internal static Task<IPage> EnsurePageAsync(
+        IEngineSession session,
+        bool first = false,
+        CancellationToken cancellationToken = default
+    ) => ((WebSession)EngineSession.Unwrap(session)).EnsurePageAsync(first, cancellationToken);
+
     /// <summary>Settles once every tab change queued on a web session has finished (upstream's <c>AttemptSession.tabsSettled</c>); for tests.</summary>
     internal static Task TabsSettledAsync(IEngineSession session) =>
         ((WebSession)EngineSession.Unwrap(session)).TabsSettledAsync();
@@ -6308,14 +6319,22 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             }
         }
 
-        /// <summary>Opens the active page once; concurrent callers share it.</summary>
-        private Task<IPage> EnsurePageAsync()
+        /// <summary>
+        /// Opens the active page once; concurrent callers share it. With <paramref name="first"/>, a missing first tab is replaced while other tabs
+        /// are open, and the call stops at <paramref name="cancellationToken"/> (upstream's <c>ensurePage(first, signal)</c>).
+        /// </summary>
+        internal Task<IPage> EnsurePageAsync(bool first = false, CancellationToken cancellationToken = default)
         {
             lock (_pageLock)
             {
-                if (_page is { IsClosed: false } open)
+                if (_page is { IsClosed: false } open && (!first || _tabs.FirstOpen))
                 {
                     return Task.FromResult(open);
+                }
+
+                if (first && _tabs.AnyOpen)
+                {
+                    return OpenReplacementFirstTabAsync(cancellationToken);
                 }
 
                 return _pendingPage is { IsCompleted: false } pending
@@ -6323,6 +6342,9 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     : _pendingPage = NewPageAsync(RequireContext());
             }
         }
+
+        private async Task<IPage> OpenReplacementFirstTabAsync(CancellationToken cancellationToken) =>
+            (await OpenFirstTabAsync(cancellationToken).ConfigureAwait(false)).Page;
 
         private async Task<IPage> NewPageAsync(IBrowserContext context)
         {

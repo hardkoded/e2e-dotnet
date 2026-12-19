@@ -166,13 +166,10 @@ public sealed partial class WebEngine
             CancellationToken cancellationToken = default
         )
         {
-            if (openPage && screen == OperationContext.FirstScreen && _tabs.AnyOpen && !_tabs.FirstOpen)
+            if (openPage && (screen is null || screen == OperationContext.FirstScreen))
             {
-                await OpenFirstTabAsync().ConfigureAwait(false);
-            }
-            else if (openPage && (screen is null || (screen == OperationContext.FirstScreen && !_tabs.AnyOpen)))
-            {
-                await EnsurePageAsync().ConfigureAwait(false);
+                await EnsurePageAsync(screen == OperationContext.FirstScreen, cancellationToken)
+                    .ConfigureAwait(false);
             }
 
             var (target, ready) = Resolved(screen);
@@ -603,17 +600,34 @@ public sealed partial class WebEngine
         }
 
         /// <summary>Reopens the first tab while other tabs are still in the context, and shows it (upstream's <c>openFirstTab</c>).</summary>
-        private async Task<AttemptTab> OpenFirstTabAsync()
+        private async Task<AttemptTab> OpenFirstTabAsync(CancellationToken cancellationToken = default)
         {
             var page = await CreatePageAsync(RequireContext()).ConfigureAwait(false);
-            var tab = Adopt(page, null, null, TabOrigin.First);
+            AttemptTab tab;
             try
             {
-                await InTurnAsync(() => ShowAsync(tab), rethrow: true).ConfigureAwait(false);
+                // A page returned after close or timeout never joins the session's tabs (upstream's `createTab`).
+                cancellationToken.ThrowIfCancellationRequested();
+                tab = Adopt(page, null, null, TabOrigin.First);
+            }
+            catch
+            {
+                await page.CloseAsync().ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                throw;
+            }
+
+            try
+            {
+                await InTurnAsync(() => ShowAsync(tab, cancellationToken), rethrow: true).ConfigureAwait(false);
             }
             catch
             {
                 // An unpublished replacement must disappear even if the browser refuses to close it; a screen already moved to it moves back.
+                if (!ReferenceEquals(ShownTab(), tab))
+                {
+                    _tabs.Drop(tab);
+                }
+
                 await page.CloseAsync().ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
                 await TabsSettledAsync().ConfigureAwait(false);
                 throw;
@@ -1108,8 +1122,9 @@ public sealed partial class WebEngine
         /// Shows a tab once its page is set up as the attempt's own is: the viewport a test asked for, the media features, its target on a
         /// persistent browser. Then the recording moves to it (upstream's <c>show</c>).
         /// </summary>
-        private async Task ShowAsync(AttemptTab tab)
+        private async Task ShowAsync(AttemptTab tab, CancellationToken cancellationToken = default)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var context = RequireContext();
             var page = tab.Page;
             if (ReferenceEquals(_page, page))
@@ -1118,6 +1133,7 @@ public sealed partial class WebEngine
             }
 
             await PrepareAsync(tab).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
 
             lock (_tabsLock)
             {

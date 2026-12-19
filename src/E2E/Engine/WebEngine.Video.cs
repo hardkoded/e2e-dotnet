@@ -153,6 +153,8 @@ public sealed partial class WebEngine
             }
         }
 
+        internal void SetVideo(IAttemptVideo video) => _video = video;
+
         private Task VideoPageOpenedAsync(IPage page) => _video?.PageOpenedAsync(page) ?? Task.CompletedTask;
 
         private Task VideoPageClosingAsync() => _video?.PageClosingAsync() ?? Task.CompletedTask;
