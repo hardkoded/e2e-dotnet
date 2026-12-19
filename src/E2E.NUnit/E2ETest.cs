@@ -181,7 +181,12 @@ public abstract partial class E2ETest : E2EFixture
             if (HasSession)
             {
                 HandOverAttempt();
-                CurrentSession?.StartSerialMember(CacheTitle(current.Test), current.Test.MethodName);
+                CurrentSession?.StartSerialMember(
+                    CacheTitle(current.Test),
+                    current.Test.MethodName,
+                    FailsOnAppError(method),
+                    FailOnAppErrorOption(method) == true
+                );
                 try
                 {
                     RequireAppErrorsForMember(method, CacheTitle(current.Test));
@@ -311,25 +316,6 @@ public abstract partial class E2ETest : E2EFixture
         // cut short can still drive the session.
         session.EnterTeardownBudget(current.CancellationToken);
 
-        // A setup test that passed saves its sessions; a contract it broke fails it, and its result stands as the verdict.
-        if (current.Result.Outcome.Status == global::NUnit.Framework.Interfaces.TestStatus.Passed)
-        {
-            try
-            {
-                await session.FinishSetupAsync(true, current.CancellationToken).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException)
-            {
-                // The run was cancelled: the test's own result stands.
-            }
-#pragma warning disable CA1031 // Reported below, after the session is released.
-            catch (Exception ex)
-#pragma warning restore CA1031
-            {
-                late ??= ex;
-            }
-        }
-
         // A test marked as expected to fail (the NUnit property E2E.Fail) has its verdict settled with the attempt.
         if (
             !skipped
@@ -351,6 +337,28 @@ public abstract partial class E2ETest : E2EFixture
             }
         }
 
+        // A setup test that passed every check, its app errors included, saves its sessions; a contract it broke fails it, and its result stands.
+        if (
+            current.Result.Outcome.Status == global::NUnit.Framework.Interfaces.TestStatus.Passed
+            && (ErrorForCache(current.Result) ?? late) is null
+        )
+        {
+            try
+            {
+                await session.FinishSetupAsync(true, current.CancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                // The run was cancelled: the test's own result stands.
+            }
+#pragma warning disable CA1031 // Reported below, after the session is released.
+            catch (Exception ex)
+#pragma warning restore CA1031
+            {
+                late ??= ex;
+            }
+        }
+
         if (
             (EngineInUse is not null || EngineHandleInUse is not null)
             && SessionHandover.TryOffer(
@@ -358,7 +366,14 @@ public abstract partial class E2ETest : E2EFixture
                 session,
                 EngineInUse,
                 EngineHandleInUse,
-                session.VerdictOf(ErrorForCache(current.Result) ?? late, current.CancellationToken)
+                session.VerdictOf(ErrorForCache(current.Result) ?? late, current.CancellationToken),
+                session.FailurePhase switch
+                {
+                    "afterEach" => RunPhase.AfterEach,
+                    "beforeEach" => RunPhase.BeforeEach,
+                    "beforeAll" => RunPhase.BeforeAll,
+                    _ => RunPhase.Body,
+                }
             )
         )
         {

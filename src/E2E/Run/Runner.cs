@@ -1883,6 +1883,12 @@ internal static partial class Runner
                         .ConfigureAwait(false);
                 }
 
+                // Soft failures fail the attempt once the body and hooks settled, before an app error can take the verdict from the failed assertion.
+                if (error is null)
+                {
+                    error = session.CloseSoftFailures();
+                }
+
                 // Read once every hook and teardown settled, so an error the app threw during an `afterEach` counts too. The failure that came first, a
                 // skip, or an interrupt stays the verdict. The clients the test launched and left open close first, so an error one reports while it
                 // closes counts as it would have had the test disposed of it.
@@ -1934,7 +1940,7 @@ internal static partial class Runner
                 session.AttemptDocument(),
                 session.AttemptNode(),
                 session.ResolvedConfig(),
-                error,
+                session.SettledError,
                 cleanup
             );
         }

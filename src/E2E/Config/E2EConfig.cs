@@ -697,7 +697,7 @@ public sealed class E2EConfig
                 App = existing?.App ?? new AppConfig(),
                 Trace = existing?.Trace ?? new(RecordingMode.RetainOnFailure, RecordingSource.Default),
                 Video = existing?.Video ?? new(RecordingMode.Off, RecordingSource.Default),
-                FailOnAppError = existing?.FailOnAppError ?? false,
+                FailOnAppError = existing?.FailOnAppError ?? FailOnAppError,
                 Needs = existing?.Needs ?? [],
                 EngineHandle = engine,
             }
@@ -722,7 +722,7 @@ public sealed class E2EConfig
                 App = existing?.App ?? new AppConfig(),
                 Trace = existing?.Trace ?? new(RecordingMode.RetainOnFailure, RecordingSource.Default),
                 Video = existing?.Video ?? new(RecordingMode.Off, RecordingSource.Default),
-                FailOnAppError = existing?.FailOnAppError ?? false,
+                FailOnAppError = existing?.FailOnAppError ?? FailOnAppError,
                 Needs = existing?.Needs ?? [],
                 Engine = engine,
             }

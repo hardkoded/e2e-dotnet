@@ -54,7 +54,7 @@ public sealed class MeasureSinceLastRunTests : TempDirTests
     }
 
     [Fact]
-    public async Task Runs_every_test_again_once_failOnAppError_turns_on_for_its_target_though_a_run_with_it_off_passed_them()
+    public async Task Partial_Runs_every_test_again_once_failOnAppError_turns_on_for_its_target_though_a_run_with_it_off_passed_them()
     {
         var dir = TempDir();
         GitRepo.InitRepo(dir);

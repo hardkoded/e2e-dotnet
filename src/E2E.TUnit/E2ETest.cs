@@ -179,8 +179,14 @@ public abstract class E2ETest : E2EFixture, ITestEndEventReceiver, ITestRegister
             {
                 AdoptSession(open);
                 HandOverAttempt();
-                open.StartSerialMember(CacheTitle(context), details.MethodName);
-                RequireAppErrorsForMember(TestMethodOf(details), CacheTitle(context));
+                var memberMethod = TestMethodOf(details);
+                open.StartSerialMember(
+                    CacheTitle(context),
+                    details.MethodName,
+                    FailsOnAppError(memberMethod),
+                    FailOnAppErrorOption(memberMethod) == true
+                );
+                RequireAppErrorsForMember(memberMethod, CacheTitle(context));
                 context.AddAsyncLocalValues();
                 return;
             }
@@ -341,21 +347,6 @@ public abstract class E2ETest : E2EFixture, ITestEndEventReceiver, ITestRegister
             pending.Late = ex;
         }
 
-        // A setup test that passed saves its sessions; a contract it broke fails it, and its result stands as the verdict.
-        if (pending.Late is null && pending.Outcome is { Failure: null, Skipped: null } && pending.Soft is null)
-        {
-            try
-            {
-                await session.FinishSetupAsync(true, cancellationToken).ConfigureAwait(false);
-            }
-#pragma warning disable CA1031 // Reported below, after the session is released.
-            catch (Exception ex)
-#pragma warning restore CA1031
-            {
-                pending.Late = ex;
-            }
-        }
-
         if (pending.Soft is not null)
         {
             throw pending.Soft;
@@ -389,10 +380,17 @@ public abstract class E2ETest : E2EFixture, ITestEndEventReceiver, ITestRegister
     {
         ArgumentNullException.ThrowIfNull(context);
         var completed = await FinishPendingAsync(context.Execution.Result, context).ConfigureAwait(false);
-        // An uncaught app error the test passed with fails it here, where TUnit's result is set, with the code the report carries.
+        // An uncaught app error (or a setup session that could not be saved) the test passed with fails it here, where TUnit's result is set.
         if (completed is TestException { Code: "APP_ERROR" } appError)
         {
             context.Execution.OverrideResult(TestState.Failed, $"{appError.Code}: {appError.Message}");
+        }
+        else if (completed is not null && context.Execution.Result?.State != TestState.Failed)
+        {
+            context.Execution.OverrideResult(
+                TestState.Failed,
+                completed is E2EException error ? $"{error.Code}: {error.Message}" : completed.Message
+            );
         }
     }
 
@@ -455,6 +453,21 @@ public abstract class E2ETest : E2EFixture, ITestEndEventReceiver, ITestRegister
                 {
                     pending.Session.FailurePhase = pending.Session.AppErrorAtBody ? "body" : "afterEach";
                     finalError = appErrors;
+                }
+            }
+
+            // A setup test that passed every check, its app errors included, saves its sessions; a contract it broke fails it.
+            if (finalError is null && pending.Outcome is { Failure: null, Skipped: null } && pending.Soft is null)
+            {
+                try
+                {
+                    await pending.Session.FinishSetupAsync(true, pending.CancellationToken).ConfigureAwait(false);
+                }
+#pragma warning disable CA1031 // Reported below, after the session is released.
+                catch (Exception ex)
+#pragma warning restore CA1031
+                {
+                    finalError = ex;
                 }
             }
 

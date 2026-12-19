@@ -249,7 +249,12 @@ public abstract class E2ETest : E2EFixture, IAsyncLifetime
             {
                 AdoptSession(open);
                 HandOverAttempt();
-                open.StartSerialMember(CacheTitle(test), test.TestCase.TestMethodName);
+                open.StartSerialMember(
+                    CacheTitle(test),
+                    test.TestCase.TestMethodName,
+                    FailsOnAppError(method),
+                    FailOnAppErrorOption(method) == true
+                );
                 RequireAppErrorsForMember(method, CacheTitle(test));
                 Running[test.UniqueID] = this;
                 return default;
@@ -669,8 +674,23 @@ public abstract class E2ETest : E2EFixture, IAsyncLifetime
             late = ex;
         }
 
-        // A setup test that passed saves its sessions; a contract it broke fails it, and its result stands as the verdict.
-        if (current.TestState?.Result is TestResult.Passed && soft is null && late is null)
+        // An app error the test passed with is found once the teardown is over, a derived DisposeAsync included (upstream's final check).
+        if ((ErrorForCache(current.TestState, soft, _refused) ?? late) is null)
+        {
+            var method = current.Test is { } test ? TestMethodOf(test) : null;
+            if (await AppErrorsAfterTeardownAsync(session, method).ConfigureAwait(false) is { } appErrors)
+            {
+                session.FailurePhase = session.AppErrorAtBody ? "body" : "afterEach";
+                late ??= appErrors;
+            }
+        }
+
+        // A setup test that passed every check, its app errors included, saves its sessions; a contract it broke fails it, and its result stands.
+        if (
+            current.TestState?.Result is TestResult.Passed
+            && soft is null
+            && (ErrorForCache(current.TestState, soft, _refused) ?? late) is null
+        )
         {
             try
             {
@@ -685,17 +705,6 @@ public abstract class E2ETest : E2EFixture, IAsyncLifetime
 #pragma warning restore CA1031
             {
                 late = ex;
-            }
-        }
-
-        // An app error the test passed with is found once the teardown is over, a derived DisposeAsync included (upstream's final check).
-        if ((ErrorForCache(current.TestState, soft, _refused) ?? late) is null)
-        {
-            var method = current.Test is { } test ? TestMethodOf(test) : null;
-            if (await AppErrorsAfterTeardownAsync(session, method).ConfigureAwait(false) is { } appErrors)
-            {
-                session.FailurePhase = session.AppErrorAtBody ? "body" : "afterEach";
-                late ??= appErrors;
             }
         }
 

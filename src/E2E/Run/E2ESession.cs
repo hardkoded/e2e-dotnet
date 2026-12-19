@@ -1288,7 +1288,8 @@ public sealed class E2ESession : IAsyncDisposable
                                     engineSessions,
                                     env,
                                     (key, placed) => session._contextRecordings?.Cache(key, placed)
-                                )
+                                ),
+                                () => session._failOnAppError
                             )
                         );
                     }
@@ -1372,10 +1373,17 @@ public sealed class E2ESession : IAsyncDisposable
         );
 
     /// <summary>A later member of a serial group began executing on this shared session (<c>test-started</c>, with the group's <c>SerialId</c>).</summary>
-    internal void StartSerialMember(string title, string? method)
+    internal void StartSerialMember(string title, string? method, bool? failOnAppError = null, bool fromTest = false)
     {
-        // Each member of a serial group is checked on its own uncaught errors (upstream's per-member app log store).
+        // Each member of a serial group is checked on its own uncaught errors (upstream's per-member app log store) and opens its own guests.
+        if (failOnAppError is { } option)
+        {
+            _failOnAppError = option;
+            _failOnAppErrorFromTest = fromTest;
+        }
+
         _scope.Steps.AppLogs.ResetUncaught();
+        _guests?.BeginSerialMember();
         AppErrorAtBody = false;
         _events?.MemberStarted(title, method);
     }

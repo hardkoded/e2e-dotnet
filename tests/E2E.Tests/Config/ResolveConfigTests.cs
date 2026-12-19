@@ -67,6 +67,32 @@ public sealed class ResolveConfigTests
         );
         Assert.Equal("INVALID_CONFIG", target.Code);
         Assert.Contains("targets[0].failOnAppError must be a boolean", target.Message, StringComparison.Ordinal);
+        var addedEngine = EngineManifest.DefineEngine(
+            new EngineSpec
+            {
+                Name = "added-engine",
+                Version = "1.0.0",
+                Platform = "web",
+            }
+        );
+        Assert.True(
+            E2EConfig
+                .Parse("""{ "failOnAppError": true }""", Root, Env())
+                .WithTarget("added", addedEngine)
+                .Targets.Single(item => item.Name == "added")
+                .FailOnAppError
+        );
+        Assert.False(
+            E2EConfig
+                .Parse(
+                    """{ "failOnAppError": true, "targets": [{ "name": "added", "failOnAppError": false }] }""",
+                    Root,
+                    Env()
+                )
+                .WithTarget("added", addedEngine)
+                .Targets.Single(item => item.Name == "added")
+                .FailOnAppError
+        );
     }
 
     [Fact]

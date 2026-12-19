@@ -768,6 +768,7 @@ public abstract class E2EFixture
         await fixture
             .StartSessionAsync(title, 1, failure => soft ??= failure, () => failed, cancellationToken, method)
             .ConfigureAwait(false);
+        await fixture.RequireAppErrorsForSessionAsync().ConfigureAwait(false);
         var session = fixture._session!;
         Exception? error = null;
         try
@@ -799,6 +800,13 @@ public abstract class E2EFixture
             if (soft is not null)
             {
                 throw soft;
+            }
+
+            await session.CloseGuestsAsync().ConfigureAwait(false);
+            if (session.UncaughtAppErrorFailure() is { } appErrors)
+            {
+                session.FailurePhase = "body";
+                throw appErrors;
             }
 
             await session.FinishSetupAsync(true, cancellationToken).ConfigureAwait(false);

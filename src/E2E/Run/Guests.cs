@@ -48,6 +48,12 @@ internal sealed class AttemptGuestSessions
     // The sessions the test opened, which the attempt closes.
     private readonly List<IGuestSession> _sessions = [];
 
+    // The serial member each guest belongs to: a shared session keeps its earlier members' guests for cleanup, but the active member only reads its own app errors.
+    private readonly Dictionary<IGuestSession, int> _members = new(ReferenceEqualityComparer.Instance);
+
+    // The serial member the session is on; zero for a test that is not in a serial group.
+    private int _member;
+
     private readonly List<GuestMirror> _mirrors = [];
 
     // The openings in flight: seats reserved and not taken yet, by what cancels each, with the call it is.
@@ -213,7 +219,26 @@ internal sealed class AttemptGuestSessions
     {
         lock (_gate)
         {
-            return [.. _sessions.Select(session => session.AppLogs)];
+            return
+            [
+                .. _sessions
+                    .Where(session => _members.TryGetValue(session, out var member) && member == _member)
+                    .Select(session => session.AppLogs),
+            ];
+        }
+    }
+
+    /// <summary>
+    /// Starts a later serial member on the same session: it may open contexts again, its final check closes them, and its app errors
+    /// exclude the guests an earlier member made.
+    /// </summary>
+    public void BeginSerialMember()
+    {
+        lock (_gate)
+        {
+            _member += 1;
+            _taking = true;
+            _closingAll = null;
         }
     }
 
@@ -228,11 +253,11 @@ internal sealed class AttemptGuestSessions
 
     private async Task CloseAllOnceAsync()
     {
-        List<IGuestSession> sessions;
+        List<IGuestSession> open;
         lock (_gate)
         {
             _taking = false;
-            sessions = [.. _sessions];
+            open = [.. _sessions];
         }
 
         CancelOpenings();
@@ -242,14 +267,20 @@ internal sealed class AttemptGuestSessions
             unsettled = [.. _unsettled];
         }
 
+        await Task.WhenAll(open.Select(CloseAsync)).ConfigureAwait(false);
         await Task.WhenAll(
-                sessions
-                    .Select(CloseAsync)
-                    .Concat(
-                        unsettled.Select(pair => WaitOutAsync(pair.Key, pair.Value, Interlocked.Increment(ref _ticket)))
-                    )
+                unsettled.Select(pair => WaitOutAsync(pair.Key, pair.Value, Interlocked.Increment(ref _ticket)))
             )
             .ConfigureAwait(false);
+
+        // An opening that took its seat before admission closed may have registered its session after the first snapshot.
+        List<IGuestSession> late;
+        lock (_gate)
+        {
+            late = [.. _sessions];
+        }
+
+        await Task.WhenAll(late.Select(CloseAsync)).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -1011,6 +1042,7 @@ internal sealed class AttemptGuestSessions
                 lock (owner._gate)
                 {
                     owner._sessions.Add(session);
+                    owner._members[session] = owner._member;
                     owner._labels[session] = $"the context \"{made.Name}\" the test made with context.CreateAsync()";
                 }
 

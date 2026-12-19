@@ -42,7 +42,7 @@ public sealed class FailOnAppErrorSelectTests
         TestTargetOptions.Of(type, type.GetMethod(method), _ => false).FailOnAppError;
 
     [Fact]
-    public void Resolves_a_tests_failOnAppError_innermost_first_and_leaves_an_unset_test_to_its_target()
+    public void Partial_Resolves_a_tests_failOnAppError_innermost_first_and_leaves_an_unset_test_to_its_target()
     {
         Assert.Null(Resolved(typeof(Plain), nameof(Plain.Test)));
         Assert.True(Resolved(typeof(OnClass), nameof(OnClass.Inherits)));
@@ -52,7 +52,7 @@ public sealed class FailOnAppErrorSelectTests
     }
 
     [Fact]
-    public void Keeps_each_serial_members_own_failOnAppError_in_the_selected_pair()
+    public void Partial_Keeps_each_serial_members_own_failOnAppError_in_the_selected_pair()
     {
         var col = CollectionOf(
             "tests/a.e2e.ts",

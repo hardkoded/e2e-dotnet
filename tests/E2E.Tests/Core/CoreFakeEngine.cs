@@ -19,6 +19,8 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
     private readonly List<EngineStorageData> _restored = [];
     private readonly List<(SemanticNode Node, LocatorAction Action)> _performed = [];
     private readonly bool _fills;
+    private readonly bool _counter;
+    private int _taps;
     private readonly Dictionary<string, string> _filled = [];
     private int _starts;
     private int _disposes;
@@ -47,12 +49,14 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
         string version = "1",
         bool logs = false,
         bool errors = false,
-        bool trackUrl = false
+        bool trackUrl = false,
+        bool counter = false
     )
     {
         Platform = platform;
         Version = version;
         _fills = fills;
+        _counter = counter;
         _trackUrl = trackUrl;
         VideoLinks = videoLinks ?? [];
         Scene = scene ?? [new SemanticNode(new NodeRef("submit", ""), Role: "button", Name: "Submit")];
@@ -248,25 +252,21 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
     {
         lock (_performed)
         {
-            if (_filled.Count == 0)
-            {
-                return Scene;
-            }
-
-            return
-            [
-                .. Scene.Select(node =>
-                    _filled.TryGetValue(node.Ref.Id, out var value)
-                        ? new SemanticNode(
-                            new NodeRef(node.Ref.Id, ""),
-                            Role: node.Role,
-                            Name: node.Name,
-                            Text: node.Text,
-                            Value: value
-                        )
-                        : node
-                ),
-            ];
+            var shown = Scene.Select(node =>
+                _filled.TryGetValue(node.Ref.Id, out var value)
+                    ? new SemanticNode(
+                        new NodeRef(node.Ref.Id, ""),
+                        Role: node.Role,
+                        Name: node.Name,
+                        Text: node.Text,
+                        Value: value
+                    )
+                    : node
+            );
+            var taps = Volatile.Read(ref _taps);
+            return _counter && taps > 0
+                ? [.. shown, new SemanticNode(new NodeRef("taps", ""), Role: "status", Name: $"Tapped {taps}")]
+                : [.. shown];
         }
     }
 
@@ -540,6 +540,11 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
                 if (owner._fills && action is LocatorAction.Fill fill)
                 {
                     owner._filled[node.Ref.Id] = fill.Value;
+                }
+
+                if (owner._counter && action is LocatorAction.Tap)
+                {
+                    Interlocked.Increment(ref owner._taps);
                 }
             }
 
