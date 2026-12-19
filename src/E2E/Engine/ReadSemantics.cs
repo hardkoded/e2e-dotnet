@@ -175,7 +175,8 @@ internal static class ReadSemantics
           // accessibility tree: a box with no size, which an empty landmark
           // has, and aria-hidden, which the node carries apart from this
           // since it still paints.
-          const hidden = (el, style = getComputedStyle(el)) => {
+          const hidden = memoized((el) => {
+            const style = styleOf(el);
             if (style.display === "contents") {
               // A host paints its shadow tree, so that counts as its children too.
               const children = [...el.childNodes, ...(shadowOf(el)?.childNodes ?? [])];
@@ -186,7 +187,7 @@ internal static class ReadSemantics
               return true;
             }
             return style.display === "none" || style.visibility !== "visible" || isInClosedDetails(el);
-          };
+          });
           const ariaHidden = (el) => (el.getAttribute("aria-hidden") || "").toLowerCase() === "true";
           // What stops the element and everything under it from rendering:
           // display: none, which no descendant can undo, and content-visibility:
