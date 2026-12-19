@@ -72,6 +72,27 @@ internal sealed partial class WhatwgUrl
     /// <summary>The query with its <c>?</c>, or empty (<c>URL.search</c>).</summary>
     public string Search => string.IsNullOrEmpty(_query) ? "" : "?" + _query;
 
+    /// <summary>
+    /// Sets the query as <c>URL.search</c> does: tabs and line breaks are dropped, one leading <c>?</c> is removed, and the rest is
+    /// percent-encoded with the query set of an HTTP(S) URL. An empty value clears the query.
+    /// </summary>
+    public void SetSearch(string value)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        var cleaned = TabsAndNewlines().Replace(value, "");
+        if (cleaned.Length == 0)
+        {
+            _query = null;
+            return;
+        }
+
+        _query = cleaned[0] == '?' ? cleaned[1..] : cleaned;
+        _query = Encode(_query, SpecialQuerySet);
+    }
+
+    /// <summary>Drops the fragment, as a fetch response's <c>url</c> does: the server never sees it.</summary>
+    public void RemoveFragment() => _fragment = null;
+
     /// <summary>The origin (<c>URL.origin</c>): scheme, host and port of a network URL, <c>null</c> for any other.</summary>
     public string Origin =>
         _scheme is "http" or "https" or "ws" or "wss" or "ftp"

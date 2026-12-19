@@ -139,7 +139,7 @@ Calls on `Device` run only on a device. Calls on `Screen`, `App`, `Agent`, and `
 | `label` on a command | `Step("label", body)` on `E2ETest` around the call; reports show the label with the call under it |
 | `runFlow: file.yaml`, `onFlowStart`, `onFlowComplete` | a method on the test class or a base class; `[SetUp]`, `[TearDown]` (NUnit), `InitializeAsync`, `DisposeAsync` (xUnit v3) |
 | `runFlow: { when: { visible } }` | `if (await locator.IsVisibleAsync()) { ... }`, see [Rewrite selectors](#rewrite-selectors) |
-| `repeat`, `runScript`, `evalScript`, `${output.x}`, `http.get` | C# in the test: loops, variables, and `HttpClient` |
+| `repeat`, `runScript`, `evalScript`, `${output.x}`, `http.get` | C# in the test: loops, variables, and the `Request` fixture, see [API](/api-testing/) |
 
 ## Rewrite selectors
 

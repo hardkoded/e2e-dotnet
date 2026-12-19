@@ -539,6 +539,21 @@ How long a replay waits for each recorded target and for the recorded end state.
 
 **Value:** [TimeSpan](https://learn.microsoft.com/dotnet/api/system.timespan)
 
+<a id="E2E_E2EFixture_Request_"></a>
+<a id="E2E_E2EFixture_Request"></a>
+
+### Request
+
+
+```csharp
+protected APIRequest Request { get; }
+```
+
+
+The `request` fixture: HTTP calls from the test, each one a step in the report (upstream's `request` fixture).
+
+**Value:** [APIRequest](/api/E2E/APIRequest/)
+
 <a id="E2E_E2EFixture_ResultsDirectory_"></a>
 <a id="E2E_E2EFixture_ResultsDirectory"></a>
 
