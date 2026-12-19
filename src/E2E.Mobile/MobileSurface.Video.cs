@@ -39,6 +39,13 @@ internal sealed partial class MobileSurface
 
         /// <summary>The stop in flight, shared: it outlives a caller's cancelled wait, and its result with it (upstream's <c>stopping</c>).</summary>
         public Task<JsonNode?>? Stopping { get; set; }
+
+        /// <summary>
+        /// Set when the daemon answered the start with a failure, not when the start was abandoned or its reply was lost. The device may
+        /// have begun recording before the step that failed, so the recording stays marked; a stop the device then answers with
+        /// <c>no active recording</c> confirms it refused.
+        /// </summary>
+        public volatile bool StartFailed;
     }
 
     /// <summary>The engine's own directory, below the attempt's, a recording is written into until the attempt ends.</summary>
@@ -269,24 +276,56 @@ internal sealed partial class MobileSurface
         Directory.CreateDirectory(dir);
 
         // Marked before the device is asked: a start that outlives its budget still records, and closing the session must be able to stop it.
+        if (cancellationToken.IsCancellationRequested)
+        {
+            throw DeviceSupport.Cancelled("start video recording cancelled");
+        }
+
         var recording = new ScreenRecording(dir, absolute, Now());
         _worker.Recording = recording;
         Track(recording);
 
         // The whole screen: an app scope refuses to start while no app is open, before app.open() and after closeApp().
-        var started = await CommandAsync(
-                "start video recording",
-                DeviceMethods.RecordingRecord,
-                Selection.ToArgs(
-                    ("action", JsonValue.Create("start")),
-                    ("path", JsonValue.Create(absolute)),
-                    ("quality", JsonValue.Create("medium")),
-                    ("recordingScope", JsonValue.Create("device")),
-                    ("hideTouches", Options.VideoTouches ? null : JsonValue.Create(true))
-                ),
-                cancellationToken
-            )
-            .ConfigureAwait(false);
+        JsonNode? started;
+        try
+        {
+            started = await CommandAsync(
+                    "start video recording",
+                    DeviceMethods.RecordingRecord,
+                    Selection.ToArgs(
+                        ("action", JsonValue.Create("start")),
+                        ("path", JsonValue.Create(absolute)),
+                        ("quality", JsonValue.Create("medium")),
+                        ("recordingScope", JsonValue.Create("device")),
+                        ("hideTouches", Options.VideoTouches ? null : JsonValue.Create(true))
+                    ),
+                    cancellationToken
+                )
+                .ConfigureAwait(false);
+        }
+        catch (Exception cause)
+        {
+            var sent = DeviceErrors.DaemonRequestSent(cause);
+            if (sent == false)
+            {
+                // Nothing reached the device, so there is no recording to stop.
+                ClearRecording(_worker, recording);
+                lock (_scratchGate)
+                {
+                    _recordings.Remove(recording);
+                }
+            }
+            else if (!cancellationToken.IsCancellationRequested && sent is null)
+            {
+                // The daemon answered the start with a failure, which is not proof the device refused: it adopts the native recording
+                // before steps that can still fail. A stop settles which it was.
+                recording.StartFailed = true;
+            }
+
+            // A dispatched start stays marked for close and a later stop: one abandoned to a timeout, a cancellation or an unread
+            // reply may yet land.
+            throw;
+        }
 
         // The device confirmed: it is recording from about now.
         recording.StartedAt = Now();
@@ -400,6 +439,12 @@ internal sealed partial class MobileSurface
             }
 
             return result;
+        }
+        catch (Exception cause) when (video.StartFailed && DeviceErrors.IsNoActiveRecording(cause))
+        {
+            // A failed start with nothing to stop was a refusal: forgotten, so the next start is not refused for it.
+            ClearRecording(_worker, video);
+            return null;
         }
         catch (Exception)
         {

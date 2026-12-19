@@ -329,6 +329,58 @@ public static partial class DeviceErrors
         && UnreadableCaptureReasons.Contains(reason);
 
     /// <summary>
+    /// The <c>details.reason</c> the client's transport fails a request with after sending it, when the daemon's reply could not be
+    /// read or parsed. agent-device 0.22.0 leaves <c>details.daemonRequestSent</c> off both.
+    /// </summary>
+    private static readonly HashSet<string> UnreadReplyReasons = ["daemon_response_read_failure", "daemon_response_invalid"];
+
+    /// <summary>
+    /// Whether a translated command reached the agent-device daemon, as the client's transport reports it: <c>false</c> when the
+    /// request never left this process, <c>true</c> when it was sent and no usable answer came back, so the command may still take
+    /// effect. Sent is <c>details.daemonRequestSent: true</c>, a reply the transport could not read or parse, or
+    /// <c>details.dispatched: 'unknown'</c>. Null for any other failure, the daemon's own answer included. <c>dispatched: 'no'</c>
+    /// proves nothing here: the client stamps it on a sent <c>record</c>, a command that does not act on the app. Upstream's
+    /// <c>daemonRequestSent</c>.
+    /// </summary>
+    public static bool? DaemonRequestSent(Exception? error)
+    {
+        if (error?.InnerException is not { } cause)
+        {
+            return null;
+        }
+
+        var details = Details(cause);
+        var sent = details.GetValueOrDefault("daemonRequestSent");
+        if (sent is bool flag)
+        {
+            return flag;
+        }
+
+        if (sent is JsonValue json && json.TryGetValue<bool>(out var jsonFlag))
+        {
+            return jsonFlag;
+        }
+
+        return details.GetValueOrDefault("dispatched") is "unknown"
+            || (details.GetValueOrDefault("reason") is string reason && UnreadReplyReasons.Contains(reason))
+            ? true
+            : null;
+    }
+
+    /// <summary>
+    /// True for a translated <c>record</c> stop the agent-device daemon refused because it holds no recording for the session:
+    /// <c>INVALID_ARGS</c> with the message <c>no active recording</c> (0.22.0), which carries no <c>details.reason</c> to read
+    /// instead. Upstream's <c>isNoActiveRecording</c>.
+    /// </summary>
+    public static bool IsNoActiveRecording(Exception? error) =>
+        error?.InnerException is AgentDeviceError cause
+        && AgentDeviceErrors.Normalize(cause) is { Code: "INVALID_ARGS" } normalized
+        && NoActiveRecording().IsMatch(normalized.Message);
+
+    [GeneratedRegex(@"\bno active recording\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, 1000)]
+    private static partial Regex NoActiveRecording();
+
+    /// <summary>
     /// True for a translated failure of the Android helper before it captured a hierarchy at startup. Only launch readiness may
     /// retry this: reading it as an empty screen in a locator could let an assertion about a missing element pass. Upstream's
     /// <c>isIncompleteAndroidCapture</c>.
