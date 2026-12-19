@@ -403,7 +403,7 @@ public sealed class SnapshotProjectionTests
         );
         Assert.Equal(S(("secure", true)), projected.Index[6].States);
         Assert.Equal(new ViewportSize(390, 844), projected.Viewport);
-        Assert.Equal("Settings", SnapshotProjection.ScreenTitle(projected));
+        Assert.Equal("Settings", SnapshotProjection.ScreenTitle(projected, MobilePlatform.Ios));
     }
 
     [Fact]
@@ -1297,8 +1297,13 @@ public sealed class SnapshotProjectionTests
         Assert.Null(title.Value);
         Assert.Equal("wifi", projected.Index[6].Node.Value);
         Assert.Equal("android:id/title", title.TestId);
-        Assert.Equal("Network & internet", SnapshotProjection.ScreenTitle(projected));
-        Assert.Null(SnapshotProjection.ScreenTitle(Project(N("e1", type: "android.widget.FrameLayout", label: "x"))));
+        Assert.Equal("Network & internet", SnapshotProjection.ScreenTitle(projected, MobilePlatform.Android));
+        Assert.Null(
+            SnapshotProjection.ScreenTitle(
+                Project(N("e1", type: "android.widget.FrameLayout", label: "x")),
+                MobilePlatform.Android
+            )
+        );
     }
 
     [Fact]
@@ -1491,42 +1496,139 @@ public sealed class SnapshotProjectionTests
     [Fact]
     public void Reads_an_iOS_title_from_the_bar_identifier_only_when_the_bar_shows_that_text()
     {
-        Assert.Equal("General", SnapshotProjection.ScreenTitle(Project(SettingsNodes)));
+        Assert.Equal("General", SnapshotProjection.ScreenTitle(Project(SettingsNodes), MobilePlatform.Ios));
         var pushed = Project(
             N("@e1", depth: 0, type: "NavigationBar", label: "Benchmark Examples", identifier: "Today"),
             N("@e2", depth: 1, type: "Button", label: "Benchmark Examples"),
             N("@e3", depth: 1, type: "StaticText", label: "Today")
         );
-        Assert.Equal("Today", SnapshotProjection.ScreenTitle(pushed));
-        Assert.Null(SnapshotProjection.ScreenTitle(Project(N("@e1", type: "NavigationBar", identifier: "About"))));
+        Assert.Equal("Today", SnapshotProjection.ScreenTitle(pushed, MobilePlatform.Ios));
+        Assert.Null(SnapshotProjection.ScreenTitle(
+                Project(N("@e1", type: "NavigationBar", identifier: "About")),
+                MobilePlatform.Ios
+            ));
         Assert.Null(
             SnapshotProjection.ScreenTitle(
                 Project(
                     N("@e1", depth: 0, type: "NavigationBar", identifier: "MyApp.InboxController"),
                     N("@e2", depth: 1, type: "Button", label: "Back")
-                )
+                ),
+                MobilePlatform.Ios
             )
         );
         var untitled = Project(
             N("@e1", depth: 0, type: "NavigationBar", identifier: "_TtGC7SwiftUI32NavigationStackHosting"),
             N("@e2", depth: 1, type: "Button", label: "Share")
         );
-        Assert.Null(SnapshotProjection.ScreenTitle(untitled));
+        Assert.Null(SnapshotProjection.ScreenTitle(untitled, MobilePlatform.Ios));
         var textOnly = Project(
             N("@e1", depth: 0, type: "navigation-bar"),
             N("@e2", depth: 1, type: "static-text", label: "About")
         );
-        Assert.Null(SnapshotProjection.ScreenTitle(textOnly));
+        Assert.Null(SnapshotProjection.ScreenTitle(textOnly, MobilePlatform.Ios));
         Assert.Null(
-            SnapshotProjection.ScreenTitle(Project(N("@e1", type: "NavigationBar", label: "Settings", identifier: " ")))
+            SnapshotProjection.ScreenTitle(
+                Project(N("@e1", type: "NavigationBar", label: "Settings", identifier: " ")),
+                MobilePlatform.Ios
+            )
         );
-        Assert.Null(SnapshotProjection.ScreenTitle(Project(N("@e1", type: "button", label: "Go"))));
+        Assert.Null(
+            SnapshotProjection.ScreenTitle(Project(N("@e1", type: "button", label: "Go")), MobilePlatform.Ios)
+        );
     }
 
     [Fact]
     public void Never_reads_an_Android_toolbar_resource_id_as_its_title()
     {
         var untitled = Project(N("e1", type: "android.view.ViewGroup", identifier: "com.example:id/toolbar"));
-        Assert.Null(SnapshotProjection.ScreenTitle(untitled));
+        Assert.Null(SnapshotProjection.ScreenTitle(untitled, MobilePlatform.Android));
+    }
+
+    [Fact]
+    public void Uses_a_bare_Heading_as_a_screen_title_only_on_iOS()
+    {
+        var projected = Project(
+            N("e1", type: "Window", rect: new Rect(0, 0, 390, 844)),
+            N("e2", type: "Heading", label: "Today", rect: new Rect(20, 80, 100, 30))
+        );
+        Assert.Null(SnapshotProjection.ScreenTitle(projected, MobilePlatform.Android));
+        Assert.Equal("Today", SnapshotProjection.ScreenTitle(projected, MobilePlatform.Ios));
+    }
+
+    private static RawNode[] RevylSettingsGeneral() =>
+        System.Text.Json.JsonSerializer.Deserialize<RawNode[]>(
+            File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "revyl-ios-settings-general.json")),
+            new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)
+        )!;
+
+    private static Rect Moved(Rect rect, double dy) => rect with { Y = rect.Y + dy };
+
+    [Fact]
+    public void Reads_an_iOS_title_from_the_top_heading_of_a_tree_read_through_the_accessibility_service_which_has_no_navigation_bar()
+    {
+        // Settings > General on a Revyl simulator, read through IDB and flattened as agent-device's Revyl plugin hands it over.
+        var nodes = RevylSettingsGeneral();
+        Assert.Equal("General", SnapshotProjection.ScreenTitle(Project(nodes), MobilePlatform.Ios));
+        var scrolled = nodes.Select(node => node.Type == "Heading" ? node with { Rect = Moved(node.Rect!.Value, -400) } : node).ToArray();
+        Assert.Null(SnapshotProjection.ScreenTitle(Project(scrolled), MobilePlatform.Ios));
+        var lower = nodes.Select(node => node.Type == "Heading" ? node with { Rect = Moved(node.Rect!.Value, 400) } : node).ToArray();
+        Assert.Null(SnapshotProjection.ScreenTitle(Project(lower), MobilePlatform.Ios));
+        RawNode[] barred =
+        [
+            .. nodes,
+            N("e9", index: 8, parentIndex: 0, depth: 1, type: "NavigationBar", identifier: "Keyboard"),
+            N("e10", index: 9, parentIndex: 8, depth: 2, type: "StaticText", label: "Keyboard"),
+        ];
+        Assert.Equal("Keyboard", SnapshotProjection.ScreenTitle(Project(barred), MobilePlatform.Ios));
+    }
+
+    [Fact]
+    public void Reads_no_heading_title_once_a_scroll_moves_the_title_above_the_screen_even_with_the_subtitle_heading_still_in_the_top_band()
+    {
+        var nodes = RevylSettingsGeneral();
+        string? ScrolledBy(double offset) =>
+            SnapshotProjection.ScreenTitle(
+                Project(
+                    nodes
+                        .Select(node => node.ParentIndex == 2 ? node with { Rect = Moved(node.Rect!.Value, -offset) } : node)
+                        .ToArray()
+                ),
+                MobilePlatform.Ios
+            );
+
+        Assert.Equal(["General", "General", "General"], new[] { 0.0, 100, 200 }.Select(ScrolledBy));
+        Assert.Equal([null, null, null], new[] { 245.0, 250, 300 }.Select(ScrolledBy));
+    }
+
+    [Fact]
+    public void Takes_no_heading_title_from_a_heading_that_is_not_drawn_on_the_screen_sits_in_a_web_page_or_is_an_Android_class_nor_without_screen_positions()
+    {
+        var nodes = RevylSettingsGeneral();
+        string? TitleWith(RawNode heading) =>
+            SnapshotProjection.ScreenTitle(
+                Project([nodes[0], nodes[1], nodes[2], heading with { Index = 8, ParentIndex = 2, Depth = 2 }, .. nodes.Skip(3)]),
+                MobilePlatform.Ios
+            );
+        RawNode Heading(string label, Rect rect, string type = "Heading") =>
+            N("h1", type: type, label: label, rect: rect);
+
+        Assert.Equal("General", TitleWith(Heading("Hidden", new Rect(40, 120, 80, 26)) with { VisibleToUser = false }));
+        Assert.Equal("General", TitleWith(Heading("Zero", new Rect(40, 120, 0, 0))));
+        Assert.Equal("General", TitleWith(Heading("Beside", new Rect(480, 120, 80, 26))));
+        Assert.Equal("General", TitleWith(Heading("Behind", new Rect(-120, 120, 80, 26))));
+        Assert.Equal("General", TitleWith(Heading("   ", new Rect(40, 120, 80, 26))));
+        Assert.Equal(
+            "General",
+            TitleWith(Heading("Android", new Rect(40, 120, 80, 26), "com.example.widgets.Heading"))
+        );
+        RawNode[] inPage =
+        [
+            .. nodes.Take(3),
+            N("w1", index: 8, parentIndex: 2, depth: 2, type: "WebView", rect: new Rect(0, 100, 440, 800)),
+            N("w2", index: 9, parentIndex: 8, depth: 3, type: "Heading", label: "Article H1", rect: new Rect(20, 120, 200, 30)),
+            .. nodes.Skip(3),
+        ];
+        Assert.Equal("General", SnapshotProjection.ScreenTitle(Project(inPage), MobilePlatform.Ios));
+        Assert.Null(SnapshotProjection.ScreenTitle(Project(nodes), MobilePlatform.Ios, viewport: null));
     }
 }

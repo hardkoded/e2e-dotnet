@@ -736,10 +736,7 @@ internal sealed partial class MobileSurface
         _generation = projected.Index.ToDictionary(entry => entry.Id, entry => Bind(entry, projected));
         var viewport = await ViewportForAsync(projected.Screen, budget, cancellationToken).ConfigureAwait(false);
         var shown = ShownViewport(viewport);
-        Route = DeviceSupport.ScreenLocation(
-            LocationApp(raw),
-            SnapshotProjection.ScreenTitle(projected)
-        ) ?? "";
+        Route = LocationFor(raw, projected, viewport) ?? "";
         var (pixels, maskedRegionCount) =
             options?.Pixels == true
                 ? await CapturePixelsAsync(projected, viewport, options.Comparable, budget, cancellationToken)

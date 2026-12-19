@@ -270,10 +270,7 @@ internal sealed partial class MobileSurface
             sink(
                 new Observation
                 {
-                    Route = DeviceSupport.ScreenLocation(
-                        LocationApp(raw),
-                        SnapshotProjection.ScreenTitle(projected)
-                    ) ?? "",
+                    Route = LocationFor(raw, projected, viewport) ?? "",
                     Roots = [SnapshotProjection.ScreenRoot(projected.Roots, viewport)],
                     Viewport = new TraceViewport((int)Math.Round(viewport.Width), (int)Math.Round(viewport.Height)),
                     Truncated = raw.Truncated || raw.Sparse,

@@ -304,6 +304,13 @@ internal sealed partial class MobileSurface
         }
     }
 
+    /// <summary>Observations and traces use the same title rules, even when the capture lacks screen coordinates. Upstream's <c>locationFor</c>.</summary>
+    private string? LocationFor(RawSnapshot raw, ProjectedSnapshot projected, ViewportSize viewport)
+    {
+        var title = SnapshotProjection.ScreenTitle(projected, Options.Platform, projected.OriginUnknown ? null : viewport);
+        return DeviceSupport.ScreenLocation(LocationApp(raw), title);
+    }
+
     /// <summary>
     /// The app a capture's location names. The pinned app goes by the target's declared <c>app.identity</c>: a recording anchors on the
     /// location, and the bundle id of a build flavor (<c>com.example.app.pr123</c>) would keep it from replaying on any other build the cache

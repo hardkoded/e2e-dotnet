@@ -701,11 +701,18 @@ public static partial class SnapshotProjection
     /// The visible screen's title. On iOS, the navigation bar's identifier when a text inside the bar shows
     /// it: UIKit and SwiftUI put the title in both, while the bar's label is the back button on a pushed
     /// screen and an untitled screen's identifier is a class name with no such text. On Android, the
-    /// toolbar's own label, else the first text inside it. A toolbar's resource id is never a title. Null
-    /// when the screen has no title bar, which is the honest answer for a launch screen, a full-screen
+    /// toolbar's own label, else the first text inside it. A toolbar's resource id is never a title. An iOS tree read
+    /// through the accessibility service (IDB, as Revyl's simulators report it) has no navigation bar: there the title is
+    /// its first heading (<see cref="TitleHeading"/>), an element XCTest never reports. The snapshot's viewport is the
+    /// screen its frames are measured against; a caller passes none when the frames are not screen positions, and then no
+    /// heading is read. Null when the screen has no title, which is the honest answer for a launch screen, a full-screen
     /// sheet, or Android's Settings home.
     /// </summary>
-    public static string? ScreenTitle(ProjectedSnapshot snapshot)
+    public static string? ScreenTitle(ProjectedSnapshot snapshot, MobilePlatform platform) =>
+        ScreenTitle(snapshot, platform, snapshot.Viewport);
+
+    /// <summary><see cref="ScreenTitle(ProjectedSnapshot, MobilePlatform)"/> with the screen its frames are measured against named by the caller, null where they are not screen positions (upstream's <c>{ ...projected, viewport }</c>).</summary>
+    public static string? ScreenTitle(ProjectedSnapshot snapshot, MobilePlatform platform, ViewportSize? viewport)
     {
         var bar = snapshot.Index.FirstOrDefault(entry => entry.Kind == "navigation-bar")
             ?? snapshot.Index.FirstOrDefault(entry =>
@@ -713,7 +720,7 @@ public static partial class SnapshotProjection
             );
         if (bar is null)
         {
-            return null;
+            return platform == MobilePlatform.Ios ? TitleHeading(snapshot, viewport)?.Raw.Label : null;
         }
 
         // Whitespace is not a title. Trimming stays here: the name of every node is read without it.
@@ -741,6 +748,50 @@ public static partial class SnapshotProjection
                 entry.Node.Role == "text" && TextOf(entry.Raw.Label) is not null && IsWithin(entry, bar)
             )
             ?.Raw.Label;
+    }
+
+    /// <summary>
+    /// The heading that titles an iOS screen with no navigation bar: the first drawn heading in tree order, when it starts in the top
+    /// third of the screen. The first, not the first in that band: once a scroll moves the title above the screen, the subtitle heading
+    /// under it is no title, so the screen is untitled until the title comes back. A heading hidden from the user, without a frame, or
+    /// beside the screen (a carousel's other page) is not drawn on it, a web page's headings are its content, and an Android node whose
+    /// class happens to end in <c>Heading</c> is not one at all. Upstream's <c>titleHeading</c>.
+    /// </summary>
+    private static ProjectedNode? TitleHeading(ProjectedSnapshot snapshot, ViewportSize? screen)
+    {
+        if (screen is not { } viewport)
+        {
+            return null;
+        }
+
+        var first = snapshot.Index.FirstOrDefault(entry =>
+            entry.Kind == "heading"
+            && !IsAndroidClass(entry.Raw.Type)
+            && entry.Raw.Label is { } label
+            && label.Trim().Length > 0
+            && entry.Node.States?.Hidden != true
+            && entry.Raw.Rect is { } rect
+            && rect.Width > 0
+            && rect.Height > 0
+            && rect.X < viewport.Width
+            && rect.X + rect.Width > 0
+            && !InsideWebView(entry)
+        );
+        return first?.Raw.Rect is { } box && box.Y >= 0 && box.Y < viewport.Height / 3 ? first : null;
+    }
+
+    /// <summary>True when <paramref name="entry"/> sits inside a web view, whose headings belong to the page.</summary>
+    private static bool InsideWebView(ProjectedNode entry)
+    {
+        for (var current = entry.Parent; current is not null; current = current.Parent)
+        {
+            if (current.Kind == "web-view")
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>True when <paramref name="entry"/> is a strict descendant of <paramref name="ancestor"/>.</summary>
