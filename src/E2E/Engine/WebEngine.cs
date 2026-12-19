@@ -8290,18 +8290,29 @@ internal static partial class WebErrors
         return AnsiPattern().Replace(cause.Message, "");
     }
 
-    /// <summary>An unexpected failure: a timeout becomes <c>OPERATION_TIMEOUT</c>, anything else <c>ENGINE_FAILURE</c>.</summary>
-    public static EngineException Translate(Exception cause, string label)
+    /// <summary>
+    /// An unexpected failure: a selector Playwright cannot parse is a test-code <c>INVALID_LOCATOR</c>, a timeout becomes
+    /// <c>OPERATION_TIMEOUT</c>, anything else <c>ENGINE_FAILURE</c> (upstream's <c>translatePwError</c>).
+    /// </summary>
+    public static E2EException Translate(Exception cause, string label)
     {
-        if (cause is EngineException classified)
+        if (cause is E2EException classified)
         {
             return classified;
         }
 
         var text = label + ": " + Message(cause);
-        return cause is System.TimeoutException
-            ? new EngineException(EngineErrorCodes.OperationTimeout, text, cause)
-            : new EngineException(EngineErrorCodes.EngineFailure, text, cause);
+        if (cause is System.TimeoutException)
+        {
+            return new EngineException(EngineErrorCodes.OperationTimeout, text, cause);
+        }
+
+        if (IsSelectorParseError(cause))
+        {
+            return new TestException("INVALID_LOCATOR", label + " failed: " + Message(cause), cause);
+        }
+
+        return new EngineException(EngineErrorCodes.EngineFailure, text, cause);
     }
 
     /// <summary>
@@ -8397,10 +8408,17 @@ internal static partial class WebErrors
         return NavigationRacePattern().IsMatch(Message(cause));
     }
 
-    /// <summary>A read that lost its document to a navigation is a retryable <c>NODE_STALE</c>, so the caller observes the new document.</summary>
-    public static EngineException NavigationStaleOr(Exception cause, string label)
+    /// <summary>Whether Playwright refused to parse the selector it was given (upstream's <c>isSelectorParseError</c>).</summary>
+    public static bool IsSelectorParseError(Exception cause)
     {
-        if (cause is not EngineException && cause is not System.TimeoutException && IsNavigationRace(cause))
+        var text = Message(cause);
+        return SelectorParsePattern().IsMatch(text) || LocatorExpressionParsePattern().IsMatch(text);
+    }
+
+    /// <summary>A read that lost its document to a navigation is a retryable <c>NODE_STALE</c>, so the caller observes the new document.</summary>
+    public static E2EException NavigationStaleOr(Exception cause, string label)
+    {
+        if (cause is not E2EException && cause is not System.TimeoutException && IsNavigationRace(cause))
         {
             return new EngineException(
                 EngineErrorCodes.NodeStale,
@@ -8429,6 +8447,12 @@ internal static partial class WebErrors
             return Translate(cause, label);
         }
 
+        // Before the stale words are read: an unparsable selector is a test-code mistake whatever else its message says.
+        if (IsSelectorParseError(cause))
+        {
+            return Translate(cause, label);
+        }
+
         var text = Message(cause);
         if (StalePattern().IsMatch(text) || IsNavigationRace(cause))
         {
@@ -8439,10 +8463,8 @@ internal static partial class WebErrors
     }
 
     /// <summary>Classifies the failure of an input call with no element behind it: a keystroke or a pointer event.</summary>
-    public static EngineException ClassifyInput(Exception cause, string label)
-    {
-        return InputCutOff(cause, label) ?? Translate(cause, label);
-    }
+    public static E2EException ClassifyInput(Exception cause, string label) =>
+        InputCutOff(cause, label) ?? Translate(cause, label);
 
     /// <summary>
     /// Whether a failed Playwright action had dispatched its input, read from its call log: in the message for a timeout, and for an
@@ -8480,6 +8502,15 @@ internal static partial class WebErrors
         }
 
         var cause = sensitive ? null : rawCause;
+        // A selector the engine cannot parse says nothing about the element, so it is decided before every message-shaped branch:
+        // a selector that happens to contain "not found" or "not editable" is not read as stale or unactionable.
+        if (IsSelectorParseError(rawCause))
+        {
+            return cause is null
+                ? new TestException("INVALID_LOCATOR", kind + " failed: " + text)
+                : new TestException("INVALID_LOCATOR", kind + " failed: " + text, cause);
+        }
+
         // A strict mode violation is a located match that turned ambiguous: stale before any input, so the runner
         // locates again; possibly committed once the call log shows the input went out.
         if (StrictModePattern().IsMatch(text))
@@ -8646,4 +8677,15 @@ internal static partial class WebErrors
         RegexOptions.IgnoreCase
     )]
     private static partial Regex NavigationRacePattern();
+
+    /// <summary>Playwright's words for a selector it cannot parse (upstream's <c>SELECTOR_PARSE_PATTERN</c>).</summary>
+    [GeneratedRegex("while parsing (?:css )?selector|Malformed selector:", RegexOptions.IgnoreCase)]
+    private static partial Regex SelectorParsePattern();
+
+    /// <summary>A locator call's invalid XPath or regular expression, which the browser reports generically (upstream's <c>LOCATOR_EXPRESSION_PARSE_PATTERN</c>).</summary>
+    [GeneratedRegex(
+        @"\blocator\.\w+:.*(?:is not a valid XPath expression|Invalid regular expression)",
+        RegexOptions.IgnoreCase
+    )]
+    private static partial Regex LocatorExpressionParsePattern();
 }

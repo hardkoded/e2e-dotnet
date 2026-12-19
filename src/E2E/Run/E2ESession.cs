@@ -37,6 +37,9 @@ public sealed class E2ESession : IAsyncDisposable
     private bool _sharesLaunch;
     private TraceOutput? _trace;
 
+    // The route this session's own app log goes to, which a serial group's shared session turns off between members.
+    private AppLogRoute? _appLog;
+
     // The route a serial group's member took from the session that launched it, which it lets go of when its entries end.
     private AppLogRoute? _sharedAppLog;
 
@@ -797,8 +800,12 @@ public sealed class E2ESession : IAsyncDisposable
                 )
             );
 
-            // What the app did on its own while the engine launched waits here, and goes under the step it happened in.
-            (sharedAppLog ?? appLog).Route((appEvent, at) => scope.Steps.RecordAppEvent(appEvent, at));
+            // What the app did on its own while the engine launched waits here, and goes under the step it happened in. A serial group's
+            // launcher has no attempt of its own, so what the app logs waits for its first member.
+            if (!options.LaunchesSerialGroup)
+            {
+                (sharedAppLog ?? appLog).Route((appEvent, at) => scope.Steps.RecordAppEvent(appEvent, at));
+            }
             // What the engine downloaded while it launched waits here too, and is kept in the order it arrived.
             downloads.Route(download => KeepEngineDownloadAsync(scope, download));
 
@@ -1236,6 +1243,7 @@ public sealed class E2ESession : IAsyncDisposable
                     _launched = launched,
                     _sharesLaunch = options.Shared is not null,
                     _trace = trace,
+                    _appLog = appLog,
                     _filePrefix = options.Shared is null ? "" : attemptId + "-",
                     _sharedAppLog = sharedAppLog,
                     _sessions = options.Sessions,
@@ -1400,7 +1408,13 @@ public sealed class E2ESession : IAsyncDisposable
         );
 
     /// <summary>A later member of a serial group began executing on this shared session (<c>test-started</c>, with the group's <c>SerialId</c>).</summary>
-    internal void StartSerialMember(string title, string? method) => _events?.MemberStarted(title, method);
+    internal void StartSerialMember(string title, string? method)
+    {
+        // A member's app.logs and app.errors start empty; what the app logged since the member before waits as the trace's alone.
+        _scope.Steps.AppLogs.Reset();
+        _appLog?.Route((appEvent, at) => _scope.Steps.RecordAppEvent(appEvent, at));
+        _events?.MemberStarted(title, method);
+    }
 
     /// <summary>
     /// Names this session's attempt in the flow of the caller, for a later test of a serial group that shares the session: its setup does not start
@@ -1832,6 +1846,10 @@ public sealed class E2ESession : IAsyncDisposable
         var index = _serialMembers.Count;
         var startedAt = _memberStartedAt ?? _scope.StartedAt;
         var now = DateTimeOffset.UtcNow;
+        // What a shared session's app logs from here waits for the next member, as the trace's alone: this member's app.logs is done, and the next
+        // member's starts empty.
+        _appLog?.Route(null, traceOnly: true);
+        _scope.Steps.AppLogs.Close();
         var verdict = predecessorFailed ? null : VerdictOf(error, cancellationToken);
         var status = predecessorFailed ? AttemptStatus.Skipped : StatusOf(error, cancellationToken);
         var failed = status is not (AttemptStatus.Passed or AttemptStatus.Skipped);
@@ -2160,8 +2178,9 @@ public sealed class E2ESession : IAsyncDisposable
         var stepFailure =
             _hostedClose is not null && (timedOut ?? soft ?? abandoned ?? interrupted) is null ? Verdict() : null;
         // What the engine reports from here belongs to no attempt: nothing more is kept for app.Logs, and its subscriptions end.
-        _scope.Steps.AppLogs.Close();
+        _appLog?.Route(null, traceOnly: true);
         _sharedAppLog?.Route(null, traceOnly: true);
+        _scope.Steps.AppLogs.Close();
         // Every download the engine reported is on disk, or among the failures, before the verdict reads them and the engine deletes its copies.
         Exception? unkept = null;
         try
