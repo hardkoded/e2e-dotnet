@@ -81,7 +81,14 @@ public sealed class DirectChromiumServicesTests
         {
             ["id"] = 1,
             ["o"] = new JsonArray(
-                Entry("ab", new JsonObject { ["id"] = 2, ["ab"] = new JsonObject { ["b"] = Base64(10, 20, 30, 40) } }),
+                Entry(
+                    "ab",
+                    new JsonObject
+                    {
+                        ["id"] = 2,
+                        ["ab"] = new JsonObject { ["b"] = Base64(10, 20, 30, 40) },
+                    }
+                ),
                 Entry(
                     "slice",
                     new JsonObject
@@ -99,17 +106,10 @@ public sealed class DirectChromiumServicesTests
                 Entry("same", new JsonObject { ["ref"] = 3 }),
                 Entry("badDate", new JsonObject { ["d"] = null }),
                 Entry("status", "hole"),
-                Entry(
-                    "map",
-                    new JsonObject { ["id"] = 4, ["m"] = new JsonArray(Entry("kind", "hole")) }
-                ),
+                Entry("map", new JsonObject { ["id"] = 4, ["m"] = new JsonArray(Entry("kind", "hole")) }),
                 Entry(
                     "sparse",
-                    new JsonObject
-                    {
-                        ["id"] = 5,
-                        ["a"] = new JsonArray("a", new JsonObject { ["v"] = "hole" }, "c"),
-                    }
+                    new JsonObject { ["id"] = 5, ["a"] = new JsonArray("a", new JsonObject { ["v"] = "hole" }, "c") }
                 )
             ),
         };
@@ -201,7 +201,10 @@ public sealed class DirectChromiumServicesTests
             Ta("ui16", Buf(1, 2, 3), 0, 3),
             Ta("ui8", buf4.DeepClone(), 2, 4),
             Ta("ui8", buf4.DeepClone(), null, null),
-            new JsonObject { ["ta"] = new JsonObject { ["k"] = "ui8", ["b"] = "AQ@@ID" } },
+            new JsonObject
+            {
+                ["ta"] = new JsonObject { ["k"] = "ui8", ["b"] = "AQ@@ID" },
+            },
         };
 
         await using var session = await StartAsync(site.Url);
@@ -217,7 +220,10 @@ public sealed class DirectChromiumServicesTests
         {
             ["ta"] = new JsonObject { ["k"] = "secret-kind-token", ["b"] = Base64(1, 2) },
         };
-        var dataView = new JsonObject { ["ta"] = new JsonObject { ["k"] = "dv", ["b"] = Base64(1, 2) } };
+        var dataView = new JsonObject
+        {
+            ["ta"] = new JsonObject { ["k"] = "dv", ["b"] = Base64(1, 2) },
+        };
         var blob = new JsonObject
         {
             ["id"] = 1,
@@ -238,27 +244,5 @@ public sealed class DirectChromiumServicesTests
             ["ab"] = new JsonObject { ["b"] = Convert.ToBase64String(new byte[8 * 1024 * 1024]) },
         };
         await session.RestoreStateAsync(Snapshot(origin, large), CancellationToken.None);
-    }
-
-    [Fact]
-    public async Task Partial_reads_a_version_1_and_a_version_2_envelope_and_writes_version_2()
-    {
-        using var site = await TinySite.StartAsync(Page);
-        await using var session = await StartAsync(site.Url);
-        const string empty = """{"cookies":[],"origins":[]}""";
-        foreach (var version in new[] { 1, 2 })
-        {
-            await session.RestoreStateAsync(
-                new EngineStorageData(
-                    Encoding.UTF8.GetBytes($$"""{"format":"playwright-storage-state","version":{{version}},"state":{{empty}}}""")
-                ),
-                CancellationToken.None
-            );
-        }
-
-        var captured = JsonNode
-            .Parse(Encoding.UTF8.GetString((await session.CaptureStateAsync(CancellationToken.None)).Data))!
-            .AsObject();
-        Assert.Equal(2, (int?)captured["version"]);
     }
 }

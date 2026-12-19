@@ -115,9 +115,9 @@ internal static class StorageState
                 throw Invalid("malformed IndexedDB typed array buffer reference");
             }
 
-            if (IntegerOf(buf, "ref") is { } reference)
+            if (NumberOf(buf, "ref") is not null)
             {
-                return buffers.TryGetValue(reference, out var cached)
+                return IntegerOf(buf, "ref") is { } reference && buffers.TryGetValue(reference, out var cached)
                     ? cached.Bytes
                     : throw Invalid("malformed IndexedDB typed array buffer reference");
             }
@@ -143,9 +143,14 @@ internal static class StorageState
                 return value?.DeepClone();
             }
 
-            if (NumberOf(node, "ref") is { } referenceNumber)
+            // A `ref` that names nothing (or is not a whole number) passes through, as upstream's `Map.get` miss does.
+            if (NumberOf(node, "ref") is not null)
             {
-                var reference = (int)referenceNumber;
+                if (IntegerOf(node, "ref") is not { } reference)
+                {
+                    return node.DeepClone();
+                }
+
                 if (buffers.TryGetValue(reference, out var shared))
                 {
                     return new JsonObject { ["ab"] = new JsonObject { ["b"] = shared.B } };
@@ -189,7 +194,9 @@ internal static class StorageState
             {
                 if (!PlaywrightTypedArrayBytesPerElement.TryGetValue(kind, out var bytesPerElement))
                 {
-                    throw Invalid("IndexedDB DataView and Float16Array values cannot be restored into Firefox or WebKit");
+                    throw Invalid(
+                        "IndexedDB DataView and Float16Array values cannot be restored into Firefox or WebKit"
+                    );
                 }
 
                 if (ta.ContainsKey("buf"))
@@ -264,11 +271,7 @@ internal static class StorageState
 
             if (node["m"] is JsonArray map)
             {
-                return WithField(
-                    node,
-                    "m",
-                    new JsonArray([.. map.Select(entry => RewriteEntry(entry, key: true))])
-                );
+                return WithField(node, "m", new JsonArray([.. map.Select(entry => RewriteEntry(entry, key: true))]));
             }
 
             if (node.ContainsKey("blob"))

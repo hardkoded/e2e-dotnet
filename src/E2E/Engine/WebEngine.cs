@@ -3910,7 +3910,8 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 .ConfigureAwait(false);
             try
             {
-                await RestoreStorageAsync(candidate, StorageState.ToPlaywrightStorageState(data).ToJsonString(), budget).ConfigureAwait(false);
+                await RestoreStorageAsync(candidate, StorageState.ToPlaywrightStorageState(data).ToJsonString(), budget)
+                    .ConfigureAwait(false);
                 await Within(budget, ConfigureAsync(candidate)).ConfigureAwait(false);
             }
             catch
