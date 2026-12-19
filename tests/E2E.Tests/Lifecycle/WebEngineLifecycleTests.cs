@@ -276,8 +276,7 @@ public sealed class WebEngineLifecycleTests
                 DeviceScaleFactor = 2,
             }
         );
-        Task<double> Ratio() =>
-            WebEngine.SurfaceOf(session)!.Page().EvaluateAsync<double>("() => devicePixelRatio");
+        Task<double> Ratio() => WebEngine.SurfaceOf(session)!.Page().EvaluateAsync<double>("() => devicePixelRatio");
         var state = await session.CaptureStateAsync(CancellationToken.None);
 
         await session.ClearStateAsync(CancellationToken.None);

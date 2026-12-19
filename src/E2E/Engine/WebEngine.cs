@@ -2383,7 +2383,15 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             {
                 var viewport = await WebSupport.CurrentViewportAsync(page, budget).ConfigureAwait(false);
                 return await WebObserve
-                    .CapturePixelsAsync(page, budget, viewport, fullPage, scale, _seams.CapturePage, _captureDeviceScaleFactor)
+                    .CapturePixelsAsync(
+                        page,
+                        budget,
+                        viewport,
+                        fullPage,
+                        scale,
+                        _seams.CapturePage,
+                        _captureDeviceScaleFactor
+                    )
                     .ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
