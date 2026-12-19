@@ -174,13 +174,7 @@ internal sealed class AppLogStore
         }
     }
 
-    private LogStream<T> Stream<T>(
-        string api,
-        Func<bool> reports,
-        string capability,
-        StepRecorder? steps,
-        Kind<T> kind
-    )
+    private LogStream<T> Stream<T>(string api, Func<bool> reports, string capability, StepRecorder? steps, Kind<T> kind)
     {
         void Require()
         {
@@ -201,7 +195,9 @@ internal sealed class AppLogStore
                 Require();
                 // A test may set a provider key after the entry arrived, as before a step.
                 Secrecy.RegisterProviderKeys();
-                return Task.FromResult<IReadOnlyList<T>>([.. Held(kind, after).Select(each => kind.Redact(each.Value))]);
+                return Task.FromResult<IReadOnlyList<T>>([
+                    .. Held(kind, after).Select(each => kind.Redact(each.Value)),
+                ]);
             }
 
             return steps is null ? Body() : steps.RunAsync(StepKind.Resource, api + ".snapshot", "", Body);
