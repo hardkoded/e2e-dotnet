@@ -177,6 +177,15 @@ public sealed class WebEngineOptions
     /// </summary>
     public WebViewport? Viewport { get; init; } = WebViewport.Default;
 
+    /// <summary>
+    /// How many device pixels draw one CSS pixel, such as <c>2</c> for a Retina display; default <c>1</c>. <c>screen.screenshot()</c>
+    /// is then that many times the viewport on each side, while an observation's pixels stay in CSS pixels. The factor outlives a
+    /// state reset and a session restore. Must be a number above 0 and needs a <see cref="Viewport"/> size: <c>Viewport = null</c> leaves
+    /// the window at its own scale. A persistent context
+    /// (<c>Connect.ReconnectEndpoint</c>, or a provider with <c>Scope = Attempt</c>) refuses it.
+    /// </summary>
+    public double? DeviceScaleFactor { get; init; }
+
     /// <summary>The attribute that carries an element's test id: what <c>GetByTestId</c> resolves and <see cref="SemanticNode.TestId"/> reports.</summary>
     public string TestIdAttribute { get; init; } = "data-testid";
 
@@ -1141,6 +1150,11 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             ValidatePixelSize("web({ Viewport })", viewport);
         }
 
+        if (options.DeviceScaleFactor is { } deviceScaleFactor)
+        {
+            ValidateDeviceScaleFactor(deviceScaleFactor, options.Viewport);
+        }
+
         foreach (var (name, value) in options.Headers ?? new Dictionary<string, string>())
         {
             if (!ProtectedApp.HeaderNamePattern().IsMatch(name))
@@ -1235,6 +1249,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 ("userAgent", options.UserAgent is not null),
                 ("locale", options.Locale is not null),
                 ("timezoneId", options.TimezoneId is not null),
+                ("deviceScaleFactor", options.DeviceScaleFactor is not null),
             }
                 .Where(option => option.Set)
                 .Select(option => option.Name)
@@ -1301,6 +1316,23 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     + string.Join(", ", BrowserConnection.BrowserNames)
                     + ", or a browser provider, got "
                     + ((int)browser).ToString(System.Globalization.CultureInfo.InvariantCulture)
+            );
+        }
+    }
+
+    /// <summary><c>web({ DeviceScaleFactor })</c>: a number above 0, beside a viewport size the browser can scale (upstream <c>validateDeviceScaleFactor</c>).</summary>
+    private static void ValidateDeviceScaleFactor(double factor, WebViewport? viewport)
+    {
+        if (!double.IsFinite(factor) || factor <= 0)
+        {
+            throw new EngineException("INVALID_CONFIG", "web({ deviceScaleFactor }) must be a number above 0");
+        }
+
+        if (viewport is null)
+        {
+            throw new EngineException(
+                "INVALID_CONFIG",
+                "web({ deviceScaleFactor }) needs a viewport size; viewport: null leaves the window at its own scale"
             );
         }
     }
@@ -1817,6 +1849,12 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             TimezoneId = options.TimezoneId,
         };
 
+        // A device scale only rides a viewport size: a null viewport leaves the window at its own scale.
+        if (options.DeviceScaleFactor is { } deviceScaleFactor && viewport is not null)
+        {
+            context.DeviceScaleFactor = (float)deviceScaleFactor;
+        }
+
         // On the context too, so a tab the app opens itself starts with the configured values before the session reaches it.
         ConfiguredMedia(options).ApplyTo(context);
         if (options.UserAgent is not null)
@@ -1966,6 +2004,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         private readonly object _pageLock = new();
         private Task<IPage>? _pendingPage;
         private ViewportSize? _viewport;
+        private readonly double? _captureDeviceScaleFactor;
 
         // The media features every page the attempt opens emulates: the configured ones, until EmulateMediaAsync changes them.
         private WebMedia _media;
@@ -2032,6 +2071,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             _testIdAttribute = options.TestIdAttribute;
             _credentials = credentials;
             _media = ConfiguredMedia(options);
+            _captureDeviceScaleFactor = options.Viewport is null ? null : options.DeviceScaleFactor ?? 1;
             _viewport = options.Viewport is { } viewport
                 ? new ViewportSize { Width = viewport.Width, Height = viewport.Height }
                 : null;
@@ -2292,7 +2332,8 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                             viewport,
                             options?.FullPage == true,
                             options?.Scale,
-                            _seams.CapturePage
+                            _seams.CapturePage,
+                            _captureDeviceScaleFactor
                         )
                         .ConfigureAwait(false);
                     if (!pixels.MaskingProven)
@@ -2342,7 +2383,15 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             {
                 var viewport = await WebSupport.CurrentViewportAsync(page, budget).ConfigureAwait(false);
                 return await WebObserve
-                    .CapturePixelsAsync(page, budget, viewport, fullPage, scale, _seams.CapturePage)
+                    .CapturePixelsAsync(
+                        page,
+                        budget,
+                        viewport,
+                        fullPage,
+                        scale,
+                        _seams.CapturePage,
+                        _captureDeviceScaleFactor
+                    )
                     .ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
