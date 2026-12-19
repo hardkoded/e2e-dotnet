@@ -24,7 +24,7 @@ internal interface IArgentDaemon
 
 /// <summary>
 /// The lease's agent-device daemon (upstream's <c>daemon.ts</c>): <see cref="StartAsync"/> and <see cref="StopAsync"/>. Upstream's
-/// <c>agentDevice()</c>, which finds the installed agent-device package, has no counterpart: the port runs the one version
+/// <c>agentDevice()</c>, which finds the installed agent-device package, is <c>AgentDeviceDaemon.AgentDeviceAsync</c>: the port runs the one version
 /// <see cref="AgentDeviceVersion.Pinned"/>, through <see cref="AgentDeviceDaemon"/>.
 /// </summary>
 internal sealed class ArgentDaemon(
