@@ -380,13 +380,16 @@ public sealed partial class Agent
                 );
                 budget.TraceRecording = cache.Mode == CacheMode.ReadWrite;
                 budget.ToolCalled = session.NoteToolCall;
-                _scope.Acts.Add(session.Pending);
                 if (cache.Staged is { } staged)
                 {
                     lock (staged)
                     {
                         staged.Add(session.Pending);
                     }
+                }
+                else
+                {
+                    _scope.Acts.Add(session.Pending);
                 }
             }
 
