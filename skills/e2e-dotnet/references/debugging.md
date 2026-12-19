@@ -138,7 +138,8 @@ docs/reference/errors.mdx ("Common errors"). The ones you meet most:
 
 - `LOCATOR_NOT_FOUND`: read the accessible name on the screen at failure;
   `exact: false`, a `Regex`, `screen.FrameLocator` for an iframe, or
-  `App.OpenAsync` first.
+  `App.OpenAsync` first. For a string role name or a `Filter("text")` the
+  message can end with `; did you mean "x"?`: up to three similar names.
 - `LOCATOR_AMBIGUOUS`: a name, a container scope, `Filter(...)`, `First()`, or
   `Nth(i)`.
 - `ACTION_FAILED` with `selectOption found no option` on web: check the
