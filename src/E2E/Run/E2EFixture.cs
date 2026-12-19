@@ -872,11 +872,15 @@ public abstract class E2EFixture
                 throw soft;
             }
 
-            await session.CloseGuestsAsync().ConfigureAwait(false);
-            if (session.UncaughtAppErrorFailure() is { } appErrors)
+            // Only a setup that asked for it fails on what the app threw: an opted-out setup still publishes its sessions.
+            if (fixture.FailsOnAppError(method))
             {
-                session.FailurePhase = "body";
-                throw appErrors;
+                await session.CloseGuestsAsync().ConfigureAwait(false);
+                if (session.UncaughtAppErrorFailure() is { } appErrors)
+                {
+                    session.FailurePhase = "body";
+                    throw appErrors;
+                }
             }
 
             await session.FinishSetupAsync(true, cancellationToken).ConfigureAwait(false);
