@@ -14,11 +14,29 @@ internal static class BlobFile
     /// held in memory whole. With <paramref name="exclusive"/> a file already there is an <see cref="IOException"/> and left alone.
     /// A write that fails part-way, or that <paramref name="cancellationToken"/> cancels, removes what it wrote. Upstream's <c>writeBlob</c>.
     /// </summary>
-    public static async Task WriteBlobAsync(
+    public static Task WriteBlobAsync(
         string file,
         Blob blob,
         bool exclusive = false,
         CancellationToken cancellationToken = default
+    ) => WriteAsync(file, blob, exclusive, cancellationToken);
+
+    /// <summary>
+    /// <see cref="WriteBlobAsync(string, Blob, bool, CancellationToken)"/> for chunks in place of a <see cref="Blob"/>: they are taken one by one, so each is
+    /// made only when the file takes it. Upstream's <c>writeBlob</c> with an <c>Iterable&lt;Uint8Array&gt;</c>.
+    /// </summary>
+    public static Task WriteBlobAsync(
+        string file,
+        IEnumerable<ReadOnlyMemory<byte>> chunks,
+        bool exclusive = false,
+        CancellationToken cancellationToken = default
+    ) => WriteAsync(file, chunks, exclusive, cancellationToken);
+
+    private static async Task WriteAsync(
+        string file,
+        object content,
+        bool exclusive,
+        CancellationToken cancellationToken
     )
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -32,10 +50,21 @@ internal static class BlobFile
         );
         try
         {
-            var source = blob.OpenRead();
-            await using (source.ConfigureAwait(false))
+            if (content is Blob blob)
             {
-                await source.CopyToAsync(target, 81920, cancellationToken).ConfigureAwait(false);
+                var source = blob.OpenRead();
+                await using (source.ConfigureAwait(false))
+                {
+                    await source.CopyToAsync(target, 81920, cancellationToken).ConfigureAwait(false);
+                }
+            }
+            else
+            {
+                foreach (var chunk in (IEnumerable<ReadOnlyMemory<byte>>)content)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    await target.WriteAsync(chunk, cancellationToken).ConfigureAwait(false);
+                }
             }
 
             await target.FlushAsync(cancellationToken).ConfigureAwait(false);

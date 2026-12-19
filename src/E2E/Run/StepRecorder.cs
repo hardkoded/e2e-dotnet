@@ -38,6 +38,7 @@ internal sealed class StepRecorder : IStepReport
     private readonly Action<StepProgress, StepRecord>? _mirror;
     private readonly string? _projectRoot;
     private readonly Func<string, string>? _redact;
+    private readonly Func<string, string>? _redactCut;
     private readonly CancellationToken _cancellation;
     private readonly Func<CancellationToken>? _signal;
     private readonly bool _cancelsOnTestTimeout;
@@ -146,7 +147,8 @@ internal sealed class StepRecorder : IStepReport
         _mirror = options.Mirror;
         _projectRoot = options.ProjectRoot;
         _redact = options.Redact;
-        AppLogs = new AppLogStore(RedactText);
+        _redactCut = options.RedactCut ?? options.Redact;
+        AppLogs = new AppLogStore(RedactText, text => _redactCut?.Invoke(text) ?? text);
         _cancellation = options.Cancellation;
         _signal = options.Signal;
         _reason = options.Reason;
