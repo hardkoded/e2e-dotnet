@@ -1503,10 +1503,12 @@ public sealed class SnapshotProjectionTests
             N("@e3", depth: 1, type: "StaticText", label: "Today")
         );
         Assert.Equal("Today", SnapshotProjection.ScreenTitle(pushed, MobilePlatform.Ios));
-        Assert.Null(SnapshotProjection.ScreenTitle(
+        Assert.Null(
+            SnapshotProjection.ScreenTitle(
                 Project(N("@e1", type: "NavigationBar", identifier: "About")),
                 MobilePlatform.Ios
-            ));
+            )
+        );
         Assert.Null(
             SnapshotProjection.ScreenTitle(
                 Project(
@@ -1532,9 +1534,7 @@ public sealed class SnapshotProjectionTests
                 MobilePlatform.Ios
             )
         );
-        Assert.Null(
-            SnapshotProjection.ScreenTitle(Project(N("@e1", type: "button", label: "Go")), MobilePlatform.Ios)
-        );
+        Assert.Null(SnapshotProjection.ScreenTitle(Project(N("@e1", type: "button", label: "Go")), MobilePlatform.Ios));
     }
 
     [Fact]
@@ -1569,9 +1569,13 @@ public sealed class SnapshotProjectionTests
         // Settings > General on a Revyl simulator, read through IDB and flattened as agent-device's Revyl plugin hands it over.
         var nodes = RevylSettingsGeneral();
         Assert.Equal("General", SnapshotProjection.ScreenTitle(Project(nodes), MobilePlatform.Ios));
-        var scrolled = nodes.Select(node => node.Type == "Heading" ? node with { Rect = Moved(node.Rect!.Value, -400) } : node).ToArray();
+        var scrolled = nodes
+            .Select(node => node.Type == "Heading" ? node with { Rect = Moved(node.Rect!.Value, -400) } : node)
+            .ToArray();
         Assert.Null(SnapshotProjection.ScreenTitle(Project(scrolled), MobilePlatform.Ios));
-        var lower = nodes.Select(node => node.Type == "Heading" ? node with { Rect = Moved(node.Rect!.Value, 400) } : node).ToArray();
+        var lower = nodes
+            .Select(node => node.Type == "Heading" ? node with { Rect = Moved(node.Rect!.Value, 400) } : node)
+            .ToArray();
         Assert.Null(SnapshotProjection.ScreenTitle(Project(lower), MobilePlatform.Ios));
         RawNode[] barred =
         [
@@ -1590,7 +1594,9 @@ public sealed class SnapshotProjectionTests
             SnapshotProjection.ScreenTitle(
                 Project(
                     nodes
-                        .Select(node => node.ParentIndex == 2 ? node with { Rect = Moved(node.Rect!.Value, -offset) } : node)
+                        .Select(node =>
+                            node.ParentIndex == 2 ? node with { Rect = Moved(node.Rect!.Value, -offset) } : node
+                        )
                         .ToArray()
                 ),
                 MobilePlatform.Ios
@@ -1606,7 +1612,18 @@ public sealed class SnapshotProjectionTests
         var nodes = RevylSettingsGeneral();
         string? TitleWith(RawNode heading) =>
             SnapshotProjection.ScreenTitle(
-                Project([nodes[0], nodes[1], nodes[2], heading with { Index = 8, ParentIndex = 2, Depth = 2 }, .. nodes.Skip(3)]),
+                Project([
+                    nodes[0],
+                    nodes[1],
+                    nodes[2],
+                    heading with
+                    {
+                        Index = 8,
+                        ParentIndex = 2,
+                        Depth = 2,
+                    },
+                    .. nodes.Skip(3),
+                ]),
                 MobilePlatform.Ios
             );
         RawNode Heading(string label, Rect rect, string type = "Heading") =>
@@ -1625,7 +1642,15 @@ public sealed class SnapshotProjectionTests
         [
             .. nodes.Take(3),
             N("w1", index: 8, parentIndex: 2, depth: 2, type: "WebView", rect: new Rect(0, 100, 440, 800)),
-            N("w2", index: 9, parentIndex: 8, depth: 3, type: "Heading", label: "Article H1", rect: new Rect(20, 120, 200, 30)),
+            N(
+                "w2",
+                index: 9,
+                parentIndex: 8,
+                depth: 3,
+                type: "Heading",
+                label: "Article H1",
+                rect: new Rect(20, 120, 200, 30)
+            ),
             .. nodes.Skip(3),
         ];
         Assert.Equal("General", SnapshotProjection.ScreenTitle(Project(inPage), MobilePlatform.Ios));

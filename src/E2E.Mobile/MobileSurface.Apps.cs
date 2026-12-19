@@ -307,7 +307,11 @@ internal sealed partial class MobileSurface
     /// <summary>Observations and traces use the same title rules, even when the capture lacks screen coordinates. Upstream's <c>locationFor</c>.</summary>
     private string? LocationFor(RawSnapshot raw, ProjectedSnapshot projected, ViewportSize viewport)
     {
-        var title = SnapshotProjection.ScreenTitle(projected, Options.Platform, projected.OriginUnknown ? null : viewport);
+        var title = SnapshotProjection.ScreenTitle(
+            projected,
+            Options.Platform,
+            projected.OriginUnknown ? null : viewport
+        );
         return DeviceSupport.ScreenLocation(LocationApp(raw), title);
     }
 

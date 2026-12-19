@@ -238,7 +238,11 @@ public sealed class ObservationTests
     {
         var h = Harness.Create(app: app => app with { BundleId = "Example", Identity = "stable" });
         var session = await h.Boot();
-        h.Fake.Respond(DeviceMethods.AppsOpen, _ => new JsonObject { ["appName"] = "Example", ["appBundleId"] = "com.example.pr" });
+        h.Fake.Respond(DeviceMethods.AppsOpen, _ => new JsonObject
+        {
+            ["appName"] = "Example",
+            ["appBundleId"] = "com.example.pr",
+        });
         await session.RestartAsync(CancellationToken.None);
 
         JsonObject Snapshot(string name, string id)
@@ -253,7 +257,11 @@ public sealed class ObservationTests
         h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ => Snapshot("Other", "Example"));
         Assert.Equal("Example / General", (await session.ObserveAsync(CancellationToken.None)).Route);
 
-        h.Fake.Respond(DeviceMethods.AppsOpen, _ => new JsonObject { ["appName"] = "Example", ["appBundleId"] = "com.example.store" });
+        h.Fake.Respond(DeviceMethods.AppsOpen, _ => new JsonObject
+        {
+            ["appName"] = "Example",
+            ["appBundleId"] = "com.example.store",
+        });
         await session.Surface.OpenAppAsync("com.example.store");
 
         h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ => Snapshot("Example", "com.example.store"));

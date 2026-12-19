@@ -348,7 +348,10 @@ internal sealed class DeviceActions : IDeviceActions
                 // distinguish lost digits from an app edit.
                 var paced =
                     session.Options.Platform == MobilePlatform.Ios
-                    && (session.LeaseProvider is not { } provider || !MobileSurface.ProviderTextBackends.Contains(provider))
+                    && (
+                        session.LeaseProvider is not { } provider
+                        || !MobileSurface.ProviderTextBackends.Contains(provider)
+                    )
                     && action is LocatorAction.Fill { Sensitive: false }
                     && !(target.States.TryGetValue("secure", out var secure) && secure)
                     && IosPacedDigits.IsMatch(text);

@@ -447,7 +447,10 @@ public sealed class ContextDeviceMembersDismissingAKeyboardAgentDeviceRefusesTes
         RawNode[] form =
         [
             FormNodes[0],
-            FormNodes[1] with { Type = "CollectionView" },
+            FormNodes[1] with
+            {
+                Type = "CollectionView",
+            },
             .. rows,
             N("@e22", index: 22, parentIndex: 0, type: "NavigationBar", rect: new Rect(0, 0, 390, 844)),
         ];

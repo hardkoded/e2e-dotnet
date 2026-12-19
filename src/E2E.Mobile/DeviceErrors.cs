@@ -332,7 +332,11 @@ public static partial class DeviceErrors
     /// The <c>details.reason</c> the client's transport fails a request with after sending it, when the daemon's reply could not be
     /// read or parsed. agent-device 0.22.0 leaves <c>details.daemonRequestSent</c> off both.
     /// </summary>
-    private static readonly HashSet<string> UnreadReplyReasons = ["daemon_response_read_failure", "daemon_response_invalid"];
+    private static readonly HashSet<string> UnreadReplyReasons =
+    [
+        "daemon_response_read_failure",
+        "daemon_response_invalid",
+    ];
 
     /// <summary>
     /// Whether a translated command reached the agent-device daemon, as the client's transport reports it: <c>false</c> when the
@@ -361,7 +365,8 @@ public static partial class DeviceErrors
             return jsonFlag;
         }
 
-        return details.GetValueOrDefault("dispatched") is "unknown"
+        return
+            details.GetValueOrDefault("dispatched") is "unknown"
             || (details.GetValueOrDefault("reason") is string reason && UnreadReplyReasons.Contains(reason))
             ? true
             : null;
@@ -394,9 +399,12 @@ public static partial class DeviceErrors
 
         // Instrumentation reports the exception directly. Persistent sessions nest it under helper.
         var details = Details(cause);
-        var type =
-            details.GetValueOrDefault("errorType")
-            ?? (details.GetValueOrDefault("helper") is IReadOnlyDictionary<string, object?> helper ? helper.GetValueOrDefault("errorType") : null);
+        var type = details.GetValueOrDefault("errorType")
+            ?? (
+                details.GetValueOrDefault("helper") is IReadOnlyDictionary<string, object?> helper
+                    ? helper.GetValueOrDefault("errorType")
+                    : null
+            );
         return type is IncompleteCaptureException;
     }
 

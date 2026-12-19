@@ -1854,7 +1854,10 @@ public sealed class LifecycleTests
         var shapes = new[]
         {
             new Dictionary<string, object?> { ["errorType"] = errorType },
-            new Dictionary<string, object?> { ["helper"] = new Dictionary<string, object?> { ["errorType"] = errorType } },
+            new Dictionary<string, object?>
+            {
+                ["helper"] = new Dictionary<string, object?> { ["errorType"] = errorType },
+            },
         };
         foreach (var details in shapes)
         {
@@ -1865,7 +1868,9 @@ public sealed class LifecycleTests
                 details
             );
             var reads = 0;
-            h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ => ++reads == 2 ? FakeDeviceClient.SettingsSnapshot() : throw incomplete);
+            h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ =>
+                ++reads == 2 ? FakeDeviceClient.SettingsSnapshot() : throw incomplete
+            );
             var session = await h.Boot();
             await session.RestartAsync(OpenWithin(TimeSpan.FromSeconds(2)), CancellationToken.None);
             Assert.Single(h.Fake.Methods(), method => method == DeviceMethods.AppsOpen);

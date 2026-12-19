@@ -1350,9 +1350,10 @@ internal sealed partial class MobileSurface
                 return;
             }
 
-            var to = gesture == "horizontal"
-                ? new Point(point.X - (viewport.Width * KeyboardDragRatio), point.Y)
-                : new Point(point.X, point.Y - (viewport.Height * KeyboardDragRatio));
+            var to =
+                gesture == "horizontal"
+                    ? new Point(point.X - (viewport.Width * KeyboardDragRatio), point.Y)
+                    : new Point(point.X, point.Y - (viewport.Height * KeyboardDragRatio));
             await CommandAsync(
                     "keyboard.dismiss",
                     (client, token) =>

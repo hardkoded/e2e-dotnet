@@ -767,12 +767,7 @@ public sealed class DeterministicActionsTests
         controller.CancelAfter(TimeSpan.FromMilliseconds(20));
 
         var cancelled = await Assert.ThrowsAsync<EngineException>(() =>
-            session.PerformAtAsync(
-                new Point(10, 20),
-                new PointerAction.Tap(),
-                OperationContext.Test,
-                controller.Token
-            )
+            session.PerformAtAsync(new Point(10, 20), new PointerAction.Tap(), OperationContext.Test, controller.Token)
         );
 
         Assert.Equal("CANCELLED", cancelled.Code);
