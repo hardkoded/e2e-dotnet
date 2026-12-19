@@ -655,6 +655,32 @@ public sealed class CoreTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Redacts_the_screenshot_path_of_an_agent_error_an_operation_throws()
+    {
+        var fake = new CoreFakeEngine
+        {
+            OnNavigate = _ => new AgentException("ACTION_FAILED", "the step failed", false)
+            {
+                Screenshot = "/artifacts/hunter2-secret/failure.png",
+            },
+        };
+        var session = await HostOf(
+            fake,
+            new LaunchOptions
+            {
+                App = FakeApp,
+                Secrets = new Dictionary<string, string?> { ["SHOP_PASSWORD"] = "hunter2-secret" },
+            }
+        );
+
+        var failure = await Assert.ThrowsAnyAsync<AgentException>(() => session.Screen.NavigateAsync("/broken"));
+
+        Assert.Equal("ACTION_FAILED", failure.Code);
+        Assert.Equal("/artifacts/<secret:SHOP_PASSWORD>/failure.png", failure.Screenshot);
+        await session.CloseAsync();
+    }
+
+    [Fact]
     public async Task Cancels_only_the_closing_contexts_running_calls_each_by_name_at_its_own_line()
     {
         var slow = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
