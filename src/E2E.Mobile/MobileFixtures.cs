@@ -7,7 +7,7 @@ namespace E2E.Mobile;
 /// <summary>
 /// What a context on a <see cref="MobileEngineAdapter"/> holds beside <c>App</c>: its <see cref="Context"/> (the app on the device, with the device's
 /// members flat on it) and its <see cref="Screen"/>. Read it from <c>context.Members&lt;MobileFixtures&gt;()</c> after a typed
-/// <see cref="Launch.LaunchAsync{TFixtures}"/>. Upstream's <c>MobileFixtures</c> (<c>mobile/fixtures.ts</c>); the deprecated <c>device</c> alias is not
+/// <see cref="Launch.LaunchAsync{TFixtures}(E2E.Engine.IEngine{TFixtures}, LaunchOptions, CancellationToken)"/>. Upstream's <c>MobileFixtures</c> (<c>mobile/fixtures.ts</c>); the deprecated <c>device</c> alias is not
 /// exposed, since <c>Device</c> is internal here and <see cref="MobileContext"/> carries every member.
 /// </summary>
 public sealed class MobileFixtures
