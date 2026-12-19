@@ -439,9 +439,17 @@ public class WindowContext : Context
     /// The open screens: <see cref="Screen"/> first while it is open, then the others in the order they opened; with <paramref name="match"/>, only the
     /// ones it picks.
     /// </summary>
-    public async Task<IReadOnlyList<WindowScreen>> ScreensAsync(
+    public Task<IReadOnlyList<WindowScreen>> ScreensAsync(
         ScreenMatcher? match = null,
         CancellationToken cancellationToken = default
+    ) =>
+        _engine.Steps is { } steps
+            ? steps.UnrecordedAsync(() => ReadScreensAsync(match, cancellationToken))
+            : ReadScreensAsync(match, cancellationToken);
+
+    private async Task<IReadOnlyList<WindowScreen>> ReadScreensAsync(
+        ScreenMatcher? match,
+        CancellationToken cancellationToken
     )
     {
         var listed = await Windows.ListAsync(Operation(cancellationToken)).ConfigureAwait(false);
