@@ -446,6 +446,7 @@ public sealed partial class ArgentDevices : IDeviceProvider
         catch (Exception cause) when (cause is IOException or UnauthorizedAccessException)
         {
             // The directory is gone already.
+            System.Diagnostics.Debug.WriteLine(cause.Message);
         }
 
         // Logging out releases the machine; the orchestrator erases its simulators for the next tenant. On a budget of its own: the
@@ -498,6 +499,7 @@ public sealed partial class ArgentDevices : IDeviceProvider
             catch (Exception cause) when (cause is IOException or UnauthorizedAccessException)
             {
                 // The directory is gone already.
+                System.Diagnostics.Debug.WriteLine(cause.Message);
             }
         }
 
@@ -534,6 +536,7 @@ public sealed partial class ArgentDevices : IDeviceProvider
             catch (OperationCanceledException)
             {
                 // Released.
+                System.Diagnostics.Debug.WriteLine("ignored");
             }
         });
 
@@ -548,6 +551,7 @@ public sealed partial class ArgentDevices : IDeviceProvider
         catch (Exception cause) when (cause is IOException or UnauthorizedAccessException)
         {
             // Not removable now: the watchdog, or the next run's temp cleanup, finds it.
+            System.Diagnostics.Debug.WriteLine(cause.Message);
         }
     }
 }

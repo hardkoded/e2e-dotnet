@@ -28,6 +28,7 @@ public sealed class DaemonTests : IDisposable
             catch (InvalidOperationException)
             {
                 // Exited.
+                System.Diagnostics.Debug.WriteLine("ignored");
             }
 
             process.Dispose();
@@ -74,6 +75,7 @@ public sealed class DaemonTests : IDisposable
         catch (InvalidOperationException)
         {
             // Upstream's tests ignore a failed stop too.
+            System.Diagnostics.Debug.WriteLine("ignored");
         }
     }
 

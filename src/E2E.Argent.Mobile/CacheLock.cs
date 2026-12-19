@@ -199,6 +199,7 @@ internal static partial class CacheLock
         catch (Exception cause) when (cause is IOException or UnauthorizedAccessException)
         {
             // Gone meanwhile, or not ours to remove.
+            System.Diagnostics.Debug.WriteLine(cause.Message);
         }
     }
 
@@ -228,6 +229,7 @@ internal static partial class CacheLock
                     catch (Exception cause) when (cause is IOException or UnauthorizedAccessException)
                     {
                         // Released meanwhile.
+                        System.Diagnostics.Debug.WriteLine(cause.Message);
                     }
                 },
                 null,

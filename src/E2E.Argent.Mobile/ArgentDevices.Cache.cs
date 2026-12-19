@@ -83,6 +83,7 @@ public sealed partial class ArgentDevices
             catch (Exception cause) when (cause is IOException or UnauthorizedAccessException)
             {
                 // Not copied: it may be gone or unreadable.
+                System.Diagnostics.Debug.WriteLine(cause.Message);
             }
         }
 

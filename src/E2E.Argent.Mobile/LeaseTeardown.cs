@@ -335,6 +335,7 @@ internal sealed partial class LeaseTeardown(ProcessTable table)
                     catch (Exception cause) when (cause is not OperationCanceledException)
                     {
                         // Exited meanwhile.
+                        System.Diagnostics.Debug.WriteLine(cause.Message);
                     }
                 }
 

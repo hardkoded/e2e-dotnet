@@ -194,6 +194,7 @@ internal static partial class ArgentCloudClient
         catch (OperationCanceledException)
         {
             // It exited.
+            System.Diagnostics.Debug.WriteLine("ignored");
         }
     }
 
@@ -264,6 +265,7 @@ internal static partial class ArgentCloudClient
         catch (JsonException)
         {
             // Named below without it.
+            System.Diagnostics.Debug.WriteLine("ignored");
         }
 
         return "a machine";
@@ -299,6 +301,7 @@ internal static partial class ArgentCloudClient
             catch (Exception cause) when (cause is IOException or UnauthorizedAccessException)
             {
                 // Not ours to remove, or gone.
+                System.Diagnostics.Debug.WriteLine(cause.Message);
             }
         }
     }
