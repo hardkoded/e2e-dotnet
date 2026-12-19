@@ -539,6 +539,7 @@ internal static partial class Runner
                 Video = declaredTarget.Video,
             }
             : new ResolvedTarget(workerTarget.Name, workerTarget.Platform, new AppConfig());
+        TargetConfig[] activeTargets = config.Targets.Count > 0 ? [config.Targets[0]] : [];
         var serialUnits = SerialUnits(config, options, serialTarget, registeredTests);
         var serialOf = serialUnits
             .SelectMany(unit => unit.Value.Select(pair => (pair.Test.DeclarationIndex, unit.Key)))
@@ -557,7 +558,7 @@ internal static partial class Runner
                 try
                 {
                     var services = await RunApps
-                        .StartServicesAsync(config, null, signal, null, options.ForceSignal)
+                        .StartServicesAsync(config, activeTargets, null, signal, null, options.ForceSignal)
                         .ConfigureAwait(false);
                     var mergedAgents = config.Agents.ToDictionary(
                         pair => pair.Key,
@@ -569,7 +570,10 @@ internal static partial class Runner
                         mergedAgents[pair.Key] = pair.Value;
                     }
 
-                    ResolvedAgent.CheckAgentTools(mergedAgents, services);
+                    foreach (var view in RunApps.ViewsOf(config, activeTargets, services))
+                    {
+                        ResolvedAgent.CheckAgentTools(mergedAgents, view);
+                    }
                 }
                 catch (E2EException ex)
                 {
@@ -1234,14 +1238,33 @@ internal static partial class Runner
             var selection = await HostTestFilters
                 .ExcludeAsync(config, [], null, discovered, _ => { }, cancellationToken)
                 .ConfigureAwait(false);
+            // Only targets with tests to run start the services they need (upstream's active targets); each target's app command still
+            // starts, with the services it sees among the ones that started.
+            var activeTargets = (selection.Pairs ?? [])
+                .Where(pair => pair.Disposition == Disposition.Run)
+                .Select(pair => pair.Target.Name)
+                .Distinct(StringComparer.Ordinal)
+                .Select(name => config.Targets.FirstOrDefault(target => target.Name == name))
+                .OfType<TargetConfig>()
+                .ToList();
             // Services start before the app commands, because a command's `env` function can read their values; a run that selected no test starts
             // neither (upstream's `hasWork`). A service that fails to stop after a failed start is a cleanup error of the run.
-            if (discovered.Any(test => !selection.Excluded.ContainsKey(test.Key)))
+            if (activeTargets.Count > 0)
             {
                 started = true;
-                await RunApps
-                    .StartServicesAsync(config, null, cancellationToken, cleanup.Add, forceToken)
+                var services = await RunApps
+                    .StartServicesAsync(config, activeTargets, null, cancellationToken, cleanup.Add, forceToken)
                     .ConfigureAwait(false);
+                var configAgents = config.Agents.ToDictionary(
+                    pair => pair.Key,
+                    pair => pair.Value.CreateOptions(),
+                    StringComparer.Ordinal
+                );
+                foreach (var view in RunApps.ViewsOf(config, activeTargets, services))
+                {
+                    ResolvedAgent.CheckAgentTools(configAgents, view);
+                }
+
                 foreach (var target in config.Targets)
                 {
                     // Nothing spawns once the run was interrupted.
@@ -1251,7 +1274,7 @@ internal static partial class Runner
                     }
 
                     await RunApps
-                        .StartAsync(config, target, null, cancellationToken, cleanup.Add)
+                        .StartAsync(config, target, null, cancellationToken, cleanup.Add, services)
                         .ConfigureAwait(false);
                 }
             }

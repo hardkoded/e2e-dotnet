@@ -534,6 +534,7 @@ internal sealed class SessionHost : IDisposable
         IAppProcesses? apps = null;
         IAppProcesses? testHold = null;
         IAppProcesses? releaseTestHold = null;
+        ServiceValues? openedServices = null;
         SessionTests.TestAssembly? loadedTests = null;
         try
         {
@@ -573,12 +574,16 @@ internal sealed class SessionHost : IDisposable
 
                 // The host holds the config's services and the target's app command for the test, as for any session: the test's fixture
                 // takes them instead of starting its own.
-                (var hostTarget, testHold) = await RunApps
+                var testAcquisition = await RunApps
                     .AcquireAsync(config, target, null, abort.Token, AppExited)
                     .ConfigureAwait(false);
+                var hostTarget = testAcquisition.Target;
+                testHold = testAcquisition.Processes;
                 apps = testHold;
                 var started = Stopwatch.StartNew();
-                ran = await runner.RunAsync(tests, testName, abort.Token, config, hostTarget).ConfigureAwait(false)
+                ran = await runner
+                    .RunAsync(tests, testName, abort.Token, config, hostTarget, testAcquisition.Services)
+                    .ConfigureAwait(false)
                     ?? throw new ConfigurationException(
                         "NO_TESTS",
                         "no test named \""
@@ -684,9 +689,12 @@ internal sealed class SessionHost : IDisposable
                 }
 
                 // The target's app command starts before the session opens, and the URL is on the port it was started on.
-                (target, apps) = await RunApps
+                var acquisition = await RunApps
                     .AcquireAsync(config, target, null, abort.Token, AppExited)
                     .ConfigureAwait(false);
+                (target, apps) = acquisition;
+                var sessionServices = acquisition.Services;
+                openedServices = sessionServices;
                 if (releaseTestHold is not null)
                 {
                     await releaseTestHold.StopAsync(_ => { }).ConfigureAwait(false);
@@ -700,11 +708,7 @@ internal sealed class SessionHost : IDisposable
                             Engine = engine,
                             EngineHandle = handle,
                             Definition = definition,
-                            Services = TargetServiceValues.Of(
-                                RunApps.ServicesOf(config),
-                                config.ServiceEntries,
-                                target
-                            ),
+                            Services = sessionServices,
                             Registry = config.Secrets,
                             Config = HostTestFilters.Resolve(config, [], target: target),
                             BaseUrl = target.App.Url,
@@ -835,7 +839,7 @@ internal sealed class SessionHost : IDisposable
                             config.AgentNames[0],
                             config.Agent.Tools,
                             factories,
-                            TargetServiceValues.Of(RunApps.ServicesOf(config), config.ServiceEntries, target)
+                            session.Context.Services
                         )
                         .Tools
                     : config.Agent.Tools,
@@ -863,6 +867,7 @@ internal sealed class SessionHost : IDisposable
                 target,
                 app,
                 config,
+                session.Context.Services,
                 ran is not null,
                 await FirstScreenAsync(
                         live,
@@ -1313,6 +1318,7 @@ internal sealed class SessionHost : IDisposable
         TargetConfig target,
         ResolvedApp app,
         E2EConfig config,
+        ServiceValues services,
         bool testRan,
         string screen
     )
@@ -1336,7 +1342,7 @@ internal sealed class SessionHost : IDisposable
             AppLines.For(
                 app,
                 live.OpenedApp || (testRan && live.Capabilities.HasFlag(EngineCapabilities.PinnedApp)),
-                [.. config.Services.Keys],
+                [.. services.Keys],
                 live.Opened
             )
         );

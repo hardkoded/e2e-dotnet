@@ -34,7 +34,8 @@ internal interface ISessionTestRunner
         string name,
         CancellationToken cancellationToken,
         E2EConfig? host = null,
-        TargetConfig? hostTarget = null
+        TargetConfig? hostTarget = null,
+        ServiceValues? services = null
     );
 }
 
@@ -607,11 +608,28 @@ internal static class SessionHandover
         }
     }
 
+    /// <summary>The service values the host acquired for the session open that runs the test, or null when no host asked.</summary>
+    public static ServiceValues? HostServices
+    {
+        get
+        {
+            lock (Gate)
+            {
+                return _current?.Services;
+            }
+        }
+    }
+
     /// <summary>
     /// Asks for the session of the test named <paramref name="testName"/>. Dispose the request to withdraw it. Called within a turn
     /// (<see cref="TakeTurnAsync{T}"/>), so a second request while one is open is a bug, not a wait.
     /// </summary>
-    public static Request Begin(string testName, E2EConfig? host = null, TargetConfig? hostTarget = null)
+    public static Request Begin(
+        string testName,
+        E2EConfig? host = null,
+        TargetConfig? hostTarget = null,
+        ServiceValues? hostServices = null
+    )
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(testName);
         StrayRejections.Install();
@@ -622,7 +640,7 @@ internal static class SessionHandover
                 throw new InvalidOperationException("another test is already being run for a session");
             }
 
-            return _current = new Request(testName, host, hostTarget);
+            return _current = new Request(testName, host, hostTarget, hostServices);
         }
     }
 
@@ -673,7 +691,12 @@ internal static class SessionHandover
         }
     }
 
-    internal sealed class Request(string testName, E2EConfig? host, TargetConfig? hostApp) : IDisposable
+    internal sealed class Request(
+        string testName,
+        E2EConfig? host,
+        TargetConfig? hostApp,
+        ServiceValues? services = null
+    ) : IDisposable
     {
         public string TestName { get; } = testName;
 
@@ -682,6 +705,9 @@ internal static class SessionHandover
 
         /// <summary>The target as the host started its app; see <see cref="SessionHandover.HostTarget"/>.</summary>
         public TargetConfig? HostApp { get; } = hostApp;
+
+        /// <summary>The service values the host acquired for the session open; see <see cref="SessionHandover.HostServices"/>.</summary>
+        public ServiceValues? Services { get; } = services;
 
         public TaskCompletionSource<SessionTestOutcome> Taken { get; } =
             new(TaskCreationOptions.RunContinuationsAsynchronously);

@@ -205,8 +205,10 @@ Cypress, Detox, Maestro, or TesterArmy suite to e2e one slice at a time.
 - **Service options:** a service can be created with `autoStart: false`
   (`Define.DefineService(Start, null, null, false)`); it starts only for the
   targets that list its name in their `needs` (an object of service names in
-  the config file), and only those targets see its value. The start selection
-  uses all config targets, not the run's selected targets.
+  the config file), and only those targets see its value. A run starts only
+  the services its targets with tests to run see or need; an `e2e mcp` session
+  shares each service it needs with the other sessions and lists only the
+  services it sees in its opening text.
 - **Services that need services:** pass `needs` (a dictionary of the services,
   keyed by their config names, each the same object the config has) to
   `Define.DefineService`. They start first, even with `autoStart: false`, and
