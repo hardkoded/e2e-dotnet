@@ -925,7 +925,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         {
             target = await connect.CdpEndpoint(cancellationToken).WaitAsync(cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is not (OperationCanceledException or EngineException))
+        catch (Exception ex) when (ex is not (OperationCanceledException or E2EException))
         {
             throw new EngineException(
                 EngineErrorCodes.EngineFailure,
