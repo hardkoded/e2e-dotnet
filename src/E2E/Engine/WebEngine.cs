@@ -2494,7 +2494,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     if (frame.InFrame)
                     {
                         // A node read in a frame is in the top-level viewport's space, as the observation tree reports it.
-                        Place([raw], frame.Content);
+                        Place([raw], frame.Content, frame.Bounds);
                     }
                 }
 
@@ -2671,7 +2671,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                         }
 
                         var content = await ContentBoxAsync(frames[^1], budget).ConfigureAwait(false);
-                        var scope = new ObservedScope(target, new FrameScope(hidden, InFrame: true, content));
+                        var scope = new ObservedScope(target, new FrameScope(hidden, InFrame: true, content, content));
                         var found = await LocateNowAsync(probe.Source, budget, cancellationToken, scope)
                             .ConfigureAwait(false);
                         return [.. found.Select(node => node with { FramePath = probe.Path })];
@@ -2724,6 +2724,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             ILocator? element = null;
             IFrameLocator? scope = null;
             var hidden = false;
+            var frameElements = new List<ILocator>();
             foreach (var selector in frames)
             {
                 element = scope is null ? Page.Locator(selector) : scope.Locator(selector);
@@ -2750,12 +2751,13 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                             .ConfigureAwait(false) == 0;
                 }
 
+                frameElements.Add(element);
                 scope = scope is null ? Page.FrameLocator(selector) : scope.FrameLocator(selector);
             }
 
             if (element is null)
             {
-                return new FrameScope(Hidden: false, InFrame: false, Content: null);
+                return new FrameScope(Hidden: false, InFrame: false, Content: null, Bounds: null);
             }
 
             // A selector counts one element; only an iframe is a frame boundary. Read without waiting for the element: an iframe that went since the count is no frame, not an element to wait for.
@@ -2776,28 +2778,67 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 );
             }
 
-            // Read through a handle: a locator's boundingBox and evaluate wait for a match, so an iframe removed after the count would
-            // hold the read until the budget ran out instead of reading as no frame.
-            var elements = await budget.WithinAsync(element.ElementHandlesAsync()).ConfigureAwait(false);
-            if (elements.Count == 0)
-            {
-                throw NoFrame(frames[^1]);
-            }
-
-            WebRect? content;
+            // Read the border and inset of every frame element in the chain, as upstream's frameOf does: a frame with no box shows nothing of the frames inside it.
+            var contents = new List<WebRect?>();
+            var handles = new List<IElementHandle>();
             try
             {
-                content = await ContentBoxAsync(elements[0], budget).ConfigureAwait(false);
+                foreach (var frameElement in frameElements)
+                {
+                    var elementHandles = await budget
+                        .WithinAsync(frameElement.ElementHandlesAsync())
+                        .ConfigureAwait(false);
+                    if (elementHandles.Count != 1)
+                    {
+                        contents.Add(null);
+                        continue;
+                    }
+
+                    var handle = elementHandles[0];
+                    handles.Add(handle);
+                    var content = await ContentBoxAsync(handle, budget).ConfigureAwait(false);
+                    if (content is null)
+                    {
+                        contents.Add(null);
+                    }
+                    else
+                    {
+                        contents.Add(content);
+                    }
+                }
             }
             finally
             {
-                foreach (var handle in elements)
+                foreach (var handle in handles)
                 {
                     WebSupport.DisposeQuietly(handle);
                 }
             }
 
-            return new FrameScope(hidden, InFrame: true, content);
+            // A frame with no box shows nothing of the frames inside it.
+            foreach (var content in contents)
+            {
+                if (content is null)
+                {
+                    return new FrameScope(hidden, InFrame: true, Content: null, Bounds: null);
+                }
+            }
+
+            // The innermost frame's content box is where its document's viewport starts; the clip is the part of every frame's content box showing.
+            WebRect? bounds = contents[0]!;
+            for (var index = 1; index < contents.Count; index++)
+            {
+                var clipped = IntersectRect(bounds!, contents[index]!);
+                if (clipped is null)
+                {
+                    bounds = null;
+                    break;
+                }
+
+                bounds = clipped;
+            }
+
+            return new FrameScope(hidden, InFrame: true, contents[^1]!, bounds);
         }
 
         /// <summary>The content box of one iframe element in the top-level viewport, where its document's viewport starts; null for a frame with no box. Upstream's <c>frameGeometry</c> reads one frame the same way.</summary>
@@ -2812,6 +2853,11 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             var inset = await budget
                 .WithinAsync(handle.EvaluateAsync<WebRect>(PageScript.FrameInset))
                 .ConfigureAwait(false);
+            if (inset is null)
+            {
+                return null;
+            }
+
             return new WebRect
             {
                 X = border.X + inset.X,
@@ -2821,8 +2867,26 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             };
         }
 
-        /// <summary>What <see cref="FrameOfAsync"/> found: whether a frame on the way is hidden, and the content box of the innermost one (null for a frame with no box).</summary>
-        private sealed record FrameScope(bool Hidden, bool InFrame, WebRect? Content);
+        /// <summary>What <see cref="FrameOfAsync"/> found: whether a frame on the way is hidden, and the content box of the innermost one (null for a frame with no box), with <see cref="Bounds"/> the part of every frame's content box showing, where a located node's box is clipped.</summary>
+        private sealed record FrameScope(bool Hidden, bool InFrame, WebRect? Content, WebRect? Bounds);
+
+        /// <summary>Intersects two rects, keeping the part inside both; null when they share no area.</summary>
+        private static WebRect? IntersectRect(WebRect a, WebRect b)
+        {
+            var x = Math.Max(a.X, b.X);
+            var y = Math.Max(a.Y, b.Y);
+            var width = Math.Min(a.X + a.Width, b.X + b.Width) - x;
+            var height = Math.Min(a.Y + a.Height, b.Y + b.Height) - y;
+            return width > 0 && height > 0
+                ? new WebRect
+                {
+                    X = x,
+                    Y = y,
+                    Width = width,
+                    Height = height,
+                }
+                : null;
+        }
 
         private static EngineException NoFrame(string selector) =>
             new(EngineErrorCodes.FrameNotFound, $"no frame matches {selector}", retryable: true);
@@ -6060,7 +6124,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                         Width = inset.Width,
                         Height = inset.Height,
                     };
-            Place(nodes, content);
+            Place(nodes, content, content);
             return nodes;
         }
 
@@ -6075,11 +6139,11 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             }
         }
 
-        private static void Place(List<WebNode>? nodes, WebRect? content)
+        private static void Place(List<WebNode>? nodes, WebRect? frame, WebRect? bounds)
         {
             foreach (var node in nodes ?? [])
             {
-                if (content is null || node.Rect is not { } rect)
+                if (frame is null || bounds is null || node.Rect is not { } rect)
                 {
                     node.Rect = null;
                     node.Origin = null;
@@ -6089,7 +6153,8 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     var (placed, origin) = FramePlacement.PlaceBoxInFrame(
                         new BoundingBox(rect.X, rect.Y, rect.Width, rect.Height),
                         node.Origin is { } corner ? new Point(corner.X, corner.Y) : null,
-                        new BoundingBox(content.X, content.Y, content.Width, content.Height)
+                        new BoundingBox(frame.X, frame.Y, frame.Width, frame.Height),
+                        new BoundingBox(bounds.X, bounds.Y, bounds.Width, bounds.Height)
                     );
                     node.Rect = placed is { } box
                         ? new WebRect
@@ -6103,8 +6168,8 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     node.Origin = origin is { } at ? new WebPoint { X = at.X, Y = at.Y } : null;
                 }
 
-                Place(node.Children, content);
-                Place(node.Inline, content);
+                Place(node.Children, frame, bounds);
+                Place(node.Inline, frame, bounds);
             }
         }
 

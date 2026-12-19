@@ -33,6 +33,19 @@ public sealed class NestedFrameLocatorsTests
         + TwinFrame
         + $"<iframe id=\"outer\" title=\"outer\" srcdoc=\"{Attribute(OuterDocument)}\"></iframe>";
 
+    private const string ClippedInnerDocument =
+        "<body style=\"margin:0\">"
+        + "<button style=\"position:absolute;left:0;top:0;width:40px;height:20px\">Cut</button>"
+        + "<button style=\"position:absolute;left:50px;top:0;width:40px;height:20px\">Gone</button>";
+
+    private static readonly string ClippedOuterDocument =
+        "<body style=\"margin:0;overflow:hidden\">"
+        + $"<iframe id=\"inner\" title=\"inner\" style=\"position:absolute;left:190px;top:10px;width:100px;height:80px;border:0\" srcdoc=\"{Attribute(ClippedInnerDocument)}\"></iframe>";
+
+    private static readonly string ClippedHostDocument =
+        "<body style=\"margin:0\">"
+        + $"<iframe id=\"outer\" title=\"outer\" style=\"width:200px;height:120px;border:0\" srcdoc=\"{Attribute(ClippedOuterDocument)}\"></iframe>";
+
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(5);
 
     private static readonly LocatorExpression InnerButton = ButtonNamed("Inner button");
@@ -455,6 +468,51 @@ public sealed class NestedFrameLocatorsTests
             CancellationToken.None
         );
         Assert.Equal(["Light"], matches.Select(node => node.Name));
+    }
+
+    [Fact]
+    public async Task Clips_a_located_box_to_the_part_the_outer_frame_shows()
+    {
+        await using var host = await HostAsync();
+        await host.Page.SetContentAsync(ClippedHostDocument);
+        await host
+            .Page.FrameLocator("#outer")
+            .FrameLocator("#inner")
+            .GetByRole(AriaRole.Button, new() { Name = "Gone" })
+            .WaitForAsync();
+
+        var matches = await host.Session.LocateAsync(
+            WithinFrames(["#outer", "#inner"], ButtonNamed("Cut")),
+            Timeout,
+            CancellationToken.None
+        );
+        Assert.Equal(["Cut"], matches.Select(node => node.Name));
+        var node = matches[0];
+        Assert.NotNull(node.Rect);
+        Assert.Equal(190, node.Rect.X, 3);
+        Assert.Equal(10, node.Rect.Y, 3);
+        Assert.Equal(10, node.Rect.Width, 3);
+        Assert.Equal(20, node.Rect.Height, 3);
+    }
+
+    [Fact]
+    public async Task Gives_a_located_node_the_outer_frame_hides_no_box()
+    {
+        await using var host = await HostAsync();
+        await host.Page.SetContentAsync(ClippedHostDocument);
+        await host
+            .Page.FrameLocator("#outer")
+            .FrameLocator("#inner")
+            .GetByRole(AriaRole.Button, new() { Name = "Gone" })
+            .WaitForAsync();
+
+        var matches = await host.Session.LocateAsync(
+            WithinFrames(["#outer", "#inner"], ButtonNamed("Gone")),
+            Timeout,
+            CancellationToken.None
+        );
+        Assert.Equal(["Gone"], matches.Select(node => node.Name));
+        Assert.Null(matches[0].Rect);
     }
 
     // .NET-only: upstream's locator-frame and selectors-frame testbed tests cover this page; the port has no testbed here.
